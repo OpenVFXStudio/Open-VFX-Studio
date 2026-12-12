@@ -62,7 +62,7 @@ When something looks wrong, draw on the frame: your comment goes to the agent.
 Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the timeline next to your
 footage. You change them by asking.
 
-<p align="center"><img src=".github/readme/ui-3d.jpg" alt="The OVS app as 3D glass panels, a scene written as code" width="860"></p>
+<p align="center"><img src=".github/readme/ui-3d.webp" alt="The OVS app as 3D glass panels, a scene written as code" width="860"></p>
 
 <table>
   <tr>
