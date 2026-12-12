@@ -19,9 +19,11 @@
   <a href="https://youtu.be/Vl-5X4CAQ8o"><img src=".github/readme/intro-video-play.jpg" alt="Watch the 6-minute intro video" width="760"></a>
 </p>
 
-<h3 align="center">
-  <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest">⬇️ Download for Windows</a>
-</h3>
+<p align="center">
+  <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest"><img src=".github/readme/btn-download.png" alt="Download for Windows" height="64"></a>
+  &nbsp;
+  <a href="https://www.patreon.com/c/openvfxstudio"><img src=".github/readme/btn-support.png" alt="Support on Patreon" height="64"></a>
+</p>
 
 <p align="center">🪟 Windows 10/11 · 🟢 NVIDIA graphics card for local models · 💸 free, forever</p>
 
@@ -208,22 +210,28 @@ and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Co
    Code; if you cannot run it, copy each `SKILL.md` to `~/.claude/skills/<name>/SKILL.md` yourself.
 4. Tell the user to start a new session so the tools load, then call `get_recovery` and `get_status` first.
 
-## 💚 Free and open source, for good
+## 🔓 Free and open source, for good
 
 Every Open VFX Studio product is open source, and none of them is sold. There is no fee, royalty or revenue share on
 anything you make with them: what you make is yours. The work is kept going by supporters.
-
-💚 **[Support Open VFX Studio on Patreon](https://www.patreon.com/c/openvfxstudio).** Every supporter dollar goes only to four things: test hardware
-(AMD, Intel and Mac machines, so OVS runs beyond NVIDIA and Windows), store and signing costs, finishing OVS's own
-game engine, and the maintainer's living costs so the products can be built full time. Supporters get their name in
-the supporters list, a dev log, and early betas of the family products (OVS Sound, OVS Game, OVS DJ, OVS Live and more); nothing stays
-supporter-only.
 
 **Who makes it.** Open VFX Studio is made by **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158),
 [GitHub](https://github.com/joshcho96)), in the [OpenVFXStudio](https://github.com/OpenVFXStudio) organization.
 
 Ideas, questions and bug reports are welcome as [issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues).
 Building from source and how the code is laid out: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## 💚 Support Open VFX Studio
+
+<p align="center">
+  <a href="https://www.patreon.com/c/openvfxstudio"><img src=".github/readme/btn-support.png" alt="Support on Patreon" height="72"></a>
+</p>
+
+OVS is free and stays free. If it helps you, please support it on Patreon. Every supporter dollar goes only to four things: test hardware
+(AMD, Intel and Mac machines, so OVS runs beyond NVIDIA and Windows), store and signing costs, finishing OVS's own
+game engine, and the maintainer's living costs so the products can be built full time. Supporters get their name in
+the supporters list, a dev log, and early betas of the family products (OVS Sound, OVS Game, OVS DJ, OVS Live and more); nothing stays
+supporter-only.
 
 ## 📦 Download
 
