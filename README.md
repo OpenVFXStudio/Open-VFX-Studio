@@ -39,7 +39,7 @@ there is no price per picture or per second of video.
 Tell it what you want in plain words, or ask how anything in OVS works. Watch every step it takes, stop it at any
 time, and undo everything it did in one click. No buttons to learn.
 
-<p align="center"><img src=".github/readme/agent.jpg" alt="Asking the agent for a title; its steps tick off live" width="760"></p>
+<p align="center"><img src=".github/readme/agent.webp" alt="Mark the sky and ask for a sunset; the agent makes it and says what it did" width="900"></p>
 
 ### ✂️ A real video editor
 
