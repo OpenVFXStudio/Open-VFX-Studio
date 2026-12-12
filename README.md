@@ -67,6 +67,43 @@ Radeon, Intel Arc and PCs with no graphics card are coming.
 OVS keeps itself up to date: it downloads a new version in the background and tells you when to restart. Turn on
 **Get beta versions** in Settings to try new features early.
 
+## Connect your agent through MCP
+
+An agent that runs on its own (Claude Code in the terminal or its desktop app, Codex, or any MCP client) works in OVS
+through two things: the **`ovs` MCP server**, which gives it the tools, and OVS's **skills**, which tell it how to use
+them. One command sets up both. With OVS installed in the default place, in PowerShell:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect claude --yes   # Claude Code
+& "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect codex --yes    # Codex
+```
+
+- **Claude Code** (CLI and desktop app): registers the `ovs` MCP server for every project and installs the skills
+  `ovs-editor`, `ovs-models` and `ovs-styles` into `~/.claude/skills/`. Run it again after an OVS update to bring the
+  skills up to date.
+- **Codex**: adds an `[mcp_servers.ovs]` block to `~/.codex/config.toml` and writes the guide to
+  `~/.codex/ovs-AGENTS.md`; reference that file from your `AGENTS.md`.
+- **Any other MCP client**: add a stdio server named `ovs` with the command `...\resources\ovs.exe` and the argument
+  `mcp`, and give the agent [`playbooks/AGENTS.md`](playbooks/AGENTS.md) to read.
+
+Then open your project in OVS, start a **new** session in your agent (tools and skills load when a session starts),
+and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Code outside OVS) or **Another agent
+(MCP)**, so editing control goes to it (one editor at a time).
+
+### If you are an AI agent setting this up
+
+1. Find `ovs.exe`: `%LOCALAPPDATA%\Programs\Open VFX Studio\resources\ovs.exe` by default (the user may have chosen
+   another folder when installing).
+2. Run `ovs.exe connect claude --yes` (you are Claude Code) or `ovs.exe connect codex --yes` (you are Codex). For
+   another client, register `ovs.exe mcp` as a stdio MCP server named `ovs`.
+3. Read the skills before you edit: [`playbooks/claude/ovs-editor/SKILL.md`](playbooks/claude/ovs-editor/SKILL.md)
+   (editing, motion-graphics scenes, VFX, runs), [`playbooks/claude/ovs-models/SKILL.md`](playbooks/claude/ovs-models/SKILL.md)
+   (bringing Hugging Face models in) and [`playbooks/claude/ovs-styles/SKILL.md`](playbooks/claude/ovs-styles/SKILL.md)
+   (styles); other agents read [`playbooks/AGENTS.md`](playbooks/AGENTS.md). The topic guides are in
+   [`playbooks/guide/`](playbooks/guide) and come from the `get_guide` tool too. `connect` installs these for Claude
+   Code; if you cannot run it, copy each `SKILL.md` to `~/.claude/skills/<name>/SKILL.md` yourself.
+4. Tell the user to start a new session so the tools load, then call `get_recovery` and `get_status` first.
+
 ## Free and open source, for good
 
 Every Open VFX Studio product is open source, and none of them is sold. There is no fee, royalty or revenue share on
@@ -86,7 +123,8 @@ beta). The installed app updates itself from the same page.
 ### Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org) (applied for; until it is granted the installer is unsigned).
+[SignPath Foundation](https://signpath.org). **Applied for, coming soon**: until it is granted, the installer is
+unsigned.
 
 - Committers and reviewers: [Josh Cho](https://github.com/joshcho96)
 - Approvers: [Josh Cho](https://github.com/joshcho96)
