@@ -39,7 +39,7 @@ there is no price per picture or per second of video.
 Tell it what you want in plain words, or ask how anything in OVS works. Watch every step it takes, stop it at any
 time, and undo everything it did in one click. No buttons to learn.
 
-<p align="center"><img src=".github/readme/agent.jpg" alt="The agent working in OVS, next to the timeline" width="860"></p>
+<p align="center"><img src=".github/readme/agent.jpg" alt="Asking the agent for a title; its steps tick off live" width="760"></p>
 
 ### ✂️ A real video editor
 
@@ -62,7 +62,16 @@ When something looks wrong, draw on the frame: your comment goes to the agent.
 Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the timeline next to your
 footage. You change them by asking.
 
-<p align="center"><img src=".github/readme/motion.jpg" alt="An animated bar chart made by the agent" width="720"></p>
+<p align="center"><img src=".github/readme/motion-family.jpg" alt="A motion-graphics scene made in OVS" width="860"></p>
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/motion-today.jpg" alt="An animated diagram scene"></td>
+    <td width="50%"><img src=".github/readme/motion-cards.jpg" alt="Glass cards scene"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Every motion graphic in the intro video was written by the agent in OVS.</sub></p>
 
 ### 🧠 Local AI models
 
@@ -77,7 +86,16 @@ can bring in.
 Click a person and a mask follows them through the clip. Replace the background, remove an object, or put the subject
 in front of your titles.
 
-<p align="center"><img src=".github/readme/vfx.jpg" alt="A replaced background behind a person" width="860"></p>
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/vfx-mask.jpg" alt="A mask following a person"></td>
+    <td width="50%"><img src=".github/readme/vfx-ontop.jpg" alt="The subject in front of the title, on a new background"></td>
+  </tr>
+  <tr>
+    <td align="center">🎯 Click once, the mask follows the whole clip</td>
+    <td align="center">🏖️ New background, subject in front of the title</td>
+  </tr>
+</table>
 
 ### 🎛️ And more
 
