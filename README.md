@@ -64,7 +64,7 @@ song your AI made and have your agent cut a music video to it, with titles and v
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/readme/use-animation.jpg" alt="An animated explainer: a robot teaching at a chalkboard"></td>
+    <td width="50%"><img src=".github/readme/use-animation.jpg" alt="Twelve scenes from one animated explainer"></td>
     <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
   </tr>
   <tr>
