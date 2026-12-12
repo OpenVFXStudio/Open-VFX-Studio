@@ -1,0 +1,21 @@
+<!-- ovs-example: {"title": "Motion animate", "about": "Motion's animate() and stagger() (import 'motion', nothing installed). Motion uses the Web Animations API, which OVS pauses at each frame's time.", "durationSec": 3, "props": {"items": ["Plan", "Shoot", "Edit", "Share"]}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden }
+  ul { position: absolute; left: 160px; top: 240px; margin: 0; padding: 0; list-style: none; font: 800 96px "Segoe UI", Arial, sans-serif; color: #fff }
+  li { display: flex; align-items: center; gap: 30px; margin: 18px 0; opacity: 0 }
+  li::before { content: ""; width: 36px; height: 36px; border-radius: 50%; background: #06d6a0 }
+</style>
+</head>
+<body>
+<ul id="list"></ul>
+<script type="module">
+  import { animate, stagger } from 'motion'
+  const list = document.getElementById('list')
+  list.replaceChildren(...(ovs.props.items ?? ['Plan', 'Shoot', 'Edit', 'Share']).map((t) => Object.assign(document.createElement('li'), { textContent: t })))
+  animate('li', { opacity: [0, 1], transform: ['translateX(-120px)', 'translateX(0)'] }, { duration: 0.6, delay: stagger(0.25), ease: [0.22, 1, 0.36, 1] })
+</script>
+</body>
+</html>

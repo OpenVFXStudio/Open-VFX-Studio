@@ -1,0 +1,344 @@
+//! How much work each part of a timeline render is, so the render's progress (and the job's time estimate) follows
+//! the time it takes rather than fixed shares per stage. A scene-heavy render spends most of its time drawing scenes in
+//! the browser; a render without scenes spends it encoding video.
+//!
+//! The costs are seconds on the PC they were measured on (16 threads, 1080p, ARCHITECTURE.md (Open-VFX-Studio-dev) "Render progress");
+//! only their ratios matter, since the estimate scales them by the rate the render actually goes.
+use crate::render_timeline::{Progress, RenderStage};
+
+/// Each scene of the plan, bundled and checked against the scene cache before any is drawn.
+pub const SCENE_BUNDLE_SEC: f64 = 0.03;
+/// Each scene to draw: opening its pages and loading it, before its first frame.
+pub const SCENE_START_SEC: f64 = 1.5;
+/// Each frame of a scene drawn in the browser and encoded to ProRes.
+pub const SCENE_FRAME_SEC: f64 = 0.034;
+/// Each frame of a video chunk (compose + H.264).
+pub const VIDEO_FRAME_SEC: f64 = 0.003;
+/// More for each frame of a chunk that composes a scene (decoding its ProRes 4444).
+pub const VIDEO_SCENE_FRAME_SEC: f64 = 0.002;
+/// The audio stage: slices, join and the two loudness passes, over the whole sequence.
+pub const AUDIO_START_SEC: f64 = 0.5;
+pub const AUDIO_FRAME_SEC: f64 = 0.0015;
+/// Concat + mux.
+pub const MUX_SEC: f64 = 0.2;
+
+/// One video chunk: its frames, and how many frames of scene layers it composes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ChunkWork {
+    pub frames: u64,
+    pub scene_frames: u64,
+}
+
+/// The work of one render, as counted from its plan.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RenderWork {
+    /// Frames of each scene of the plan, in order. A scene the cache holds is taken out with [`Meter::skip_scene`]
+    /// once it is known.
+    pub scene_frames: Vec<u64>,
+    pub chunks: Vec<ChunkWork>,
+    /// The sequence's length (the audio covers all of it).
+    pub total_frames: u64,
+}
+
+fn scene_cost(frames: u64) -> f64 {
+    SCENE_START_SEC + SCENE_FRAME_SEC * frames as f64
+}
+
+fn chunk_cost(c: ChunkWork) -> f64 {
+    VIDEO_FRAME_SEC * c.frames as f64 + VIDEO_SCENE_FRAME_SEC * c.scene_frames as f64
+}
+
+impl RenderWork {
+    /// The expected seconds of each stage (scenes, video, audio, mux), with every scene still to draw.
+    pub fn stage_secs(&self) -> [f64; 4] {
+        Meter::new(self.clone()).stage_secs()
+    }
+
+    /// Each stage's share of the whole render (sums to 1).
+    pub fn shares(&self) -> [f64; 4] {
+        let s = self.stage_secs();
+        let total: f64 = s.iter().sum();
+        s.map(|x| x / total)
+    }
+}
+
+/// Turns stage progress into the whole render's progress, by work. A scene the cache holds
+/// ([`Meter::skip_scene`]) or a chunk finished by an earlier render ([`Meter::skip_chunk`]) leaves the whole, so
+/// progress only ever goes forward.
+#[derive(Debug, Clone)]
+pub struct Meter {
+    work: RenderWork,
+    scene_skipped: Vec<bool>,
+    chunk_skipped: Vec<bool>,
+}
+
+impl Meter {
+    pub fn new(work: RenderWork) -> Self {
+        Meter {
+            scene_skipped: vec![false; work.scene_frames.len()],
+            chunk_skipped: vec![false; work.chunks.len()],
+            work,
+        }
+    }
+
+    fn scene_at(&self, k: usize) -> f64 {
+        match (self.work.scene_frames.get(k), self.scene_skipped.get(k)) {
+            (Some(&f), Some(false)) => scene_cost(f),
+            _ => 0.0,
+        }
+    }
+
+    fn chunk_at(&self, i: usize) -> f64 {
+        match (self.work.chunks.get(i), self.chunk_skipped.get(i)) {
+            (Some(&c), Some(false)) => chunk_cost(c),
+            _ => 0.0,
+        }
+    }
+
+    fn bundles(&self) -> f64 {
+        SCENE_BUNDLE_SEC * self.work.scene_frames.len() as f64
+    }
+
+    /// The expected seconds of each stage still counted: scenes (bundling + drawing), video, audio, mux.
+    pub fn stage_secs(&self) -> [f64; 4] {
+        [
+            self.bundles()
+                + (0..self.work.scene_frames.len())
+                    .map(|k| self.scene_at(k))
+                    .sum::<f64>(),
+            (0..self.work.chunks.len()).map(|i| self.chunk_at(i)).sum(),
+            AUDIO_START_SEC + AUDIO_FRAME_SEC * self.work.total_frames as f64,
+            MUX_SEC,
+        ]
+    }
+
+    /// `done` seconds of work as (the stage's fraction, the whole render's fraction); `stage_before` is the work of
+    /// the stages before `stage`.
+    fn at(&self, stage: usize, stage_before: f64, done: f64) -> (f64, f64) {
+        let s = self.stage_secs();
+        let total: f64 = s.iter().sum();
+        let frac = if s[stage] > 0.0 {
+            ((done - stage_before) / s[stage]).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let overall = if total > 0.0 {
+            (done / total).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        (frac, overall)
+    }
+
+    /// `n` scenes bundled.
+    pub fn bundled(&self, n: usize) -> Progress {
+        let (frac, overall) = self.at(0, 0.0, SCENE_BUNDLE_SEC * n as f64);
+        Progress {
+            stage: RenderStage::Scenes,
+            frac,
+            overall,
+        }
+    }
+
+    /// Scene `k` (of [`RenderWork::scene_frames`]) at `frac` of its frames.
+    pub fn scene(&self, k: usize, frac: f64) -> Progress {
+        let before = self.bundles() + (0..k).map(|j| self.scene_at(j)).sum::<f64>();
+        // Its pages are open and loaded by the time its first frame is in.
+        let now = match (self.work.scene_frames.get(k), self.scene_skipped.get(k)) {
+            (Some(&f), Some(false)) if frac > 0.0 => {
+                SCENE_START_SEC + SCENE_FRAME_SEC * f as f64 * frac.min(1.0)
+            }
+            _ => 0.0,
+        };
+        let (frac, overall) = self.at(0, 0.0, before + now);
+        Progress {
+            stage: RenderStage::Scenes,
+            frac,
+            overall,
+        }
+    }
+
+    /// The start (`frac` 0) or end (1) of a stage, or a point inside one measured as a whole (audio).
+    pub fn stage(&self, stage: RenderStage, frac: f64) -> Progress {
+        let s = self.stage_secs();
+        let i = match stage {
+            RenderStage::Scenes => 0,
+            RenderStage::Video => 1,
+            RenderStage::Audio => 2,
+            RenderStage::Mux => 3,
+        };
+        let before: f64 = s[..i].iter().sum();
+        let (_, overall) = self.at(i, before, before + s[i] * frac.clamp(0.0, 1.0));
+        Progress {
+            stage,
+            frac,
+            overall,
+        }
+    }
+
+    /// Chunk `i` at `frac`; `stage_frac` is the video stage's own fraction (what the render reported before).
+    pub fn chunk(&self, i: usize, frac: f64, stage_frac: f64) -> Progress {
+        let before = self.stage_secs()[0] + (0..i).map(|j| self.chunk_at(j)).sum::<f64>();
+        let before_stage = self.stage_secs()[0];
+        let (_, overall) = self.at(
+            1,
+            before_stage,
+            before + self.chunk_at(i) * frac.clamp(0.0, 1.0),
+        );
+        Progress {
+            stage: RenderStage::Video,
+            frac: stage_frac,
+            overall,
+        }
+    }
+
+    /// Scene `k` is in the cache: drawing it is no work.
+    pub fn skip_scene(&mut self, k: usize) {
+        if let Some(s) = self.scene_skipped.get_mut(k) {
+            *s = true;
+        }
+    }
+
+    /// Chunk `i` was already rendered: it no longer counts.
+    pub fn skip_chunk(&mut self, i: usize) {
+        if let Some(s) = self.chunk_skipped.get_mut(i) {
+            *s = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The "Meme Rush MV" render that said 15 minutes and took under 2: 21 scenes (1664 frames) over 1906 frames.
+    fn scene_heavy() -> RenderWork {
+        let mut scene_frames = vec![
+            360, 43, 39, 38, 40, 25, 137, 40, 38, 42, 44, 59, 147, 54, 73, 31, 31, 25, 96,
+        ];
+        scene_frames.extend([146, 156]);
+        RenderWork {
+            scene_frames,
+            chunks: vec![
+                ChunkWork {
+                    frames: 1800,
+                    scene_frames: 1560,
+                },
+                ChunkWork {
+                    frames: 106,
+                    scene_frames: 104,
+                },
+            ],
+            total_frames: 1906,
+        }
+    }
+
+    #[test]
+    fn a_scene_heavy_render_gives_the_scenes_most_of_the_bar() {
+        let sh = scene_heavy().shares();
+        // Measured: scenes 89.5 s of 101 s.
+        assert!(sh[0] > 0.8, "scenes share {}", sh[0]);
+        assert!((sh.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_render_without_scenes_gives_the_video_most_of_the_bar() {
+        let w = RenderWork {
+            scene_frames: vec![],
+            chunks: vec![ChunkWork {
+                frames: 1862,
+                scene_frames: 0,
+            }],
+            total_frames: 1862,
+        };
+        let sh = w.shares();
+        assert_eq!(sh[0], 0.0);
+        // Measured: video 5.2 s, audio 2.9 s, mux 0.2 s.
+        assert!(sh[1] > 0.5 && sh[2] > 0.25 && sh[3] < 0.05, "{sh:?}");
+    }
+
+    #[test]
+    fn progress_follows_the_work_and_only_goes_forward() {
+        let mut m = Meter::new(scene_heavy());
+        let mut seen = vec![m.stage(RenderStage::Scenes, 0.0)];
+        for k in 0..21 {
+            seen.extend([m.scene(k, 0.0), m.scene(k, 0.5), m.scene(k, 1.0)]);
+        }
+        seen.push(m.stage(RenderStage::Scenes, 1.0));
+        let after_scenes = seen.last().unwrap().overall;
+        seen.extend([
+            m.stage(RenderStage::Video, 0.0),
+            m.chunk(0, 0.5, 0.25),
+            m.chunk(0, 1.0, 0.5),
+        ]);
+        m.skip_chunk(1);
+        seen.extend([
+            m.chunk(1, 1.0, 1.0),
+            m.stage(RenderStage::Audio, 0.0),
+            m.stage(RenderStage::Audio, 1.0),
+            m.stage(RenderStage::Mux, 0.0),
+            m.stage(RenderStage::Mux, 1.0),
+        ]);
+        for w in seen.windows(2) {
+            assert!(
+                w[1].overall + 1e-12 >= w[0].overall,
+                "{:?} after {:?}",
+                w[1],
+                w[0]
+            );
+        }
+        assert!((after_scenes - scene_heavy().shares()[0]).abs() < 1e-9);
+        assert!((seen.last().unwrap().overall - 1.0).abs() < 1e-9);
+        // The first scene (360 frames of 1664, plus its start) is about an eighth of the render.
+        let first = seen[3].overall;
+        assert!(first > 0.12 && first < 0.16, "{first}");
+    }
+
+    #[test]
+    fn bundling_moves_the_bar_and_cached_scenes_leave_the_whole() {
+        let mut m = Meter::new(scene_heavy());
+        let mut seen: Vec<Progress> = (0..=21).map(|n| m.bundled(n)).collect();
+        assert!(seen[21].overall > seen[0].overall, "bundling moves the bar");
+        // Every scene but the first is in the cache.
+        for k in 1..21 {
+            m.skip_scene(k);
+        }
+        seen.extend([m.bundled(21), m.scene(0, 0.5), m.scene(0, 1.0)]);
+        let first_done = m.scene(0, 1.0).overall;
+        for k in 1..21 {
+            seen.push(m.scene(k, 1.0));
+        }
+        seen.push(m.stage(RenderStage::Scenes, 1.0));
+        for w in seen.windows(2) {
+            assert!(
+                w[1].overall + 1e-12 >= w[0].overall,
+                "{:?} after {:?}",
+                w[1],
+                w[0]
+            );
+        }
+        // The cached scenes are no work: the stage ends where the one drawn scene ends.
+        assert!((seen.last().unwrap().overall - first_done).abs() < 1e-12);
+        assert_eq!(seen.last().unwrap().frac, 1.0);
+        // One 360-frame scene against the video and audio of 1906 frames: still most of the render.
+        assert!(first_done > 0.5, "{first_done}");
+    }
+
+    #[test]
+    fn a_render_with_nothing_left_to_do_is_whole() {
+        let mut m = Meter::new(RenderWork {
+            scene_frames: vec![],
+            chunks: vec![ChunkWork {
+                frames: 30,
+                scene_frames: 0,
+            }],
+            total_frames: 30,
+        });
+        m.skip_chunk(0);
+        m.skip_chunk(0);
+        assert_eq!(m.stage(RenderStage::Mux, 1.0).overall, 1.0);
+        // The finished chunk left the whole: only the audio and the mux are left.
+        assert_eq!(m.chunk(0, 1.0, 1.0).overall, 0.0);
+        assert_eq!(m.stage(RenderStage::Audio, 0.0).overall, 0.0);
+    }
+}

@@ -1,0 +1,115 @@
+// Runs one conformance case through the TypeScript implementation and returns what the case file's
+// `expect` must contain. Used by scripts/gen-conformance.ts (to write expectations) and by
+// conformance.test.ts (to check the committed files). Everything in and out is plain JSON data.
+import { applyOps, History, type Actor, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
+import { resolveTimeline } from '../src/resolve.js'
+
+export type WireState = { project: Project; sequences: Sequence[] }
+export type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
+
+export type OpsCase = {
+  name: string
+  state: WireState
+  actor: Actor
+  /** itemId -> holder; absent = no locks. */
+  locks?: Record<string, Actor>
+  ops: Op[]
+  /** Big states: expect itemCounts + these items instead of the whole resulting state. */
+  probe?: { items: string[] }
+  expect: Record<string, Json>
+}
+
+export type HistoryCase = {
+  name: string
+  state: WireState
+  history: { entries: unknown[]; runs: unknown[] }
+  target: { runId: string } | { entryId: string }
+  force: boolean
+  /** Pass the current state to undoPlan (R35 non-item guards). The core always does. */
+  withState: boolean
+  expect: Record<string, Json>
+}
+
+export type ResolveCase = {
+  name: string
+  project: Project
+  sequences: Sequence[]
+  sequence: string
+  range: { start: number; end: number }
+  projectDir: string
+  expect: Record<string, Json>
+}
+
+/** Applies undo plans as this actor; irrelevant to results (no locks) but fixed for determinism. */
+export const UNDO_ACTOR: Actor = { kind: 'human', name: 'josh' }
+
+export const toOpState = (w: WireState): OpState => {
+  const c = structuredClone(w)
+  return { project: c.project, sequences: new Map(c.sequences.map((s) => [s.id, s])) }
+}
+export const toWire = (s: OpState): WireState => ({ project: s.project, sequences: [...s.sequences.values()] })
+
+/** Drops `undefined`, the one thing JSON cannot carry. */
+export const jsonify = <T>(x: T): Json => JSON.parse(JSON.stringify(x)) as Json
+
+function probeOf(state: OpState, items: string[]): Record<string, Json> {
+  const itemCounts: Record<string, number> = {}
+  const found: Record<string, Item> = {}
+  const want = new Set(items)
+  for (const s of state.sequences.values())
+    for (const t of s.tracks) {
+      itemCounts[`${s.id}/${t.id}`] = t.items.length
+      for (const it of t.items) if (want.has(it.id)) found[it.id] = it
+    }
+  return jsonify({ itemCounts, items: found }) as Record<string, Json>
+}
+
+export function runOpsCase(c: Omit<OpsCase, 'expect'>): Record<string, Json> {
+  const state = toOpState(c.state)
+  const locks = new Map(Object.entries(structuredClone(c.locks ?? {})))
+  const r = applyOps(state, structuredClone(c.ops), structuredClone(c.actor), locks)
+  if (!r.ok) return jsonify({ error: r.error.item === undefined ? { code: r.error.code } : { code: r.error.code, item: r.error.item } }) as Record<string, Json>
+  const out: Record<string, unknown> = {}
+  if (c.probe) Object.assign(out, probeOf(r.state, c.probe.items))
+  else out.state = toWire(r.state)
+  out.inverse = r.inverse
+  out.touched = r.touched
+  out.dirtySequences = r.dirtySequences
+  return jsonify(out) as Record<string, Json>
+}
+
+export function runHistoryCase(c: Omit<HistoryCase, 'expect'>): Record<string, Json> {
+  const state = toOpState(c.state)
+  const versions = new Map<string, number>()
+  for (const seq of state.sequences.values()) for (const t of seq.tracks) for (const it of t.items) versions.set(it.id, it.version)
+  const h = new History(structuredClone(c.history.entries) as never, structuredClone(c.history.runs) as never)
+  let plan
+  try {
+    plan = h.undoPlan(structuredClone(c.target), (id) => versions.get(id), c.withState ? state : undefined)
+  } catch {
+    return { throws: true }
+  }
+  // Same decision the core's undo makes: conflicts without force apply nothing.
+  const applied = plan.conflicts.length === 0 || c.force
+  const out: Record<string, unknown> = { ops: plan.ops, conflicts: plan.conflicts, applied }
+  if (!applied) return jsonify({ ...out, undone: 0, markedUndone: [], state: toWire(state) }) as Record<string, Json>
+  out.undone = plan.ops.reduce((n, op) => n + (op.op === 'restoreItems' ? op.items.length : 0), 0)
+  out.markedUndone = h.markUndone(c.target).map((e) => e.id)
+  if (plan.ops.length === 0) return jsonify({ ...out, state: toWire(state) }) as Record<string, Json>
+  const r = applyOps(state, plan.ops, UNDO_ACTOR, new Map())
+  if (!r.ok) {
+    const { markedUndone: _m, undone: _u, ...rest } = out
+    return jsonify({ ...rest, error: r.error.item === undefined ? { code: r.error.code } : { code: r.error.code, item: r.error.item } }) as Record<string, Json>
+  }
+  return jsonify({ ...out, inverse: r.inverse, touched: r.touched, state: toWire(r.state) }) as Record<string, Json>
+}
+
+export function runResolveCase(c: Omit<ResolveCase, 'expect'>): Record<string, Json> {
+  const seqs = new Map(structuredClone(c.sequences).map((s) => [s.id, s]))
+  try {
+    const layers = resolveTimeline(structuredClone(c.project), seqs, c.sequence, { ...c.range }, c.projectDir)
+    return jsonify({ layers }) as Record<string, Json>
+  } catch (e) {
+    return jsonify({ error: { code: (e as { code?: string }).code ?? 'Unknown' } }) as Record<string, Json>
+  }
+}

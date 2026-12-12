@@ -1,0 +1,601 @@
+#![allow(dead_code)]
+//! Test harness: a started core on port 0 with a temp OVS home, and a raw HTTP/1.1 client (exact paths and Host
+//! headers: no URL normalization, so `/%61pi/...` and `/media/asset/..` reach the server as written).
+pub mod fake_acp;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use futures::StreamExt;
+use ovs_core::{CoreHandle, CoreOpts, resolve_scene_runtime, start_core};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+/// A temp folder removed on drop.
+pub struct Tmp(pub PathBuf);
+
+impl Tmp {
+    pub fn new(prefix: &str) -> Tmp {
+        let d = std::env::temp_dir().join(format!(
+            "{prefix}{}-{:08x}",
+            std::process::id(),
+            fastrand::u32(..)
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        Tmp(d)
+    }
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .to_path_buf()
+}
+
+pub fn fixtures() -> PathBuf {
+    repo_root().join("tests").join("fixtures")
+}
+
+#[derive(Debug)]
+pub struct Resp {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Resp {
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+    pub fn header(&self, name: &str) -> Option<String> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+    }
+}
+
+fn dechunk(mut b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(i) = b.windows(2).position(|w| w == b"\r\n") {
+        let n = usize::from_str_radix(
+            std::str::from_utf8(&b[..i])
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .trim(),
+            16,
+        )
+        .unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&b[i + 2..i + 2 + n]);
+        b = &b[i + 2 + n + 2..];
+    }
+    out
+}
+
+/// One request on a fresh connection. A `host` header in `headers` replaces the default `127.0.0.1:<port>`.
+pub async fn http(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> Resp {
+    let mut req = format!("{method} {path} HTTP/1.1\r\nconnection: close\r\n");
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+        req.push_str(&format!("host: 127.0.0.1:{port}\r\n"));
+    }
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if let Some(b) = body {
+        req.push_str(&format!(
+            "content-type: application/json\r\ncontent-length: {}\r\n",
+            b.len()
+        ));
+    } else if method != "GET" {
+        req.push_str("content-length: 0\r\n");
+    }
+    req.push_str("\r\n");
+    exchange(port, req, body.unwrap_or_default()).await
+}
+
+/// A request with exactly the given headers (plus Host, unless given, and `connection: close`) and body bytes.
+pub async fn http_raw(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Resp {
+    let mut req = format!("{method} {path} HTTP/1.1\r\nconnection: close\r\n");
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+        req.push_str(&format!("host: 127.0.0.1:{port}\r\n"));
+    }
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    exchange(port, req, body).await
+}
+
+/// Writes the request (a server that answers early may stop reading: write errors are ignored) and reads the
+/// response until the server closes.
+async fn exchange(port: u16, head: String, body: &[u8]) -> Resp {
+    let s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let (mut rd, mut wr) = s.into_split();
+    let body = body.to_vec();
+    let writer = tokio::spawn(async move {
+        if wr.write_all(head.as_bytes()).await.is_ok() {
+            let _ = wr.write_all(&body).await;
+        }
+        wr
+    });
+    let mut buf = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        match rd.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+    writer.abort();
+    let split = buf
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("response head");
+    let head = String::from_utf8_lossy(&buf[..split]).into_owned();
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    let mut body = buf[split + 4..].to_vec();
+    if headers
+        .iter()
+        .any(|(k, v)| k == "transfer-encoding" && v.contains("chunked"))
+    {
+        body = dechunk(&body);
+    }
+    Resp {
+        status,
+        headers,
+        body,
+    }
+}
+
+pub fn human() -> Value {
+    json!({ "kind": "human", "name": "josh" })
+}
+pub fn agent() -> Value {
+    json!({ "kind": "agent", "name": "claude" })
+}
+
+pub fn asset_json() -> Value {
+    json!({
+        "id": "av", "path": "media/a.mp4", "kind": "video", "durationFrames": 100_000, "srcFps": 30, "width": 640,
+        "height": 360, "hasAudio": false, "vfr": false, "proxy": null, "meta": {}
+    })
+}
+
+pub fn transform() -> Value {
+    json!({ "x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1 })
+}
+
+pub fn clip_op(seq: &str, track: &str, id: &str, start: i64, len: i64) -> Value {
+    json!({
+        "op": "addItem", "sequence": seq, "track": track,
+        "item": { "id": id, "type": "clip", "start": start, "asset": "av", "in": 0, "out": len, "volumeDb": 0, "transform": transform() }
+    })
+}
+
+pub struct Core {
+    pub h: Option<CoreHandle>,
+    pub port: u16,
+    pub token: String,
+    pub media_token: String,
+    pub home: Tmp,
+    pub tmp: Tmp,
+}
+
+#[derive(Default)]
+pub struct Boot {
+    pub studio_dist: Option<PathBuf>,
+    pub project_dir: Option<PathBuf>,
+    /// Default: `resolve_scene_runtime()`.
+    pub scene_runtime: Option<PathBuf>,
+    /// Starts background agents; default the real spawner.
+    pub spawner: Option<std::sync::Arc<dyn ovs_core::Spawner>>,
+    /// Prefix of the temp OVS home folder (default `ovs-home-`).
+    pub home_prefix: Option<&'static str>,
+    /// Where the in-app agent's Node and adapters are (default: `<temp home>/agents`, nothing installed).
+    pub agent_runtime: Option<ovs_core::acp_launch::AcpRuntime>,
+    /// The agents' keys (default: in memory; tests never touch the real keychain).
+    pub secrets: Option<std::sync::Arc<dyn ovs_core::secrets::Secrets>>,
+    /// An existing OVS home (a "next launch" on the same home); default a new temp one.
+    pub home: Option<Tmp>,
+    /// The generator (default: the workspace recipes, nothing installed, real downloads never started by tests).
+    pub models: Option<std::sync::Arc<ovs_core::models::Models>>,
+    /// Reads Hugging Face with a bearer (default: real HTTPS).
+    pub fetch: Option<std::sync::Arc<dyn ovs_core::agent_install::Fetch>>,
+}
+
+impl Core {
+    pub async fn boot() -> Core {
+        Self::boot_with(Boot {
+            studio_dist: None,
+            project_dir: None,
+            ..Default::default()
+        })
+        .await
+    }
+
+    pub async fn boot_with(b: Boot) -> Core {
+        let home = b
+            .home
+            .unwrap_or_else(|| Tmp::new(b.home_prefix.unwrap_or("ovs-home-")));
+        let h = start_core(CoreOpts {
+            port: Some(0),
+            project_dir: b.project_dir,
+            studio_dist: b.studio_dist,
+            scene_runtime: b.scene_runtime.unwrap_or_else(resolve_scene_runtime),
+            ovs_home: Some(home.path().to_path_buf()),
+            spawner: b.spawner,
+            agent_runtime: b.agent_runtime,
+            secrets: Some(b.secrets.unwrap_or_else(|| {
+                std::sync::Arc::new(ovs_core::secrets::MemorySecrets::default())
+            })),
+            install_ffmpeg: false,
+            crash_reports: false,
+            models: b.models,
+            fetch: b.fetch,
+        })
+        .await
+        .unwrap();
+        Core {
+            port: h.port,
+            token: h.token.clone(),
+            media_token: h.media_token.clone(),
+            h: Some(h),
+            home,
+            tmp: Tmp::new("ovs-core-"),
+        }
+    }
+
+    pub fn handle(&self) -> &CoreHandle {
+        self.h.as_ref().unwrap()
+    }
+
+    pub async fn close(&mut self) {
+        if let Some(h) = self.h.take() {
+            h.shutdown().await.unwrap();
+        }
+    }
+
+    pub async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Resp {
+        let b = body.map(|v| serde_json::to_vec(v).unwrap());
+        http(self.port, method, path, headers, b.as_deref()).await
+    }
+
+    /// /api with the Bearer API token; /media with the media token (?mt=), per R25.
+    pub async fn api(&self, method: &str, path: &str, body: Option<Value>) -> Resp {
+        if path.starts_with("/media/") {
+            let sep = if path.contains('?') { '&' } else { '?' };
+            let p = format!("{path}{sep}mt={}", self.media_token);
+            return self.raw(method, &p, &[], body.as_ref()).await;
+        }
+        let bearer = format!("Bearer {}", self.token);
+        self.raw(method, path, &[("authorization", &bearer)], body.as_ref())
+            .await
+    }
+
+    pub async fn get(&self, path: &str) -> Resp {
+        self.api("GET", path, None).await
+    }
+
+    pub async fn post(&self, path: &str, body: Value) -> Resp {
+        self.api("POST", path, Some(body)).await
+    }
+
+    /// Creates a project (in a folder named `내 프로젝트`) with one video asset; returns (dir, seq id, V1 id).
+    pub async fn with_project(&self) -> (PathBuf, String, String) {
+        let dir = self
+            .tmp
+            .path()
+            .join(format!("{:06x}", fastrand::u32(..0xffffff)))
+            .join("내 프로젝트");
+        let c = self
+            .post("/api/project/create", json!({ "dir": dir, "name": "Test" }))
+            .await;
+        assert_eq!(c.status, 200, "{}", c.text());
+        let p = self.get("/api/project").await.json();
+        let seq = p["project"]["mainSequence"].as_str().unwrap().to_string();
+        let s = self.get(&format!("/api/sequence/{seq}")).await.json();
+        let v1 = s["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["kind"] == "video")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let a = self
+            .post(
+                "/api/ops",
+                json!({ "actor": human(), "ops": [{ "op": "addAsset", "asset": asset_json() }] }),
+            )
+            .await;
+        assert_eq!(a.status, 200, "{}", a.text());
+        (dir, seq, v1)
+    }
+
+    pub async fn ws(&self, path: &str) -> Result<Ws, u16> {
+        let stream = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
+        let url = format!("ws://127.0.0.1:{}{path}", self.port);
+        let req = url.into_client_request().unwrap();
+        match tokio_tungstenite::client_async(req, stream).await {
+            Ok((ws, resp)) => {
+                assert_eq!(resp.status().as_u16(), 101);
+                Ok(Ws { ws })
+            }
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) => Err(r.status().as_u16()),
+            Err(e) => panic!("ws: {e}"),
+        }
+    }
+
+    pub async fn events(&self) -> Ws {
+        self.ws(&format!("/api/events?token={}", self.token))
+            .await
+            .expect("ws open")
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        // Tests call close() when they check shutdown; otherwise dropping the handle stops serving.
+        self.h.take();
+    }
+}
+
+pub struct Ws {
+    pub ws: tokio_tungstenite::WebSocketStream<TcpStream>,
+}
+
+impl Ws {
+    /// The next event matching `f` (10 s timeout).
+    pub async fn wait_for(&mut self, f: impl Fn(&Value) -> bool) -> Value {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let m = tokio::time::timeout_at(deadline, self.ws.next())
+                .await
+                .expect("timed out waiting for an event")
+                .expect("ws ended")
+                .expect("ws error");
+            if let Message::Text(t) = m {
+                let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                if f(&v) {
+                    return v;
+                }
+            }
+        }
+    }
+
+    /// Every event that arrives within `ms`.
+    pub async fn collect(&mut self, ms: u64) -> Vec<Value> {
+        let mut out = Vec::new();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(ms);
+        while let Ok(Some(Ok(m))) = tokio::time::timeout_at(deadline, self.ws.next()).await {
+            if let Message::Text(t) = m {
+                out.push(serde_json::from_str(t.as_str()).unwrap());
+            }
+        }
+        out
+    }
+}
+
+pub fn items_of(seq: &Value) -> Vec<Value> {
+    seq["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|t| t["items"].as_array().unwrap().clone())
+        .collect()
+}
+
+pub fn ids_of(seq: &Value) -> Vec<String> {
+    items_of(seq)
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+pub fn enc(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+// --- fake child processes (agents) --------------------------------------------------------------------------
+
+/// One spawn seen by [`FakeSpawner`]: what was asked for, and handles to drive the fake child.
+pub struct FakeCall {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    stdout: tokio::sync::Mutex<Option<tokio::io::DuplexStream>>,
+    stderr: tokio::sync::Mutex<Option<tokio::io::DuplexStream>>,
+    exit: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<Option<i32>>>>,
+    pub killed: std::sync::atomic::AtomicBool,
+}
+
+impl FakeCall {
+    pub async fn write_stdout(&self, s: &str) {
+        if let Some(w) = self.stdout.lock().await.as_mut() {
+            w.write_all(s.as_bytes()).await.unwrap();
+        }
+    }
+    pub async fn write_stderr(&self, s: &str) {
+        if let Some(w) = self.stderr.lock().await.as_mut() {
+            w.write_all(s.as_bytes()).await.unwrap();
+        }
+    }
+    /// Ends the output streams, then exits with `code` a moment later (like the TS FakeChild).
+    pub async fn finish(&self, code: i32) {
+        self.stdout.lock().await.take();
+        self.stderr.lock().await.take();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        if let Some(tx) = self.exit.lock().unwrap().take() {
+            let _ = tx.send(Some(code));
+        }
+    }
+}
+
+struct FakeChild {
+    call: std::sync::Arc<FakeCall>,
+    rx: Option<tokio::sync::oneshot::Receiver<Option<i32>>>,
+}
+
+impl ovs_core::process::ChildProc for FakeChild {
+    fn wait(&mut self) -> ovs_core::process::BoxFuture<'_, std::io::Result<Option<i32>>> {
+        Box::pin(async move {
+            match self.rx.take() {
+                Some(rx) => Ok(rx.await.unwrap_or(None)),
+                None => Ok(None),
+            }
+        })
+    }
+    fn start_kill(&mut self) -> std::io::Result<()> {
+        self.call
+            .killed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut g) = self.call.stdout.try_lock() {
+            g.take();
+        }
+        if let Ok(mut g) = self.call.stderr.try_lock() {
+            g.take();
+        }
+        if let Some(tx) = self.call.exit.lock().unwrap().take() {
+            let _ = tx.send(None);
+        }
+        Ok(())
+    }
+}
+
+/// Records every spawn and hands back a child the test drives (stdout/stderr lines, exit code).
+#[derive(Default)]
+pub struct FakeSpawner {
+    pub calls: std::sync::Mutex<Vec<std::sync::Arc<FakeCall>>>,
+}
+
+impl FakeSpawner {
+    pub fn new() -> std::sync::Arc<FakeSpawner> {
+        std::sync::Arc::new(FakeSpawner::default())
+    }
+    pub fn calls(&self) -> Vec<std::sync::Arc<FakeCall>> {
+        self.calls.lock().unwrap().clone()
+    }
+    /// Waits until `n` spawns happened; returns them.
+    pub async fn wait_calls(&self, n: usize) -> Vec<std::sync::Arc<FakeCall>> {
+        until("the spawn", || self.calls().len() >= n).await;
+        self.calls()
+    }
+}
+
+impl ovs_core::Spawner for FakeSpawner {
+    fn spawn(&self, spec: &ovs_core::SpawnSpec) -> std::io::Result<ovs_core::process::Spawned> {
+        let (out_w, out_r) = tokio::io::duplex(64 * 1024);
+        let (err_w, err_r) = tokio::io::duplex(64 * 1024);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let call = std::sync::Arc::new(FakeCall {
+            program: spec.program.to_string_lossy().into_owned(),
+            args: spec
+                .args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+            cwd: spec.cwd.clone(),
+            stdout: tokio::sync::Mutex::new(Some(out_w)),
+            stderr: tokio::sync::Mutex::new(Some(err_w)),
+            exit: std::sync::Mutex::new(Some(tx)),
+            killed: std::sync::atomic::AtomicBool::new(false),
+        });
+        self.calls.lock().unwrap().push(call.clone());
+        Ok(ovs_core::process::Spawned {
+            stdin: None,
+            stdout: Some(Box::new(out_r)),
+            stderr: Some(Box::new(err_r)),
+            child: Box::new(FakeChild { call, rx: Some(rx) }),
+        })
+    }
+}
+
+/// Polls `f` every 10 ms until it holds (10 s timeout).
+pub async fn until(what: &str, f: impl Fn() -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !f() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The comments of a sequence in the open project.
+pub fn comments_of(core: &Core, seq: &str) -> Vec<ovs_project::Comment> {
+    let (_, state) = core.handle().service().require().unwrap();
+    state.sequences[seq].comments.clone()
+}
+
+pub fn status_of(core: &Core, seq: &str, id: &str) -> String {
+    let c = comments_of(core, seq);
+    let c = c.iter().find(|c| c.id == id).expect("comment");
+    serde_json::to_value(c.status)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// `node` must be on PATH for the fake agent scripts (P24: fail loudly).
+pub fn node() -> PathBuf {
+    which_node().expect("node must be on PATH for the fake agent tests")
+}
+
+fn which_node() -> Option<PathBuf> {
+    ovs_core::process::resolve_program(std::ffi::OsStr::new("node"), None, None).ok()
+}

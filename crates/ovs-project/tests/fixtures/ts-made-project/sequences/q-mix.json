@@ -1,0 +1,115 @@
+{
+  "id": "q-mix",
+  "name": "Mix 믹스",
+  "tracks": [
+    {
+      "id": "tm-v1",
+      "kind": "video",
+      "name": "V1",
+      "muted": false,
+      "items": [
+        {
+          "id": "s1",
+          "type": "scene",
+          "start": 0,
+          "version": 1,
+          "src": "scenes/title.tsx",
+          "duration": 60,
+          "props": {
+            "title": "안녕"
+          },
+          "transform": {
+            "x": 0,
+            "y": 0,
+            "scale": 1,
+            "rotation": 0,
+            "opacity": 1
+          }
+        },
+        {
+          "id": "x1",
+          "type": "clip",
+          "start": 60,
+          "version": 1,
+          "asset": "a1",
+          "in": 100,
+          "out": 130,
+          "volumeDb": 0,
+          "transform": {
+            "x": 0,
+            "y": 0,
+            "scale": 1,
+            "rotation": 0,
+            "opacity": 1
+          }
+        },
+        {
+          "id": "n1",
+          "type": "sequence",
+          "start": 100,
+          "version": 1,
+          "sequence": "q-inner",
+          "in": 0,
+          "out": 30
+        }
+      ]
+    },
+    {
+      "id": "tm-a1",
+      "kind": "audio",
+      "name": "A1",
+      "muted": false,
+      "items": [
+        {
+          "id": "xa",
+          "type": "clip",
+          "start": 0,
+          "version": 1,
+          "asset": "a1",
+          "in": 0,
+          "out": 45,
+          "volumeDb": 0,
+          "transform": {
+            "x": 0,
+            "y": 0,
+            "scale": 1,
+            "rotation": 0,
+            "opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "tm-cc",
+      "kind": "caption",
+      "name": "CC",
+      "muted": false,
+      "items": [
+        {
+          "id": "cap0",
+          "type": "caption",
+          "start": 10,
+          "version": 1,
+          "duration": 30,
+          "text": "안녕 Hello",
+          "style": "default"
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "id": "mk-c",
+      "at": 0,
+      "label": "Start",
+      "kind": "chapter"
+    },
+    {
+      "id": "mk-m",
+      "at": 50,
+      "label": "Check",
+      "kind": "marker"
+    }
+  ],
+  "comments": []
+}

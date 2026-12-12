@@ -1,0 +1,31 @@
+{
+ "id": "lora-library/B-LoRA-teddybear",
+ "sha": "0000000000000000000000000000000000000000",
+ "gated": false,
+ "library_name": "diffusers",
+ "downloads": 100,
+ "pipeline_tag": "text-to-image",
+ "tags": [
+  "diffusers",
+  "lora"
+ ],
+ "_note": "Derived by hand from the real listing of lora-library/B-LoRA-teddybear (weights renamed to .bin): the Hub API was rate-limiting when no real bin-only LoRA repository had been found.",
+ "cardData": {
+  "license": "mit",
+  "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1500
+  },
+  {
+   "rfilename": "README.md",
+   "size": 900
+  },
+  {
+   "rfilename": "pytorch_lora_weights.bin",
+   "size": 116000000
+  }
+ ]
+}

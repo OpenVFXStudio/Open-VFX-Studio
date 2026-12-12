@@ -1,0 +1,133 @@
+<!-- ovs-guide: {"title":"Making media with models","about":"Generating images, video and captions with local models (list_models, install_model, find_models, install_hf_model, generate), and making a model OVS cannot run yet work (write_model); making a generated asset again from its recipe card (get_recipe, make_again); looks, saved sets of ingredients (list_looks, save_look, update_look, rename_look, generate with look); where pipelines and techniques start (get_guide(\"pipelines\"))."} -->
+# Making media with models
+
+Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?)` shows what can run here
+("text-to-image", "text-to-video", "speech-to-text"), installed or not, its size and inputs. Its own models make no
+audio (music, sound effects, voice; generated video has no sound). `install_model(id)` installs
+one (tell the user the download size; free reviewed models need no extra permission). When none fits,
+Before `generate`, read the model's `guide` and `promptNotes` in `list_models` and write the prompt and inputs the way
+they say (both come from the model's official documentation). When a model has no `promptNotes` (or its `guide` is
+empty), read its documentation first (the model card, the maker's prompting guide: prompt structure, length, words
+that help or hurt, recommended settings) and save that advice with `set_model_guide(model, notes)`, with the link.
+Every agent after you reads it in `list_models`. Voice lines a model makes can come out at very
+different loudness (20 dB apart): after adding narration, or when the user says lines are too quiet or too loud, call
+`level_audio` on the narration track (or the clips) to set every line to one loudness. `find_models(capability?, query?)` also searches Hugging Face (masks/SAM, depth, background removal, more) and gives
+each model's status on this PC; install only `installable` or `slow` ones, and never try to get around a refusal.
+A model OVS has not verified goes through `install_hf_model(repo)`: OVS asks the user in the studio, so tell them what
+you asked for and why, and check `list_models` once they answered. For a Hugging Face image or video model (or
+whether one runs on this PC), follow `get_guide("bring-models-in")` first: `inspect_model` says how it runs here and
+which version to take before anything downloads. For a LoRA, ControlNet or IP-Adapter, follow
+`get_guide("addons")`; `generate(model, inputs, addons?)`
+starts a job; `get_job` gives the new asset ids (put them on the timeline with `add_clip`) or, for captions, how many
+caption items were added under the clip they came from. Write prompts as full sentences: subject, action, setting,
+light, camera.
+
+**How OVS runs models.** Some models (Z-Image Turbo today) run in OVS's model engine, which keeps them loaded:
+- Only the first `generate` after a while is slow (loading, tens of seconds); the next ones start in seconds. Make
+  several in a row when that helps (variations with different seeds, every shot of a list) rather than one at a time
+  with long pauses. After the idle time the user set (15 minutes by default) OVS unloads them.
+- OVS picks the version of each part that fits this PC's GPU (full precision, FP8 or GGUF) at install and at every
+  run; `list_models` already judges a model by that. You choose nothing: never ask the user about precision.
+- `fit: "tight"` in `list_models` (`slow` in `find_models`) means it runs with part of the model kept in system
+  memory (minutes, not seconds): tell the user before a long batch.
+- `get_status` has `engine`: `parts` (what is loaded, where, its size), `busy` while a generation runs,
+  `installing` while a model is being installed (generations wait for it). Other GPU work (masks, the Select tool)
+  takes the GPU from the engine by itself.
+- A model's `note` in `list_models` / `find_models` is a caution to pass on (e.g. an agent-made model that loads
+  its decoder in half precision, which adds hiss or banding): offer to fix it with `write_model`.
+
+**Recipe cards (making it again).** Every picture or video `generate` makes keeps a recipe card in its asset
+(`meta.recipe`): the model and its version, the variant of each part that ran, the add-ons, every input (assets by id),
+the seed and size. `get_recipe(asset)` shows it (with `made`, what was asked); an asset OVS did not generate, or one made
+before cards, has none and cannot be made again. `make_again(asset, mode)` runs the card again as a new, undoable asset:
+`exact` (the same model, inputs, seed, add-ons and part versions), `more` (`count` 1 to 4, new seeds: "more like this") or
+`change` (`inputs` laid over the card's, e.g. a new `prompt`: "change the prompt"). It answers the job like `generate`
+(`more` with several: `id` is the first, `jobs` has every id; wait for each with `get_job`), so it is a `run_chain`
+step (inside a chain `count` must be 1: a step waits for one job). Use it instead of `generate` when the user says "again", "more like this" or "same but ...": you need not
+copy the inputs. A refusal says what is missing: install the model or add-on, an input picture that is gone (use
+`change` with assets that exist), a guide map that is gone (`change` cannot bring it back: make a new map with
+`make_control_map` and call `generate` with the card's settings and the new map, or `generate` without that guide), or a part version that is not installed: install that version (`install_hf_model(repo, version)` for
+a Hugging Face model, once the user agreed to the download) or, for `exact` only, pass `allowNotExact: true`, which
+runs the best one installed. The new asset's card (`get_recipe`) says when it may differ from its source:
+`notExact` (a part ran on another variant than the card's) and `approximate`: `familyChanged` (the model family's code
+changed), `addonChanged` (an add-on was reinstalled at another version), `noSeed` (the card had no seed, so the engine
+picked one) or `olderEngine` (the Python packages changed). Tell the user in plain words when either is set.
+
+**Looks.** A look is a named set of ingredients kept for every project: a model, add-ons with strengths, a style text
+joined to prompts, reference pictures and default settings. `list_looks` shows them (and, for this project, which
+version it uses: when that is an older one, its ingredients are what you see, and `next` says so). Save one from a result the user likes (`save_look({name, from: {asset}})`: it takes the card's model,
+add-ons, guide and reference pictures and settings, not the prompt or seed) or from ingredients (`save_look({name, model,
+addons?, style?: {before?, after?}, references?: [asset ids or {asset, addon}], defaults?})`; the pictures are image
+assets of the open project and are copied into the look; each goes to a ControlNet or IP-Adapter among `addons`, one
+picture each, named with `{asset, addon}` when two could take it: a picture no add-on takes is refused). Saved from a
+picture made with a look, the new look keeps that look's style text. A name that exists is refused: ask the user before
+`overwrite: true`, which saves its next version and keeps the old one. Use a look with `generate({look, inputs})`: leave
+`model` out (a look belongs to one model; another is refused), and your `inputs` and `addons` win over the look's; the
+look's style text is joined around your prompt. The first generation with a look pins its version for the project, so
+later ones stay the same even when the look is saved again; `list_looks` shows `updateAvailable` and `update_look`
+moves the project to the newest version (new generations only; existing assets keep their cards): offer it, do not
+do it unasked. The answer's `look` says what the look did and `tell` lists what to pass on to the user:
+`without` (add-ons left out because they were missing or do not fit the model: only with `withoutMissing: true`, which you use only after the
+user agreed), `notExact` (the pinned model versions were not all installed, so the best installed ran), `familyChanged`
+(the model's code changed since the project started using the look, so results may differ) and `droppedDefaults` (a
+default the model no longer takes). A refusal says what to do: `LookAddonMissing` (install the add-on or ask about
+`withoutMissing`), `ModelNotInstalled` (install the look's model), `LookDeleted` (the user deleted it: generate without
+`look`, or save a new look). `rename_look({look, name})` changes a look's name only (its id stays): when the user asks.
+Only the user deletes looks.
+
+**Pipelines and techniques.** When one model (with add-ons) or a look cannot make it (several models in a row, a step
+between them, frames made into a video), write a pipeline: Python code OVS runs in its engine (`run_pipeline`). Keep
+one that worked as a technique the user can run again (`save_technique`, `list_techniques`, `run_technique`). Read
+`get_guide("pipelines")` first.
+
+**Making a model work (write_model).** When the user wants something no model in `list_models` or `find_models` makes
+(e.g. music or voice), you can make one run on this PC:
+1. Find a model on Hugging Face (`find_models(query)`) and read its official documentation (the model card, the
+   repository README): its licence, how to use it, its recommended settings, how to prompt it, every repository file
+   it loads and every Python package it needs. A gated model (Hugging Face asks for an account and for accepting its terms) works only from its official repository and once the user has connected their account: see "Gated models" below.
+2. Tell the user which model, its licence (say if it is not for commercial use) and its size, and ask to go ahead.
+3. `write_model(recipe, adapter, example)`. The recipe lists everything it downloads:
+   - `files`: each repository with `allow` patterns made of file names and `*` only (`"*.json"`,
+     `"text_encoder/*"`; no `?`, `[ ]` or a trailing `/`), so the user sees exactly what downloads;
+   - `python.packages`: package names with versions (no pip options, no torch or torchvision);
+   - `python.torch` (true or false) and, only if the model needs a specific one, `python.torchVersion`: OVS
+     installs PyTorch built for this GPU.
+
+   - `inputs`: each `{id, type, label, ...}` with `type` one of `text`, `asset`, `choice` (with `options`), `integer`
+     or `number`; any other type is refused. A file the user picks (a voice sample, a picture, a video) is
+     `"asset"`, never `"audio"` or `"image"` (add `accepts: ["audio"]` to limit its kind). An asset input reaches
+     `generate(inputs, ...)` as a dict, not a path: `{"asset": "<id>", "path": "<absolute file path>"}`; read
+     `inputs["voice"]["path"]`. Make an asset input optional (not `required`) so the example's try can run without it.
+
+   - `guide`: how to use and prompt it, from that documentation (prompt style and language, recommended settings,
+     what it is bad at), with the link. Every agent that uses the model later reads it.
+
+   The adapter applies the documentation's recommended settings, defines `generate(inputs, out, report)`, writes its files into `out` (nowhere else) and returns
+   `{"kind": ..., "files": [names in out]}`. Load model files with `ovs_engine.util.model_dir(repo)` (runs are
+   offline: anything the recipe does not list fails), and use `ovs_engine.util.ffmpeg()`, never an ffmpeg from pip.
+   Load the decoder (VAE or vocoder) in float32 (`torch.float32`), never bfloat16 or float16: in half precision it
+   adds noise (hiss in audio, banding in pictures). The rest of the model may stay in half precision.
+4. OVS asks the user (`waitingForUser`): tell them and wait. Then `get_status` / `get_job` on the install job:
+   `works: true` with what the try made, or the error and `logTail`. While it is being made, fix and call
+   `write_model` again with the same id: a fix that downloads nothing new goes straight to a try; one that downloads
+   more asks the user again. If the answer has a `note` saying your version was not taken, the previous one is still being
+   tried: wait for that job, then call again. Any other note is advice (the model still goes on). Never get around a refusal.
+5. Once it works it is a model like any other (`list_models` shows it; one not working yet shows its last error):
+   `generate`, and put audio on an audio track with `add_clip`. Any later change to a working model asks the user
+   again; until they allow and it works, the working version stays in use.
+
+**Gated models (an account needed).** Some models (FLUX.1 [dev] and others) are gated: Hugging Face lets only a signed-in
+user who accepted the model's terms download them. `find_models` shows `needsAccount`. `install_model`,
+`install_hf_model` and `write_model` answer at once with `NeedsAccount`, `AcceptTerms` or `NoGatedAccess` (with
+`url` and `settings` when there is one); a download Hugging Face refuses later fails its job, and `get_job` shows
+`errorCode` (with `errorUrl` and `errorSettings`, each only when set):
+- `NeedsAccount`: no Hugging Face account is connected, or (no url) its connection stopped working. Ask the user to
+  open Settings › Accounts and press "Sign in with Hugging Face" (their default browser opens; "Use a token instead"
+  is the fallback), and to accept the model's terms on its page (the url, when there is one). Then try again.
+- `AcceptTerms`: the account is connected but has not accepted this model's terms. Ask the user to open the model's page
+  (the url), read the terms and accept them with their account, then try again.
+- `NoGatedAccess`: the connected token cannot download gated models. Ask the user to sign in again in Settings ›
+  Accounts, or to make a token with "Read access to public gated repositories", then try again.
+- Never ask for the token in chat and never put one in a recipe, adapter or message: the user connects in Settings only.
+- Never get around a gate with a community re-upload of the same model; use the official repository or another model.
+- A gated model that is already installed keeps working if the user disconnects; only new downloads need the account.

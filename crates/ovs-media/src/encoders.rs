@@ -1,0 +1,187 @@
+use crate::bin::{ffmpeg_path, os, run};
+use crate::{MediaError, Result, RunOpts};
+use std::collections::HashSet;
+use std::future::Future;
+use tokio::sync::Mutex;
+
+/// Allowed H.264 encoders, in preference order. Never libx264/libx265 (LGPL build).
+pub const H264_CANDIDATES: [&str; 4] = ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Encoders {
+    /// The preferred usable H.264 encoder, or empty when none works.
+    pub h264: String,
+    pub available: Vec<String>,
+}
+
+pub fn pick_h264(e: &Encoders) -> &str {
+    &e.h264
+}
+
+static CACHE: Mutex<Option<Encoders>> = Mutex::const_new(None);
+
+/// Cached after the first success; a failed detection (ffmpeg missing or broken) is not cached.
+pub async fn detect_encoders() -> Result<Encoders> {
+    cached_detect(&CACHE, detect).await
+}
+
+pub(crate) async fn cached_detect<F, Fut>(cache: &Mutex<Option<Encoders>>, f: F) -> Result<Encoders>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<Encoders>>,
+{
+    let mut guard = cache.lock().await;
+    if let Some(e) = guard.as_ref() {
+        return Ok(e.clone());
+    }
+    let e = f().await?;
+    *guard = Some(e.clone());
+    Ok(e)
+}
+
+/// Encoder name from one `ffmpeg -encoders` line: `^\s*[VAS][\w.]{5}\s+(\S+)`.
+fn encoder_name(line: &str) -> Option<&str> {
+    let l = line.trim_start();
+    let mut it = l.char_indices();
+    let (_, first) = it.next()?;
+    if !matches!(first, 'V' | 'A' | 'S') {
+        return None;
+    }
+    let mut end = first.len_utf8();
+    for _ in 0..5 {
+        let (i, c) = it.next()?;
+        if !(c.is_alphanumeric() || c == '_' || c == '.') {
+            return None;
+        }
+        end = i + c.len_utf8();
+    }
+    let rest = &l[end..];
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    rest.split_whitespace().next()
+}
+
+async fn detect() -> Result<Encoders> {
+    let ffmpeg = ffmpeg_path()?;
+    let out = run(
+        &ffmpeg,
+        &[os("-hide_banner"), os("-encoders")],
+        RunOpts::default(),
+    )
+    .await?;
+    let listed: HashSet<&str> = out.stdout.lines().filter_map(encoder_name).collect();
+    let mut available = Vec::new();
+    for enc in H264_CANDIDATES {
+        if !listed.contains(enc) {
+            continue;
+        }
+        let probe_args = [
+            "-hide_banner",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=256x256:r=30:d=0.2",
+            "-frames:v",
+            "1",
+            "-c:v",
+            enc,
+            "-f",
+            "null",
+            "-",
+        ]
+        .map(os);
+        // listed but not usable on this machine (no GPU / driver)
+        if run(&ffmpeg, &probe_args, RunOpts::default()).await.is_ok() {
+            available.push(enc.to_string());
+        }
+    }
+    Ok(Encoders {
+        h264: available.first().cloned().unwrap_or_default(),
+        available,
+    })
+}
+
+/// Encoder-specific quality args for preview proxies.
+pub fn proxy_encoder_args(enc: &str) -> Result<Vec<String>> {
+    let a: &[&str] = match enc {
+        "h264_nvenc" => &["-preset", "p4", "-rc", "vbr", "-cq", "28", "-b:v", "0"],
+        "h264_qsv" => &["-global_quality", "28"],
+        "h264_amf" => &[
+            "-quality", "balanced", "-rc", "cqp", "-qp_i", "28", "-qp_p", "28",
+        ],
+        "libopenh264" => &["-b:v", "2M"],
+        _ => return Err(MediaError::EncoderNotAllowed(enc.to_string())),
+    };
+    Ok(["-c:v", enc]
+        .iter()
+        .chain(a)
+        .map(|s| s.to_string())
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_encoder_lines() {
+        assert_eq!(
+            encoder_name(" V....D libopenh264          OpenH264 H.264"),
+            Some("libopenh264")
+        );
+        assert_eq!(
+            encoder_name(" V....D h264_nvenc           NVIDIA"),
+            Some("h264_nvenc")
+        );
+        assert_eq!(
+            encoder_name(" A....D aac                  AAC"),
+            Some("aac")
+        );
+        assert_eq!(encoder_name(" ------"), None);
+        assert_eq!(encoder_name("Encoders:"), None);
+    }
+
+    #[test]
+    fn pick_order_and_args_never_libx264() {
+        assert!(proxy_encoder_args("libx264").is_err());
+        assert!(proxy_encoder_args("libx265").is_err());
+        assert_eq!(
+            proxy_encoder_args("libopenh264").unwrap(),
+            ["-c:v", "libopenh264", "-b:v", "2M"]
+        );
+        assert_eq!(
+            H264_CANDIDATES,
+            ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"]
+        );
+        let e = Encoders {
+            h264: "libopenh264".into(),
+            available: vec!["libopenh264".into()],
+        };
+        assert_eq!(pick_h264(&e), "libopenh264");
+    }
+
+    #[tokio::test]
+    async fn retries_after_a_failed_detection_instead_of_caching_the_failure() {
+        let cache = Mutex::new(None);
+        let miss = || async {
+            Err::<Encoders, _>(MediaError::MissingTool {
+                tool: "ffmpeg".into(),
+            })
+        };
+        assert!(cached_detect(&cache, miss).await.is_err());
+        assert!(cache.lock().await.is_none());
+        let ok = cached_detect(&cache, || async {
+            Ok(Encoders {
+                h264: "x".into(),
+                available: vec!["x".into()],
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(ok.h264, "x");
+        // now cached: the closure must not run
+        let again = cached_detect(&cache, miss).await.unwrap();
+        assert_eq!(again, ok);
+    }
+}

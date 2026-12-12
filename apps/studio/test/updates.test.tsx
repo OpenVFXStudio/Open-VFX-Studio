@@ -1,0 +1,155 @@
+// In-app updates in the studio (spec: 2026-12-08-in-app-updates-design.md): the ready strip, asking before stopping
+// work, Help › Check for updates, Settings › Updates, what's new once, and reopening the project after an update.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Layout } from '../src/panels/Layout'
+import { useStudio } from '../src/store'
+import { EMPTY_CHAT } from '../src/chat'
+
+type State = { kind: string; version?: string; percent?: number; message?: string }
+let emit: (s: State) => void = () => {}
+let posts: { url: string; body: unknown }[] = []
+
+function bridge(info: Partial<{ state: State; prefs: { auto: boolean; beta: boolean }; version: string; whatsNew: { version: string; notes: string } | null; reopen: string | null }> = {}) {
+  const updates = {
+    get: vi.fn(() => ({ state: { kind: 'idle' }, prefs: { auto: true, beta: false }, version: '0.1.0', whatsNew: null, reopen: null, ...info })),
+    onState: vi.fn((cb: (s: State) => void) => {
+      emit = (s) => act(() => cb(s))
+      return () => {}
+    }),
+    check: vi.fn(),
+    install: vi.fn(),
+    setPrefs: vi.fn(),
+    seenWhatsNew: vi.fn(),
+  }
+  ;(window as unknown as { ovsDesktop: unknown }).ovsDesktop = { shell: 'electron', updates }
+  return updates
+}
+
+beforeEach(() => {
+  HTMLCanvasElement.prototype.getContext = (() => null) as never
+  posts = []
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    const u = String(url)
+    if (init?.method === 'POST') posts.push({ url: u, body: init.body ? JSON.parse(init.body) : undefined })
+    const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+    if (u === '/api/recent') return ok({ projects: [] })
+    if (u === '/api/project') return new Response(JSON.stringify({ error: { code: 'NoProject', message: 'no project is open' } }), { status: 400 })
+    return ok({ agents: [], jobs: [], comments: [], entries: [], runs: [] })
+  })
+  useStudio.setState({ lang: 'en', project: null, dir: null, jobs: [], chat: EMPTY_CHAT, toast: null, confirm: null, updateLater: false, whatsNew: null })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  delete (window as unknown as { ovsDesktop?: unknown }).ovsDesktop
+})
+
+describe('the update strip', () => {
+  it('appears when a version is ready; Later hides it', () => {
+    bridge()
+    render(<Layout />)
+    expect(screen.queryByText(/is ready/)).toBeNull()
+    emit({ kind: 'ready', version: '0.2.0' })
+    expect(screen.getByText('OVS 0.2.0 is ready.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+    expect(screen.queryByText('OVS 0.2.0 is ready.')).toBeNull()
+  })
+
+  it('Restart to update installs at once when nothing is running', () => {
+    const u = bridge({ state: { kind: 'ready', version: '0.2.0' } })
+    render(<Layout />)
+    fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }))
+    expect(u.install).toHaveBeenCalledWith(null)
+  })
+
+  it('asks first while a render runs, and reopens the project after the update', async () => {
+    const u = bridge({ state: { kind: 'ready', version: '0.2.0' } })
+    useStudio.setState({ jobs: [{ id: 'j', kind: 'render', label: 'Render', state: 'running', progress: 0.3, etaSec: null, error: null, result: null, log: [] }] })
+    render(<Layout />)
+    useStudio.setState({ dir: 'C:/work/내 프로젝트' })
+    fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }))
+    const ask = await screen.findByRole('dialog')
+    expect(ask.textContent).toContain('Work is still running')
+    expect(u.install).not.toHaveBeenCalled()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Update now' }))
+    await waitFor(() => expect(u.install).toHaveBeenCalledWith('C:/work/내 프로젝트'))
+  })
+})
+
+describe('Help › Check for updates', () => {
+  const check = () => {
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Help' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Check for updates/ }))
+  }
+
+  it('checks and says what it found', () => {
+    const u = bridge()
+    render(<Layout />)
+    check()
+    expect(u.check).toHaveBeenCalled()
+    emit({ kind: 'checking' })
+    emit({ kind: 'upToDate' })
+    expect(useStudio.getState().toast).toBe("You're up to date.")
+    // Only the asked check speaks: an automatic one later stays quiet.
+    useStudio.setState({ toast: null })
+    emit({ kind: 'upToDate' })
+    expect(useStudio.getState().toast).toBeNull()
+  })
+
+  it('a new version downloading, and an error, in words', () => {
+    bridge()
+    render(<Layout />)
+    check()
+    emit({ kind: 'downloading', version: '0.2.0', percent: 0 })
+    expect(useStudio.getState().toast).toContain('OVS 0.2.0 is downloading')
+    check()
+    emit({ kind: 'error', message: 'net::ERR_INTERNET_DISCONNECTED' })
+    expect(useStudio.getState().toast).toContain("Couldn't check for updates")
+  })
+
+  it('outside the installed app it says where updates work', () => {
+    bridge({ state: { kind: 'off' } })
+    render(<Layout />)
+    check()
+    expect(useStudio.getState().toast).toBe('Updates work in the installed app.')
+  })
+})
+
+describe('Settings › Updates', () => {
+  it('turns automatic checks and betas on and off, and shows the version', () => {
+    const u = bridge({ prefs: { auto: true, beta: false }, version: '0.1.0' })
+    render(<Layout />)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'File' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Settings/ }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Updates' }))
+    const auto = screen.getByRole('checkbox', { name: 'Check for updates automatically' }) as HTMLInputElement
+    const beta = screen.getByRole('checkbox', { name: 'Get beta versions' }) as HTMLInputElement
+    expect([auto.checked, beta.checked]).toEqual([true, false])
+    fireEvent.click(beta)
+    expect(u.setPrefs).toHaveBeenLastCalledWith({ beta: true })
+    fireEvent.click(auto)
+    expect(u.setPrefs).toHaveBeenLastCalledWith({ auto: false })
+    expect(screen.getByText('Installed version: 0.1.0')).toBeTruthy()
+  })
+})
+
+describe("after an update", () => {
+  it("shows what's new once", () => {
+    const u = bridge({ whatsNew: { version: '0.2.0', notes: 'Faster scenes.\nConversations.' } })
+    render(<Layout />)
+    const d = screen.getByRole('dialog', { name: "What's new in OVS 0.2.0" })
+    expect(d.textContent).toContain('Faster scenes.')
+    // Close is not an action: no primary here (DESIGN.md §2, one per view).
+    expect(within(d).getByRole('button', { name: 'Close' }).classList.contains('primary')).toBe(false)
+    fireEvent.click(within(d).getByRole('button', { name: 'Close' }))
+    expect(u.seenWhatsNew).toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens the project that was open when the user updated', async () => {
+    bridge({ reopen: 'C:/work/내 프로젝트' })
+    render(<Layout />)
+    await waitFor(() => expect(posts).toContainEqual({ url: '/api/project/open', body: { dir: 'C:/work/내 프로젝트' } }))
+  })
+})

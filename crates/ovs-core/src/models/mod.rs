@@ -1,0 +1,740 @@
+//! The generator (Open-VFX-Studio-dev specs/2026-12-07-generator-design.md): free open models run on the user's GPU,
+//! installed in one click into `<OVS home>`, used from the studio's Generate tab or by the agent (MCP).
+//!
+//! - [`recipe`]: the recipe format and the form check.
+//! - [`gpu`]: this PC's GPU and whether a recipe fits it.
+//! - [`install`]: OVS's own `uv`, the Python environment with a GPU-matched PyTorch, packages and model files.
+//! - [`generate`]: one job; a family recipe runs in the long-lived engine ([`engine`]), any other in its own engine
+//!   process (`python -m ovs_engine generate`); its files made project media.
+//! - [`engine`]: the engine the core keeps for family recipes, handing the GPU over between jobs.
+pub mod addon_install;
+pub mod addon_store;
+pub mod addons;
+pub mod again;
+pub mod agent;
+pub mod agent_family;
+pub mod engine;
+pub mod family;
+pub mod generate;
+pub mod generated;
+pub mod gpu;
+pub mod hub;
+pub mod inspect;
+pub mod install;
+pub mod recipe;
+pub mod recipe_card;
+pub mod registry;
+pub mod routes;
+pub mod runners;
+pub mod store;
+pub mod sysinfo;
+pub mod trial;
+pub mod variants;
+pub mod verdict;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::Value;
+use tokio::sync::OnceCell;
+
+use crate::agent_install::Fetch;
+use crate::process::{SpawnSpec, Spawner, Stream, run_to_end, spawn_with};
+use gpu::Gpu;
+use recipe::Recipe;
+
+/// Where the generator keeps its things, all under the OVS home (removed with it; nothing on the system).
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub home: PathBuf,
+}
+
+impl Paths {
+    pub fn uv_dir(&self) -> PathBuf {
+        self.home.join("runtime").join("uv")
+    }
+    pub fn uv(&self) -> PathBuf {
+        self.uv_dir()
+            .join(if cfg!(windows) { "uv.exe" } else { "uv" })
+    }
+    pub fn engine(&self) -> PathBuf {
+        self.home.join("engine")
+    }
+    /// The one Python environment v1's recipes share.
+    pub fn env(&self) -> PathBuf {
+        self.engine().join("env")
+    }
+    pub fn python(&self) -> PathBuf {
+        Paths::python_in(&self.env())
+    }
+    /// Model files (the Hugging Face cache layout, `HF_HOME`).
+    pub fn models(&self) -> PathBuf {
+        self.home.join("models")
+    }
+    /// How to prompt each model, as agents saved it from its documentation: `<id>.md`.
+    pub fn guides(&self) -> PathBuf {
+        self.models().join("guides")
+    }
+    /// Recipes generated for models installed from Hugging Face.
+    pub fn generated_recipes(&self) -> PathBuf {
+        self.models().join("recipes")
+    }
+    /// Families made on this PC (generated from a Hugging Face repository, or made by the user's agent), beside the
+    /// shipped ones: `<id>/family.json` and `family.py`.
+    pub fn home_families(&self) -> PathBuf {
+        self.models().join("families")
+    }
+    /// An agent-made model's own Python environment.
+    pub fn model_env(&self, id: &str) -> PathBuf {
+        self.home.join("envs").join(id)
+    }
+    /// The python of the environment `env`.
+    pub fn python_in(env: &Path) -> PathBuf {
+        if cfg!(windows) {
+            env.join("Scripts").join("python.exe")
+        } else {
+            env.join("bin").join("python")
+        }
+    }
+    /// Models the user's agent made to run here (`agent`): `<id>/next/` and `<id>/working/`.
+    pub fn agent_models(&self) -> PathBuf {
+        self.models().join("agent")
+    }
+    /// The verified online list, as last fetched and checked.
+    pub fn registry_recipes(&self) -> PathBuf {
+        self.home.join("registry").join("recipes")
+    }
+    /// Installed add-ons (LoRA, ControlNet, IP-Adapter): `<id>/addon.json` with the files beside it.
+    pub fn addons(&self) -> PathBuf {
+        self.home.join("addons")
+    }
+    /// The verified add-ons of the online list, as last fetched and checked (`<id>.json` each), and its blocked
+    /// hashes (`blocked.json`).
+    pub fn registry_addons(&self) -> PathBuf {
+        self.home.join("registry").join("addons")
+    }
+    /// `<id>.json` once a recipe is installed.
+    pub fn marker(&self, id: &str) -> PathBuf {
+        self.models().join("installed").join(format!("{id}.json"))
+    }
+    /// The environment every `uv` and engine process gets: their files stay under the OVS home.
+    pub fn env_vars(&self) -> Vec<(String, String)> {
+        let s = |p: PathBuf| p.to_string_lossy().to_string();
+        vec![
+            (
+                "UV_PYTHON_INSTALL_DIR".into(),
+                s(self.engine().join("python")),
+            ),
+            ("UV_CACHE_DIR".into(), s(self.engine().join("cache"))),
+            ("UV_PYTHON_PREFERENCE".into(), "only-managed".into()),
+            ("HF_HOME".into(), s(self.models().join("hf"))),
+            ("HF_HUB_DISABLE_TELEMETRY".into(), "1".into()),
+            // Never a token Hugging Face's own tools saved (OVS reads none): only the download step is handed one.
+            ("HF_HUB_DISABLE_IMPLICIT_TOKEN".into(), "1".into()),
+            ("PYTHONUTF8".into(), "1".into()),
+            ("PYTHONUNBUFFERED".into(), "1".into()),
+        ]
+    }
+}
+
+impl Paths {
+    /// `spec` with [`Paths::env_vars`], and without a Hugging Face token or endpoint the user's own shell may have
+    /// set: an OVS process uses only the token OVS hands it (`HF_TOKEN`, set on the download step after this), and
+    /// that token must go to huggingface.co, the host OVS checked it with, never to a mirror `HF_ENDPOINT` names.
+    pub fn apply_env(&self, spec: SpawnSpec) -> SpawnSpec {
+        let mut spec = spec;
+        for (k, v) in self.env_vars() {
+            spec = spec.env(k, v);
+        }
+        spec.env_remove("HF_TOKEN")
+            .env_remove("HUGGING_FACE_HUB_TOKEN")
+            .env_remove("HF_ENDPOINT")
+    }
+}
+
+/// A recipe as the studio and the agent see it: the recipe, whether it is installed, and whether it fits this PC.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelStatus {
+    #[serde(flatten)]
+    pub recipe: Recipe,
+    pub installed: bool,
+    /// `fits`, `tight`, `tooBig` or `unsupported` (see [`gpu::fit`]).
+    pub fit: &'static str,
+    /// An agent-made model: `working`, or `notWorkingYet` (with the last try's error).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_state: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_error: Option<String>,
+    /// An agent-made model whose adapter loads a decoder in half precision: what to change ([`agent::note_of`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// A family model: which kinds of add-on it takes and for which base models (`addons.lora` and so on).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub addons: Option<addons::AddonSupport>,
+    /// What its licence allows, from OVS's one table (the studio shows this; it never works one out itself).
+    pub label: crate::licence::Label,
+    /// A detector that makes control maps (`make_control_map`), not media: `generate` refuses it (stage 2d).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub control_detector: bool,
+    /// How to prompt it, from its official documentation, as an agent saved it (`set_model_guide`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_notes: Option<String>,
+}
+
+pub struct Models {
+    pub recipes_dir: PathBuf,
+    /// Shipped model families (`families/`): by default beside `recipes_dir`, as in the dev checkout and the installer.
+    pub families_dir: PathBuf,
+    /// Shipped verified add-ons (`addons/<id>.json`): beside `recipes_dir` too.
+    pub addons_dir: PathBuf,
+    /// The engine's Python package (`engine/`, holding `ovs_engine`).
+    pub engine_src: PathBuf,
+    pub paths: Paths,
+    pub spawner: Arc<dyn Spawner>,
+    pub fetch: Arc<dyn Fetch>,
+    /// The long-lived engine family recipes run in; other GPU work asks it to make room first.
+    pub engines: Arc<engine::Engines>,
+    /// `None`: read `nvidia-smi` once.
+    gpu: OnceCell<Gpu>,
+    /// Tests fix the PC's specs here.
+    system_override: std::sync::Mutex<Option<sysinfo::SystemInfo>>,
+    /// Hugging Face repositories read recently (search results need each one's files), for a few minutes.
+    pub(crate) hub_cache:
+        std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, hub::HfRepo)>>,
+    /// Add-on searches and preview pictures read recently ([`addon_store`]), for a few minutes.
+    pub(crate) addon_search_cache: std::sync::Mutex<
+        std::collections::HashMap<String, (std::time::Instant, Vec<hub::HfModel>)>,
+    >,
+    /// Add-on searches that failed recently (key, when, why): not asked again for a minute.
+    pub(crate) addon_search_failed:
+        std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>,
+    pub(crate) preview_cache:
+        std::sync::Mutex<std::collections::HashMap<String, addon_store::Preview>>,
+    /// What Hugging Face said about repositories inspected recently ([`inspect::metadata`]), for a few minutes.
+    pub(crate) inspect_cache: std::sync::Mutex<
+        std::collections::HashMap<String, (std::time::Instant, inspect::Metadata)>,
+    >,
+    /// Agents' install requests waiting for the user (in memory: they end with the app).
+    pub(crate) approvals: std::sync::Mutex<Vec<store::Approval>>,
+    /// One refresh of the verified list at a time (the startup check and the store button can overlap).
+    pub(crate) registry_lock: tokio::sync::Mutex<()>,
+    /// Agent-made model id → its last install-and-try job.
+    pub(crate) agent_jobs: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// Held while an agent-made family's version being made is written or its install-and-trial job starts, so a
+    /// newer version never replaces the one a job (or the user's yes) is about ([`agent_family`]).
+    pub(crate) family_lock: std::sync::Mutex<()>,
+    /// Where the user's Hugging Face account is kept (the server hands it over at start; none: no account).
+    secrets: std::sync::OnceLock<Arc<dyn crate::secrets::Secrets>>,
+}
+
+impl Models {
+    pub fn new(
+        recipes_dir: PathBuf,
+        engine_src: PathBuf,
+        home: PathBuf,
+        spawner: Arc<dyn Spawner>,
+        fetch: Arc<dyn Fetch>,
+        gpu: Option<Gpu>,
+    ) -> Models {
+        let cell = OnceCell::new();
+        if let Some(g) = gpu {
+            let _ = cell.set(g);
+        }
+        let families_dir = recipes_dir
+            .parent()
+            .map(|p| p.join("families"))
+            .unwrap_or_else(|| PathBuf::from("families"));
+        let addons_dir = recipes_dir
+            .parent()
+            .map(|p| p.join("addons"))
+            .unwrap_or_else(|| PathBuf::from("addons"));
+        Models {
+            recipes_dir,
+            families_dir,
+            addons_dir,
+            engine_src,
+            paths: Paths { home },
+            spawner,
+            fetch,
+            engines: Arc::new(engine::Engines::new()),
+            gpu: cell,
+            system_override: std::sync::Mutex::new(None),
+            hub_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            addon_search_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            addon_search_failed: std::sync::Mutex::new(std::collections::HashMap::new()),
+            preview_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            inspect_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            approvals: std::sync::Mutex::new(Vec::new()),
+            registry_lock: tokio::sync::Mutex::new(()),
+            agent_jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            family_lock: std::sync::Mutex::new(()),
+            secrets: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Where to find the user's Hugging Face account (set once; a second call changes nothing).
+    pub fn use_secrets(&self, secrets: Arc<dyn crate::secrets::Secrets>) {
+        let _ = self.secrets.set(secrets);
+    }
+
+    pub(crate) fn secrets(&self) -> Option<Arc<dyn crate::secrets::Secrets>> {
+        self.secrets.get().cloned()
+    }
+
+    /// A Hugging Face account is connected (offline: the stored entry is read, not checked and not renewed). It
+    /// decides whether a gated model is offered, so it is asked only for a gated one; the token itself is read only
+    /// when a gated repository is read.
+    pub(crate) fn account_connected(&self) -> bool {
+        self.secrets().is_some_and(|s| {
+            crate::secrets::read_hf_now(s.as_ref())
+                .is_some_and(|c| !c.dead(crate::secrets::now_ms()))
+        })
+    }
+
+    /// Use this folder of families (the server resolves it like the recipes: `OVS_FAMILIES`, next to the binary, the
+    /// workspace).
+    pub fn with_families_dir(mut self, dir: PathBuf) -> Models {
+        self.families_dir = dir;
+        self
+    }
+
+    /// Use this folder of shipped verified add-ons (tests).
+    pub fn with_addons_dir(mut self, dir: PathBuf) -> Models {
+        self.addons_dir = dir;
+        self
+    }
+
+    /// The family `id`, if it reads: a shipped one first, else one made on this PC ([`Paths::home_families`]).
+    pub fn family(&self, id: &str) -> Option<family::Family> {
+        family::load_families(&self.families_dir)
+            .0
+            .remove(id)
+            .or_else(|| {
+                family::load_families(&self.paths.home_families())
+                    .0
+                    .remove(id)
+            })
+    }
+
+    /// Every family that reads, by id: the shipped ones, then those made on this PC; a shipped id wins.
+    pub fn families(&self) -> std::collections::BTreeMap<String, family::Family> {
+        let mut out = family::load_families(&self.families_dir).0;
+        for (id, f) in family::load_families(&self.paths.home_families()).0 {
+            out.entry(id).or_insert(f);
+        }
+        out
+    }
+
+    /// Every recipe OVS knows: shipped with the app, from the verified online list, generated for models installed
+    /// from Hugging Face, and the working versions of models the user's agent made. A later folder does not replace an
+    /// id an earlier one has.
+    pub fn recipes(&self) -> Vec<Recipe> {
+        let mut out: Vec<Recipe> = Vec::new();
+        for dir in [
+            self.recipes_dir.clone(),
+            self.paths.registry_recipes(),
+            self.paths.generated_recipes(),
+        ] {
+            for r in recipe::load_recipes(&dir).0 {
+                if !out.iter().any(|o| o.id == r.id) {
+                    out.push(r);
+                }
+            }
+        }
+        for r in agent::load_working(&self.paths.agent_models()) {
+            if !out.iter().any(|o| o.id == r.id) {
+                out.push(r);
+            }
+        }
+        out
+    }
+
+    /// The Hugging Face account changed (connected, replaced, signed in, removed, found refused): what an earlier
+    /// account read is not reused. Inspections are dropped, and so are gated repositories' kept metadata.
+    pub fn forget_account_reads(&self) {
+        self.inspect_cache.lock().unwrap().clear();
+        self.hub_cache
+            .lock()
+            .unwrap()
+            .retain(|_, (_, r)| !r.model.gated);
+    }
+
+    /// Tests: the PC's specs to use instead of reading them.
+    /// Reads Hugging Face repositories afresh next time (tests move a repository on).
+    pub fn forget_hub_cache(&self) {
+        self.hub_cache.lock().unwrap().clear();
+        self.addon_search_cache.lock().unwrap().clear();
+        self.addon_search_failed.lock().unwrap().clear();
+        self.preview_cache.lock().unwrap().clear();
+        self.inspect_cache.lock().unwrap().clear();
+    }
+
+    pub fn set_system_for_tests(&self, s: Option<sysinfo::SystemInfo>) {
+        *self.system_override.lock().unwrap() = s;
+    }
+
+    pub fn recipe(&self, id: &str) -> Option<Recipe> {
+        self.recipes().into_iter().find(|r| r.id == id)
+    }
+
+    /// The prompting notes an agent saved for model `id` (`set_model_guide`), if any.
+    pub fn prompt_notes(&self, id: &str) -> Option<String> {
+        let f = self
+            .paths
+            .guides()
+            .join(format!("{}.md", safe_file_name(id)));
+        std::fs::read_to_string(f)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Saves (or, empty, clears) how to prompt model `id`, from its official documentation. `None`: no such model.
+    pub fn set_prompt_notes(&self, id: &str, notes: &str) -> Option<std::io::Result<()>> {
+        self.recipe(id)?;
+        let dir = self.paths.guides();
+        let f = dir.join(format!("{}.md", safe_file_name(id)));
+        let notes = notes.trim();
+        Some(if notes.is_empty() {
+            match std::fs::remove_file(&f) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        } else {
+            std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&f, notes))
+        })
+    }
+
+    /// Installed: its marker is there and so is the python of its environment (its own, for an agent-made model).
+    pub fn installed(&self, id: &str) -> bool {
+        let python = match self.recipe(id) {
+            Some(r) => install::python_for(self, &r),
+            None => self.paths.python(),
+        };
+        self.paths.marker(id).is_file() && python.is_file()
+    }
+
+    /// The Hugging Face cache folder of one repository's commit.
+    pub(crate) fn snapshot_dir(&self, f: &recipe::ModelFiles) -> PathBuf {
+        self.paths
+            .models()
+            .join("hf")
+            .join("hub")
+            .join(format!("models--{}", f.repo.replace('/', "--")))
+            .join("snapshots")
+            .join(f.revision.clone().unwrap_or_default())
+    }
+
+    /// Every file `f` names is in the cache (each `allow` pattern matches a file; no patterns: any file). Files the
+    /// `shared` patterns name do not count: a part's `transformer/*` is not installed by the recipe's shared
+    /// `transformer/config.json` alone.
+    fn files_on_disk(&self, f: &recipe::ModelFiles, shared: &[String]) -> bool {
+        fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for e in rd.flatten() {
+                let name = format!("{rel}{}", e.file_name().to_string_lossy());
+                if e.path().is_dir() {
+                    walk(&e.path(), &format!("{name}/"), out);
+                } else {
+                    out.push(name);
+                }
+            }
+        }
+        let mut have = Vec::new();
+        walk(&self.snapshot_dir(f), "", &mut have);
+        have.retain(|h| !shared.iter().any(|s| family::glob_match(s, h)));
+        if f.allow.is_empty() {
+            return !have.is_empty();
+        }
+        f.allow
+            .iter()
+            .all(|a| have.iter().any(|h| family::glob_match(a, h)))
+    }
+
+    /// Part -> the variants installed for model `id`. From its marker; an install from before families (a marker
+    /// without `variants`, the whole model as one diffusers folder) counts as each part's `bf16` variant whose files
+    /// are on disk. Either way a variant made from the same files as an installed one (fp8 cast from the bf16 files when
+    /// loaded) counts too; the family's order.
+    pub fn installed_variants(&self, id: &str) -> std::collections::BTreeMap<String, Vec<String>> {
+        let marker: Option<Value> = std::fs::read_to_string(self.paths.marker(id))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
+        let Some(marker) = marker else {
+            return Default::default();
+        };
+        let family = self.recipe(id).and_then(|r| {
+            r.family
+                .as_deref()
+                .and_then(|fid| self.family(fid))
+                .map(|f| (r, f))
+        });
+        let have: std::collections::BTreeMap<String, Vec<String>> = match marker.get("variants") {
+            // Recorded: believe it or nothing (a damaged record must not claim bf16 for a quantised install).
+            Some(v) => match serde_json::from_value(v.clone()) {
+                Ok(have) => have,
+                Err(e) => {
+                    eprintln!("warning: the install record of {id} has unreadable variants: {e}");
+                    return Default::default();
+                }
+            },
+            None => {
+                let Some((r, f)) = &family else {
+                    return Default::default();
+                };
+                f.parts
+                    .iter()
+                    .filter_map(|(name, part)| {
+                        let v = part.variants.iter().find(|v| {
+                            v.id == "bf16" && self.files_on_disk(&v.files, &shared_of(r, &v.files))
+                        })?;
+                        Some((name.clone(), vec![v.id.clone()]))
+                    })
+                    .collect()
+            }
+        };
+        let Some((_, f)) = family else {
+            return have;
+        };
+        have.into_iter()
+            .map(|(name, ids)| {
+                let Some(part) = f.parts.get(&name) else {
+                    return (name, ids);
+                };
+                let installed_files: Vec<&recipe::ModelFiles> = part
+                    .variants
+                    .iter()
+                    .filter(|v| ids.contains(&v.id))
+                    .map(|v| &v.files)
+                    .collect();
+                let mut all: Vec<String> = part
+                    .variants
+                    .iter()
+                    .filter(|v| ids.contains(&v.id) || installed_files.contains(&&v.files))
+                    .map(|v| v.id.clone())
+                    .collect();
+                // Ids the family no longer has stay as recorded.
+                all.extend(
+                    ids.into_iter()
+                        .filter(|i| !part.variants.iter().any(|v| &v.id == i)),
+                );
+                (name, all)
+            })
+            .collect()
+    }
+
+    /// This PC's GPU (asked once).
+    pub async fn gpu(&self) -> Gpu {
+        let spawner = self.spawner.clone();
+        self.gpu
+            .get_or_init(|| async move { detect_gpu(spawner).await.unwrap_or_else(Gpu::none) })
+            .await
+            .clone()
+    }
+
+    /// The user's settings now (blocking read of the small file, off the async threads).
+    pub async fn settings(&self) -> crate::settings::Settings {
+        let home = self.paths.home.clone();
+        tokio::task::spawn_blocking(move || crate::settings::load_settings(&home))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Which variant of each part a run of model `id` takes on this PC (planned for the whole card, at the user's
+    /// quality and RAM share, as a run plans when nothing else holds the GPU) beside what the install recorded as
+    /// chosen: `{runs: {part: variant}, chosen: {part: [variant]}, differs: {part: variant}, slow}`. `differs`: the
+    /// parts whose running variant is not one the user installed (FP8 chosen, bf16 from the same files runs because
+    /// it fits). `runs` is null for a model with no family, one not installed, or one that cannot run here.
+    /// `None`: no such model.
+    pub async fn runs_here(&self, id: &str) -> Option<Value> {
+        let r = self.recipe(id)?;
+        let none = || Some(serde_json::json!({ "runs": null }));
+        let Some(f) = r.family.as_deref().and_then(|fid| self.family(fid)) else {
+            return none();
+        };
+        let installed = self.installed_variants(id);
+        if installed.is_empty() {
+            return none();
+        }
+        // What the install recorded (before same-file variants are counted); an install from before families
+        // recorded none: what is installed then is what was chosen.
+        let chosen: std::collections::BTreeMap<String, Vec<String>> =
+            std::fs::read_to_string(self.paths.marker(id))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|v| serde_json::from_value(v.get("variants")?.clone()).ok())
+                .unwrap_or_else(|| installed.clone());
+        let (sys, settings) = (self.system().await, self.settings().await);
+        let budget = variants::Budget {
+            vram_gb: variants::vram_budget(variants::Vram::Card(sys.gpu.vram_gb)),
+            ram_gb: sys.ram_gb * settings.engine_ram_share,
+        };
+        let Ok(pick) = variants::pick_run(&f, &installed, budget, settings.model_quality) else {
+            return none();
+        };
+        let runs: serde_json::Map<String, Value> = pick
+            .parts
+            .iter()
+            .map(|(p, c)| (p.clone(), Value::String(c.variant.clone())))
+            .collect();
+        let differs: serde_json::Map<String, Value> = pick
+            .parts
+            .iter()
+            .filter(|(p, c)| chosen.get(*p).is_some_and(|ids| !ids.contains(&c.variant)))
+            .map(|(p, c)| (p.clone(), Value::String(c.variant.clone())))
+            .collect();
+        Some(
+            serde_json::json!({ "runs": runs, "chosen": chosen, "differs": differs, "slow": pick.slow }),
+        )
+    }
+
+    /// The quality and RAM share the user chose.
+    pub async fn prefs(&self) -> variants::Prefs {
+        variants::Prefs::from(&self.settings().await)
+    }
+
+    /// This PC now: the GPU (cached), RAM and the free space where models download.
+    pub async fn system(&self) -> sysinfo::SystemInfo {
+        if let Some(s) = self.system_override.lock().unwrap().clone() {
+            return s;
+        }
+        let gpu = self.gpu().await;
+        let home = self.paths.home.clone();
+        tokio::task::spawn_blocking(move || sysinfo::read(&home, gpu))
+            .await
+            .unwrap_or_else(|_| sysinfo::SystemInfo {
+                os: std::env::consts::OS.into(),
+                gpu: Gpu::none(),
+                ram_gb: 0.0,
+                free_disk_gb: 0.0,
+            })
+    }
+
+    /// Whether `r` fits this PC's GPU: a family recipe by what the variants this PC would install need.
+    fn fit_of(
+        &self,
+        r: &Recipe,
+        sys: &sysinfo::SystemInfo,
+        prefs: variants::Prefs,
+    ) -> &'static str {
+        let family = r.family.as_deref().and_then(|id| self.family(id));
+        let mut r = r.clone();
+        r.vram_gb = verdict::needs(&r, family.as_ref(), sys, prefs).0;
+        gpu::fit(&r, std::env::consts::OS, &sys.gpu)
+    }
+
+    pub async fn list(&self) -> (Gpu, Vec<ModelStatus>) {
+        let gpu = self.gpu().await;
+        let sys = self.system().await;
+        let prefs = self.prefs().await;
+        let mut list: Vec<ModelStatus> = self
+            .recipes()
+            .into_iter()
+            .map(|r| {
+                let agent = r.source.as_deref() == Some("agent");
+                ModelStatus {
+                    installed: self.installed(&r.id),
+                    fit: self.fit_of(&r, &sys, prefs),
+                    agent_state: agent.then_some("working"),
+                    agent_error: agent
+                        .then(|| agent::next_error(&self.paths, &r.id))
+                        .flatten(),
+                    note: agent::note_of(&r),
+                    addons: r
+                        .family
+                        .as_deref()
+                        .and_then(|f| self.family(f))
+                        .map(|f| self.addon_support(&f)),
+                    control_detector: crate::controls::is_detector(&r.id),
+                    label: crate::licence::recipe_label(&r),
+                    prompt_notes: self.prompt_notes(&r.id),
+                    recipe: r,
+                }
+            })
+            .collect();
+        // Agent-made models that have not worked yet: agents see them, and why.
+        if let Ok(rd) = std::fs::read_dir(self.paths.agent_models()) {
+            for e in rd.flatten() {
+                let id = e.file_name().to_string_lossy().to_string();
+                if let agent::AgentState::NotWorkingYet { error } = agent::state(&self.paths, &id)
+                    && let Some((r, _)) = agent::next_recipe(&self.paths, &id)
+                {
+                    list.push(ModelStatus {
+                        installed: false,
+                        fit: gpu::fit(&r, std::env::consts::OS, &gpu),
+                        agent_state: Some("notWorkingYet"),
+                        agent_error: error,
+                        note: agent::note_of(&r),
+                        addons: None,
+                        control_detector: false,
+                        label: crate::licence::recipe_label(&r),
+                        prompt_notes: self.prompt_notes(&r.id),
+                        recipe: r,
+                    });
+                }
+            }
+        }
+        (gpu, list)
+    }
+}
+
+/// Reads the GPU from `nvidia-smi` (shipped with the NVIDIA driver). `None` when there is none or it says nothing.
+async fn detect_gpu(spawner: Arc<dyn Spawner>) -> Option<Gpu> {
+    let spec = SpawnSpec::new("nvidia-smi").args([
+        "--query-gpu=name,memory.total",
+        "--format=csv,noheader,nounits",
+    ]);
+    let sp = spawn_with(spawner, spec).await.ok()?;
+    let mut out = String::new();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let run = run_to_end(sp, &cancel, |k, l| {
+        if k == Stream::Stdout {
+            out.push_str(&l);
+            out.push('\n');
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), run)
+        .await
+        .ok()?
+        .ok()?;
+    gpu::parse_nvidia_smi(&out)
+}
+
+/// The recipe JSON a client sends back as is (the folder path is local).
+pub fn status_json(gpu: &Gpu, list: &[ModelStatus], models_dir: &Path) -> Value {
+    serde_json::json!({ "gpu": gpu, "models": list, "modelsDir": models_dir.to_string_lossy() })
+}
+
+/// `true` when `p` is inside `root` (both made absolute; no `..` escape).
+pub(crate) fn inside(root: &Path, p: &Path) -> bool {
+    let (Ok(r), Ok(c)) = (root.canonicalize(), p.canonicalize()) else {
+        return false;
+    };
+    c.starts_with(r)
+}
+
+/// The `allow` patterns of `r`'s own (shared) files in the snapshot `f` lives in: same repository, same commit (or a
+/// recipe entry with none).
+fn shared_of(r: &Recipe, f: &recipe::ModelFiles) -> Vec<String> {
+    r.files
+        .iter()
+        .filter(|s| s.repo == f.repo && (s.revision.is_none() || s.revision == f.revision))
+        .flat_map(|s| s.allow.iter().cloned())
+        .collect()
+}
+
+/// `id` as a file name: anything but letters, digits, `.`, `_` and `-` becomes `-` (a model id is one already).
+fn safe_file_name(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}

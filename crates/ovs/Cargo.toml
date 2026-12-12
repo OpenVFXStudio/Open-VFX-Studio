@@ -1,0 +1,34 @@
+[package]
+name = "ovs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "ovs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ovs"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+ovs-core = { path = "../ovs-core" }
+ovs-mcp = { path = "../ovs-mcp" }
+ovs-media = { path = "../ovs-media" }
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-io"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time", "io-std", "io-util", "fs"] }
+
+[target.'cfg(windows)'.dependencies]
+# R40/P40: the Node CLI called uv_disable_stdio_inheritance(); this does the same (non-inheritable std handles) without
+# unsafe in our code, so a detached core never holds the caller's stdout/stderr pipes open.
+filedescriptor = "=0.8.3"
+
+[dev-dependencies]
+fastrand = "2.5.0"

@@ -1,0 +1,26 @@
+{
+  "name": "open-vfx-studio",
+  "private": true,
+  "version": "0.0.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "pnpm -r --if-present run build",
+    "typecheck": "tsc --noEmit",
+    "test:rust": "cargo test --workspace",
+    "lint:rust": "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "lint:licenses": "node scripts/check-licenses.mjs && cargo deny check licenses bans sources",
+    "fetch:chrome": "node scripts/fetch-chrome-headless-shell.mjs",
+    "test:parity": "node scripts/parity.mjs",
+    "test:engine": "node scripts/test-engine.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

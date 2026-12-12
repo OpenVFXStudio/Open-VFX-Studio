@@ -1,0 +1,140 @@
+// Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
+import type { BlurRegion, Project, Sequence, Transform } from './schema.js'
+
+export type LayerSource =
+  | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
+  | { scene: string; props: Record<string, unknown>; inSec: number; /** The scene's length in frames (its useScene().durationInFrames): the item's in point plus its duration. */ durationFrames?: number }
+  | { text: string; style: string }
+  /** A blur item: what is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels. */
+  | { region: BlurRegion; effect: 'blur' | 'pixelate'; strength: number }
+
+export type Layer = {
+  kind: 'video' | 'audio' | 'caption' | 'blur'
+  /** Stacking rank, 0 = bottom; unique across all layers of one resolve. */
+  z: number
+  /** Frames, absolute on the root sequence timeline, clipped to the requested range. */
+  start: number
+  end: number
+  itemId: string
+  source: LayerSource
+  transform: Transform
+  volumeDb: number
+  /** A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied. */
+  mask?: LayerMask
+}
+
+export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
+
+export class ResolveError extends Error {
+  readonly code = 'Invalid' as const
+  constructor(message: string) {
+    super(`Invalid: ${message}`)
+  }
+}
+
+const MAX_DEPTH = 8
+const IDENTITY: Transform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+
+function isAbs(p: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\')
+}
+
+/** Tiny pure path join (forward slashes) so this module needs no node:path. */
+export function joinPath(dir: string, p: string): string {
+  if (isAbs(p) || dir === '') return p
+  return dir.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + p.replace(/\\/g, '/')
+}
+
+type Raw = { layer: Omit<Layer, 'z'>; key: number[] }
+
+/**
+ * Flattens `sequenceId` (recursing into nested sequence items) into positioned layers,
+ * dropping muted tracks and clipping to `range` (frames). `projectDir` resolves relative asset paths.
+ */
+export function resolveTimeline(
+  project: Project,
+  sequences: Map<string, Sequence>,
+  sequenceId: string,
+  range: { start: number; end: number },
+  projectDir = '',
+): Layer[] {
+  const fps = project.fps
+  const out: Raw[] = []
+
+  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[]): void => {
+    if (stack.includes(seqId)) throw new ResolveError(`sequence cycle: ${[...stack, seqId].join(' -> ')}`)
+    if (depth > MAX_DEPTH) throw new ResolveError(`sequence nesting deeper than ${MAX_DEPTH}`)
+    const seq = sequences.get(seqId)
+    if (!seq) throw new ResolveError(`sequence ${seqId} not found`)
+    seq.tracks.forEach((track, ti) => {
+      if (track.muted) return
+      track.items.forEach((item, ii) => {
+        const len = item.type === 'clip' || item.type === 'sequence' ? item.out - item.in : item.duration
+        const s = item.start + shift
+        const lo = Math.max(s, win.lo)
+        const hi = Math.min(s + len, win.hi)
+        if (hi <= lo) return
+        const cut = lo - s
+        const key = [...prefix, ti, ii]
+        const base = { start: lo, end: hi, itemId: item.id }
+        switch (item.type) {
+          case 'clip': {
+            const asset = project.assets[item.asset]
+            if (!asset) throw new ResolveError(`asset ${item.asset} not found (item ${item.id})`)
+            const inSec = (item.in + cut) / fps
+            const source = {
+              file: joinPath(projectDir, asset.path),
+              assetId: asset.id,
+              proxy: asset.proxy ? joinPath(projectDir, asset.proxy) : null,
+              inSec,
+              hasAudio: asset.hasAudio,
+              assetKind: asset.kind,
+            }
+            let mask: LayerMask | undefined
+            if (item.mask) {
+              const m = project.assets[item.mask.asset]
+              if (!m) throw new ResolveError(`mask asset ${item.mask.asset} not found (item ${item.id})`)
+              const { invert, feather, grow } = item.mask
+              mask = { file: joinPath(projectDir, m.path), assetId: m.id, fromSec: m.maskFromSec ?? 0, toSec: m.maskToSec ?? 0, invert, feather, grow }
+            }
+            const sound = item.audio !== false
+            if (track.kind === 'audio' || asset.kind === 'audio') {
+              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb }, key })
+            } else {
+              out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}) }, key })
+              if (sound && asset.kind === 'video' && asset.hasAudio) {
+                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb }, key })
+              }
+            }
+            break
+          }
+          case 'scene':
+            out.push({
+              // From its in point; the scene is that much longer than the item (its durationInFrames).
+              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0 },
+              key,
+            })
+            break
+          case 'caption':
+            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style }, transform: IDENTITY, volumeDb: 0 }, key })
+            break
+          case 'blur':
+            out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
+            break
+          case 'sequence':
+            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key)
+            break
+        }
+      })
+    })
+  }
+
+  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [])
+
+  const cmp = (a: number[], b: number[]): number => {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!
+    return a.length - b.length
+  }
+  out.sort((a, b) => cmp(a.key, b.key))
+  return out.map((r, z) => ({ ...r.layer, z }))
+}

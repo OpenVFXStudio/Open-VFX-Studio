@@ -1,0 +1,55 @@
+{
+  "id": "fake",
+  "name": "Fake family (engine tests)",
+  "parts": {
+    "text_encoder": {
+      "role": "encoder",
+      "variants": [
+        {
+          "id": "bf16",
+          "precision": "bf16",
+          "format": "safetensors",
+          "files": { "repo": "ovs-tests/fake", "allow": ["text_encoder/*"], "revision": "0000000000000000000000000000000000000000" },
+          "vramGb": 2,
+          "diskGb": 2
+        }
+      ]
+    },
+    "transformer": {
+      "role": "denoiser",
+      "variants": [
+        {
+          "id": "bf16",
+          "precision": "bf16",
+          "format": "safetensors",
+          "files": { "repo": "ovs-tests/fake", "allow": ["transformer/*"], "revision": "0000000000000000000000000000000000000000" },
+          "vramGb": 6,
+          "diskGb": 6
+        },
+        {
+          "id": "q4",
+          "precision": "q4",
+          "format": "gguf",
+          "file": "fake-Q4.gguf",
+          "files": { "repo": "ovs-tests/fake-gguf", "allow": ["fake-Q4.gguf"], "revision": "0000000000000000000000000000000000000000" },
+          "vramGb": 3,
+          "diskGb": 3
+        }
+      ]
+    },
+    "vae": {
+      "role": "decoder",
+      "variants": [
+        {
+          "id": "bf16",
+          "precision": "bf16",
+          "format": "safetensors",
+          "files": { "repo": "ovs-tests/fake", "allow": ["vae/*"], "revision": "0000000000000000000000000000000000000000" },
+          "vramGb": 0.5,
+          "diskGb": 0.2
+        }
+      ]
+    }
+  },
+  "packages": []
+}

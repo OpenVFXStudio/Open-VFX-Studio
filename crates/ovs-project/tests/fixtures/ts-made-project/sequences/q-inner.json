@@ -1,0 +1,33 @@
+{
+  "id": "q-inner",
+  "name": "Inner",
+  "tracks": [
+    {
+      "id": "ti-v1",
+      "kind": "video",
+      "name": "V1",
+      "muted": false,
+      "items": [
+        {
+          "id": "i1",
+          "type": "clip",
+          "start": 0,
+          "version": 1,
+          "asset": "a1",
+          "in": 0,
+          "out": 30,
+          "volumeDb": 0,
+          "transform": {
+            "x": 0,
+            "y": 0,
+            "scale": 1,
+            "rotation": 0,
+            "opacity": 1
+          }
+        }
+      ]
+    }
+  ],
+  "markers": [],
+  "comments": []
+}

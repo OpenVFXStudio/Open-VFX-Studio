@@ -1,0 +1,885 @@
+// Versioned, lock-aware edit operations. Pure and browser-safe: imports only ./schema.
+import {
+  AssetSchema,
+  CommentSchema,
+  ItemSchema,
+  LookPinSchema,
+  TechniquePinSchema,
+  StylePinSchema,
+  MarkerSchema,
+  SequenceSchema,
+  TrackSchema,
+  itemEnd,
+  newId,
+  type Asset,
+  type BlurItem,
+  type BlurRegion,
+  type Comment,
+  type Item,
+  type LookPin,
+  type TechniquePin,
+  type StylePin,
+  type Marker,
+  type Mask,
+  type Project,
+  type Sequence,
+  type Track,
+  type Transform,
+} from './schema.js'
+
+export type Actor = { kind: 'human' | 'agent'; name: string }
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+export type NewItem = DistributiveOmit<Item, 'id' | 'version'> & { id?: string }
+
+export type ItemPatch = Partial<{
+  volumeDb: number
+  /** Merged into the current transform. */
+  transform: Partial<Transform>
+  /** Replaces the scene's props. */
+  props: Record<string, unknown>
+  text: string
+  style: string
+  /** A clip's mask; null removes it. */
+  mask: Mask | null
+  /** A clip's source, set together with `in` and `out`. */
+  asset: string
+  in: number
+  out: number
+  audio: boolean
+  /** null removes the link. */
+  linkedTo: string | null
+  /** A blur item's rectangle (project pixels), kind and strength. */
+  region: BlurRegion
+  kind: BlurItem['kind']
+  strength: number
+}>
+
+/** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). */
+export type TrackPatch = { muted: boolean }
+
+type Expect = { expect?: number }
+/** Optional insert position; omitted = append. Inverses use it to put removed things back in place. */
+type At = { index?: number }
+
+export type RestoreEntry = { sequence: string; id: string; expect?: number; put?: { track: string; item: Item } }
+
+export type Op =
+  | ({ op: 'addTrack'; sequence: string; kind: Track['kind']; name: string; id?: string } & At)
+  | { op: 'addItem'; sequence: string; track: string; item: NewItem }
+  /** Switches a track off (hidden / muted) or on. */
+  | { op: 'setTrack'; sequence: string; track: string; patch: TrackPatch }
+  | ({ op: 'moveItem'; sequence: string; item: string; start: number; track?: string } & Expect)
+  | ({ op: 'trimItem'; sequence: string; item: string; edge: 'start' | 'end'; to: number } & Expect)
+  | ({ op: 'splitItem'; sequence: string; item: string; at: number; rightId?: string } & Expect)
+  | ({ op: 'deleteItem'; sequence: string; item: string } & Expect)
+  | ({ op: 'setItem'; sequence: string; item: string; patch: ItemPatch } & Expect)
+  | ({ op: 'addMarker'; sequence: string; marker: Omit<Marker, 'id'> & { id?: string } } & At)
+  | ({ op: 'addComment'; sequence: string; comment: Omit<Comment, 'id'> & { id?: string } } & At)
+  | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'status' | 'resolution'>> }
+  | { op: 'addAsset'; asset: Asset }
+  | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
+  /** Pins (or re-pins) a look's version, family version and variants in this project. */
+  | { op: 'setLookPin'; look: string; pin: LookPin }
+  /** Drops a look's pin; an unknown look is a no-op. */
+  | { op: 'removeLookPin'; look: string }
+  /** Pins (or re-pins) a technique's version and models in this project. */
+  | { op: 'setTechniquePin'; technique: string; pin: TechniquePin }
+  /** Drops a technique's pin; an unknown technique is a no-op. */
+  | { op: 'removeTechniquePin'; technique: string }
+  /** Pins (or re-pins) the one style this project is made in, at a version. */
+  | { op: 'setStylePin'; style: string; version: number }
+  /** Drops the style pin; with none set it is a no-op. */
+  | { op: 'removeStylePin' }
+  | ({ op: 'addSequence'; sequence: Sequence } & At)
+  // The ops below exist so every op has an exact inverse; `inverse` arrays use them (R15: internal only).
+  /**
+   * Atomically sets several items back to snapshots: every entry's current item (if any) is
+   * checked (lock, `expect`) and removed first, then every `put` is inserted, so overlap is only
+   * judged on the end result. Entries without `put` delete the item; a `put` without `expect`
+   * re-creates a deleted item and fails (StaleVersion) if the id exists. Versions are never taken
+   * from the op (R14/R17): an item that exists gets current+1, a re-created one snapshot+1.
+   */
+  | { op: 'restoreItems'; items: RestoreEntry[] }
+  | { op: 'removeTrack'; sequence: string; track: string }
+  | { op: 'removeMarker'; sequence: string; marker: string }
+  | { op: 'removeComment'; sequence: string; comment: string }
+  | { op: 'removeAsset'; asset: string }
+  | { op: 'removeSequence'; sequence: string }
+
+export type OpError = {
+  code: 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid'
+  item?: string
+  message: string
+}
+
+export type Locks = Map<string, Actor>
+
+export type OpState = { project: Project; sequences: Map<string, Sequence> }
+
+export type ApplyResult =
+  | {
+      ok: true
+      state: OpState
+      inverse: Op[]
+      /** itemId → version after the batch, for every item the batch changed or created (deleted items are omitted). */
+      touched: Record<string, number>
+      /** Sequences changed, added or removed by the batch (in first-touched order). */
+      dirtySequences: string[]
+    }
+  | { ok: false; error: OpError }
+
+class OpFailure extends Error {
+  constructor(readonly error: OpError) {
+    super(error.message)
+  }
+}
+
+function fail(code: OpError['code'], message: string, item?: string): never {
+  throw new OpFailure(item === undefined ? { code, message } : { code, item, message })
+}
+
+const isFrame = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
+const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n)
+const isStr = (s: unknown): s is string => typeof s === 'string' && s.length > 0
+const isObj = (o: unknown): o is Record<string, unknown> => typeof o === 'object' && o !== null && !Array.isArray(o)
+
+function need(cond: boolean, message: string, item?: string): asserts cond {
+  if (!cond) fail('Invalid', message, item)
+}
+
+/** Validates an optional insert index for a list of `length` and returns where to insert. */
+function insertAt(index: unknown, length: number): number {
+  if (index === undefined) return length
+  need(isInt(index) && index >= 0 && index <= length, `index must be an integer in [0, ${length}]`)
+  return index
+}
+
+/** Returns a copy of `list` with `x` inserted at `i`. */
+function inserted<T>(list: readonly T[], i: number, x: T): T[] {
+  return [...list.slice(0, i), x, ...list.slice(i)]
+}
+
+/** First index whose item starts at or after `start` (items sorted by start). */
+function lowerBound(items: readonly Item[], start: number): number {
+  let lo = 0
+  let hi = items.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (items[mid]!.start < start) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function zodMessage(err: { issues: Array<{ path: PropertyKey[]; message: string }> }): string {
+  return err.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ')
+}
+
+/**
+ * Copy-on-write working copy of the state. Each sequence, track item array and the project
+ * are copied at most once per batch; untouched sequences are shared with the input.
+ */
+class Draft {
+  project: Project
+  readonly sequences: Map<string, Sequence>
+  private projectCopied = false
+  private pinsCopied = false
+  private techPinsCopied = false
+  private readonly copiedSeqs = new Set<string>()
+  private readonly copiedTracks = new Set<Track>()
+  /** Per sequence: itemId → trackId, built lazily. */
+  private readonly index = new Map<string, Map<string, string>>()
+  readonly dirty: string[] = []
+  private readonly dirtySet = new Set<string>()
+
+  constructor(state: OpState) {
+    this.project = state.project
+    this.sequences = new Map(state.sequences)
+  }
+
+  markDirty(seqId: string) {
+    if (!this.dirtySet.has(seqId)) {
+      this.dirtySet.add(seqId)
+      this.dirty.push(seqId)
+    }
+  }
+
+  projectMut(): Project {
+    if (!this.projectCopied) {
+      this.project = { ...this.project, assets: { ...this.project.assets }, sequenceIds: [...this.project.sequenceIds] }
+      this.projectCopied = true
+    }
+    return this.project
+  }
+
+  /** The project's pin map, copied for writing (created when absent). */
+  lookPinsMut(): Record<string, LookPin> {
+    const p = this.projectMut()
+    if (!this.pinsCopied) {
+      p.lookPins = { ...p.lookPins }
+      this.pinsCopied = true
+    }
+    return p.lookPins!
+  }
+
+  /** The project's technique-pin map, copied for writing (created when absent). */
+  techniquePinsMut(): Record<string, TechniquePin> {
+    const p = this.projectMut()
+    if (!this.techPinsCopied) {
+      p.techniquePins = { ...p.techniquePins }
+      this.techPinsCopied = true
+    }
+    return p.techniquePins!
+  }
+
+  seq(id: unknown): Sequence {
+    const s = typeof id === 'string' ? this.sequences.get(id) : undefined
+    if (!s) fail('NotFound', `sequence ${String(id)} not found`)
+    return s
+  }
+
+  seqMut(id: string): Sequence {
+    const s = this.seq(id)
+    this.markDirty(id)
+    if (this.copiedSeqs.has(id)) return s
+    const copy: Sequence = { ...s, tracks: [...s.tracks] }
+    this.sequences.set(id, copy)
+    this.copiedSeqs.add(id)
+    return copy
+  }
+
+  track(seqId: string, trackId: unknown): Track {
+    const t = this.seq(seqId).tracks.find((x) => x.id === trackId)
+    if (!t) fail('NotFound', `track ${String(trackId)} not found in sequence ${seqId}`)
+    return t
+  }
+
+  trackMut(seqId: string, trackId: string): Track {
+    const s = this.seqMut(seqId)
+    const i = s.tracks.findIndex((x) => x.id === trackId)
+    if (i < 0) fail('NotFound', `track ${trackId} not found in sequence ${seqId}`)
+    const t = s.tracks[i]!
+    if (this.copiedTracks.has(t)) return t
+    const copy: Track = { ...t, items: [...t.items] }
+    s.tracks[i] = copy
+    this.copiedTracks.add(copy)
+    return copy
+  }
+
+  private itemIndex(seqId: string): Map<string, string> {
+    let m = this.index.get(seqId)
+    if (!m) {
+      m = new Map()
+      for (const t of this.seq(seqId).tracks) for (const it of t.items) m.set(it.id, t.id)
+      this.index.set(seqId, m)
+    }
+    return m
+  }
+
+  /** Locates an item; undefined when absent. */
+  locate(seqId: string, itemId: unknown): { track: Track; item: Item } | undefined {
+    if (typeof itemId !== 'string') return undefined
+    const trackId = this.itemIndex(seqId).get(itemId)
+    if (trackId === undefined) return undefined
+    const track = this.track(seqId, trackId)
+    const i = indexOfItem(track.items, itemId, undefined)
+    return { track, item: track.items[i]! }
+  }
+
+  removeItem(seqId: string, trackId: string, item: Item) {
+    const t = this.trackMut(seqId, trackId)
+    t.items.splice(indexOfItem(t.items, item.id, item.start), 1)
+    this.itemIndex(seqId).delete(item.id)
+  }
+
+  /** Inserts keeping the track sorted; throws Overlap if the range is occupied. */
+  insertItem(seqId: string, trackId: string, item: Item) {
+    const idx = this.itemIndex(seqId)
+    const owner = idx.get(item.id)
+    if (owner !== undefined) fail('Invalid', `item id ${item.id} already exists`, item.id)
+    const existing = this.track(seqId, trackId).items
+    const end = itemEnd(item)
+    const i = lowerBound(existing, item.start)
+    const prev = existing[i - 1]
+    if (prev && itemEnd(prev) > item.start) fail('Overlap', `item ${item.id} [${item.start},${end}) overlaps ${prev.id}`, item.id)
+    const next = existing[i]
+    if (next && next.start < end) fail('Overlap', `item ${item.id} [${item.start},${end}) overlaps ${next.id}`, item.id)
+    this.trackMut(seqId, trackId).items.splice(i, 0, item)
+    idx.set(item.id, trackId)
+  }
+
+  /** True if the id is used by an item anywhere in the draft (all sequences). */
+  itemIdTaken(id: string): boolean {
+    for (const seqId of this.sequences.keys()) if (this.itemIndex(seqId).has(id)) return true
+    return false
+  }
+}
+
+function indexOfItem(items: readonly Item[], id: string, start: number | undefined): number {
+  if (start !== undefined) {
+    const i = lowerBound(items, start)
+    if (items[i]?.id === id) return i
+  }
+  const i = items.findIndex((x) => x.id === id)
+  if (i < 0) fail('NotFound', `item ${id} not found`, id)
+  return i
+}
+
+function checkAccess(op: { expect?: number }, item: Item, actor: Actor, locks: Locks) {
+  const holder = locks.get(item.id)
+  if (holder && (holder.kind !== actor.kind || holder.name !== actor.name)) {
+    fail('Locked', `item ${item.id} is locked by ${holder.kind} ${holder.name}`, item.id)
+  }
+  if (op.expect !== undefined && op.expect !== item.version) {
+    fail('StaleVersion', `item ${item.id} is at version ${item.version}, you expected ${op.expect}`, item.id)
+  }
+}
+
+/** A scene item starting `inFrames` into the scene: absent at 0, and never before the scene's beginning (a start
+ *  trimmed back past it starts the scene at its beginning). */
+function withSceneIn<T extends Item & { type: 'scene' }>(item: T, inFrames: number): T {
+  const { in: _old, ...rest } = item
+  return (inFrames > 0 ? { ...rest, in: inFrames } : rest) as T
+}
+
+function validItem(raw: unknown, id: string): Item {
+  const r = ItemSchema.safeParse(raw)
+  if (!r.success) fail('Invalid', `item ${id}: ${zodMessage(r.error)}`, id)
+  return r.data
+}
+
+/** Source-range rules for clips and sequence items (media must stay inside the source). */
+function checkSource(d: Draft, seqId: string, item: Item) {
+  if (item.type === 'clip') {
+    const a = d.project.assets[item.asset]
+    if (!a) fail('NotFound', `asset ${item.asset} not found`, item.id)
+    need(item.in >= 0, `clip ${item.id} in (${item.in}) is before the start of the source`, item.id)
+    if (item.mask) {
+      const m = d.project.assets[item.mask.asset]
+      if (!m) fail('NotFound', `mask asset ${item.mask.asset} not found`, item.id)
+      need(m.role === 'mask', `asset ${item.mask.asset} is not a mask`, item.id)
+      need(m.of === item.asset, `mask ${item.mask.asset} belongs to another source than ${item.asset}`, item.id)
+    }
+    // Stills have no intrinsic length and may be held for any duration.
+    if (a.kind !== 'image') {
+      need(item.out <= a.durationFrames, `clip ${item.id} out (${item.out}) is past the end of ${a.id} (${a.durationFrames})`, item.id)
+    }
+  } else if (item.type === 'sequence') {
+    if (!d.sequences.has(item.sequence)) fail('NotFound', `sequence ${item.sequence} not found`, item.id)
+    need(item.sequence !== seqId, `sequence item ${item.id} cannot nest its own sequence`, item.id)
+    need(item.in >= 0, `sequence item ${item.id} in (${item.in}) is before the start of the source`, item.id)
+  }
+}
+
+function itemOp(d: Draft, op: { sequence: string; item: string; expect?: number }, actor: Actor, locks: Locks) {
+  need(op.expect === undefined || isInt(op.expect), 'expect must be an integer')
+  const found = d.locate(d.seq(op.sequence).id, op.item)
+  if (!found) fail('NotFound', `item ${String(op.item)} not found in sequence ${op.sequence}`, typeof op.item === 'string' ? op.item : undefined)
+  checkAccess(op, found.item, actor, locks)
+  return found
+}
+
+/** R16: which track kinds each item type may live on. */
+const TRACK_KINDS: Record<Item['type'], readonly Track['kind'][]> = {
+  clip: ['video', 'audio'],
+  scene: ['video'],
+  sequence: ['video'],
+  caption: ['caption'],
+  blur: ['video'],
+}
+
+function checkKind(item: Item, track: Track) {
+  need(TRACK_KINDS[item.type].includes(track.kind), `a ${item.type} item cannot go on ${track.kind} track ${track.id}`, item.id)
+}
+
+/** Pre-batch snapshot of an item the batch touched; `before: null` means the batch created it. */
+type LogEntry = { sequence: string; before: { track: string; item: Item } | null }
+
+type Ctx = { d: Draft; actor: Actor; locks: Locks; touched: Record<string, number>; log: Map<string, LogEntry> }
+
+/**
+ * Applies one op to the draft and returns the inverse of its non-item effects. Item changes are
+ * recorded in `ctx.log` instead, and applyOps turns them into one coalesced `restoreItems`.
+ */
+function applyOne(ctx: Ctx, op: Op): Op[] {
+  const { d, actor, locks, touched, log } = ctx
+  need(isObj(op), 'op must be an object')
+
+  const note = (sequence: string, id: string, before: LogEntry['before']) => {
+    if (!log.has(id)) log.set(id, { sequence, before })
+  }
+
+  // Replace an item with a changed copy: version+1, re-validated, re-inserted at its (possibly new) place.
+  const replace = (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>, toTrack = fromTrack.id): Item => {
+    const item = validItem({ ...next, id: old.id, version: old.version + 1 }, old.id)
+    checkSource(d, seqId, item)
+    if (toTrack !== fromTrack.id) checkKind(item, d.track(seqId, toTrack))
+    note(seqId, old.id, { track: fromTrack.id, item: old })
+    d.removeItem(seqId, fromTrack.id, old)
+    d.insertItem(seqId, toTrack, item)
+    touched[item.id] = item.version
+    return item
+  }
+
+  switch (op.op) {
+    case 'addTrack': {
+      const s = d.seq(op.sequence)
+      const id = op.id ?? newId('t')
+      need(isStr(id), 'track id must be a non-empty string')
+      need(!s.tracks.some((t) => t.id === id), `track ${id} already exists`)
+      const r = TrackSchema.safeParse({ id, kind: op.kind, name: op.name, muted: false, items: [] })
+      if (!r.success) fail('Invalid', `track: ${zodMessage(r.error)}`)
+      const at = insertAt(op.index, s.tracks.length)
+      d.seqMut(s.id).tracks.splice(at, 0, r.data)
+      return [{ op: 'removeTrack', sequence: s.id, track: id }]
+    }
+    case 'removeTrack': {
+      const s = d.seqMut(d.seq(op.sequence).id)
+      const i = s.tracks.findIndex((t) => t.id === op.track)
+      if (i < 0) fail('NotFound', `track ${String(op.track)} not found in sequence ${s.id}`)
+      const t = s.tracks[i]!
+      need(t.items.length === 0, `track ${t.id} is not empty`)
+      // addTrack creates an unmuted track, so only that shape can be removed and re-added exactly.
+      need(!t.muted, `track ${t.id} is muted; removing it would not be reversible`)
+      s.tracks.splice(i, 1)
+      return [{ op: 'addTrack', sequence: s.id, kind: t.kind, name: t.name, id: t.id, index: i }]
+    }
+    case 'setTrack': {
+      const s = d.seq(op.sequence)
+      const t = d.track(s.id, op.track)
+      need(isObj(op.patch), 'setTrack needs a patch')
+      for (const k of Object.keys(op.patch)) need(k === 'muted', `${k} cannot be set on a track`)
+      need(typeof op.patch.muted === 'boolean', 'muted must be true or false')
+      const old = t.muted
+      const sm = d.seqMut(s.id)
+      const i = sm.tracks.findIndex((x) => x.id === t.id)
+      sm.tracks[i] = { ...sm.tracks[i]!, muted: op.patch.muted }
+      return [{ op: 'setTrack', sequence: s.id, track: t.id, patch: { muted: old } }]
+    }
+    case 'addItem': {
+      const s = d.seq(op.sequence)
+      const t = d.track(s.id, op.track)
+      need(isObj(op.item), 'addItem needs an item')
+      const id = op.item.id ?? newId('i')
+      need(isStr(id), 'item id must be a non-empty string')
+      if (d.itemIdTaken(id)) fail('Invalid', `item id ${id} already exists`, id)
+      const item = validItem({ ...op.item, id, version: 1 }, id)
+      checkKind(item, t)
+      checkSource(d, s.id, item)
+      note(s.id, id, null)
+      d.insertItem(s.id, t.id, item)
+      touched[id] = 1
+      return []
+    }
+    case 'restoreItems': {
+      need(Array.isArray(op.items), 'restoreItems needs an items array')
+      // Phase 1: check every target, then detach the ones that exist.
+      const plan: Array<{ e: RestoreEntry; found: { track: Track; item: Item } | undefined }> = []
+      const seen = new Set<string>()
+      for (const e of op.items) {
+        need(isObj(e) && isStr(e.id), 'restoreItems entries need an id')
+        need(!seen.has(e.id), `item ${e.id} appears twice in restoreItems`, e.id)
+        seen.add(e.id)
+        need(e.expect === undefined || isInt(e.expect), 'expect must be an integer', e.id)
+        const s = d.seq(e.sequence)
+        const found = d.locate(s.id, e.id)
+        if (found) {
+          checkAccess(e, found.item, actor, locks)
+          // A put without expect re-creates a deleted item; if the id exists again it is someone else's.
+          if (e.expect === undefined && e.put !== undefined) {
+            fail('StaleVersion', `item ${e.id} was re-created (version ${found.item.version}); it will not be overwritten`, e.id)
+          }
+        } else if (e.expect !== undefined) fail('NotFound', `item ${e.id} not found in sequence ${s.id}`, e.id)
+        else need(e.put !== undefined, `item ${e.id} not found in sequence ${s.id}`, e.id)
+        plan.push({ e, found })
+      }
+      for (const { e, found } of plan) {
+        if (!found) continue
+        note(e.sequence, e.id, { track: found.track.id, item: found.item })
+        d.removeItem(e.sequence, found.track.id, found.item)
+        delete touched[e.id]
+      }
+      // Phase 2: insert snapshots with server-computed versions (R14, R17).
+      for (const { e, found } of plan) {
+        if (!e.put) continue
+        need(isObj(e.put) && isObj(e.put.item) && e.put.item.id === e.id, `restoreItems put for ${e.id} must carry item ${e.id}`, e.id)
+        const t = d.track(e.sequence, e.put.track)
+        const base = found ? found.item.version : e.put.item.version
+        need(isInt(base), `item ${e.id} snapshot has no version`, e.id)
+        const item = validItem({ ...e.put.item, version: base + 1 }, e.id)
+        if (!found) {
+          if (d.itemIdTaken(e.id)) fail('Invalid', `item id ${e.id} already exists`, e.id)
+          note(e.sequence, e.id, null)
+        }
+        checkKind(item, t)
+        checkSource(d, e.sequence, item)
+        d.insertItem(e.sequence, t.id, item)
+        touched[e.id] = item.version
+      }
+      return []
+    }
+    case 'moveItem': {
+      const { track, item } = itemOp(d, op, actor, locks)
+      need(isFrame(op.start), `start must be a non-negative integer frame`, item.id)
+      const to = op.track === undefined ? track.id : d.track(op.sequence, op.track).id
+      replace(op.sequence, track, item, { ...item, start: op.start }, to)
+      return []
+    }
+    case 'trimItem': {
+      const { track, item } = itemOp(d, op, actor, locks)
+      need(op.edge === 'start' || op.edge === 'end', `edge must be 'start' or 'end'`, item.id)
+      need(isInt(op.to), `to must be an integer frame`, item.id)
+      need(op.to >= 0, `cannot trim ${item.id} to frame ${op.to}: before the timeline start`, item.id)
+      const end = itemEnd(item)
+      let next: Item
+      if (op.edge === 'start') {
+        need(op.to < end, `trim would leave ${item.id} empty`, item.id)
+        if (item.type === 'clip' || item.type === 'sequence') next = { ...item, start: op.to, in: item.in + (op.to - item.start) }
+        else if (item.type === 'scene') next = withSceneIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
+        else next = { ...item, start: op.to, duration: end - op.to }
+      } else {
+        need(op.to > item.start, `trim would leave ${item.id} empty`, item.id)
+        if (item.type === 'clip' || item.type === 'sequence') next = { ...item, out: item.in + (op.to - item.start) }
+        else next = { ...item, duration: op.to - item.start }
+      }
+      replace(op.sequence, track, item, next)
+      return []
+    }
+    case 'splitItem': {
+      const { track, item } = itemOp(d, op, actor, locks)
+      need(isInt(op.at), `at must be an integer frame`, item.id)
+      const end = itemEnd(item)
+      need(op.at > item.start && op.at < end, `split point ${op.at} is not strictly inside ${item.id} [${item.start},${end})`, item.id)
+      const rightId = op.rightId ?? newId('i')
+      need(isStr(rightId), 'rightId must be a non-empty string', item.id)
+      if (d.itemIdTaken(rightId)) fail('Invalid', `item id ${rightId} already exists`, rightId)
+      let left: Item
+      let right: Item
+      if (item.type === 'clip' || item.type === 'sequence') {
+        const cut = item.in + (op.at - item.start)
+        left = { ...item, out: cut }
+        right = { ...item, id: rightId, start: op.at, in: cut }
+      } else if (item.type === 'scene') {
+        left = { ...item, duration: op.at - item.start }
+        right = withSceneIn({ ...item, id: rightId, start: op.at, duration: end - op.at }, (item.in ?? 0) + (op.at - item.start))
+      } else {
+        left = { ...item, duration: op.at - item.start }
+        right = { ...item, id: rightId, start: op.at, duration: end - op.at }
+      }
+      replace(op.sequence, track, item, left)
+      const r = validItem({ ...right, version: 1 }, rightId)
+      note(op.sequence, rightId, null)
+      d.insertItem(op.sequence, track.id, r)
+      touched[rightId] = 1
+      return []
+    }
+    case 'deleteItem': {
+      const { track, item } = itemOp(d, op, actor, locks)
+      note(op.sequence, item.id, { track: track.id, item })
+      d.removeItem(op.sequence, track.id, item)
+      delete touched[item.id]
+      return []
+    }
+    case 'setItem': {
+      const { track, item } = itemOp(d, op, actor, locks)
+      need(isObj(op.patch), 'setItem needs a patch', item.id)
+      const allowed: Record<Item['type'], readonly string[]> = {
+        clip: ['volumeDb', 'transform', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo'],
+        scene: ['transform', 'props', 'in'],
+        caption: ['text', 'style'],
+        sequence: [],
+        blur: ['region', 'kind', 'strength'],
+      }
+      // A new source comes with its range (the old in/out mean nothing in another file).
+      const sourceKeys = ['asset', 'in', 'out'].filter((k) => k in op.patch).length
+      need(item.type !== 'clip' || sourceKeys === 0 || sourceKeys === 3, 'asset, in and out are set together', item.id)
+      const next: Record<string, unknown> = { ...item }
+      for (const [k, v] of Object.entries(op.patch)) {
+        need(allowed[item.type].includes(k), `${k} cannot be set on a ${item.type} item`, item.id)
+        if (k === 'transform') {
+          need(isObj(v), 'transform patch must be an object', item.id)
+          next.transform = { ...(item as { transform: Transform }).transform, ...v }
+        } else if (v === null && (k === 'mask' || k === 'linkedTo')) delete next[k]
+        // A scene's in point at its beginning is no in point (absent = 0).
+        else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
+        else next[k] = v
+      }
+      replace(op.sequence, track, item, next)
+      return []
+    }
+    case 'addMarker': {
+      const s = d.seq(op.sequence)
+      need(isObj(op.marker), 'addMarker needs a marker')
+      const id = op.marker.id ?? newId('m')
+      need(!s.markers.some((m) => m.id === id), `marker ${id} already exists`)
+      const r = MarkerSchema.safeParse({ ...op.marker, id })
+      if (!r.success) fail('Invalid', `marker: ${zodMessage(r.error)}`)
+      const at = insertAt(op.index, s.markers.length)
+      const sm = d.seqMut(s.id)
+      sm.markers = inserted(sm.markers, at, r.data)
+      return [{ op: 'removeMarker', sequence: s.id, marker: id }]
+    }
+    case 'removeMarker': {
+      const s = d.seq(op.sequence)
+      const i = s.markers.findIndex((m) => m.id === op.marker)
+      if (i < 0) fail('NotFound', `marker ${String(op.marker)} not found`)
+      const m = s.markers[i]!
+      const sm = d.seqMut(s.id)
+      sm.markers = sm.markers.filter((_, j) => j !== i)
+      return [{ op: 'addMarker', sequence: s.id, marker: m, index: i }]
+    }
+    case 'addComment': {
+      const s = d.seq(op.sequence)
+      need(isObj(op.comment), 'addComment needs a comment')
+      const id = op.comment.id ?? newId('c')
+      need(!s.comments.some((c) => c.id === id), `comment ${id} already exists`)
+      const r = CommentSchema.safeParse({ ...op.comment, id })
+      if (!r.success) fail('Invalid', `comment: ${zodMessage(r.error)}`)
+      const at = insertAt(op.index, s.comments.length)
+      const sm = d.seqMut(s.id)
+      sm.comments = inserted(sm.comments, at, r.data)
+      return [{ op: 'removeComment', sequence: s.id, comment: id }]
+    }
+    case 'removeComment': {
+      const s = d.seq(op.sequence)
+      const i = s.comments.findIndex((c) => c.id === op.comment)
+      if (i < 0) fail('NotFound', `comment ${String(op.comment)} not found`)
+      const c = s.comments[i]!
+      const sm = d.seqMut(s.id)
+      sm.comments = sm.comments.filter((_, j) => j !== i)
+      return [{ op: 'addComment', sequence: s.id, comment: c, index: i }]
+    }
+    case 'setComment': {
+      const s = d.seq(op.sequence)
+      const i = s.comments.findIndex((c) => c.id === op.comment)
+      if (i < 0) fail('NotFound', `comment ${String(op.comment)} not found`)
+      need(isObj(op.patch), 'setComment needs a patch')
+      const old = s.comments[i]!
+      const back: Record<string, unknown> = {}
+      for (const k of Object.keys(op.patch)) {
+        need(k === 'status' || k === 'resolution', `${k} cannot be set on a comment`)
+        back[k] = old[k]
+      }
+      const r = CommentSchema.safeParse({ ...old, ...op.patch })
+      if (!r.success) fail('Invalid', `comment: ${zodMessage(r.error)}`)
+      const sm = d.seqMut(s.id)
+      sm.comments = sm.comments.map((c, j) => (j === i ? r.data : c))
+      return [{ op: 'setComment', sequence: s.id, comment: old.id, patch: back }]
+    }
+    case 'addAsset': {
+      need(isObj(op.asset), 'addAsset needs an asset')
+      const r = AssetSchema.safeParse(op.asset)
+      if (!r.success) fail('Invalid', `asset: ${zodMessage(r.error)}`)
+      need(!(r.data.id in d.project.assets), `asset ${r.data.id} already exists`)
+      d.projectMut().assets[r.data.id] = r.data
+      return [{ op: 'removeAsset', asset: r.data.id }]
+    }
+    case 'removeAsset': {
+      const a = typeof op.asset === 'string' ? d.project.assets[op.asset] : undefined
+      if (!a) fail('NotFound', `asset ${String(op.asset)} not found`)
+      for (const s of d.sequences.values())
+        for (const t of s.tracks)
+          for (const it of t.items) {
+            need(!(it.type === 'clip' && it.asset === a.id), `asset ${a.id} is used by item ${it.id}`, it.id)
+            need(!(it.type === 'clip' && it.mask?.asset === a.id), `asset ${a.id} is the mask of item ${it.id}`, it.id)
+          }
+      delete d.projectMut().assets[a.id]
+      return [{ op: 'addAsset', asset: a }]
+    }
+    case 'setAsset': {
+      const old = typeof op.asset === 'string' ? d.project.assets[op.asset] : undefined
+      if (!old) fail('NotFound', `asset ${String(op.asset)} not found`)
+      need(isObj(op.patch), 'setAsset needs a patch')
+      need(!('id' in op.patch), 'asset id cannot be changed')
+      const next: Record<string, unknown> = { ...old }
+      const back: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(op.patch)) {
+        back[k] = (old as Record<string, unknown>)[k]
+        if (v === undefined) delete next[k]
+        else next[k] = v
+      }
+      const r = AssetSchema.safeParse(next)
+      if (!r.success) fail('Invalid', `asset: ${zodMessage(r.error)}`)
+      d.projectMut().assets[old.id] = r.data
+      return [{ op: 'setAsset', asset: old.id, patch: back as Partial<Omit<Asset, 'id'>> }]
+    }
+    case 'setLookPin': {
+      need(isStr(op.look), 'setLookPin needs a look id')
+      need(isObj(op.pin), 'setLookPin needs a pin')
+      const r = LookPinSchema.safeParse(op.pin)
+      if (!r.success) fail('Invalid', `pin: ${zodMessage(r.error)}`)
+      const old = d.project.lookPins?.[op.look]
+      d.lookPinsMut()[op.look] = r.data
+      return [old ? { op: 'setLookPin', look: op.look, pin: old } : { op: 'removeLookPin', look: op.look }]
+    }
+    case 'removeLookPin': {
+      need(isStr(op.look), 'removeLookPin needs a look id')
+      const old = d.project.lookPins?.[op.look]
+      if (!old) return []
+      const pins = d.lookPinsMut()
+      delete pins[op.look]
+      if (Object.keys(pins).length === 0) delete d.projectMut().lookPins
+      return [{ op: 'setLookPin', look: op.look, pin: old }]
+    }
+    case 'setTechniquePin': {
+      need(isStr(op.technique), 'setTechniquePin needs a technique id')
+      need(isObj(op.pin), 'setTechniquePin needs a pin')
+      const r = TechniquePinSchema.safeParse(op.pin)
+      if (!r.success) fail('Invalid', `pin: ${zodMessage(r.error)}`)
+      const old = d.project.techniquePins?.[op.technique]
+      d.techniquePinsMut()[op.technique] = r.data
+      return [old ? { op: 'setTechniquePin', technique: op.technique, pin: old } : { op: 'removeTechniquePin', technique: op.technique }]
+    }
+    case 'removeTechniquePin': {
+      need(isStr(op.technique), 'removeTechniquePin needs a technique id')
+      const old = d.project.techniquePins?.[op.technique]
+      if (!old) return []
+      const pins = d.techniquePinsMut()
+      delete pins[op.technique]
+      if (Object.keys(pins).length === 0) delete d.projectMut().techniquePins
+      return [{ op: 'setTechniquePin', technique: op.technique, pin: old }]
+    }
+    case 'setStylePin': {
+      need(isStr(op.style), 'setStylePin needs a style id')
+      const r = StylePinSchema.safeParse({ id: op.style, version: op.version })
+      if (!r.success) fail('Invalid', `setStylePin: ${zodMessage(r.error)}`)
+      const old: StylePin | undefined = d.project.stylePin
+      d.projectMut().stylePin = r.data
+      return [old ? { op: 'setStylePin', style: old.id, version: old.version } : { op: 'removeStylePin' }]
+    }
+    case 'removeStylePin': {
+      const old: StylePin | undefined = d.project.stylePin
+      if (!old) return []
+      delete d.projectMut().stylePin
+      return [{ op: 'setStylePin', style: old.id, version: old.version }]
+    }
+    case 'addSequence': {
+      need(isObj(op.sequence), 'addSequence needs a sequence')
+      const r = SequenceSchema.safeParse(op.sequence)
+      if (!r.success) fail('Invalid', `sequence: ${zodMessage(r.error)}`)
+      const seq = r.data
+      need(!d.sequences.has(seq.id), `sequence ${seq.id} already exists`)
+      const at = insertAt(op.index, d.project.sequenceIds.length)
+      d.sequences.set(seq.id, { ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: [] })) })
+      d.markDirty(seq.id)
+      // Insert items through the normal path so overlap, id and source rules hold.
+      for (const t of seq.tracks) for (const it of t.items) {
+        if (d.itemIdTaken(it.id)) fail('Invalid', `item id ${it.id} already exists`, it.id)
+        checkKind(it, t)
+        checkSource(d, seq.id, it)
+        d.insertItem(seq.id, t.id, it)
+      }
+      d.projectMut().sequenceIds.splice(at, 0, seq.id)
+      return [{ op: 'removeSequence', sequence: seq.id }]
+    }
+    case 'removeSequence': {
+      const s = d.seq(op.sequence)
+      need(s.id !== d.project.mainSequence, 'the main sequence cannot be removed')
+      const i = d.project.sequenceIds.indexOf(s.id)
+      for (const other of d.sequences.values())
+        for (const t of other.tracks)
+          for (const it of t.items) need(!(it.type === 'sequence' && it.sequence === s.id), `sequence ${s.id} is used by item ${it.id}`, it.id)
+      d.sequences.delete(s.id)
+      d.projectMut().sequenceIds.splice(i, 1)
+      d.markDirty(s.id)
+      return [{ op: 'addSequence', sequence: s, index: i }]
+    }
+    default:
+      fail('Invalid', `unknown op ${String((op as { op?: unknown }).op)}`)
+  }
+}
+
+/**
+ * `ops` with the ids `applyOps` would make filled in (addTrack `id`, addItem `item.id`, splitItem `rightId`, addMarker
+ * `marker.id`, addComment `comment.id`), so every copy that replays the batch (this window, the core, a redo) makes
+ * the same things. Given ids and malformed ops are left as they are; `ops` itself is not changed.
+ */
+export function withIds(ops: Op[]): Op[] {
+  const empty = (v: unknown) => v === undefined || v === null
+  const inner = (o: object | null | undefined, key: string, prefix: string) =>
+    o && typeof o === 'object' && !Array.isArray(o) && empty((o as Record<string, unknown>)[key]) ? { ...o, [key]: newId(prefix) } : o
+  return ops.map((op): Op => {
+    if (!op || typeof op !== 'object') return op
+    switch (op.op) {
+      case 'addTrack':
+        return empty(op.id) ? { ...op, id: newId('t') } : op
+      case 'addItem':
+        return { ...op, item: inner(op.item, 'id', 'i') as NewItem }
+      case 'splitItem':
+        return empty(op.rightId) ? { ...op, rightId: newId('i') } : op
+      case 'addMarker':
+        return { ...op, marker: inner(op.marker, 'id', 'm') as typeof op.marker }
+      case 'addComment':
+        return { ...op, comment: inner(op.comment, 'id', 'c') as typeof op.comment }
+      default:
+        return op
+    }
+  })
+}
+
+/**
+ * Applies a batch of ops all-or-nothing. Never mutates `state`: touched sequences, track item
+ * arrays and the project are structurally copied; everything else is shared.
+ */
+export function applyOps(state: OpState, ops: Op[], actor: Actor, locks: Locks): ApplyResult {
+  const ctx: Ctx = { d: new Draft(state), actor, locks, touched: {}, log: new Map() }
+  const inverses: Op[][] = []
+  for (let i = 0; i < ops.length; i++) {
+    try {
+      inverses.push(applyOne(ctx, ops[i]!))
+    } catch (e) {
+      if (e instanceof OpFailure) return { ok: false, error: { ...e.error, message: `op ${i} (${opName(ops[i])}): ${e.error.message}` } }
+      // Malformed input that slipped past the explicit checks must not escape as a crash.
+      return { ok: false, error: { code: 'Invalid', message: `op ${i} (${opName(ops[i])}): ${e instanceof Error ? e.message : String(e)}` } }
+    }
+  }
+  const { d, touched } = ctx
+  return { ok: true, state: { project: d.project, sequences: d.sequences }, inverse: buildInverse(ctx, inverses), touched, dirtySequences: d.dirty }
+}
+
+/** Inverses that take away context items may depend on; they must run after items are restored. */
+const REMOVES_CONTEXT = new Set<Op['op']>(['removeTrack', 'removeAsset', 'removeSequence'])
+
+/**
+ * Which side of an undo's single `restoreItems` a non-item inverse op belongs on: ops that take
+ * away context items may sit on ('after') run once items are restored, the rest ('before') first.
+ * Inverses of tracks, markers, comments and sequences carry their original `index`, so each phase
+ * stays exact as long as it keeps reverse chronological order. That relies on public edits only
+ * ever appending: `index` on add ops (R19) and the remove ops (R15) are internal, used only by
+ * History undo, so later additions always sit after the positions earlier removals recorded.
+ */
+export function inversePhase(op: Op): 'before' | 'after' {
+  return REMOVES_CONTEXT.has(op.op) ? 'after' : 'before'
+}
+
+/**
+ * The batch inverse, in three phases:
+ *  1. reversed inverses that bring context back (tracks, assets, sequences, markers, comments);
+ *  2. one coalesced `restoreItems`: each touched item goes back to its pre-batch snapshot with
+ *     `expect` = its version after the batch; items the batch created are deleted;
+ *  3. reversed inverses that remove context the batch added (tracks, assets, sequences).
+ * Coalescing per item keeps `expect` correct when the batch touched an item several times
+ * (versions are monotonic, R14), and the atomic restore avoids transient overlaps.
+ */
+function buildInverse(ctx: Ctx, inverses: Op[][]): Op[] {
+  const before: Op[] = []
+  const after: Op[] = []
+  for (let i = inverses.length - 1; i >= 0; i--) {
+    for (const op of inverses[i]!) (inversePhase(op) === 'after' ? after : before).push(op)
+  }
+  const entries: RestoreEntry[] = []
+  for (const [id, { sequence, before: snap }] of ctx.log) {
+    const final = ctx.touched[id]
+    if (snap === null && final === undefined) continue // created and deleted within the batch
+    const e: RestoreEntry = { sequence, id }
+    if (final !== undefined) e.expect = final
+    if (snap) e.put = snap
+    entries.push(e)
+  }
+  return entries.length ? [...before, { op: 'restoreItems', items: entries }, ...after] : [...before, ...after]
+}
+
+function opName(op: unknown): string {
+  return isObj(op) && typeof op.op === 'string' ? op.op : 'unknown'
+}

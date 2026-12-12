@@ -1,0 +1,439 @@
+//! Inspecting a Hugging Face repository for this PC before anything is downloaded (spec: "Bringing a Hugging Face
+//! model in"; stage 2b plan, Decision 5): how it connects (OVS makes its family itself, the agent has to wire it, or
+//! nothing can run it here), the versions of its denoiser (its own files, FP8 made from them, the GGUFs of the one
+//! repository quantized from it that holds its denoiser), each with the stage-1 verdict and its whole download, and
+//! the version this PC would take. The store's cards, the agent's tool and the install all ask here.
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Instant;
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::Models;
+use super::family::{Family, Precision, Role};
+use super::generated::{self, Generated, Standard, Task, Why};
+use super::hub::{self, HfRepo};
+use super::store::{self, RepoError};
+use super::sysinfo::SystemInfo;
+use super::variants::{Prefs, install_plan};
+use super::verdict::{Verdict, verdict};
+
+/// How a repository connects: the store's label (Ready to install / Needs the agent / Can't run here).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Connect {
+    Ready,
+    Agent,
+    CantRun,
+}
+
+/// One version of the repository's denoiser, judged for this PC with the rest of the family as it would install.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Version {
+    /// The variant id (`bf16`, `fp8`, `q8` ...), what an install is asked for.
+    pub id: String,
+    /// For people: `BF16`, `FP8`, `GGUF Q8`.
+    pub label: String,
+    pub precision: Precision,
+    /// The whole download with this version: the shared files, the other parts and this denoiser, each file once.
+    pub size_gb: f64,
+    /// The smallest card the family runs on with this version without offloading (the verdict's need).
+    pub vram_gb: f64,
+    pub verdict: Verdict,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inspection {
+    pub repo: String,
+    pub connect: Connect,
+    /// Why it needs the agent or cannot run here, in words for the user.
+    pub why: Option<String>,
+    /// `why` as a code with its values, for the studio to say in the user's language
+    /// ([`generated::Why`]: `noModelIndex`, `unknownPipeline` {class}, `tooBig` {label, needGb, slowGb, haveGb, ramGb} …).
+    pub why_code: Option<&'static str>,
+    pub why_params: Option<BTreeMap<&'static str, String>>,
+    pub task: Option<Task>,
+    /// Best quality first; empty unless OVS makes the family itself.
+    pub versions: Vec<Version>,
+    /// The version this PC and the user's quality setting would install.
+    pub best: Option<String>,
+    pub license: Option<String>,
+    pub commercial: Option<bool>,
+    /// What the licence allows, from OVS's one table ([`crate::licence`]).
+    pub label: crate::licence::Label,
+    pub gated: bool,
+}
+
+impl Inspection {
+    fn set_why(&mut self, why: Why) {
+        self.why_code = Some(why.code);
+        self.why_params = Some(why.params);
+        self.why = Some(why.text);
+    }
+}
+
+/// What Hugging Face says about a repository, as an inspection reads it: the repository, its `model_index.json` when
+/// it has one, and, for a standard one, the repositories holding GGUF versions of it (most downloaded first) and how
+/// its components' weights are stored (read from their safetensors headers).
+#[derive(Debug, Clone)]
+pub struct Metadata {
+    pub repo: HfRepo,
+    pub index: Option<Value>,
+    pub quants: Vec<HfRepo>,
+    /// Component -> bytes per weight as stored ([`generated::Stored`]); a component missing was not read.
+    pub stored: generated::Stored,
+}
+
+impl Metadata {
+    /// How it connects (Decision 3).
+    pub fn standard(&self) -> Standard {
+        generated::classify(&self.repo, self.index.as_ref())
+    }
+
+    /// Its generated family, refused with the reason when it is not standard.
+    pub fn build(&self) -> Result<Generated, Why> {
+        let Some(index) = &self.index else {
+            return Err(generated::no_model_index());
+        };
+        generated::build_with(&self.repo, index, &self.quants, &self.stored)
+    }
+}
+
+/// A search hit that holds GGUF files (Hugging Face tags such repositories `gguf`): only these are read for their
+/// files, so a repository with many FP8 or 4-bit copies does not cost a read each.
+fn holds_gguf(m: &hub::HfModel) -> bool {
+    m.library.as_deref() == Some("gguf") || m.tags.iter().any(|t| t.eq_ignore_ascii_case("gguf"))
+}
+
+/// The metadata of `repo` (`org/name`), reused for [`store::HUB_TTL`] like the hub's own reads. A gated repository
+/// is read with the user's account ([`store::read_repo`]); while none is connected it is refused, cached or not.
+pub async fn metadata(m: &Models, repo: &str) -> Result<Metadata, RepoError> {
+    let cached = m
+        .inspect_cache
+        .lock()
+        .unwrap()
+        .get(repo)
+        .filter(|(at, _)| at.elapsed() < store::HUB_TTL)
+        .map(|(_, meta)| meta.clone());
+    if let Some(meta) = cached {
+        if meta.repo.model.gated && !m.account_connected() {
+            return Err(RepoError::NeedsAccount(repo.to_string()));
+        }
+        return Ok(meta);
+    }
+    const INDEX: &str = "model_index.json";
+    let r = store::read_repo(m, repo, &[INDEX.to_string()]).await?;
+    let index = if r.files.iter().any(|(f, _)| f == INDEX) {
+        Some(if r.model.gated {
+            store::read_gated_json(m, repo, &r.sha, INDEX).await?
+        } else {
+            hub::file_json(m.fetch.clone(), repo, &r.sha, INDEX)
+                .await
+                .map_err(RepoError::Hub)?
+        })
+    } else {
+        None
+    };
+    // Smaller versions are looked for only when OVS can make the family; a search or a read that fails leaves them
+    // out of this answer, which is then not kept.
+    let mut complete = true;
+    let mut quants = Vec::new();
+    if matches!(
+        generated::classify(&r, index.as_ref()),
+        Standard::Yes { .. }
+    ) {
+        match hub::quantized_of(m.fetch.clone(), repo).await {
+            Ok(hits) => {
+                let hits: Vec<_> = hits.into_iter().filter(holds_gguf).collect();
+                let read =
+                    futures::future::join_all(hits.iter().map(|h| store::hub_repo(m, &h.id))).await;
+                for q in read {
+                    match q {
+                        Ok(q) => quants.push(q),
+                        Err(_) => complete = false,
+                    }
+                }
+            }
+            Err(_) => complete = false,
+        }
+    }
+    let stored = match index.as_ref() {
+        Some(ix) if matches!(generated::classify(&r, Some(ix)), Standard::Yes { .. }) => {
+            stored_types(m, &r, ix).await
+        }
+        _ => generated::Stored::new(),
+    };
+    let meta = Metadata {
+        repo: r,
+        index,
+        quants,
+        stored,
+    };
+    if complete {
+        m.inspect_cache
+            .lock()
+            .unwrap()
+            .insert(repo.to_string(), (Instant::now(), meta.clone()));
+    }
+    Ok(meta)
+}
+
+/// How the weights of standard repository `r`'s components are stored, read from the header of each one's first
+/// weights file ([`generated::dtype_reads`]; a gated repository's with the user's account), all at once. A header that
+/// cannot be read leaves its component out: it is then counted as it weighs, as before OVS read headers (more GPU
+/// memory than it takes, never less), and the answer is still kept for [`store::HUB_TTL`].
+async fn stored_types(m: &Models, r: &HfRepo, index: &Value) -> generated::Stored {
+    let secrets = if r.model.gated { m.secrets() } else { None };
+    if r.model.gated && secrets.is_none() {
+        return generated::Stored::new();
+    }
+    let reads = generated::dtype_reads(r, index);
+    let got = futures::future::join_all(reads.iter().map(|(_, file)| {
+        hub::stored_bytes_per_weight(m.fetch.clone(), secrets.clone(), &r.model.id, &r.sha, file)
+    }))
+    .await;
+    reads
+        .into_iter()
+        .zip(got)
+        .filter_map(|((part, _), b)| b.ok().map(|b| (part, b)))
+        .collect()
+}
+
+/// Inspects `repo` (`org/name`) for this PC and the user's quality setting.
+pub async fn inspect(m: Arc<Models>, repo: &str) -> Result<Inspection, RepoError> {
+    if !store::plain_repo(repo) {
+        return Err(RepoError::Invalid(format!(
+            "{repo:?} is not a Hugging Face model id (org/name)"
+        )));
+    }
+    let meta = metadata(&m, repo).await?;
+    let (sys, prefs) = (m.system().await, m.prefs().await);
+    Ok(judge(&m, &meta, &sys, prefs))
+}
+
+/// The task a repository says it is, when it is one a generated family makes.
+fn task_of_tag(r: &HfRepo) -> Option<Task> {
+    [Task::Image, Task::Video]
+        .into_iter()
+        .find(|t| r.model.pipeline_tag.as_deref() == Some(t.tag()))
+}
+
+/// The inspection of `meta` on `sys` (the PC and the user's choices are read afresh each time; only Hugging Face's
+/// answers are cached).
+pub fn judge(m: &Models, meta: &Metadata, sys: &SystemInfo, prefs: Prefs) -> Inspection {
+    let model = &meta.repo.model;
+    let mut out = Inspection {
+        repo: model.id.clone(),
+        connect: Connect::Agent,
+        why: None,
+        why_code: None,
+        why_params: None,
+        task: task_of_tag(&meta.repo),
+        versions: vec![],
+        best: None,
+        license: model.license.clone(),
+        commercial: hub::commercial(model.license.as_deref()),
+        label: crate::licence::label(model.license.as_deref(), model.license_name.as_deref()),
+        gated: model.gated,
+    };
+    match meta.standard() {
+        Standard::CantRun(why) => {
+            out.connect = Connect::CantRun;
+            out.set_why(why);
+        }
+        Standard::Agent(why) => out.set_why(why),
+        Standard::Yes { task } => {
+            out.task = Some(task);
+            match meta.build() {
+                Err(why) => out.set_why(why),
+                Ok(g) => {
+                    (out.versions, out.best) = versions(m, meta, &g, sys, prefs);
+                    // Wired by OVS, but no version runs on this PC at all: that is the answer, with what it needs.
+                    match none_runs(&out.versions, sys) {
+                        Some(why) => {
+                            out.connect = Connect::CantRun;
+                            out.set_why(why);
+                        }
+                        None => out.connect = Connect::Ready,
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Why nothing runs here when no version does (each too big, or no GPU OVS can use): the smallest version's need and
+/// what this PC has, or the GPU. `None` when one version runs, however slowly, or waits only on the disk or the account.
+fn none_runs(versions: &[Version], sys: &SystemInfo) -> Option<Why> {
+    use super::verdict::Status;
+    let stuck = |v: &Version| {
+        matches!(
+            v.verdict.status,
+            Status::TooBig | Status::UnsupportedHere | Status::UnsupportedModel
+        )
+    };
+    if versions.is_empty() || !versions.iter().all(stuck) {
+        return None;
+    }
+    if let Some(v) = versions
+        .iter()
+        .filter(|v| v.verdict.status == Status::TooBig)
+        .min_by(|a, b| a.vram_gb.total_cmp(&b.vram_gb))
+    {
+        let need = v.vram_gb;
+        let (need_s, slow_s) = (format!("{need:.1}"), format!("{:.1}", need * 0.5));
+        let (have_s, ram_s) = (
+            format!("{:.1}", sys.gpu.vram_gb),
+            format!("{:.1}", sys.ram_gb),
+        );
+        return Some(
+            Why::new(
+                "tooBig",
+                format!(
+                    "even the smallest version ({}) needs {need_s} GB of GPU memory, or {slow_s} GB with {need_s} GB of RAM to run slowly; this PC has {have_s} GB of GPU memory and {ram_s} GB of RAM",
+                    v.label
+                ),
+            )
+            .with("label", v.label.clone())
+            .with("needGb", need_s)
+            .with("slowGb", slow_s)
+            .with("haveGb", have_s)
+            .with("ramGb", ram_s),
+        );
+    }
+    let r = &versions[0].verdict.reasons;
+    Some(if r.gpu.fit == "none" {
+        Why::new(
+            "noGpu",
+            "OVS runs it on an NVIDIA GPU, and this PC has none it can use",
+        )
+    } else {
+        Why::new(
+            "platform",
+            format!("OVS does not run it on this PC's GPU yet ({})", r.platform),
+        )
+        .with("platform", r.platform.clone())
+    })
+}
+
+fn round2(gb: f64) -> f64 {
+    (gb * 100.0).round() / 100.0
+}
+
+fn label(p: Precision) -> &'static str {
+    match p {
+        Precision::Bf16 => "BF16",
+        Precision::Fp16 => "FP16",
+        Precision::Fp8 => "FP8",
+        Precision::Q8 => "GGUF Q8",
+        Precision::Q6 => "GGUF Q6",
+        Precision::Q5 => "GGUF Q5",
+        Precision::Q4 => "GGUF Q4",
+    }
+}
+
+/// Bytes `family` with its picks downloads: the recipe's shared files and each picked variant's files, each file
+/// once (a generated family names files exactly, and their sizes are in the repositories read).
+fn whole_download(
+    meta: &Metadata,
+    g: &Generated,
+    family: &Family,
+    picks: &BTreeMap<String, String>,
+) -> u64 {
+    let mut files: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for f in &g.recipe.files {
+        files.extend(f.allow.iter().map(|a| (f.repo.as_str(), a.as_str())));
+    }
+    for (part, id) in picks {
+        if let Some(v) = family
+            .parts
+            .get(part)
+            .and_then(|p| p.variants.iter().find(|v| &v.id == id))
+        {
+            files.extend(
+                v.files
+                    .allow
+                    .iter()
+                    .map(|a| (v.files.repo.as_str(), a.as_str())),
+            );
+        }
+    }
+    let size = |repo: &str, path: &str| -> u64 {
+        std::iter::once(&meta.repo)
+            .chain(&meta.quants)
+            .find(|r| r.model.id == repo)
+            .and_then(|r| r.files.iter().find(|(f, _)| f == path))
+            .map(|(_, s)| *s)
+            .unwrap_or(0)
+    };
+    files.into_iter().map(|(r, p)| size(r, p)).sum()
+}
+
+/// The part whose variants are the versions: `transformer`, else `unet` (the one a generated family gives smaller
+/// versions; with two, as Wan 2.2's experts, the other keeps its own), else the first denoiser.
+pub fn main_denoiser(family: &Family) -> Option<String> {
+    let denoisers: Vec<&String> = family
+        .parts
+        .iter()
+        .filter(|(_, p)| p.role == Role::Denoiser)
+        .map(|(k, _)| k)
+        .collect();
+    ["transformer", "unet"]
+        .iter()
+        .find_map(|n| denoisers.iter().find(|k| k.as_str() == *n))
+        .or(denoisers.first())
+        .map(|k| k.to_string())
+}
+
+/// The denoiser's versions, each judged as the stage-1 verdict of the family with only that variant for it, and the
+/// one `pick_install` takes for this PC.
+fn versions(
+    m: &Models,
+    meta: &Metadata,
+    g: &Generated,
+    sys: &SystemInfo,
+    prefs: Prefs,
+) -> (Vec<Version>, Option<String>) {
+    let Some((main, part)) =
+        main_denoiser(&g.family).and_then(|n| g.family.parts.get_key_value(n.as_str()))
+    else {
+        return (vec![], None);
+    };
+    let best = install_plan(&g.family, sys, prefs).picks.get(main).cloned();
+    let installed = m
+        .installed(&g.recipe.id)
+        .then(|| m.installed_variants(&g.recipe.id).remove(main))
+        .flatten()
+        .unwrap_or_default();
+    let list = part
+        .variants
+        .iter()
+        .map(|v| {
+            let mut forced = g.family.clone();
+            if let Some(p) = forced.parts.get_mut(main) {
+                p.variants = vec![v.clone()];
+            }
+            let mut c = store::recipe_candidate(m, &g.recipe, Some(&forced), sys, prefs);
+            let picks = install_plan(&forced, sys, prefs).picks;
+            c.disk_gb = round2(whole_download(meta, g, &forced, &picks) as f64 / 1e9);
+            c.vram_gb = round2(c.vram_gb);
+            c.installed = c.installed && installed.contains(&v.id);
+            // What Hugging Face says, not the recipe's cautious `false` for a licence OVS cannot read.
+            c.license = meta.repo.model.license.clone();
+            c.commercial = hub::commercial(c.license.as_deref());
+            Version {
+                id: v.id.clone(),
+                label: label(v.precision).to_string(),
+                precision: v.precision,
+                size_gb: c.disk_gb,
+                vram_gb: c.vram_gb,
+                verdict: verdict(&c, sys),
+            }
+        })
+        .collect();
+    (list, best)
+}

@@ -1,0 +1,72 @@
+//! The OVS core: the local HTTP + WebSocket server (auth, project service, jobs, media routes) that the studio, the
+//! MCP server and the CLI talk to. Port of `packages/core`.
+
+/// This build's version (the workspace version). A core reports it on `/api/health` and in `session.json`; clients
+/// reuse a running core only when it reports their own version ([`spawn_core::probe_session`], and
+/// `apps/desktop/src/chooseCore.ts`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub mod accounts;
+pub mod acp_launch;
+pub mod agent_install;
+pub mod agent_work;
+pub mod agents;
+pub mod audio_level;
+pub mod auth;
+pub mod chains;
+pub mod chat;
+pub mod claude_connect;
+pub mod comments;
+pub mod controls;
+pub mod crash;
+pub mod dev;
+pub mod errors;
+pub mod events;
+pub mod export_otio;
+pub mod ffmpeg_install;
+pub mod frame;
+pub mod guide;
+pub mod import;
+pub mod jobs;
+pub mod licence;
+pub mod licence_notes;
+pub mod looks;
+pub mod mcp_launch;
+pub mod models;
+pub mod pipelines;
+pub mod process;
+pub mod recent;
+pub mod recording;
+pub mod recovery;
+pub mod render_journal;
+pub mod routes;
+pub mod runs;
+pub mod safetensors_check;
+pub mod scene_examples;
+pub mod scene_packages;
+pub mod scene_watch;
+pub mod secrets;
+pub mod self_client;
+pub mod server;
+pub mod service;
+pub mod session;
+pub mod settings;
+pub mod spawn_core;
+pub mod status;
+pub mod styles;
+pub mod techniques;
+pub mod usage;
+pub mod vfx;
+
+pub use agents::{AGENT_PROMPT, AgentRegistry};
+pub use errors::{ApiError, ApiResult};
+pub use events::{AgentInfo, CoreEvent, EventBus};
+pub use jobs::{Job, JobCtx, JobError, JobSpec, JobState, Jobs, Lane};
+pub use mcp_launch::{McpLaunch, McpLaunchOpts, mcp_launch_command, mcp_launch_command_with};
+pub use process::{SpawnSpec, Spawner, real_spawner};
+pub use server::{
+    AppState, CoreHandle, CoreOpts, DEFAULT_PORT, StartError, WsListener, resolve_resource,
+    resolve_scene_runtime, resolve_studio_dist, start_core,
+};
+pub use service::{ProjectService, ServiceOpts};
+pub use spawn_core::{StartDetachedCoreOpts, core_launch_command, start_detached_core};

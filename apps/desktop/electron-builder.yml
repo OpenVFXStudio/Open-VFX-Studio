@@ -1,0 +1,82 @@
+# The Windows installer (NSIS) for Open VFX Studio. `pnpm --filter desktop run dist` builds everything it packs
+# (scripts/package.mjs) and then runs electron-builder with this file.
+#
+# Layout: the Electron shell is the app; everything the core needs sits in resources/ by name, where the shell
+# (src/resources.ts) and the core (exe dir lookups) find it:
+#   resources/ovs.exe, studio/, scene-runtime.js, scene-html-runtime.js, scene-libs/, chrome-headless-shell/, esbuild.exe, recipes/, addons/, families/, engine/, playbooks/
+# Nothing heavy ships: ffmpeg, uv, Python and models download on first use into <home>/.ovs.
+appId: studio.openvfx.app
+productName: Open VFX Studio
+copyright: Copyright © 2026 Open VFX Studio contributors
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**
+  - assets/**
+  - "!assets/icon-master.png"
+  - package.json
+asar: true
+# The loading loop streams as video, so it stays a real file beside the archive (src/splash.ts).
+asarUnpack:
+  - assets/loading.webm
+  - assets/loading.png
+extraResources:
+  - from: ../../target/release/ovs.exe
+    to: ovs.exe
+  - from: ../studio/dist
+    to: studio
+  - from: ../../packages/scene/dist/scene-runtime.js
+    to: scene-runtime.js
+  # HTML scenes get this one; the core finds it next to scene-runtime.js.
+  - from: ../../packages/scene/dist/scene-html-runtime.js
+    to: scene-html-runtime.js
+  # The checked scene libraries (three, lottie-web, d3, animejs, motion), with their licence notices.
+  - from: ../../packages/scene/dist/scene-libs
+    to: scene-libs
+  - from: ../../.cache/chrome-headless-shell
+    to: chrome-headless-shell
+  - from: build/esbuild.exe
+    to: esbuild.exe
+  - from: ../../recipes
+    to: recipes
+    filter: ['**/*', '!**/__pycache__/**']
+  - from: ../../addons
+    to: addons
+    filter: ['**/*.json']
+  - from: ../../families
+    to: families
+    filter: ['**/*', '!**/__pycache__/**']
+  - from: ../../engine
+    to: engine
+    filter: ['**/*', '!**/__pycache__/**']
+  - from: ../../playbooks
+    to: playbooks
+  - from: ../../LICENSE
+    to: LICENSE.txt
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.ico
+  executableName: Open VFX Studio
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Open VFX Studio
+  artifactName: Open-VFX-Studio-Setup-${version}.exe
+  license: ../../LICENSE
+  include: installer.nsh
+  deleteAppDataOnUninstall: false
+
+# In-app updates (spec: in-app updates): the installed app reads latest.yml from this repository's GitHub Releases.
+# A release is published (not a draft, which the updater ignores); the release workflow makes a -beta tag a pre-release.
+publish:
+  provider: github
+  owner: OpenVFXStudio
+  repo: Open-VFX-Studio
+  releaseType: release

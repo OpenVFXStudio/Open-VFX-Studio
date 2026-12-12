@@ -1,0 +1,25 @@
+<!-- ovs-guide: {"title":"Captions and text","about":"Caption items on the timeline (add_caption) and caption or text scenes: word-by-word social captions, kinetic text, typewriters, fitting text, safe areas, Korean and other scripts."} -->
+# Captions and text
+
+**Caption items** (`add_caption(text, startSec, durationSec)`) are plain subtitles on a caption track: use them for
+speech the user wants subtitled, one or two lines at a time, each on screen while it is said. `generate` with a
+speech-to-text model (`list_models("speech-to-text")`) makes them from a clip's audio.
+
+**Styled captions** (short-video style, the word being spoken highlighted) are a scene: start from
+`captions-social.html` and give it word timings as props (`{"words": [["This", 0], ["is", 0.25], …]}`, seconds from
+the scene's start; take them from the transcript). Show two or three words at a time, big (90–120 px at 1080p), with a
+dark outline (`-webkit-text-stroke` with `paint-order: stroke fill`) so they read over any footage; keep them in the
+lower third and inside the safe area.
+
+**Text in motion.** `kinetic-text.html` (word by word with `ovs.splitWords` and `ovs.staggerProgress`),
+`typewriter.html` (`ovs.typeOn`), `title-card.html`, `lower-third.html`, `quote-card.html`, `end-card.html`.
+`ovs.splitLetters` keeps emoji and Hangul syllables whole.
+
+**Fit and place.** `ovs.fitText(text, { width, height }, { family, weight, maxSize })` gives the largest size that fits a
+box (long names, translated text); `ovs.safeArea(ovs.width, ovs.height, 'title')` gives the rectangle text should stay
+in (5% in from each edge). Leave room for the platform's own buttons in vertical video (bottom 20%, right 15%).
+
+**Fonts.** System fonts are always there ("Segoe UI", Arial; for Korean "Malgun Gothic"). A web font works over https
+(`<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@700&display=block" rel="stylesheet">`); the
+frame waits for it. A font file in the project: `@font-face { src: url(...) }` with `ovs.asset` set from script, or a
+relative URL in a folder scene.

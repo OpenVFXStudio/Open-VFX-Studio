@@ -1,0 +1,15 @@
+node_modules/
+dist/
+tests/fixtures/
+*.tsbuildinfo
+coverage/
+/target
+.cache/
+
+# Python (the generator engine and recipe adapters)
+__pycache__/
+*.pyc
+
+# Installer builds (apps/desktop/package.mjs)
+apps/desktop/release/
+apps/desktop/build/

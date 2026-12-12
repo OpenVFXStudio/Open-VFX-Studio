@@ -1,0 +1,76 @@
+{
+  "id": "vitpose",
+  "name": "ViTPose (body pose)",
+  "kind": "pose",
+  "capabilities": [
+    "pose"
+  ],
+  "summary": "Finds the people in a picture and their body joints (17 points), to guide a ControlNet with their pose. Free for commercial use.",
+  "summaryKo": "그림 속 사람을 찾아 몸의 관절(17곳)을 알려줘요. ControlNet에 포즈를 알려줄 때 써요. 상업적으로 써도 돼요.",
+  "guide": "Input: an image or a video frame. It finds each person (RT-DETR) and then their body joints (ViTPose, COCO-17: nose, eyes, ears, shoulders, elbows, wrists, hips, knees, ankles). OVS adds the neck as the midpoint of the shoulders and draws the OpenPose-style picture a pose ControlNet expects; the joints stay as data so they can be moved. Body only: no hands or face. Python packages: transformers, accelerate, pillow, numpy and scipy (BSD-3-Clause), which transformers' ViTPose image processor needs. Sources: https://huggingface.co/usyd-community/vitpose-base-simple and https://huggingface.co/PekingU/rtdetr_r50vd",
+  "license": "Apache-2.0",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 1,
+  "diskGb": 0.52,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": [
+      "transformers>=5",
+      "accelerate>=1.16",
+      "pillow",
+      "numpy",
+      "scipy"
+    ]
+  },
+  "files": [
+    {
+      "repo": "usyd-community/vitpose-base-simple",
+      "revision": "a93ac0c67e0b7e2c55287d21d4c460c8f3c54d45",
+      "allow": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ]
+    },
+    {
+      "repo": "PekingU/rtdetr_r50vd",
+      "revision": "df939e661d8c52e80608d1ec566561aabd25a4e7",
+      "allow": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "source",
+      "type": "asset",
+      "label": "Image or video",
+      "required": true,
+      "accepts": [
+        "image",
+        "video"
+      ]
+    },
+    {
+      "id": "atSec",
+      "type": "number",
+      "label": "At (seconds)",
+      "min": 0,
+      "default": 0
+    }
+  ],
+  "output": "pose",
+  "runner": "pose",
+  "repo": "usyd-community/vitpose-base-simple",
+  "revision": "a93ac0c67e0b7e2c55287d21d4c460c8f3c54d45"
+}

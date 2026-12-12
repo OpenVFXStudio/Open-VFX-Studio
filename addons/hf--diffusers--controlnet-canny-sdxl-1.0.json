@@ -1,0 +1,28 @@
+{
+  "id": "hf--diffusers--controlnet-canny-sdxl-1.0",
+  "name": "ControlNet Canny SDXL",
+  "kind": "controlnet",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "diffusers/controlnet-canny-sdxl-1.0",
+  "revision": "eb115a19a10d14909256db740ed109532ab1483c",
+  "page": "https://huggingface.co/diffusers/controlnet-canny-sdxl-1.0",
+  "files": [
+    {
+      "path": "config.json",
+      "sha256": "81f9bfed178f666c332892cd568a78ed8918fe08aaee994d05428a75ab44f2ca",
+      "bytes": 1309
+    },
+    {
+      "path": "diffusion_pytorch_model.fp16.safetensors",
+      "sha256": "b2e7d3921058a442cc80430d1ec8847f42599c705e2451c95e77cf4dcf8d6c25",
+      "bytes": 2502139136
+    }
+  ],
+  "class": "ControlNetModel",
+  "licence": "openrail++",
+  "adult": false,
+  "trigger": []
+}

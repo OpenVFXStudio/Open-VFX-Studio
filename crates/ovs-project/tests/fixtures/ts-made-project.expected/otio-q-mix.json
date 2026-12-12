@@ -1,0 +1,382 @@
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "name": "Golden 골든 프로젝트 - Mix 믹스",
+  "global_start_time": {
+    "OTIO_SCHEMA": "RationalTime.1",
+    "rate": 30,
+    "value": 0
+  },
+  "tracks": {
+    "OTIO_SCHEMA": "Stack.1",
+    "name": "tracks",
+    "source_range": null,
+    "effects": [],
+    "markers": [
+      {
+        "OTIO_SCHEMA": "Marker.2",
+        "name": "Start",
+        "color": "GREEN",
+        "comment": "",
+        "marked_range": {
+          "OTIO_SCHEMA": "TimeRange.1",
+          "start_time": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 0
+          },
+          "duration": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 0
+          }
+        },
+        "metadata": {
+          "ovs": {
+            "kind": "chapter"
+          }
+        }
+      },
+      {
+        "OTIO_SCHEMA": "Marker.2",
+        "name": "안녕 Hello",
+        "color": "CYAN",
+        "comment": "",
+        "marked_range": {
+          "OTIO_SCHEMA": "TimeRange.1",
+          "start_time": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 10
+          },
+          "duration": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 30
+          }
+        },
+        "metadata": {
+          "ovs": {
+            "kind": "caption"
+          }
+        }
+      },
+      {
+        "OTIO_SCHEMA": "Marker.2",
+        "name": "Check",
+        "color": "RED",
+        "comment": "",
+        "marked_range": {
+          "OTIO_SCHEMA": "TimeRange.1",
+          "start_time": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 50
+          },
+          "duration": {
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 30,
+            "value": 0
+          }
+        },
+        "metadata": {
+          "ovs": {
+            "kind": "marker"
+          }
+        }
+      }
+    ],
+    "enabled": true,
+    "children": [
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "name": "V1",
+        "source_range": null,
+        "effects": [],
+        "markers": [],
+        "enabled": true,
+        "kind": "Video",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "name": "title.tsx",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              },
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 60
+              }
+            },
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "name": "",
+              "target_url": "file:///C:/renders/%EB%82%B4%20%EB%A0%8C%EB%8D%94/title.mov",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 0
+                },
+                "duration": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 60
+                }
+              },
+              "metadata": {}
+            },
+            "effects": [],
+            "markers": [],
+            "enabled": true,
+            "metadata": {
+              "ovs": {
+                "item": "s1",
+                "scene": "scenes/title.tsx"
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "name": "a1.mp4",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 100
+              },
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 30
+              }
+            },
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "name": "",
+              "target_url": "file:///C:/proj%20dir/assets/a1.mp4",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 0
+                },
+                "duration": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 60000
+                }
+              },
+              "metadata": {}
+            },
+            "effects": [],
+            "markers": [],
+            "enabled": true,
+            "metadata": {
+              "ovs": {
+                "item": "x1",
+                "volumeDb": 0
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Gap.1",
+            "name": "",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              },
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 10
+              }
+            },
+            "effects": [],
+            "markers": [],
+            "enabled": true,
+            "metadata": {}
+          },
+          {
+            "OTIO_SCHEMA": "Stack.1",
+            "name": "Inner",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              },
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 30
+              }
+            },
+            "effects": [],
+            "markers": [],
+            "enabled": true,
+            "children": [
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "name": "V1",
+                "source_range": null,
+                "effects": [],
+                "markers": [],
+                "enabled": true,
+                "kind": "Video",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Clip.1",
+                    "name": "a1.mp4",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 0
+                      },
+                      "duration": {
+                        "OTIO_SCHEMA": "RationalTime.1",
+                        "rate": 30,
+                        "value": 30
+                      }
+                    },
+                    "media_reference": {
+                      "OTIO_SCHEMA": "ExternalReference.1",
+                      "name": "",
+                      "target_url": "file:///C:/proj%20dir/assets/a1.mp4",
+                      "available_range": {
+                        "OTIO_SCHEMA": "TimeRange.1",
+                        "start_time": {
+                          "OTIO_SCHEMA": "RationalTime.1",
+                          "rate": 30,
+                          "value": 0
+                        },
+                        "duration": {
+                          "OTIO_SCHEMA": "RationalTime.1",
+                          "rate": 30,
+                          "value": 60000
+                        }
+                      },
+                      "metadata": {}
+                    },
+                    "effects": [],
+                    "markers": [],
+                    "enabled": true,
+                    "metadata": {
+                      "ovs": {
+                        "item": "i1",
+                        "volumeDb": 0
+                      }
+                    }
+                  }
+                ],
+                "metadata": {
+                  "ovs": {
+                    "track": "ti-v1"
+                  }
+                }
+              }
+            ],
+            "metadata": {
+              "ovs": {
+                "item": "n1",
+                "sequence": "q-inner"
+              }
+            }
+          }
+        ],
+        "metadata": {
+          "ovs": {
+            "track": "tm-v1"
+          }
+        }
+      },
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "name": "A1",
+        "source_range": null,
+        "effects": [],
+        "markers": [],
+        "enabled": true,
+        "kind": "Audio",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.1",
+            "name": "a1.mp4",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 0
+              },
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 30,
+                "value": 45
+              }
+            },
+            "media_reference": {
+              "OTIO_SCHEMA": "ExternalReference.1",
+              "name": "",
+              "target_url": "file:///C:/proj%20dir/assets/a1.mp4",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 0
+                },
+                "duration": {
+                  "OTIO_SCHEMA": "RationalTime.1",
+                  "rate": 30,
+                  "value": 60000
+                }
+              },
+              "metadata": {}
+            },
+            "effects": [],
+            "markers": [],
+            "enabled": true,
+            "metadata": {
+              "ovs": {
+                "item": "xa",
+                "volumeDb": 0
+              }
+            }
+          }
+        ],
+        "metadata": {
+          "ovs": {
+            "track": "tm-a1"
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "ovs": {
+        "sequence": "q-mix"
+      }
+    }
+  },
+  "metadata": {
+    "ovs": {
+      "project": "pannhm0nj",
+      "fps": 30,
+      "width": 1920,
+      "height": 1080
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "id": "whisper-turbo",
+  "name": "Whisper large-v3 turbo",
+  "kind": "captions",
+  "capabilities": [
+    "speech-to-text",
+    "captions"
+  ],
+  "summary": "Captions from speech in about 100 languages, Korean and English included, timed to each word.",
+  "summaryKo": "말소리로 자막을 만들어요. 한국어와 영어를 포함해 약 100개 언어를 알아듣고, 단어마다 시간을 맞춰요.",
+  "guide": "Input: an audio or video asset. Set the language when you know it; otherwise it detects it (per the card). OVS times each word. As the card warns, it can invent or repeat text over silence or music: read the captions back and fix them. Source: https://huggingface.co/openai/whisper-large-v3-turbo",
+  "license": "MIT",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 6,
+  "diskGb": 5,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": [
+      "transformers>=5",
+      "accelerate>=1.16",
+      "numpy"
+    ]
+  },
+  "files": [
+    {
+      "repo": "openai/whisper-large-v3-turbo",
+      "allow": [
+        "*.json",
+        "*.txt",
+        "model.safetensors"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "audio",
+      "type": "asset",
+      "label": "Speech from",
+      "required": true,
+      "accepts": [
+        "audio",
+        "video"
+      ]
+    },
+    {
+      "id": "language",
+      "type": "choice",
+      "label": "Language",
+      "options": [
+        "auto",
+        "ko",
+        "en",
+        "ja",
+        "zh",
+        "es",
+        "fr",
+        "de"
+      ],
+      "default": "auto"
+    }
+  ],
+  "output": "captions",
+  "runner": "asr",
+  "repo": "openai/whisper-large-v3-turbo"
+}

@@ -1,0 +1,171 @@
+{
+  "id": "z-image-turbo",
+  "name": "Z-Image Turbo",
+  "parts": {
+    "text_encoder": {
+      "role": "encoder",
+      "variants": [
+        {
+          "id": "bf16",
+          "precision": "bf16",
+          "format": "safetensors",
+          "files": {
+            "repo": "Tongyi-MAI/Z-Image-Turbo",
+            "allow": [
+              "text_encoder/*"
+            ],
+            "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+          },
+          "vramGb": 8,
+          "diskGb": 8.05
+        },
+        {
+          "id": "fp8",
+          "precision": "fp8",
+          "format": "safetensors",
+          "files": {
+            "repo": "Tongyi-MAI/Z-Image-Turbo",
+            "allow": [
+              "text_encoder/*"
+            ],
+            "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+          },
+          "vramGb": 4,
+          "diskGb": 8.05
+        }
+      ]
+    },
+    "transformer": {
+      "role": "denoiser",
+      "variants": [
+        {
+          "id": "bf16",
+          "precision": "bf16",
+          "format": "safetensors",
+          "files": {
+            "repo": "Tongyi-MAI/Z-Image-Turbo",
+            "allow": [
+              "transformer/*"
+            ],
+            "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+          },
+          "vramGb": 12.5,
+          "diskGb": 24.62
+        },
+        {
+          "id": "fp8",
+          "precision": "fp8",
+          "format": "safetensors",
+          "files": {
+            "repo": "Tongyi-MAI/Z-Image-Turbo",
+            "allow": [
+              "transformer/*"
+            ],
+            "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+          },
+          "vramGb": 6.3,
+          "diskGb": 24.62
+        },
+        {
+          "id": "q8",
+          "precision": "q8",
+          "format": "gguf",
+          "file": "z-image-turbo-Q8_0.gguf",
+          "files": {
+            "repo": "unsloth/Z-Image-Turbo-GGUF",
+            "allow": [
+              "z-image-turbo-Q8_0.gguf"
+            ],
+            "revision": "b40f712c569ecfff42f2307dcc43399ae1d71318"
+          },
+          "vramGb": 7.95,
+          "diskGb": 7.22
+        },
+        {
+          "id": "q6",
+          "precision": "q6",
+          "format": "gguf",
+          "file": "z-image-turbo-Q6_K.gguf",
+          "files": {
+            "repo": "unsloth/Z-Image-Turbo-GGUF",
+            "allow": [
+              "z-image-turbo-Q6_K.gguf"
+            ],
+            "revision": "b40f712c569ecfff42f2307dcc43399ae1d71318"
+          },
+          "vramGb": 5.93,
+          "diskGb": 5.39
+        },
+        {
+          "id": "q4",
+          "precision": "q4",
+          "format": "gguf",
+          "file": "z-image-turbo-Q4_K_M.gguf",
+          "files": {
+            "repo": "unsloth/Z-Image-Turbo-GGUF",
+            "allow": [
+              "z-image-turbo-Q4_K_M.gguf"
+            ],
+            "revision": "b40f712c569ecfff42f2307dcc43399ae1d71318"
+          },
+          "vramGb": 4.24,
+          "diskGb": 3.85
+        }
+      ]
+    },
+    "vae": {
+      "role": "decoder",
+      "precision": "fp32",
+      "variants": [
+        {
+          "id": "bf16",
+          "precision": "bf16",
+          "format": "safetensors",
+          "files": {
+            "repo": "Tongyi-MAI/Z-Image-Turbo",
+            "allow": [
+              "vae/*"
+            ],
+            "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+          },
+          "vramGb": 0.4,
+          "diskGb": 0.17
+        }
+      ]
+    }
+  },
+  "addons": {
+    "base": [
+      "Tongyi-MAI/Z-Image-Turbo"
+    ],
+    "lora": true,
+    "controlnet": false,
+    "ipadapter": false
+  },
+  "packages": [
+    {
+      "name": "diffusers>=0.43",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "transformers>=5",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "accelerate>=1.16",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "sentencepiece",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "pillow",
+      "licence": "MIT-CMU"
+    },
+    {
+      "name": "gguf",
+      "licence": "MIT"
+    }
+  ]
+}

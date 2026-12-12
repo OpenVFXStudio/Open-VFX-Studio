@@ -1,0 +1,483 @@
+//! Media import (port of `import.ts`): probe now (fast) to create the Asset, then queue proxy / thumbs / waveform
+//! jobs. Also the Node-style path helpers the routes share (`path.resolve`, `path.relative`, `isInsideRel`).
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use ovs_media::{MediaError, MediaKind, ProxyOpts, ThumbOpts};
+use ovs_project::{Actor, Asset, AssetKind, new_id};
+use ovs_render::js::js_round;
+use serde_json::{Map, Value, json};
+
+use crate::errors::{ApiError, ApiResult};
+use crate::jobs::{JobError, JobSpec};
+use crate::service::ProjectService;
+
+/// Node's `path.resolve(base, p)`: `p` if absolute (on Windows a rooted `p` keeps `base`'s drive), else joined;
+/// `.` and `..` folded lexically.
+pub fn resolve(base: &Path, p: impl AsRef<Path>) -> PathBuf {
+    let joined = base.join(p);
+    let abs = std::path::absolute(&joined).unwrap_or(joined);
+    let mut out = PathBuf::new();
+    for c in abs.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn comp_key(c: &Component) -> String {
+    let s = c.as_os_str().to_string_lossy();
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.into_owned()
+    }
+}
+
+/// Node's `path.relative(from, to)` (case-insensitive on Windows). A `to` on another drive comes back absolute.
+pub fn relative(from: &Path, to: &Path) -> String {
+    let from = resolve(Path::new("."), from);
+    let to = resolve(Path::new("."), to);
+    let a: Vec<Component> = from.components().collect();
+    let b: Vec<Component> = to.components().collect();
+    let same_root = match (a.first(), b.first()) {
+        (Some(x), Some(y)) => comp_key(x) == comp_key(y),
+        _ => true,
+    };
+    if !same_root {
+        return to.to_string_lossy().into_owned();
+    }
+    let common = a
+        .iter()
+        .zip(&b)
+        .take_while(|(x, y)| comp_key(x) == comp_key(y))
+        .count();
+    let mut parts: Vec<String> = vec!["..".to_string(); a.len() - common];
+    parts.extend(
+        b[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    parts.join(std::path::MAIN_SEPARATOR_STR)
+}
+
+/// True when a [`relative`] result stays inside its base (so `..foo` is inside, `..` and `../x` are not).
+pub fn is_inside_rel(r: &str) -> bool {
+    r != ".."
+        && !r.starts_with(&format!("..{}", std::path::MAIN_SEPARATOR))
+        && !r.starts_with("../")
+        && !Path::new(r).is_absolute()
+}
+
+/// Project-relative (forward slashes) when the file is inside the project folder, else absolute.
+pub fn asset_path(project_dir: &Path, file: &Path) -> String {
+    let rel = relative(project_dir, file);
+    if !rel.is_empty() && is_inside_rel(&rel) {
+        rel.replace('\\', "/")
+    } else {
+        file.to_string_lossy().into_owned()
+    }
+}
+
+pub async fn probe_asset(project_dir: &Path, fps: f64, file: &str) -> ApiResult<Asset> {
+    let abs = resolve(project_dir, file);
+    // A wrong path is the user's to fix whether or not ffprobe is there yet: say that first.
+    if !tokio::fs::metadata(&abs).await.is_ok_and(|m| m.is_file()) {
+        return Err(ApiError::invalid(format!(
+            "no such file: {}",
+            abs.display()
+        )));
+    }
+    let info = match ovs_media::probe(&abs).await {
+        Ok(i) => i,
+        Err(e @ MediaError::MissingTool { .. }) => return Err(e.into()),
+        Err(e) => {
+            let msg = e.to_string();
+            let first = msg.lines().next().unwrap_or_default();
+            return Err(ApiError::invalid(format!(
+                "cannot read media {}: {first}",
+                abs.display()
+            )));
+        }
+    };
+    Ok(Asset {
+        id: new_id("a"),
+        path: asset_path(project_dir, &abs),
+        kind: match info.kind {
+            MediaKind::Video => AssetKind::Video,
+            MediaKind::Audio => AssetKind::Audio,
+            MediaKind::Image => AssetKind::Image,
+        },
+        duration_frames: js_round(info.duration_sec * fps) as i64,
+        src_fps: info.fps,
+        width: info.width.map(f64::from),
+        height: info.height.map(f64::from),
+        has_audio: info.has_audio,
+        vfr: info.vfr,
+        proxy: None,
+        missing: None,
+        meta: Map::new(),
+        role: None,
+        of: None,
+        mask_from_sec: None,
+        mask_to_sec: None,
+        alpha: info.alpha.then_some(true),
+    })
+}
+
+fn meta_with(a: &Asset, key: &str, value: &str) -> Value {
+    let mut meta = a.meta.clone();
+    meta.insert(key.into(), json!(value));
+    json!({ "meta": meta })
+}
+
+/// The height a video's preview proxy is made at: the project's, so the preview shows what the video will be (a fixed
+/// 540 p made screen recordings unreadable), but never above the source's; even, as H.264 needs.
+pub fn proxy_height(project_height: i64, source_height: Option<f64>) -> u32 {
+    let h = source_height.map_or(project_height as f64, |s| s.min(project_height as f64));
+    let h = h.round().max(2.0) as u32;
+    h + h % 2
+}
+
+/// Video assets whose proxy was made at another height than [`proxy_height`] now wants (or before proxies recorded
+/// their height: 540 p). An asset still waiting for its first proxy is not stale: its job is queued already.
+pub fn stale_proxies<'a>(
+    assets: impl Iterator<Item = &'a Asset>,
+    project_height: i64,
+) -> impl Iterator<Item = &'a Asset> {
+    assets.filter(move |a| {
+        a.kind == AssetKind::Video
+            && a.proxy.is_some()
+            && a.meta.get("proxyHeight").and_then(Value::as_u64)
+                != Some(proxy_height(project_height, a.height) as u64)
+    })
+}
+
+/// Makes again the proxies of the open project that are at another height than the project wants (see
+/// [`stale_proxies`]): once after a project opens. The old proxy stays in use until its new one is written.
+pub fn refresh_stale_proxies(svc: &Arc<ProjectService>) {
+    let Ok((dir, state)) = svc.require() else {
+        return;
+    };
+    let (fps, height) = (state.project.fps, state.project.height);
+    for a in stale_proxies(state.project.assets.values(), height) {
+        queue_proxy_job(svc, &dir, fps, height, a);
+    }
+}
+
+fn asset_name(asset: &Asset) -> String {
+    Path::new(&asset.path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy and its height.
+fn queue_proxy_job(
+    svc: &Arc<ProjectService>,
+    project_dir: &Path,
+    fps: f64,
+    project_height: i64,
+    asset: &Asset,
+) {
+    let name = asset_name(asset);
+    // A transparent source keeps its alpha in the proxy (VP9 alpha WebM).
+    let ext = if asset.alpha == Some(true) {
+        "webm"
+    } else {
+        "mp4"
+    };
+    let proxy = format!("cache/proxies/{}.{ext}", asset.id);
+    let height = proxy_height(project_height, asset.height);
+    let (svc2, src, dir, id) = (
+        Arc::downgrade(svc),
+        resolve(project_dir, &asset.path),
+        project_dir.to_path_buf(),
+        asset.id.clone(),
+    );
+    svc.jobs().add(
+        JobSpec::new(
+            "proxy",
+            format!("Proxy: {name}"),
+            true,
+            move |ctx| async move {
+                let mut opts = ProxyOpts::new(fps);
+                opts.height = Some(height);
+                opts.cancel = Some(ctx.cancel_token());
+                let c = ctx.clone();
+                opts.on_progress = Some(Box::new(move |f| c.progress(f)));
+                match ovs_media::make_proxy(&src, &dir.join(&proxy), opts).await {
+                    Ok(()) => {}
+                    Err(MediaError::Cancelled) => return Err(JobError::Cancelled),
+                    Err(e) => return Err(JobError::failed(e)),
+                }
+                if let Some(s) = svc2.upgrade() {
+                    s.update_asset(&dir, &id, |a| {
+                        let mut meta = a.meta.clone();
+                        meta.insert("proxyHeight".into(), json!(height));
+                        json!({ "proxy": proxy, "meta": meta })
+                    });
+                }
+                Ok(json!(proxy))
+            },
+        )
+        .about(name),
+    );
+}
+
+/// Proxy (GPU lane, video only), thumbnails (video) and waveform (anything with audio). Results land in cache/.
+pub fn queue_media_jobs(svc: &Arc<ProjectService>, project_dir: &Path, fps: f64, asset: &Asset) {
+    let height = svc.require().map(|(_, s)| s.project.height).unwrap_or(1080);
+    queue_media_jobs_at(svc, project_dir, fps, height, asset)
+}
+
+fn queue_media_jobs_at(
+    svc: &Arc<ProjectService>,
+    project_dir: &Path,
+    fps: f64,
+    project_height: i64,
+    asset: &Asset,
+) {
+    let src_all = resolve(project_dir, &asset.path);
+    let name = asset_name(asset);
+    let rel = |sub: &str, ext: &str| format!("cache/{sub}/{}.{ext}", asset.id);
+    let dir_all = project_dir.to_path_buf();
+    if asset.kind == AssetKind::Video {
+        queue_proxy_job(svc, project_dir, fps, project_height, asset);
+    }
+    if matches!(asset.kind, AssetKind::Video | AssetKind::Image) {
+        // A picture gets a one-tile sheet, so the media list never reads the full-size file; PNG keeps a cut-out's
+        // alpha.
+        let ext = if asset.kind == AssetKind::Image && asset.alpha == Some(true) {
+            "png"
+        } else {
+            "jpg"
+        };
+        let thumbs = rel("thumbs", ext);
+        let (svc2, src, dir, id) = (
+            Arc::downgrade(svc),
+            src_all.clone(),
+            dir_all.clone(),
+            asset.id.clone(),
+        );
+        svc.jobs().add(
+            JobSpec::new(
+                "thumbs",
+                format!("Thumbnails: {name}"),
+                false,
+                move |_ctx| async move {
+                    ovs_media::make_thumbs(&src, &dir.join(&thumbs), ThumbOpts::default())
+                        .await
+                        .map_err(JobError::failed)?;
+                    if let Some(s) = svc2.upgrade() {
+                        s.update_asset(&dir, &id, |a| meta_with(a, "thumbs", &thumbs));
+                    }
+                    Ok(json!(thumbs))
+                },
+            )
+            .about(name.clone()),
+        );
+    }
+    if asset.has_audio {
+        let waveform = rel("waveforms", "json");
+        let (svc2, src, dir, id) = (
+            Arc::downgrade(svc),
+            src_all.clone(),
+            dir_all.clone(),
+            asset.id.clone(),
+        );
+        svc.jobs().add(
+            JobSpec::new(
+                "waveform",
+                format!("Waveform: {name}"),
+                false,
+                move |_ctx| async move {
+                    ovs_media::make_waveform(&src, &dir.join(&waveform))
+                        .await
+                        .map_err(JobError::failed)?;
+                    if let Some(s) = svc2.upgrade() {
+                        s.update_asset(&dir, &id, |a| meta_with(a, "waveform", &waveform));
+                    }
+                    Ok(json!(waveform))
+                },
+            )
+            .about(name.clone()),
+        );
+    }
+}
+
+/// Copies nothing: stores each file's path (relative inside the project, else absolute) as one addAsset batch, in
+/// `run_id` when it is still open (a job that outlived its run imports outside it).
+pub async fn import_media(
+    svc: &Arc<ProjectService>,
+    paths: &[String],
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Vec<Asset>> {
+    import_media_with(svc, paths, actor, run_id, None).await
+}
+
+/// [`import_media`], each asset starting with `meta` (generated media: `made`, what made it).
+pub async fn import_media_with(
+    svc: &Arc<ProjectService>,
+    paths: &[String],
+    actor: &Actor,
+    run_id: Option<&str>,
+    meta: Option<&Map<String, Value>>,
+) -> ApiResult<Vec<Asset>> {
+    import_media_each(svc, paths, actor, run_id, |_, _| {
+        meta.cloned().unwrap_or_default()
+    })
+    .await
+}
+
+/// [`import_media`], asset `i` (as probed) starting with `meta(i, asset)` (generated media: each its own recipe card).
+pub async fn import_media_each(
+    svc: &Arc<ProjectService>,
+    paths: &[String],
+    actor: &Actor,
+    run_id: Option<&str>,
+    meta: impl Fn(usize, &Asset) -> Map<String, Value>,
+) -> ApiResult<Vec<Asset>> {
+    import_media_batch(svc, None, paths, actor, run_id, meta, Vec::new).await
+}
+
+/// [`import_media_each`] with the ops `extra` makes (called just before they apply, once the files are probed) in the
+/// same undoable step: a look's pin with the assets it made. With `into`, only into that project (the paths are inside
+/// it): 409 `ProjectChanged` when another is open, before or as the assets would be added.
+pub async fn import_media_batch(
+    svc: &Arc<ProjectService>,
+    into: Option<&Path>,
+    paths: &[String],
+    actor: &Actor,
+    run_id: Option<&str>,
+    meta: impl Fn(usize, &Asset) -> Map<String, Value>,
+    extra: impl FnOnce() -> Vec<Value>,
+) -> ApiResult<Vec<Asset>> {
+    let (dir, state) = svc.require()?;
+    if into.is_some_and(|p| !crate::recording::same_folder(p, &dir)) {
+        return Err(crate::recording::project_changed(
+            "Another project is open now.",
+        ));
+    }
+    let fps = state.project.fps;
+    let mut assets = Vec::with_capacity(paths.len());
+    for (i, p) in paths.iter().enumerate() {
+        let mut a = probe_asset(&dir, fps, p).await?;
+        a.meta.extend(meta(i, &a));
+        assets.push(a);
+    }
+    if assets.is_empty() {
+        return Ok(assets);
+    }
+    let ops: Vec<Value> = assets
+        .iter()
+        .map(|a| json!({ "op": "addAsset", "asset": a }))
+        .chain(extra())
+        .collect();
+    let names: Vec<String> = assets
+        .iter()
+        .map(|a| {
+            Path::new(&a.path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let run = svc.open_run(run_id);
+    let what = format!("Import {}", names.join(", "));
+    match into {
+        Some(p) => svc.apply_in(p, &ops, actor, run.as_deref(), Some(&what))?,
+        None => svc.apply(&ops, actor, run.as_deref(), Some(&what), None)?,
+    };
+    for a in &assets {
+        queue_media_jobs(svc, &dir, fps, a);
+    }
+    Ok(assets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn video(id: &str, height: Option<f64>, proxy: Option<&str>, made_at: Option<i64>) -> Asset {
+        let mut meta = Map::new();
+        if let Some(h) = made_at {
+            meta.insert("proxyHeight".into(), json!(h));
+        }
+        Asset {
+            id: id.into(),
+            path: format!("media/{id}.mp4"),
+            kind: AssetKind::Video,
+            duration_frames: 30,
+            src_fps: Some(30.0),
+            width: height.map(|h| h * 16.0 / 9.0),
+            height,
+            has_audio: false,
+            vfr: false,
+            proxy: proxy.map(String::from),
+            missing: None,
+            meta,
+            role: None,
+            of: None,
+            mask_from_sec: None,
+            mask_to_sec: None,
+            alpha: None,
+        }
+    }
+
+    /// The preview shows what the video will be: proxies at the project's height (never above the source's), not a
+    /// fixed 540 p that made screen recordings unreadable.
+    #[test]
+    fn a_proxy_is_made_at_the_project_height_but_never_above_the_source() {
+        assert_eq!(proxy_height(1080, Some(1440.0)), 1080);
+        assert_eq!(proxy_height(1080, Some(720.0)), 720);
+        assert_eq!(proxy_height(2160, Some(1440.0)), 1440);
+        assert_eq!(proxy_height(1080, None), 1080);
+        assert_eq!(proxy_height(1080, Some(481.0)), 482); // even, as H.264 needs
+    }
+
+    /// Proxies made before (no recorded height, i.e. 540 p) or at another height are made again; ones at the right
+    /// height, and assets still waiting for their first proxy, are left alone.
+    #[test]
+    fn proxies_at_another_height_are_stale() {
+        let assets = [
+            video("old", Some(1440.0), Some("cache/proxies/old.mp4"), None),
+            video("ok", Some(1440.0), Some("cache/proxies/ok.mp4"), Some(1080)),
+            video(
+                "low",
+                Some(1440.0),
+                Some("cache/proxies/low.mp4"),
+                Some(540),
+            ),
+            video(
+                "small",
+                Some(720.0),
+                Some("cache/proxies/small.mp4"),
+                Some(720),
+            ),
+            video("waiting", Some(1440.0), None, None),
+        ];
+        let stale: Vec<&str> = stale_proxies(assets.iter(), 1080)
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(stale, ["old", "low"]);
+    }
+
+    /// The `js_round` the core uses (asset durations, frame sizes, scene frames) is JS `Math.round`, including the
+    /// cases `(x + 0.5).floor()` gets wrong.
+    #[test]
+    fn js_round_matches_math_round_at_the_edges() {
+        use super::js_round;
+        assert_eq!(js_round(0.49999999999999994), 0.0);
+        assert_eq!(js_round(2.5), 3.0);
+        assert_eq!(js_round(-2.5), -2.0);
+        // Near 2^52 adding 0.5 rounds the sum up: Math.round(4503599627370497) is 4503599627370497.
+        assert_eq!(js_round(4_503_599_627_370_497.0), 4_503_599_627_370_497.0);
+    }
+}

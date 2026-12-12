@@ -1,0 +1,39 @@
+<!-- ovs-example: {"title": "Map pin", "about": "A pin drops onto a stylized map with a bounce (Easing.outBounce), a ripple spreads and the place name slides out.", "durationSec": 3, "props": {"place": "Seoul", "x": 0.58, "y": 0.42}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #0f1b2d; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif }
+  .road { position: absolute; background: #1f3350 }
+  #pin { position: absolute; width: 90px; height: 120px }
+  #ripple { position: absolute; width: 40px; height: 40px; border-radius: 50%; border: 6px solid #ff5d5d }
+  #label { position: absolute; padding: 14px 30px; border-radius: 14px; background: #fff; color: #0f1b2d; font-size: 48px; font-weight: 800; white-space: nowrap }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="ripple"></div>
+<svg id="pin" viewBox="0 0 90 120"><path d="M45 118 C45 118 6 70 6 44 A39 39 0 1 1 84 44 C84 70 45 118 45 118 Z" fill="#ff5d5d"/><circle cx="45" cy="44" r="15" fill="#fff"/></svg>
+<div id="label"></div>
+<script>
+  const map = document.getElementById('map')
+  for (let i = 1; i < 8; i++) {
+    map.append(Object.assign(document.createElement('div'), { className: 'road', style: `left:0;right:0;top:${i * 135 - 6}px;height:${i % 3 ? 12 : 26}px` }))
+    map.append(Object.assign(document.createElement('div'), { className: 'road', style: `top:0;bottom:0;left:${i * 240 - 6}px;width:${i % 2 ? 12 : 26}px` }))
+  }
+  const pin = document.getElementById('pin'), ripple = document.getElementById('ripple'), label = document.getElementById('label')
+  // Times in seconds, so the scene plays the same at any frame rate.
+  const sec = (seconds) => seconds * ovs.fps
+  ovs.onFrame((frame) => {
+    const x = (ovs.props.x ?? 0.58) * innerWidth, y = (ovs.props.y ?? 0.42) * innerHeight
+    const drop = ovs.Easing.outBounce(ovs.interpolate(frame, [sec(0.15), sec(0.95)], [0, 1]))
+    Object.assign(pin.style, { left: `${x - 45}px`, top: `${y - 118 - (1 - drop) * 500}px`, opacity: String(frame >= sec(0.15) ? 1 : 0) })
+    const r = ovs.interpolate(frame, [sec(0.65), sec(1.65)], [0, 1])
+    Object.assign(ripple.style, { left: `${x - 20}px`, top: `${y - 20}px`, transform: `scale(${1 + r * 6})`, opacity: String(r > 0 ? 1 - r : 0) })
+    const l = ovs.Easing.outCubic(ovs.interpolate(frame, [sec(1), sec(1.45)], [0, 1]))
+    label.textContent = ovs.props.place ?? 'Seoul'
+    Object.assign(label.style, { left: `${x + 70}px`, top: `${y - 150}px`, opacity: String(l), transform: `translateX(${(1 - l) * -40}px)` })
+  })
+</script>
+</body>
+</html>

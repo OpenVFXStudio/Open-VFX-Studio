@@ -1,0 +1,165 @@
+[
+ {
+  "id": "nerijs/pixel-art-xl",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 43978,
+  "likes": 672,
+  "lastModified": "2023-11-09T18:45:23.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "text-to-image",
+   "stable-diffusion",
+   "lora",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "license:creativeml-openrail-m",
+   "region:us"
+  ],
+  "cardData": {
+   "license": "creativeml-openrail-m",
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ },
+ {
+  "id": "latent-consistency/lcm-lora-sdxl",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 32104,
+  "likes": 776,
+  "lastModified": "2023-11-24T13:31:08.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "lora",
+   "text-to-image",
+   "arxiv:2311.05556",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "license:openrail++",
+   "region:us"
+  ],
+  "cardData": {
+   "license": "openrail++",
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ },
+ {
+  "id": "ostris/watercolor_style_lora_sdxl",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 3683,
+  "likes": 34,
+  "lastModified": "2023-08-15T01:57:12.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "text-to-image",
+   "stable-diffusion",
+   "lora",
+   "sdxl",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "license:apache-2.0",
+   "region:us"
+  ],
+  "cardData": {
+   "license": "apache-2.0",
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ },
+ {
+  "id": "goofyai/3d_render_style_xl",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 2499,
+  "likes": 131,
+  "lastModified": "2023-12-18T15:27:04.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "text-to-image",
+   "stable-diffusion",
+   "lora",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "license:apache-2.0",
+   "region:us"
+  ],
+  "cardData": {
+   "license": "apache-2.0",
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ },
+ {
+  "id": "Dremmar/nsfw-xl",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 6109,
+  "likes": 91,
+  "lastModified": "2024-01-07T11:19:41.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "text-to-image",
+   "stable-diffusion",
+   "lora",
+   "template:sd-lora",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "region:us",
+   "not-for-all-audiences"
+  ],
+  "cardData": {
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ },
+ {
+  "id": "thibaud/controlnet-openpose-sdxl-1.0",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 153383,
+  "likes": 446,
+  "lastModified": "2023-09-03T13:44:20.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "stable-diffusion-xl",
+   "stable-diffusion-xl-diffusers",
+   "text-to-image",
+   "controlnet",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "license:other",
+   "region:us"
+  ],
+  "cardData": {
+   "license": "other",
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ },
+ {
+  "id": "artificialguybr/PixelArtRedmond",
+  "gated": false,
+  "library_name": "diffusers",
+  "downloads": 1662,
+  "likes": 90,
+  "lastModified": "2026-07-20T16:54:46.000Z",
+  "pipeline_tag": "text-to-image",
+  "tags": [
+   "diffusers",
+   "text-to-image",
+   "stable-diffusion",
+   "lora",
+   "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+   "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+   "license:creativeml-openrail-m",
+   "region:us"
+  ],
+  "cardData": {
+   "license": "creativeml-openrail-m",
+   "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+  }
+ }
+]

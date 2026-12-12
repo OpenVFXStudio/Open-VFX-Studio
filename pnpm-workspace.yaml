@@ -1,0 +1,14 @@
+# The TypeScript side: the project model the studio runs in the browser, the scene runtime, the studio, the Electron
+# shell and the black-box suites. The core itself (server, MCP, CLI, media, render) is the Rust `ovs` binary (crates/).
+packages:
+  - "packages/project"
+  - "packages/scene"
+  - "apps/studio"
+  - "apps/desktop"
+  - "tests/e2e"
+  - "tests/contract"
+allowBuilds:
+  esbuild: true
+  electron: true
+  # Only for the Squirrel installer format, which OVS does not build (it uses NSIS).
+  electron-winstaller: false

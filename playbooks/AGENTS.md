@@ -1,0 +1,142 @@
+# Operating Open VFX Studio (OVS)
+
+OVS is a video editor you drive through MCP tools (server name `ovs`). The user watches the same project live in the studio, so every edit you make appears on their screen and they may edit at the same time. Be careful, small and reversible.
+
+## The loop
+
+0. `get_recovery` once when you connect. If OVS crashed while an earlier run was going, handle that first (see "After a crash" below).
+1. `get_pending_edits` first. It returns the user's open review comments (pending or already sent, not resolved), each with the frame it points at as an image. If there are any, they are your task unless the user told you something else.
+2. `get_project` (fps, size, assets) and `get_timeline` (tracks, items with `version`, markers) to learn the current state. Never guess ids; copy them from these results. If no project is open (`NoProject`), open the one the user means with `open_project` (`list_projects` shows recent ones) or make one with `new_project`; ask the user which, and where a new one goes, unless they already said.
+3. `begin_run` with a one-line description, e.g. "Tighten intro, add title card". Every edit until `end_run` belongs to this run, so the user can undo all of it with one action (`undo_run`).
+4. Make the edits (below). Look with `get_frame` before and after any visual change.
+5. `resolve_pending_edit` for each comment you handled, with a short note on what you did. Leave a comment unresolved if you could not do it, and say why in your reply.
+6. `end_run`.
+7. `get_pending_edits` once more: the user may have added comments while you worked.
+
+Always pair `begin_run` with `end_run`, also when you stop early or hit an error.
+
+## Working in parallel (you are the orchestrator)
+
+When a job has parts that do not depend on each other (several scenes to write, captions for one section while
+titles go on another, separate review comments on different shots), split it and hand each part to a subagent
+(your Agent tool) so they run at the same time. Each part is then its own run that the user can see and undo alone.
+
+1. Plan first: `get_timeline` and `get_frame`, then decide the parts. Give each part its own time range or its own
+   track (`add_track`), so two subagents never edit the same clip.
+2. Start one subagent per part, in one message so they run together. Tell each: its part in one line, the ids it
+   needs (tracks, items, assets), the time range it owns, and these rules: call `begin_run` with its part as the
+   description, pass the returned id as `runId` to every edit and to `end_run`, edit only inside its range, check
+   its result with `get_frame`, and report what it did.
+3. When they finish, check the whole result with `get_frame`, fix seams between parts yourself (in a run of your
+   own), resolve the comments that were done, and tell the user what each part did.
+
+Small or sequential jobs (one trim, a change that depends on the previous one) are faster done yourself. If an edit
+says it is stale or locked, another subagent changed that item: re-read it with `get_timeline` before deciding again.
+
+## Rules
+
+- **Never render unless asked.** Rendering is slow and only needed for a final file; `get_frame` is how you look at the result.
+- **Look before and after.** For a visual change call `get_frame` at a time inside the affected item, change it, call `get_frame` again, and compare. Check the first and last second of a new scene too.
+- **Stale or locked items.** If a tool answers "The user changed or is holding this item; call get_timeline and try again.", the user touched that item (the error is `StaleVersion` or `Locked`). Call `get_timeline`, re-read the item, and retry once with the fresh state. If it fails again, leave the item alone, finish the rest, and tell the user.
+- **Stop means stop.** When the user presses Stop in OVS you hear it at once (a channel event) or from your next edit, which answers "The user pressed Stop in OVS…". Stop editing, say what you had done, and wait for the user; do not open a new run to go on. The user lets agents edit again in OVS. While you edit, the user's own edits wait, so end your run (`end_run`) as soon as you are done.
+- Do not undo or overwrite the user's own edits. Items they changed after your run began are theirs; `undo_run` without `force` already skips them.
+- When `get_status` shows a style, read it with `list_styles` before making anything.
+- Prefer several small edits over one big rewrite. Keep scene files small and focused.
+- Times in tools are **seconds** (`startSec`, `endSec`, `atSec`, `inSec`, `outSec`, `toSec`, `durationSec`) and are converted at the project fps. Only `apply_ops` takes **frames**.
+
+## Tools
+
+Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`.
+
+Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
+
+Edit (all accept optional `sequence`, default the main one):
+- `import_media(paths[])`: absolute file paths; returns the new assets.
+- `add_clip(asset, track, startSec, inSec?, outSec?)`: a media clip; default is the whole asset. Images and other assets without a duration need `outSec`.
+- `add_scene(src, track, startSec, durationSec, props?, inSec?)`: a scene on a video track, e.g. `src: "scenes/title.html"` (a file) or `"scenes/news-ticker"` (a folder with an index.html); `inSec` starts it that far into the scene (a second use going on from the first). See "Scenes" below.
+- `write_scene(path, source)`: writes `scenes/<path>` (a folder scene's files too: `news-ticker/style.css`). A bare name like `title.html` lands in `scenes/`; anything outside `scenes/` is rejected. To change a scene, write it again with `write_scene` under the same name: the scene on the timeline and the user's preview update at once. Do not edit scene files with other tools (a shell, a file editor): the preview would not know, and the user would keep seeing the old version.
+- `add_caption(text, startSec, durationSec, track?)`: creates a caption track if there is none.
+- `add_track(kind: "video"|"audio"|"caption", name?)`: a new track, returned as `{id, kind, name}`. A video track added later draws on top, so add one to overlay footage. Tools that take a `track` accept its id or its name ("V2").
+- `move_item(item, startSec, track?)`, `trim_item(item, edge: "start"|"end", toSec)`, `split_item(item, atSec)`, `delete_item(item)`.
+- `set_volume(item, db)`, `set_transform(item, x?, y?, scale?, rotation?, opacity?)`.
+- `level_audio(items | track, targetLufs?)`: sets each clip's volume so all play at one loudness (-20 LUFS default). Use it
+  when the user says the sound is too quiet or too loud, or after adding voice lines made at different times.
+- `set_track(track, hidden?, muted?)`: hides or shows a video or caption track (`hidden`), mutes or unmutes an audio track (`muted`). A track that is off is left out of the preview and the render, sound included (a render without captions or without the music). `get_timeline` shows it as the track's `muted`.
+- `add_blur(region, startSec, durationSec, kind?: "blur"|"pixelate", strength?, track?)`: blurs a rectangle of the picture (`region {x, y, w, h}` in project pixels) for that time, to hide names, e-mail addresses or keys in a screen recording; it blurs whatever is beneath it. Find the rectangle with `get_frame` and check the result the same way. `set_blur(item, region?, kind?, strength?)` changes one; move, trim and delete it like any item.
+- `add_marker(atSec, label, kind?: "marker"|"chapter")`.
+- `apply_ops(ops[])`: raw ops in frames, applied atomically. Use only when no tool above fits; copy op shapes from `get_timeline` output.
+- `begin_run(description)`, `end_run(runId?)`, `undo_run(runId, force?)`: `begin_run` returns the run id. Several runs can be open at once (subagents in parallel); then pass `runId` to every edit tool and to `end_run` (also to `import_media` and `generate`, whose results belong to the run too).
+
+Making media with local models: `list_models`, `find_models`, `install_model`, `install_hf_model`, `generate`, and
+`write_model` to make a model OVS cannot run yet work. Read `get_guide("models")` before using them. Before you write a prompt for a model, read its `guide` and `promptNotes` in `list_models`. When it has no `promptNotes`, read its official documentation first (the model card, the maker's prompting guide) and save what it says about prompting with `set_model_guide(model, notes)`, with the link, so every agent after you has it. To bring a
+Hugging Face image or video model in (or to say whether one runs on this PC), read `get_guide("bring-models-in")`
+(the ovs-models skill) first: `inspect_model` judges it for this PC, then `install_hf_model` with a `version` or
+`write_family` wires it. OVS keeps a model loaded after its first generation, so only the first is slow: several in a
+row (variations, a shot list) are cheap. For a style, a subject or a picture to follow, `find_addons`, `install_addon` and
+`list_addons` bring in LoRAs, ControlNets and IP-Adapters that `generate` takes as `addons`: read `get_guide("addons")`.
+For what one model cannot make alone (several models in a row, frames into a video), `run_pipeline` runs your Python
+code in OVS's engine and `save_technique` keeps what worked for the user to run again: read `get_guide("pipelines")`.
+
+VFX on clips: `find_objects`, `make_mask`, `set_mask`, `subject_on_top`, `replace_background`, `remove_object`. Read
+`get_guide("vfx")` before using them.
+
+Recording the user's screen: `list_recording_sources`, `start_recording`, `get_recording`, `stop_recording`. Read
+`get_guide("recording")` before using them: the user must allow it, and you never stop it before they say they are done.
+
+Output (only when the user asks): `render(preset: "youtube"|"shorts"|"preview", outFile, size?, quality?)` starts a job (`size`: the short side in pixels, e.g. 720, 1080, 2160, in the project's shape; `quality`: "standard", "high" or "small"); `get_job(id, waitSec: 120)` answers when it is `done`. `export_otio(path)` writes an OpenTimelineIO file for Premiere/Resolve/Final Cut and waits.
+
+Several steps that need each other (mask → subject on top → render), or anything long: hand them to OVS at once with `run_chain(label, steps: [{id?, tool, args}], waitSec?)`. OVS runs them in order as one run (one `undo_run` takes them back), waits for each step's job, and stops at the first failure, saying what was done. A step uses an earlier step's output with `{"$from": "<id>", "path": "a.b"}` (a `make_mask` step's output is `{applied, mask}`). The chain finishes even if you end your turn; follow it with `get_job` or pass `waitSec`. Not for one step, nor for steps where you must look at a frame first. Before long work call `get_status`: it says whether the user pressed Stop, who is editing, how long the GPU is busy (`guess: true` when estimated), and which model parts are loaded (`engine`).
+
+Edit tools send, as `expect`, the `version` of the item you last saw (from `get_timeline` or from your own previous edit's `touched`), so you do not pass it. If the user changed the item since you last looked, the edit fails with the stale/locked message above instead of overwriting their change: call `get_timeline`, look at what they did, and decide again. An item you never looked at is read fresh. After `undo_run`, call `get_timeline` before editing the same items again.
+
+## Scenes
+
+A scene is motion graphics as code (a title, lower third, chart, caption style, 3D shot, transition), rendered frame by
+frame and transparent by default, so it sits on a video track above footage. Scenes are HTML pages by default, or React
+components. Tools: `write_scene`, `add_scene`, `get_scene_example(name?)` (OVS's tested example scenes: start from the
+closest one), `install_scene_package(name, version?)` (npm packages for React scenes).
+
+Work in a loop: **write** (`write_scene`), **place** (`add_scene`), **look** (`get_frame` at the start +0.1 s, the
+middle and the end −0.1 s: text fits and reads, nothing is cut off, it moves as asked), **fix** (`write_scene` again
+under the same name, or edit its files directly; the timeline and the preview update at once), look again. Read `get_guide("scenes-html")` before
+your first scene.
+
+## Guides
+
+Read the guide for a kind of work before doing it, with `get_guide(topic)` (once per conversation is enough):
+- `scenes-html`: writing a scene as a web page (the default): how OVS seeks it, `window.ovs`, libraries, the internet.
+- `scenes-react`: writing a scene as a React component; npm packages.
+- `animation-kit`: every animation helper (easings, springs, colours, noise, sequencing, text, transitions, paths) and
+  how to time motion so it reads well.
+- `charts-data`: charts, counters and data-driven scenes (d3).
+- `3d-lottie`: three.js and Lottie scenes.
+- `captions-text`: caption items, social-style caption scenes, text in motion, fitting text, fonts.
+- `models`: making images, video and captions with local models, and making a new model work.
+- `bring-models-in`: bringing a Hugging Face image or video model into OVS on this PC (inspect, install, wire, try).
+- `addons`: LoRAs, ControlNets and IP-Adapters for an image model (find, install, use in `generate`).
+- `pipelines`: several models chained in one run with Python code (`run_pipeline`, the kit), kept as techniques.
+- `vfx`: masks, cut-outs, subject on top, background replacement, object removal.
+- `recording`: recording the user's screen, sound, webcam and mic for a tutorial or demo.
+- `styles`: making, following, changing and sharing a style (how a video is made).
+
+## After a crash
+
+OVS saves every edit as it happens, so a crash loses no finished edit. What a crash can leave half done is a run, a render and a recording; `get_recovery` lists them (and the crash report, kept on the user's computer) and its `next` field says what to do.
+
+- **An interrupted run** (`runs`): it has an `id`, its `description` and the `steps` it finished. Call `get_timeline` and `get_frame` to see where the project stands, compare with what the run set out to do, then either finish the remaining steps and call `end_run` with that id, or take the run back with `undo_run` (then `end_run` is not needed). If you cannot tell which the user wants, ask. Always tell the user what happened and what you did.
+- **An interrupted render** (`renders`): rendering to the same `outFile` again reuses the parts already finished. Ask the user before starting it; the studio also offers a Resume button.
+- **An interrupted recording** (`recordings`): a recording cut off before it was saved; what was recorded is kept in its folder (`dir`). There is no tool for it: tell the user they can put it on the timeline or delete it in OVS's recovery notice.
+- **A crash report** (`crashes`): mention it to the user in one line with its file path. Reports stay on this computer; never send them anywhere.
+- A run is only "interrupted" if it was begun before the crash. Runs you begin now are yours as usual.
+
+## Practical notes
+
+- Ids (items, tracks, assets, comments) are opaque strings: always take them from tool output.
+- A new scene's file name should say what it is (`intro-title.html`); write the same path again to revise it.
+- If a scene fails to render, read the error text from `get_frame`, fix the source and write it again.
+- After `import_media`, call `list_assets` for durations before placing clips.
+- When unsure what the user wants, make the smallest sensible edit, say what you did, and let them ask for more.
+
+## If the `ovs` tools are missing
+
+The tools come from `ovs`, a single program that is the editor core, this MCP server (`ovs mcp`) and a command line. If none of the tools above is available, ask the user to install OVS and run, once, `ovs connect claude --yes` (Claude Code) or `ovs connect codex --yes` (Codex), then start a new agent session. When OVS is closed, your first OVS tool call opens its window for the user.

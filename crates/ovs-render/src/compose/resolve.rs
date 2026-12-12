@@ -1,0 +1,375 @@
+//! Flattens a sequence (recursing into nested sequence items) into positioned layers. Port of
+//! `packages/project/src/resolve.ts`.
+use ovs_project::{AssetKind, BlurKind, BlurRegion, Item, State, TrackKind, Transform};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerKind {
+    Video,
+    Audio,
+    Caption,
+    /// A blur item: blurs or pixelates a rectangle of what is beneath it.
+    Blur,
+}
+
+/// Frames `[start, end)` on the root timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Range {
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LayerSource {
+    #[serde(rename_all = "camelCase")]
+    File {
+        file: String,
+        asset_id: String,
+        proxy: Option<String>,
+        in_sec: f64,
+        has_audio: bool,
+        asset_kind: AssetKind,
+    },
+    #[serde(rename_all = "camelCase")]
+    Scene {
+        scene: String,
+        props: Map<String, Value>,
+        in_sec: f64,
+        /// The scene's length in frames (its `durationInFrames`): the item's in point plus its duration.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_frames: Option<i64>,
+    },
+    Text {
+        text: String,
+        style: String,
+    },
+    /// What is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels.
+    Blur {
+        region: BlurRegion,
+        effect: BlurKind,
+        #[serde(serialize_with = "js_f64")]
+        strength: f64,
+    },
+}
+
+/// Integral numbers print as integers (`20`, not `20.0`), as in the TS layers.
+fn js_f64<S: serde::Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 9e15 {
+        s.serialize_i64(*v as i64)
+    } else {
+        s.serialize_f64(*v)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layer {
+    pub kind: LayerKind,
+    /// Stacking rank, 0 = bottom; unique across all layers of one resolve.
+    pub z: i64,
+    /// Frames, absolute on the root sequence timeline, clipped to the requested range.
+    pub start: i64,
+    pub end: i64,
+    pub item_id: String,
+    pub source: LayerSource,
+    pub transform: Transform,
+    pub volume_db: f64,
+    /// A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<LayerMask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerMask {
+    pub file: String,
+    pub asset_id: String,
+    pub from_sec: f64,
+    pub to_sec: f64,
+    pub invert: bool,
+    pub feather: f64,
+    pub grow: f64,
+}
+
+/// The TS `ResolveError`: code `Invalid`, message prefixed `Invalid: `.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Invalid: {0}")]
+pub struct ResolveError(pub String);
+
+impl ResolveError {
+    pub fn code(&self) -> &'static str {
+        "Invalid"
+    }
+}
+
+const MAX_DEPTH: usize = 8;
+const IDENTITY: Transform = Transform {
+    x: 0.0,
+    y: 0.0,
+    scale: 1.0,
+    rotation: 0.0,
+    opacity: 1.0,
+};
+
+fn is_abs(p: &str) -> bool {
+    let b = p.as_bytes();
+    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+        || p.starts_with('/')
+        || p.starts_with('\\')
+}
+
+/// Tiny pure path join (forward slashes): absolute `p` or an empty `dir` leave `p` untouched.
+/// The files (originals and proxies) of transparent assets stored as VP9 (WebM), as the graph's `alpha_files`.
+pub fn alpha_files(
+    project: &ovs_project::Project,
+    project_dir: &str,
+) -> std::collections::HashSet<String> {
+    project
+        .assets
+        .values()
+        .filter(|a| a.alpha == Some(true))
+        .flat_map(|a| {
+            [Some(a.path.as_str()), a.proxy.as_deref()]
+                .into_iter()
+                .flatten()
+                // libvpx decodes VP9 only: a transparent PNG or ProRes keeps its own decoder (which keeps alpha).
+                .filter(|p| is_webm(p))
+                .map(|p| join_path(project_dir, p))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn is_webm(p: &str) -> bool {
+    let l = p.to_ascii_lowercase();
+    l.ends_with(".webm") || l.ends_with(".mkv")
+}
+
+pub fn join_path(dir: &str, p: &str) -> String {
+    if is_abs(p) || dir.is_empty() {
+        return p.to_string();
+    }
+    format!(
+        "{}/{}",
+        dir.replace('\\', "/").trim_end_matches('/'),
+        p.replace('\\', "/")
+    )
+}
+
+struct Raw {
+    layer: Layer,
+    key: Vec<usize>,
+}
+
+struct Walker<'a> {
+    state: &'a State,
+    fps: f64,
+    project_dir: &'a str,
+    out: Vec<Raw>,
+}
+
+impl Walker<'_> {
+    fn walk(
+        &mut self,
+        seq_id: &str,
+        shift: i64,
+        win: (i64, i64),
+        depth: usize,
+        stack: &[String],
+        prefix: &[usize],
+    ) -> Result<(), ResolveError> {
+        if stack.iter().any(|s| s == seq_id) {
+            let mut chain = stack.to_vec();
+            chain.push(seq_id.to_string());
+            return Err(ResolveError(format!(
+                "sequence cycle: {}",
+                chain.join(" -> ")
+            )));
+        }
+        if depth > MAX_DEPTH {
+            return Err(ResolveError(format!(
+                "sequence nesting deeper than {MAX_DEPTH}"
+            )));
+        }
+        let Some(seq) = self.state.sequences.get(seq_id) else {
+            return Err(ResolveError(format!("sequence {seq_id} not found")));
+        };
+        for (ti, track) in seq.tracks.iter().enumerate() {
+            if track.muted {
+                continue;
+            }
+            for (ii, item) in track.items.iter().enumerate() {
+                let len = match item {
+                    Item::Clip(c) => c.out - c.r#in,
+                    Item::Sequence(s) => s.out - s.r#in,
+                    Item::Scene(s) => s.duration,
+                    Item::Caption(c) => c.duration,
+                    Item::Blur(b) => b.duration,
+                };
+                let s = item.start() + shift;
+                let lo = s.max(win.0);
+                let hi = (s + len).min(win.1);
+                if hi <= lo {
+                    continue;
+                }
+                let cut = lo - s;
+                let mut key = prefix.to_vec();
+                key.extend([ti, ii]);
+                let mk = |kind, source, transform, volume_db| Layer {
+                    kind,
+                    z: 0,
+                    start: lo,
+                    end: hi,
+                    item_id: item.id().to_string(),
+                    source,
+                    transform,
+                    volume_db,
+                    mask: None,
+                };
+                match item {
+                    Item::Clip(c) => {
+                        let Some(asset) = self.state.project.assets.get(&c.asset) else {
+                            return Err(ResolveError(format!(
+                                "asset {} not found (item {})",
+                                c.asset, c.id
+                            )));
+                        };
+                        let source = LayerSource::File {
+                            file: join_path(self.project_dir, &asset.path),
+                            asset_id: asset.id.clone(),
+                            // JS truthiness: an empty proxy string means "no proxy".
+                            proxy: asset
+                                .proxy
+                                .as_deref()
+                                .filter(|p| !p.is_empty())
+                                .map(|p| join_path(self.project_dir, p)),
+                            in_sec: (c.r#in + cut) as f64 / self.fps,
+                            has_audio: asset.has_audio,
+                            asset_kind: asset.kind,
+                        };
+                        let mask = match &c.mask {
+                            None => None,
+                            Some(m) => {
+                                let Some(ma) = self.state.project.assets.get(&m.asset) else {
+                                    return Err(ResolveError(format!(
+                                        "mask asset {} not found (item {})",
+                                        m.asset, c.id
+                                    )));
+                                };
+                                Some(LayerMask {
+                                    file: join_path(self.project_dir, &ma.path),
+                                    asset_id: ma.id.clone(),
+                                    from_sec: ma.mask_from_sec.unwrap_or(0.0),
+                                    to_sec: ma.mask_to_sec.unwrap_or(0.0),
+                                    invert: m.invert,
+                                    feather: m.feather,
+                                    grow: m.grow,
+                                })
+                            }
+                        };
+                        let sound = c.audio != Some(false);
+                        if track.kind == TrackKind::Audio || asset.kind == AssetKind::Audio {
+                            if sound {
+                                self.out.push(Raw {
+                                    layer: mk(LayerKind::Audio, source, c.transform, c.volume_db),
+                                    key,
+                                });
+                            }
+                        } else {
+                            let mut video =
+                                mk(LayerKind::Video, source.clone(), c.transform, c.volume_db);
+                            video.mask = mask;
+                            self.out.push(Raw {
+                                layer: video,
+                                key: key.clone(),
+                            });
+                            if sound && asset.kind == AssetKind::Video && asset.has_audio {
+                                self.out.push(Raw {
+                                    layer: mk(LayerKind::Audio, source, c.transform, c.volume_db),
+                                    key,
+                                });
+                            }
+                        }
+                    }
+                    Item::Scene(sc) => {
+                        // From its in point; the scene is that much longer than the item.
+                        let source = LayerSource::Scene {
+                            scene: sc.src.clone(),
+                            props: sc.props.clone(),
+                            in_sec: (sc.r#in + cut) as f64 / self.fps,
+                            duration_frames: Some(sc.r#in + sc.duration),
+                        };
+                        self.out.push(Raw {
+                            layer: mk(LayerKind::Video, source, sc.transform, 0.0),
+                            key,
+                        });
+                    }
+                    Item::Caption(c) => {
+                        let source = LayerSource::Text {
+                            text: c.text.clone(),
+                            style: c.style.clone(),
+                        };
+                        self.out.push(Raw {
+                            layer: mk(LayerKind::Caption, source, IDENTITY, 0.0),
+                            key,
+                        });
+                    }
+                    Item::Blur(b) => {
+                        let source = LayerSource::Blur {
+                            region: b.region,
+                            effect: b.kind,
+                            strength: b.strength,
+                        };
+                        self.out.push(Raw {
+                            layer: mk(LayerKind::Blur, source, IDENTITY, 0.0),
+                            key,
+                        });
+                    }
+                    Item::Sequence(n) => {
+                        let mut next = stack.to_vec();
+                        next.push(seq_id.to_string());
+                        self.walk(
+                            &n.sequence,
+                            shift + n.start - n.r#in,
+                            (lo, hi),
+                            depth + 1,
+                            &next,
+                            &key,
+                        )?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Flattens `sequence_id` into positioned layers, dropping muted tracks and clipping to `range` (frames).
+/// `project_dir` resolves relative asset paths (`""` leaves them as they are).
+pub fn resolve_timeline(
+    state: &State,
+    sequence_id: &str,
+    range: Range,
+    project_dir: &str,
+) -> Result<Vec<Layer>, ResolveError> {
+    let mut w = Walker {
+        state,
+        fps: state.project.fps,
+        project_dir,
+        out: vec![],
+    };
+    w.walk(sequence_id, 0, (range.start, range.end), 0, &[], &[])?;
+    // Stable, like JS Array.prototype.sort: a clip's video and audio layers share a key and keep their order.
+    w.out.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(w.out
+        .into_iter()
+        .enumerate()
+        .map(|(z, mut r)| {
+            r.layer.z = z as i64;
+            r.layer
+        })
+        .collect())
+}

@@ -1,0 +1,23 @@
+{
+  "id": "hf--flymy-ai--qwen-image-realism-lora",
+  "name": "Qwen-Image Realism (FlyMy)",
+  "kind": "lora",
+  "base": [
+    "Qwen/Qwen-Image"
+  ],
+  "source": "verified",
+  "repo": "flymy-ai/qwen-image-realism-lora",
+  "revision": "9b5a5951d4f9c998349000aeb84bc2823fc7975f",
+  "page": "https://huggingface.co/flymy-ai/qwen-image-realism-lora",
+  "files": [
+    {
+      "path": "flymy_realism.safetensors",
+      "sha256": "f78ebf393813eac9f4e6339ddec022102bb4c0f3ab58b0f1e6db311601b1ccc8",
+      "bytes": 94435528
+    }
+  ],
+  "weight": "flymy_realism.safetensors",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

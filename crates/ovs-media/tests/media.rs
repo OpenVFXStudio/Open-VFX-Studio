@@ -1,0 +1,609 @@
+//! Port of packages/media/test/media.test.ts. Needs ffmpeg/ffprobe (OVS_FFMPEG/OVS_FFPROBE or PATH);
+//! without them the ffmpeg-backed tests print a skip reason and return.
+
+use ovs_media::*;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tokio::sync::OnceCell;
+
+macro_rules! require_ffmpeg {
+    () => {
+        if ffmpeg_path().is_err() || ffprobe_path().is_err() {
+            eprintln!(
+                "SKIP {}: ffmpeg/ffprobe not found (set OVS_FFMPEG and OVS_FFPROBE)",
+                module_path!()
+            );
+            return;
+        }
+    };
+}
+
+fn args(a: &[&str]) -> Vec<OsString> {
+    a.iter().map(OsString::from).collect()
+}
+
+struct Fixtures {
+    /// Media lives in a dir with spaces + Korean, like a real user project.
+    dir: PathBuf,
+}
+
+impl Fixtures {
+    fn bars(&self) -> PathBuf {
+        self.dir.join("bars-5s.mp4")
+    }
+    fn korean_clip(&self) -> PathBuf {
+        self.dir.join("테스트 폴더 (1)").join("클립 1.mp4")
+    }
+    fn tone(&self) -> PathBuf {
+        self.dir.join("tone-3s.wav")
+    }
+    fn vfr(&self) -> PathBuf {
+        self.dir.join("vfr-4s.mp4")
+    }
+}
+
+async fn ff(a: &[&str]) {
+    let mut full = args(&["-y", "-hide_banner", "-loglevel", "error"]);
+    full.extend(args(a));
+    run(&ffmpeg_path().unwrap(), &full, RunOpts::default())
+        .await
+        .expect("fixture generation");
+}
+
+async fn fixtures() -> &'static Fixtures {
+    static FX: OnceCell<Fixtures> = OnceCell::const_new();
+    FX.get_or_init(|| async {
+        let dir = std::env::temp_dir()
+            .join(format!("ovs-media-fixtures-{}", std::process::id()))
+            .join("내 영상 프로젝트");
+        tokio::fs::create_dir_all(dir.join("테스트 폴더 (1)"))
+            .await
+            .unwrap();
+        let fx = Fixtures { dir };
+        let (bars, tone, vfr, kclip) = (fx.bars(), fx.tone(), fx.vfr(), fx.korean_clip());
+        let s = |p: &Path| p.to_str().unwrap().to_owned();
+        // Same recipes as scripts/make-fixtures.mjs (mpeg4 only for fixtures; product code never picks it).
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=1280x720:rate=30:duration=5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=5",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "5",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-shortest",
+            &s(&bars),
+        ])
+        .await;
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=3",
+            "-af",
+            "volume=5",
+            "-c:a",
+            "pcm_s16le",
+            &s(&tone),
+        ])
+        .await;
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30:duration=4",
+            // A fine time base in the filter and the encoder: at testsrc2's 1/30 (ffmpeg 8) the ±0.01 s jitter rounds
+            // away twice (setpts, then mpeg4), leaving a constant-rate file.
+            "-vf",
+            "settb=1/30000,setpts='(N/30+0.01*sin(N))/TB'",
+            "-fps_mode",
+            "vfr",
+            "-enc_time_base",
+            "1/30000",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "5",
+            "-pix_fmt",
+            "yuv420p",
+            &s(&vfr),
+        ])
+        .await;
+        tokio::fs::copy(&bars, &kclip).await.unwrap();
+        // Long source so mid-encode cancellation tests are deterministic (never finishes within a test).
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=1280x720:rate=30:duration=600",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "8",
+            "-pix_fmt",
+            "yuv420p",
+            &s(&fx.dir.join("long-600s.mp4")),
+        ])
+        .await;
+        fx
+    })
+    .await
+}
+
+fn out_dir(name: &str) -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("ovs-media-out-{}", std::process::id()))
+        .join(name)
+}
+
+// ---- planSheets (pure, always runs) ----
+
+#[test]
+fn splits_a_3_hour_source_into_sheets_below_the_jpeg_pixel_limit() {
+    let tile_height = 90;
+    let plan = plan_sheets(3.0 * 3600.0, 1.0, tile_height);
+    assert_eq!(plan.count, 10800);
+    assert!(plan.sheets.len() > 1);
+    for s in &plan.sheets {
+        assert!(s.rows * tile_height <= 65535);
+    }
+    assert_eq!(plan.sheets.iter().map(|s| s.tiles).sum::<u32>(), 10800);
+    assert_eq!(plan.sheets[1].first_tile, plan.tiles_per_sheet);
+}
+
+#[test]
+fn keeps_a_short_source_in_one_sheet() {
+    assert_eq!(plan_sheets(5.0, 1.0, 90).sheets.len(), 1);
+}
+
+#[test]
+fn limits_sheet_rows_for_tall_tiles() {
+    let plan = plan_sheets(3.0 * 3600.0, 1.0, 284);
+    for s in &plan.sheets {
+        assert!(s.rows * 284 <= 65535);
+    }
+}
+
+// ---- ffmpeg-backed ----
+
+#[tokio::test]
+async fn probes_cfr_video() {
+    require_ffmpeg!();
+    let p = probe(&fixtures().await.bars()).await.unwrap();
+    assert_eq!(
+        (p.kind, p.fps, p.width, p.height, p.has_audio, p.vfr),
+        (
+            MediaKind::Video,
+            Some(30.0),
+            Some(1280),
+            Some(720),
+            true,
+            false
+        )
+    );
+    assert!((p.duration_sec - 5.0).abs() < 0.5, "{}", p.duration_sec);
+}
+
+#[tokio::test]
+async fn probes_audio_and_detects_vfr() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    assert_eq!(probe(&fx.tone()).await.unwrap().kind, MediaKind::Audio);
+    assert!(probe(&fx.vfr()).await.unwrap().vfr);
+}
+
+#[tokio::test]
+async fn run_reports_progress_and_rejects_on_failure() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let seen = Arc::new(Mutex::new(Vec::<f64>::new()));
+    let sink = seen.clone();
+    let a = [
+        OsString::from("-y"),
+        "-v".into(),
+        "error".into(),
+        "-i".into(),
+        fx.bars().into_os_string(),
+        "-f".into(),
+        "null".into(),
+        "-".into(),
+    ];
+    let opts = RunOpts {
+        on_progress: Some(Box::new(move |f| sink.lock().unwrap().push(f))),
+        duration_sec: Some(5.0),
+        cancel: None,
+    };
+    run(&ffmpeg_path().unwrap(), &a, opts).await.unwrap();
+    assert_eq!(seen.lock().unwrap().last().copied(), Some(1.0));
+    let nope = out_dir("run").join("nope.mp4");
+    let e = run(
+        &ffmpeg_path().unwrap(),
+        &[OsString::from("-i"), nope.into_os_string()],
+        RunOpts::default(),
+    )
+    .await;
+    assert!(matches!(e, Err(MediaError::Failed { .. })), "{e:?}");
+}
+
+#[tokio::test]
+async fn detect_encoders_picks_an_allowed_encoder() {
+    require_ffmpeg!();
+    let e = detect_encoders().await.unwrap();
+    assert!(
+        H264_CANDIDATES.contains(&pick_h264(&e)),
+        "picked {:?}",
+        e.h264
+    );
+    assert!(e.available.iter().any(|a| a == &e.h264));
+    assert!(!e.available.iter().any(|a| a == "libx264" || a == "libx265"));
+    eprintln!(
+        "detected encoder: {} (available: {:?})",
+        e.h264, e.available
+    );
+}
+
+#[tokio::test]
+async fn makes_a_540p_cfr_proxy_from_a_korean_space_path() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let dest = out_dir("proxy").join("프록시 폴더").join("clip proxy.mp4");
+    let fracs = Arc::new(Mutex::new(Vec::<f64>::new()));
+    let sink = fracs.clone();
+    let mut opts = ProxyOpts::new(30.0);
+    opts.on_progress = Some(Box::new(move |f| sink.lock().unwrap().push(f)));
+    make_proxy(&fx.korean_clip(), &dest, opts).await.unwrap();
+    let p = probe(&dest).await.unwrap();
+    assert_eq!(
+        (p.height, p.fps, p.vfr, p.has_audio),
+        (Some(540), Some(30.0), false, true)
+    );
+    assert!(!fracs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn leaves_no_dest_file_when_a_proxy_run_is_aborted() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let dest = out_dir("aborted").join("p.mp4");
+    let token = CancellationToken::new();
+    token.cancel();
+    let mut opts = ProxyOpts::new(30.0);
+    opts.cancel = Some(token);
+    assert!(make_proxy(&fx.bars(), &dest, opts).await.is_err());
+    assert!(!dest.exists());
+    let left: Vec<_> = std::fs::read_dir(dest.parent().unwrap())
+        .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[tokio::test]
+async fn makes_a_thumbnail_sheet_with_a_tile_count() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let dest = out_dir("thumbs").join("내 썸네일").join("thumbs.jpg");
+    make_thumbs(
+        &fx.bars(),
+        &dest,
+        ThumbOpts {
+            every_sec: Some(1.0),
+            width: Some(160),
+        },
+    )
+    .await
+    .unwrap();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dest.with_extension("json")).unwrap()).unwrap();
+    assert_eq!(meta["count"], 5);
+    assert_eq!(meta["sheets"], serde_json::json!(["thumbs.jpg"]));
+    assert_eq!(meta["everySec"], 1);
+    assert_eq!(meta["tileWidth"], 160);
+    assert_eq!(meta["tileHeight"], 90);
+    assert!(dest.exists());
+}
+
+#[tokio::test]
+async fn makes_a_one_tile_thumbnail_of_a_picture_and_keeps_its_alpha() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    // A tall picture with alpha, as a generated cut-out would be.
+    let pic = fx.dir.join("세로 그림.png");
+    ff(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=red@0.5:s=600x1200,format=rgba",
+        "-frames:v",
+        "1",
+        pic.to_str().unwrap(),
+    ])
+    .await;
+    let dest = out_dir("picture thumbs").join("그림.png");
+    make_thumbs(&pic, &dest, ThumbOpts::default())
+        .await
+        .unwrap();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dest.with_extension("json")).unwrap()).unwrap();
+    assert_eq!(meta["count"], 1);
+    assert_eq!(meta["cols"], 1);
+    assert_eq!(meta["sheets"], serde_json::json!(["그림.png"]));
+    assert_eq!(meta["tileWidth"], 160);
+    assert_eq!(meta["tileHeight"], 320);
+    let png = std::fs::read(&dest).unwrap();
+    assert_eq!(&png[1..4], b"PNG");
+    // IHDR: width, height, then colour type 6 (RGBA): the cut-out stays see-through.
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 160);
+    assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 320);
+    assert_eq!(png[25], 6);
+}
+
+#[tokio::test]
+async fn makes_a_waveform_of_about_100_peaks_per_second() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let dest = out_dir("wave").join("wave.json");
+    make_waveform(&fx.tone(), &dest).await.unwrap();
+    let w: serde_json::Value = serde_json::from_slice(&std::fs::read(&dest).unwrap()).unwrap();
+    assert_eq!(w["rate"], 100);
+    let peaks: Vec<f64> = w["peaks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_f64().unwrap())
+        .collect();
+    assert!((peaks.len() as i64 - 300).abs() <= 2, "{}", peaks.len());
+    assert!(peaks.iter().copied().fold(f64::INFINITY, f64::min) > 0.3);
+    assert!(peaks.iter().copied().fold(0.0, f64::max) <= 1.0);
+    // no stray temp/raw files beside the output
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        1
+    );
+}
+
+// ---- mid-encode cancellation (deterministic: a long source, wait for the temp file, then cancel) ----
+
+fn slow_src(fx: &Fixtures) -> PathBuf {
+    fx.dir.join("long-600s.mp4")
+}
+
+fn parts_in(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Polls until ffmpeg has created its `.part-*` temp file in `dir` (so the encode is really running).
+async fn wait_for_part(dir: &Path) {
+    for _ in 0..400 {
+        if parts_in(dir).iter().any(|n| n.contains(".part-")) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("no .part-* temp file appeared in {dir:?}");
+}
+
+/// Retries for ~2 s: TerminateProcess is asynchronous, so the temp file may be briefly locked.
+async fn assert_dir_empty_soon(dir: &Path) {
+    let mut left = parts_in(dir);
+    for _ in 0..40 {
+        if left.is_empty() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        left = parts_in(dir);
+    }
+    panic!("stray files left in {dir:?}: {left:?}");
+}
+
+#[tokio::test]
+async fn leaves_no_temp_file_when_a_proxy_run_is_dropped_midway() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let dest = out_dir("dropped").join("p.mp4");
+    let dir = dest.parent().unwrap().to_path_buf();
+    detect_encoders().await.unwrap();
+    let src = slow_src(fx);
+    let mut fut = Box::pin(make_proxy(&src, &dest, ProxyOpts::new(30.0)));
+    // Drive the future until the temp file exists; it must not finish (the source is long).
+    let waiter = wait_for_part(&dir);
+    tokio::pin!(waiter);
+    tokio::select! {
+        r = &mut fut => panic!("proxy finished before it could be dropped: {r:?}"),
+        () = &mut waiter => {},
+    }
+    drop(fut); // a cancelled job task: kill_on_drop + the temp guard must clean up
+    assert!(!dest.exists());
+    assert_dir_empty_soon(&dir).await;
+}
+
+#[tokio::test]
+async fn cancelling_a_running_proxy_returns_cancelled_and_cleans_up() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let dest = out_dir("cancel-mid").join("p.mp4");
+    let dir = dest.parent().unwrap().to_path_buf();
+    detect_encoders().await.unwrap();
+    let token = CancellationToken::new();
+    let mut opts = ProxyOpts::new(30.0);
+    opts.cancel = Some(token.clone());
+    let src = slow_src(fx);
+    let d2 = dest.clone();
+    let task = tokio::spawn(async move { make_proxy(&src, &d2, opts).await });
+    wait_for_part(&dir).await;
+    token.cancel();
+    let r = task.await.unwrap();
+    assert!(matches!(r, Err(MediaError::Cancelled)), "{r:?}");
+    assert!(!dest.exists());
+    assert_dir_empty_soon(&dir).await;
+}
+
+// --- transparency (VFX spec) ----------------------------------------------------------------------------
+
+async fn alpha_webm() -> PathBuf {
+    let fx = fixtures().await;
+    let p = fx.dir.join("투명 alpha.webm");
+    if !p.exists() {
+        let s = p.to_str().unwrap().to_owned();
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red@0.5:s=64x64:r=30:d=1,format=rgba",
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuva420p",
+            "-auto-alt-ref",
+            "0",
+            &s,
+        ])
+        .await;
+    }
+    p
+}
+
+#[tokio::test]
+async fn probe_reads_alpha() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    assert!(probe(&alpha_webm().await).await.unwrap().alpha);
+    assert!(!probe(&fx.bars()).await.unwrap().alpha);
+}
+
+#[tokio::test]
+async fn alpha_source_gets_alpha_proxy() {
+    require_ffmpeg!();
+    let dest = out_dir("alpha proxy").join("a proxy.webm");
+    make_proxy(&alpha_webm().await, &dest, ProxyOpts::new(30.0))
+        .await
+        .unwrap();
+    let p = probe(&dest).await.unwrap();
+    assert!(p.alpha, "the proxy keeps transparency");
+    assert_eq!(p.fps, Some(30.0));
+}
+
+#[test]
+fn final_name_drops_the_rec_marker() {
+    assert_eq!(final_name("screen.rec.mkv"), "screen.mkv");
+    assert_eq!(final_name("mic.rec.webm"), "mic.webm");
+    assert_eq!(final_name("plain.webm"), "plain.webm");
+}
+
+#[tokio::test]
+async fn remux_makes_a_streamed_webm_seekable_with_its_duration() {
+    require_ffmpeg!();
+    let dir = std::env::temp_dir()
+        .join(format!("ovs-media-remux-{}", std::process::id()))
+        .join("녹화 테스트");
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let raw = dir.join("screen.rec.webm");
+    // Written to a pipe, like MediaRecorder: no duration, no cues.
+    let out = std::process::Command::new(ffmpeg_path().unwrap())
+        .args(["-y", "-hide_banner", "-loglevel", "error"])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=2",
+        ])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=2",
+        ])
+        .args(["-c:v", "libvpx", "-c:a", "libopus", "-f", "webm", "pipe:1"])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    tokio::fs::write(&raw, &out.stdout).await.unwrap();
+
+    let dest = dir.join(final_name("screen.rec.webm"));
+    remux(&raw, &dest).await.unwrap();
+
+    let p = probe(&dest).await.unwrap();
+    assert!(
+        (p.duration_sec - 2.0).abs() < 0.1,
+        "duration {}",
+        p.duration_sec
+    );
+    assert!(p.has_audio);
+    assert_eq!(p.kind, MediaKind::Video);
+}
+
+/// The names in a folder, sorted.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[tokio::test]
+async fn a_failed_remux_leaves_the_raw_file_and_no_output() {
+    require_ffmpeg!();
+    let dir = std::env::temp_dir()
+        .join(format!("ovs-media-remux-bad-{}", std::process::id()))
+        .join("녹화 테스트");
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+    // Readable Matroska whose codec WebM cannot hold: ffmpeg opens the output, then fails writing it.
+    let out = std::process::Command::new(ffmpeg_path().unwrap())
+        .args(["-y", "-hide_banner", "-loglevel", "error"])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x120:rate=30:duration=1",
+        ])
+        .args(["-c:v", "mpeg4", "-f", "matroska", "pipe:1"])
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let raw = dir.join("screen.rec.webm");
+    tokio::fs::write(&raw, &out.stdout).await.unwrap();
+    let dest = dir.join(final_name("screen.rec.webm"));
+    // An earlier, good file at the destination is not touched by a failed remux.
+    tokio::fs::write(&dest, b"earlier").await.unwrap();
+    assert!(remux(&raw, &dest).await.is_err());
+    assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"earlier");
+    // Not media at all fails too.
+    let junk = dir.join("mic.rec.webm");
+    tokio::fs::write(&junk, b"not a recording at all")
+        .await
+        .unwrap();
+    assert!(remux(&junk, &dir.join("mic.webm")).await.is_err());
+    // The raw files stay, and no temp file is left beside them.
+    assert_eq!(
+        names_in(&dir),
+        ["mic.rec.webm", "screen.rec.webm", "screen.webm"]
+    );
+    assert_eq!(tokio::fs::read(&raw).await.unwrap(), out.stdout);
+}

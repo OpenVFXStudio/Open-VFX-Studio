@@ -1,0 +1,395 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Actor, ClipItem, Item, Track } from '@ovs/project'
+import { DARK_PALETTE, draw, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
+import { hitTest, visibleRange, TRACK_H, RULER_H, type View } from '../src/timeline/hitTest'
+import { DragSession, conflictSummary, deleteOps, planDrag, redoLast, splitOps, undoLast, volumeOps, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
+import { ImageCache, imageKey } from '../src/timeline/imageCache'
+import type { Api } from '../src/api'
+
+const SEQ = 's1'
+const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+const clip = (id: string, start: number, len = 30, version = 1): ClipItem => ({ id, type: 'clip', start, version, asset: 'a', in: 0, out: len, volumeDb: 0, transform: T })
+const track = (id: string, items: Item[], kind: Track['kind'] = 'video'): Track => ({ id, kind, name: id, muted: false, items })
+const view = (o: Partial<View> = {}): View => ({ startFrame: 0, framesPerPx: 1, scrollY: 0, ...o })
+const yOfTrack = (i: number) => RULER_H + i * TRACK_H + TRACK_H / 2
+
+function spyCtx() {
+  const calls: Record<string, number> = {}
+  const target: Record<string, unknown> = {}
+  const ctx = new Proxy(target, {
+    get(t, k: string) {
+      if (k in t) return t[k]
+      return (...a: unknown[]) => {
+        calls[k] = (calls[k] ?? 0) + 1
+        void a
+        return k === 'measureText' ? { width: 10 } : undefined
+      }
+    },
+    set(t, k: string, v) {
+      t[k] = v
+      return true
+    },
+  }) as unknown as CanvasRenderingContext2D
+  return { ctx, calls }
+}
+
+describe('hitTest', () => {
+  const tracks = [track('t1', [clip('c1', 100, 100)])]
+  it('returns endEdge 3 px left of a clip right edge', () => {
+    const h = hitTest(view(), tracks, 200 - 3, yOfTrack(0))
+    expect(h?.item.id).toBe('c1')
+    expect(h?.zone).toBe('endEdge')
+  })
+  it('returns startEdge and body, and null outside any clip', () => {
+    expect(hitTest(view(), tracks, 102, yOfTrack(0))?.zone).toBe('startEdge')
+    expect(hitTest(view(), tracks, 150, yOfTrack(0))?.zone).toBe('body')
+    expect(hitTest(view(), tracks, 250, yOfTrack(0))).toBeNull()
+    expect(hitTest(view(), tracks, 150, yOfTrack(3))).toBeNull()
+    expect(hitTest(view(), tracks, 150, 5)).toBeNull() // ruler
+  })
+  it('honours startFrame, zoom and scrollY', () => {
+    const v = view({ startFrame: 50, framesPerPx: 2, scrollY: 10 })
+    // clip spans frames 100..200 -> x 25..75
+    expect(hitTest(v, tracks, 50, yOfTrack(0) - 10)?.zone).toBe('body')
+    expect(hitTest(v, tracks, 74, yOfTrack(0) - 10)?.zone).toBe('endEdge')
+  })
+})
+
+describe('visibleRange', () => {
+  it('binary-searches sorted items to those intersecting the window', () => {
+    const items = Array.from({ length: 5000 }, (_, i) => clip(`c${i}`, i * 40, 30))
+    const [lo, hi] = visibleRange(items, 4000, 4200)
+    expect(items.slice(lo, hi).map((i) => i.id)).toEqual(['c100', 'c101', 'c102', 'c103', 'c104'])
+    expect(visibleRange(items, 1e9, 2e9)).toEqual([5000, 5000])
+    expect(visibleRange([], 0, 10)).toEqual([0, 0])
+  })
+})
+
+describe('planDrag', () => {
+  it('drag +30 px at 1 frame/px produces moveItem start+30 with expect = current version', () => {
+    const op = planDrag({ sequence: SEQ, item: clip('c1', 100, 50, 7), zone: 'body', dxPx: 30, framesPerPx: 1 })
+    expect(op).toEqual({ op: 'moveItem', sequence: SEQ, item: 'c1', start: 130, expect: 7 })
+  })
+  it('scales by zoom, clamps at 0, and ignores zero movement', () => {
+    expect(planDrag({ sequence: SEQ, item: clip('c1', 100), zone: 'body', dxPx: 10, framesPerPx: 4 })).toMatchObject({ start: 140 })
+    expect(planDrag({ sequence: SEQ, item: clip('c1', 10), zone: 'body', dxPx: -50, framesPerPx: 1 })).toMatchObject({ start: 0 })
+    expect(planDrag({ sequence: SEQ, item: clip('c1', 10), zone: 'body', dxPx: 0, framesPerPx: 1 })).toBeNull()
+  })
+  it('moving to another track adds track', () => {
+    expect(planDrag({ sequence: SEQ, item: clip('c1', 10), zone: 'body', dxPx: 0, framesPerPx: 1, targetTrack: 't2' })).toMatchObject({ op: 'moveItem', track: 't2', start: 10 })
+  })
+  it('edge drags produce trimItem to an absolute frame', () => {
+    const c = clip('c1', 100, 50, 3)
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'endEdge', dxPx: -20, framesPerPx: 1 })).toEqual({ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 130, expect: 3 })
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'startEdge', dxPx: 10, framesPerPx: 1 })).toEqual({ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'start', to: 110, expect: 3 })
+  })
+  it('clamps trims so a clip is never emptied or extended before its source start', () => {
+    const c = { ...clip('c1', 100, 50), in: 20, out: 70 }
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'endEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 101 })
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'startEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 80 })
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'startEdge', dxPx: 500, framesPerPx: 1 })).toMatchObject({ to: 149 })
+  })
+})
+
+describe('keyboard / popover op builders', () => {
+  const tracks = [track('t1', [clip('c1', 0, 100, 2), clip('c2', 200, 50, 4)])]
+  it('splits only selected items strictly containing the playhead', () => {
+    expect(splitOps(SEQ, tracks, ['c1', 'c2'], 50)).toEqual([{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 50, expect: 2 }])
+    expect(splitOps(SEQ, tracks, ['c1'], 0)).toEqual([])
+    expect(splitOps(SEQ, tracks, ['c1'], 100)).toEqual([])
+  })
+  it('deletes the selection with expect', () => {
+    expect(deleteOps(SEQ, tracks, ['c2', 'zzz'])).toEqual([{ op: 'deleteItem', sequence: SEQ, item: 'c2', expect: 4 }])
+  })
+  it('sets volumeDb on selected clips only', () => {
+    const t = [track('t1', [clip('c1', 0, 100, 2), { id: 'cap', type: 'caption', start: 0, version: 1, duration: 10, text: 'x', style: 'default' }])]
+    expect(volumeOps(SEQ, t, ['c1', 'cap'], -6)).toEqual([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 }, expect: 2 }])
+  })
+  it('only allows dropping on a compatible track kind (R16)', () => {
+    expect(canDropOn(clip('c', 0), 'audio')).toBe(true)
+    expect(canDropOn(clip('c', 0), 'caption')).toBe(false)
+    expect(canDropOn({ id: 'k', type: 'caption', start: 0, version: 1, duration: 5, text: '', style: 'd' }, 'video')).toBe(false)
+  })
+})
+
+describe('draw palette (dark / light mode)', () => {
+  it('paints the background, rows, ruler, track names and selection from the palette it is given', () => {
+    const fills: string[] = []
+    const strokes: string[] = []
+    const { ctx } = spyCtx()
+    Object.defineProperty(ctx, 'fillStyle', { set: (v: string) => void fills.push(v), get: () => '' })
+    Object.defineProperty(ctx, 'strokeStyle', { set: (v: string) => void strokes.push(v), get: () => '' })
+    const palette = { ...DARK_PALETTE, bg: '#000001', rowA: '#000002', rowB: '#000003', ruler: '#000004', rulerText: '#000005', labelBg: '#000006', label: '#000007', selection: '#000008' }
+    draw(ctx, view(), [track('t1', [clip('c1', 0, 90)]), track('t2', [])], { width: 400, height: 200, fps: 30, selection: ['c1'], palette })
+    for (const c of ['#000001', '#000002', '#000003', '#000004', '#000005', '#000006', '#000007']) expect(fills).toContain(c)
+    expect(strokes).toContain('#000008')
+    // Nothing of the default dark palette leaks into a custom one.
+    expect(fills).not.toContain(DARK_PALETTE.bg)
+  })
+
+  it('reads the palette from the page tokens', () => {
+    const el = document.createElement('div')
+    el.style.setProperty('--tl-bg', '#101010')
+    el.style.setProperty('--ink', '#202020')
+    const p = paletteFrom((name) => el.style.getPropertyValue(name))
+    expect(p.bg).toBe('#101010')
+    expect(p.selection).toBe('#202020')
+    // A missing token falls back to the dark default.
+    expect(p.playhead).toBe(DARK_PALETTE.playhead)
+  })
+
+  it('takes the items’ own colours from tokens too (no raw colours in the drawing code)', () => {
+    const el = document.createElement('div')
+    el.style.setProperty('--tl-clip', '#010101')
+    el.style.setProperty('--tl-scene', '#020202')
+    el.style.setProperty('--tl-caption', '#030303')
+    el.style.setProperty('--tl-sequence', '#040404')
+    const p = paletteFrom((name) => el.style.getPropertyValue(name))
+    expect([p.clip, p.scene, p.caption, p.sequence]).toEqual(['#010101', '#020202', '#030303', '#040404'])
+    const fills: string[] = []
+    const { ctx } = spyCtx()
+    Object.defineProperty(ctx, 'fillStyle', { set: (v: string) => void fills.push(v), get: () => '' })
+    draw(ctx, view(), [track('t1', [clip('c1', 0, 90)])], { width: 400, height: 200, fps: 30, palette: p })
+    expect(fills).toContain('#010101')
+  })
+})
+
+describe('draw', () => {
+  it('is glass: it clears the canvas (the panel shows through), rounds clips and names, and the playhead has a head', () => {
+    const fills: string[] = []
+    const { ctx, calls } = spyCtx()
+    Object.defineProperty(ctx, 'fillStyle', { set: (v: string) => void fills.push(v), get: () => '' })
+    draw(ctx, view(), [track('t1', [clip('c1', 0, 90), clip('c2', 120, 90)]), track('t2', [])], { width: 400, height: 200, fps: 30, playhead: 30 })
+    expect(calls.clearRect).toBe(1)
+    expect(calls.roundRect ?? 0).toBeGreaterThanOrEqual(2 + 2) // two clips, two track names
+    expect(fills.filter((f) => f === DARK_PALETTE.playhead).length).toBeGreaterThanOrEqual(2) // the line and its head
+  })
+
+  it('draws only the visible window of 5,000 items, fast', () => {
+    const items = Array.from({ length: 5000 }, (_, i) => clip(`c${i}`, i * 40, 30))
+    const tracks = [track('t1', items)]
+    const opts: DrawOptions = { width: 800, height: 200, fps: 30 }
+    const v = view({ startFrame: 100_000 })
+    draw(spyCtx().ctx, v, tracks, opts) // warm up
+    const { ctx, calls } = spyCtx()
+    const t0 = performance.now()
+    draw(ctx, v, tracks, opts)
+    const ms = performance.now() - t0
+    const visible = 800 / 40 + 1
+    expect(calls.fillRect).toBeGreaterThan(0)
+    expect(calls.fillRect).toBeLessThanOrEqual(visible + 10) // items + background/rows/playhead, never 5,000
+    expect(ms).toBeLessThan(16)
+  })
+  it('draws thumbnails and waveform when asset images are supplied', () => {
+    const { ctx, calls } = spyCtx()
+    const sheet = {} as CanvasImageSource
+    draw(ctx, view(), [track('t1', [clip('c1', 0, 90)])], {
+      width: 400, height: 120, fps: 30,
+      images: () => ({ thumbs: { meta: { count: 3, cols: 3, tileWidth: 160, tileHeight: 90, everySec: 1, tilesPerSheet: 30, sheets: ['a.jpg'] }, sheets: [sheet] }, peaks: Array.from({ length: 300 }, () => 0.5) }),
+    })
+    expect(calls.drawImage).toBeGreaterThan(0)
+    expect(calls.stroke).toBeGreaterThan(0)
+  })
+  it('draws a picture clip’s own picture along it (DESIGN.md §1: clips keep their own pictures)', () => {
+    const { ctx, calls } = spyCtx()
+    const picture = { complete: true, naturalWidth: 160, naturalHeight: 90 } as unknown as CanvasImageSource
+    draw(ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture }) })
+    // 300 px of clip at the track's height: the picture repeats along it.
+    expect(calls.drawImage).toBeGreaterThan(1)
+    // One still loading draws nothing and never throws.
+    const loading = spyCtx()
+    draw(loading.ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture: { complete: false, naturalWidth: 0 } as unknown as CanvasImageSource }) })
+    expect(loading.calls.drawImage).toBeUndefined()
+    // A picture made small once (an ImageBitmap: width and height, no naturalWidth) draws the same way.
+    const small = spyCtx()
+    draw(small.ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture: { width: 100, height: 56 } as unknown as CanvasImageSource }) })
+    expect(small.calls.drawImage).toBeGreaterThan(1)
+  })
+  it('decodes a picture clip’s picture once at the track’s height, not at full size on every redraw', async () => {
+    const made: unknown[] = []
+    vi.stubGlobal('createImageBitmap', async (img: unknown, o: unknown) => {
+      made.push(o)
+      return { width: 100, height: 56, img }
+    })
+    const img = { naturalWidth: 4000, naturalHeight: 2240 } as HTMLImageElement
+    const out = (await smallPicture(img, 56)) as unknown as { width: number; height: number }
+    expect(made).toEqual([{ resizeHeight: 56, resizeQuality: 'medium' }])
+    expect(out.height).toBe(56)
+    // Without createImageBitmap (or when it fails) the picture itself is drawn.
+    vi.stubGlobal('createImageBitmap', undefined)
+    expect(await smallPicture(img, 56)).toBe(img)
+    vi.unstubAllGlobals()
+  })
+  it('labels clips by file name and each track by its name (an off track by its switch, not words)', () => {
+    const texts: string[] = []
+    const { ctx } = spyCtx()
+    ;(ctx as unknown as { fillText: (t: string) => void }).fillText = (t: string) => void texts.push(t)
+    const muted = { ...track('A1', [], 'audio'), muted: true }
+    draw(ctx, view(), [track('V1', [clip('c1', 0, 300)]), muted], { width: 800, height: 200, fps: 30, assetName: (id) => (id === 'a' ? 'beach.mp4' : id) })
+    expect(texts).toContain('beach.mp4')
+    expect(texts).not.toContain('a')
+    expect(texts).toContain('V1')
+    expect(texts).toContain('A1')
+    expect(texts).not.toContain('A1 (muted)')
+  })
+})
+
+describe('undo / redo via the human actor history (R31)', () => {
+  const human: Actor = { kind: 'human', name: 'user' }
+  const agent: Actor = { kind: 'agent', name: 'claude' }
+  type E = { id: string; actor: Actor; runId: null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } }
+  const e = (id: string, actor: Actor, description: string, extra: Partial<E> = {}): E => ({ id, actor, runId: null, description, at: '', undone: false, ...extra })
+  /** A stateful fake core: /api/undo marks the target undone and appends an undo entry. */
+  const core = (entries: E[], reply: unknown = null) => {
+    const posts: { path: string; body: { entryId: string; force?: boolean } }[] = []
+    let n = 0
+    const api = {
+      get: vi.fn(async () => ({ entries: structuredClone(entries), runs: [] })),
+      post: vi.fn(async (path: string, body: { entryId: string }) => {
+        posts.push({ path, body })
+        if (reply) return reply
+        entries.find((x) => x.id === body.entryId)!.undone = true
+        entries.push(e(`n${++n}`, human, 'Undo: x', { undoOf: { entryId: body.entryId } }))
+        return { undone: 1, conflicts: [] }
+      }),
+    } as unknown as Api
+    return { api, posts, entries }
+  }
+  it('undo targets the human last normal edit (skips agent, undone, and plain undo entries)', async () => {
+    const { api, posts } = core([e('h1', human, 'Move'), e('h2', human, 'Trim', { undone: true }), e('a1', agent, 'Agent edit'), e('u1', human, 'Undo: Trim', { undoOf: { entryId: 'h2' } })])
+    await undoLast(api, vi.fn())
+    expect(posts).toEqual([{ path: '/api/undo', body: { entryId: 'h1', actor: human } }])
+  })
+  it('edit -> undo -> redo -> Ctrl+Z undoes the redo; then redo works again', async () => {
+    const { api, posts, entries } = core([e('E', human, 'Move')])
+    const t = vi.fn()
+    await undoLast(api, t) // U1 undoes E
+    await redoLast(api, t) // R undoes U1
+    await undoLast(api, t) // undoes R, not E (E is undone, R is the latest redo)
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1', 'n2'])
+    await redoLast(api, t) // undoes the Undo of R
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1', 'n2', 'n3'])
+    await undoLast(api, t) // and that redo is undoable again
+    expect(posts.at(-1)!.body.entryId).toBe('n4')
+    expect(entries.length).toBe(6)
+    expect(t).not.toHaveBeenCalled()
+  })
+  it('edit -> undo -> redo -> undo -> redo works', async () => {
+    const { api, posts } = core([e('E', human, 'Move')])
+    for (const f of [undoLast, redoLast, undoLast, redoLast]) await f(api, vi.fn())
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1', 'n2', 'n3'])
+  })
+  it('rapid presses are serialized (each sees the previous entry)', async () => {
+    const { api, posts } = core([e('E', human, 'Move')])
+    await Promise.all([undoLast(api, vi.fn()), redoLast(api, vi.fn())])
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1'])
+  })
+  it('conflicts produce a toast naming the count and never force', async () => {
+    const { api, posts } = core([e('h1', human, 'Move')], { undone: 0, conflicts: ['c1', 'c2'] })
+    const toast = vi.fn()
+    await undoLast(api, toast)
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('2'))
+    expect(JSON.stringify(posts)).not.toContain('force')
+  })
+  it('the conflict toast counts items, tracks and comments separately', async () => {
+    const { api } = core([e('h1', human, 'Move')], { undone: 0, conflicts: ['c1', 'track:tB', 'comment:k1', 'comment:k2'] })
+    const toast = vi.fn()
+    await undoLast(api, toast)
+    expect(toast).toHaveBeenCalledWith('Not undone: 1 item, 1 track and 2 comments were changed since.')
+    const one = core([e('h1', human, 'Move')], { undone: 0, conflicts: ['comment:k1'] })
+    const toast1 = vi.fn()
+    await undoLast(one.api, toast1)
+    expect(toast1).toHaveBeenCalledWith('Not undone: 1 comment was changed since.')
+    expect(conflictSummary(['a', 'b'])).toBe('2 items')
+    expect(conflictSummary(['sequence:q', 'marker:m', 'asset:x'])).toBe('1 marker, 1 sequence and 1 asset')
+  })
+  it('nothing to undo -> toast, no POST', async () => {
+    const { api, posts } = core([e('a1', agent, 'x')])
+    const toast = vi.fn()
+    await undoLast(api, toast)
+    expect(posts).toEqual([])
+    expect(toast).toHaveBeenCalled()
+  })
+})
+
+describe('ImageCache', () => {
+  it('reloads when the asset gains thumbs/waveform paths after import jobs finish', async () => {
+    const cache = new ImageCache()
+    const load = vi.fn(async (into: AssetImages) => void (into.peaks = [1]))
+    const done = vi.fn()
+    expect(cache.get('a', imageKey({}), load, done)).toBeUndefined()
+    expect(load).not.toHaveBeenCalled() // nothing generated yet, and nothing cached either
+    const key = imageKey({ waveform: 'cache/waveforms/a.json' })
+    expect(cache.get('a', key, load, done)).toBeUndefined()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(cache.get('a', key, load, done)?.peaks).toEqual([1])
+    expect(load).toHaveBeenCalledTimes(1)
+    cache.get('a', imageKey({ waveform: 'cache/waveforms/a.json', thumbs: 'cache/thumbs/a.jpg' }), load, done) // changed meta -> reload
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('broken thumbnails', () => {
+  it('skips images that failed to load without throwing', () => {
+    const { ctx, calls } = spyCtx()
+    const broken = { complete: true, naturalWidth: 0 } as unknown as CanvasImageSource
+    expect(() =>
+      draw(ctx, view(), [track('t1', [clip('c1', 0, 90)])], {
+        width: 400, height: 120, fps: 30,
+        images: () => ({ thumbs: { meta: { count: 3, cols: 3, tileWidth: 160, tileHeight: 90, everySec: 1, tilesPerSheet: 30, sheets: ['a.jpg'] }, sheets: [broken] } }),
+      }),
+    ).not.toThrow()
+    expect(calls.drawImage).toBeUndefined()
+  })
+})
+
+describe('DragSession locking', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const human: Actor = { kind: 'human', name: 'user' }
+  const mk = (failLock = false) => {
+    const log: string[] = []
+    const api = {
+      post: vi.fn(async (p: string, b: { item: string }) => {
+        if (failLock) throw new Error('locked')
+        log.push(`POST ${p} ${b.item}`)
+        return {}
+      }),
+      delete: vi.fn(async (p: string, b: { actor: Actor }) => {
+        log.push(`DELETE ${p} ${b.actor.name}`)
+        return {}
+      }),
+    } as unknown as Api
+    return { api, log }
+  }
+  it('locks on start, renews every 5 s, unlocks once on finish', async () => {
+    const { api, log } = mk()
+    const s = new DragSession(api, 'c1', human, vi.fn())
+    await s.start()
+    expect(LOCK_RENEW_MS).toBe(5000)
+    await vi.advanceTimersByTimeAsync(10_000)
+    s.end()
+    s.end()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(log).toEqual(['POST /api/locks c1', 'POST /api/locks c1', 'POST /api/locks c1', 'DELETE /api/locks/c1 user'])
+  })
+  it('reports a failed lock and does not hold a timer', async () => {
+    const { api } = mk(true)
+    const failed = vi.fn()
+    const s = new DragSession(api, 'c1', human, failed)
+    await s.start()
+    expect(failed).toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('clip labels', () => {
+  it('marks a masked clip and a linked copy', async () => {
+    const { clipLabel } = await import('../src/timeline/draw')
+    const c = { id: 'c', type: 'clip', start: 0, version: 1, asset: 'a', in: 0, out: 10, volumeDb: 0, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } } as const
+    expect(clipLabel(c, () => 'clip.mp4')).toBe('clip.mp4')
+    expect(clipLabel({ ...c, mask: { asset: 'k', invert: false, feather: 2, grow: 0 } }, () => 'clip.mp4')).toBe('◐ clip.mp4')
+    expect(clipLabel({ ...c, mask: { asset: 'k', invert: false, feather: 2, grow: 0 }, linkedTo: 'x' }, () => 'clip.mp4')).toBe('◐ ⧉ clip.mp4')
+  })
+})

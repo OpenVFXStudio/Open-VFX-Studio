@@ -1,0 +1,41 @@
+<!-- ovs-example: {"title": "Line chart reveal", "about": "An SVG line draws itself on (ovs.drawOn with the path's length), the area fades in under it and the last point gets a label.", "durationSec": 4, "props": {"values": [3, 5, 4, 8, 7, 11, 10, 15], "label": "+400%"}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif }
+  svg { position: absolute; left: 200px; top: 200px }
+  #tag { position: absolute; padding: 10px 22px; border-radius: 12px; background: #22c55e; color: #fff; font-size: 44px; font-weight: 800 }
+</style>
+</head>
+<body>
+<svg width="1520" height="700" viewBox="0 0 1520 700">
+  <defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22c55e" stop-opacity=".45"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></linearGradient></defs>
+  <path id="area" fill="url(#fill)"/>
+  <path id="line" fill="none" stroke="#22c55e" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle id="dot" r="16" fill="#fff" stroke="#22c55e" stroke-width="8"/>
+</svg>
+<div id="tag"></div>
+<script>
+  const line = document.getElementById('line'), area = document.getElementById('area'), dot = document.getElementById('dot'), tag = document.getElementById('tag')
+  let pts = []
+  ovs.onFrame((frame) => {
+    const values = ovs.props.values ?? [3, 5, 4, 8, 7, 11, 10, 15]
+    const max = Math.max(...values)
+    pts = values.map((v, i) => [40 + (i * 1440) / (values.length - 1), 660 - (v / max) * 600])
+    const d = 'M' + pts.map((p) => p.join(' ')).join(' L')
+    line.setAttribute('d', d)
+    area.setAttribute('d', `${d} L${pts.at(-1)[0]} 680 L${pts[0][0]} 680 Z`)
+    const draw = ovs.Easing.inOutCubic(Math.min(1, frame / (ovs.fps * 2)))
+    Object.assign(line.style, ovs.drawOn(line.getTotalLength(), draw))
+    area.style.opacity = String(ovs.interpolate(frame, [ovs.fps * 1.2, ovs.fps * 2.2], [0, 1]))
+    const end = line.getPointAtLength(line.getTotalLength() * draw)
+    dot.setAttribute('cx', end.x)
+    dot.setAttribute('cy', end.y)
+    const show = ovs.spring({ frame: frame - ovs.fps * 2, fps: ovs.fps, damping: 12 })
+    tag.textContent = ovs.props.label ?? '+400%'
+    Object.assign(tag.style, { left: `${200 + end.x - 60}px`, top: `${200 + end.y - 110}px`, opacity: String(Math.min(1, show)), transform: `scale(${0.5 + 0.5 * show})` })
+  })
+</script>
+</body>
+</html>

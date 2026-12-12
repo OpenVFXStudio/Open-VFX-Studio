@@ -1,0 +1,700 @@
+//! Background jobs (port of `jobs.ts`): FIFO lanes with per-lane concurrency, cancel tokens, progress/ETA, a capped
+//! log, and pruning of old finished jobs.
+//!
+//! Lanes are a registry keyed by name (`gpu` 1, `light` 2, `agent` 2 by default), so a new lane (e.g. a local-model
+//! lane) is one more [`Lane`] entry, not a code change. A spec names its lane, or gets `gpu`/`light` from its `gpu`
+//! flag like the TS queue.
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::sync::broadcast;
+
+pub use ovs_media::CancellationToken;
+
+use crate::events::{CoreEvent, EventBus};
+
+pub const LANE_GPU: &str = "gpu";
+pub const LANE_LIGHT: &str = "light";
+pub const LANE_AGENT: &str = "agent";
+/// Model installs (large downloads): one at a time, never holding a slot thumbnails need.
+pub const LANE_INSTALL: &str = "install";
+/// Chains (spec: agent chains): a chain mostly waits for its steps' jobs, so it holds no gpu or agent slot.
+pub const LANE_CHAIN: &str = "chain";
+/// Last lines kept per job (R6).
+pub const MAX_LOG: usize = 200;
+/// I6: finished jobs kept (newest first); older finished ones are dropped. Queued/running jobs are always kept.
+pub const MAX_FINISHED_JOBS: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JobState {
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl JobState {
+    pub fn is_live(self) -> bool {
+        matches!(self, JobState::Queued | JobState::Running)
+    }
+}
+
+/// The wire job (`GET /api/jobs`, WS `job` events).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    /// What it works on (a file or a model name), so the studio can say the job in the user's language; `label` stays
+    /// the English line for agents and logs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    pub state: JobState,
+    pub progress: f64,
+    pub eta_sec: Option<f64>,
+    pub error: Option<String>,
+    /// A job Hugging Face refused (a model's download): which answer (`NeedsAccount`, `AcceptTerms`), the page to
+    /// open and the settings section that fixes it, so the studio and agents need not read `error`'s words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_settings: Option<String>,
+    /// Absent until the job finishes with a value (TS `undefined`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    pub gpu: bool,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
+    pub log: Vec<String>,
+    /// How much work it is (frames for masks), so its time can be guessed from an earlier job of its kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+}
+
+/// How a job's run ends badly. `Cancelled` (or any error after a cancel) ends the job `cancelled` with no error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobError {
+    Cancelled,
+    Failed(String),
+    /// Failed because an account step is needed (see [`Job::error_code`]); `message` is the words for the user.
+    Refused {
+        code: String,
+        message: String,
+        url: Option<String>,
+        settings: Option<String>,
+    },
+}
+
+impl JobError {
+    /// The words of a failure (`None`: cancelled).
+    pub fn message(&self) -> Option<&str> {
+        match self {
+            JobError::Cancelled => None,
+            JobError::Failed(m) | JobError::Refused { message: m, .. } => Some(m),
+        }
+    }
+
+    pub fn failed(e: impl std::fmt::Display) -> Self {
+        JobError::Failed(e.to_string())
+    }
+}
+
+pub type JobFuture = Pin<Box<dyn Future<Output = Result<Value, JobError>> + Send>>;
+pub type JobRun = Box<dyn FnOnce(JobCtx) -> JobFuture + Send>;
+
+pub struct JobSpec {
+    pub kind: String,
+    pub label: String,
+    pub gpu: bool,
+    /// The lane; `None` = `gpu` when `gpu` is set, else `light`.
+    pub lane: Option<String>,
+    pub run: JobRun,
+    pub size: Option<f64>,
+    pub subject: Option<String>,
+}
+
+impl JobSpec {
+    pub fn new<F, Fut>(kind: &str, label: impl Into<String>, gpu: bool, run: F) -> Self
+    where
+        F: FnOnce(JobCtx) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Value, JobError>> + Send + 'static,
+    {
+        JobSpec {
+            kind: kind.to_string(),
+            label: label.into(),
+            gpu,
+            lane: None,
+            run: Box::new(move |ctx| Box::pin(run(ctx))),
+            size: None,
+            subject: None,
+        }
+    }
+
+    /// How much work it is (frames), for time guesses.
+    pub fn with_size(mut self, size: f64) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    /// What it works on (a file or a model name): the studio builds the job's line from its kind and this.
+    pub fn about(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+
+    pub fn in_lane(mut self, lane: &str) -> Self {
+        self.lane = Some(lane.to_string());
+        self
+    }
+}
+
+/// A lane: jobs in it run FIFO, at most `concurrency` at once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lane {
+    pub name: String,
+    pub concurrency: usize,
+}
+
+impl Lane {
+    pub fn new(name: &str, concurrency: usize) -> Self {
+        Lane {
+            name: name.to_string(),
+            concurrency,
+        }
+    }
+}
+
+/// `gpu` (1: renders, proxies, OTIO exports never overlap), `light` (2: thumbnails, waveforms), `agent` (2: background
+/// agents, so they never hold a light slot).
+pub fn default_lanes() -> Vec<Lane> {
+    vec![
+        Lane::new(LANE_GPU, 1),
+        Lane::new(LANE_LIGHT, 2),
+        Lane::new(LANE_AGENT, 2),
+        Lane::new(LANE_INSTALL, 1),
+        Lane::new(LANE_CHAIN, 4),
+    ]
+}
+
+/// What a running job gets: its cancel token, and progress/log reporters.
+#[derive(Clone)]
+pub struct JobCtx {
+    id: String,
+    cancel: CancellationToken,
+    jobs: Jobs,
+}
+
+impl JobCtx {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn cancel_token(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    /// 0..1; the ETA appears once progress reaches 5%.
+    pub fn progress(&self, frac: f64) {
+        self.progress_and(frac, None);
+    }
+
+    /// The job's progress now (0..1): a step that reports none of its own keeps the bar where it is.
+    pub fn progress_now(&self) -> f64 {
+        self.jobs
+            .lock()
+            .entries
+            .get(&self.id)
+            .map_or(0.0, |e| e.job.progress)
+    }
+
+    /// Progress and the result shown while running (a chain's steps), in one job event.
+    pub fn progress_with_result(&self, frac: f64, v: Value) {
+        self.progress_and(frac, Some(v));
+    }
+
+    fn progress_and(&self, frac: f64, result: Option<Value>) {
+        let mut g = self.jobs.lock();
+        let Some(e) = g.entries.get_mut(&self.id) else {
+            return;
+        };
+        if e.job.state != JobState::Running {
+            return;
+        }
+        let p = if frac.is_nan() {
+            0.0
+        } else {
+            frac.clamp(0.0, 1.0)
+        };
+        e.job.progress = p;
+        if let Some(v) = result {
+            e.job.result = Some(v);
+        }
+        if p >= 0.05 {
+            let elapsed = (now_ms() - e.job.started_at.unwrap_or_else(now_ms)) as f64 / 1000.0;
+            e.job.eta_sec = Some(elapsed / p - elapsed);
+        }
+        let snap = e.job.clone();
+        self.jobs.emit(snap);
+    }
+
+    /// Shows `v` as the job's result while it runs (a chain's steps); the end value replaces it.
+    pub fn set_result(&self, v: Value) {
+        let mut g = self.jobs.lock();
+        let Some(e) = g.entries.get_mut(&self.id) else {
+            return;
+        };
+        e.job.result = Some(v);
+        let snap = e.job.clone();
+        self.jobs.emit(snap);
+    }
+
+    pub fn log(&self, line: impl Into<String>) {
+        let mut g = self.jobs.lock();
+        let Some(e) = g.entries.get_mut(&self.id) else {
+            return;
+        };
+        e.job.log.push(line.into());
+        if e.job.log.len() > MAX_LOG {
+            let cut = e.job.log.len() - MAX_LOG;
+            e.job.log.drain(..cut);
+        }
+        let snap = e.job.clone();
+        self.jobs.emit(snap);
+    }
+}
+
+struct Entry {
+    job: Job,
+    lane: String,
+    run: Option<JobRun>,
+    cancel: CancellationToken,
+}
+
+struct LaneState {
+    max: usize,
+    running: usize,
+}
+
+struct Inner {
+    entries: HashMap<String, Entry>,
+    order: Vec<String>,
+    lanes: IndexMap<String, LaneState>,
+}
+
+/// The job queue. Cheap to clone (shared state).
+#[derive(Clone)]
+pub struct Jobs {
+    inner: Arc<Mutex<Inner>>,
+    bus: Option<EventBus>,
+    subs: broadcast::Sender<Job>,
+    times: Arc<Mutex<Times>>,
+}
+
+/// How long the last finished job of each kind took (and its size), kept in `<home>/job-times.json` when set.
+#[derive(Default)]
+struct Times {
+    file: Option<std::path::PathBuf>,
+    last: HashMap<String, (f64, Option<f64>)>,
+}
+
+impl Jobs {
+    /// A queue with [`default_lanes`]; job snapshots go to `bus` as `job` events when given.
+    pub fn new(bus: Option<EventBus>) -> Self {
+        Self::with_lanes(default_lanes(), bus)
+    }
+
+    pub fn with_lanes(lanes: Vec<Lane>, bus: Option<EventBus>) -> Self {
+        let lanes = lanes
+            .into_iter()
+            .map(|l| {
+                (
+                    l.name,
+                    LaneState {
+                        max: l.concurrency.max(1),
+                        running: 0,
+                    },
+                )
+            })
+            .collect();
+        Jobs {
+            inner: Arc::new(Mutex::new(Inner {
+                entries: HashMap::new(),
+                order: Vec::new(),
+                lanes,
+            })),
+            bus,
+            subs: broadcast::channel(4096).0,
+            times: Arc::new(Mutex::new(Times::default())),
+        }
+    }
+
+    /// Keeps job times in `file` (read now, written as jobs finish).
+    pub fn set_times_file(&self, file: std::path::PathBuf) {
+        let read: HashMap<String, (f64, Option<f64>)> = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<HashMap<String, Value>>(&t).ok())
+            .map(|m| {
+                m.into_iter()
+                    .filter_map(|(k, v)| Some((k, (v["sec"].as_f64()?, v["size"].as_f64()))))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut t = self.times.lock().unwrap_or_else(|p| p.into_inner());
+        t.last.extend(read);
+        t.file = Some(file);
+    }
+
+    /// A guess at how long a job of `kind` takes: the last finished one, scaled by size when both have one.
+    pub fn guess_sec(&self, kind: &str, size: Option<f64>) -> Option<f64> {
+        let t = self.times.lock().unwrap_or_else(|p| p.into_inner());
+        let (sec, last) = *t.last.get(kind)?;
+        Some(match (size, last) {
+            (Some(s), Some(l)) if l > 0.0 => sec * s / l,
+            _ => sec,
+        })
+    }
+
+    fn record_time(&self, job: &Job) {
+        let (Some(start), Some(end)) = (job.started_at, job.ended_at) else {
+            return;
+        };
+        let sec = (end - start).max(0) as f64 / 1000.0;
+        let mut t = self.times.lock().unwrap_or_else(|p| p.into_inner());
+        t.last.insert(job.kind.clone(), (sec, job.size));
+    }
+
+    /// Writes the job times to their file (called without the jobs lock held: it is disk I/O).
+    fn save_times(&self) {
+        let t = self.times.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(file) = &t.file {
+            let out: serde_json::Map<String, Value> = t
+                .last
+                .iter()
+                .map(|(k, (s, z))| (k.clone(), serde_json::json!({ "sec": s, "size": z })))
+                .collect();
+            let _ = std::fs::write(file, Value::Object(out).to_string());
+        }
+    }
+
+    /// Every job snapshot, in emit order (the TS `jobs.on('job')`).
+    pub fn subscribe(&self) -> broadcast::Receiver<Job> {
+        self.subs.subscribe()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Called with the lock held, so snapshots go out in state-change order.
+    fn emit(&self, job: Job) {
+        if let Some(bus) = &self.bus {
+            bus.emit(&CoreEvent::Job { job: job.clone() });
+        }
+        let _ = self.subs.send(job);
+    }
+
+    /// Queues a job (it starts at once when its lane has room) and returns its queued snapshot. Must be called
+    /// inside a tokio runtime.
+    pub fn add(&self, spec: JobSpec) -> Job {
+        let lane = spec.lane.clone().unwrap_or_else(|| {
+            if spec.gpu {
+                LANE_GPU.to_string()
+            } else {
+                LANE_LIGHT.to_string()
+            }
+        });
+        let job = Job {
+            id: random_uuid(),
+            kind: spec.kind,
+            label: spec.label,
+            subject: spec.subject,
+            state: JobState::Queued,
+            progress: 0.0,
+            eta_sec: None,
+            error: None,
+            error_code: None,
+            error_url: None,
+            error_settings: None,
+            result: None,
+            gpu: spec.gpu,
+            created_at: now_ms(),
+            started_at: None,
+            ended_at: None,
+            log: Vec::new(),
+            size: spec.size,
+        };
+        let snapshot = job.clone();
+        let mut g = self.lock();
+        let known = g.lanes.contains_key(&lane);
+        g.entries.insert(
+            job.id.clone(),
+            Entry {
+                job: job.clone(),
+                lane: lane.clone(),
+                run: Some(spec.run),
+                cancel: CancellationToken::new(),
+            },
+        );
+        g.order.push(job.id.clone());
+        self.emit(job);
+        if known {
+            self.pump(&mut g);
+        } else {
+            let e = g.entries.get_mut(&snapshot.id).expect("just added");
+            e.run = None;
+            e.job.error = Some(format!("unknown job lane {lane}"));
+            self.finish(&mut g, &snapshot.id, JobState::Failed);
+        }
+        snapshot
+    }
+
+    /// A queued job ends `cancelled` without running; a running one gets its token cancelled.
+    pub fn cancel(&self, id: &str) {
+        let mut g = self.lock();
+        let Some(e) = g.entries.get_mut(id) else {
+            return;
+        };
+        match e.job.state {
+            JobState::Queued => {
+                e.run = None;
+                self.finish(&mut g, id, JobState::Cancelled);
+            }
+            JobState::Running => e.cancel.cancel(),
+            _ => {}
+        }
+    }
+
+    /// The lanes and how many jobs each runs at once, in order.
+    pub fn lanes(&self) -> Vec<(String, usize)> {
+        self.lock()
+            .lanes
+            .iter()
+            .map(|(n, l)| (n.clone(), l.max))
+            .collect()
+    }
+
+    /// The lane a job is in.
+    pub fn lane_of(&self, id: &str) -> Option<String> {
+        self.lock().entries.get(id).map(|e| e.lane.clone())
+    }
+
+    /// Cancels every live job of `kind` (Stop ends all chains).
+    pub fn cancel_kind(&self, kind: &str) {
+        let ids: Vec<String> = self
+            .list()
+            .into_iter()
+            .filter(|j| j.kind == kind && j.state.is_live())
+            .map(|j| j.id)
+            .collect();
+        for id in ids {
+            self.cancel(&id);
+        }
+    }
+
+    pub fn list(&self) -> Vec<Job> {
+        let g = self.lock();
+        g.order.iter().map(|id| g.entries[id].job.clone()).collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Job> {
+        self.lock().entries.get(id).map(|e| e.job.clone())
+    }
+
+    fn finish(&self, g: &mut Inner, id: &str, state: JobState) {
+        if let Some(e) = g.entries.get_mut(id) {
+            e.job.state = state;
+            e.job.ended_at = Some(now_ms());
+            e.job.eta_sec = None;
+            if state == JobState::Done {
+                e.job.progress = 1.0;
+            }
+            let snap = e.job.clone();
+            if state == JobState::Done {
+                self.record_time(&snap);
+            }
+            self.emit(snap);
+        }
+        Self::prune(g);
+    }
+
+    fn prune(g: &mut Inner) {
+        let mut finished = 0;
+        let mut drop: Vec<String> = Vec::new();
+        for id in g.order.iter().rev() {
+            if g.entries[id].job.state.is_live() {
+                continue;
+            }
+            finished += 1;
+            if finished > MAX_FINISHED_JOBS {
+                drop.push(id.clone());
+            }
+        }
+        if drop.is_empty() {
+            return;
+        }
+        for id in &drop {
+            g.entries.remove(id);
+        }
+        g.order.retain(|id| g.entries.contains_key(id));
+    }
+
+    fn pump(&self, g: &mut Inner) {
+        let ids: Vec<String> = g.order.clone();
+        for id in ids {
+            let e = &g.entries[&id];
+            if e.job.state != JobState::Queued {
+                continue;
+            }
+            let lane = e.lane.clone();
+            let Some(ls) = g.lanes.get_mut(&lane) else {
+                continue;
+            };
+            if ls.running >= ls.max {
+                continue;
+            }
+            ls.running += 1;
+            let e = g.entries.get_mut(&id).expect("listed");
+            let Some(run) = e.run.take() else {
+                continue;
+            };
+            e.job.state = JobState::Running;
+            e.job.started_at = Some(now_ms());
+            let snap = e.job.clone();
+            let ctx = JobCtx {
+                id: id.clone(),
+                cancel: e.cancel.clone(),
+                jobs: self.clone(),
+            };
+            self.emit(snap);
+            let jobs = self.clone();
+            tokio::spawn(async move {
+                // The job runs in its own task: a panic (or an abort) surfaces as a JoinError here, so settle()
+                // always runs and the lane slot is always freed (jobs.ts turns any throw into `failed`).
+                let out = match tokio::spawn(run(ctx.clone())).await {
+                    Ok(out) => out,
+                    Err(e) if e.is_panic() => Err(JobError::Failed(panic_message(e.into_panic()))),
+                    Err(_) => Err(JobError::Cancelled),
+                };
+                jobs.settle(&ctx, &lane, out);
+            });
+        }
+    }
+
+    fn settle(&self, ctx: &JobCtx, lane: &str, out: Result<Value, JobError>) {
+        let mut g = self.lock();
+        let aborted = ctx.cancel.is_cancelled();
+        let state = match out {
+            Ok(v) => {
+                // `Value::Null` stands for a run that returns nothing (TS `undefined`): `result` stays absent.
+                if !v.is_null()
+                    && let Some(e) = g.entries.get_mut(&ctx.id)
+                {
+                    e.job.result = Some(v);
+                }
+                if aborted {
+                    JobState::Cancelled
+                } else {
+                    JobState::Done
+                }
+            }
+            Err(JobError::Cancelled) => JobState::Cancelled,
+            Err(JobError::Failed(_) | JobError::Refused { .. }) if aborted => JobState::Cancelled,
+            Err(JobError::Failed(m)) => {
+                if let Some(e) = g.entries.get_mut(&ctx.id) {
+                    e.job.error = Some(m);
+                }
+                JobState::Failed
+            }
+            Err(JobError::Refused {
+                code,
+                message,
+                url,
+                settings,
+            }) => {
+                if let Some(e) = g.entries.get_mut(&ctx.id) {
+                    e.job.error = Some(message);
+                    e.job.error_code = Some(code);
+                    e.job.error_url = url;
+                    e.job.error_settings = settings;
+                }
+                JobState::Failed
+            }
+        };
+        self.finish(&mut g, &ctx.id, state);
+        if let Some(ls) = g.lanes.get_mut(lane) {
+            ls.running = ls.running.saturating_sub(1);
+        }
+        self.pump(&mut g);
+        drop(g);
+        if state == JobState::Done {
+            self.save_times();
+        }
+    }
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// `n` random bytes from the OS (tokens).
+pub fn random_bytes(n: usize) -> std::io::Result<Vec<u8>> {
+    let mut b = vec![0u8; n];
+    getrandom::fill(&mut b).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(b)
+}
+
+pub fn hex(b: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::with_capacity(b.len() * 2);
+    for x in b {
+        let _ = write!(s, "{x:02x}");
+    }
+    s
+}
+
+/// A v4 UUID like `crypto.randomUUID()`.
+pub fn random_uuid() -> String {
+    // Job/agent ids are not secrets: fall back to fastrand if the OS RNG is unavailable.
+    let mut b = random_bytes(16).unwrap_or_else(|_| (0..16).map(|_| fastrand::u8(..)).collect());
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h = hex(&b);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
+}
+
+/// `job panicked: <message>`. Only the panic payload (what `panic!` was given) is used: the source location the panic
+/// hook prints to stderr is never part of the job's error.
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    let msg = payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".to_string());
+    format!("job panicked: {msg}")
+}

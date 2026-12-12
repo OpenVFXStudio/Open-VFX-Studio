@@ -1,0 +1,926 @@
+import { describe, expect, it } from 'vitest'
+import {
+  applyOps,
+  withIds,
+  createProject,
+  DEFAULT_TRANSFORM,
+  type Actor,
+  type Asset,
+  type ClipItem,
+  type Item,
+  type Locks,
+  type Op,
+  type OpState,
+  type Sequence,
+} from '../src/index.js'
+
+const human: Actor = { kind: 'human', name: 'josh' }
+const agent: Actor = { kind: 'agent', name: 'claude' }
+const noLocks: Locks = new Map()
+
+function asset(id: string, durationFrames: number): Asset {
+  return {
+    id,
+    path: `media/${id}.mp4`,
+    kind: 'video',
+    durationFrames,
+    srcFps: 30,
+    width: 1920,
+    height: 1080,
+    hasAudio: true,
+    vfr: false,
+    proxy: null,
+    meta: {},
+  }
+}
+
+function clip(id: string, start: number, inF: number, out: number, assetId = 'a1') {
+  return {
+    id,
+    type: 'clip' as const,
+    asset: assetId,
+    start,
+    in: inF,
+    out,
+    volumeDb: 0,
+    transform: DEFAULT_TRANSFORM,
+  }
+}
+
+function setup() {
+  const { project, sequence } = createProject('Demo')
+  project.assets.a1 = asset('a1', 300)
+  const state: OpState = { project, sequences: new Map([[sequence.id, sequence]]) }
+  const seq = sequence.id
+  const v1 = sequence.tracks[0]!.id
+  const cc = sequence.tracks[2]!.id
+  return { state, seq, v1, cc }
+}
+
+/** setup() plus two clips: c1 [0,30) and c2 [30,60) on V1, both version 1. */
+function withTwoClips() {
+  const s = setup()
+  const r = applyOps(
+    s.state,
+    [
+      { op: 'addItem', sequence: s.seq, track: s.v1, item: clip('c1', 0, 0, 30) },
+      { op: 'addItem', sequence: s.seq, track: s.v1, item: clip('c2', 30, 30, 60) },
+    ],
+    human,
+    noLocks,
+  )
+  if (!r.ok) throw new Error(r.error.message)
+  return { ...s, state: r.state }
+}
+
+function ok(r: ReturnType<typeof applyOps>) {
+  if (!r.ok) throw new Error(`expected ok, got ${r.error.code}: ${r.error.message}`)
+  return r
+}
+
+function items(state: OpState, seq: string, track: string): Item[] {
+  return state.sequences.get(seq)!.tracks.find((t) => t.id === track)!.items
+}
+
+function find(state: OpState, seq: string, id: string): Item | undefined {
+  for (const t of state.sequences.get(seq)!.tracks) {
+    const it = t.items.find((i) => i.id === id)
+    if (it) return it
+  }
+  return undefined
+}
+
+describe('versions', () => {
+  it('moveItem with the current version succeeds and bumps the version; a stale expect is rejected', () => {
+    const { state, seq } = withTwoClips()
+    expect(find(state, seq, 'c1')!.version).toBe(1)
+    expect(find(state, seq, 'c2')!.version).toBe(1)
+
+    const move: Op = { op: 'moveItem', sequence: seq, item: 'c1', start: 100, expect: 1 }
+    const r1 = ok(applyOps(state, [move], human, noLocks))
+    expect(find(r1.state, seq, 'c1')!.start).toBe(100)
+    expect(find(r1.state, seq, 'c1')!.version).toBe(2)
+    expect(r1.touched).toEqual({ c1: 2 })
+    expect(r1.dirtySequences).toEqual([seq])
+
+    const r2 = applyOps(r1.state, [move], agent, noLocks)
+    expect(r2.ok).toBe(false)
+    if (!r2.ok) {
+      expect(r2.error.code).toBe('StaleVersion')
+      expect(r2.error.item).toBe('c1')
+    }
+  })
+
+  it('never mutates the input state', () => {
+    const { state, seq } = withTwoClips()
+    const before = structuredClone(state)
+    ok(applyOps(state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 200 }], human, noLocks))
+    expect(state).toStrictEqual(before)
+  })
+})
+
+describe('locks', () => {
+  it('a human lock rejects an agent edit but allows the same human', () => {
+    const { state, seq } = withTwoClips()
+    const locks: Locks = new Map([['c1', human]])
+    const set: Op = { op: 'setItem', sequence: seq, item: 'c1', patch: { volumeDb: -6 } }
+
+    const byAgent = applyOps(state, [set], agent, locks)
+    expect(byAgent.ok).toBe(false)
+    if (!byAgent.ok) {
+      expect(byAgent.error.code).toBe('Locked')
+      expect(byAgent.error.item).toBe('c1')
+    }
+
+    const byOtherHuman = applyOps(state, [set], { kind: 'human', name: 'someone-else' }, locks)
+    expect(byOtherHuman.ok).toBe(false)
+
+    const byHuman = ok(applyOps(state, [set], human, locks))
+    expect((find(byHuman.state, seq, 'c1') as ClipItem).volumeDb).toBe(-6)
+    expect(find(byHuman.state, seq, 'c1')!.version).toBe(2)
+  })
+})
+
+describe('overlap', () => {
+  it('moving onto an occupied range is rejected', () => {
+    const { state, seq } = withTwoClips()
+    const r = applyOps(state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 45 }], human, noLocks)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error.code).toBe('Overlap')
+  })
+
+  it('adding an item over an existing one is rejected, touching edges are fine', () => {
+    const { state, seq, v1 } = withTwoClips()
+    const bad = applyOps(state, [{ op: 'addItem', sequence: seq, track: v1, item: clip('c3', 59, 0, 10) }], human, noLocks)
+    expect(bad.ok).toBe(false)
+    if (!bad.ok) expect(bad.error.code).toBe('Overlap')
+    const good = ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: v1, item: clip('c3', 60, 0, 10) }], human, noLocks))
+    expect(items(good.state, seq, v1).map((i) => i.id)).toEqual(['c1', 'c2', 'c3'])
+  })
+
+  it('keeps track items sorted by start', () => {
+    const { state, seq, v1 } = setup()
+    const r = ok(
+      applyOps(
+        state,
+        [
+          { op: 'addItem', sequence: seq, track: v1, item: clip('x', 100, 0, 10) },
+          { op: 'addItem', sequence: seq, track: v1, item: clip('y', 0, 0, 10) },
+          { op: 'addItem', sequence: seq, track: v1, item: clip('z', 50, 0, 10) },
+          { op: 'moveItem', sequence: seq, item: 'x', start: 20 },
+        ],
+        human,
+        noLocks,
+      ),
+    )
+    expect(items(r.state, seq, v1).map((i) => i.id)).toEqual(['y', 'x', 'z'])
+  })
+})
+
+describe('split', () => {
+  it('splits a clip into aligned halves', () => {
+    const { state, seq, v1 } = setup()
+    const s1 = ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: v1, item: clip('c1', 0, 0, 30) }], human, noLocks))
+    const r = ok(applyOps(s1.state, [{ op: 'splitItem', sequence: seq, item: 'c1', at: 15 }], human, noLocks))
+    const [left, right] = items(r.state, seq, v1) as ClipItem[]
+    expect(left).toMatchObject({ id: 'c1', start: 0, in: 0, out: 15, version: 2 })
+    expect(right).toMatchObject({ start: 15, in: 15, out: 30, version: 1 })
+    expect(right!.id).not.toBe('c1')
+    expect(r.touched).toEqual({ c1: 2, [right!.id]: 1 })
+  })
+
+  it('rejects a split not strictly inside the item', () => {
+    const { state, seq } = withTwoClips()
+    for (const at of [0, 30, 31]) {
+      const r = applyOps(state, [{ op: 'splitItem', sequence: seq, item: 'c1', at }], human, noLocks)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('Invalid')
+    }
+  })
+
+  it('splits a caption by duration and honours a caller-chosen right id', () => {
+    const { state, seq, cc } = setup()
+    const s1 = ok(
+      applyOps(
+        state,
+        [{ op: 'addItem', sequence: seq, track: cc, item: { id: 'k', type: 'caption', start: 10, duration: 20, text: 'hi', style: 'default' } }],
+        human,
+        noLocks,
+      ),
+    )
+    const r = ok(applyOps(s1.state, [{ op: 'splitItem', sequence: seq, item: 'k', at: 18, rightId: 'k2' }], human, noLocks))
+    expect(items(r.state, seq, cc)).toMatchObject([
+      { id: 'k', start: 10, duration: 8 },
+      { id: 'k2', start: 18, duration: 12, text: 'hi' },
+    ])
+  })
+})
+
+describe('trim', () => {
+  it('rejects trimming a clip start before the source', () => {
+    const { state, seq } = withTwoClips()
+    const r = applyOps(state, [{ op: 'trimItem', sequence: seq, item: 'c1', edge: 'start', to: -5 }], human, noLocks)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error.code).toBe('Invalid')
+  })
+
+  it('rejects trimming a clip end past the asset duration', () => {
+    const { state, seq, v1 } = setup()
+    const s1 = ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: v1, item: clip('c', 0, 250, 290) }], human, noLocks))
+    const bad = applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 'c', edge: 'end', to: 51 }], human, noLocks)
+    expect(bad.ok).toBe(false)
+    if (!bad.ok) expect(bad.error.code).toBe('Invalid')
+    const edge = ok(applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 'c', edge: 'end', to: 50 }], human, noLocks))
+    expect(find(edge.state, seq, 'c')).toMatchObject({ start: 0, in: 250, out: 300, version: 2 })
+  })
+
+  it('keeps media aligned when trimming a clip start', () => {
+    const { state, seq, v1 } = setup()
+    const s1 = ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: v1, item: clip('c', 100, 40, 80) }], human, noLocks))
+    const later = ok(applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 'c', edge: 'start', to: 110 }], human, noLocks))
+    expect(find(later.state, seq, 'c')).toMatchObject({ start: 110, in: 50, out: 80 })
+    const earlier = ok(applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 'c', edge: 'start', to: 70 }], human, noLocks))
+    expect(find(earlier.state, seq, 'c')).toMatchObject({ start: 70, in: 10, out: 80 })
+  })
+
+  it('trims scenes and captions by duration (R2)', () => {
+    const { state, seq, v1 } = setup()
+    const s1 = ok(
+      applyOps(
+        state,
+        [{ op: 'addItem', sequence: seq, track: v1, item: { id: 's', type: 'scene', src: 'scenes/a.tsx', start: 10, duration: 20, props: {}, transform: DEFAULT_TRANSFORM } }],
+        human,
+        noLocks,
+      ),
+    )
+    const end = ok(applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 's', edge: 'end', to: 50 }], human, noLocks))
+    expect(find(end.state, seq, 's')).toMatchObject({ start: 10, duration: 40 })
+    const start = ok(applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 's', edge: 'start', to: 5 }], human, noLocks))
+    expect(find(start.state, seq, 's')).toMatchObject({ start: 5, duration: 25 })
+    const empty = applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 's', edge: 'start', to: 30 }], human, noLocks)
+    expect(empty.ok).toBe(false)
+    if (!empty.ok) expect(empty.error.code).toBe('Invalid')
+  })
+
+  it('a scene keeps its place in the scene: trimming the start or splitting moves its in point, which can be set', () => {
+    const { state, seq, v1 } = setup()
+    const s1 = ok(
+      applyOps(
+        state,
+        [{ op: 'addItem', sequence: seq, track: v1, item: { id: 's', type: 'scene', src: 'scenes/a.tsx', start: 10, duration: 20, props: {}, transform: DEFAULT_TRANSFORM } }],
+        human,
+        noLocks,
+      ),
+    )
+    // Absent means 0 and stays absent.
+    expect(find(s1.state, seq, 's')).not.toHaveProperty('in')
+    const later = ok(applyOps(s1.state, [{ op: 'trimItem', sequence: seq, item: 's', edge: 'start', to: 16 }], human, noLocks))
+    expect(find(later.state, seq, 's')).toMatchObject({ start: 16, in: 6, duration: 14 })
+    // Back before the scene's beginning: it starts at its beginning again (as before in points).
+    const back = ok(applyOps(later.state, [{ op: 'trimItem', sequence: seq, item: 's', edge: 'start', to: 4 }], human, noLocks))
+    expect(find(back.state, seq, 's')).toMatchObject({ start: 4, duration: 26 })
+    expect(find(back.state, seq, 's')).not.toHaveProperty('in')
+    const split = ok(applyOps(later.state, [{ op: 'splitItem', sequence: seq, item: 's', at: 20, rightId: 'r' }], human, noLocks))
+    expect(find(split.state, seq, 's')).toMatchObject({ start: 16, in: 6, duration: 4 })
+    expect(find(split.state, seq, 'r')).toMatchObject({ start: 20, in: 10, duration: 10 })
+    const set = ok(applyOps(s1.state, [{ op: 'setItem', sequence: seq, item: 's', patch: { in: 45 } }], human, noLocks))
+    expect(find(set.state, seq, 's')).toMatchObject({ start: 10, in: 45, duration: 20 })
+    const bad = applyOps(s1.state, [{ op: 'setItem', sequence: seq, item: 's', patch: { in: -1 } }], human, noLocks)
+    expect(bad.ok).toBe(false)
+  })
+})
+
+describe('track kinds (R16)', () => {
+  it('rejects items on tracks of the wrong kind, on add and on a track-changing move', () => {
+    const { state, seq, v1, cc } = withTwoClips()
+    const a1 = state.sequences.get(seq)!.tracks[1]!.id
+    const caption = { id: 'k', type: 'caption' as const, start: 0, duration: 10, text: 'x', style: 'default' }
+    const scene = { id: 's', type: 'scene' as const, src: 'a.tsx', start: 500, duration: 10, props: {}, transform: DEFAULT_TRANSFORM }
+    const bad: Op[] = [
+      { op: 'addItem', sequence: seq, track: cc, item: clip('c9', 0, 0, 10) },
+      { op: 'addItem', sequence: seq, track: v1, item: { ...caption, start: 500 } },
+      { op: 'addItem', sequence: seq, track: a1, item: scene },
+      { op: 'moveItem', sequence: seq, item: 'c1', start: 0, track: cc },
+    ]
+    for (const op of bad) {
+      const r = applyOps(state, [op], human, noLocks)
+      expect(r.ok, JSON.stringify(op)).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('Invalid')
+    }
+    ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: cc, item: caption }], human, noLocks))
+    ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: v1, item: scene }], human, noLocks))
+    ok(applyOps(state, [{ op: 'addItem', sequence: seq, track: a1, item: clip('c9', 0, 0, 10) }], human, noLocks))
+    ok(applyOps(state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 0, track: a1 }], human, noLocks))
+  })
+})
+
+describe('errors', () => {
+  it('reports NotFound for a missing item, track or sequence', () => {
+    const { state, seq, v1 } = withTwoClips()
+    const cases: Op[] = [
+      { op: 'moveItem', sequence: seq, item: 'nope', start: 0 },
+      { op: 'addItem', sequence: seq, track: 'nope', item: clip('c9', 500, 0, 10) },
+      { op: 'addItem', sequence: 'nope', track: v1, item: clip('c9', 500, 0, 10) },
+      { op: 'addItem', sequence: seq, track: v1, item: clip('c9', 500, 0, 10, 'missing-asset') },
+    ]
+    for (const op of cases) {
+      const r = applyOps(state, [op], human, noLocks)
+      expect(r.ok, JSON.stringify(op)).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('NotFound')
+    }
+  })
+
+  it('a failing op in a batch of three leaves state unchanged', () => {
+    const { state, seq, v1 } = withTwoClips()
+    const before = structuredClone(state)
+    const r = applyOps(
+      state,
+      [
+        { op: 'moveItem', sequence: seq, item: 'c1', start: 100, expect: 1 },
+        { op: 'addItem', sequence: seq, track: v1, item: clip('c3', 200, 0, 10) },
+        { op: 'moveItem', sequence: seq, item: 'c2', start: 105 },
+      ],
+      human,
+      noLocks,
+    )
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error.code).toBe('Overlap')
+    expect(state).toStrictEqual(before)
+  })
+
+  it('rejects malformed ops as Invalid instead of throwing', () => {
+    const { state, seq } = withTwoClips()
+    const bad = [
+      { op: 'moveItem', sequence: seq, item: 'c1', start: 'soon' },
+      { op: 'moveItem', sequence: seq, item: 'c1', start: 1.5 },
+      { op: 'setItem', sequence: seq, item: 'c1', patch: { text: 'clips have no text' } },
+      { op: 'setItem', sequence: seq, item: 'c1', patch: { transform: { opacity: 2 } } },
+      { op: 'explode' },
+    ] as unknown as Op[]
+    for (const op of bad) {
+      const r = applyOps(state, [op], human, noLocks)
+      expect(r.ok, JSON.stringify(op)).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('Invalid')
+    }
+  })
+})
+
+describe('inverse', () => {
+  function comment(id: string) {
+    return {
+      id,
+      at: 10,
+      region: null,
+      drawing: null,
+      itemIds: ['c1'],
+      text: 'tighten this',
+      screenshot: null,
+      author: 'josh',
+      status: 'pending' as const,
+      resolution: null,
+      createdAt: '2026-12-06T00:00:00.000Z',
+    }
+  }
+
+  function base() {
+    const s = withTwoClips()
+    const r = ok(
+      applyOps(
+        s.state,
+        [
+          { op: 'addComment', sequence: s.seq, comment: comment('m1') },
+          { op: 'addItem', sequence: s.seq, track: s.cc, item: { id: 'k', type: 'caption', start: 0, duration: 30, text: 'hello', style: 'default' } },
+        ],
+        human,
+        noLocks,
+      ),
+    )
+    return { ...s, state: r.state }
+  }
+
+  const nested: Sequence = { id: 'q-nested', name: 'B-roll', tracks: [], markers: [], comments: [] }
+
+  const cases: Array<[string, (b: ReturnType<typeof base>) => Op[]]> = [
+    ['addTrack', (b) => [{ op: 'addTrack', sequence: b.seq, kind: 'video', name: 'V2' }]],
+    ['addItem', (b) => [{ op: 'addItem', sequence: b.seq, track: b.v1, item: clip('c3', 60, 0, 10) }]],
+    ['moveItem', (b) => [{ op: 'moveItem', sequence: b.seq, item: 'c1', start: 100, expect: 1 }]],
+    ['moveItem across tracks', (b) => [{ op: 'moveItem', sequence: b.seq, item: 'c2', start: 0, track: b.state.sequences.get(b.seq)!.tracks[1]!.id }]],
+    ['trimItem start', (b) => [{ op: 'trimItem', sequence: b.seq, item: 'c2', edge: 'start', to: 40 }]],
+    ['trimItem end', (b) => [{ op: 'trimItem', sequence: b.seq, item: 'k', edge: 'end', to: 10 }]],
+    ['splitItem', (b) => [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 15 }]],
+    ['deleteItem', (b) => [{ op: 'deleteItem', sequence: b.seq, item: 'c1', expect: 1 }]],
+    ['setItem', (b) => [{ op: 'setItem', sequence: b.seq, item: 'c1', patch: { volumeDb: -3, transform: { x: 50 } } }]],
+    ['setItem caption', (b) => [{ op: 'setItem', sequence: b.seq, item: 'k', patch: { text: 'bye', style: 'bold' } }]],
+    ['addMarker', (b) => [{ op: 'addMarker', sequence: b.seq, marker: { at: 5, label: 'intro', kind: 'chapter' } }]],
+    ['addComment', (b) => [{ op: 'addComment', sequence: b.seq, comment: comment('m2') }]],
+    ['setComment', (b) => [{ op: 'setComment', sequence: b.seq, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }]],
+    ['addAsset', () => [{ op: 'addAsset', asset: asset('a2', 90) }]],
+    ['setAsset', () => [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
+    ['addSequence', () => [{ op: 'addSequence', sequence: nested }]],
+    [
+      'a mixed batch touching one item repeatedly',
+      (b) => [
+        { op: 'moveItem', sequence: b.seq, item: 'c1', start: 100 },
+        { op: 'splitItem', sequence: b.seq, item: 'c1', at: 110, rightId: 'r' },
+        { op: 'trimItem', sequence: b.seq, item: 'r', edge: 'end', to: 125 },
+        { op: 'deleteItem', sequence: b.seq, item: 'c2' },
+        { op: 'addItem', sequence: b.seq, track: b.v1, item: clip('c4', 30, 0, 20) },
+        { op: 'setItem', sequence: b.seq, item: 'c1', patch: { volumeDb: 2 } },
+      ],
+    ],
+  ]
+
+  cases.push([
+    'a swap whose undo needs an atomic restore',
+    (b) => [
+      { op: 'moveItem', sequence: b.seq, item: 'c1', start: 100 },
+      { op: 'moveItem', sequence: b.seq, item: 'c2', start: 0 },
+      { op: 'moveItem', sequence: b.seq, item: 'c1', start: 30 },
+    ],
+  ])
+
+  /** Deep copy with every item's `version` removed: versions are monotonic, so undo bumps them (R14). */
+  function withoutVersions(s: OpState) {
+    const copy = structuredClone(s)
+    for (const q of copy.sequences.values())
+      for (const t of q.tracks) for (const it of t.items) delete (it as Partial<Item>).version
+    return copy
+  }
+
+  for (const [name, makeOps] of cases) {
+    it(`inverse of ${name} restores a deep-equal state (versions aside)`, () => {
+      const b = base()
+      const before = structuredClone(b.state)
+      const fwd = ok(applyOps(b.state, makeOps(b), human, noLocks))
+      expect(withoutVersions(fwd.state)).not.toStrictEqual(withoutVersions(before))
+      const back = ok(applyOps(fwd.state, fwd.inverse, human, noLocks))
+      expect(withoutVersions(back.state)).toStrictEqual(withoutVersions(before))
+      expect(b.state).toStrictEqual(before)
+      // every item the undo touched moved to a higher version than it had after the batch
+      for (const [id, v] of Object.entries(back.touched)) {
+        const prev = fwd.touched[id] ?? find(before, b.seq, id)?.version ?? 0
+        expect(v, id).toBeGreaterThan(prev)
+      }
+    })
+  }
+
+  it('undo bumps versions instead of restoring them, so a stale expect is still rejected (ABA, R14)', () => {
+    const { state, seq } = withTwoClips()
+    const fwd = ok(applyOps(state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 100 }], human, noLocks))
+    expect(find(fwd.state, seq, 'c1')!.version).toBe(2)
+    const undo = ok(applyOps(fwd.state, fwd.inverse, human, noLocks))
+    expect(find(undo.state, seq, 'c1')).toMatchObject({ start: 0, version: 3 })
+    expect(undo.touched).toEqual({ c1: 3 })
+    for (const old of [1, 2]) {
+      const r = applyOps(undo.state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 500, expect: old }], agent, noLocks)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('StaleVersion')
+    }
+    // redo (inverse of the undo) works too and keeps climbing
+    const redo = ok(applyOps(undo.state, undo.inverse, human, noLocks))
+    expect(find(redo.state, seq, 'c1')).toMatchObject({ start: 100, version: 4 })
+  })
+
+  it('undo of a delete re-creates the item at snapshot version + 1 (R17)', () => {
+    const { state, seq } = withTwoClips()
+    const fwd = ok(applyOps(state, [{ op: 'deleteItem', sequence: seq, item: 'c1' }], human, noLocks))
+    const undo = ok(applyOps(fwd.state, fwd.inverse, human, noLocks))
+    expect(find(undo.state, seq, 'c1')).toMatchObject({ start: 0, version: 2 })
+  })
+
+  it('coalesces the inverse to one entry per item with expect = its final version', () => {
+    const { state, seq } = withTwoClips()
+    const fwd = ok(
+      applyOps(
+        state,
+        [
+          { op: 'moveItem', sequence: seq, item: 'c1', start: 100 },
+          { op: 'setItem', sequence: seq, item: 'c1', patch: { volumeDb: -2 } },
+          { op: 'splitItem', sequence: seq, item: 'c1', at: 110, rightId: 'r' },
+        ],
+        human,
+        noLocks,
+      ),
+    )
+    expect(fwd.touched).toEqual({ c1: 4, r: 1 })
+    expect(fwd.inverse).toEqual([
+      {
+        op: 'restoreItems',
+        items: [
+          { sequence: seq, id: 'c1', expect: 4, put: { track: expect.any(String), item: find(state, seq, 'c1') } },
+          { sequence: seq, id: 'r', expect: 1 },
+        ],
+      },
+    ])
+  })
+
+  it('inverse item ops carry the version they expect to undo', () => {
+    const { state, seq } = withTwoClips()
+    const fwd = ok(applyOps(state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 100 }], human, noLocks))
+    expect(fwd.inverse).toHaveLength(1)
+    expect(fwd.inverse[0]).toMatchObject({ op: 'restoreItems', items: [{ id: 'c1', expect: 2 }] })
+    // someone else edits c1 afterwards: the inverse must fail rather than clobber their edit
+    const later = ok(applyOps(fwd.state, [{ op: 'moveItem', sequence: seq, item: 'c1', start: 200 }], agent, noLocks))
+    const undo = applyOps(later.state, fwd.inverse, human, noLocks)
+    expect(undo.ok).toBe(false)
+    if (!undo.ok) expect(undo.error.code).toBe('StaleVersion')
+  })
+})
+
+describe('performance', () => {
+  function addOps(seq: string, track: string, n: number): Op[] {
+    const ops: Op[] = []
+    for (let i = 0; i < n; i++) ops.push({ op: 'addItem', sequence: seq, track, item: clip(`p${i}`, i * 10, 0, 10) })
+    return ops
+  }
+
+  it('applies 5,000 addItem ops on one track in one call in < 1500 ms', () => {
+    const { state, seq, v1 } = setup()
+    const ops = addOps(seq, v1, 5000)
+    const t0 = performance.now()
+    const r = ok(applyOps(state, ops, human, noLocks))
+    const ms = performance.now() - t0
+    expect(items(r.state, seq, v1)).toHaveLength(5000)
+    expect(ms).toBeLessThan(1500)
+  })
+
+  it('averages < 5 ms per call for 500 separate calls on a 5,000-item track', () => {
+    const s = setup()
+    let state = ok(applyOps(s.state, addOps(s.seq, s.v1, 5000), human, noLocks)).state
+    const t0 = performance.now()
+    for (let i = 0; i < 500; i++) {
+      const id = `p${(i * 7919) % 5000}`
+      const r = ok(applyOps(state, [{ op: 'setItem', sequence: s.seq, item: id, patch: { volumeDb: -(i % 10) } }], human, noLocks))
+      state = r.state
+    }
+    const avg = (performance.now() - t0) / 500
+    expect(avg).toBeLessThan(5)
+  })
+})
+
+describe('restoreItems safety', () => {
+  it('a put without expect (re-creating a deleted item) fails with StaleVersion if the id exists again', () => {
+    const { state, seq, v1 } = withTwoClips()
+    const del = ok(applyOps(state, [{ op: 'deleteItem', sequence: seq, item: 'c1' }], human, noLocks))
+    const again = ok(applyOps(del.state, [{ op: 'addItem', sequence: seq, track: v1, item: clip('c1', 200, 0, 10) }], agent, noLocks))
+    const r = applyOps(again.state, del.inverse, human, noLocks)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toMatchObject({ code: 'StaleVersion', item: 'c1' })
+    expect(find(again.state, seq, 'c1')).toMatchObject({ start: 200, version: 1 })
+  })
+})
+
+describe('context inverses', () => {
+  function undoes(b: ReturnType<typeof withTwoClips>, ops: Op[]) {
+    const before = structuredClone(b.state)
+    const fwd = ok(applyOps(b.state, ops, human, noLocks))
+    const back = ok(applyOps(fwd.state, fwd.inverse, human, noLocks))
+    const strip = (s: OpState) => {
+      const c = structuredClone(s)
+      for (const q of c.sequences.values()) for (const t of q.tracks) for (const it of t.items) delete (it as Partial<Item>).version
+      return c
+    }
+    expect(strip(back.state)).toStrictEqual(strip(before))
+  }
+
+  it('undoes removeTrack T then addTrack U in one batch', () => {
+    const b = withTwoClips()
+    undoes(b, [
+      { op: 'removeTrack', sequence: b.seq, track: b.cc },
+      { op: 'addTrack', sequence: b.seq, kind: 'video', name: 'V2', id: 'tU' },
+    ])
+  })
+
+  it('undoes deleting from T, removing T, adding U and filling U in one batch', () => {
+    const b = withTwoClips()
+    const r = ok(applyOps(b.state, [{ op: 'addItem', sequence: b.seq, track: b.cc, item: { id: 'k', type: 'caption', start: 0, duration: 30, text: 'hi', style: 'default' } }], human, noLocks))
+    const s = { ...b, state: r.state }
+    undoes(s, [
+      { op: 'deleteItem', sequence: s.seq, item: 'k' },
+      { op: 'removeTrack', sequence: s.seq, track: s.cc },
+      { op: 'addTrack', sequence: s.seq, kind: 'video', name: 'V2', id: 'tU' },
+      { op: 'moveItem', sequence: s.seq, item: 'c1', start: 0, track: 'tU' },
+      { op: 'addItem', sequence: s.seq, track: 'tU', item: clip('c9', 50, 0, 10) },
+    ])
+  })
+
+  it('removes a track that is not the last one and puts it back in its place', () => {
+    const b = withTwoClips()
+    const a1 = b.state.sequences.get(b.seq)!.tracks[1]!.id
+    undoes(b, [{ op: 'removeTrack', sequence: b.seq, track: a1 }])
+    // and the inverse of addTrack still works when someone added a track after it
+    const add = ok(applyOps(b.state, [{ op: 'addTrack', sequence: b.seq, kind: 'audio', name: 'A2', id: 'tA2' }], agent, noLocks))
+    const later = ok(applyOps(add.state, [{ op: 'addTrack', sequence: b.seq, kind: 'audio', name: 'A3', id: 'tA3' }], human, noLocks))
+    const undo = ok(applyOps(later.state, add.inverse, agent, noLocks))
+    expect(undo.state.sequences.get(b.seq)!.tracks.map((t) => t.id)).toEqual([...b.state.sequences.get(b.seq)!.tracks.map((t) => t.id), 'tA3'])
+  })
+
+  it('removes markers, comments and sequences that are not the last one and restores their order', () => {
+    const b = withTwoClips()
+    const r = ok(
+      applyOps(
+        b.state,
+        [
+          { op: 'addMarker', sequence: b.seq, marker: { id: 'm1', at: 1, label: 'a', kind: 'chapter' } },
+          { op: 'addMarker', sequence: b.seq, marker: { id: 'm2', at: 2, label: 'b', kind: 'chapter' } },
+          { op: 'addSequence', sequence: { id: 'qA', name: 'A', tracks: [], markers: [], comments: [] } },
+          { op: 'addSequence', sequence: { id: 'qB', name: 'B', tracks: [], markers: [], comments: [] } },
+        ],
+        human,
+        noLocks,
+      ),
+    )
+    const s = { ...b, state: r.state }
+    // agent adds marker m3 / sequence qC, then a human adds m4 / qD: undoing the agent's batch must still work
+    const agentBatch = ok(
+      applyOps(
+        s.state,
+        [
+          { op: 'addMarker', sequence: s.seq, marker: { id: 'm3', at: 3, label: 'c', kind: 'chapter' } },
+          { op: 'addSequence', sequence: { id: 'qC', name: 'C', tracks: [], markers: [], comments: [] } },
+        ],
+        agent,
+        noLocks,
+      ),
+    )
+    const humanBatch = ok(
+      applyOps(
+        agentBatch.state,
+        [
+          { op: 'addMarker', sequence: s.seq, marker: { id: 'm4', at: 4, label: 'd', kind: 'chapter' } },
+          { op: 'addSequence', sequence: { id: 'qD', name: 'D', tracks: [], markers: [], comments: [] } },
+        ],
+        human,
+        noLocks,
+      ),
+    )
+    const undo = ok(applyOps(humanBatch.state, agentBatch.inverse, agent, noLocks))
+    expect(undo.state.sequences.get(s.seq)!.markers.map((m) => m.id)).toEqual(['m1', 'm2', 'm4'])
+    expect(undo.state.project.sequenceIds).toEqual([s.seq, 'qA', 'qB', 'qD'])
+    expect(undo.state.sequences.has('qC')).toBe(false)
+    // direct removal of a middle marker / sequence is exactly reversible
+    undoes(s, [
+      { op: 'removeMarker', sequence: s.seq, marker: 'm1' },
+      { op: 'removeSequence', sequence: 'qA' },
+    ])
+  })
+})
+
+describe('I5: ids are plain tokens', () => {
+  const bad = ['..\\..\\x', '../x', 'a/b', 'a b', '', '.', '..', 'x'.repeat(65), 'a:b', 'é']
+  it('rejects path-like or odd ids on every kind of new thing', () => {
+    const s = setup()
+    for (const id of bad) {
+      const cases: Op[] = [
+        { op: 'addSequence', sequence: { id, name: 'x', tracks: [], markers: [], comments: [] } },
+        { op: 'addTrack', sequence: s.seq, kind: 'video', name: 'x', id },
+        { op: 'addItem', sequence: s.seq, track: s.v1, item: { ...clip('ok', 0, 0, 10), id } },
+        { op: 'addMarker', sequence: s.seq, marker: { id, at: 0, label: 'x', kind: 'marker' } },
+        { op: 'addAsset', asset: asset(id, 10) },
+      ]
+      const two = withTwoClips()
+      cases.push({ op: 'splitItem', sequence: two.seq, item: 'c1', at: 10, rightId: id })
+      for (const op of cases) {
+        const r = applyOps(op.op === 'splitItem' ? two.state : s.state, [op], human, noLocks)
+        expect(r.ok, `${op.op} ${JSON.stringify(id)}`).toBe(false)
+        if (!r.ok) expect(r.error.code, `${op.op} ${JSON.stringify(id)} ${r.error.message}`).toBe('Invalid')
+      }
+    }
+  })
+  it('accepts generated ids', () => {
+    const s = setup()
+    const r = applyOps(s.state, [{ op: 'addItem', sequence: s.seq, track: s.v1, item: { ...clip('x', 0, 0, 10), id: undefined } as never }], human, noLocks)
+    expect(r.ok).toBe(true)
+  })
+})
+
+describe('masks, silent clips and links (VFX spec)', () => {
+  const maskAsset = (id: string, of: string): Asset => ({
+    ...asset(id, 300),
+    path: `generated/${id}/mask.mkv`,
+    hasAudio: false,
+    role: 'mask',
+    of,
+    maskFromSec: 0,
+    maskToSec: 10,
+  })
+  const M = { asset: 'm1', invert: false, feather: 2, grow: 0 }
+  function withMask() {
+    const s = withTwoClips()
+    const r = ok(applyOps(s.state, [{ op: 'addAsset', asset: maskAsset('m1', 'a1') }, { op: 'addAsset', asset: asset('a2', 90) }], human, noLocks))
+    return { ...s, state: r.state }
+  }
+  const set = (seq: string, item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: seq, item, patch }) as Op
+
+  it('sets and removes a mask; undo restores', () => {
+    const b = withMask()
+    const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { mask: M })], human, noLocks))
+    expect((find(r1.state, b.seq, 'c1') as ClipItem).mask).toEqual(M)
+    const r2 = ok(applyOps(r1.state, [set(b.seq, 'c1', { mask: null })], human, noLocks))
+    expect('mask' in find(r2.state, b.seq, 'c1')!).toBe(false)
+    const back = ok(applyOps(r1.state, r1.inverse, human, noLocks))
+    expect('mask' in find(back.state, b.seq, 'c1')!).toBe(false)
+  })
+
+  it('swaps the source only with its range', () => {
+    const b = withMask()
+    const bad = applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2' })], human, noLocks)
+    expect(!bad.ok && bad.error.code).toBe('Invalid')
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 10, out: 40 })], human, noLocks))
+    expect(find(r.state, b.seq, 'c1')).toMatchObject({ asset: 'a2', in: 10, out: 40 })
+  })
+
+  it('sets audio and links; null removes the link', () => {
+    const b = withMask()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c2', { audio: false, linkedTo: 'c1' })], human, noLocks))
+    expect(find(r.state, b.seq, 'c2')).toMatchObject({ audio: false, linkedTo: 'c1' })
+    const r2 = ok(applyOps(r.state, [set(b.seq, 'c2', { linkedTo: null })], human, noLocks))
+    expect('linkedTo' in find(r2.state, b.seq, 'c2')!).toBe(false)
+  })
+
+  it('a split copies the mask and the link', () => {
+    const b = withMask()
+    const r = ok(
+      applyOps(b.state, [set(b.seq, 'c1', { mask: M, linkedTo: 'c2', audio: false }), { op: 'splitItem', sequence: b.seq, item: 'c1', at: 10, rightId: 'r' }], human, noLocks),
+    )
+    expect(find(r.state, b.seq, 'r')).toMatchObject({ mask: M, linkedTo: 'c2', audio: false })
+  })
+
+  it('a mask a clip uses cannot be removed', () => {
+    const b = withMask()
+    const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { mask: M })], human, noLocks))
+    const r = applyOps(r1.state, [{ op: 'removeAsset', asset: 'm1' }], human, noLocks)
+    expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Invalid', 'c1'])
+  })
+
+  it('checks mask values and the mask asset', () => {
+    const b = withMask()
+    const code = (patch: Record<string, unknown>, state = b.state) => {
+      const r = applyOps(state, [set(b.seq, 'c1', patch)], human, noLocks)
+      return r.ok ? 'ok' : r.error.code
+    }
+    expect(code({ mask: { ...M, feather: 51 } })).toBe('Invalid')
+    expect(code({ mask: { ...M, grow: -21 } })).toBe('Invalid')
+    expect(code({ mask: { ...M, asset: 'nope' } })).toBe('NotFound')
+    expect(code({ mask: { ...M, asset: 'a2' } })).toBe('Invalid')
+    const s = ok(applyOps(b.state, [{ op: 'addAsset', asset: maskAsset('m2', 'a2') }], human, noLocks)).state
+    expect(code({ mask: { ...M, asset: 'm2' } }, s)).toBe('Invalid')
+  })
+})
+
+describe('withIds (live check L3)', () => {
+  it('fills the ids the engine would make, once, so every copy that replays a batch agrees', () => {
+    const s = setup()
+    const { id: _drop, ...noId } = clip('x', 0, 0, 30)
+    const ops: Op[] = [
+      { op: 'addTrack', sequence: s.seq, kind: 'video', name: 'V2' },
+      { op: 'addItem', sequence: s.seq, track: s.v1, item: noId },
+      { op: 'addItem', sequence: s.seq, track: s.v1, item: clip('given', 40, 0, 30) },
+      { op: 'splitItem', sequence: s.seq, item: 'given', at: 50 },
+    ]
+    const filled = withIds(ops)
+    const f = filled as Array<Record<string, any>>
+    expect(f[0]!.id).toMatch(/^t/)
+    expect(f[1]!.item.id).toMatch(/^i/)
+    expect(f[2]!.item.id).toBe('given')
+    expect(f[3]!.rightId).toMatch(/^i/)
+    expect(ops[1]).not.toHaveProperty('item.id') // the input is not changed
+    expect(withIds(filled)).toEqual(filled)
+    const a = ok(applyOps(s.state, filled, human, noLocks)).state
+    const b = ok(applyOps(s.state, filled, human, noLocks)).state
+    expect(items(a, s.seq, s.v1).map((i) => i.id)).toEqual(items(b, s.seq, s.v1).map((i) => i.id))
+    expect(items(a, s.seq, s.v1).map((i) => i.id)).toContain(f[1]!.item.id)
+    const marker = withIds([{ op: 'addMarker', sequence: s.seq, marker: { at: 1, label: 'm', kind: 'marker' } }])[0] as { marker: { id: string } }
+    expect(marker.marker.id).toMatch(/^m/)
+  })
+})
+
+describe('look pins', () => {
+  const pin = (version: number) => ({ version, familyVersion: '1.0.0', variants: { unet: 'fp8' } })
+  const okR = (r: ReturnType<typeof applyOps>) => {
+    if (!r.ok) throw new Error(`${r.error.code}: ${r.error.message}`)
+    return r
+  }
+
+  it('setLookPin adds a pin; undo removes it and the project is as before (no lookPins key)', () => {
+    const { state } = setup()
+    const fwd = okR(applyOps(state, [{ op: 'setLookPin', look: 'neon', pin: pin(2) }], human, noLocks))
+    expect(fwd.state.project.lookPins).toEqual({ neon: pin(2) })
+    expect(fwd.inverse).toEqual([{ op: 'removeLookPin', look: 'neon' }])
+    expect(state.project.lookPins).toBeUndefined()
+    const back = okR(applyOps(fwd.state, fwd.inverse, human, noLocks))
+    expect(back.state.project).toStrictEqual(state.project)
+    expect('lookPins' in back.state.project).toBe(false)
+    // redo
+    const redo = okR(applyOps(back.state, back.inverse, human, noLocks))
+    expect(redo.state.project).toStrictEqual(fwd.state.project)
+  })
+
+  it('re-pinning is undone to the old pin', () => {
+    const { state } = setup()
+    const s1 = okR(applyOps(state, [{ op: 'setLookPin', look: 'neon', pin: pin(1) }], human, noLocks))
+    const s2 = okR(applyOps(s1.state, [{ op: 'setLookPin', look: 'neon', pin: { version: 3 } }], human, noLocks))
+    expect(s2.state.project.lookPins).toEqual({ neon: { version: 3 } })
+    expect(s2.inverse).toEqual([{ op: 'setLookPin', look: 'neon', pin: pin(1) }])
+    const back = okR(applyOps(s2.state, s2.inverse, human, noLocks))
+    expect(back.state.project).toStrictEqual(s1.state.project)
+  })
+
+  it('removeLookPin is undone by setLookPin; an unknown look is a no-op with no inverse', () => {
+    const { state } = setup()
+    const s1 = okR(applyOps(state, [{ op: 'setLookPin', look: 'neon', pin: pin(1) }], human, noLocks))
+    const s2 = okR(applyOps(s1.state, [{ op: 'removeLookPin', look: 'neon' }], human, noLocks))
+    expect('lookPins' in s2.state.project).toBe(false)
+    expect(s2.inverse).toEqual([{ op: 'setLookPin', look: 'neon', pin: pin(1) }])
+    const back = okR(applyOps(s2.state, s2.inverse, human, noLocks))
+    expect(back.state.project).toStrictEqual(s1.state.project)
+    const none = okR(applyOps(state, [{ op: 'removeLookPin', look: 'nope' }], human, noLocks))
+    expect(none.state.project).toStrictEqual(state.project)
+    expect(none.inverse).toEqual([])
+  })
+
+  it('rejects malformed pins with Invalid and leaves the state alone', () => {
+    const { state } = setup()
+    const bad = [
+      { op: 'setLookPin', look: '', pin: pin(1) },
+      { op: 'setLookPin', look: 'neon' },
+      { op: 'setLookPin', look: 'neon', pin: { version: 0 } },
+      { op: 'setLookPin', look: 'neon', pin: { version: 1.5 } },
+      { op: 'setLookPin', look: 'neon', pin: { version: 1, variants: { a: 3 } } },
+      { op: 'removeLookPin' },
+    ] as unknown as Op[]
+    for (const op of bad) {
+      const r = applyOps(state, [op], human, noLocks)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('Invalid')
+    }
+    const r = applyOps(state, [{ op: 'setLookPin', look: 'neon', pin: pin(1) }, { op: 'removeAsset', asset: 'zzz' }], human, noLocks)
+    expect(r.ok).toBe(false)
+    expect(state.project.lookPins).toBeUndefined()
+  })
+})
+
+describe('technique pins', () => {
+  const pin = (version: number) => ({ version, models: { flux: { familyVersion: '1.0.0', variants: { unet: 'fp8' } }, depth: {} } })
+  const okR = (r: ReturnType<typeof applyOps>) => {
+    if (!r.ok) throw new Error(`${r.error.code}: ${r.error.message}`)
+    return r
+  }
+
+  it('setTechniquePin adds a pin; undo removes it and the project is as before (no techniquePins key)', () => {
+    const { state } = setup()
+    const fwd = okR(applyOps(state, [{ op: 'setTechniquePin', technique: 'relight', pin: pin(2) }], human, noLocks))
+    expect(fwd.state.project.techniquePins).toEqual({ relight: pin(2) })
+    expect(fwd.inverse).toEqual([{ op: 'removeTechniquePin', technique: 'relight' }])
+    expect(state.project.techniquePins).toBeUndefined()
+    const back = okR(applyOps(fwd.state, fwd.inverse, human, noLocks))
+    expect(back.state.project).toStrictEqual(state.project)
+    expect('techniquePins' in back.state.project).toBe(false)
+    const redo = okR(applyOps(back.state, back.inverse, human, noLocks))
+    expect(redo.state.project).toStrictEqual(fwd.state.project)
+  })
+
+  it('re-pinning is undone to the old pin', () => {
+    const { state } = setup()
+    const s1 = okR(applyOps(state, [{ op: 'setTechniquePin', technique: 'relight', pin: pin(1) }], human, noLocks))
+    const s2 = okR(applyOps(s1.state, [{ op: 'setTechniquePin', technique: 'relight', pin: { version: 3, models: {} } }], human, noLocks))
+    expect(s2.state.project.techniquePins).toEqual({ relight: { version: 3, models: {} } })
+    expect(s2.inverse).toEqual([{ op: 'setTechniquePin', technique: 'relight', pin: pin(1) }])
+    const back = okR(applyOps(s2.state, s2.inverse, human, noLocks))
+    expect(back.state.project).toStrictEqual(s1.state.project)
+  })
+
+  it('removeTechniquePin is undone by setTechniquePin; an unknown technique is a no-op with no inverse', () => {
+    const { state } = setup()
+    const s1 = okR(applyOps(state, [{ op: 'setTechniquePin', technique: 'relight', pin: pin(1) }], human, noLocks))
+    const s2 = okR(applyOps(s1.state, [{ op: 'removeTechniquePin', technique: 'relight' }], human, noLocks))
+    expect('techniquePins' in s2.state.project).toBe(false)
+    expect(s2.inverse).toEqual([{ op: 'setTechniquePin', technique: 'relight', pin: pin(1) }])
+    const back = okR(applyOps(s2.state, s2.inverse, human, noLocks))
+    expect(back.state.project).toStrictEqual(s1.state.project)
+    const none = okR(applyOps(state, [{ op: 'removeTechniquePin', technique: 'nope' }], human, noLocks))
+    expect(none.state.project).toStrictEqual(state.project)
+    expect(none.inverse).toEqual([])
+  })
+
+  it('rejects malformed pins with Invalid and a failed batch leaves the state alone', () => {
+    const { state } = setup()
+    const bad = [
+      { op: 'setTechniquePin', technique: '', pin: pin(1) },
+      { op: 'setTechniquePin', technique: 'relight' },
+      { op: 'setTechniquePin', technique: 'relight', pin: { version: 0, models: {} } },
+      { op: 'setTechniquePin', technique: 'relight', pin: { version: 1.5, models: {} } },
+      { op: 'setTechniquePin', technique: 'relight', pin: { version: 1 } },
+      { op: 'setTechniquePin', technique: 'relight', pin: { version: 1, models: { m: { variants: { a: 3 } } } } },
+      { op: 'removeTechniquePin' },
+    ] as unknown as Op[]
+    for (const op of bad) {
+      const r = applyOps(state, [op], human, noLocks)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error.code).toBe('Invalid')
+    }
+    const r = applyOps(state, [{ op: 'setTechniquePin', technique: 'relight', pin: pin(1) }, { op: 'removeAsset', asset: 'zzz' }], human, noLocks)
+    expect(r.ok).toBe(false)
+    expect(state.project.techniquePins).toBeUndefined()
+  })
+})

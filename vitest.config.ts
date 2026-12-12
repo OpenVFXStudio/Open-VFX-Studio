@@ -1,0 +1,18 @@
+import { defineConfig } from 'vitest/config'
+
+// Vitest 5 replaced vitest.workspace.ts with `test.projects`.
+// Workspace packages export their TypeScript sources directly, so no build step is needed.
+// The core is the Rust `ovs` binary: `contract` and `e2e` run against it (tests/contract/global-setup.ts builds it).
+export default defineConfig({
+  test: {
+    projects: [
+      'packages/project',
+      'packages/scene',
+      'apps/studio',
+      'apps/desktop',
+      'tests/e2e',
+      'tests/contract',
+      { test: { name: 'scripts', include: ['scripts/**/*.test.ts'] } },
+    ],
+  },
+})

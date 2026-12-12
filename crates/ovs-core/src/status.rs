@@ -1,0 +1,227 @@
+//! What OVS is doing and for how long (`GET /api/status`, the `get_status` tool; spec: agent chains). A running
+//! job's time comes from its progress; a queued one's is a guess from the last finished job of its kind on this PC
+//! (marked `guess: true`), or unknown (`null`).
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::{Map, Value, json};
+
+use crate::errors::ApiResult;
+use crate::jobs::{Job, JobState, Jobs, LANE_GPU, now_ms};
+use crate::server::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/api/status", get(status))
+}
+
+async fn status(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let mut v = status_of(&app);
+    // What this PC is using now (CPU, RAM, GPU), so an agent sees when the GPU is full.
+    v["usage"] = crate::usage::now().await;
+    // Which model parts are loaded, and where (the engine, spec: model engine).
+    v["engine"] = app.models.engines.status().await;
+    Ok(Json(v))
+}
+
+/// The whole answer (also what `get_status` returns).
+pub fn status_of(app: &AppState) -> Value {
+    let work = app.svc.agent_work();
+    let jobs = app.svc.jobs();
+    let (lanes, free_in) = lanes_status(jobs);
+    json!({
+        "stopped": work.stopped,
+        "editing": work.editing,
+        "lanes": lanes,
+        "chains": crate::chains::status(jobs),
+        "freeInSec": free_in,
+        "developerMode": crate::settings::load_settings(&app.home).developer_mode,
+        "style": style_of(app),
+    })
+}
+
+/// The style the open project is made in: `{id, name, version}` (its last name when it was deleted), or null.
+fn style_of(app: &AppState) -> Value {
+    match crate::styles::routes::pin_view(&app.models.paths.home, &app.svc) {
+        Value::Null => Value::Null,
+        p => json!({ "id": p["id"], "name": p["name"], "version": p["version"] }),
+    }
+}
+
+/// Every lane's running and queued jobs with their times, and when the GPU lane is expected to be empty.
+pub fn lanes_status(jobs: &Jobs) -> (Value, Option<f64>) {
+    let all = jobs.list();
+    let now = now_ms();
+    let mut lanes = Map::new();
+    let mut free_in = Some(0.0);
+    for (name, concurrency) in jobs.lanes() {
+        let mine: Vec<Job> = all
+            .iter()
+            .filter(|j| jobs.lane_of(&j.id).as_deref() == Some(name.as_str()))
+            .cloned()
+            .collect();
+        let (v, free) = lane_status(concurrency, &mine, |j| jobs.guess_sec(&j.kind, j.size), now);
+        if name == LANE_GPU {
+            free_in = free;
+        }
+        lanes.insert(name, v);
+    }
+    (Value::Object(lanes), free_in)
+}
+
+/// Seconds until queued job `id` is expected to start (0 when it runs; `None` when unknown or not found).
+pub fn starts_in(jobs: &Jobs, id: &str) -> Option<f64> {
+    let lane = jobs.lane_of(id)?;
+    let conc = jobs.lanes().into_iter().find(|(n, _)| *n == lane)?.1;
+    let mine: Vec<Job> = jobs
+        .list()
+        .into_iter()
+        .filter(|j| jobs.lane_of(&j.id).as_deref() == Some(lane.as_str()))
+        .collect();
+    if mine
+        .iter()
+        .any(|j| j.id == id && j.state == JobState::Running)
+    {
+        return Some(0.0);
+    }
+    let (v, _) = lane_status(conc, &mine, |j| jobs.guess_sec(&j.kind, j.size), now_ms());
+    v["queued"].as_array()?.iter().find(|q| q["id"] == id)?["startsInSec"].as_f64()
+}
+
+/// One lane: `running[{id,kind,label,progress,etaSec}]`, `queued[{id,kind,label,startsInSec,etaSec,guess}]`, and
+/// when its last job is expected to end (`None` when any part is unknown). Queued jobs take the first slot to free
+/// up, in queue order.
+pub fn lane_status(
+    concurrency: usize,
+    jobs: &[Job],
+    guess: impl Fn(&Job) -> Option<f64>,
+    now: i64,
+) -> (Value, Option<f64>) {
+    let mut slots: Vec<Option<f64>> = Vec::new();
+    let mut running = Vec::new();
+    for j in jobs.iter().filter(|j| j.state == JobState::Running) {
+        let elapsed = j
+            .started_at
+            .map(|s| (now - s) as f64 / 1000.0)
+            .unwrap_or(0.0);
+        let (left, guessed) = match j.eta_sec {
+            Some(e) => (Some(e), false),
+            None => (guess(j).map(|g| (g - elapsed).max(0.0)), true),
+        };
+        slots.push(left);
+        running.push(
+            json!({ "id": j.id, "kind": j.kind, "label": j.label, "progress": j.progress,
+            "etaSec": left, "guess": guessed && left.is_some() }),
+        );
+    }
+    while slots.len() < concurrency.max(1) {
+        slots.push(Some(0.0));
+    }
+    let mut queued = Vec::new();
+    for j in jobs.iter().filter(|j| j.state == JobState::Queued) {
+        let i = earliest(&slots);
+        let starts = slots[i];
+        let takes = guess(j);
+        slots[i] = match (starts, takes) {
+            (Some(s), Some(t)) => Some(s + t),
+            _ => None,
+        };
+        queued.push(
+            json!({ "id": j.id, "kind": j.kind, "label": j.label, "startsInSec": starts,
+            "etaSec": takes, "guess": takes.is_some() }),
+        );
+    }
+    let end = slots.iter().try_fold(0.0_f64, |m, s| s.map(|s| m.max(s)));
+    (json!({ "running": running, "queued": queued }), end)
+}
+
+/// The slot that frees first; an unknown one counts as last.
+fn earliest(slots: &[Option<f64>]) -> usize {
+    let mut best = 0;
+    for (i, s) in slots.iter().enumerate() {
+        match (s, slots[best]) {
+            (Some(a), Some(b)) if *a < b => best = i,
+            (Some(_), None) => best = i,
+            _ => {}
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(id: &str, kind: &str, state: JobState, eta: Option<f64>, started_ago_ms: i64) -> Job {
+        Job {
+            id: id.into(),
+            kind: kind.into(),
+            label: id.into(),
+            subject: None,
+            state,
+            progress: if state == JobState::Running { 0.5 } else { 0.0 },
+            eta_sec: eta,
+            error: None,
+            error_code: None,
+            error_url: None,
+            error_settings: None,
+            result: None,
+            gpu: true,
+            created_at: 0,
+            started_at: (state == JobState::Running).then_some(1_000_000 - started_ago_ms),
+            ended_at: None,
+            log: vec![],
+            size: None,
+        }
+    }
+
+    #[test]
+    fn running_and_queued_with_times() {
+        let jobs = [
+            job("a", "vfx-mask", JobState::Running, Some(10.0), 10_000),
+            job("b", "render", JobState::Queued, None, 0),
+        ];
+        let guess = |j: &Job| (j.kind == "render").then_some(20.0);
+        let (v, end) = lane_status(1, &jobs, guess, 1_000_000);
+        assert_eq!(v["running"][0]["etaSec"], 10.0);
+        assert_eq!(v["running"][0]["guess"], false);
+        assert_eq!(v["queued"][0]["startsInSec"], 10.0);
+        assert_eq!(v["queued"][0]["etaSec"], 20.0);
+        assert_eq!(v["queued"][0]["guess"], true);
+        assert_eq!(end, Some(30.0));
+    }
+
+    #[test]
+    fn an_unknown_job_makes_what_follows_unknown() {
+        let jobs = [
+            job("a", "new-kind", JobState::Running, None, 1_000),
+            job("b", "render", JobState::Queued, None, 0),
+        ];
+        let guess = |j: &Job| (j.kind == "render").then_some(20.0);
+        let (v, end) = lane_status(1, &jobs, guess, 1_000_000);
+        assert!(v["running"][0]["etaSec"].is_null());
+        assert!(v["queued"][0]["startsInSec"].is_null());
+        assert_eq!(v["queued"][0]["etaSec"], 20.0);
+        assert_eq!(end, None);
+    }
+
+    #[test]
+    fn two_slots_share_the_queue() {
+        let jobs = [
+            job("a", "thumb", JobState::Running, Some(4.0), 1_000),
+            job("b", "thumb", JobState::Queued, None, 0),
+            job("c", "thumb", JobState::Queued, None, 0),
+        ];
+        let (v, end) = lane_status(2, &jobs, |_| Some(3.0), 1_000_000);
+        assert_eq!(v["queued"][0]["startsInSec"], 0.0);
+        assert_eq!(v["queued"][1]["startsInSec"], 3.0);
+        assert_eq!(end, Some(6.0));
+    }
+
+    #[test]
+    fn a_running_job_without_progress_is_guessed() {
+        let jobs = [job("a", "render", JobState::Running, None, 5_000)];
+        let (v, _) = lane_status(1, &jobs, |_| Some(20.0), 1_000_000);
+        assert_eq!(v["running"][0]["etaSec"], 15.0);
+        assert_eq!(v["running"][0]["guess"], true);
+    }
+}

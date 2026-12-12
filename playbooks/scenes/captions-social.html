@@ -1,0 +1,35 @@
+<!-- ovs-example: {"title": "Social captions", "about": "Short-video captions: two or three words at a time, the spoken word highlighted and popping (word timings in seconds as props; get them from the user's transcript).", "durationSec": 3, "props": {"words": [["This", 0], ["is", 0.25], ["how", 0.45], ["you", 0.7], ["edit", 0.95], ["with", 1.3], ["an", 1.5], ["agent", 1.7]], "highlight": "#ffe14d"}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden }
+  #cap { position: absolute; left: 0; right: 0; bottom: 200px; display: flex; justify-content: center; gap: 28px; font: 900 110px "Segoe UI", Arial, sans-serif; text-transform: uppercase; color: #fff; -webkit-text-stroke: 10px #000; paint-order: stroke fill }
+  #cap span { display: inline-block }
+</style>
+</head>
+<body>
+<div id="cap"></div>
+<script>
+  const cap = document.getElementById('cap')
+  ovs.onFrame(() => {
+    const words = ovs.props.words ?? [['This', 0], ['is', 0.25], ['how', 0.45], ['you', 0.7], ['edit', 0.95], ['with', 1.3], ['an', 1.5], ['agent', 1.7]]
+    const now = ovs.time
+    let cur = words.findLastIndex(([, at]) => at <= now)
+    if (cur < 0) { cap.replaceChildren(); return }
+    // Pages of three words.
+    const page = Math.floor(cur / 3) * 3
+    cap.replaceChildren(...words.slice(page, page + 3).map(([w, at], i) => {
+      const el = document.createElement('span')
+      el.textContent = w
+      const spoken = page + i <= cur
+      const pop = ovs.spring({ frame: (now - at) * ovs.fps, fps: ovs.fps, stiffness: 220, damping: 14 })
+      el.style.color = page + i === cur ? (ovs.props.highlight ?? '#ffe14d') : '#fff'
+      el.style.opacity = spoken ? '1' : '0'
+      el.style.transform = `scale(${page + i === cur ? 0.8 + 0.25 * pop : 1})`
+      return el
+    }))
+  })
+</script>
+</body>
+</html>

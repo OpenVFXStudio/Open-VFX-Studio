@@ -1,0 +1,23 @@
+{
+  "id": "hf--ostris--watercolor_style_lora_sdxl",
+  "name": "Watercolor style SDXL",
+  "kind": "lora",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "ostris/watercolor_style_lora_sdxl",
+  "revision": "0b65af0ac64347c8a35b82b4695ef5eadeffd5d7",
+  "page": "https://huggingface.co/ostris/watercolor_style_lora_sdxl",
+  "files": [
+    {
+      "path": "watercolor_v1_sdxl.safetensors",
+      "sha256": "d375ae7e68e1377305c168b0550a0fda33925421f570f87870fb19278786e9ac",
+      "bytes": 11860808
+    }
+  ],
+  "weight": "watercolor_v1_sdxl.safetensors",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

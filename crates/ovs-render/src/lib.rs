@@ -1,0 +1,26 @@
+//! Render core: timeline resolve, FFmpeg filter-graph builder, export presets and preflight checks
+//! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
+pub mod compose;
+pub mod js;
+pub mod preflight;
+pub mod render_timeline;
+pub mod render_work;
+pub mod scene;
+
+pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
+
+pub use compose::graph::{Graph, GraphError, GraphOptions, Only, build_graph, escape_filter_text};
+pub use compose::presets::{
+    LoudnessMeasured, PRESETS, Preset, PresetError, Quality, loudness_args, preset, sized,
+};
+pub use compose::resolve::{
+    Layer, LayerKind, LayerSource, Range, ResolveError, join_path, resolve_timeline,
+};
+pub use js::{js_num, js_round};
+pub use preflight::{
+    PreflightError, PreflightResult, PreflightWarning, preflight, sequence_length,
+};
+pub use render_timeline::{
+    Progress, RenderOutput, RenderStage, TimelineRenderReq, parse_loudness, render_timeline,
+    unique_out_file,
+};

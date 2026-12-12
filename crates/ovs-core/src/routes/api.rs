@@ -1,0 +1,547 @@
+//! JSON API under /api (port of the `/api` routes of `routes.ts` and `server.ts`), and the `/api/events` WebSocket.
+//! Task 13 adds comments, agents, runs, undo and export-otio as their own module.
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use axum::Json;
+use axum::Router;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path as UrlPath, State};
+use axum::http::{Uri, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use futures::{SinkExt, StreamExt};
+use ovs_project::CreateProjectOpts;
+use serde_json::{Map, Value, json};
+use tokio::sync::broadcast::error::RecvError;
+
+use super::{Body, Fields, Query};
+use crate::errors::{ApiError, ApiResult};
+use crate::import::{import_media, is_inside_rel, relative, resolve};
+use crate::server::AppState;
+use crate::service::{check_public_ops, default_actor};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/session", get(session))
+        .route("/api/events", get(events))
+        .route("/api/project/open", post(project_open))
+        .route("/api/project/create", post(project_create))
+        .route("/api/project/close", post(project_close))
+        .route("/api/project", get(project))
+        .route("/api/recent", get(recent))
+        .route("/api/sequence/{id}", get(sequence))
+        .route("/api/item/{id}", get(item))
+        .route("/api/ops", post(ops))
+        .route("/api/history", get(history))
+        .route("/api/locks", get(locks_list).post(locks_take))
+        .route("/api/locks/{item}", axum::routing::delete(locks_release))
+        .route("/api/import", post(import))
+        .route("/api/frame", get(frame))
+        .route("/api/scenes", post(scenes))
+        .route("/api/jobs", get(jobs_list))
+        .route("/api/jobs/{id}", get(jobs_get))
+        .route("/api/jobs/{id}/cancel", post(jobs_cancel))
+        .route("/api/render", post(render))
+        .route("/api/render/licences", get(render_licences))
+}
+
+type J = ApiResult<Json<Value>>;
+
+async fn health(State(app): State<AppState>) -> Json<Value> {
+    let dir = app.svc.dir().map(|d| d.to_string_lossy().into_owned());
+    // `version` is additive: clients compare it with their own before they reuse this core.
+    Json(
+        json!({ "ok": true, "pid": std::process::id(), "project": dir, "version": crate::VERSION }),
+    )
+}
+
+async fn session(State(app): State<AppState>) -> Json<Value> {
+    Json(json!({ "mediaToken": app.tokens.media }))
+}
+
+fn project_reply(app: &AppState) -> J {
+    let (dir, state) = app.svc.require()?;
+    crate::recent::remember(&app.home, &dir, &state.project.name);
+    app.crash.note("project", json!(dir.to_string_lossy()));
+    Ok(Json(
+        json!({ "dir": dir.to_string_lossy(), "project": state.project }),
+    ))
+}
+
+fn recording_running(message: &str) -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "RecordingRunning",
+        message,
+    )
+}
+
+/// Whether another project (or none) may become the open one now. A recording that is recording or paused writes its
+/// files into its own project's folder (the recorder opened them there) and is saved into that project, so it goes
+/// on. Not while one is starting (the recorder opens its files in the open project when the countdown ends), being
+/// saved, or while a recovered one is being placed (both write into the open project).
+fn may_switch_project(app: &AppState) -> ApiResult<()> {
+    use crate::recording::state::Phase;
+    match app.recording.active().map(|r| r.phase) {
+        None | Some(Phase::Recording | Phase::Paused) => {}
+        Some(Phase::Saving) => {
+            return Err(recording_running(
+                "A recording is being saved. Wait for it to finish.",
+            ));
+        }
+        Some(_) => {
+            return Err(recording_running(
+                "A recording is starting. Wait until it records, or stop it.",
+            ));
+        }
+    }
+    if app.recording.any_claimed() {
+        return Err(recording_running(
+            "A recording is being saved. Wait for it to finish.",
+        ));
+    }
+    Ok(())
+}
+
+async fn project_open(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let dir = f.str("dir")?;
+    may_switch_project(&app)?;
+    // A stopped agent may not switch the user's project either.
+    app.svc
+        .check_stopped(&f.opt_actor("actor")?.unwrap_or_else(default_actor))?;
+    app.svc.open(Path::new(&dir)).await?;
+    // Previews made at another height than the project's (older projects: 540 p) are made again.
+    crate::import::refresh_stale_proxies(&app.svc);
+    // Recordings stopped while this project was closed go into it now, and pictures, video and sound made for it.
+    crate::recording::save::place_waiting(&app);
+    if let Some(d) = app.svc.dir() {
+        let svc = app.svc.clone();
+        tokio::spawn(async move { crate::models::generate::land_waiting(&svc, &d).await });
+    }
+    project_reply(&app)
+}
+
+/// Jobs that are not the open project's: they go on whatever is open (model, add-on, ffmpeg and scene-package
+/// installs, and the agent making a model work). Every other kind reads or writes the project.
+const APP_WIDE_JOBS: [&str; 5] = [
+    "install",
+    "install-model",
+    "install-addon",
+    "install-scene-package",
+    "agent-model",
+];
+
+/// `POST /api/project/close {actor?}`: back to the welcome screen. Its changes are saved first; every window hears a
+/// `project` event. 409 while the in-app agent's turn runs (`AgentWorking`), while the project's own jobs run
+/// (`JobsRunning`, naming them: nothing is cut off), or while a recording starts or is being saved
+/// (`RecordingRunning`); a recording that is recording goes on and is saved into this project. Nothing open: 200.
+async fn project_close(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    if app.svc.dir().is_none() {
+        return Ok(Json(json!({ "closed": false })));
+    }
+    may_switch_project(&app)?;
+    app.svc.check_stopped(&actor)?;
+    if app.chat.working() {
+        return Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "AgentWorking",
+            "The agent is working. Stop it first, then close the project.",
+        ));
+    }
+    let running: Vec<String> = app
+        .svc
+        .jobs()
+        .list()
+        .into_iter()
+        .filter(|j| j.state.is_live() && !APP_WIDE_JOBS.contains(&j.kind.as_str()))
+        .map(|j| j.label)
+        .collect();
+    if !running.is_empty() {
+        let shown = running
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        let more = match running.len() {
+            n if n > 3 => format!(" and {} more", n - 3),
+            _ => String::new(),
+        };
+        return Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "JobsRunning",
+            format!(
+                "This project's jobs are still running: {shown}{more}. Wait for them to finish, or cancel them in Jobs."
+            ),
+        ));
+    }
+    let closed = app.svc.close_project().await?;
+    app.crash.note("project", Value::Null);
+    Ok(Json(json!({ "closed": closed })))
+}
+
+async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let dir = f.str("dir")?;
+    let name = f.str("name")?;
+    let style = f.opt_str("style")?;
+    may_switch_project(&app)?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    app.svc.check_stopped(&actor)?;
+    // A style names its newest version; an unknown one refuses before any project is made.
+    let pin = match style {
+        Some(id) => Some(
+            crate::styles::store::get(&app.models.paths.home, &id)
+                .ok_or_else(|| crate::styles::store::not_found(&id))?,
+        ),
+        None => None,
+    };
+    let opts = CreateProjectOpts {
+        fps: f.opt_num("fps", None)?,
+        width: f.opt_num("width", Some(1))?.map(|x| x as i64),
+        height: f.opt_num("height", Some(1))?.map(|x| x as i64),
+    };
+    app.svc.create(Path::new(&dir), &name, opts).await?;
+    if let Some(s) = pin {
+        app.svc.apply(
+            &[json!({ "op": "setStylePin", "style": s.id, "version": s.version })],
+            &actor,
+            None,
+            Some(&format!("Use style {}", s.name)),
+            None,
+        )?;
+    }
+    project_reply(&app)
+}
+
+/// Recent projects, newest first; `exists` is false for a folder that has moved or been deleted. `fps`, `width` and
+/// `height` come from each project.json (null when it cannot be read), so the welcome screen shows the format.
+async fn recent(State(app): State<AppState>) -> J {
+    let home = app.home.clone();
+    let projects = tokio::task::spawn_blocking(move || {
+        crate::recent::load_recent(&home)
+            .into_iter()
+            .map(|p| {
+                let file = Path::new(&p.dir).join("project.json");
+                let exists = file.is_file();
+                let meta: Value = std::fs::read(&file)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or(Value::Null);
+                json!({
+                    "dir": p.dir, "name": p.name, "openedAt": p.opened_at, "exists": exists,
+                    "fps": meta["fps"], "width": meta["width"], "height": meta["height"],
+                })
+            })
+            .collect::<Vec<Value>>()
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Json(json!({ "projects": projects })))
+}
+
+async fn project(State(app): State<AppState>) -> J {
+    let (dir, state, rev) = app.svc.snapshot()?;
+    let mut v = json!({ "dir": dir.to_string_lossy(), "project": state.project, "rev": rev });
+    with_stopped(&app, &mut v);
+    Ok(Json(v))
+}
+
+async fn sequence(State(app): State<AppState>, UrlPath(id): UrlPath<String>, uri: Uri) -> J {
+    let q = Query::of(&uri);
+    let start = q.int("start", 0, false)?;
+    let end = q.int("end", 0, false)?;
+    let svc = app.svc.clone();
+    // Serializing a large sequence is CPU work: keep it off the async workers.
+    let v = tokio::task::spawn_blocking(move || svc.sequence(&id, start, end))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    let mut v = v;
+    with_stopped(&app, &mut v);
+    Ok(Json(v))
+}
+
+/// Reads tell agents the user pressed Stop (spec: agent chains).
+fn with_stopped(app: &AppState, v: &mut Value) {
+    if let (Some(s), Some(o)) = (app.svc.agent_work().stopped, v.as_object_mut()) {
+        o.insert("stopped".into(), json!({ "by": s.by, "at": s.at }));
+    }
+}
+
+fn main_sequence(app: &AppState, given: Option<String>) -> ApiResult<String> {
+    match given {
+        Some(s) => Ok(s),
+        None => Ok(app.svc.require()?.1.project.main_sequence.clone()),
+    }
+}
+
+async fn item(State(app): State<AppState>, UrlPath(id): UrlPath<String>, uri: Uri) -> J {
+    let q = Query::of(&uri);
+    let seq = main_sequence(&app, q.opt_str("sequence")?)?;
+    let found = app.svc.find_item(&seq, &id)?;
+    Ok(Json(
+        json!({ "item": found.item, "track": found.track, "sequence": seq }),
+    ))
+}
+
+async fn ops(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let actor = f.actor("actor")?;
+    let run_id = f.opt_str("runId")?;
+    let description = f.opt_str_len("description", 0, None)?;
+    let client_batch_id = f.opt_str_len("clientBatchId", 1, Some(64))?;
+    f.array("ops")?;
+    // P15: raw JSON ops go to `apply_json`, so malformed ops get the engine's codes and items.
+    let ops = check_public_ops(f.raw("ops").unwrap_or(&Value::Null))?;
+    app.svc.may_edit(&actor, Some(ops), run_id.as_deref())?;
+    let r = app.svc.apply(
+        ops,
+        &actor,
+        run_id.as_deref(),
+        description.as_deref(),
+        client_batch_id.as_deref(),
+    )?;
+    let mut out = Map::new();
+    out.insert("touched".into(), json!(r.touched));
+    out.insert("rev".into(), json!(r.rev));
+    // The ops as applied: with the ids the core made for any sent without one.
+    if !r.ops.is_empty() {
+        out.insert("ops".into(), Value::Array(r.ops));
+    }
+    if let Some(e) = r.entry_id {
+        out.insert("entryId".into(), json!(e));
+    }
+    if let Some(c) = client_batch_id {
+        out.insert("clientBatchId".into(), json!(c));
+    }
+    Ok(Json(Value::Object(out)))
+}
+
+/// I6: `?summary=1` leaves out each entry's ops/inverse/touched (what the studio needs); the full form is for tools.
+async fn history(State(app): State<AppState>, uri: Uri) -> J {
+    let q = Query::of(&uri);
+    let summary = match q.get("summary")?.as_deref() {
+        None | Some("0") | Some("false") => false,
+        Some("1") | Some("true") => true,
+        Some(other) => {
+            return Err(ApiError::invalid(format!(
+                "summary: Invalid enum value. Expected '0' | '1' | 'true' | 'false', received '{other}'"
+            )));
+        }
+    };
+    Ok(Json(if summary {
+        app.svc.history_summary()?
+    } else {
+        app.svc.history_json()?
+    }))
+}
+
+async fn locks_list(State(app): State<AppState>) -> Json<Value> {
+    Json(json!({ "locks": app.svc.list_locks() }))
+}
+
+async fn locks_take(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let item = f.str("item")?;
+    let actor = f.actor("actor")?;
+    Ok(Json(json!(app.svc.lock_item(&item, &actor)?)))
+}
+
+async fn locks_release(
+    State(app): State<AppState>,
+    UrlPath(item): UrlPath<String>,
+    Body(b): Body,
+) -> J {
+    let f = Fields::of(&b)?;
+    let actor = f.actor("actor")?;
+    app.svc.unlock_item(&item, &actor)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn import(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let paths = f.str_array("paths")?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    let run_id = f.opt_str("runId")?;
+    app.svc.check_stopped(&actor)?;
+    let assets = import_media(&app.svc, &paths, &actor, run_id.as_deref()).await?;
+    Ok(Json(json!({ "assets": assets })))
+}
+
+async fn frame(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
+    let q = Query::of(&uri);
+    let seq = q.opt_str("sequence")?;
+    let at = q.int("at", 0, true)?.unwrap_or(0);
+    let width = q.int("width", 16, false)?;
+    let seq = main_sequence(&app, seq)?;
+    let png = app.svc.frame(&seq, at, width).await?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Scene source files: agents may only write under <project>/scenes/ (atomic write).
+async fn scenes(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let path = f.str("path")?;
+    let source = f.any_str("source")?;
+    let (dir, _) = app.svc.require()?;
+    let rel = path.replace('\\', "/");
+    if rel.contains('\0')
+        || rel.contains(':')
+        || rel.starts_with('/')
+        || Path::new(&path).is_absolute()
+    {
+        return Err(ApiError::invalid(
+            "scene path must be project-relative under scenes/",
+        ));
+    }
+    let abs = resolve(&dir, &rel);
+    let inner = relative(&dir.join("scenes"), &abs);
+    if inner.is_empty() || !is_inside_rel(&inner) {
+        return Err(ApiError::invalid("scene path must be inside scenes/"));
+    }
+    let io = |e: std::io::Error| ApiError::internal(e.to_string());
+    if let Some(parent) = abs.parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(io)?;
+    }
+    let mut tmp = abs.clone().into_os_string();
+    tmp.push(format!(
+        ".{}.{}.{}.tmp",
+        std::process::id(),
+        crate::jobs::now_ms(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let tmp = std::path::PathBuf::from(tmp);
+    let written = async {
+        tokio::fs::write(&tmp, source.as_bytes()).await?;
+        tokio::fs::rename(&tmp, &abs).await
+    }
+    .await;
+    if let Err(e) = written {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(io(e));
+    }
+    let src = relative(&dir, &abs).replace('\\', "/");
+    // The studio's preview reloads this scene (the same file name would otherwise keep the old one on screen). The
+    // version is the one the scenes folder's poll names for this write (`scene_watch`), so it reloads once.
+    let (d, s) = (dir.clone(), src.clone());
+    let version = tokio::task::spawn_blocking(move || crate::scene_watch::version_of(&d, &s))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(crate::jobs::random_uuid);
+    app.svc.bus().emit(&crate::events::CoreEvent::Scene {
+        src: src.clone(),
+        version,
+    });
+    Ok(Json(json!({ "path": src })))
+}
+
+async fn jobs_list(State(app): State<AppState>) -> Json<Value> {
+    Json(json!({ "jobs": app.svc.jobs().list() }))
+}
+
+fn job_404(id: &str) -> ApiError {
+    ApiError::not_found(format!("job {id} not found"))
+}
+
+async fn jobs_get(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {
+    let job = app.svc.jobs().get(&id).ok_or_else(|| job_404(&id))?;
+    Ok(Json(json!(job)))
+}
+
+async fn jobs_cancel(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {
+    if app.svc.jobs().get(&id).is_none() {
+        return Err(job_404(&id));
+    }
+    app.svc.jobs().cancel(&id);
+    Ok(Json(json!(app.svc.jobs().get(&id))))
+}
+
+async fn render(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let seq = f.opt_str("sequence")?;
+    let preset = f.opt_str("preset")?.unwrap_or_else(|| "youtube".into());
+    let out_file = f.str("outFile")?;
+    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality.
+    let size = match f.opt_num("size", Some(240))? {
+        Some(s) if s > 4320.0 => {
+            return Err(ApiError::invalid("size: the short side, 240 to 4320"));
+        }
+        s => s.map(|s| s as u32),
+    };
+    let quality = match f.opt_str("quality")? {
+        None => ovs_render::Quality::default(),
+        Some(q) => ovs_render::Quality::parse(&q)
+            .ok_or_else(|| ApiError::invalid("quality: standard, high or small"))?,
+    };
+    let seq = main_sequence(&app, seq)?;
+    Ok(Json(json!(app.svc.render(
+        &seq,
+        &preset,
+        &out_file,
+        crate::service::RenderOpts { size, quality }
+    )?)))
+}
+
+static CONN_SEQ: AtomicU64 = AtomicU64::new(1);
+
+async fn events(State(app): State<AppState>, ws: WebSocketUpgrade) -> Response {
+    ws.on_upgrade(move |socket| client(socket, app))
+}
+
+/// One WS client: every core event, as JSON text. Incoming text goes to the registered listeners (Task 13: the
+/// MCP `hello` that registers a connected agent).
+async fn client(socket: WebSocket, app: AppState) {
+    let conn = CONN_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut rx = app.svc.bus().subscribe();
+    let (mut tx, mut incoming) = socket.split();
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                Ok(text) => {
+                    if tx.send(Message::Text(text.as_ref().into())).await.is_err() {
+                        break;
+                    }
+                }
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => break,
+            },
+            msg = incoming.next() => match msg {
+                Some(Ok(Message::Text(t))) => {
+                    for l in app.ws_listeners.iter() {
+                        l.on_text(conn, t.as_str());
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(_)) => {}
+            },
+            () = app.shutdown.cancelled() => {
+                let _ = tx.send(Message::Close(None)).await;
+                break;
+            }
+        }
+    }
+    for l in app.ws_listeners.iter() {
+        l.on_close(conn);
+    }
+}
+
+/// What the generated media on a sequence's timeline was made with, for the licence check before a render.
+async fn render_licences(State(app): State<AppState>, uri: Uri) -> J {
+    let q = Query::of(&uri);
+    let seq = main_sequence(&app, q.opt_str("sequence")?)?;
+    let (_, state) = app.svc.require()?;
+    if !state.sequences.contains_key(&seq) {
+        return Err(ApiError::not_found(format!("sequence {seq} not found")));
+    }
+    Ok(Json(json!(crate::licence_notes::licence_notes(
+        &state, &seq
+    ))))
+}

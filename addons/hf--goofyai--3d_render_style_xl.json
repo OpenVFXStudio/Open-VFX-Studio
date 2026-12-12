@@ -1,0 +1,27 @@
+{
+  "id": "hf--goofyai--3d_render_style_xl",
+  "name": "3D Render style XL",
+  "kind": "lora",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "goofyai/3d_render_style_xl",
+  "revision": "5ec74a57db5e244a2157173781a7b29045f88237",
+  "page": "https://huggingface.co/goofyai/3d_render_style_xl",
+  "files": [
+    {
+      "path": "3d_render_style_xl.safetensors",
+      "sha256": "393de3e04d956b13ac1a41c3a932e196330ad03d7a70abc2a174d911376ec397",
+      "bytes": 85450700
+    }
+  ],
+  "weight": "3d_render_style_xl.safetensors",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": [
+    "3d style",
+    "3d",
+    "3d render"
+  ]
+}

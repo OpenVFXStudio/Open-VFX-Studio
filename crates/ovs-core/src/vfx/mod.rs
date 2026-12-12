@@ -1,0 +1,846 @@
+//! VFX (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): masks on clips made by jobs (SAM 2.1
+//! tracking, BiRefNet cut-outs), finding objects by words, and the apply rules. People (studio), people through the
+//! agent and the agent on its own all use these same functions.
+pub mod effects;
+pub mod geometry;
+pub mod pick;
+pub mod preview;
+pub mod routes;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use axum::http::StatusCode;
+use ovs_project::{Actor, AssetKind, ClipItem, Item, State, Transform};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::errors::{ApiError, ApiResult};
+use crate::jobs::{Job, JobCtx, JobError, JobSpec};
+use crate::models::Models;
+use crate::models::recipe::Recipe;
+use crate::service::ProjectService;
+
+/// Extra source time a mask covers on each side of the clip, so a small trim outward keeps its mask.
+pub const HANDLE_SEC: f64 = 1.0;
+/// The shipped model each runner prefers (any installed model with that runner also works).
+const PREFERRED: [(&str, &str); 4] = [
+    ("sam-mask", "sam2-hiera-large"),
+    ("matte", "birefnet"),
+    ("detect", "grounding-dino-tiny"),
+    ("inpaint", "big-lama"),
+];
+
+/// What to act on, as people and agents name it. Positions are 0..1 of the output frame.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Target {
+    Box {
+        #[serde(rename = "box")]
+        region: Region,
+    },
+    Points {
+        points: Vec<Point>,
+    },
+    What {
+        what: String,
+    },
+    Comment {
+        comment: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct Region {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "yes")]
+    pub keep: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A target in the source picture: pixels, plus the source second to look at.
+#[derive(Debug, Clone, Default)]
+pub struct Hint {
+    pub r#box: Option<[f64; 4]>,
+    pub points: Vec<(f64, f64, bool)>,
+    /// Find this first (by words), then use its box.
+    pub what: Option<String>,
+    pub at_sec: f64,
+}
+
+impl Hint {
+    fn inputs(&self) -> Value {
+        let mut v = json!({ "atSec": self.at_sec });
+        if let Some(b) = self.r#box {
+            v["box"] = json!(b);
+        }
+        if !self.points.is_empty() {
+            v["points"] = json!(
+                self.points
+                    .iter()
+                    .map(|(x, y, keep)| json!({ "x": x, "y": y, "keep": keep }))
+                    .collect::<Vec<_>>()
+            );
+        }
+        v
+    }
+}
+
+/// A clip found in the project, with what its geometry needs.
+#[derive(Debug, Clone)]
+pub struct Found {
+    pub sequence: String,
+    pub track: String,
+    pub clip: ClipItem,
+    pub fps: f64,
+    pub out_size: (f64, f64),
+    pub src_size: (f64, f64),
+    pub src_path: PathBuf,
+    pub src_kind: AssetKind,
+    pub src_duration_sec: f64,
+    pub dir: PathBuf,
+}
+
+impl Found {
+    /// Source seconds of a timeline time on this clip (clamped to the clip); none = its middle.
+    pub fn source_sec(&self, at_sec: Option<f64>) -> f64 {
+        let c = &self.clip;
+        let len = c.out - c.r#in;
+        let frame = at_sec
+            .map(|s| (s * self.fps).round() as i64)
+            .unwrap_or(c.start + len / 2);
+        let f = frame.clamp(c.start, c.start + len - 1);
+        (c.r#in + f - c.start) as f64 / self.fps
+    }
+
+    /// The source seconds a mask of this clip covers.
+    pub fn mask_range(&self) -> (f64, f64) {
+        if self.src_kind == AssetKind::Image {
+            return (0.0, 0.0);
+        }
+        let c = &self.clip;
+        let from = (c.r#in as f64 / self.fps - HANDLE_SEC).max(0.0);
+        let to = (c.out as f64 / self.fps + HANDLE_SEC).min(self.src_duration_sec.max(from));
+        (from, to)
+    }
+
+    fn transform(&self) -> Transform {
+        self.clip.transform
+    }
+}
+
+/// Finds a clip by id (in `sequence`, else in any sequence of the open project).
+pub fn find_clip(svc: &ProjectService, item: &str, sequence: Option<&str>) -> ApiResult<Found> {
+    let (dir, state) = svc.require()?;
+    locate(&dir, &state, item, sequence)
+}
+
+fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiResult<Found> {
+    for (sid, seq) in &state.sequences {
+        if sequence.is_some_and(|s| s != sid.as_str()) {
+            continue;
+        }
+        for t in &seq.tracks {
+            for it in &t.items {
+                if it.id() != item {
+                    continue;
+                }
+                let Item::Clip(c) = it else {
+                    return Err(ApiError::invalid(format!(
+                        "{item} is not a video or image clip"
+                    )));
+                };
+                let a =
+                    state.project.assets.get(&c.asset).ok_or_else(|| {
+                        ApiError::not_found(format!("asset {} not found", c.asset))
+                    })?;
+                if a.kind == AssetKind::Audio {
+                    return Err(ApiError::invalid(format!("{item} is sound, not a picture")));
+                }
+                let p = &state.project;
+                return Ok(Found {
+                    sequence: sid.clone(),
+                    track: t.id.clone(),
+                    clip: c.clone(),
+                    fps: p.fps,
+                    out_size: (p.width as f64, p.height as f64),
+                    src_size: (
+                        a.width.unwrap_or(p.width as f64),
+                        a.height.unwrap_or(p.height as f64),
+                    ),
+                    src_path: crate::import::resolve(dir, &a.path),
+                    src_kind: a.kind,
+                    // Asset lengths are in project frames.
+                    src_duration_sec: a.duration_frames as f64 / p.fps,
+                    dir: dir.to_path_buf(),
+                });
+            }
+        }
+    }
+    Err(ApiError::not_found(format!("clip {item} not found")))
+}
+
+fn outside() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "OutsideClip",
+        "That point is not on the clip's picture (it may be moved, scaled or turned). Pick a point on the clip.",
+    )
+}
+
+/// Turns a target into a hint in source pixels (words are found later, inside the job).
+pub fn resolve_target(
+    svc: &ProjectService,
+    f: &Found,
+    target: Option<&Target>,
+    at_sec: Option<f64>,
+) -> ApiResult<Hint> {
+    let (t, out, src) = (f.transform(), f.out_size, f.src_size);
+    let mut h = Hint {
+        at_sec: f.source_sec(at_sec),
+        ..Default::default()
+    };
+    match target {
+        None => {}
+        Some(Target::Points { points }) => {
+            for p in points {
+                let (x, y) = geometry::to_source((p.x, p.y), &t, out, src).ok_or_else(outside)?;
+                h.points.push((x, y, p.keep));
+            }
+        }
+        Some(Target::Box { region: r }) => {
+            h.r#box = Some(
+                geometry::box_to_source((r.x, r.y, r.w, r.h), &t, out, src).ok_or_else(outside)?,
+            );
+        }
+        Some(Target::What { what }) => h.what = Some(what.clone()),
+        Some(Target::Comment { comment }) => {
+            let (_, state) = svc.require()?;
+            let c = state
+                .sequences
+                .get(&f.sequence)
+                .and_then(|s| s.comments.iter().find(|c| &c.id == comment))
+                .ok_or_else(|| ApiError::not_found(format!("comment {comment} not found")))?;
+            let r = c.region.as_ref().ok_or_else(|| {
+                ApiError::invalid(format!("comment {comment} has no box drawn on the frame"))
+            })?;
+            h.at_sec = f.source_sec(Some(c.at as f64 / f.fps));
+            h.r#box = Some(
+                geometry::box_to_source((r.x, r.y, r.w, r.h), &t, out, src).ok_or_else(outside)?,
+            );
+        }
+    }
+    Ok(h)
+}
+
+/// The installed model for a runner (the shipped one first), or 409 `NeedsModel` naming the one to install.
+pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
+    let preferred = PREFERRED
+        .iter()
+        .find(|(r, _)| *r == runner)
+        .map(|(_, id)| *id);
+    let all = m.recipes();
+    let with_runner: Vec<&Recipe> = all
+        .iter()
+        .filter(|r| r.runner.as_deref() == Some(runner))
+        .collect();
+    if let Some(r) = with_runner
+        .iter()
+        .find(|r| Some(r.id.as_str()) == preferred && m.installed(&r.id))
+        .or_else(|| with_runner.iter().find(|r| m.installed(&r.id)))
+    {
+        return Ok((*r).clone());
+    }
+    let want = with_runner
+        .iter()
+        .find(|r| Some(r.id.as_str()) == preferred)
+        .or(with_runner.first());
+    let (id, msg) = match want {
+        Some(r) => (
+            r.id.clone(),
+            format!(
+                "This needs {} ({:.1} GB download), which is not installed yet. Install it first (install_model {}).",
+                r.name, r.disk_gb, r.id
+            ),
+        ),
+        None => (
+            preferred.unwrap_or(runner).to_string(),
+            format!("No model that can do this ({runner}) is available."),
+        ),
+    };
+    let mut e = ApiError::new(StatusCode::CONFLICT, "NeedsModel", msg);
+    e.item = Some(id);
+    Err(e)
+}
+
+/// Runs one engine `generate` call for `r` with `inputs`, writing into `out`.
+pub(crate) async fn engine(
+    m: &Arc<Models>,
+    ctx: &JobCtx,
+    r: &Recipe,
+    out: &Path,
+    inputs: Value,
+    span: (f64, f64),
+) -> Result<Value, JobError> {
+    std::fs::create_dir_all(out).map_err(JobError::failed)?;
+    let job = json!({
+        "recipe": r.dir.to_string_lossy(),
+        "model": r.id,
+        "inputs": inputs,
+        "runner": r.runner,
+        "repo": r.repo,
+        "revision": r.revision,
+        "remoteCode": r.remote_code,
+        "out": out.to_string_lossy(),
+    });
+    crate::models::install::gpu_step(
+        m,
+        ctx,
+        crate::models::install::engine_spec(m, "generate"),
+        Some(job.to_string()),
+        span,
+    )
+    .await?
+    .ok_or_else(|| JobError::failed("the model finished without a result"))
+}
+
+/// Runs ffmpeg with `args`.
+pub(crate) async fn ffmpeg(args: &[std::ffi::OsString]) -> Result<(), JobError> {
+    ffmpeg_within(args, std::time::Duration::from_secs(3600)).await
+}
+
+/// Runs ffmpeg with `args`, stopping it after `limit` (a hung encoder must not hold a job forever). ffmpeg gets no
+/// stdin (live check: an encode started by the core sat idle until stopped; by hand it took 0.3 s).
+pub(crate) async fn ffmpeg_within(
+    args: &[std::ffi::OsString],
+    limit: std::time::Duration,
+) -> Result<(), JobError> {
+    let ff = ovs_media::ffmpeg_path().map_err(|e| JobError::failed(format!("ffmpeg: {e}")))?;
+    let mut c = tokio::process::Command::new(ff);
+    c.args(["-nostdin", "-y", "-hide_banner", "-loglevel", "error"])
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
+    let o = tokio::time::timeout(limit, c.output())
+        .await
+        .map_err(|_| {
+            JobError::failed(format!(
+                "ffmpeg did not finish within {} s",
+                limit.as_secs()
+            ))
+        })?
+        .map_err(JobError::failed)?;
+    if !o.status.success() {
+        return Err(JobError::failed(format!(
+            "ffmpeg: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        )));
+    }
+    Ok(())
+}
+
+/// A mask the user may still put on a clip (its job ended when it could not be applied).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    pub id: String,
+    pub item: String,
+    pub sequence: String,
+    /// The mask asset, ready to add.
+    pub asset: Value,
+    /// Who asked for it.
+    pub by: String,
+    pub at: i64,
+}
+
+/// VFX state the core keeps (in memory).
+#[derive(Default)]
+pub struct Vfx {
+    offers: Mutex<Vec<Offer>>,
+    /// The picking session of the Select tool.
+    pub picks: Arc<pick::Picks>,
+}
+
+impl Vfx {
+    pub fn offers(&self) -> Vec<Offer> {
+        self.offers.lock().unwrap().clone()
+    }
+
+    fn announce(&self, svc: &ProjectService) {
+        svc.emit(&crate::events::CoreEvent::VfxOffers {
+            offers: self.offers().iter().map(|o| json!(o)).collect(),
+        });
+    }
+
+    /// Puts an offered mask on its clip, as the user.
+    pub fn apply_offer(&self, svc: &ProjectService, id: &str) -> ApiResult<Value> {
+        let o = self
+            .offers()
+            .into_iter()
+            .find(|o| o.id == id)
+            .ok_or_else(|| ApiError::not_found(format!("offer {id} not found")))?;
+        let user = crate::service::default_actor();
+        let r = put_mask(svc, &o.sequence, &o.item, o.asset.clone(), &user, None)?;
+        self.dismiss(svc, id);
+        Ok(r)
+    }
+
+    pub fn dismiss(&self, svc: &ProjectService, id: &str) {
+        self.offers.lock().unwrap().retain(|o| o.id != id);
+        self.announce(svc);
+    }
+}
+
+/// Adds the mask asset and puts it on the clip (one history entry), keeping the clip's mask settings if it had some.
+fn put_mask(
+    svc: &ProjectService,
+    sequence: &str,
+    item: &str,
+    asset: Value,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
+    let f = find_clip(svc, item, Some(sequence))?;
+    if asset["of"].as_str() != Some(f.clip.asset.as_str()) {
+        return Err(ApiError::invalid(format!(
+            "the clip {item} shows another source now"
+        )));
+    }
+    let (invert, feather, grow) = f
+        .clip
+        .mask
+        .as_ref()
+        .map(|m| (m.invert, m.feather, m.grow))
+        .unwrap_or((false, 2.0, 0.0));
+    let ops = vec![
+        json!({ "op": "addAsset", "asset": asset }),
+        json!({ "op": "setItem", "sequence": sequence, "item": item,
+            "patch": { "mask": { "asset": asset["id"], "invert": invert, "feather": feather, "grow": grow } } }),
+    ];
+    svc.apply(&ops, actor, run_id, Some("Mask"), None)?;
+    Ok(json!({ "item": item, "mask": asset["id"] }))
+}
+
+/// Applies a job's mask by the apply rules: only to the clip it was made for, still showing the same source, by an
+/// actor who may still edit (its run still open). Otherwise it becomes an offer the user can apply (when the clip is
+/// still there with that source).
+pub(crate) fn apply_result(
+    vfx: &Vfx,
+    svc: &ProjectService,
+    f: &Found,
+    asset: Value,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> Value {
+    let still = find_clip(svc, &f.clip.id, Some(&f.sequence))
+        .ok()
+        .filter(|now| now.clip.asset == f.clip.asset);
+    if still.is_none() {
+        return json!({ "applied": false, "reason": "the clip was deleted or shows another source" });
+    }
+    match put_mask(svc, &f.sequence, &f.clip.id, asset.clone(), actor, run_id) {
+        Ok(v) => json!({ "applied": true, "mask": v["mask"] }),
+        Err(e) => {
+            let o = Offer {
+                id: crate::jobs::random_uuid(),
+                item: f.clip.id.clone(),
+                sequence: f.sequence.clone(),
+                asset,
+                by: actor.name.clone(),
+                at: crate::jobs::now_ms(),
+            };
+            vfx.offers.lock().unwrap().push(o.clone());
+            vfx.announce(svc);
+            json!({ "applied": false, "offer": o.id, "reason": e.message })
+        }
+    }
+}
+
+/// What a finished mask job does with its mask.
+#[derive(Debug, Clone)]
+pub enum After {
+    /// Puts it on the clip.
+    PutOnClip,
+    /// Subject on top: a masked, silent copy of the clip on a new track above it.
+    SubjectOnTop,
+    /// Replace background: the mask on the clip, this asset on a new track below it.
+    ReplaceBackground(String),
+}
+
+/// How a mask is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    /// SAM 2.1: the picked object, followed through the clip.
+    Select,
+    /// BiRefNet: people / the main subject, no picking.
+    Cutout,
+}
+
+/// Starts a mask job for a clip. The result goes on the clip by the apply rules.
+#[allow(clippy::too_many_arguments)]
+pub fn start_mask(
+    m: Arc<Models>,
+    svc: Arc<ProjectService>,
+    vfx: Arc<Vfx>,
+    item: &str,
+    sequence: Option<&str>,
+    target: Option<&Target>,
+    method: Method,
+    at_sec: Option<f64>,
+    actor: Actor,
+    run_id: Option<String>,
+    after: After,
+) -> ApiResult<Job> {
+    let f = find_clip(&svc, item, sequence)?;
+    let recipe = pick_model(
+        &m,
+        if method == Method::Select {
+            "sam-mask"
+        } else {
+            "matte"
+        },
+    )?;
+    let finder = match target {
+        Some(Target::What { .. }) => Some(pick_model(&m, "detect")?),
+        _ => None,
+    };
+    let hint = resolve_target(&svc, &f, target, at_sec)?;
+    let subject = f
+        .src_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let label = format!("Mask: {subject}");
+    let size = (f.clip.out - f.clip.r#in).max(1) as f64;
+    Ok(svc.clone().jobs().add(JobSpec::new("vfx-mask", label, true, move |ctx| async move {
+        let rel = format!("generated/{}", ctx.id());
+        let out = f.dir.join(&rel);
+        let mut hint = hint;
+        if let (Some(what), Some(finder)) = (hint.what.clone(), finder) {
+            ctx.log(format!("Looking for \"{what}\"…"));
+            let r = engine(&m, &ctx, &finder, &out.join("find"), json!({
+                "source": { "path": f.src_path.to_string_lossy() }, "query": what, "atSec": hint.at_sec }), (0.0, 0.1)).await?;
+            let best = r["objects"].as_array().and_then(|o| o.first()).cloned();
+            let Some(best) = best else {
+                return Err(JobError::failed(format!("Nothing like \"{what}\" was found on that frame.")));
+            };
+            let b: Vec<f64> = best["box"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            if b.len() == 4 {
+                hint.r#box = Some([b[0], b[1], b[2], b[3]]);
+            }
+        }
+        let (from, to) = f.mask_range();
+        let mut inputs = hint.inputs();
+        inputs["source"] = json!({ "path": f.src_path.to_string_lossy() });
+        inputs["fromSec"] = json!(from);
+        inputs["toSec"] = json!(to);
+        inputs["fps"] = json!(f.fps);
+        if method == Method::Cutout {
+            inputs["output"] = json!("mask");
+        }
+        ctx.log(format!("Making the mask with {}…", recipe.name));
+        let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
+        let asset = encode_mask(&f, &out, &rel, &r).await?;
+        Ok(match after {
+            After::PutOnClip => apply_result(&vfx, &svc, &f, asset, &actor, run_id.as_deref()),
+            other => effects::finish(&vfx, &svc, &f, asset, other, &actor, run_id.as_deref()),
+        })
+    }).with_size(size).about(subject)))
+}
+
+/// Mask frames → the mask asset's file (FFV1 grayscale, or one PNG for a picture) and its asset JSON.
+pub(crate) async fn encode_mask(
+    f: &Found,
+    out: &Path,
+    rel: &str,
+    r: &Value,
+) -> Result<Value, JobError> {
+    let frames = r["frames"]
+        .as_str()
+        .ok_or_else(|| JobError::failed("the model gave no mask frames"))?;
+    let fps = r["fps"].as_f64().unwrap_or(f.fps);
+    let (from, to) = (
+        r["fromSec"].as_f64().unwrap_or(0.0),
+        r["toSec"].as_f64().unwrap_or(0.0),
+    );
+    let frames_dir = out.join(Path::new(frames).parent().unwrap_or(Path::new("mask")));
+    let n = std::fs::read_dir(&frames_dir)
+        .map(|d| d.count())
+        .unwrap_or(0) as i64;
+    let image = f.src_kind == AssetKind::Image;
+    let name = if image { "mask.png" } else { "mask.mkv" };
+    if image {
+        std::fs::copy(frames_dir.join("00001.png"), out.join(name)).map_err(JobError::failed)?;
+    } else {
+        ffmpeg(&[
+            "-framerate".into(),
+            format!("{fps}").into(),
+            "-i".into(),
+            ovs_media::frame_pattern(out, frames),
+            "-c:v".into(),
+            "ffv1".into(),
+            "-pix_fmt".into(),
+            "gray".into(),
+            out.join(name).into_os_string(),
+        ])
+        .await?;
+    }
+    let _ = std::fs::remove_dir_all(&frames_dir);
+    Ok(json!({
+        "id": ovs_project::new_id("a"),
+        "path": format!("{rel}/{name}"),
+        "kind": if image { "image" } else { "video" },
+        "durationFrames": if image { 0 } else { n },
+        "srcFps": if image { Value::Null } else { json!(fps) },
+        "width": f.src_size.0, "height": f.src_size.1,
+        "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
+        "role": "mask", "of": f.clip.asset,
+        "maskFromSec": from, "maskToSec": if image { 0.0 } else { to },
+    }))
+}
+
+/// Changes or removes a clip's mask (`setItem`).
+#[allow(clippy::too_many_arguments)]
+pub fn set_mask(
+    svc: &ProjectService,
+    item: &str,
+    sequence: Option<&str>,
+    invert: Option<bool>,
+    feather: Option<f64>,
+    grow: Option<f64>,
+    remove: bool,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
+    let f = find_clip(svc, item, sequence)?;
+    let patch = if remove {
+        json!({ "mask": null })
+    } else {
+        let m = f
+            .clip
+            .mask
+            .as_ref()
+            .ok_or_else(|| ApiError::invalid(format!("clip {item} has no mask")))?;
+        json!({ "mask": { "asset": m.asset, "invert": invert.unwrap_or(m.invert),
+            "feather": feather.unwrap_or(m.feather), "grow": grow.unwrap_or(m.grow) } })
+    };
+    let ops = [json!({ "op": "setItem", "sequence": f.sequence, "item": item, "patch": patch })];
+    let a = svc.apply(
+        &ops,
+        actor,
+        run_id,
+        Some(if remove {
+            "Remove mask"
+        } else {
+            "Mask settings"
+        }),
+        None,
+    )?;
+    Ok(json!({ "touched": a.touched }))
+}
+
+/// Finds objects by words on one frame of a clip: every match with its box (0..1 of the output frame) and the frame
+/// with the boxes numbered, as a PNG in base64.
+pub async fn find(
+    m: Arc<Models>,
+    svc: Arc<ProjectService>,
+    item: &str,
+    sequence: Option<&str>,
+    query: &str,
+    at_sec: Option<f64>,
+) -> ApiResult<Value> {
+    let f = find_clip(&svc, item, sequence)?;
+    let recipe = pick_model(&m, "detect")?;
+    let at = f.source_sec(at_sec);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let q = query.to_string();
+    let f2 = f.clone();
+    svc.jobs().add(
+        JobSpec::new(
+            "vfx-find",
+            format!("Find: {query}"),
+            true,
+            move |ctx| async move {
+                let out = std::env::temp_dir().join(format!("ovs-find-{}", ctx.id()));
+                let r = engine(
+                    &m,
+                    &ctx,
+                    &recipe,
+                    &out,
+                    json!({
+            "source": { "path": f2.src_path.to_string_lossy() }, "query": q, "atSec": at }),
+                    (0.0, 1.0),
+                )
+                .await;
+                let picture = match &r {
+                    Ok(v) => numbered(&out, v).await.ok(),
+                    Err(_) => None,
+                };
+                let _ = std::fs::remove_dir_all(&out);
+                let sent = match &r {
+                    Ok(v) => Ok(v.clone()),
+                    Err(JobError::Cancelled) => Err("cancelled".to_string()),
+                    Err(e) => Err(e.message().unwrap_or_default().to_string()),
+                };
+                let _ = tx.send((sent, picture));
+                r.map(
+                    |v| json!({ "objects": v["objects"].as_array().map(|a| a.len()).unwrap_or(0) }),
+                )
+            },
+        )
+        .about(query.to_string()),
+    );
+    let (r, picture) = rx
+        .await
+        .map_err(|_| ApiError::internal("the search stopped"))?;
+    let r = r.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, "FindFailed", e))?;
+    // The detector's picture (as decoded: a phone video's turn applied), else the size the asset says.
+    let src = match (r["width"].as_f64(), r["height"].as_f64()) {
+        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => (w, h),
+        _ => f.src_size,
+    };
+    let (t, out) = (f.transform(), f.out_size);
+    let objects: Vec<Value> = r["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, o)| {
+            let b: Vec<f64> = o["box"].as_array()?.iter().filter_map(Value::as_f64).collect();
+            // A malformed box is skipped (ids still match the numbers on the picture).
+            let &[x0, y0, x1, y1] = b.as_slice() else {
+                return None;
+            };
+            let (x, y, w, h) = geometry::box_to_output([x0, y0, x1, y1], &t, out, src);
+            // `crop`: the box on the found picture (0..1), for a thumbnail of each.
+            let crop = json!({ "x": x0 / src.0, "y": y0 / src.1, "w": (x1 - x0) / src.0, "h": (y1 - y0) / src.1 });
+            Some(json!({ "id": i + 1, "label": o["label"], "score": o["score"], "box": { "x": x, "y": y, "w": w, "h": h }, "crop": crop }))
+        })
+        .collect();
+    Ok(
+        json!({ "objects": objects, "image": picture.unwrap_or_default(), "size": { "w": src.0, "h": src.1 } }),
+    )
+}
+
+/// The detector's frame with each box drawn and numbered (1, 2, …), as base64 PNG.
+async fn numbered(out: &Path, r: &Value) -> Result<String, JobError> {
+    let frame = out.join(r["frame"].as_str().unwrap_or("frame.png"));
+    let font = std::env::var("OVS_FONT")
+        .ok()
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| "C:/Windows/Fonts/malgun.ttf".into());
+    let font = crate::vfx::escape(&font.replace('\\', "/"));
+    let mut draw: Vec<String> = Vec::new();
+    for (i, o) in r["objects"].as_array().into_iter().flatten().enumerate() {
+        let b: Vec<f64> = o["box"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_f64)
+            .collect();
+        if b.len() != 4 {
+            continue;
+        }
+        let (x, y, w, h) = (
+            b[0].round(),
+            b[1].round(),
+            (b[2] - b[0]).round(),
+            (b[3] - b[1]).round(),
+        );
+        draw.push(format!("drawbox=x={x}:y={y}:w={w}:h={h}:color=yellow:t=3"));
+        draw.push(format!(
+            "drawtext=fontfile={font}:text={}:x={x}+6:y={y}+4:fontsize=28:fontcolor=black:box=1:boxcolor=yellow",
+            i + 1
+        ));
+    }
+    let dest = out.join("numbered.png");
+    let vf = if draw.is_empty() {
+        "null".to_string()
+    } else {
+        draw.join(",")
+    };
+    let run = ffmpeg(&[
+        "-i".into(),
+        frame.clone().into_os_string(),
+        "-vf".into(),
+        vf.into(),
+        dest.clone().into_os_string(),
+    ])
+    .await;
+    if run.is_err() {
+        // No font: the boxes alone.
+        let boxes: Vec<String> = draw
+            .into_iter()
+            .filter(|d| d.starts_with("drawbox"))
+            .collect();
+        let vf = if boxes.is_empty() {
+            "null".to_string()
+        } else {
+            boxes.join(",")
+        };
+        ffmpeg(&[
+            "-i".into(),
+            frame.into_os_string(),
+            "-vf".into(),
+            vf.into(),
+            dest.clone().into_os_string(),
+        ])
+        .await?;
+    }
+    Ok(base64(&std::fs::read(&dest).map_err(JobError::failed)?))
+}
+
+/// Escapes for an ffmpeg filter option value.
+fn escape(s: &str) -> String {
+    ovs_render::compose::graph::escape_filter_text(s)
+}
+
+/// Standard base64 with padding.
+pub fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        s.push(T[(n >> 18) as usize & 63] as char);
+        s.push(T[(n >> 12) as usize & 63] as char);
+        s.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        s.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(super::base64(b"Man"), "TWFu");
+        assert_eq!(super::base64(b"Ma"), "TWE=");
+        assert_eq!(super::base64(b"M"), "TQ==");
+        assert_eq!(super::base64(&[0x89, b'P', b'N', b'G']), "iVBORw==");
+    }
+}

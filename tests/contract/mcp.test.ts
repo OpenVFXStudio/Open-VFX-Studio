@@ -1,0 +1,274 @@
+import path from 'node:path'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { addFakeAsset, cleanupTmp, clipOp, createProject, hasChrome, hasFfmpeg, human, itemsOf, mcpClient, skipUnless, startBinaryCore, until, type BinaryCore } from './harness.js'
+
+const STALE_TEXT = 'The user changed or is holding this item; call get_timeline and try again.'
+
+// The MCP tool surface: the 19 tools of packages/mcp/src/tools.ts, 6 item-edit shortcuts and get_recovery.
+const TOOLS = [
+  'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
+  'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'add_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_track', 'add_blur', 'set_blur',
+  'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
+].sort()
+
+let core: BinaryCore
+let client: Client
+const logs: string[] = []
+let seqId: string
+let v1: string
+
+type Out = { isError?: boolean; content: Array<{ type: string; text?: string; data?: string; mimeType?: string }> }
+async function call(name: string, args: Record<string, unknown> = {}): Promise<{ r: Out; text: string; json: () => any }> {
+  const r = (await client.callTool({ name, arguments: args })) as Out
+  const text = r.content.find((c) => c.type === 'text')?.text ?? ''
+  return { r, text, json: () => JSON.parse(text) }
+}
+async function ok(name: string, args: Record<string, unknown> = {}) {
+  const x = await call(name, args)
+  expect(x.r.isError ?? false, `${name}: ${x.text}`).toBe(false)
+  return x
+}
+const humanItem = async (id: string) => (await core.api('GET', `/api/item/${id}`)).json.item
+
+beforeAll(async () => {
+  core = await startBinaryCore()
+  ;({ seqId, v1 } = await createProject(core, { width: 640, height: 360 }))
+  await addFakeAsset(core)
+  client = await mcpClient(core, { name: 'contract-agent' })
+  client.setNotificationHandler(LoggingMessageNotificationSchema, (n) => {
+    logs.push(String(n.params.data))
+  })
+})
+afterAll(async () => {
+  await client?.close().catch(() => undefined)
+  await core.stop()
+  cleanupTmp()
+})
+
+describe('mcp: tool surface', () => {
+  it('lists exactly the documented tools, each with a description and an input schema', async () => {
+    const { tools } = await client.listTools()
+    expect(tools.map((t) => t.name).sort()).toEqual(TOOLS)
+    for (const t of tools) {
+      expect(t.description, t.name).toBeTruthy()
+      expect(t.inputSchema.type, t.name).toBe('object')
+    }
+    const byName = new Map(tools.map((t) => [t.name, t]))
+    expect(byName.get('set_volume')!.inputSchema.required).toEqual(expect.arrayContaining(['item', 'db']))
+    expect(Object.keys(byName.get('add_clip')!.inputSchema.properties!)).toEqual(expect.arrayContaining(['asset', 'track', 'startSec', 'inSec', 'outSec', 'sequence']))
+    expect(byName.get('get_timeline')!.inputSchema.required ?? []).toEqual([])
+  })
+
+  it('brings a model in: inspect_model, install_hf_model with a version, write_family reach the core', async () => {
+    const { tools } = await client.listTools()
+    const byName = new Map(tools.map((t) => [t.name, t]))
+    expect(Object.keys(byName.get('install_hf_model')!.inputSchema.properties!).sort()).toEqual(['repo', 'version'])
+    expect(byName.get('inspect_model')!.inputSchema.required).toEqual(['repo'])
+    expect(byName.get('write_family')!.inputSchema.required).toEqual(['family', 'familyPy', 'recipe', 'example'])
+    // Each answers from the core (its own check of the id), not from the schema: nothing goes to Hugging Face.
+    for (const [name, args] of [
+      ['inspect_model', { repo: 'not a repo' }],
+      ['install_hf_model', { repo: 'not a repo', version: 'q4' }],
+      ['write_family', { family: { id: 'Not An Id' }, familyPy: 'x', recipe: {}, example: {} }],
+    ] as const) {
+      const x = await call(name, args)
+      expect(x.r.isError, `${name}: ${x.text}`).toBe(true)
+      expect(x.text, name).toMatch(/^Invalid: /)
+    }
+  })
+
+  it('finds, installs and lists add-ons: find_addons and list_addons read, install_addon asks, generate takes addons', async () => {
+    const { tools } = await client.listTools()
+    const byName = new Map(tools.map((t) => [t.name, t]))
+    expect(byName.get('find_addons')!.inputSchema.required).toEqual(['family'])
+    expect(Object.keys(byName.get('install_addon')!.inputSchema.properties!).sort()).toEqual(['family', 'file', 'repo', 'verified'])
+    expect(Object.keys(byName.get('list_addons')!.inputSchema.properties!)).toEqual(['family'])
+    const addons: any = (byName.get('generate')!.inputSchema.properties as any).addons
+    expect(addons.items.additionalProperties).toBe(false)
+    expect(Object.keys(addons.items.properties).sort()).toEqual(['end', 'id', 'image', 'mode', 'start', 'strength'])
+    // They answer from the core: a family it does not have is refused there, not by the schema.
+    for (const [name, args] of [
+      ['find_addons', { family: 'no-such-family' }],
+      ['install_addon', { repo: 'org/name', family: 'no-such-family' }],
+      ['list_addons', { family: 'no-such-family' }],
+    ] as const) {
+      const x = await call(name, args)
+      expect(x.r.isError, `${name}: ${x.text}`).toBe(true)
+    }
+    const all = (await ok('list_addons')).json()
+    expect(Array.isArray(all.addons)).toBe(true)
+  })
+
+  it('reads the project through get_project, list_assets and get_timeline', async () => {
+    const p = (await ok('get_project')).json()
+    expect(p.project.mainSequence).toBe(seqId)
+    expect((await ok('list_assets')).json().map((a: any) => a.id)).toEqual(['av'])
+    const t = (await ok('get_timeline')).json()
+    expect(t.id).toBe(seqId)
+    expect(t.tracks.map((x: any) => x.kind).sort()).toEqual(['audio', 'caption', 'video'])
+  })
+})
+
+describe('mcp: R34 stale-edit protection', () => {
+  it('get_timeline, a human edit, set_volume is refused as stale, then re-read and it succeeds', async () => {
+    const add = await core.api('POST', '/api/ops', { actor: human, ops: [clipOp(seqId, v1, 'm1', 0)] })
+    expect(add.status).toBe(200)
+    const t = (await ok('get_timeline')).json()
+    expect(itemsOf(t).find((i) => i.id === 'm1').version).toBe(1)
+
+    // The human moves the clip after the agent looked.
+    expect((await core.api('POST', '/api/ops', { actor: human, ops: [{ op: 'moveItem', sequence: seqId, item: 'm1', start: 60 }] })).status).toBe(200)
+
+    const stale = await call('set_volume', { item: 'm1', db: -6 })
+    expect(stale.r.isError).toBe(true)
+    expect(stale.text).toBe(STALE_TEXT)
+    expect((await humanItem('m1')).volumeDb).toBe(0)
+
+    const fresh = (await ok('get_timeline')).json()
+    expect(itemsOf(fresh).find((i) => i.id === 'm1').version).toBe(2)
+    const done = (await ok('set_volume', { item: 'm1', db: -6 })).json()
+    expect(done.touched).toEqual({ m1: 3 })
+    expect(await humanItem('m1')).toMatchObject({ volumeDb: -6, version: 3, start: 60 })
+    // The agent tracks its own edits: a second edit needs no re-read.
+    expect((await ok('move_item', { item: 'm1', startSec: 5 })).json().touched).toEqual({ m1: 4 })
+    expect((await humanItem('m1')).start).toBe(150)
+  })
+
+  it('refuses an item the human holds locked with the same retry hint', async () => {
+    await core.api('POST', '/api/ops', { actor: human, ops: [clipOp(seqId, v1, 'm2', 300)] })
+    await ok('get_timeline')
+    expect((await core.api('POST', '/api/locks', { item: 'm2', actor: human })).status).toBe(200)
+    const r = await call('delete_item', { item: 'm2' })
+    expect([r.r.isError, r.text]).toEqual([true, STALE_TEXT])
+    await core.api('DELETE', '/api/locks/m2', { actor: human })
+    expect((await call('delete_item', { item: 'm2' })).r.isError ?? false).toBe(false)
+  })
+
+  it('reports other failures as `<Code>: <message>` tool errors', async () => {
+    const r = await call('add_clip', { asset: 'nope', track: v1, startSec: 0 })
+    expect([r.r.isError, r.text]).toEqual([true, 'NotFound: asset nope not found'])
+    const bad = await call('move_item', { item: 'ghost', startSec: 1 })
+    expect(bad.r.isError).toBe(true)
+    expect(bad.text).toMatch(/^NotFound: /)
+  })
+})
+
+describe('mcp: editing tools convert seconds to frames', () => {
+  it('add_clip, split_item, trim_item, add_marker, add_caption and apply_ops', async () => {
+    const c = (await ok('add_clip', { asset: 'av', track: v1, startSec: 10, inSec: 1, outSec: 5 })).json()
+    const [id] = Object.keys(c.touched)
+    expect(await humanItem(id!)).toMatchObject({ start: 300, in: 30, out: 150, type: 'clip' })
+    const s = (await ok('split_item', { item: id, atSec: 12 })).json()
+    expect(Object.keys(s.touched).length).toBe(2)
+    await ok('trim_item', { item: id, edge: 'end', toSec: 11 })
+    expect((await humanItem(id!)).out).toBe(60)
+    await ok('add_marker', { atSec: 2, label: 'beat', kind: 'chapter' })
+    const t = (await ok('get_timeline')).json()
+    expect(t.markers).toEqual([expect.objectContaining({ at: 60, label: 'beat', kind: 'chapter' })])
+    const cap = (await ok('add_caption', { text: 'hello', startSec: 1, durationSec: 2 })).json()
+    expect(cap.touched).toBeDefined()
+    const caption = itemsOf((await ok('get_timeline')).json()).find((i) => i.type === 'caption')
+    expect(caption).toMatchObject({ text: 'hello', start: 30, duration: 60 })
+    const raw = (await ok('apply_ops', { ops: [{ op: 'addMarker', sequence: seqId, marker: { at: 5, label: 'raw', kind: 'marker' } }] })).json()
+    expect(raw.rev).toEqual(expect.any(Number))
+    const internal = await call('apply_ops', { ops: [{ op: 'removeAsset', asset: 'av' }] })
+    expect(internal.r.isError).toBe(true)
+    expect(internal.text).toMatch(/^Invalid: /)
+    // Edits show up for the human with the agent as actor, named after the MCP client.
+    const hist = (await core.api('GET', '/api/history?summary=1')).json.entries
+    expect(hist.some((e: any) => e.actor.kind === 'agent' && e.actor.name === 'contract-agent')).toBe(true)
+  })
+})
+
+describe('mcp: runs', () => {
+  it('begin_run groups edits, end_run ends it, undo_run reverts them', async () => {
+    const before = itemsOf((await ok('get_timeline')).json()).length
+    const run = (await ok('begin_run', { description: 'two clips' })).json()
+    expect(run).toMatchObject({ id: expect.any(String), description: 'two clips', endedAt: null, actor: { kind: 'agent', name: 'contract-agent' } })
+    await ok('add_clip', { asset: 'av', track: v1, startSec: 100, outSec: 1 })
+    await ok('add_clip', { asset: 'av', track: v1, startSec: 110, outSec: 1 })
+    expect(itemsOf((await ok('get_timeline')).json()).length).toBe(before + 2)
+    const ended = (await ok('end_run')).json()
+    expect(ended.id).toBe(run.id)
+    expect(ended.endedAt).not.toBeNull()
+    const none = await call('end_run')
+    expect([none.r.isError, none.text]).toEqual([true, 'No run is active; call begin_run first.'])
+    const undone = (await ok('undo_run', { runId: run.id })).json()
+    expect(undone).toEqual({ undone: 2, conflicts: [] })
+    expect(itemsOf((await ok('get_timeline')).json()).length).toBe(before)
+    const h = (await core.api('GET', '/api/history')).json
+    expect(h.entries.filter((e: any) => e.runId === run.id)).toHaveLength(2)
+    expect(h.runs.find((r: any) => r.id === run.id).endedAt).not.toBeNull()
+  })
+
+  // Parallel agents (Open-VFX-Studio-dev specs/2026-12-07-parallel-agents-design.md): subagents share the connection,
+  // so a second begin_run keeps the first open, and with two open, end_run names the one it ends.
+  it('a second begin_run keeps the first open; end_run then takes runId', async () => {
+    const a = (await ok('begin_run', { description: 'a' })).json()
+    const b = (await ok('begin_run', { description: 'b' })).json()
+    const open = async (id: string) => (await core.api('GET', '/api/history?summary=1')).json.runs.find((r: any) => r.id === id).endedAt === null
+    expect([await open(a.id), await open(b.id)]).toEqual([true, true])
+    expect((await call('end_run')).r.isError).toBe(true)
+    await ok('end_run', { runId: a.id })
+    expect([await open(a.id), await open(b.id)]).toEqual([false, true])
+    await ok('end_run')
+    expect(await open(b.id)).toBe(false)
+  })
+})
+
+describe('mcp: pending edits and notifications', () => {
+  it('tells a connected MCP client about new comments (logging message) and returns them with a frame', async () => {
+    const created = await core.api('POST', '/api/comments', { sequence: seqId, captureFrame: hasFfmpeg, comment: { at: 0, text: 'brighten this' }, actor: human })
+    expect(created.status).toBe(200)
+    const id: string = created.json.comment.id
+    const send = await core.api('POST', '/api/send-to-agent', { sequence: seqId, mode: 'connected' })
+    expect(send.json).toEqual({ via: 'connected', agent: 'contract-agent' })
+    await until('the logging notification', () => logs.find((l) => /new edit requests/.test(l)))
+    expect(logs.find((l) => /new edit requests/.test(l))).toBe('1 new edit requests in Open VFX Studio — call get_pending_edits.')
+
+    const pending = await ok('get_pending_edits')
+    const list = JSON.parse(pending.text)
+    expect(list.map((c: any) => c.id)).toEqual([id])
+    expect(list[0].status).toBe('sent')
+    if (hasFfmpeg) {
+      const img = pending.r.content.find((c) => c.type === 'image')!
+      expect(img.mimeType).toBe('image/png')
+      expect(Buffer.from(img.data!, 'base64').subarray(1, 4).toString()).toBe('PNG')
+      expect(pending.r.content.some((c) => c.type === 'text' && c.text === `comment ${id}`)).toBe(true)
+    }
+    const res = (await ok('resolve_pending_edit', { id, note: 'done' })).json()
+    expect(res.comment).toMatchObject({ id, status: 'resolved', resolution: 'done' })
+    expect(JSON.parse((await ok('get_pending_edits')).text)).toEqual([])
+  })
+})
+
+describe('mcp: scenes and frames', () => {
+  it.skipIf(skipUnless(hasFfmpeg, hasChrome))('write_scene + add_scene + get_frame returns a PNG image of the scene', async () => {
+    const src = `import { useFrame } from '@ovs/scene'
+export default function Scene() {
+  useFrame()
+  return <div style={{ position: 'absolute', left: 0, top: 0, width: 200, height: 200, background: '#f00' }} />
+}
+`
+    const w = (await ok('write_scene', { path: 'box.tsx', source: src })).json()
+    expect(w.path).toBe('scenes/box.tsx')
+    const bad = await call('write_scene', { path: '../x.tsx', source: 'x' })
+    expect(bad.r.isError).toBe(true)
+    await ok('add_scene', { src: 'scenes/box.tsx', track: v1, startSec: 500, durationSec: 2 })
+    const frame = await ok('get_frame', { atSec: 501 })
+    const img = frame.r.content.find((c) => c.type === 'image')!
+    expect(img.mimeType).toBe('image/png')
+    const png = Buffer.from(img.data!, 'base64')
+    expect(png.subarray(1, 4).toString()).toBe('PNG')
+    expect(png.readUInt32BE(16)).toBe(640)
+  }, 120_000)
+
+  it('import_media rejects a missing file as an error result', async () => {
+    const r = await call('import_media', { paths: [path.join(core.home, 'does-not-exist.mp4')] })
+    expect(r.r.isError).toBe(true)
+    expect(r.text).toMatch(/^Invalid: /)
+  })
+})

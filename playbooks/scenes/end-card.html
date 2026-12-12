@@ -1,0 +1,35 @@
+<!-- ovs-example: {"title": "End card", "about": "A thank-you line, two video slots and a subscribe button, each popping in after the one before with ovs.staggerProgress and Easing.outBack.", "durationSec": 4, "props": {"headline": "Thanks for watching", "button": "Subscribe"}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: rgba(10, 12, 20, .82); overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; color: #fff }
+  h1 { position: absolute; top: 110px; width: 100%; text-align: center; margin: 0; font-size: 84px; font-weight: 800 }
+  .slot { position: absolute; top: 320px; width: 640px; height: 360px; border-radius: 18px; background: linear-gradient(135deg, #2b3a67, #496a81); box-shadow: 0 20px 60px rgba(0, 0, 0, .45) }
+  #a { left: 240px } #b { left: 1040px }
+  .slot span { position: absolute; left: 24px; bottom: 18px; font-size: 32px; opacity: .85 }
+  #sub { position: absolute; top: 780px; left: 50%; padding: 22px 64px; border-radius: 999px; background: #ff3b3b; font-size: 48px; font-weight: 700; translate: -50% 0 }
+</style>
+</head>
+<body>
+<h1 id="h"></h1>
+<div class="slot" id="a"><span>Watch next</span></div>
+<div class="slot" id="b"><span>Best of the year</span></div>
+<div id="sub"></div>
+<script>
+  const items = ['h', 'a', 'b', 'sub'].map((id) => document.getElementById(id))
+  // Times in seconds, so the scene plays the same at any frame rate.
+  const sec = (seconds) => seconds * ovs.fps
+  ovs.onFrame((frame) => {
+    document.getElementById('h').textContent = ovs.props.headline ?? 'Thanks for watching'
+    document.getElementById('sub').textContent = ovs.props.button ?? 'Subscribe'
+    items.forEach((el, i) => {
+      const t = ovs.staggerProgress(frame, i, { each: sec(0.2), duration: sec(0.45), start: sec(0.15) })
+      const s = ovs.Easing.outBack(t)
+      el.style.opacity = String(Math.min(1, t * 2))
+      el.style.scale = String(0.6 + 0.4 * s)
+    })
+  })
+</script>
+</body>
+</html>

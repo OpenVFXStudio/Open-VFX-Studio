@@ -1,0 +1,25 @@
+{
+  "id": "hf--nerijs--pixel-art-xl",
+  "name": "Pixel Art XL",
+  "kind": "lora",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "nerijs/pixel-art-xl",
+  "revision": "8bf4a4d9ea283e00a51fafda8e0539f8248ea037",
+  "page": "https://huggingface.co/nerijs/pixel-art-xl",
+  "files": [
+    {
+      "path": "pixel-art-xl.safetensors",
+      "sha256": "4234637cb80c998f41e348e6a6cb6bc20d8d038b2b0f256b6129b3b5e353eef7",
+      "bytes": 170543052
+    }
+  ],
+  "weight": "pixel-art-xl.safetensors",
+  "licence": "creativeml-openrail-m",
+  "adult": false,
+  "trigger": [
+    "pixel art"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "id": "sam2-hiera-large",
+  "name": "SAM 2.1 (large)",
+  "kind": "mask",
+  "capabilities": [
+    "segment"
+  ],
+  "summary": "Picks an object by a click or a box and follows it through the clip: the mask for cut-outs, titles behind people and object removal.",
+  "summaryKo": "클릭이나 상자로 물체를 고르면 클립 내내 따라가요. 오려내기, 사람 뒤로 가는 자막, 물체 지우기에 쓰는 마스크예요.",
+  "guide": "Pick an object with a click on it (a positive point) or a box around it; add negative clicks to leave parts out; one object per mask. On a clip it follows the object through the frames from where you picked it. Source: https://huggingface.co/facebook/sam2.1-hiera-large",
+  "license": "Apache-2.0",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 4,
+  "diskGb": 0.9,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": [
+      "transformers>=5",
+      "accelerate>=1.16",
+      "pillow",
+      "numpy"
+    ]
+  },
+  "files": [
+    {
+      "repo": "facebook/sam2.1-hiera-large",
+      "revision": "665f8e2ad61cf5f53d65644ff27c8ee525124610",
+      "allow": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "processor_config.json",
+        "video_preprocessor_config.json"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "source",
+      "type": "asset",
+      "label": "Image or video",
+      "required": true,
+      "accepts": [
+        "image",
+        "video"
+      ]
+    },
+    {
+      "id": "box",
+      "type": "text",
+      "label": "Box",
+      "hint": "x,y,w,h from 0 to 1 (left, top, width, height)"
+    },
+    {
+      "id": "points",
+      "type": "text",
+      "label": "Points",
+      "hint": "x,y pairs from 0 to 1, separated by ;"
+    },
+    {
+      "id": "atSec",
+      "type": "number",
+      "label": "At (seconds)",
+      "min": 0,
+      "default": 0
+    }
+  ],
+  "output": "mask",
+  "runner": "sam-mask",
+  "repo": "facebook/sam2.1-hiera-large",
+  "revision": "665f8e2ad61cf5f53d65644ff27c8ee525124610"
+}

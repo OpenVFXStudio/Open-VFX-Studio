@@ -1,0 +1,439 @@
+//! FFmpeg filter-graph builder. Port of `packages/render/src/compose/graph.ts`; the text is byte-identical to
+//! the TypeScript output (numbers are printed with [`js_num`], rounding follows `Math.round`).
+use std::collections::HashMap;
+
+use ovs_project::AssetKind;
+use serde::{Deserialize, Serialize};
+
+use super::resolve::{Layer, LayerKind, LayerSource, Range};
+use crate::js::{js_num, js_round};
+
+/// Build only the video or only the audio side (the other output label is then absent from the filter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Only {
+    Video,
+    Audio,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphOptions {
+    pub fps: f64,
+    /// Output size in pixels.
+    pub width: f64,
+    pub height: f64,
+    /// Frames on the timeline; output time 0 is `range.start`.
+    pub range: Range,
+    pub use_proxies: bool,
+    /// Rendered scene movies, keyed by scene item id (preferred) or scene src.
+    #[serde(default)]
+    pub scene_files: HashMap<String, String>,
+    /// Project resolution, to scale transform offsets and caption size for smaller outputs. Default = output size.
+    #[serde(default)]
+    pub project_width: Option<f64>,
+    #[serde(default)]
+    pub project_height: Option<f64>,
+    #[serde(default)]
+    pub sample_rate: Option<f64>,
+    #[serde(default)]
+    pub font_file: Option<String>,
+    #[serde(default)]
+    pub only: Option<Only>,
+    /// Files whose picture is VP9 with alpha: decoded with libvpx so the transparency survives.
+    #[serde(default)]
+    pub alpha_files: std::collections::HashSet<String>,
+}
+
+/// `inputs` are the FFmpeg argument groups (one per `-i`), `filter` the `-/filter_complex` text, and the two
+/// labels the `-map` targets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Graph {
+    pub inputs: Vec<Vec<String>>,
+    pub filter: String,
+    pub video_out: String,
+    pub audio_out: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum GraphError {
+    #[error("no rendered scene file for {item} ({scene})")]
+    MissingSceneFile { item: String, scene: String },
+}
+
+/// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
+pub fn escape_filter_text(s: &str) -> String {
+    let mut l1 = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '\\' | '\'' | ':') {
+            l1.push('\\');
+        }
+        l1.push(c);
+    }
+    let mut l2 = String::with_capacity(l1.len());
+    for c in l1.chars() {
+        if matches!(c, '\\' | '\'' | '[' | ']' | ',' | ';') {
+            l2.push('\\');
+        }
+        l2.push(c);
+    }
+    l2
+}
+
+/// `(Math.round(n * 1e6) / 1e6).toString()`
+fn sec(n: f64) -> String {
+    js_num(js_round(n * 1e6) / 1e6)
+}
+
+fn even(n: f64) -> f64 {
+    js_round(n).max(2.0)
+}
+
+fn default_font() -> String {
+    match std::env::var("OVS_FONT") {
+        Ok(f) if !f.is_empty() => f,
+        _ => "C:/Windows/Fonts/malgun.ttf".to_string(),
+    }
+}
+
+struct Clipped<'a> {
+    l: &'a Layer,
+    start: i64,
+    end: i64,
+    cut: f64,
+}
+
+/// The steps that turn a mask picture into alpha: gray, inverted, grown or shrunk (one pixel per step) and
+/// feathered. The render and the preview's masked proxy use the same steps.
+pub fn mask_filters(invert: bool, feather: f64, grow: f64) -> Vec<String> {
+    let mut mc: Vec<String> = vec!["format=gray".into()];
+    if invert {
+        mc.push("negate".into());
+    }
+    let n = js_round(grow.abs()) as usize;
+    let morph = if grow > 0.0 { "dilation" } else { "erosion" };
+    mc.extend(std::iter::repeat_n(morph.to_string(), n));
+    if feather > 0.0 {
+        mc.push(format!("gblur=sigma={}", sec(feather / 2.0)));
+    }
+    mc
+}
+
+pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphError> {
+    let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
+    let sr = js_num(o.sample_rate.unwrap_or(48000.0));
+    let kx = w / o.project_width.unwrap_or(w);
+    let len_sec = (range.end - range.start) as f64 / fps;
+    let mut inputs: Vec<Vec<String>> = vec![];
+    let mut parts: Vec<String> = vec![];
+    let font = escape_filter_text(
+        &o.font_file
+            .clone()
+            .unwrap_or_else(default_font)
+            .replace('\\', "/"),
+    );
+
+    let mut sorted: Vec<&Layer> = layers.iter().collect();
+    sorted.sort_by_key(|l| l.z);
+    // Clip to range here as well so callers may pass unresolved layers.
+    let clipped: Vec<Clipped> = sorted
+        .into_iter()
+        .map(|l| {
+            let start = l.start.max(range.start);
+            let end = l.end.min(range.end);
+            Clipped {
+                l,
+                start: start - range.start,
+                end: end - range.start,
+                cut: (start - l.start) as f64 / fps,
+            }
+        })
+        .filter(|c| c.end > c.start)
+        .collect();
+
+    let want_v = o.only != Some(Only::Audio);
+    let want_a = o.only != Some(Only::Video);
+    let fps_s = js_num(fps);
+    if want_v {
+        parts.push(format!(
+            "color=c=black:s={}x{}:r={fps_s}:d={},format=yuv420p[v0]",
+            js_num(w),
+            js_num(h),
+            sec(len_sec)
+        ));
+    }
+    let mut vi = 0usize;
+    let mut audio: Vec<String> = vec![];
+
+    for Clipped { l, start, end, cut } in clipped {
+        let start_f = start as f64;
+        let dur = sec((end - start) as f64 / fps);
+        // The window is in output frames (`n` counts the frames of the black base, which starts at 0 with the range):
+        // seconds rounded to six places can land just after a frame's time (2381/30 → 79.366667) and drop it.
+        let enable = format!("enable='between(n,{start},{})'", end - 1);
+
+        if l.kind == LayerKind::Caption {
+            if !want_v {
+                continue;
+            }
+            let LayerSource::Text { text, .. } = &l.source else {
+                continue;
+            };
+            let k = h / o.project_height.unwrap_or(h);
+            parts.push(format!(
+                "[v{vi}]drawtext=fontfile={font}:text={}:expansion=none:fontsize={}:fontcolor=white:borderw={}:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':{enable}[v{}]",
+                escape_filter_text(text),
+                js_num(js_round(56.0 * k)),
+                js_num(js_round(4.0 * k).max(1.0)),
+                vi + 1
+            ));
+            vi += 1;
+            continue;
+        }
+
+        if l.kind == LayerKind::Blur {
+            let LayerSource::Blur {
+                region,
+                effect,
+                strength,
+            } = &l.source
+            else {
+                continue;
+            };
+            if !want_v {
+                continue;
+            }
+            // The rectangle in output pixels, clipped to the frame, on even pixels (the picture is 4:2:0).
+            let ky = h / o.project_height.unwrap_or(h);
+            let (fw, fh) = (w - w % 2.0, h - h % 2.0);
+            let span = |a: f64, len: f64, k: f64, max: f64| {
+                let lo = js_round(a * k).clamp(0.0, max);
+                let hi = js_round((a + len) * k).clamp(0.0, max);
+                let lo = lo - lo % 2.0;
+                let hi = (hi + hi % 2.0).min(max);
+                (lo, hi - lo)
+            };
+            let (x0, cw) = span(region.x, region.w, kx, fw);
+            let (y0, ch) = span(region.y, region.h, ky, fh);
+            if cw < 2.0 || ch < 2.0 {
+                continue;
+            }
+            let effect = match effect {
+                ovs_project::BlurKind::Blur => {
+                    format!("gblur=sigma={}:steps=6", sec(strength * kx))
+                }
+                ovs_project::BlurKind::Pixelate => {
+                    let b = js_num(js_round(strength * kx).max(1.0));
+                    format!("pixelize=width={b}:height={b}")
+                }
+            };
+            let (x0, y0) = (js_num(x0), js_num(y0));
+            parts.push(format!(
+                "[v{vi}]split[bm{vi}][bs{vi}];[bs{vi}]crop=w={}:h={}:x={x0}:y={y0},{effect}[bb{vi}];[bm{vi}][bb{vi}]overlay=x={x0}:y={y0}:eof_action=pass:{enable}[v{}]",
+                js_num(cw),
+                js_num(ch),
+                vi + 1
+            ));
+            vi += 1;
+            continue;
+        }
+
+        if l.kind == LayerKind::Video {
+            if !want_v {
+                continue;
+            }
+            let (file, in_sec, image, scene) = match &l.source {
+                LayerSource::Scene { scene, in_sec, .. } => {
+                    let f = o
+                        .scene_files
+                        .get(&l.item_id)
+                        .or_else(|| o.scene_files.get(scene))
+                        .filter(|f| !f.is_empty());
+                    let Some(f) = f else {
+                        return Err(GraphError::MissingSceneFile {
+                            item: l.item_id.clone(),
+                            scene: scene.clone(),
+                        });
+                    };
+                    (f.clone(), in_sec + cut, false, true)
+                }
+                LayerSource::File {
+                    file,
+                    proxy,
+                    in_sec,
+                    asset_kind,
+                    ..
+                } => {
+                    let f = match proxy {
+                        Some(p) if o.use_proxies && !p.is_empty() => p.clone(),
+                        _ => file.clone(),
+                    };
+                    (f, in_sec + cut, *asset_kind == AssetKind::Image, false)
+                }
+                LayerSource::Text { .. } | LayerSource::Blur { .. } => continue,
+            };
+            let idx = inputs.len();
+            let mut args: Vec<String> = if o.alpha_files.contains(&file) {
+                vec!["-c:v".into(), "libvpx-vp9".into()]
+            } else {
+                vec![]
+            };
+            args.extend(if image {
+                ["-loop", "1", "-framerate", &fps_s, "-t", &dur, "-i", &file]
+                    .map(String::from)
+                    .to_vec()
+            } else {
+                // Two frames past the window: a variable-frame-rate recording read for exactly the window's length
+                // can end a hair before its last frame; `enable` cuts what is extra.
+                let read = sec((end - start + 2) as f64 / fps);
+                ["-ss", &sec(in_sec), "-t", &read, "-i", &file]
+                    .map(String::from)
+                    .to_vec()
+            });
+            inputs.push(args);
+            let t = l.transform;
+            // Scene movies are rendered at the project fps already; the fps filter would also swallow a
+            // one-frame file (R37 single-frame path).
+            let mut chain: Vec<String> = vec![];
+            if !scene {
+                chain.push(format!("fps={fps_s}"));
+            }
+            // In frames over (fps*TB): setpts truncates, and seconds rounded to six places put 4486/30 at 4485.99999 → 4485, one
+            // frame early, so the layer ran out a frame before its window closed and that frame was black.
+            let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
+            chain.push(setpts.clone());
+            chain.push("format=rgba".into());
+            // A mask becomes the layer's alpha before it is scaled and placed (VFX spec).
+            let mut src_label = format!("{idx}:v");
+            if let Some(m) = &l.mask {
+                parts.push(format!("[{idx}:v]{}[s{idx}]", chain.join(",")));
+                chain.clear();
+                let mi = inputs.len();
+                let (dur_s, d) = ((end - start) as f64 / fps, &dur);
+                // Source time of the first frame shown, against the mask's own start.
+                let off = in_sec - m.from_sec;
+                let mut pad = 0.0;
+                inputs.push(if image {
+                    ["-loop", "1", "-framerate", &fps_s, "-t", d, "-i", &m.file]
+                        .map(String::from)
+                        .to_vec()
+                } else if off >= 0.0 {
+                    ["-ss", &sec(off), "-t", d, "-i", &m.file]
+                        .map(String::from)
+                        .to_vec()
+                } else {
+                    pad = -off;
+                    ["-t", &sec((dur_s + off).max(1.0 / fps)), "-i", &m.file]
+                        .map(String::from)
+                        .to_vec()
+                });
+                let mut mc = mask_filters(m.invert, m.feather, m.grow);
+                if !image {
+                    mc.push(format!("fps={fps_s}"));
+                }
+                mc.push("setpts=PTS-STARTPTS".into());
+                // Outside the mask's range nothing is kept: black before and after it.
+                mc.push(format!(
+                    "tpad=start_duration={}:stop_mode=add:stop_duration={d}:color=black",
+                    sec(pad)
+                ));
+                mc.push(format!("trim=duration={d}"));
+                mc.push(setpts.clone());
+                parts.push(format!("[{mi}:v]{}[m{idx}]", mc.join(",")));
+                parts.push(format!("[m{idx}][s{idx}]scale2ref[mr{idx}][sr{idx}]"));
+                parts.push(format!("[mr{idx}]format=gray[mg{idx}]"));
+                parts.push(format!("[sr{idx}][mg{idx}]alphamerge[am{idx}]"));
+                src_label = format!("am{idx}");
+            }
+            chain.push(format!(
+                "scale=w={}:h={}:force_original_aspect_ratio=decrease",
+                js_num(even(w * t.scale)),
+                js_num(even(h * t.scale))
+            ));
+            chain.push("setsar=1".into());
+            if t.rotation != 0.0 {
+                let rad = sec(t.rotation * std::f64::consts::PI / 180.0);
+                chain.push(format!(
+                    "rotate=a={rad}:c=none:ow=rotw({rad}):oh=roth({rad})"
+                ));
+            }
+            if t.opacity < 1.0 {
+                chain.push(format!("colorchannelmixer=aa={}", sec(t.opacity)));
+            }
+            parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
+            parts.push(format!(
+                "[v{vi}][l{idx}]overlay=x='(main_w-overlay_w)/2+{}':y='(main_h-overlay_h)/2+{}':eof_action=pass:{enable}[v{}]",
+                sec(t.x * kx),
+                sec(t.y * kx),
+                vi + 1
+            ));
+            vi += 1;
+            continue;
+        }
+
+        // audio
+        if !want_a {
+            continue;
+        }
+        let LayerSource::File {
+            file,
+            in_sec,
+            has_audio,
+            asset_kind,
+            ..
+        } = &l.source
+        else {
+            continue;
+        };
+        if *asset_kind == AssetKind::Image || !has_audio {
+            continue;
+        }
+        let idx = inputs.len();
+        inputs.push(
+            ["-ss", &sec(in_sec + cut), "-t", &dur, "-i", file]
+                .map(String::from)
+                .to_vec(),
+        );
+        let mut chain = vec![
+            format!("aformat=sample_fmts=fltp:sample_rates={sr}:channel_layouts=stereo"),
+            format!("atrim=start=0:end={dur}"),
+            "asetpts=PTS-STARTPTS".to_string(),
+        ];
+        if l.volume_db != 0.0 {
+            chain.push(format!("volume={}dB", sec(l.volume_db)));
+        }
+        let ms = js_round(start_f / fps * 1000.0);
+        if ms > 0.0 {
+            chain.push(format!("adelay={0}|{0}", js_num(ms)));
+        }
+        parts.push(format!("[{idx}:a]{}[a{idx}]", chain.join(",")));
+        audio.push(format!("[a{idx}]"));
+    }
+
+    if want_v {
+        parts.push(format!("[v{vi}]format=yuv420p[vout]"));
+    }
+
+    let done = |inputs, parts: Vec<String>| Graph {
+        inputs,
+        filter: parts.join(";"),
+        video_out: "[vout]".into(),
+        audio_out: "[aout]".into(),
+    };
+    if !want_a {
+        return Ok(done(inputs, parts));
+    }
+    let silence = format!("anullsrc=r={sr}:cl=stereo:d={}", sec(len_sec));
+    if audio.is_empty() {
+        parts.push(format!("{silence}[aout]"));
+    } else {
+        parts.push(format!("{silence}[a0s]"));
+        parts.push(format!(
+            "[a0s]{}amix=inputs={}:duration=first:normalize=0[aout]",
+            audio.concat(),
+            audio.len() + 1
+        ));
+    }
+    Ok(done(inputs, parts))
+}

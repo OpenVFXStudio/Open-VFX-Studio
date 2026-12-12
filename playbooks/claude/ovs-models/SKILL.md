@@ -1,0 +1,346 @@
+---
+name: ovs-models
+description: Use when the user wants a Hugging Face model in OVS (image or video), asks whether a model runs on their PC, a store card says Needs the agent, or one result needs several models in a row (a pipeline or a technique).
+---
+
+# Bringing a Hugging Face model in
+
+Use this when the user wants a Hugging Face image or video model in OVS ("this repo", "make videos like this"), asks
+whether a model runs on their PC, or a store card says **Needs the agent**. OVS does not ship every model: you bring
+the one the user wants in on their own PC, in six steps. Nothing downloads before the user has agreed to exactly what
+downloads. Music, voice and other kinds that are not image or video go through `write_model` instead
+(`get_guide("models")`).
+
+## The six steps
+
+1. **Ask.** Take the repository the user names (`org/name`). For a goal rather than a name, search with
+   `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`), pick two or three candidates (downloads,
+   licence, size) and say why.
+2. **Look before downloading.** `inspect_model(repo)` reads metadata only, no weights: `connect`, `why`, `task`,
+   `versions`, `best`, `license`, `commercial`, `gated`. It has already found the repository's smaller versions on
+   Hugging Face (FP8 made from its own files; GGUF Q8 to Q4 from one repository quantized from it, the most
+   downloaded one that holds this model's denoiser, not a whole stable-diffusion.cpp checkpoint, an inpainting model
+   or a finetune) and judged each one for this PC.
+3. **Judge this PC, in plain words.** Tell the user what will run and how well, with the version you suggest and its
+   sizes, in one or two sentences. Read it from the answer:
+   - `best`: the version this PC and the user's Quality setting would take. Suggest it unless the user asked for
+     something else.
+   - each version: `label` (BF16, FP8, GGUF Q8, ...), `sizeGb` (the whole download, shared parts included), `vramGb`
+     (the GPU memory it needs to run fully on the GPU) and `verdict.status`: `installable` (runs on the GPU; `ready`
+     once installed), `slow` (runs with part of the model waiting in RAM: minutes per result, not seconds), `tooBig`
+     (needs more GPU memory and RAM than this PC has), `notEnoughDisk` (say how much to free), `needsAccount` (see
+     Gated models), `unsupportedHere` (OVS does not run it on this PC's GPU, e.g. no NVIDIA GPU) and
+     `unsupportedModel` (OVS cannot run this kind of model). When every version is `tooBig`, `unsupportedHere` or
+     `unsupportedModel`, `connect` is `"cantRun"` and `why` says why: what the smallest version needs when they are
+     too big, else the GPU OVS cannot use here.
+   - Say it as the user would: "As it is, it runs slowly here (part of it waits in RAM). The FP8 version is a 34 GB
+     download and runs fully on your GPU: I suggest that one." Never ask about precision in the abstract: suggest a
+     version and say why; the user may pick another.
+   - Add the licence (below) and, for a gated model, what the user must do first.
+4. **Wire it**, by `connect`:
+   - `"ready"` (the store says **Ready to install**): a standard diffusers repository; OVS makes its family itself, no
+     code. Once the user agreed to the version and its size, `install_hf_model(repo, version)` with that version
+     (`best` unless they chose another).
+   - `"agent"` (**Needs the agent**): not a standard repository; `why` says what is different. You write the family
+     with `write_family` (see "Writing a family").
+   - `"cantRun"` (**Can't run here**): stop; see "When to stop".
+5. **Try it small.** Either tool may answer `waitingForUser`: OVS is asking the user in the studio; tell them what you
+   asked for and why, and wait. Then follow the install job (`get_status` lists jobs; `get_job(id, waitSec: 120)`).
+   Every install of a family OVS did not ship ends with a trial, one small run (256×256, 2 steps; a video 9 frames).
+   The job's result says `trial`: `"ok"` or `"failed: <why>"`; for a family OVS made, `"skipped"` when the user
+   stopped the trial (the install is kept). Your own family's job also says `works`; stopping its trial cancels the
+   job and keeps nothing (call `write_family` again to try again).
+   - `"ok"` means it ran and made something that is not blank, not that it is right. Look at a real result: `generate`
+     with the user's prompt, then look at it with `get_frame` once it is on the timeline (`add_clip` inside a run, so
+     the user can undo it) or after `import_media` of an output file. Noise, a black or grey frame, stripes or banding
+     mean the wiring is wrong (scheduler, sizes, a decoder in half precision), not the prompt.
+   - `"failed: ..."`: read the error and the job's log. A generated family cannot be edited: try another version
+     (`install_hf_model(repo, version)`), or wire the repository yourself with `write_family`. Your own family: fix it
+     and call `write_family` again with the same id.
+6. **Keep it.** A family that passed its trial stays: `list_models` shows it, the Generate tab and every agent can use
+   it, and OVS picks its version for each PC as for any model. Tell the user it is ready and how to use it.
+
+## Writing a family (Needs the agent)
+
+`write_family(family, familyPy, recipe, example)`:
+
+- `family`: the `family.json`. `{id, name, parts, packages}`; `parts` maps each part's name (as the pipeline calls
+  it: `transformer`, `text_encoder`, `vae`, ...) to `{role: "encoder" | "denoiser" | "decoder" | "other", precision?,
+  variants: [{id, precision: "bf16" | "fp16" | "fp8" | "q8" | "q6" | "q5" | "q4", format: "diffusers" | "safetensors"
+  | "gguf", files: {repo, allow}, file?, vramGb, diskGb}]}`. A `gguf` variant names its `file`, and its `allow`
+  includes it. OVS pins each repository to its current commit (a `revision` you give is replaced) and reads the
+  download sizes itself. `packages`: each Python package from PyPI by name with its version and licence (no URL, git
+  source, path or file; permissive licences only, never GPL; no torch). The engine's own packages (diffusers,
+  transformers, accelerate, huggingface_hub, safetensors, gguf, numpy) only by name or with a lower bound
+  (`diffusers>=0.43`): every family shares one environment, and while it installs yours OVS holds every package
+  already there at its version (the engine's own and those other families use). Yours may add packages but never
+  move one: a version that conflicts with what is installed fails the install, and uv's answer in the job's log
+  names the package in the way. Pick versions that work with it, or leave the version open.
+- The decoder (VAE, vocoder) loads in float32: give its part `"precision": "fp32"`, and never cast it to bfloat16 or
+  float16 in `family.py`. In half precision it adds noise (banding in pictures, hiss in audio). The rest may stay in
+  half precision.
+- `familyPy`: the `family.py` source:
+
+  ```python
+  CLASSES = {"transformer": "diffusers:FluxTransformer2DModel", "vae": "diffusers:AutoencoderKL"}  # "library:Class"
+  def load_part(part, variant, path): ...  # optional: load one part yourself (else the engine's own loading)
+  def build(parts, files): ...             # the pipeline from the loaded parts; files["shared"] = the shared files
+  def run(pipe, inputs, out, report): ...  # write into out; return {"kind": "image"|"video", "files": [...], "seed": seed}
+  ```
+
+  `report` gives `progress(0..1)`, `message(text)`, `check()` (stops a cancelled run), `place(part)`, `use(part)`
+  (the part on the GPU, right before it computes), `park(part)` and `offload(part)`. When the pipeline is a diffusers
+  one and only the loading differs (an FP8 single-file checkpoint, say), reuse OVS's generic module:
+  `from ovs_engine import generic` and `build, run = generic.family("diffusers:<Pipeline>", "image")` (or
+  `"video"`), plus your `load_part`.
+- `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
+  `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
+  tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,
+  from the model card, with the link). An input's `type` is `text`, `asset`, `choice`, `integer` or `number`; a file
+  input (picture, video, audio) is `"asset"`, and `run(pipe, inputs, ...)` gets it as a dict
+  `{"asset": "<id>", "path": "<absolute file path>"}`, not a bare path.
+- `example`: the inputs of one small try. The trial always runs at 256×256 with 2 steps (a video 9 frames), whatever
+  the example says; its other inputs (the prompt, a seed, your model's own settings) are used as given.
+
+Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
+prompt it too (the card's prompt section, the maker's prompting guide) and, once the model is in, save that advice
+with `set_model_guide(model, notes)`, with the link: agents read it in `list_models` (`promptNotes`) before writing
+a prompt. OVS asks the
+user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any
+change to a family that works.
+
+## Licences
+
+Say the licence before the download, from `license` and `commercial`:
+- `commercial: true`: fine for any use.
+- `commercial: false`: say plainly it is not for commercial use (results may not be used in paid work).
+- no `commercial` (a licence OVS cannot read, often `other`): say the user should read the licence on the model page
+  before using results commercially.
+
+## Gated models
+
+`gated: true` means Hugging Face lets only a signed-in user who accepted the model's terms download it. The user
+connects their account in Settings › Accounts ("Sign in with Hugging Face") and accepts the terms on the model's page.
+`inspect_model`, `install_hf_model` and `write_family` answer `NeedsAccount`, `AcceptTerms` or `NoGatedAccess` (with
+`url` and `settings` when there is one): tell the user what to do, then try again. Never ask for a token in chat, and
+never get around a gate with a community re-upload of the same model.
+
+## When to stop
+
+Stop and explain, in plain words, when:
+- `connect` is `"cantRun"`: say `why` and what would make it run (a GPU with that much memory, more RAM, an NVIDIA
+  GPU, free disk), and offer a model that does run here (`find_models`).
+- the only versions that run are `slow` and the user wants many results: say so before installing.
+- a family still fails after two or three fixes: say what you tried and what failed; leave the user's PC as it was
+  (nothing more downloads).
+
+## Add-ons
+
+A model can take add-ons: LoRAs (a style or subject), ControlNets (follow the shape of a picture) and IP-Adapters (look
+like a reference). `get_guide("addons")` has the whole story; in short: `find_addons(family)` (verified ones first),
+say the licence label to the user, `install_addon` (OVS asks the user unless it is verified and ungated), then
+`generate(..., addons: [{id, strength?, image?, mode?}])`. A ControlNet's `image` is the control map, fitted to the run's size with its aspect kept
+(letterboxed; make the map from a photo or clip frame with `make_control_map`, look at it with `get_control_map`, fix a pose
+with `set_pose`); a union ControlNet needs a `mode`; one ControlNet and one IP-Adapter per run, up to 5 LoRAs. A model your agent
+made (`write_family`) takes no add-ons. Nothing adult unless the user turned it on; only the user imports or removes
+add-ons.
+
+## A worked example
+
+The user: "Bring in black-forest-labs/FLUX.1-dev." It is gated, and no Hugging Face account is connected yet, so
+`inspect_model` answers `NeedsAccount` with the model's `url` and `settings`. Tell the user: "FLUX.1 [dev] is gated:
+connect your Hugging Face account in Settings › Accounts ("Sign in with Hugging Face"), then accept its terms on the
+model page (the url). Tell me when that is done." Once they have, call `inspect_model` again (it answers
+`AcceptTerms` if the terms are still not accepted). Now it answers `connect: "ready"`, `gated: true`,
+`license: "other"` with no `commercial`, and four versions (the numbers here are only an example: quote the
+inspection's own):
+
+| Version | Download | GPU memory |
+| --- | --- | --- |
+| BF16 | 34 GB | 24 GB |
+| FP8 | 34 GB | 12 GB |
+| GGUF Q8 | 23 GB | 13 GB |
+| GGUF Q4 | 17 GB | 7 GB |
+
+- **A 32 GB card**: `best` is `bf16` (`installable`). "FLUX.1 [dev] runs fully on your GPU as it is: a 34 GB
+  download, about 24 GB of GPU memory. Its licence is not a standard one OVS can read: read it on the model page
+  before using results in paid work. Shall I install it?" On yes:
+  `install_hf_model("black-forest-labs/FLUX.1-dev", "bf16")`, follow the job, check the trial, look at a first real
+  picture.
+- **An 8 GB card** (32 GB of RAM): BF16 is `tooBig`, FP8 and GGUF Q8 are `slow`, GGUF Q4 is `installable`; `best` is
+  `q4`. "As it is, FLUX.1 [dev] is too big for this PC. The smallest version, GGUF Q4, is a 17 GB download and runs
+  fully on your GPU, with slightly less detail than the full model. (Read its licence before paid work, as above.)
+  Shall I install that one?" On yes: `install_hf_model("black-forest-labs/FLUX.1-dev", "q4")`.
+
+# Pipelines and techniques
+
+A pipeline is a short Python function that runs several models in one job, in OVS's model engine on this PC: a photo
+→ its depth → a new picture that follows it; a picture → refined; pictures → a video. A technique is a pipeline kept
+with a form, so the user (or you) can run it again in any project.
+
+**Try the simple way first.** Pick a model and run `generate` (with add-ons), or use a look (`list_looks`): that covers
+most asks. Write a pipeline only for what they do not cover: several models in a row, a step between them, many frames
+made into one video. Check the result with `get_frame` (or by looking at the asset), and save what worked with
+`save_technique`.
+
+## Running one
+
+`run_pipeline({code, name?, models, addons?, inputs?})`:
+- `code` defines `def pipeline(kit, inputs):` and is at most 64 KiB.
+- `models` lists every model the code runs, by id (`list_models`; each installed). `addons` lists every add-on it uses
+  (`list_addons`; installed, each made for one of the models). The kit refuses anything else: a model or add-on the code
+  did not declare is an error when it is called.
+- `inputs` is what the code reads. A picture or video of the project is `{"asset": "<id>"}` (anywhere in `inputs`):
+  the code gets its file path. `inputs["seed"]` is always set (OVS picks one when you give none): pass it to each
+  model, so Make again gives the same result.
+- It answers a job, as `generate` does: wait with `get_job({id, waitSec: 60})`. Its result names the new assets, one
+  per file the code saved, added in one undoable step. Each has a recipe card with the code (`get_recipe`), and
+  `make_again` works on it.
+- No one approves it. It runs at once, offline (no model files download), inside OVS's engine on the user's PC: it
+  is not sandboxed. Its code is on every result's card for anyone to read. Write only what the task needs: no network, no
+  files outside the kit, no installs.
+
+When it fails, the job's `error` names the line: `pipeline.py line 12: ...`. Fix that and run it again. `print(...)`
+goes to the engine's log, not to you. Do not call `exit()` (it is an error): return from `pipeline` instead. Stop
+ends a run at the next kit call or the next turn of a loop.
+
+## The kit
+
+| Call | What it does |
+| --- | --- |
+| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `list_models` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
+| `Result` | `.kind`, `.files` (paths), `.image(i=0)` (the i-th file as a picture), `.data` (the model's own answer), `.fps` (a video answered as frames) |
+| `kit.lora(id, strength=1.0)` | An entry for `addons=`. |
+| `kit.controlnet(id, image, strength=1.0, start=0.0, end=1.0, mode=None)` | An entry for `addons=`. `image` is the control map (a picture, a path or a `Result`); `mode` is for a union ControlNet, one of its `modes`. |
+| `kit.ip_adapter(id, image, strength=0.6)` | An entry for `addons=`; `image` is the reference picture. |
+| `kit.save_image(img, name=None)` | Saves a picture as an output (PNG; `.jpg` or `.webp` when the name says so). Returns its path. |
+| `kit.save_video(frames, fps, name=None)` | Saves frames (pictures, all one size) as an MP4 output, through OVS's ffmpeg. `fps` 1 to 240. |
+| `kit.save_audio(samples, rate, name=None)` | Saves samples (floats -1 to 1, or int16) as a 16-bit WAV output. |
+| `kit.open(path)` | A picture from a file, turned the way its EXIF says. |
+| `kit.fit(img, w, h, fill=(0, 0, 0))`, `kit.canny(img)`, `kit.softedge(img)`, `kit.normal_from_depth(depth)` | The control-map helpers `make_control_map` uses. |
+| `kit.report` | `progress(f)` (0 to 1), `message(text)`, `check()` (stops here once the run is cancelled). |
+| `kit.out` | The run's output folder. |
+| `kit.pipe(model)`, `kit.parts(model)`, `kit.decode(model, latents)` | Low level: a model's diffusers pipeline, its loaded parts, its family's `decode` (an error when it has none). |
+
+- **Outputs** are every file `save_*` wrote, in order; when `pipeline` returns a list of saved paths, only those.
+  Saving nothing is an error. A name is a file name only (`"../x"` becomes `_x.png` in the output folder); a name
+  used twice gets `-2`.
+- **Add-ons** per `kit.run`: up to 5 LoRAs, one ControlNet and one IP-Adapter, as in `generate`, with the same
+  strengths (`get_guide("addons")`). A ControlNet's map is fitted to the run's size with black bars (the flat normal for a
+  union ControlNet's `mode="normal"`); for another normal-map ControlNet, fit the map yourself first:
+  `kit.fit(normal, w, h, fill=(128, 128, 255))`.
+- **Detectors** (`depth-anything-v2-small`, `dwpose`, `vitpose`: models without a family) run on their own,
+  outside the engine; `kit.run` waits for them, and they take no add-ons. Depth Anything makes a control map from
+  `{"kind": "depth", "image": picture}` (or `"normal"`); a pose detector from `{"image": picture}`. For masks,
+  cut-outs, object removal and captions use the VFX and caption tools, not a pipeline.
+- **`kit.pipe` and `kit.parts`** give objects that are only good until another model runs: call it again after
+  another model's `kit.run` or a detector's step. Their parts are where this PC's run puts them: on a PC where the
+  model does not fit the GPU (`fit: "tight"` in `list_models`) some sit in system memory, and a direct call can fail.
+  They are shared with the pipeline's later steps, so put back anything you change (a part's dtype or device). When
+  the pipeline ends (done or failed), OVS drops the parts the code got this way, so the next run loads them again,
+  clean (a few seconds); `kit.run` steps keep theirs loaded. Never call `from_pipe` or `.to(...)` on a pipe from
+  `kit.pipe` (they cast or move every shared part): build another pipeline with its class over `pipe.components`, as
+  the refine example below does. Use `kit.run` whenever the model's own inputs can do it.
+
+## Examples
+
+**A photo's shape, a new picture** (photo → depth → SDXL with the ControlNet Union in depth mode). SDXL is brought in
+from Hugging Face (`get_guide("bring-models-in")`); its id is the one `list_models` shows.
+
+```python
+import math
+
+SDXL = "hf--stabilityai--stable-diffusion-xl-base-1.0"
+UNION = "hf--xinsir--controlnet-union-sdxl-1.0"
+SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its form in list_models)
+
+def pipeline(kit, inputs):
+    photo = kit.open(inputs["photo"])
+    ratio = photo.width / photo.height
+    shape = min(SHAPES, key=lambda s: abs(math.log(SHAPES[s] / ratio)))  # the nearest: little or no black bars
+    depth = kit.run("depth-anything-v2-small", {"kind": "depth", "image": inputs["photo"]})
+    net = kit.controlnet(UNION, depth, strength=0.8, mode="depth")
+    made = kit.run(SDXL, {"prompt": inputs["prompt"], "aspect": shape, "seed": inputs["seed"]}, addons=[net])
+    kit.save_image(made.image(), "picture.png")
+```
+
+`run_pipeline({code, name: "Photo shape", models: ["depth-anything-v2-small", "hf--stabilityai--stable-diffusion-xl-base-1.0"],
+addons: ["hf--xinsir--controlnet-union-sdxl-1.0"], inputs: {photo: {"asset": "<id>"}, prompt: "..."}})`.
+
+**Generate, then refine** (a picture, then the same model again over it at a low strength, with diffusers' image to
+image pipeline built over the loaded parts).
+
+```python
+SDXL = "hf--stabilityai--stable-diffusion-xl-base-1.0"
+
+def pipeline(kit, inputs):
+    import inspect
+    import torch
+    from diffusers import StableDiffusionXLImg2ImgPipeline as Img2Img
+
+    first = kit.run(SDXL, {"prompt": inputs["prompt"], "aspect": "16:9", "seed": inputs["seed"]})
+    base = kit.pipe(SDXL)  # after the run: this model's loaded parts
+    # The class over the same parts moves and casts nothing (from_pipe would cast them all to float32).
+    takes = inspect.signature(Img2Img.__init__).parameters
+    refine = Img2Img(**{k: v for k, v in base.components.items() if k in takes})
+    vae_dtype = base.vae.dtype
+    try:
+        with torch.no_grad():
+            out = refine(
+                prompt=inputs["prompt"], image=first.image(), strength=0.3, num_inference_steps=30,
+                generator=torch.Generator("cpu").manual_seed(inputs["seed"]),
+            )
+    finally:
+        base.vae.to(vae_dtype)  # diffusers may change the decoder's precision: put it back
+    kit.save_image(out.images[0], "refined.png")
+```
+
+**Frames into a video** (one picture, then a slow 3-second zoom into it, at 24 frames a second).
+
+```python
+def pipeline(kit, inputs):
+    still = kit.run("z-image-turbo", {"prompt": inputs["prompt"], "aspect": "16:9", "seed": inputs["seed"]}).image()
+    w, h = still.size
+    frames = []
+    for i in range(72):
+        kit.report.progress(i / 72)
+        zoom = 1 + 0.15 * i / 71
+        cw, ch = int(w / zoom), int(h / zoom)
+        box = ((w - cw) // 2, (h - ch) // 2, (w + cw) // 2, (h + ch) // 2)
+        frames.append(still.crop(box).resize((w, h)))
+    kit.save_video(frames, 24, "zoom.mp4")
+```
+
+## Keeping it: techniques
+
+- **Save** a result the user liked: `save_technique({name, description, from: {asset}})`. It takes the card's code,
+  models and add-ons, and makes the form from its inputs: an asset input becomes a picture or video to choose, text
+  and numbers become fields with the card's values as defaults, and the seed is left out. Or save from parts:
+  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `list_models` writes a
+  model's inputs (`{id, type: text | choice | integer | number | asset, label, required?, default?, options?, min?,
+  max?, accepts?, hint?}`, up to 32). The description says in a sentence what it does and what it needs.
+- A name that exists is refused (`TechniqueExists`). `overwrite: true` saves its next version and keeps the old ones:
+  ask the user before replacing one they made.
+- **List** them with `list_techniques`: each one's form, models, add-ons, `missing` (what is not installed here, and
+  how to install it), and the open project's `pin`. `list_techniques({technique})` adds that version's code.
+- **Run** one with `run_technique({technique, inputs})` (`technique`: its id or its name): an asset input takes an
+  asset id; defaults fill the rest. It answers a job, with `technique` (the version that ran) and `tell` (what to tell the user). The first run in a project
+  pins that version for the project, so later runs stay the same even when the technique is saved again;
+  `updateAvailable` says a newer one exists, and `update_technique` moves the project to it (offer it, do not do it
+  unasked).
+- **Refusals.** `TechniqueNeedsModels` lists each install. When only add-ons are missing, `withoutMissing: true` (only
+  after the user agreed) runs without them. The code's `kit.lora`, `kit.controlnet` or `kit.ip_adapter` call for a
+  left-out add-on then fails ("did not declare"), so ask for an add-on the technique can do without like this:
+
+  ```python
+  try:
+      extra = [kit.lora("hf--nerijs--pixel-art-xl", 0.8)]
+  except RuntimeError:  # left out with withoutMissing
+      extra = []
+  ```
+
+  `MissingInput` names the input to give.
+- `make_again` on a technique's result runs the code of the version that made it; when that version is gone, the code
+  on the card (the answer's `technique.note` is `versionGone`).
+- `rename_technique({technique, name})` changes the name only (the id stays): when the user asks. Only the user deletes
+  techniques.

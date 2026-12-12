@@ -1,0 +1,792 @@
+//! Picking each part's variant for this PC and the quality setting (spec 2026-12-09-model-engine-design.md).
+//! Pure: no I/O. The installer calls [`pick_install`]; each run calls [`pick_run`] with what is installed.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::family::{Family, Precision, Role, Variant};
+use super::recipe::ModelFiles;
+use super::sysinfo::SystemInfo;
+
+const EPS: f64 = 1e-9;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    Best,
+    #[default]
+    Balanced,
+    Fastest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Budget {
+    pub vram_gb: f64,
+    pub ram_gb: f64,
+}
+
+/// GPU memory a pick leaves free: CUDA's own context and fragmentation (an 8.0 GB part does not fit an 8 GB card).
+pub const VRAM_MARGIN_GB: f64 = 1.0;
+/// GPU memory the desktop and other apps usually hold (the screen, a browser): taken off a card planned for ahead.
+pub const DESKTOP_ALLOWANCE_GB: f64 = 0.8;
+
+/// The GPU memory a pick plans with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Vram {
+    /// Planning ahead (the install, the store's verdict): a card of this size, the desktop's share taken.
+    Card(f64),
+    /// A run now: the GPU's free memory plus what the engine itself holds (it moves its own parts).
+    FreeNow { free_gb: f64, held_gb: f64 },
+}
+
+/// The one budget rule: what `v` has, less [`VRAM_MARGIN_GB`] (and a card less [`DESKTOP_ALLOWANCE_GB`]).
+pub fn vram_budget(v: Vram) -> f64 {
+    let have = match v {
+        Vram::Card(card_gb) => card_gb - DESKTOP_ALLOWANCE_GB,
+        Vram::FreeNow { free_gb, held_gb } => free_gb + held_gb,
+    };
+    (have - VRAM_MARGIN_GB).max(0.0)
+}
+
+/// The card a budget of `budget_gb` needs: the inverse of [`vram_budget`] for [`Vram::Card`].
+pub fn card_for(budget_gb: f64) -> f64 {
+    budget_gb + VRAM_MARGIN_GB + DESKTOP_ALLOWANCE_GB
+}
+
+/// Why no pick could be made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PickError {
+    /// A part has no variant installed (an install from before families, or a damaged record).
+    NotInstalled(String),
+    /// What does not fit on the GPU does not fit the RAM models may use either.
+    NoRoom(String),
+}
+
+impl std::fmt::Display for PickError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PickError::NotInstalled(s) | PickError::NoRoom(s) => f.write_str(s),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Place {
+    Gpu,
+    RamThenGpu,
+    Offload,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chosen {
+    pub variant: String,
+    pub place: Place,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunPick {
+    pub parts: BTreeMap<String, Chosen>,
+    pub slow: bool,
+}
+
+/// One part's allowed variants (best rank first) and where it stands.
+struct Slot<'a> {
+    name: &'a str,
+    role: Role,
+    allowed: Vec<&'a Variant>,
+    at: usize,
+}
+
+impl Slot<'_> {
+    fn vram(&self) -> f64 {
+        self.allowed[self.at].vram_gb
+    }
+}
+
+fn fits(need: f64, have: f64) -> bool {
+    need <= have + EPS
+}
+
+/// `installed`: part -> variant ids present; `None` means every variant counts (install time).
+fn slots<'a>(
+    f: &'a Family,
+    installed: Option<&BTreeMap<String, Vec<String>>>,
+    q: Quality,
+) -> Result<Vec<Slot<'a>>, PickError> {
+    let mut out = Vec::new();
+    for (name, part) in &f.parts {
+        let mut allowed: Vec<&Variant> = part
+            .variants
+            .iter()
+            .filter(|v| {
+                installed.is_none_or(|m| m.get(name).is_some_and(|ids| ids.contains(&v.id)))
+            })
+            .collect();
+        if allowed.is_empty() {
+            return Err(PickError::NotInstalled(format!(
+                "{name}: no variant installed"
+            )));
+        }
+        allowed.sort_by_key(|v| v.precision.rank());
+        if q == Quality::Best
+            && allowed
+                .iter()
+                .any(|v| v.precision.rank() <= Precision::Q8.rank())
+        {
+            allowed.retain(|v| v.precision.rank() <= Precision::Q8.rank());
+        }
+        let at = if q == Quality::Fastest {
+            let mut best = 0;
+            for (i, v) in allowed.iter().enumerate() {
+                if v.vram_gb < allowed[best].vram_gb {
+                    best = i;
+                }
+            }
+            best
+        } else {
+            0
+        };
+        out.push(Slot {
+            name,
+            role: part.role,
+            allowed,
+            at,
+        });
+    }
+    Ok(out)
+}
+
+/// Step the part with the largest VRAM that can go to a later allowed variant needing less. Decoders never step.
+fn step(s: &mut [Slot]) -> bool {
+    let mut pick: Option<(usize, usize)> = None;
+    for (i, slot) in s.iter().enumerate() {
+        if slot.role == Role::Decoder {
+            continue;
+        }
+        let cur = slot.vram();
+        let Some(next) =
+            (slot.at + 1..slot.allowed.len()).find(|&j| slot.allowed[j].vram_gb < cur - EPS)
+        else {
+            continue;
+        };
+        if pick.is_none_or(|(p, _)| cur > s[p].vram() + EPS) {
+            pick = Some((i, next));
+        }
+    }
+    match pick {
+        Some((i, next)) => {
+            s[i].at = next;
+            true
+        }
+        None => false,
+    }
+}
+
+fn largest_encoder(s: &[Slot]) -> f64 {
+    s.iter()
+        .filter(|x| x.role == Role::Encoder)
+        .map(|x| x.vram())
+        .fold(0.0, f64::max)
+}
+
+fn rest_total(s: &[Slot]) -> f64 {
+    s.iter()
+        .filter(|x| x.role != Role::Encoder)
+        .map(|x| x.vram())
+        .sum()
+}
+
+/// The pick for budget `b`; with it, why it cannot run when the parts that wait in or stream from RAM do not fit the RAM
+/// models may use either (the variants are then the smallest the rule steps to).
+fn solve(mut s: Vec<Slot>, b: Budget) -> (RunPick, Option<PickError>) {
+    loop {
+        let total: f64 = s.iter().map(|x| x.vram()).sum();
+        if fits(total, b.vram_gb) {
+            return (finish(&s, |_| Place::Gpu, false), None);
+        }
+        let enc_ram: f64 = s
+            .iter()
+            .filter(|x| x.role == Role::Encoder)
+            .map(|x| x.vram())
+            .sum();
+        if fits(largest_encoder(&s), b.vram_gb)
+            && fits(rest_total(&s), b.vram_gb)
+            && fits(enc_ram, b.ram_gb)
+        {
+            let pick = finish(
+                &s,
+                |x| {
+                    if x.role == Role::Encoder {
+                        Place::RamThenGpu
+                    } else {
+                        Place::Gpu
+                    }
+                },
+                false,
+            );
+            return (pick, None);
+        }
+        if !step(&mut s) {
+            let enc_fits = fits(largest_encoder(&s), b.vram_gb);
+            let pick = finish(
+                &s,
+                |x| match x.role {
+                    Role::Denoiser => Place::Offload,
+                    Role::Encoder if enc_fits => Place::RamThenGpu,
+                    Role::Encoder => Place::Offload,
+                    _ => Place::Gpu,
+                },
+                true,
+            );
+            // Parked and offloaded parts live in RAM.
+            let in_ram: Vec<&Slot> = s
+                .iter()
+                .filter(|x| pick.parts[x.name].place != Place::Gpu)
+                .collect();
+            let need: f64 = in_ram.iter().map(|x| x.vram()).sum();
+            let why = (!fits(need, b.ram_gb)).then(|| {
+                let names: Vec<&str> = in_ram.iter().map(|x| x.name).collect();
+                PickError::NoRoom(format!(
+                    "not enough memory: {} must wait in system RAM ({need:.1} GB) and models may use {:.1} GB of it",
+                    names.join(" and "),
+                    b.ram_gb
+                ))
+            });
+            return (pick, why);
+        }
+    }
+}
+
+fn finish(s: &[Slot], place: impl Fn(&Slot) -> Place, slow: bool) -> RunPick {
+    RunPick {
+        parts: s
+            .iter()
+            .map(|x| {
+                (
+                    x.name.to_string(),
+                    Chosen {
+                        variant: x.allowed[x.at].id.clone(),
+                        place: place(x),
+                    },
+                )
+            })
+            .collect(),
+        slow,
+    }
+}
+
+/// The variant to download for each part (part -> variant id). When even the smallest do not fit GPU and RAM, those
+/// smallest (what a run tries; [`pick_run`] then says what does not fit).
+/// Precondition: every part has at least one variant (`load_families` rejects a family that does not); a part
+/// without one gives an empty map.
+pub fn pick_install(f: &Family, b: Budget, q: Quality) -> BTreeMap<String, String> {
+    debug_assert!(f.parts.values().all(|p| !p.variants.is_empty()));
+    let Ok(s) = slots(f, None, q) else {
+        return BTreeMap::new();
+    };
+    solve(s, b)
+        .0
+        .parts
+        .into_iter()
+        .map(|(k, c)| (k, c.variant))
+        .collect()
+}
+
+/// The variant and place for each part among those installed; `Err` names a part with none installed, or the parts
+/// that fit neither the GPU nor the RAM models may use.
+pub fn pick_run(
+    f: &Family,
+    installed: &BTreeMap<String, Vec<String>>,
+    b: Budget,
+    q: Quality,
+) -> Result<RunPick, PickError> {
+    match solve(slots(f, Some(installed), q)?, b) {
+        (pick, None) => Ok(pick),
+        (_, Some(e)) => Err(e),
+    }
+}
+
+/// The smallest GPU budget (see [`vram_budget`]) the family runs in at this quality without offloading.
+/// Precondition: every part has at least one variant (`load_families` rejects a family that does not); a part
+/// without one gives 0.0.
+pub fn need_gb(f: &Family, q: Quality) -> f64 {
+    debug_assert!(f.parts.values().all(|p| !p.variants.is_empty()));
+    let Ok(mut s) = slots(f, None, q) else {
+        return 0.0;
+    };
+    let req = |s: &[Slot]| {
+        let total: f64 = s.iter().map(|x| x.vram()).sum();
+        largest_encoder(s).max(rest_total(s)).min(total)
+    };
+    let mut need = req(&s);
+    while step(&mut s) {
+        need = need.min(req(&s));
+    }
+    need
+}
+
+/// What the user chose that shapes a pick: the quality, and the share of system RAM models may use.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Prefs {
+    pub quality: Quality,
+    pub ram_share: f64,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            quality: Quality::default(),
+            ram_share: crate::settings::DEFAULT_RAM_SHARE,
+        }
+    }
+}
+
+impl From<&crate::settings::Settings> for Prefs {
+    fn from(s: &crate::settings::Settings) -> Self {
+        Prefs {
+            quality: s.model_quality,
+            ram_share: s.engine_ram_share,
+        }
+    }
+}
+
+/// What installing a family on this PC takes: the variants picked, the files to fetch and their size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InstallPlan {
+    /// Part -> picked variant id.
+    pub picks: BTreeMap<String, String>,
+    /// Exactly what the picked variants' `files` say (identical lists once; the same repository and commit in one entry).
+    pub files: Vec<ModelFiles>,
+    /// Download size of the picked variants (a variant that shares files with another counts them once).
+    pub disk_gb: f64,
+    /// The smallest card the family runs on at this quality without offloading: [`need_gb`] as a card ([`card_for`]).
+    pub need_gb: f64,
+}
+
+/// The variants to install for `sys`'s GPU and RAM at the user's `prefs`, and what that downloads. Planned with the
+/// card's budget ([`vram_budget`] of [`Vram::Card`]), as a run on it will find the GPU.
+pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
+    let q = prefs.quality;
+    let b = Budget {
+        vram_gb: vram_budget(Vram::Card(sys.gpu.vram_gb)),
+        ram_gb: sys.ram_gb * prefs.ram_share,
+    };
+    let picks = pick_install(f, b, q);
+    let mut seen: Vec<&ModelFiles> = Vec::new();
+    let mut disk_gb = 0.0;
+    let mut files = Vec::new();
+    for (part, id) in &picks {
+        let Some(v) = f
+            .parts
+            .get(part)
+            .and_then(|p| p.variants.iter().find(|v| &v.id == id))
+        else {
+            continue;
+        };
+        if !seen.contains(&&v.files) {
+            seen.push(&v.files);
+            disk_gb += v.disk_gb;
+            files.push(v.files.clone());
+        }
+    }
+    InstallPlan {
+        picks,
+        files,
+        disk_gb,
+        need_gb: card_for(need_gb(f, q)),
+    }
+}
+
+/// `list` with each repository and commit once: its `allow` patterns joined (empty `allow` = all files).
+pub fn merge_files(list: impl IntoIterator<Item = ModelFiles>) -> Vec<ModelFiles> {
+    let mut out: Vec<ModelFiles> = Vec::new();
+    for f in list {
+        match out
+            .iter_mut()
+            .find(|o| o.repo == f.repo && o.revision == f.revision)
+        {
+            None => out.push(f),
+            Some(o) => {
+                o.gated |= f.gated;
+                if o.allow.is_empty() {
+                } else if f.allow.is_empty() {
+                    o.allow.clear();
+                } else {
+                    for a in f.allow {
+                        if !o.allow.contains(&a) {
+                            o.allow.push(a);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::family::Part;
+
+    fn var(id: &str, p: Precision, vram: f64) -> Variant {
+        Variant {
+            id: id.into(),
+            precision: p,
+            format: "safetensors".into(),
+            files: ModelFiles {
+                repo: "a/b".into(),
+                allow: vec![],
+                revision: None,
+                gated: false,
+            },
+            file: None,
+            vram_gb: vram,
+            disk_gb: vram,
+        }
+    }
+
+    fn family() -> Family {
+        let mut parts = BTreeMap::new();
+        parts.insert(
+            "text_encoder".to_string(),
+            Part {
+                role: Role::Encoder,
+                precision: None,
+                variants: vec![
+                    var("bf16", Precision::Bf16, 8.0),
+                    var("fp8", Precision::Fp8, 4.0),
+                ],
+            },
+        );
+        parts.insert(
+            "transformer".to_string(),
+            Part {
+                role: Role::Denoiser,
+                precision: None,
+                variants: vec![
+                    var("bf16", Precision::Bf16, 12.5),
+                    var("fp8", Precision::Fp8, 6.3),
+                    var("q8", Precision::Q8, 6.8),
+                    var("q4", Precision::Q4, 4.2),
+                ],
+            },
+        );
+        parts.insert(
+            "vae".to_string(),
+            Part {
+                role: Role::Decoder,
+                precision: None,
+                variants: vec![var("bf16", Precision::Bf16, 0.4)],
+            },
+        );
+        Family {
+            id: "demo".into(),
+            name: "Demo".into(),
+            parts,
+            packages: vec![],
+            pipeline: None,
+            task: None,
+            addons: None,
+            generated: false,
+            dir: Default::default(),
+        }
+    }
+
+    fn b(vram: f64) -> Budget {
+        Budget {
+            vram_gb: vram,
+            ram_gb: 64.0,
+        }
+    }
+
+    fn at(r: &RunPick, part: &str) -> (String, Place) {
+        let c = &r.parts[part];
+        (c.variant.clone(), c.place)
+    }
+
+    fn all_installed(f: &Family) -> BTreeMap<String, Vec<String>> {
+        f.parts
+            .iter()
+            .map(|(k, p)| (k.clone(), p.variants.iter().map(|v| v.id.clone()).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn balanced_on_32_gb_keeps_everything_bf16_on_the_gpu() {
+        let f = family();
+        let r = pick_run(&f, &all_installed(&f), b(32.0), Quality::Balanced).unwrap();
+        for p in ["text_encoder", "transformer", "vae"] {
+            assert_eq!(at(&r, p), ("bf16".to_string(), Place::Gpu));
+        }
+        assert!(!r.slow);
+    }
+
+    #[test]
+    fn balanced_on_8_gb_parks_the_encoder_before_going_below_fp8() {
+        let f = family();
+        let r = pick_run(&f, &all_installed(&f), b(8.0), Quality::Balanced).unwrap();
+        assert_eq!(at(&r, "transformer"), ("fp8".to_string(), Place::Gpu));
+        assert_eq!(
+            at(&r, "text_encoder"),
+            ("bf16".to_string(), Place::RamThenGpu)
+        );
+        assert_eq!(at(&r, "vae").1, Place::Gpu);
+        assert!(!r.slow);
+    }
+
+    #[test]
+    fn balanced_on_6_gb_goes_to_q4_and_an_fp8_encoder() {
+        let f = family();
+        let r = pick_run(&f, &all_installed(&f), b(6.0), Quality::Balanced).unwrap();
+        assert_eq!(at(&r, "transformer"), ("q4".to_string(), Place::Gpu));
+        assert_eq!(
+            at(&r, "text_encoder"),
+            ("fp8".to_string(), Place::RamThenGpu)
+        );
+        assert!(!r.slow);
+    }
+
+    #[test]
+    fn best_on_6_gb_never_goes_below_q8_and_offloads() {
+        let f = family();
+        let r = pick_run(&f, &all_installed(&f), b(6.0), Quality::Best).unwrap();
+        assert_eq!(at(&r, "transformer"), ("fp8".to_string(), Place::Offload));
+        assert_eq!(
+            at(&r, "text_encoder"),
+            ("fp8".to_string(), Place::RamThenGpu)
+        );
+        assert!(r.slow);
+    }
+
+    #[test]
+    fn fastest_on_32_gb_takes_the_smallest() {
+        let f = family();
+        let r = pick_run(&f, &all_installed(&f), b(32.0), Quality::Fastest).unwrap();
+        assert_eq!(at(&r, "transformer"), ("q4".to_string(), Place::Gpu));
+        assert_eq!(at(&r, "text_encoder"), ("fp8".to_string(), Place::Gpu));
+        assert_eq!(at(&r, "vae").1, Place::Gpu);
+    }
+
+    #[test]
+    fn run_uses_only_installed_variants() {
+        let f = family();
+        let inst: BTreeMap<String, Vec<String>> = f
+            .parts
+            .keys()
+            .map(|k| (k.clone(), vec!["bf16".to_string()]))
+            .collect();
+        let r = pick_run(&f, &inst, b(8.0), Quality::Balanced).unwrap();
+        assert_eq!(at(&r, "transformer"), ("bf16".to_string(), Place::Offload));
+        assert_eq!(at(&r, "text_encoder").1, Place::RamThenGpu);
+        assert!(r.slow);
+    }
+
+    #[test]
+    fn a_part_with_nothing_installed_is_an_error() {
+        let f = family();
+        let mut inst = all_installed(&f);
+        inst.remove("transformer");
+        let e = pick_run(&f, &inst, b(8.0), Quality::Balanced).unwrap_err();
+        assert!(
+            matches!(&e, PickError::NotInstalled(s) if s.contains("transformer")),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn one_budget_rule_ahead_and_now() {
+        // Ahead: the card less the desktop's share and the margin.
+        assert!((vram_budget(Vram::Card(8.0)) - 6.2).abs() < 1e-9);
+        // Now: free memory plus what the engine holds, less the margin.
+        let now = Vram::FreeNow {
+            free_gb: 3.3,
+            held_gb: 14.7,
+        };
+        assert!((vram_budget(now) - 17.0).abs() < 1e-9);
+        assert_eq!(vram_budget(Vram::Card(1.0)), 0.0);
+        // The store's need is a card, and that card's budget runs the family without offloading.
+        let f = family();
+        for q in [Quality::Best, Quality::Balanced, Quality::Fastest] {
+            let card = install_plan(
+                &f,
+                &pc(32.0, 64.0),
+                Prefs {
+                    quality: q,
+                    ..Prefs::default()
+                },
+            )
+            .need_gb;
+            let r = pick_run(&f, &all_installed(&f), b(vram_budget(Vram::Card(card))), q).unwrap();
+            assert!(!r.slow, "{q:?}: {r:?}");
+            assert!(
+                r.parts.values().all(|c| c.place != Place::Offload),
+                "{q:?}: {r:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn install_picks_by_gpu() {
+        let f = family();
+        let p = pick_install(&f, b(32.0), Quality::Balanced);
+        assert!(p.values().all(|v| v == "bf16"), "{p:?}");
+        let p = pick_install(&f, b(8.0), Quality::Balanced);
+        assert_eq!(p["transformer"], "fp8");
+        let p = pick_install(&f, b(6.0), Quality::Balanced);
+        assert_eq!(p["transformer"], "q4");
+        assert_eq!(p["text_encoder"], "fp8");
+    }
+
+    #[test]
+    fn need_is_the_smallest_that_runs_without_offload() {
+        let f = family();
+        assert!((need_gb(&f, Quality::Balanced) - 4.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_decoder_with_several_variants_never_steps_down() {
+        let mut f = family();
+        f.parts
+            .get_mut("vae")
+            .unwrap()
+            .variants
+            .push(var("q4", Precision::Q4, 0.2));
+        let r = pick_run(&f, &all_installed(&f), b(6.0), Quality::Balanced).unwrap();
+        assert_eq!(at(&r, "vae"), ("bf16".to_string(), Place::Gpu));
+        assert_eq!(at(&r, "transformer").0, "q4");
+        assert_eq!(pick_install(&f, b(6.0), Quality::Balanced)["vae"], "bf16");
+    }
+
+    #[test]
+    fn ram_can_be_the_limit_so_the_solver_steps_instead_of_parking() {
+        let f = family();
+        let inst = all_installed(&f);
+        let roomy = pick_run(&f, &inst, b(8.0), Quality::Balanced).unwrap();
+        assert_eq!(
+            at(&roomy, "text_encoder"),
+            ("bf16".to_string(), Place::RamThenGpu)
+        );
+        let tight = Budget {
+            vram_gb: 8.0,
+            ram_gb: 4.0,
+        };
+        let r = pick_run(&f, &inst, tight, Quality::Balanced).unwrap();
+        assert_eq!(
+            at(&r, "text_encoder"),
+            ("fp8".to_string(), Place::RamThenGpu)
+        );
+        assert_eq!(at(&r, "transformer"), ("fp8".to_string(), Place::Gpu));
+        assert!(!r.slow);
+    }
+
+    #[test]
+    fn install_at_best_never_picks_below_q8() {
+        let f = family();
+        let p = pick_install(&f, b(6.0), Quality::Best);
+        assert_eq!(p["transformer"], "fp8");
+        assert_eq!(p["text_encoder"], "fp8");
+        assert_eq!(p["vae"], "bf16");
+    }
+
+    #[test]
+    fn need_at_best_and_fastest() {
+        let f = family();
+        // Best: transformer stops at fp8 6.3 (q8 6.8 is bigger, q4 dropped), encoder fp8 4.0: max(4.0, 6.3 + 0.4) = 6.7.
+        assert!((need_gb(&f, Quality::Best) - 6.7).abs() < 1e-9);
+        // Fastest starts at the smallest: encoder fp8 4.0, q4 4.2 + vae 0.4 = 4.6, nothing smaller to step to.
+        assert!((need_gb(&f, Quality::Fastest) - 4.6).abs() < 1e-9);
+    }
+
+    fn pc(vram: f64, ram: f64) -> SystemInfo {
+        SystemInfo {
+            os: "windows".into(),
+            gpu: crate::models::gpu::Gpu {
+                vendor: "nvidia".into(),
+                name: "RTX".into(),
+                vram_gb: vram,
+            },
+            ram_gb: ram,
+            free_disk_gb: 300.0,
+        }
+    }
+
+    #[test]
+    fn installing_plans_with_the_card_less_the_margin_and_the_desktops_share() {
+        let f = family();
+        // An 8 GB card plans with 8 - 1.0 - 0.8 = 6.2 GB: the encoder steps to fp8 (4.0) and the transformer below
+        // fp8 (6.3 + 0.4 VAE = 6.7 > 6.2), past q8 (6.8, bigger) to q4 (4.2 + 0.4 = 4.6). The whole card (8 GB) would
+        // pick the fp8 transformer and the bf16 encoder, which a run on a real card (desktop and CUDA holding ~1.8 GB)
+        // can only offload.
+        let plan = install_plan(&f, &pc(8.0, 32.0), Prefs::default());
+        assert_eq!(plan.picks["transformer"], "q4", "{plan:?}");
+        assert_eq!(plan.picks["text_encoder"], "fp8", "{plan:?}");
+        // The card it needs: the smallest budget that runs without offloading (4.6) plus the same 1.8 GB.
+        assert!((plan.need_gb - 6.4).abs() < 1e-9, "{plan:?}");
+    }
+
+    #[test]
+    fn parts_that_fit_neither_the_gpu_nor_ram_are_an_error() {
+        let f = family();
+        let bf16: BTreeMap<String, Vec<String>> = f
+            .parts
+            .keys()
+            .map(|k| (k.clone(), vec!["bf16".to_string()]))
+            .collect();
+        // 8 GB of GPU: the bf16 transformer (12.5) streams from RAM and the bf16 encoder (8.0) waits there: 20.5 GB of
+        // RAM, and models may use 10.
+        let tight = Budget {
+            vram_gb: 8.0,
+            ram_gb: 10.0,
+        };
+        let e = pick_run(&f, &bf16, tight, Quality::Balanced)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("RAM") && e.contains("20.5"), "{e}");
+        // With room in RAM the same parts run, slowly.
+        assert!(pick_run(&f, &bf16, b(8.0), Quality::Balanced).unwrap().slow);
+        // Installing still picks the smallest variants (what a run would try first).
+        let p = pick_install(
+            &f,
+            Budget {
+                vram_gb: 3.0,
+                ram_gb: 2.0,
+            },
+            Quality::Balanced,
+        );
+        assert_eq!(
+            (p["transformer"].as_str(), p["text_encoder"].as_str()),
+            ("q4", "fp8")
+        );
+    }
+
+    #[test]
+    fn merging_files_joins_one_repository_once() {
+        let mf = |repo: &str, rev: &str, allow: &[&str]| ModelFiles {
+            repo: repo.into(),
+            allow: allow.iter().map(|s| s.to_string()).collect(),
+            revision: Some(rev.into()),
+            gated: false,
+        };
+        let merged = merge_files([
+            mf("a/b", "r1", &["x/*"]),
+            mf("c/d", "r1", &["f.gguf"]),
+            mf("a/b", "r1", &["y/*", "x/*"]),
+            mf("a/b", "r2", &["z/*"]),
+        ]);
+        assert_eq!(
+            merged,
+            vec![
+                mf("a/b", "r1", &["x/*", "y/*"]),
+                mf("c/d", "r1", &["f.gguf"]),
+                mf("a/b", "r2", &["z/*"]),
+            ]
+        );
+        // Everything of a repository stays everything.
+        let all = merge_files([mf("a/b", "r1", &[]), mf("a/b", "r1", &["x/*"])]);
+        assert!(all[0].allow.is_empty());
+    }
+}

@@ -1,0 +1,400 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Preview } from '../src/preview/Preview'
+import { useStudio } from '../src/store'
+import { buildFixture } from './fixtures'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('Preview', () => {
+  const posts: { url: string; body: any }[] = []
+  beforeEach(() => {
+    posts.length = 0
+    const fx = buildFixture()
+    useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId, playhead: 150, comments: [], selection: [] })
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      const u = String(url)
+      const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+      if (u === '/api/session') return ok({ mediaToken: 'tok en' })
+      if (init?.method === 'POST') {
+        posts.push({ url: u, body: JSON.parse(init.body ?? '{}') })
+        return ok({ comment: { id: 'cx' } })
+      }
+      return ok({ jobs: [], comments: [], history: { entries: [], runs: [] }, agents: [] })
+    })
+    HTMLMediaElement.prototype.pause = () => undefined
+    HTMLMediaElement.prototype.play = async () => undefined
+  })
+
+  it('stacks two proxy/original videos and a sandboxed scene iframe with the media token', async () => {
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const vids = [...container.querySelectorAll('video')]
+    // I2: media plays by asset id, so originals outside the project folder work too.
+    expect(vids[0]!.getAttribute('src')).toBe('/media/asset/a?variant=proxy&mt=tok%20en')
+    expect(vids[1]!.getAttribute('src')).toBe('/media/asset/b?variant=original&mt=tok%20en')
+    const frame = container.querySelector('iframe')!
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+    // A scene is see-through. The preview area is dark (color-scheme: dark) and the scene page is light; when the two
+    // differ the browser paints the frame opaque white over the footage, so the frame takes the page's scheme.
+    expect(frame.style.colorScheme).toBe('normal')
+    // C2: item duration and its props at load time ride along; the server adds the project fps/size. The page opens
+    // at the scene's own path with the token in it, so a folder scene's relative files load (motion graphics 2).
+    expect(frame.getAttribute('src')).toBe(`/media/__ovs__/tok%20en/scenes/title.tsx?scene=1&duration=200&props=${encodeURIComponent(JSON.stringify({ title: 'Hi' }))}`)
+    expect(screen.getByText('Hello')).toBeTruthy()
+    // The seek runs in an effect that can land just after the videos mount.
+    await waitFor(() => expect(vids[0]!.currentTime).toBe(5))
+  })
+
+  it("a file written inside a folder scene reloads that scene (its index.html, main.js, style.css)", () => {
+    act(() => useStudio.getState().handleEvent({ type: 'scene', src: 'scenes/news/main.js', version: 'v9' }))
+    expect(useStudio.getState().sceneVersions['scenes/news']).toBe('v9')
+    expect(useStudio.getState().sceneVersions['scenes/news/main.js']).toBe('v9')
+  })
+
+  it('reloads a scene when its file is written again', async () => {
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
+    const before = container.querySelector('iframe')!.getAttribute('src')!
+    expect(before).not.toContain('&v=')
+    act(() => useStudio.getState().handleEvent({ type: 'scene', src: 'scenes/title.tsx', version: 'v2' }))
+    const after = container.querySelector('iframe')!.getAttribute('src')!
+    expect(after).toContain('&v=v2')
+    // Another scene's write leaves this one alone.
+    act(() => useStudio.getState().handleEvent({ type: 'scene', src: 'scenes/other.tsx', version: 'v3' }))
+    expect(container.querySelector('iframe')!.getAttribute('src')).toBe(after)
+  })
+
+  it('going back in a scene that seeks only forward opens it again, then shows the frame asked for', async () => {
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
+    const frame = container.querySelector('iframe')!
+    const sent: { frame: number }[] = []
+    const win = frame.contentWindow!
+    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    fireEvent.load(frame)
+    await waitFor(() => expect(sent).toHaveLength(1))
+    const first = sent[0]!.frame
+    const reply = (forwardOnly: boolean) =>
+      act(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'ovs:seeked', frame: first, forwardOnly }, source: win })))
+    reply(true)
+    const src = frame.getAttribute('src')!
+    act(() => useStudio.getState().setPlayhead(140))
+    await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('src')).toBe(`${src}&r=1`))
+    expect(sent).toHaveLength(1)
+    const again = container.querySelector('iframe')!
+    again.contentWindow!.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    fireEvent.load(again)
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]!.frame).toBe(first - 10)
+  })
+
+  it('stepping back frame by frame opens the page again once, when the steps stop', async () => {
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
+    const frame = container.querySelector('iframe')!
+    const sent: { frame: number }[] = []
+    const win = frame.contentWindow!
+    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    fireEvent.load(frame)
+    await waitFor(() => expect(sent).toHaveLength(1))
+    const first = sent[0]!.frame
+    act(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'ovs:seeked', frame: first, forwardOnly: true }, source: win })))
+    const src = frame.getAttribute('src')!
+    const playhead = useStudio.getState().playhead
+    for (let i = 1; i <= 5; i++) {
+      act(() => useStudio.getState().setPlayhead(playhead - i))
+      expect(container.querySelector('iframe')!.getAttribute('src')).toBe(src)
+    }
+    await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('src')).toBe(`${src}&r=1`))
+    const again = container.querySelector('iframe')!
+    again.contentWindow!.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    fireEvent.load(again)
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]!.frame).toBe(first - 5)
+  })
+
+  it('a page that can seek back is not reloaded', async () => {
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
+    const frame = container.querySelector('iframe')!
+    const sent: { frame: number }[] = []
+    const win = frame.contentWindow!
+    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    fireEvent.load(frame)
+    await waitFor(() => expect(sent).toHaveLength(1))
+    act(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'ovs:seeked', frame: sent[0]!.frame, forwardOnly: false }, source: win })))
+    const src = frame.getAttribute('src')
+    act(() => useStudio.getState().setPlayhead(140))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(container.querySelector('iframe')!.getAttribute('src')).toBe(src)
+  })
+
+  it('a scene just ahead is loaded hidden and shows at once when the playhead reaches it', async () => {
+    useStudio.setState({ playhead: 10 })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
+    const frame = container.querySelector('iframe')!
+    expect((frame.parentElement as HTMLElement).style.visibility).toBe('hidden')
+    act(() => useStudio.getState().setPlayhead(60))
+    const now = container.querySelector('iframe')!
+    expect(now).toBe(frame)
+    expect((now.parentElement as HTMLElement).style.visibility).not.toBe('hidden')
+  })
+
+  it('the transport is one glass group of icon buttons (named for screen readers), then the timecode', () => {
+    render(<Preview />)
+    const group = screen.getByRole('group', { name: 'Playback' })
+    const buttons = [...group.querySelectorAll('button')]
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame'])
+    for (const b of buttons) {
+      expect(b.querySelector('svg')).toBeTruthy()
+      expect(b.textContent).toBe('')
+      expect(b.title).toBe(b.getAttribute('aria-label'))
+    }
+  })
+
+  it('arrow keys step a frame, space toggles play, K pauses', async () => {
+    render(<Preview />)
+    const root = screen.getByTestId('preview')
+    fireEvent.keyDown(root, { key: 'ArrowRight' })
+    expect(useStudio.getState().playhead).toBe(151)
+    fireEvent.keyDown(root, { key: 'ArrowLeft' })
+    fireEvent.keyDown(root, { key: 'ArrowLeft' })
+    expect(useStudio.getState().playhead).toBe(149)
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
+    fireEvent.keyDown(root, { key: ' ' })
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+    fireEvent.keyDown(root, { key: 'k' })
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
+  })
+
+  it('Space plays from anywhere in the studio, not while typing, and only once on a focused button', () => {
+    const { container } = render(
+      <>
+        <Preview />
+        <textarea data-testid="msg" />
+        <button data-testid="other">Other</button>
+      </>,
+    )
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
+    fireEvent.keyDown(document.body, { key: ' ' })
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+    fireEvent.keyDown(screen.getByTestId('msg'), { key: ' ' })
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+    const ev = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    act(() => {
+      screen.getByTestId('other').dispatchEvent(ev)
+    })
+    expect(ev.defaultPrevented).toBe(true)
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
+    expect(container).toBeTruthy()
+  })
+
+  it('Play from the first frame keeps playing even when the first animation frame is stamped before the click', async () => {
+    useStudio.setState({ playhead: 0 })
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    render(<Preview />)
+    const t0 = performance.now()
+    fireEvent.click(screen.getByTestId('btn-play'))
+    // A frame timestamp is when the frame began, which can be just before the click.
+    act(() => void frames.shift()!(t0 - 5))
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+    expect(frames).toHaveLength(1)
+    act(() => void frames.shift()!(performance.now() + 1000))
+    expect(useStudio.getState().playhead).toBeGreaterThanOrEqual(30) // one second at 30 fps
+  })
+
+  it('Play at the end starts again from the beginning', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    useStudio.setState({ playhead: 400 }) // the fixture sequence ends at frame 400
+    render(<Preview />)
+    fireEvent.click(screen.getByTestId('btn-play'))
+    expect(useStudio.getState().playhead).toBe(0)
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+  })
+
+  it('the review tools sit in the playback bar (no band kept over the picture), and fold to the tool in use', () => {
+    localStorage.removeItem('ovs.previewTools')
+    const first = render(<Preview />)
+    const tools = screen.getByRole('toolbar', { name: 'Comment tools' })
+    expect(screen.getByTestId('preview-stage').contains(tools)).toBe(false)
+    expect(document.querySelector('.transport')!.contains(tools)).toBe(true)
+    // Icons, named for screen readers and on hover.
+    expect(screen.getByTestId('tool-pen').getAttribute('title')).toBe('Pen')
+    expect(screen.getByTestId('tool-pen').querySelector('svg')).not.toBeNull()
+    fireEvent.click(screen.getByTestId('tool-box'))
+    expect(screen.getByTestId('overlay').className).toContain('tool-box')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide tools' }))
+    // The others slide shut (out of reach, out of the accessibility tree), so the toolbar's width moves, never snaps.
+    expect(screen.getByTestId('tool-pen').hasAttribute('inert')).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Pen' })).toBeNull()
+    expect(screen.getByTestId('tool-box').getAttribute('aria-pressed')).toBe('true') // the tool in use stays in sight
+    first.unmount()
+    render(<Preview />) // remembered
+    expect(screen.getByTestId('tool-pen').hasAttribute('inert')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Show tools' }))
+    expect(screen.getByTestId('tool-pen').hasAttribute('inert')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Pen' })).toBeTruthy()
+    localStorage.removeItem('ovs.previewTools')
+  })
+
+  it('a volume control in the transport sets how loud the preview plays (not the clips), and mutes it', async () => {
+    localStorage.removeItem('ovs.previewVolume')
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const vids = [...container.querySelectorAll('video')]
+    const slider = screen.getByRole('slider', { name: 'Volume' }) as HTMLInputElement
+    expect(slider.value).toBe('1')
+    expect(vids[1]!.volume).toBeCloseTo(0.5, 2) // clipB is -6 dB
+    fireEvent.change(slider, { target: { value: '0.4' } })
+    await waitFor(() => expect(vids[1]!.volume).toBeCloseTo(0.2, 2))
+    expect(vids[0]!.volume).toBeCloseTo(0.4, 2)
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
+    await waitFor(() => expect(vids.every((v) => v.muted)).toBe(true))
+    expect(screen.getByRole('button', { name: 'Unmute' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }))
+    await waitFor(() => expect(vids[0]!.muted).toBe(false))
+    expect(localStorage.getItem('ovs.previewVolume')).toBe('0.4')
+    localStorage.removeItem('ovs.previewVolume')
+  })
+
+  it('boxes and pen strokes have a dark edge, so they show on white pictures too', () => {
+    render(<Preview />)
+    const ov = screen.getByTestId('overlay')
+    ov.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => ({}) })
+    fireEvent.click(screen.getByTestId('tool-box'))
+    fireEvent.mouseDown(ov, { clientX: 100, clientY: 50, button: 0 })
+    fireEvent.mouseMove(ov, { clientX: 200, clientY: 100 })
+    const shapes = [...ov.querySelectorAll('svg > *')].map((e) => e.getAttribute('class'))
+    expect(shapes).toEqual(['mark-halo', 'draft-region'])
+    fireEvent.mouseUp(ov, { clientX: 300, clientY: 150 })
+    fireEvent.click(screen.getByText('Cancel'))
+    fireEvent.click(screen.getByTestId('tool-pen'))
+    fireEvent.mouseDown(ov, { clientX: 100, clientY: 50, button: 0 })
+    fireEvent.mouseMove(ov, { clientX: 200, clientY: 100 })
+    expect([...ov.querySelectorAll('svg > path')].map((e) => e.getAttribute('class'))).toEqual(['mark-halo', 'draft-pen'])
+  })
+
+  it('a point comment shows a pin where it was clicked; Escape closes the box; Enter adds, Shift+Enter is a new line', async () => {
+    render(<Preview />)
+    const ov = screen.getByTestId('overlay')
+    ov.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => ({}) })
+    fireEvent.click(screen.getByTestId('tool-comment'))
+    fireEvent.mouseDown(ov, { clientX: 400, clientY: 100, button: 0 })
+    fireEvent.mouseUp(ov, { clientX: 400, clientY: 100 })
+    const pin = ov.querySelector('.draft-pin')
+    expect(pin).toBeTruthy()
+    expect([pin!.getAttribute('x1'), pin!.getAttribute('y1'), pin!.getAttribute('x2'), pin!.getAttribute('y2')]).toEqual(['0.4', '0.2', '0.4', '0.2'])
+    fireEvent.keyDown(screen.getByTestId('comment-text'), { key: 'Escape' })
+    expect(screen.queryByTestId('comment-form')).toBeNull()
+    expect(ov.querySelector('.draft-pin')).toBeNull()
+
+    fireEvent.mouseDown(ov, { clientX: 400, clientY: 100, button: 0 })
+    fireEvent.mouseUp(ov, { clientX: 400, clientY: 100 })
+    const box = screen.getByTestId('comment-text')
+    fireEvent.change(box, { target: { value: 'brighter' } })
+    expect(fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })).toBe(true)
+    expect(posts).toHaveLength(0)
+    expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false)
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]!.body.comment).toMatchObject({ text: 'brighter', region: { x: 0.4, y: 0.2, w: 0, h: 0 } })
+  })
+
+  it('a drag released outside the overlay still finishes (window mouseup)', async () => {
+    render(<Preview />)
+    const ov = screen.getByTestId('overlay')
+    ov.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => ({}) })
+    fireEvent.click(screen.getByTestId('tool-box'))
+    fireEvent.mouseDown(ov, { clientX: 100, clientY: 50, button: 0 })
+    fireEvent.mouseUp(document.body, { clientX: 300, clientY: 150 })
+    expect(screen.getByTestId('comment-form')).toBeTruthy()
+  })
+
+  it('submitting a boxed comment posts normalized region, item ids and captureFrame', async () => {
+    render(<Preview />)
+    const ov = screen.getByTestId('overlay')
+    ov.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => ({}) })
+    fireEvent.click(screen.getByTestId('tool-box'))
+    fireEvent.mouseDown(ov, { clientX: 100, clientY: 50, button: 0 })
+    fireEvent.mouseMove(ov, { clientX: 200, clientY: 100 })
+    fireEvent.mouseUp(ov, { clientX: 300, clientY: 150 })
+    fireEvent.change(screen.getByTestId('comment-text'), { target: { value: 'make it pop' } })
+    fireEvent.click(screen.getByTestId('comment-submit'))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    const b = posts[0]!.body
+    expect(posts[0]!.url).toBe('/api/comments')
+    expect(b.captureFrame).toBe(true)
+    expect(b.sequence).toBe(useStudio.getState().currentSequence)
+    expect(b.comment).toMatchObject({ at: 150, text: 'make it pop', region: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, drawing: null })
+    expect(b.comment.itemIds.sort()).toEqual(['cap1', 'clipA', 'scene1'])
+  })
+
+  it('plays a masked clip from its masked preview, and says so while it is being made', async () => {
+    const fx = buildFixture()
+    const project = structuredClone(fx.project)
+    project.assets.ka = { ...project.assets.a!, id: 'ka', path: 'generated/j/mask.mkv', proxy: null, hasAudio: false, role: 'mask', of: 'a', maskFromSec: 4, maskToSec: 8 }
+    const seqs = structuredClone(fx.sequences)
+    const clip = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    clip.mask = { asset: 'ka', invert: false, feather: 2, grow: 0 }
+    useStudio.setState({ project, sequences: seqs, currentSequence: fx.seqId })
+    let asks = 0
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = String(url)
+      const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+      if (u === '/api/session') return ok({ mediaToken: 'tok en' })
+      if (u.startsWith('/api/vfx/preview?')) {
+        expect(u).toBe('/api/vfx/preview?asset=a&mask=ka&invert=0&feather=2&grow=0')
+        return ok(asks++ === 0 ? { state: 'making', job: 'j1', key: 'k', path: 'cache/masked/k.webm' } : { state: 'ready', key: 'k', path: 'cache/masked/k.webm' })
+      }
+      return ok({})
+    })
+    const { container } = render(<Preview />)
+    expect(await screen.findByText('Preparing mask…')).toBeTruthy()
+    await waitFor(() => expect(container.querySelector('video[src^="/media/cache/masked/k.webm"]')).toBeTruthy(), { timeout: 4000 })
+    const v = container.querySelector('video[src^="/media/cache/masked/k.webm"]') as HTMLVideoElement
+    expect(v.getAttribute('src')).toBe('/media/cache/masked/k.webm?mt=tok%20en')
+    // The masked file starts at the mask's first second: source 5 s plays at 1 s.
+    await waitFor(() => expect(v.currentTime).toBe(1))
+    expect(screen.queryByText('Preparing mask…')).toBeNull()
+  })
+
+  it('a silent clip plays no sound (Subject on top copy, final review)', async () => {
+    const fx = buildFixture()
+    const seqs = structuredClone(fx.sequences)
+    const clip = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    clip.audio = false
+    useStudio.setState({ project: fx.project, sequences: seqs, currentSequence: fx.seqId })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    await waitFor(() => expect((container.querySelectorAll('video')[0] as HTMLVideoElement).muted).toBe(true))
+  })
+
+  it('a masked image shows its masked preview (final review)', async () => {
+    const fx = buildFixture()
+    const project = structuredClone(fx.project)
+    project.assets.img = { ...project.assets.a!, id: 'img', kind: 'image', path: 'media/logo.png', proxy: null, hasAudio: false }
+    project.assets.ki = { ...project.assets.a!, id: 'ki', kind: 'image', path: 'generated/j/mask.png', proxy: null, hasAudio: false, role: 'mask', of: 'img', maskFromSec: 0, maskToSec: 0 }
+    const seqs = structuredClone(fx.sequences)
+    const clip = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    clip.asset = 'img'
+    clip.mask = { asset: 'ki', invert: false, feather: 2, grow: 0 }
+    useStudio.setState({ project, sequences: seqs, currentSequence: fx.seqId })
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = String(url)
+      const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+      if (u === '/api/session') return ok({ mediaToken: 'tok en' })
+      if (u.startsWith('/api/vfx/preview?')) return ok({ state: 'ready', key: 'i', path: 'cache/masked/i.webm' })
+      return ok({})
+    })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('video[src^="/media/cache/masked/i.webm"]')).toBeTruthy())
+    expect(container.querySelector('img[src*="variant=original"]')).toBeNull()
+  })
+})

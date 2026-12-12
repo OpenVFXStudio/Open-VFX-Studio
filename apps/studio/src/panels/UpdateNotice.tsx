@@ -1,0 +1,57 @@
+// The update strip ("OVS x is ready", Restart to update / Later) and the what's-new dialog after an update (spec:
+// 2026-12-08-in-app-updates-design.md). A question, so the strip has the amber edge (DESIGN.md §5).
+import { useEffect, useRef } from 'react'
+import { useT } from '../i18n'
+import { useStudio } from '../store'
+import { closeWhatsNew, installUpdate, watchUpdates } from '../updates'
+import { Leave, useFocusBack } from '../ui/Leave'
+
+export function UpdateNotice() {
+  const m = useT()
+  const update = useStudio((s) => s.update)
+  const later = useStudio((s) => s.updateLater)
+  const news = useStudio((s) => s.whatsNew)
+  useEffect(() => watchUpdates(), [])
+  return (
+    <>
+      <Leave>
+        {update.kind === 'ready' && !later && (
+          <section role="region" aria-label={m.updates.region} className="recovery ask update-notice">
+            <div className="recovery-head">
+              <p>{m.updates.ready(update.version)}</p>
+              <span className="spacer" />
+              <button type="button" className="primary" onClick={() => void installUpdate()}>
+                {m.updates.restart}
+              </button>
+              <button type="button" onClick={() => useStudio.setState({ updateLater: true })}>
+                {m.updates.later}
+              </button>
+            </div>
+          </section>
+        )}
+      </Leave>
+      <Leave>{news && <WhatsNew version={news.version} notes={news.notes} />}</Leave>
+    </>
+  )
+}
+
+function WhatsNew({ version, notes }: { version: string; notes: string }) {
+  const m = useT()
+  const ref = useRef<HTMLButtonElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useFocusBack(box, () => ref.current)
+  const title = m.updates.whatsNew(version)
+  return (
+    <div className="dialog-backdrop" onClick={closeWhatsNew}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title} className="dialog whats-new" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && closeWhatsNew()}>
+        <h2>{title}</h2>
+        <div className="whats-new-notes scroll-area">{notes || m.updates.noNotes}</div>
+        <div className="confirm-actions">
+          <button ref={ref} type="button" onClick={closeWhatsNew}>
+            {m.updates.close}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

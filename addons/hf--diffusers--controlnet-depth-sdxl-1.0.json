@@ -1,0 +1,28 @@
+{
+  "id": "hf--diffusers--controlnet-depth-sdxl-1.0",
+  "name": "ControlNet Depth SDXL",
+  "kind": "controlnet",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "diffusers/controlnet-depth-sdxl-1.0",
+  "revision": "17bb97973f29801224cd66f192c5ffacf82648b4",
+  "page": "https://huggingface.co/diffusers/controlnet-depth-sdxl-1.0",
+  "files": [
+    {
+      "path": "config.json",
+      "sha256": "5cbf68b91bd3065716b88b9ef85785023fef6f59ffae2d5762b05553cef9450d",
+      "bytes": 1274
+    },
+    {
+      "path": "diffusion_pytorch_model.fp16.safetensors",
+      "sha256": "66a6813e6bd7270ecfe68206a59ddd605a011ae85321188376605c66e0a4f303",
+      "bytes": 2502139134
+    }
+  ],
+  "class": "ControlNetModel",
+  "licence": "openrail++",
+  "adult": false,
+  "trigger": []
+}

@@ -1,0 +1,3391 @@
+[
+  {
+    "name": "get_project",
+    "description": "Project settings, fps/size, sequences and assets.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_timeline",
+    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "endSec": {
+          "$ref": "#/properties/startSec"
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_frame",
+    "description": "Renders one frame of the sequence as a PNG image.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "required": [
+        "atSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_assets",
+    "description": "Imported media assets.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "import_media",
+    "description": "Imports media files (absolute paths) into the project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_pending_edits",
+    "description": "Review comments from the user (pending or sent, not resolved) with the frame each points at.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_recovery",
+    "description": "What a crash of Open VFX Studio left behind: agent runs it interrupted (with the steps they got done), renders it stopped, recordings that never finished (the user puts them on the timeline or deletes them in OVS), and crash reports. Call it when you connect. Says what to do next.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "resolve_pending_edit",
+    "description": "Marks a comment resolved with a note on what was done.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "note"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "begin_run",
+    "description": "Starts a named group of edits and returns it ({id, ...}); undo_run reverts it as one. Several runs can be open at once (one per subagent working in parallel): then pass its id as runId to each edit and to end_run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "description"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "end_run",
+    "description": "Ends a run: the one named by runId, or the only open one.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      }
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "undo_run",
+    "description": "Undoes every edit of a run. Without force, items the user changed since are left alone and reported.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "force": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_clip",
+    "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the whole asset). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "inSec": {
+          "$ref": "#/properties/startSec"
+        },
+        "outSec": {
+          "$ref": "#/properties/startSec"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "asset",
+        "track",
+        "startSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_scene",
+    "description": "Adds a scene (a TSX file under scenes/, see write_scene) to a video track. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "src": {
+          "type": "string",
+          "minLength": 1
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "inSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds into the scene the item starts at (default 0, its beginning): a second use of a scene can go on from where the first left off"
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "src",
+        "track",
+        "startSec",
+        "durationSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "write_scene",
+    "description": "Writes a scene source file to scenes/<path> (e.g. \"title.tsx\"). Paths outside scenes/ are rejected.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "source"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_scene_example",
+    "description": "OVS's example scenes, each tested to render: titles, lower thirds, end cards, kinetic text, captions, counters, charts (d3), logo draw-on, 3D (three.js), Lottie, transitions, a folder scene and React scenes. Without name: the list (name, kind html|react|folder, title, what it shows, durationSec, props). With name: its source (files). Start from the closest one: write_scene its files (a folder's files under scenes/<name>/), change it, add_scene, then get_frame.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An example name from the list, e.g. \"bar-chart.html\"."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_guide",
+    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A topic name from the list, e.g. \"scenes-html\"."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_caption",
+    "description": "Adds a caption item (creates a caption track when none exists and no track is given). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "track": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "text",
+        "startSec",
+        "durationSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "move_item",
+    "description": "Moves an item to startSec (optionally to another track). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "track": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "startSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "trim_item",
+    "description": "Trims the start or end edge of an item to toSec on the timeline. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "edge": {
+          "type": "string",
+          "enum": [
+            "start",
+            "end"
+          ]
+        },
+        "toSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "edge",
+        "toSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "split_item",
+    "description": "Splits an item in two at atSec on the timeline. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "atSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "delete_item",
+    "description": "Deletes an item. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_volume",
+    "description": "Sets a clip volume in dB (0 = unchanged). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "db": {
+          "type": "number"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "db"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "level_audio",
+    "description": "Evens out sound: sets each clip's volume so it plays at one loudness (targetLufs, default -20 LUFS; its peak kept under -1.5 dBTP), measured over the part each clip plays. Use it when the user says lines are too quiet or too loud, or after adding voice lines made at different times (generated voices can come out 20 dB apart). Give items (clip ids) or a track (id or name, e.g. the narration track). One edit (one undo); the files are not changed. Answers what it set ({levelled: [{item, fromLufs, volumeDb}], skipped}), then the edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Clip ids to level."
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A track id or name: every clip on it."
+        },
+        "targetLufs": {
+          "type": "number",
+          "minimum": -40,
+          "maximum": -5,
+          "description": "The loudness each clip plays at (default -20)."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_transform",
+    "description": "Sets position (x, y), scale, rotation (degrees) and/or opacity (0..1) of an item. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "rotation": {
+          "type": "number"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_track",
+    "description": "Hides or shows a video or caption track (hidden), or mutes or unmutes an audio track (muted). A track that is off is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). get_timeline shows the switch as the track's muted. Undoable like any edit. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Track id or name"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "For a video or caption track: true hides it, false shows it."
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "For an audio track: true mutes it, false unmutes it."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_blur",
+    "description": "Blurs or pixelates a rectangle of the picture for a time range, to hide names, e-mail addresses or keys in a screen recording: a blur item on a video track that blurs whatever is beneath it (tracks above it stay sharp). Look with get_frame to find the rectangle. Without track it goes on the first video track above every picture in that time that is free there, or on a new video track \"Blur\" right above them. Move, trim, split or delete it like any item; change it with set_blur. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "region": {
+          "type": "object",
+          "description": "The rectangle in project pixels: x, y its top left (0, 0 = the top left of the frame; get_project gives the size), w, h its size.",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number",
+              "minimum": 1
+            },
+            "h": {
+              "type": "number",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "blur",
+            "pixelate"
+          ],
+          "description": "blur (default) or pixelate"
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Blur radius or block size in project pixels (default 20)."
+        },
+        "track": {
+          "type": "string",
+          "description": "A video track id or name"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "region",
+        "startSec",
+        "durationSec"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_blur",
+    "description": "Changes a blur item's rectangle (project pixels), kind (blur or pixelate) or strength (1-100). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "type": "object",
+          "description": "The rectangle in project pixels: x, y its top left (0, 0 = the top left of the frame; get_project gives the size), w, h its size.",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number",
+              "minimum": 1
+            },
+            "h": {
+              "type": "number",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "blur",
+            "pixelate"
+          ]
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Blur radius or block size in project pixels (default 20)."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_marker",
+    "description": "Adds a marker (or chapter) at atSec. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "marker",
+            "chapter"
+          ]
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "atSec",
+        "label"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_track",
+    "description": "Adds a track to a sequence and returns it ({id, kind, name}). Video tracks added later draw on top of earlier ones, so a new video track is the one to put an overlay on. Name defaults to V<n>, A<n> or Captions. Tools that take a track accept its id or its name.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "video",
+            "audio",
+            "caption"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "apply_ops",
+    "description": "Applies raw ops (frames, not seconds) atomically. Internal inverse ops are rejected. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "minItems": 1
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "render",
+    "description": "Starts a render job for a sequence; poll with get_job. The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 240,
+          "maximum": 4320,
+          "description": "The output's short side in pixels (e.g. 720, 1080, 1440, 2160); the long side follows the project's shape. Default: the preset's size."
+        },
+        "quality": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "high",
+            "small"
+          ],
+          "description": "standard (default), high (bigger file) or small (smaller file)."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "required": [
+        "preset",
+        "outFile"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_job",
+    "description": "State, progress and log of a job (render, import, mask, generate, ...). With waitSec, waits up to that many seconds for the job to end before answering, instead of asking again and again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "waitSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "export_otio",
+    "description": "Exports a sequence as an OpenTimelineIO file for Premiere/Resolve/Final Cut (scenes are rendered to clips first) and waits. An existing file is never overwritten (-2, -3 appended). Returns the written path.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Output .otio path (absolute or project-relative)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_models",
+    "description": "The generator models OVS can run on this PC (local, free): what each makes (kind, capabilities), whether it is installed, whether it fits this GPU, its size, licence, its inputs and its guide (how to use and prompt it, from its official documentation: read it before writing inputs). Filter by capability, e.g. \"text-to-image\", \"text-to-video\", \"speech-to-text\". Detectors that make control maps (pose, depth) are listed apart under controlDetectors: use make_control_map for them, not generate. For something none of them makes (music, sound effects, voice, ...), make a model work with write_model, or use a file the user has.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "capability": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "find_models",
+    "description": "Finds models for this PC: the ones OVS verified and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) and its size, licence and whether it runs code from its download. Verified first, then what fits. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "capability": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "installed",
+            "verified",
+            "hf"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "install_model",
+    "description": "Installs a model OVS verified (downloads its files and Python packages, once). Returns the job; wait with get_job (waitSec). Say the download size to the user. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "inspect_model",
+    "description": "Looks at a Hugging Face image or video model (repo \"org/name\") for this PC before anything downloads (metadata only, no weights); read get_guide(\"bring-models-in\") first. Answers connect: \"ready\" (a standard diffusers repository: OVS wires it itself; install it with install_hf_model and the version the user agreed to), \"agent\" (you wire it with write_family; why says what is different) or \"cantRun\" (stop: why says what the smallest version needs); task; versions, each smaller version OVS found on Hugging Face (FP8 from its own files, GGUF Q8 to Q4 from the one repository quantized from it that holds this model's denoiser): id (what install_hf_model takes), label, sizeGb (the whole download), vramGb and verdict for this PC (installable, slow, tooBig, notEnoughDisk, ...); best, the version this PC and the user's Quality setting would take; license, commercial and gated. Tell the user in plain words what runs and how well, the version you suggest with its download size, and the licence, then wait for their yes. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Hugging Face repository, e.g. \"black-forest-labs/FLUX.1-dev\"."
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "install_hf_model",
+    "description": "Asks to install a Hugging Face model OVS has not verified (repo as in find_models, e.g. \"facebook/sam2.1-hiera-large\"). OVS asks the user in the studio first; tell the user what you asked for and why. For an image or video model, look at it with inspect_model first and give the version the user agreed to (version). Once they say yes it installs, and list_models shows it. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token. Never use a re-upload to get around a gate.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version to install, an id from inspect_model's versions (e.g. \"q4\"); default the best one for this PC."
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "find_addons",
+    "description": "Finds LoRAs, ControlNets and IP-Adapters for a model family (family: a model id from list_models whose addons say it takes some, e.g. \"z-image-turbo\" or \"hf--stabilityai--stable-diffusion-xl-base-1.0\"; kind: lora, controlnet or ipadapter; q: words such as a style). Returns {cards, hfFailed}: OVS's verified ones first, then Hugging Face ones, each with name, kind, label (the licence in plain words: say it to the user), size (bytes), downloads, adult, gated, installed, trigger (words for the prompt), page and, when it cannot be installed, why. hfFailed: Hugging Face could not be read now, so only the verified ones are there. Adult ones show only when the user turned that on in Settings. Read get_guide(\"addons\") first.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model the add-on is for (a model id from list_models)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "lora",
+            "controlnet",
+            "ipadapter"
+          ]
+        },
+        "q": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Words to search for (a style, a subject)."
+        }
+      },
+      "required": [
+        "family"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "install_addon",
+    "description": "Asks to install an add-on for a model family: a verified one (verified: its id from find_addons) or a Hugging Face repository (repo, and file when find_addons listed several choices). A verified add-on that is neither gated nor adult installs at once; anything else OVS asks the user about in the studio first (waitingForUser: tell them what you asked for and why, licence included, and wait; list_addons shows it once they said yes). Returns the install job. Only the user adds files from their own disk or removes add-ons; you cannot.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A Hugging Face repository (org/name) from find_addons."
+        },
+        "verified": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of a verified add-on, from find_addons."
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The .safetensors file, when the repository has several (find_addons lists them as choices)."
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model it is for (a model id from list_models)."
+        }
+      },
+      "required": [
+        "family"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_addons",
+    "description": "The add-ons on this PC and the verified ones that are not installed: {addons: [{id, name, kind, base, label (the licence), installed, verified, modes (a union ControlNet's control modes), trigger (words that call a style up), blocked?}]}. With family, only the ones that fit that model (made for its base, of a kind it takes). Use an id as an add-on's id in generate.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A model id from list_models; only add-ons that fit it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "install_scene_package",
+    "description": "Installs an npm package into the project for its React (.tsx/.jsx) scenes, which then import it by name. three, lottie-web, d3, animejs and motion need no install (OVS has them; an install gives the project its own copy, e.g. for three's addons) and install at once; for any other package OVS asks the user in the studio first (waitingForUser: tell them what you asked for and why, and wait; get_status shows the install job once they said yes). npm runs without install scripts. HTML scenes import OVS's libraries by name and anything else from a CDN over https.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The npm package name, e.g. \"pixi.js\" or \"@scope/name\"."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A version or range (e.g. \"8.1.0\", \"^8\"), or a tag; default latest."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "write_model",
+    "description": "Makes a model OVS cannot run yet work on this PC, when the user wants something no model in list_models or find_models makes (e.g. music or voice). First research the model in its official documentation (model card, repository README): how to use it, its recommended settings, how to prompt it, and every repository file and Python package it needs. Apply those settings in the adapter. recipe: {id (lowercase-with-dashes), name, kind and output (image, video, audio or captions), capabilities, summary, vramGb, python {packages (names with versions; no torch), torch, torchVersion?}, files [{repo, allow (file names and * only)}] listing everything it downloads, inputs (each {id, type, label}; type is one of text, asset, choice, integer or number, any other is refused, and a file the user picks (audio, picture, video) is \"asset\", never \"audio\"; an asset input reaches generate as a dict {\"asset\": \"<id>\", \"path\": \"<absolute file path>\"}, not a bare path), guide (how to use and prompt it, from that documentation, with the link)}. adapter: the Python source of adapter.py, defining generate(inputs, out, report) that writes its files into out and returns {\"kind\", \"files\": [names in out]}; load model files with ovs_engine.util.model_dir(repo) (runs are offline: nothing unlisted downloads) and use ovs_engine.util.ffmpeg(). example: inputs for one try. OVS reads the licence and sizes from Hugging Face and asks the user first (waitingForUser: tell them what and why, and wait). Then it installs it into its own environment and tries it once: get_job says works: true, or the error and log to fix; call write_model again with the same id (a note saying your version was not taken means the previous one is still being tried). Load decoders (VAE, vocoder) in float32, never bfloat16 or float16: in half precision they add noise (hiss in audio, banding in pictures); the answer carries a note when the adapter does. Once it works, any change asks the user again. A gated repository needs the user's Hugging Face account (Settings > Accounts) and their acceptance of its terms: write_model answers at once with NeedsAccount, AcceptTerms or NoGatedAccess (url and settings when there is one), and a download Hugging Face refuses later fails the job with errorCode (errorUrl and errorSettings only when set); tell the user, never ask for their token.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "recipe": {
+          "type": "object",
+          "description": "The model's recipe, as above."
+        },
+        "adapter": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Python source of adapter.py."
+        },
+        "example": {
+          "type": "object",
+          "description": "Inputs for one try run."
+        }
+      },
+      "required": [
+        "recipe",
+        "adapter",
+        "example"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "write_family",
+    "description": "Wires a Hugging Face image or video model that OVS cannot wire itself (inspect_model says connect: \"agent\"): you write its family, OVS runs it in its engine. Read get_guide(\"bring-models-in\") (\"Writing a family\") and the model card first, and apply its settings. family: the family.json {id, name, parts, packages}; parts maps each part as the pipeline calls it (transformer, text_encoder, vae, ...) to {role (encoder, denoiser, decoder or other), precision?, variants [{id, precision (bf16, fp16, fp8, q8, q6, q5, q4), format (diffusers, safetensors or gguf), files {repo, allow}, file? (a gguf's, inside allow), vramGb, diskGb}]}; packages: PyPI packages by name with version and licence (permissive only; no torch; the engine's own, like diffusers, only by name or >=). Load the decoder in float32 (its part's precision \"fp32\"). familyPy: the family.py source, defining CLASSES, optional load_part, build and run (or build, run = generic.family(\"diffusers:<Pipeline>\", \"image\" or \"video\") from ovs_engine). recipe: what list_models shows: id (the family's), name, kind and output (image or video), capabilities, summary, family (the id), files (the shared files), inputs, guide (how to prompt it, with the link). example: the inputs of one try. OVS pins each repository to its current commit, reads licences and sizes, and asks the user first (waitingForUser: tell them what and why, and wait). Then it installs it and tries it once small (256x256, 2 steps; a video 9 frames): get_job says works: true, or the error and logTail to fix; call write_family again with the same id. Once it works, any change asks the user again. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "object",
+          "description": "The family.json, as above."
+        },
+        "familyPy": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Python source of family.py."
+        },
+        "recipe": {
+          "type": "object",
+          "description": "The model's recipe, as above."
+        },
+        "example": {
+          "type": "object",
+          "description": "Inputs for one small try."
+        }
+      },
+      "required": [
+        "family",
+        "familyPy",
+        "recipe",
+        "example"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_model_guide",
+    "description": "Saves how to prompt a model, from its official documentation (model card, the maker's prompting guide), so every agent reads it in list_models (promptNotes) before writing a prompt for it. Write it when you bring a model in (write_model, write_family, install_hf_model) or first use one that has no promptNotes: read the documentation, then save what it says about prompts (structure, length, words that help or hurt, recommended settings), with the link. Short notes, the source's advice in your words; empty notes clear them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model id, as list_models shows it."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "How to prompt it, from its documentation, with the link. Empty clears them."
+        }
+      },
+      "required": [
+        "model",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "generate",
+    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). Write prompts and choose inputs the way the model's guide and promptNotes (list_models) say; when it has no promptNotes, read its official documentation first and save its prompting advice with set_model_guide. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added. Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model id (list_models). Optional with look: the look's own model."
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "addons": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "An installed add-on's id (list_addons)."
+              },
+              "strength": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2,
+                "description": "How strongly it acts. LoRA 0 to 2 (default 1), ControlNet 0 to 2 (default 0.8), IP-Adapter 0 to 1 (default 0.6)."
+              },
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "description": "An image asset id: required for a ControlNet (its control map) and an IP-Adapter (the reference)."
+              },
+              "mode": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A union ControlNet's control mode, one of its modes."
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "ControlNet only: where in the steps it starts, 0 to 1 (default 0)."
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "ControlNet only: where in the steps it ends, 0 to 1 (default 1); more than start."
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Add-ons to use: up to 5 LoRAs, one ControlNet, one IP-Adapter."
+        },
+        "look": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A look id (list_looks)."
+        },
+        "withoutMissing": {
+          "type": "boolean",
+          "description": "With look only: run without a look add-on that is missing or does not fit, instead of refusing. Ask the user first. Default false."
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "inputs"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "find_objects",
+    "description": "Finds things by words on one frame of a clip (\"trash can\", \"man in a red shirt\"; English works best) and returns every match: {id, label, score, box {x, y, w, h} in 0..1 of the frame}, plus a picture of the frame with the matches numbered so you can see which is which. Use a box as the target of make_mask, remove_object, subject_on_top or replace_background. Needs the Grounding DINO model (install_model grounding-dino-tiny).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "atSec": {
+          "type": "number",
+          "description": "Seconds on the timeline to look at (default: the middle of the clip)."
+        }
+      },
+      "required": [
+        "item",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "make_mask",
+    "description": "Makes a mask for a clip, followed through the whole clip, and puts it on the clip (a job; wait with get_job (waitSec)). method \"select\" (SAM 2.1) masks the target; \"cutout\" (BiRefNet) keeps people / the main subject and needs no target. Say to the user what was masked.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "target": {
+          "type": "object",
+          "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
+          "additionalProperties": {}
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "select",
+            "cutout"
+          ]
+        },
+        "atSec": {
+          "type": "number",
+          "description": "Seconds on the timeline to look at (default: the middle of the clip)."
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "method"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_mask",
+    "description": "Changes a clip's mask: invert (keep the outside), feather (soft edge, 0-50 px), grow (-20..20 px), or remove it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "invert": {
+          "type": "boolean"
+        },
+        "feather": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "grow": {
+          "type": "number",
+          "minimum": -20,
+          "maximum": 20
+        },
+        "remove": {
+          "type": "boolean"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "subject_on_top",
+    "description": "Puts the clip's subject on a new track above the clip (a masked, silent copy), with an empty \"Behind subject\" track between: titles or scenes placed on that track (by its track id) appear behind the subject. Uses the clip's mask, or makes one first (a cut-out, or the target) as a job.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "target": {
+          "type": "object",
+          "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
+          "additionalProperties": {}
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "replace_background",
+    "description": "Keeps the clip's subject and replaces everything else with an image or video of the project (asset id) on a new track below. Uses the clip's mask, or makes one first.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "asset": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "object",
+          "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
+          "additionalProperties": {}
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "asset"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "remove_object",
+    "description": "Paints the target out of every frame of the clip (SAM 2.1 follows it, LaMa fills it in) and switches the clip to the cleaned video; one undo switches back. A job; wait with get_job (waitSec). Busy backgrounds may flicker. Tell the user what you removed and where, especially when they did not ask for it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "target": {
+          "type": "object",
+          "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
+          "additionalProperties": {}
+        },
+        "atSec": {
+          "type": "number",
+          "description": "Seconds on the timeline to look at (default: the middle of the clip)."
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "make_control_map",
+    "description": "Step 1 of a guide: makes a control map (the picture a ControlNet follows) from an image asset or a clip frame (the clip's own source frame at atSec, not the composited one). Pick the kind by what must stay: pose (a person's stance; detector vitpose, the default, fine for commercial work; dwpose adds hands and face but makes the result non-commercial), depth (the scene's shapes and distances), edges (outlines; settings low, high 0-255), softedge (looser outlines; setting strength 0-1), normal (surface directions), or reference (no map: the picture an IP-Adapter takes, to look like it). Answers {id, kind, state, next}, a job (a run_chain step waits for it): wait with get_job({id, waitSec: 60}); the job's result asset is the map (an image asset, role \"control\", in Media). Then get_control_map({asset, model}) to look at it and get the exact generate add-on entry. Errors: \"not installed ... install_model <id>\": install that detector, then call again; an unknown kind, detector or setting: the message says which ones work; \"is not a picture\": give an image asset or a clip and a time.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "object",
+          "description": "The picture: {\"asset\": \"<image asset id>\"} or {\"item\": \"<clip item id>\", \"atSec\": <seconds on the timeline, default the middle of the clip>}.",
+          "additionalProperties": {}
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "pose",
+            "depth",
+            "edges",
+            "softedge",
+            "normal",
+            "reference"
+          ]
+        },
+        "detector": {
+          "type": "string",
+          "description": "For pose: \"vitpose\" (default, commercial OK) or \"dwpose\" (hands and face, non-commercial). Other kinds have one detector."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Kind settings, e.g. {\"low\": 100, \"high\": 200} for edges, {\"strength\": 0.5} for softedge, {\"hands\": true, \"face\": true} for dwpose.",
+          "additionalProperties": {}
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_control_map",
+    "description": "Step 2 of a guide: shows a control map, its picture and as text its kind, detector, settings, from (the clip and time, or the picture, it was made from), edited (true once a pose was changed by hand), label ({use: commercial, check or nonCommercial; credit}) and, for a pose, each person's joints by name: {width, height, people: [{joints: {nose, neck, right_shoulder, right_elbow, right_wrist, left_shoulder, left_elbow, left_wrist, right_hip, right_knee, right_ankle, left_hip, left_knee, left_ankle, right_eye, left_eye, right_ear, left_ear: [x, y] or null}, hands?: \"kept\", face?: \"kept\"}]}. x and y are 0 to 1 of the picture from its top left (y grows downwards); right and left are the person's own (facing the camera, their right wrist is on the picture's left); null is out of sight. Give model (the generator's id) to get generate: the exact add-on entry to put in generate's addons ({id, image, mode?, strength, start, end}; a pose starts at strength 1.2, others 0.8), or, with generate null, why there is none and what to install. Look before you generate; fix a wrong pose with set_pose.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The control map (asset id)."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model you will generate with (list_models id): the answer then has the generate add-on entry for it."
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_pose",
+    "description": "Step 3 (when a pose is wrong): moves joints of a pose control map by name, e.g. {\"people\": [{\"joints\": {\"right_wrist\": [0.3, 0.2]}}]} raises person 1's right wrist and leaves everyone else as they are. people[i] is the map's person i as get_control_map shows them: joints you leave out stay where they are, a joint set to null is taken away (out of sight), {} keeps a person as is, null (or {\"remove\": true}) takes that person away, people after the end of your list stay, and an entry past the last person adds one; each person keeps their own hands and face. No size needed (the map's own is used). The map is drawn again from the joints (the pose model does not run again); one undo brings the previous map back. Answers {id, kind, state, next}, a job (a run_chain step waits for it): wait with get_job, then look again with get_control_map. Errors: \"is not a joint\" / \"from 0 to 1\": the message lists what works; Busy (\"is being made again already\"): another edit of this map is running, wait for it with get_job and send yours again; a job that fails with \"changed while it was being made again\": the user or an undo changed the map meanwhile, read it again with get_control_map and redo your change; \"only a pose map takes joints\": use make_control_map to make it again with other settings instead.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The pose control map (asset id)."
+        },
+        "pose": {
+          "type": "object",
+          "description": "{\"people\": [{\"joints\": {\"<joint name>\": [x, y] or null, ...}} or {\"body\": [18 points in OpenPose order]} or {} (unchanged) or null (take this person away), ...]}, x and y 0 to 1 of the picture from its top left; joint names as get_control_map shows them; people after the end of the list stay.",
+          "additionalProperties": {}
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset",
+        "pose"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "run_chain",
+    "description": "Hands OVS several steps to run in order, as one run, without waiting between them: each step is a tool call ({tool, args}) such as make_mask, subject_on_top, add_caption or render. A step can use an earlier step's output: give that step an id and put {\"$from\": id, \"path\": \"a.b\"} where the value goes. OVS waits for each step's job, stops at the first failure and says what was done; the chain finishes even if you end your turn. Answers at once with the chain's job and runId (follow it with get_job), or with waitSec, when it ends. Use it for steps that need each other and for anything long; not for one step, nor for steps that need you to look at a frame first. Not steps: begin_run, end_run, undo_run, run_chain, and tools that only read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the chain does, in a few words (shown to the user)."
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tool": {
+                "type": "string",
+                "minLength": 1
+              },
+              "args": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "tool",
+              "args"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "waitSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "Wait up to this many seconds for the chain to end before answering."
+        }
+      },
+      "required": [
+        "label",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_status",
+    "description": "What OVS is busy with and for how long: whether the user pressed Stop (then do not edit; wait for the user), which agents are editing, each job lane's running and queued jobs with seconds left (guess: true when estimated from an earlier job of that kind), running chains, and when the GPU is expected to be free, and which model parts are loaded in GPU memory and in RAM, and style (the style this project uses: {id, name, version}, or null; read it with list_styles before making anything). Read it before long work.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_projects",
+    "description": "Recent projects, newest first (dir, name, openedAt, exists: whether the folder still holds a project), and open: the folder of the project open in OVS now (null when none).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "open_project",
+    "description": "Opens the project in dir (an absolute folder path, e.g. from list_projects) in OVS; the user sees OVS switch to it. Do it when no project is open or the user asked for that project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute path of the project folder."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "new_project",
+    "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder; ask the user where, or when they leave it to you use a folder named after the project in their Videos folder. fps defaults to 30, size to 1920x1080.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute path of a new or empty folder."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "dir",
+        "name"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_recording_sources",
+    "description": "The screens, windows, cameras and microphones the user's computer can record, with the ids start_recording takes. Needs the OVS desktop app.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "start_recording",
+    "description": "Asks the user to let you record their screen, computer sound, webcam or microphone into this project, for a tutorial or demo. Unless the user lets agents record without asking, they answer in the recording bar: answer has waitingForUser true, and get_recording says when they answered and when it runs. Tell the user what you will record and why, and never stop it before they say they are done. The screen is recorded by default; ids come from list_recording_sources.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "screen": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The primary screen by default; \"none\" for no screen, or a screen or window id"
+        },
+        "systemSound": {
+          "type": "boolean",
+          "description": "Everything the computer plays"
+        },
+        "webcam": {
+          "type": "string",
+          "minLength": 1,
+          "description": "\"default\", \"none\", or a camera id"
+        },
+        "mic": {
+          "type": "string",
+          "minLength": 1,
+          "description": "\"default\", \"none\", or a microphone id"
+        },
+        "note": {
+          "type": "string",
+          "description": "Why you record, shown to the user when they are asked"
+        },
+        "timeline": {
+          "type": "boolean",
+          "description": "Place the recording on the timeline when it ends (default true)"
+        },
+        "sequence": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Sequence to place it on (default: the main sequence)"
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_recording",
+    "description": "State of a recording: phase (asking, countdown, recording, paused, saving, done, failed, refused), elapsedSec and, once done, its result. A result with waitingFor (a project folder; waitingForName its name) means its project was not open when it was saved: the files are kept there and added to that project when it opens next. Without id: the current recording, or null.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Recording id from start_recording (default: the current one)"
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "stop_recording",
+    "description": "Stops the recording and waits until it is saved (up to 10 minutes). Returns the recording with its result: assets, tracks, clips, micAsset (the microphone, to caption) and keptRaw (sources kept as .mkv/.webm because they could not be converted to .mp4; tell the user). When its project is not open, the result has waitingFor (that project's folder) and waitingForName instead: it is added to that project when it opens next (open_project it to edit). Only call it when the user says they are done; they can also stop it themselves.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Recording id (default: the current one)"
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_recipe",
+    "description": "Shows how a generated picture or video was made: its recipe card, with the model and its version, the variant of each part that ran (full precision, FP8, GGUF), the add-ons (LoRAs, ControlNets, IP-Adapters) by id, every input (an asset input by its asset id, never a path), the seed, the size, the engine's package versions and the GPU. Answers {recipe, made}: recipe is the card, made what the generation was asked (model, inputs, add-ons). An asset that was imported, recorded or made by a tool other than generate has none, and an asset generated before OVS kept recipe cards has only made: the error says which, and that it cannot be made again. Read it before make_again to see what would run.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The asset id (list_assets)."
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "make_again",
+    "description": "Makes a generated picture or video again from its recipe card (get_recipe), as a new asset with its own card: mode \"exact\" runs the same model, inputs, seed, add-ons and guides on the same version of each part (the same result when nothing changed; if the package versions or the model's code differ, the card says approximate); \"more\" (More like this) starts count (1 to 4, default 1) runs with new random seeds, everything else the same, on the versions this PC picks; \"change\" (Change the prompt) runs the card's inputs with the ones you give in inputs laid over them (e.g. {\"prompt\": \"...\"}), a new seed unless inputs has one. On a technique's result they go through its form, as in run_technique (an asset input takes an asset id); on a one-off pipeline's result an asset input is {\"asset\": \"<id>\"}. Unlike generate it needs no model, inputs or add-ons: the card has them. Answers {id, kind, state, next}, the job (a run_chain step waits for it): wait with get_job({id, waitSec: 60}); its result is the new asset, undoable like any import. For mode \"more\" with count above 1 (outside a chain only: a run_chain step waits for one job, so use count 1 there), id is the first job and jobs lists every job's id: wait for each with get_job. When the new asset's meta.recipe (get_recipe) has approximate, the result may differ from the source: familyChanged (the model family's code changed), addonChanged (an add-on was reinstalled at another version), noSeed (the card had no seed, so the engine picked one), olderEngine (the Python packages changed). The answer's notExact (mode exact with allowNotExact) names the parts that ran on another variant than the card's: {part: variant}, or for a pipeline's or a technique's result {model: {part: variant}}. Tell the user in plain words when either is set. A pipeline's result runs the code on its card again; a technique's runs the code of the version that made it, and the answer's technique {id, version, note?} says which (note versionGone: that version is no longer kept, so the card's own code ran; tell says so). Errors, each with what to do next: no recipe (only a generated asset can be made again: use generate); the model or an add-on is not installed (install it); an input picture is no longer in the project (use mode change with inputs that point at assets that exist); a picture that guided an add-on is gone (mode change cannot bring it back: make a new control map with make_control_map and call generate with the card's settings from get_recipe and the new map, or make it with generate without that guide); a variant not installed (VariantMissing): for a Hugging Face model install that version with install_hf_model({repo, version}), or pass allowNotExact: true to run the best one installed (then it is not exact).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The generated asset to make again (its id)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "more",
+            "change"
+          ],
+          "description": "exact: the same again. more: count new seeds. change: the card's inputs with yours laid over them."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "Mode more only: how many (default 1)."
+        },
+        "inputs": {
+          "type": "object",
+          "description": "Mode change only: the inputs that replace the card's, e.g. {\"prompt\": \"a red fox in snow\"}; the others stay as the card has them.",
+          "additionalProperties": {}
+        },
+        "allowNotExact": {
+          "type": "boolean",
+          "description": "Mode exact only: run on the best installed version when a part's variant of the card is not installed (the result is marked not exact). Default false: refuses and says which."
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_looks",
+    "description": "Lists the user's looks: named sets of ingredients (a model, add-ons with strengths, a style text joined to prompts, reference pictures, default settings) kept for every project. Answers {looks}: each with id, name, version (the newest), versions (the ones kept), model, addons, style, references (kind and add-on), defaults (when the open project uses an older version, that version's ingredients, and next says so), and for the open project its pin (the version this project uses), updateAvailable (a newer version exists: update_look), familyChanged (the model's code changed since this project started using the look: tell the user). A look the project used that the user deleted is listed as {id, deleted: true, pin}. Use a look with generate({look, inputs}); save one with save_look; rename one with rename_look. Only the user deletes looks.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "save_look",
+    "description": "Saves a look: either from a generated asset's recipe card (from: {asset}: its model, add-ons, guide and IP-Adapter pictures, its inputs but the prompt and seed, the asset as the preview) or from ingredients (model, and any of addons, style, references, defaults), with a name. Ingredient references are image assets of the open project, copied into the look (each goes to a ControlNet or IP-Adapter among the addons, one picture each: an asset id when only one add-on takes such a picture (a control map goes to the ControlNet, another picture to the IP-Adapter), else {asset, addon}; a picture no add-on takes is refused, as it would never be used); style {before?, after?} is text joined around every prompt the look is used with; defaults are model inputs but the prompt and seed. Give from or the ingredients, not both. Answers {id, name, version, next}. A name that exists is refused (LookExists) unless overwrite: true, which saves its next version and keeps the old one: ask the user before overwriting a look they made. The look is for every project; use it with generate({look}).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The look's name, at most 80 characters (its id is made from it)."
+        },
+        "from": {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A generated asset with a recipe card (get_recipe)."
+            }
+          },
+          "required": [
+            "asset"
+          ],
+          "additionalProperties": false,
+          "description": "Save from this asset's recipe card."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Ingredients: the model id (list_models)."
+        },
+        "addons": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "An installed add-on's id (list_addons)."
+              },
+              "strength": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2,
+                "description": "How strongly it acts. LoRA 0 to 2 (default 1), ControlNet 0 to 2 (default 0.8), IP-Adapter 0 to 1 (default 0.6)."
+              },
+              "mode": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A union ControlNet's control mode."
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "ControlNet only: where in the steps it starts, 0 to 1."
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "ControlNet only: where in the steps it ends, 0 to 1."
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Ingredients: installed add-ons with their strengths (up to 5 LoRAs, one ControlNet, one IP-Adapter)."
+        },
+        "style": {
+          "type": "object",
+          "properties": {
+            "before": {
+              "type": "string",
+              "description": "Text put before the prompt."
+            },
+            "after": {
+              "type": "string",
+              "description": "Text put after the prompt."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Ingredients: style text joined to prompts."
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "addon": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The ControlNet or IP-Adapter among addons that takes this picture."
+                  }
+                },
+                "required": [
+                  "asset"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "Ingredients: image assets of the open project to keep with the look, at most one per ControlNet or IP-Adapter among addons (an asset id, or {asset, addon}).",
+          "maxItems": 2
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Ingredients: default model inputs (not the prompt or seed, not pictures)."
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Save the next version of a look that has this name. Default false: refuses."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "update_look",
+    "description": "Moves this project to the newest version of a look it already used (list_looks shows updateAvailable), and to the model's current code and variants: one undoable step that affects new generations only; existing assets keep their recipe cards. Answers the look as list_looks gives it. Refusals: the project never used the look (its first generation with it uses the newest version), the look was deleted, no such look.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "look": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The look id (list_looks)."
+        }
+      },
+      "required": [
+        "look"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "rename_look",
+    "description": "Renames a look (its name only, as the user can in Settings › Models): its id, versions and ingredients stay, so projects using it and generate({look}) are unchanged. Answers {id, name, version, next}. A name another look has is refused (LookExists): ask the user for another name. Rename only when the user asks.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "look": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The look id (list_looks)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The new name, at most 80 characters."
+        }
+      },
+      "required": [
+        "look",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "run_pipeline",
+    "description": "Runs a pipeline: your Python code chaining several models in one job on this PC (a photo → its depth → a new picture that follows it; a picture → refined; pictures → a video). Read get_guide(\"pipelines\") first, and write one only for what one model with generate (or a look) does not do. code defines def pipeline(kit, inputs) and uses the kit (kit.run, kit.controlnet, kit.save_image, ...); at most 64 KiB. models: every model the code runs (installed; list_models). addons: every add-on it uses (installed, each made for one of the models; list_addons). The kit refuses a model or add-on the code did not declare, and nothing downloads (the code itself is not sandboxed). inputs: what the code reads; an asset of the open project is {\"asset\": \"<id>\"} (the code gets its file path); inputs[\"seed\"] is always set (OVS picks one when you give none): pass it to each model. No one approves it: it runs at once, offline, inside OVS's engine on this PC (not sandboxed), and its code goes on each result's recipe card for anyone to read. Answers {id, kind, state, next}: wait with get_job({id, waitSec: 60}); its result names the new assets (one per file the code saved, one undoable step), or its error names the line of your code (pipeline.py line N): fix it and run again. Look at the result with get_frame; keep what worked with save_technique({name, from: {asset}}). make_again works on the results. Not a run_chain step. Refusals, each with what to do: a model or add-on not installed, an add-on made for none of the models, an asset that is not in the project, code too long.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Python source, defining def pipeline(kit, inputs) (get_guide(\"pipelines\"))."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A short name for the job and the recipe card, at most 120 characters."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Every model the code runs, by id (list_models), up to 16.",
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "addons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Every add-on the code uses, by id (list_addons), up to 16.",
+          "maxItems": 16
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "What the code reads as inputs: an asset as {\"asset\": \"<id>\"}, anywhere in them; seed optional."
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "code",
+        "models"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "save_technique",
+    "description": "Keeps a pipeline that worked as a technique: the user's, for every project, with a form people fill in the Generate tab and you fill with run_technique. Save it from a result's card (from: {asset}: an asset a pipeline made; it takes the code, models and add-ons, and makes the form from the card's inputs: an asset input becomes a picture or video to choose, text and numbers become fields with the card's values as defaults, the seed is left out), or from code, models, addons and inputs (the form, written as list_models writes a model's inputs). Give from or code, not both. Give a name and a one-line description of what it does and needs. Answers {id, name, version, next}. A name that exists is refused (TechniqueExists) unless overwrite: true, which saves its next version and keeps the old ones: ask the user before replacing one they made. A project that used an older version keeps it until update_technique.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The technique's name, at most 80 characters (its id is made from it)."
+        },
+        "description": {
+          "type": "string",
+          "description": "What it does and what it needs, in a sentence (at most 1000 characters). Left out, a new version (overwrite) keeps the description the version before had."
+        },
+        "from": {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "type": "string",
+              "minLength": 1,
+              "description": "An asset a pipeline made (get_recipe shows recipe.pipeline)."
+            }
+          },
+          "required": [
+            "asset"
+          ],
+          "additionalProperties": false,
+          "description": "Save from this asset's recipe card."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The pipeline's Python source (def pipeline(kit, inputs))."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "With code: every model the code runs, by id, up to 16.",
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "addons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "With code: every add-on the code uses, by id, up to 16.",
+          "maxItems": 16
+        },
+        "inputs": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The key the code reads (inputs[\"<id>\"]): letters, digits, _ and -."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "choice",
+                  "integer",
+                  "number",
+                  "asset"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the form shows."
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "default": {
+                "description": "The value when it is left out (not for an asset)."
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A choice's options."
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "accepts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video",
+                    "audio"
+                  ]
+                },
+                "description": "An asset's kinds."
+              },
+              "hint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The form: what run_technique and the Generate tab ask for, up to 32 inputs (seed is every run's: leave it out). With from, it replaces the one made from the card."
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Save the next version of a technique that has this name. Default false: refuses."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_techniques",
+    "description": "Lists the user's techniques: pipelines kept with a form, for every project (save_technique). Answers {techniques}: each with id, name, version (the newest), versions (the ones kept), description, inputs (the form run_technique fills: id, type, label, required, default, ...), the models and addons it uses, missing (what is not installed here, {id, kind: model or addon, name, verified}; next says how to install each) and, for the open project, its pin (the version this project uses and each model's version), updateAvailable (a newer version exists: update_technique) and familyChanged (a model's code changed since this project started using it: tell the user). When the project uses an older version, the fields are that version's and next says so. A technique the project used that the user deleted is {id, deleted: true, pin}. With technique: only that one, with code (the Python of the version this project uses). Run one with run_technique; rename one with rename_technique. Only the user deletes techniques.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "technique": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A technique, by its id or its name: answer only it, with its code."
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "run_technique",
+    "description": "Runs a technique (list_techniques) with its form's inputs: an asset input takes an asset id of the open project; defaults fill what you leave out; seed is optional. Like run_pipeline it runs at once, with no approval. The first run in a project pins that version and its models' versions for the project: later runs use them, even after the technique is saved again (update_technique moves to the newest). Answers {id, kind, state, next, technique, tell?}: wait with get_job({id, waitSec: 60}); its result names the new assets. technique says the version that ran; tell lists what to tell the user (the pinned version is gone so the newest ran, add-ons left out, model parts not exact, a model's code changed). Refusals, each with what to do: TechniqueNeedsModels (lists each install; when only add-ons are missing, withoutMissing: true, after the user agreed, runs without them), MissingInput (give that input), an asset that is not in the project, TechniqueNotFound, TechniqueDeleted. Not a run_chain step.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "technique": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The technique, by its id or its name (list_techniques)."
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The form's inputs by id, e.g. {\"photo\": \"<asset id>\", \"prompt\": \"...\"}."
+        },
+        "withoutMissing": {
+          "type": "boolean",
+          "description": "Run without the technique's add-ons that are not installed here, instead of refusing (a missing model always refuses). Ask the user first. Default false."
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "technique"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "update_technique",
+    "description": "Moves this project to the newest version of a technique it already ran (list_techniques shows updateAvailable), and to its models' current code: one undoable step that affects new runs only; existing assets keep their recipe cards. Answers the technique as list_techniques gives it. Offer it; do not do it unasked. Refusals: the project never ran it (its first run uses the newest version), it was deleted, no such technique.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "technique": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The technique, by its id or its name (list_techniques)."
+        }
+      },
+      "required": [
+        "technique"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "rename_technique",
+    "description": "Renames a technique (its name only, as the user can in Settings › Models): its id, versions and code stay, so projects using it and run_technique are unchanged. Answers {id, name, version, next}. A name another technique has is refused (TechniqueExists): ask the user for another name. Rename only when the user asks.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "technique": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The technique, by its id or its name (list_techniques)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The new name, at most 80 characters."
+        }
+      },
+      "required": [
+        "technique",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_styles",
+    "description": "Lists the user's styles: each a saved way of making a video (a document of how it is made, named prompt words, data, up to 12 reference pictures and what it needs), kept for every project. Answers {styles: [{id, name, version (the newest), description, look (the file of its first look picture), change, at}], pin, next?}; pin is the style this project uses ({id, name, version, updateAvailable, deleted}) or null. With style: that style in full (the version this project uses when it uses it, else the newest; version picks another) with versions (each one's change and who saved it), have (which of its needs this PC has: models installed, looks and techniques by name), next, and its reference pictures as small pictures you can see (at most 512 px), each after a line naming it. Read the style this project uses before making anything for it, and follow it. Only the user deletes styles.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A style, by its id or its name: answer it in full, with its pictures."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "With style: this version of it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "create_style",
+    "description": "Saves a new style, kept for every project: a name and its document (doc), and optionally a description, words (named prompt words), data, refs (reference pictures: the look, the cast), needs (the models, looks, techniques and voices it uses) and change. fromProject: true records the open project as where it came from (for \"save this project as a style\": read get_style_sources first). Write the draft in the chat first and show it to the user; save it only when the user agrees. Answers {id, name, version, next}. A name another style has is refused (StyleExists). Saving does not make this project use it: use_style does.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The style's name, at most 80 characters (its id is made from it)."
+        },
+        "description": {
+          "type": "string",
+          "description": "One line: what videos in this style are like (at most 1000 characters)."
+        },
+        "doc": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The document: how a video in this style is made, in Markdown (what it is, the steps, the rules with their reasons; at most 200 KB). Shown to the user as text."
+        },
+        "words": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Named prompt words, {key: text}, up to 24 (each at most 2000 characters), e.g. {\"look\": \"...\", \"negative\": \"...\"}."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Numbers and settings as a JSON object (at most 64 KB), e.g. sound levels. Nothing reads it by itself."
+        },
+        "refs": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A picture asset of the open project (list_assets)."
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The full path of a PNG, JPEG or WebP file, at most 8 MB (not in the OVS home folder)."
+              },
+              "styleRef": {
+                "type": "object",
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The other style, by its id or its name."
+                  },
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its picture, by the file list_styles names."
+                  }
+                },
+                "required": [
+                  "style",
+                  "file"
+                ],
+                "additionalProperties": false,
+                "description": "A picture of another style."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "look",
+                  "cast",
+                  "other"
+                ],
+                "description": "look: how the pictures look; cast: a figure that comes back (a character, a presenter); other. Default other."
+              },
+              "label": {
+                "type": "string",
+                "description": "What it shows, e.g. the figure's name."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Reference pictures, up to 12, each one of asset, path or styleRef."
+        },
+        "needs": {
+          "type": "object",
+          "properties": {
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its OVS id (list_models), when OVS has it."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "looks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "techniques": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "voices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "What it needs to be made, each with why or what it does: models (with the OVS id when OVS has one, else by name), looks, techniques and voices by name."
+        },
+        "change": {
+          "type": "string",
+          "description": "One line: what this version is."
+        },
+        "fromProject": {
+          "type": "boolean",
+          "description": "Record the open project (its name and folder) as where this style came from. Default false."
+        }
+      },
+      "required": [
+        "name",
+        "doc"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "edit_style",
+    "description": "Saves a new version of a style with what changes: description, doc, words, data, refs, needs (a field you leave out stays as it was; a field you give replaces it whole: doc is the whole document, words every key, data and needs the whole object, refs the whole new list, a picture it keeps given as {file}) and change, one line saying what changed and why. It builds on the newest version, not the one a project uses: read the newest first. Earlier versions stay readable, and a project keeps the version it uses until use_style moves it. When the user corrects something the style says, propose the change in the chat first and show the user what will change; save it only when the user agrees. Answers {id, name, version, change, next}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The style, by its id or its name (list_styles)."
+        },
+        "description": {
+          "type": "string",
+          "description": "One line: what videos in this style are like (at most 1000 characters)."
+        },
+        "doc": {
+          "type": "string",
+          "description": "The document: how a video in this style is made, in Markdown (what it is, the steps, the rules with their reasons; at most 200 KB). Shown to the user as text."
+        },
+        "words": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Named prompt words, {key: text}, up to 24 (each at most 2000 characters), e.g. {\"look\": \"...\", \"negative\": \"...\"}."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Numbers and settings as a JSON object (at most 64 KB), e.g. sound levels. Nothing reads it by itself."
+        },
+        "refs": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A picture asset of the open project (list_assets)."
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The full path of a PNG, JPEG or WebP file, at most 8 MB (not in the OVS home folder)."
+              },
+              "styleRef": {
+                "type": "object",
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The other style, by its id or its name."
+                  },
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its picture, by the file list_styles names."
+                  }
+                },
+                "required": [
+                  "style",
+                  "file"
+                ],
+                "additionalProperties": false,
+                "description": "A picture of another style."
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A picture this style has, by the file list_styles names: kept as it is."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "look",
+                  "cast",
+                  "other"
+                ],
+                "description": "look: how the pictures look; cast: a figure that comes back (a character, a presenter); other. Default other."
+              },
+              "label": {
+                "type": "string",
+                "description": "What it shows, e.g. the figure's name."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "The whole new list of reference pictures, up to 12, each one of asset, path, styleRef or file (a picture this style has). Left out, the pictures stay."
+        },
+        "needs": {
+          "type": "object",
+          "properties": {
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its OVS id (list_models), when OVS has it."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "looks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "techniques": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "voices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "What it needs to be made, each with why or what it does: models (with the OVS id when OVS has one, else by name), looks, techniques and voices by name."
+        },
+        "change": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One line: what this version changes and why."
+        }
+      },
+      "required": [
+        "style",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "save_style_as",
+    "description": "Saves a style (its newest version, or version) as a new style under another name, with any changes (the fields of edit_style; each one given replaces that field whole); the style it came from stays as it is. To start from the version this project uses, pass it as version. Answers {id, name, version, next}. A name another style has is refused (StyleExists): ask the user for another.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The style, by its id or its name (list_styles)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The new style's name, at most 80 characters."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version to start from. Default the newest."
+        },
+        "description": {
+          "type": "string",
+          "description": "One line: what videos in this style are like (at most 1000 characters)."
+        },
+        "doc": {
+          "type": "string",
+          "description": "The document: how a video in this style is made, in Markdown (what it is, the steps, the rules with their reasons; at most 200 KB). Shown to the user as text."
+        },
+        "words": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Named prompt words, {key: text}, up to 24 (each at most 2000 characters), e.g. {\"look\": \"...\", \"negative\": \"...\"}."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Numbers and settings as a JSON object (at most 64 KB), e.g. sound levels. Nothing reads it by itself."
+        },
+        "refs": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A picture asset of the open project (list_assets)."
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The full path of a PNG, JPEG or WebP file, at most 8 MB (not in the OVS home folder)."
+              },
+              "styleRef": {
+                "type": "object",
+                "properties": {
+                  "style": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The other style, by its id or its name."
+                  },
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its picture, by the file list_styles names."
+                  }
+                },
+                "required": [
+                  "style",
+                  "file"
+                ],
+                "additionalProperties": false,
+                "description": "A picture of another style."
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A picture this style has, by the file list_styles names: kept as it is."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "look",
+                  "cast",
+                  "other"
+                ],
+                "description": "look: how the pictures look; cast: a figure that comes back (a character, a presenter); other. Default other."
+              },
+              "label": {
+                "type": "string",
+                "description": "What it shows, e.g. the figure's name."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "The whole new list of reference pictures, up to 12, each one of asset, path, styleRef or file (a picture this style has). Left out, the pictures stay."
+        },
+        "needs": {
+          "type": "object",
+          "properties": {
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its OVS id (list_models), when OVS has it."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "looks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "techniques": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "voices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "What it needs to be made, each with why or what it does: models (with the OVS id when OVS has one, else by name), looks, techniques and voices by name."
+        },
+        "change": {
+          "type": "string",
+          "description": "One line: what this version is."
+        }
+      },
+      "required": [
+        "style",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "use_style",
+    "description": "Makes this project use a style, pinned to a version (the newest by default): one undoable step. style: null stops using one. A pin never moves by itself: a new version of the style changes nothing here until use_style moves it (list_styles shows updateAvailable: offer it, do not do it unasked). Using a style adds nothing to prompts on its own: read it with list_styles and follow it, writing its words into your prompts. Answers {pin, next}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "style": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The style, by its id or its name (list_styles); null stops using one."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version to use. Default the newest."
+        }
+      },
+      "required": [
+        "style"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "rename_style",
+    "description": "Renames a style (its name only): its id, versions and pictures stay, so projects using it are unchanged. Answers {id, name, version, next}. A name another style has is refused (StyleExists): ask the user for another name. Rename only when the user asks.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The style, by its id or its name (list_styles)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The new name, at most 80 characters."
+        }
+      },
+      "required": [
+        "style",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "export_style",
+    "description": "Writes a version of a style (the newest by default) as one .ovsstyle file to share: the document, words, data, needs and pictures; import_style brings it in on another PC. path is the full path of a file that is not there yet, outside the OVS home folder. Answers {path, next}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The style, by its id or its name (list_styles)."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The full path of the .ovsstyle file to write."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version to write. Default the newest."
+        }
+      },
+      "required": [
+        "style",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "import_style",
+    "description": "Brings in a style from a .ovsstyle file (export_style makes one) as a new style, kept for every project; nothing in a style runs. A name another style has is refused (StyleExists, naming a free one): ask the user which name to give it and call again with name. Answers {id, name, version, next}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The full path of the .ovsstyle file."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its name here. Default the file's."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_style_sources",
+    "description": "For \"save this project as a style\": what the open project offers. Answers {project, made (what made its pictures and videos: models, looks, techniques, add-ons, quality), timeline (scenes, clips, clip lengths, caption styles, tracks), conversations (the user's and agents' words about it, newest first, cut to the newest 200 KB), edits, runs, comments, style (the one it uses)}. Read it, write the style's draft in the chat (what to keep for every video, with the reasons the user gave) and save it with create_style (fromProject: true) when the user agrees.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  }
+]

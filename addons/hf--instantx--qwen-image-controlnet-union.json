@@ -1,0 +1,28 @@
+{
+  "id": "hf--instantx--qwen-image-controlnet-union",
+  "name": "Qwen-Image ControlNet Union",
+  "kind": "controlnet",
+  "base": [
+    "Qwen/Qwen-Image"
+  ],
+  "source": "verified",
+  "repo": "InstantX/Qwen-Image-ControlNet-Union",
+  "revision": "b13036f066d6dee7c20513e263d3d673055e9de8",
+  "page": "https://huggingface.co/InstantX/Qwen-Image-ControlNet-Union",
+  "files": [
+    {
+      "path": "config.json",
+      "sha256": "6d80a5e2ab3abeb773b06f917b54a72f60c35ce91091f59f79243fb0f5d3d4bd",
+      "bytes": 491
+    },
+    {
+      "path": "diffusion_pytorch_model.safetensors",
+      "sha256": "d51dca0073366a675108d5b83c3b7ef941cf2214c9a1c95c23f1e9a228ddbdb0",
+      "bytes": 3536027816
+    }
+  ],
+  "class": "QwenImageControlNetModel",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

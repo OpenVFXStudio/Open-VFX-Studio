@@ -1,0 +1,2 @@
+# Golden project folder made by scripts/make-golden-project.ts: keep its bytes exactly as written.
+crates/ovs-project/tests/fixtures/** -text

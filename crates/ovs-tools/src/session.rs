@@ -1,0 +1,3616 @@
+//! One agent's tool calls (port of `packages/mcp/src/tools.ts`): times arrive as seconds (`*Sec`) and become
+//! frames at the project fps; edits carry the actor, the run and the versions this session last saw. Written against
+//! [`Core`], so the MCP server (over HTTP) and the core itself (a chain, in process) run the same tools.
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use rmcp::model::{CallToolResult, ContentBlock, Tool};
+use serde_json::{Map, Value, json};
+
+use crate::schema::validate;
+use crate::{ClientError, Core, CoreError};
+
+/// What an agent is told when the user has pressed Stop in OVS.
+pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Let agents edit again' in OVS.";
+
+pub const STALE_TEXT: &str =
+    "The user changed or is holding this item; call get_timeline and try again.";
+
+/// What an agent should do about what a crash left (the `next` of get_recovery).
+fn recovery_next(v: &Value) -> String {
+    let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for r in list("runs") {
+        let steps = r["steps"].as_array().map_or(0, Vec::len);
+        out.push(format!(
+            "The run \"{}\" ({}) was interrupted by a crash after {steps} step(s). Check the timeline (get_timeline), then \
+             finish it and call end_run with that id, or take it back with undo_run. Tell the user which.",
+            r["description"].as_str().unwrap_or(""),
+            r["id"].as_str().unwrap_or(""),
+        ));
+    }
+    for r in list("renders") {
+        out.push(format!(
+            "A render to {} stopped at {}%. Rendering to the same file again reuses the finished parts; ask the user \
+             before you start it.",
+            r["outFile"].as_str().unwrap_or(""),
+            (r["progress"].as_f64().unwrap_or(0.0) * 100.0).round(),
+        ));
+    }
+    for r in list("recordings") {
+        let sources: Vec<&str> = r["sources"]
+            .as_array()
+            .map(|s| s.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        out.push(format!(
+            "A recording ({}) in {} was cut off before it was saved; what was recorded is kept. Tell the user they can \
+             put it on the timeline or delete it in OVS's recovery notice.",
+            sources.join(", "),
+            r["dir"].as_str().unwrap_or(""),
+        ));
+    }
+    if let Some(c) = list("crashes").first() {
+        out.push(format!(
+            "OVS crashed ({}). A crash report was saved on this computer: {}.",
+            c["message"].as_str().unwrap_or(""),
+            c["file"].as_str().unwrap_or(""),
+        ));
+    }
+    if out.is_empty() {
+        "Nothing to recover: carry on.".to_string()
+    } else {
+        out.join(" ")
+    }
+}
+
+/// The served tool list: `[{name, description, inputSchema}]`.
+pub static TOOLS_JSON: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("tools.json")).expect("tools.json is a JSON array")
+});
+
+/// [`TOOLS_JSON`] as rmcp tools.
+pub fn tool_list() -> Vec<Tool> {
+    TOOLS_JSON
+        .iter()
+        .map(|t| serde_json::from_value(t.clone()).expect("tools.json entries are MCP tools"))
+        .collect()
+}
+
+fn schema_of(name: &str) -> Option<&'static Value> {
+    TOOLS_JSON
+        .iter()
+        .find(|t| t["name"] == name)
+        .map(|t| &t["inputSchema"])
+}
+
+/// `encodeURIComponent`.
+const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'!')
+    .remove(b'~')
+    .remove(b'*')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')');
+
+pub fn enc(s: &str) -> String {
+    utf8_percent_encode(s, COMPONENT).to_string()
+}
+
+fn ok_result(content: Vec<ContentBlock>) -> CallToolResult {
+    let mut r = CallToolResult::success(content);
+    r.is_error = None;
+    r
+}
+
+fn text(t: impl Into<String>) -> CallToolResult {
+    ok_result(vec![ContentBlock::text(t)])
+}
+
+/// `JSON.stringify(v, null, 2)`.
+pub fn pretty(v: &Value) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_default()
+}
+
+fn json_result(v: &Value) -> CallToolResult {
+    text(pretty(v))
+}
+
+/// A scene path as write_scene and add_scene take it: a bare name ("title.tsx") is the file under scenes/. Absolute
+/// paths go through unchanged so the core rejects them.
+fn scene_path(arg: &str) -> String {
+    let rel = arg.replace('\\', "/");
+    if rel.starts_with("scenes/") || rel.starts_with('/') || rel.contains(':') {
+        rel
+    } else {
+        format!("scenes/{rel}")
+    }
+}
+
+/// What an install tool says: the job; OVS's refusal (409) in its own words; or, when OVS asked the user to approve
+/// it, that it is waiting for them (not a failure: the agent should tell the user and go on).
+fn install_answer(r: Result<Value, ClientError>) -> Result<CallToolResult, ClientError> {
+    match r {
+        Ok(job) => Ok(json_result(&job)),
+        Err(ClientError::Core(e)) if e.code == "NeedsApproval" => Ok(json_result(
+            &json!({ "waitingForUser": true, "message": e.message }),
+        )),
+        // OVS sends the user somewhere (an account to connect, terms to accept): the agent gets the code, the page
+        // and the settings section too, and the message says where to go.
+        Err(ClientError::Core(e)) if e.status == 409 && e.link.is_some() => {
+            let (url, settings) = e
+                .link
+                .as_deref()
+                .map(|l| (l.url.clone(), l.settings.clone()))
+                .unwrap_or_default();
+            let message = match &url {
+                Some(u) => format!("{} Open {u}", e.message),
+                None => e.message.clone(),
+            };
+            Ok(fail(
+                json!({ "error": e.code, "message": message, "url": url, "settings": settings })
+                    .to_string(),
+            ))
+        }
+        Err(ClientError::Core(e)) if e.status == 409 => Ok(fail(e.message)),
+        Err(e) => Err(e),
+    }
+}
+
+/// The core route and body of a VFX tool: the tool's arguments, the agent as the actor, and its run.
+fn vfx_request(
+    name: &str,
+    a: &Map<String, Value>,
+    actor: &Value,
+    run: Option<&str>,
+) -> (&'static str, Value) {
+    let path = match name {
+        "make_mask" => "/api/vfx/mask",
+        "set_mask" => "/api/vfx/mask/set",
+        "subject_on_top" => "/api/vfx/subject-on-top",
+        "replace_background" => "/api/vfx/replace-background",
+        _ => "/api/vfx/remove-object",
+    };
+    let mut body = Value::Object(a.clone());
+    body.as_object_mut().map(|o| o.remove("runId"));
+    body["actor"] = actor.clone();
+    if let Some(r) = run {
+        body["runId"] = json!(r);
+    }
+    (path, body)
+}
+
+/// The core route and body of a control-map tool (stage 2d): the tool's arguments, the agent as the actor, its run.
+fn control_request(
+    name: &str,
+    a: &Map<String, Value>,
+    actor: &Value,
+    run: Option<&str>,
+) -> (&'static str, Value) {
+    let path = if name == "set_pose" {
+        "/api/controls/pose"
+    } else {
+        "/api/controls/make"
+    };
+    let mut body = Value::Object(a.clone());
+    body.as_object_mut().map(|o| o.remove("runId"));
+    body["actor"] = actor.clone();
+    if let Some(r) = run {
+        body["runId"] = json!(r);
+    }
+    (path, body)
+}
+
+/// What an edit changed, from the core's `/api/ops` answer: the items touched (with their new versions), the new
+/// revision, the history entry, and `created`: the ids of what the edit made (new items, tracks, markers, comments,
+/// assets, the right part of a split), from the applied ops the core sends back with the ids it filled in. Not the
+/// applied ops themselves, which repeat whole items.
+fn changed(r: &Value) -> Value {
+    let mut out = Map::new();
+    for k in ["touched", "rev", "entryId"] {
+        if let Some(v) = r.get(k) {
+            out.insert(k.into(), v.clone());
+        }
+    }
+    let created: Vec<Value> = r["ops"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|op| {
+            let id = match op["op"].as_str()? {
+                "addTrack" => &op["id"],
+                "addItem" => &op["item"]["id"],
+                "splitItem" => &op["rightId"],
+                "addMarker" => &op["marker"]["id"],
+                "addComment" => &op["comment"]["id"],
+                "addAsset" => &op["asset"]["id"],
+                "addSequence" => &op["sequence"]["id"],
+                _ => return None,
+            };
+            id.as_str().map(|s| json!(s))
+        })
+        .collect();
+    out.insert("created".into(), Value::Array(created));
+    Value::Object(out)
+}
+
+/// OpenPose-18's joints in order, as the agent names them: right and left are the person's own (a person facing
+/// the camera has their right wrist on the picture's left).
+pub const JOINTS: [&str; 18] = [
+    "nose",
+    "neck",
+    "right_shoulder",
+    "right_elbow",
+    "right_wrist",
+    "left_shoulder",
+    "left_elbow",
+    "left_wrist",
+    "right_hip",
+    "right_knee",
+    "right_ankle",
+    "left_hip",
+    "left_knee",
+    "left_ankle",
+    "right_eye",
+    "left_eye",
+    "right_ear",
+    "left_ear",
+];
+
+/// A pose as `get_control_map` shows it: each person's body joints by name (`[x, y]` in 0–1, or null), and
+/// `"kept"` for DWPose hands and face (not edited by name; `set_pose` keeps them).
+fn named_pose(pose: &Value) -> Value {
+    let people: Vec<Value> = pose["people"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|p| {
+            let joints: Map<String, Value> = JOINTS
+                .iter()
+                .enumerate()
+                .map(|(i, n)| {
+                    (
+                        (*n).to_string(),
+                        p["body"].get(i).cloned().unwrap_or(Value::Null),
+                    )
+                })
+                .collect();
+            let mut out = json!({ "joints": joints });
+            for k in ["hands", "face"] {
+                if p.get(k).is_some_and(|v| !v.is_null()) {
+                    out[k] = json!("kept");
+                }
+            }
+            out
+        })
+        .collect();
+    json!({ "width": pose["width"], "height": pose["height"], "people": people })
+}
+
+/// A point the agent gave: `[x, y]` with both in 0–1, or null.
+fn point(v: &Value, at: &str) -> Result<Value, String> {
+    match v {
+        Value::Null => Ok(Value::Null),
+        Value::Array(a)
+            if a.len() == 2
+                && a.iter()
+                    .all(|x| x.as_f64().is_some_and(|x| (0.0..=1.0).contains(&x))) =>
+        {
+            Ok(v.clone())
+        }
+        _ => Err(format!(
+            "{at}: a joint is [x, y] with x and y from 0 to 1 of the picture (0, 0 is the top left), or null when it is out of sight."
+        )),
+    }
+}
+
+/// The pose `set_pose` sends to the core, from what the agent gave and the map's pose now (`current`). `people[i]`
+/// is the map's person i: `{joints: {name: [x, y] | null}}` (joints left out stay where they are; null takes one
+/// away), `{body: [18 points]}` (the whole body), `{}` (unchanged), or `null` / `{"remove": true}` (that person is
+/// taken away). People past the end of the list stay as they are; an entry past the map's last person adds one. A
+/// person's hands and face (DWPose) stay with that person unless given. The size is left to the core (the map's own).
+fn agent_pose(given: &Value, current: Option<&Value>) -> Result<Value, String> {
+    let people = given["people"].as_array().ok_or_else(|| {
+        "pose.people is the list of people, as get_control_map shows them: [{\"joints\": {\"right_wrist\": [x, y]}}, ...]".to_string()
+    })?;
+    let now: &[Value] = current
+        .and_then(|c| c["people"].as_array())
+        .map(|a| a.as_slice())
+        .unwrap_or_default();
+    let mut out = Vec::with_capacity(people.len().max(now.len()));
+    for i in 0..people.len().max(now.len()) {
+        let at = format!("pose.people[{i}]");
+        let was = now.get(i);
+        let p = match people.get(i) {
+            // Not mentioned: as it is.
+            None => {
+                if let Some(w) = was {
+                    out.push(w.clone());
+                }
+                continue;
+            }
+            Some(Value::Null) => continue,
+            Some(Value::Object(p)) if p.get("remove") == Some(&json!(true)) => continue,
+            Some(Value::Object(p)) => p,
+            Some(_) => {
+                return Err(format!(
+                    "{at} is {{\"joints\": {{...}}}}, {{\"body\": [...]}}, {{}} (unchanged) or null (take this person away)"
+                ));
+            }
+        };
+        let mut body: Vec<Value> = match p.get("body") {
+            Some(Value::Array(b)) if b.len() == 18 => b
+                .iter()
+                .enumerate()
+                .map(|(j, v)| point(v, &format!("{at}.body[{j}] ({})", JOINTS[j])))
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(format!(
+                    "{at}.body is 18 points in OpenPose order ({}); or give joints by name instead",
+                    JOINTS.join(", ")
+                ));
+            }
+            None => (0..18)
+                .map(|j| {
+                    was.and_then(|w| w["body"].get(j))
+                        .cloned()
+                        .unwrap_or(Value::Null)
+                })
+                .collect(),
+        };
+        if let Some(joints) = p.get("joints") {
+            let joints = joints.as_object().ok_or_else(|| {
+                format!("{at}.joints is an object of joint names: {{\"right_wrist\": [x, y]}}")
+            })?;
+            for (name, v) in joints {
+                let j = JOINTS.iter().position(|n| n == name).ok_or_else(|| {
+                    format!(
+                        "{at}.joints.{name} is not a joint. The joints are: {}",
+                        JOINTS.join(", ")
+                    )
+                })?;
+                body[j] = point(v, &format!("{at}.joints.{name}"))?;
+            }
+        }
+        let mut person = json!({ "body": body });
+        for k in ["hands", "face"] {
+            match p.get(k) {
+                Some(v) if !v.is_string() => person[k] = v.clone(),
+                _ => {
+                    if let Some(v) = was.and_then(|w| w.get(k)).filter(|v| !v.is_null()) {
+                        person[k] = v.clone();
+                    }
+                }
+            }
+        }
+        out.push(person);
+    }
+    Ok(json!({ "people": out }))
+}
+
+/// A control job as the agent gets it: the job's `id`, `kind` and `state` (so a `run_chain` step waits for it, as
+/// for any job) and what to do next; not the whole job record.
+fn job_answer(job: &Value, next: &str) -> Value {
+    json!({
+        "id": job["id"], "kind": job["kind"], "state": job["state"],
+        "next": format!("Wait with get_job({{\"id\": {}, \"waitSec\": 60}}); {next}", job["id"]),
+    })
+}
+
+/// A Make again's answer for the agent: the first job as `{id, kind, state, next}` (so a `run_chain` step waits for
+/// it) and, when it started several ("more"), `jobs` with every id; `notExact` when parts ran on other versions.
+fn again_answer(v: &Value) -> Option<Value> {
+    let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
+    let first = jobs.first().cloned()?;
+    let mut out = job_answer(
+        &first,
+        "its result is the new asset (a picture or video, undoable); look at it with get_frame or add_clip.",
+    );
+    if jobs.len() > 1 {
+        let ids: Vec<Value> = jobs.iter().map(|j| j["id"].clone()).collect();
+        out["jobs"] = json!(ids);
+        out["next"] = json!(format!(
+            "{} jobs started (id is the first, jobs has every id): wait for each with get_job({{\"id\": {}, \"waitSec\": 60}}) \
+             and the same for the other ids; each result is a new asset.",
+            jobs.len(),
+            first["id"]
+        ));
+    }
+    // A 3a card's is {part: variant}; a pipeline's or technique's result's {model: {part: variant}}.
+    if let Some(n) = v.get("notExact").filter(|n| n.is_object()) {
+        out["notExact"] = n.clone();
+    }
+    // A technique's result: the version whose code ran, and what to tell the user when it is gone.
+    if let Some(t) = v.get("technique").filter(|t| t.is_object()) {
+        out["technique"] = t.clone();
+        let tell = technique_tell(t);
+        if !tell.is_empty() {
+            out["tell"] = json!(tell);
+        }
+    }
+    Some(out)
+}
+
+/// A look as the agent reads it: the record without its preview, timestamps and picture file names, with the
+/// versions kept, the project's pin and what to do about it. When the project pins an older version (`pinned`), its
+/// ingredients are shown: what this project's generations use, as the studio shows people.
+fn look_entry(l: &Value) -> Value {
+    let id = l["id"].as_str().unwrap_or_default();
+    if l["deleted"] == true {
+        return json!({
+            "id": id, "deleted": true, "pin": l["pin"],
+            "next": format!(
+                "The user deleted {id}, so generate can no longer use it in this project: generate without look, or \
+                 save a new look with save_look."
+            ),
+        });
+    }
+    let used = l.get("pinned").filter(|p| p.is_object()).unwrap_or(l);
+    let mut out = json!({
+        "id": id, "name": l["name"], "version": l["version"], "model": used["model"],
+        "addons": used["addons"], "style": used["style"], "defaults": used["defaults"],
+        "pin": l["pin"], "updateAvailable": l["updateAvailable"], "familyChanged": l["familyChanged"],
+    });
+    if l["versions"].is_array() {
+        out["versions"] = l["versions"].clone();
+    }
+    out["references"] = Value::Array(
+        used["references"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let mut x = json!({ "kind": r["kind"] });
+                if r["addon"].is_string() {
+                    x["addon"] = r["addon"].clone();
+                }
+                x
+            })
+            .collect(),
+    );
+    let mut next = Vec::new();
+    if !std::ptr::eq(used, l) {
+        next.push(format!(
+            "This project uses version {} of {id} (its ingredients are shown here); version {} is the newest.",
+            used["version"], l["version"]
+        ));
+    }
+    if l["updateAvailable"] == true {
+        next.push(format!(
+            "A newer version of {id} exists: update_look({{\"look\": \"{id}\"}}) moves this project to it (new generations only; the user may want to \
+             know)."
+        ));
+    }
+    if l["familyChanged"] == true {
+        next.push("The model changed since this project started using the look: results may differ; tell the user.".to_string());
+    }
+    if !next.is_empty() {
+        out["next"] = json!(next.join(" "));
+    }
+    out
+}
+
+/// What the agent tells the user about a generation with a look: one sentence per thing the look did or could not.
+fn look_tell(look: &Value) -> Vec<String> {
+    let mut tell = Vec::new();
+    let id = look["id"].as_str().unwrap_or_default();
+    if let Some(n) = look["note"].as_str() {
+        tell.push(n.to_string());
+    }
+    if let Some(w) = look["without"].as_array().filter(|w| !w.is_empty()) {
+        let ids: Vec<&str> = w.iter().filter_map(Value::as_str).collect();
+        tell.push(format!(
+            "The look {id} ran without {} (missing or not fitting here), so the result differs from the look's own.",
+            ids.join(", ")
+        ));
+    }
+    if let Some(n) = look["notExact"].as_object().filter(|n| !n.is_empty()) {
+        let parts: Vec<String> = n
+            .iter()
+            .map(|(part, v)| format!("{part} {}", v.as_str().unwrap_or_default()))
+            .collect();
+        tell.push(format!(
+            "The project's pinned model versions were not all installed ({}), so this ran on the best installed ones: \
+             the result is not exact.",
+            parts.join(", ")
+        ));
+    }
+    if look["familyChanged"] == true {
+        tell.push(format!(
+            "The model changed since this project started using the look {id}: the result may differ from earlier ones."
+        ));
+    }
+    if let Some(n) = look["notes"].as_array() {
+        tell.extend(n.iter().filter_map(Value::as_str).map(str::to_string));
+    }
+    tell
+}
+
+/// A look generation's answer: the job as `{id, kind, state, next}` (a `run_chain` step waits for it), what the look
+/// did, and what to tell the user.
+fn look_generate_answer(job: &Value) -> Value {
+    let mut out = job_answer(
+        job,
+        "its result is the new asset (a picture or video, undoable); look at it with get_frame or add_clip.",
+    );
+    let look = &job["look"];
+    out["look"] = look.clone();
+    let tell = look_tell(look);
+    if !tell.is_empty() {
+        out["tell"] = json!(tell);
+    }
+    out
+}
+
+/// What a refused look call means and what to do next, for the agent (the core's message first).
+fn look_refusal(e: &CoreError) -> String {
+    let next = match e.code.as_str() {
+        "LookNotFound" => "See list_looks for the look ids.",
+        "LookDeleted" => {
+            "The user deleted it: generate without look, or save a new look with save_look."
+        }
+        // The core's message says what to do already (not twice).
+        "LookOtherModel" if e.message.contains("leave model out") => return e.message.clone(),
+        "LookOtherModel" => {
+            "A look belongs to one model: leave model out to use the look's, or generate without the look."
+        }
+        "ModelNotInstalled" => {
+            "Install the look's model with install_model (find_models for a Hugging Face one), or generate \
+             without the look or with another model."
+        }
+        "LookAddonMissing" => {
+            "Install the add-on with install_addon (find_addons), or ask the user whether to run without it and \
+             then call generate again with withoutMissing: true."
+        }
+        "LookPictureMissing" => {
+            "The look's picture is gone from its folder: save the look again with save_look (overwrite: true, \
+             after asking the user), or generate without the look."
+        }
+        "LookExists" => {
+            "Give another name, or ask the user whether to replace it and call save_look again with overwrite: true \
+             (that saves its next version and keeps the old one)."
+        }
+        "LookNotPinned" => {
+            "This project has not used the look yet: generate with it (its first generation uses the newest version)."
+        }
+        "PipelineCard" => {
+            "Call save_technique with from: {asset} instead (a technique keeps the pipeline's code and a form for \
+             its inputs)."
+        }
+        _ => return e.message.clone(),
+    };
+    format!("{} {next}", e.message)
+}
+
+/// What a refused pipeline run means and what to do next, for the agent (the core's message first). Also the
+/// refusals a technique's run shares with it (its models, add-ons and asset inputs).
+fn pipeline_refusal(e: &CoreError) -> String {
+    let next = match e.code.as_str() {
+        // The core's message names the install already (not twice).
+        "ModelNotInstalled" if e.message.contains("install_model") => return e.message.clone(),
+        "ModelNotInstalled" => {
+            "Install it with install_model (list_models shows what is installed; a Hugging Face model: \
+             get_guide(\"bring-models-in\")), or use a model that is installed."
+        }
+        "AddonMissing" => {
+            "Install it with install_addon (find_addons), or leave it out of addons and out of the code."
+        }
+        "AddonDoesNotFit" => {
+            "Declare only add-ons made for one of the declared models: list_addons(family) shows what fits each \
+             (detectors and models your agent made take none)."
+        }
+        "UnknownAsset" => {
+            "An input asset is {\"asset\": \"<id>\"} with an asset id of the open project (list_assets; import_media \
+             for a file)."
+        }
+        "PipelineTooLong" => "Code is at most 64 KiB: make it shorter.",
+        _ => return e.message.clone(),
+    };
+    format!("{} {next}", e.message)
+}
+
+/// What a refused technique call means and what to do next, for the agent (the core's message first).
+/// `TechniqueNeedsModels` is said by `run_technique` itself, with each install.
+fn technique_refusal(e: &CoreError) -> String {
+    let next = match e.code.as_str() {
+        "TechniqueNotFound" => {
+            "See list_techniques: each technique's id and name (either one names it).".to_string()
+        }
+        "TechniqueDeleted" => "The user deleted it: write a pipeline (run_pipeline) and save it with \
+                               save_technique; make_again still works on its results."
+            .to_string(),
+        "TechniqueCodeMissing" => "Its folder is damaged: when a newer version exists, update_technique moves this \
+                                   project to it; else ask the user to save it again (save_technique with \
+                                   overwrite: true)."
+            .to_string(),
+        "TechniqueNotPinned" => {
+            "This project has not run it yet: run_technique uses the newest version on its first run.".to_string()
+        }
+        "CardInvalid" => "Its recipe card was changed by hand, so its code cannot be trusted as the run's: \
+                          write the pipeline again with run_pipeline, or save it from code (save_technique with \
+                          code and models)."
+            .to_string(),
+        "TechniqueExists" => "Give another name, or ask the user whether to replace it and call save_technique \
+                              again with overwrite: true (that saves its next version and keeps the old ones)."
+            .to_string(),
+        // `... needs <Label> (<input>).`: the input's id is the last thing in brackets.
+        "MissingInput" => {
+            let input = e
+                .message
+                .rsplit_once('(')
+                .and_then(|(_, r)| r.split_once(')'))
+                .map(|(id, _)| id.to_string())
+                .unwrap_or_else(|| "<input>".to_string());
+            format!(
+                "Give inputs.{input} (list_techniques shows the form: each input's id, type and whether it is \
+                 required)."
+            )
+        }
+        "UnknownAsset" => "An asset input takes an asset id of the open project (list_assets; import_media for a \
+                           file)."
+            .to_string(),
+        _ => return pipeline_refusal(e),
+    };
+    format!("{} {next}", e.message)
+}
+
+/// The id of technique `given` in `listed` (`GET /api/techniques`): an id as it is, else a name (exact, case and
+/// spaces around ignored; one kept here before a deleted one this project still pins). `Err` says which ids share the
+/// name when it is not one technique's. A name no technique has goes on as an id (the core then says it is not there).
+fn technique_id(listed: &[Value], given: &str) -> Result<String, String> {
+    if listed.iter().any(|t| t["id"] == json!(given)) {
+        return Ok(given.to_string());
+    }
+    let key = given.trim().to_lowercase();
+    let named: Vec<&Value> = listed
+        .iter()
+        .filter(|t| {
+            t["name"]
+                .as_str()
+                .is_some_and(|n| n.trim().to_lowercase() == key)
+        })
+        .collect();
+    let kept: Vec<&Value> = named
+        .iter()
+        .copied()
+        .filter(|t| t["deleted"] != true)
+        .collect();
+    let one = match (kept.as_slice(), named.as_slice()) {
+        ([t], _) | ([], [t]) => t,
+        ([], []) => return Ok(given.to_string()),
+        _ => {
+            let ids: Vec<String> = named
+                .iter()
+                .map(|t| {
+                    let id = t["id"].as_str().unwrap_or_default();
+                    if t["deleted"] == true {
+                        format!("{id} (deleted)")
+                    } else {
+                        id.to_string()
+                    }
+                })
+                .collect();
+            return Err(format!(
+                "Several techniques are named {}: {}. Give the one you mean by its id.",
+                given.trim(),
+                ids.join(", ")
+            ));
+        }
+    };
+    Ok(one["id"].as_str().unwrap_or(given).to_string())
+}
+
+/// What to call to install each of a technique's `missing` items (`{id, kind, name, verified}`): a verified model
+/// or add-on by id, another one found first.
+fn install_hints(missing: &Value) -> Vec<String> {
+    missing
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let id = m["id"].as_str().unwrap_or_default();
+            let name = m["name"].as_str().unwrap_or(id);
+            match (m["kind"].as_str(), m["verified"] == true) {
+                (Some("addon"), true) => format!(
+                    "install_addon with verified: \"{id}\" and family: the declared model it is made for \
+                     (list_addons(family) shows which)"
+                ),
+                (Some("addon"), false) => format!(
+                    "{name} ({id}), an add-on OVS has not verified: find it with find_addons and install it with \
+                     install_addon (the user is asked)"
+                ),
+                (_, true) => format!("install_model({{\"id\": \"{id}\"}})"),
+                (_, false) => format!(
+                    "{name} ({id}), a model OVS has not verified: find it with find_models and bring it in as \
+                     get_guide(\"bring-models-in\") says (the user is asked)"
+                ),
+            }
+        })
+        .collect()
+}
+
+/// A technique as the agent reads it: the record without its code file name, preview and timestamps, with the
+/// versions kept, what is missing here and how to install it, the project's pin and what to do about it. When the
+/// project pins an older version, that version's form, models and add-ons are shown: what this project's runs use.
+fn technique_entry(t: &Value) -> Value {
+    let id = t["id"].as_str().unwrap_or_default();
+    if t["deleted"] == true {
+        let name = t["name"].as_str().unwrap_or(id);
+        let mut out = json!({
+            "id": id, "deleted": true, "pin": t["pin"],
+            "next": format!(
+                "The user deleted {name}, so run_technique can no longer run it in this project (make_again still \
+                 works on its results): write a pipeline with run_pipeline and save it with save_technique."
+            ),
+        });
+        if t["name"].is_string() {
+            out["name"] = t["name"].clone();
+        }
+        return out;
+    }
+    let used = t.get("pinned").filter(|p| p.is_object()).unwrap_or(t);
+    let missing = used
+        .get("missing")
+        .filter(|m| m.is_array())
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let mut out = json!({
+        "id": id, "name": t["name"], "version": t["version"], "versions": t["versions"],
+        "inputs": used["inputs"], "models": used["models"], "addons": used["addons"], "missing": missing,
+        "pin": t["pin"], "updateAvailable": t["updateAvailable"], "familyChanged": t["familyChanged"],
+    });
+    if let Some(d) = used.get("description").filter(|d| d.is_string()) {
+        out["description"] = d.clone();
+    }
+    let mut next = Vec::new();
+    if !std::ptr::eq(used, t) {
+        next.push(format!(
+            "This project uses version {} of {id} (its form, models and add-ons are shown here); version {} is the \
+             newest.",
+            used["version"], t["version"]
+        ));
+    }
+    let installs = install_hints(&missing);
+    if !installs.is_empty() {
+        next.push(format!(
+            "Not installed here (run_technique refuses until they are): {}.",
+            installs.join("; ")
+        ));
+    }
+    if t["updateAvailable"] == true {
+        next.push(format!(
+            "A newer version of {id} exists: update_technique({{\"technique\": \"{id}\"}}) moves this project to it \
+             (new runs only; offer it, do not do it unasked)."
+        ));
+    }
+    if t["familyChanged"] == true {
+        next.push(
+            "A model's code changed since this project started using it: results may differ; tell the user."
+                .to_string(),
+        );
+    }
+    if !next.is_empty() {
+        out["next"] = json!(next.join(" "));
+    }
+    out
+}
+
+/// What the agent tells the user about a technique's run (or a Make again of its result): one sentence per thing
+/// that made it differ from the technique's own.
+fn technique_tell(t: &Value) -> Vec<String> {
+    let mut tell = Vec::new();
+    let id = t["id"].as_str().unwrap_or_default();
+    match t["note"].as_str() {
+        Some("pinnedVersionGone") => tell.push(format!(
+            "The version of {id} this project used is no longer kept, so the newest (version {}) ran: the result \
+             may differ from earlier ones.",
+            t["version"]
+        )),
+        Some("versionGone") => tell.push(format!(
+            "The version of {id} that made it is no longer kept, so the code on its recipe card ran."
+        )),
+        // A note this OVS does not know is a code word, not something to tell the user.
+        _ => {}
+    }
+    if let Some(w) = t["without"].as_array().filter(|w| !w.is_empty()) {
+        let ids: Vec<&str> = w.iter().filter_map(Value::as_str).collect();
+        tell.push(format!(
+            "{id} ran without {} (not installed here), so the result differs from the technique's own.",
+            ids.join(", ")
+        ));
+    }
+    if let Some(n) = t["notExact"].as_object().filter(|n| !n.is_empty()) {
+        let parts: Vec<String> = n
+            .iter()
+            .flat_map(|(model, parts)| {
+                parts
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(move |(part, v)| {
+                        format!("{model} {part} {}", v.as_str().unwrap_or_default())
+                    })
+            })
+            .collect();
+        tell.push(format!(
+            "The project's pinned model versions were not all installed ({}), so this ran on the best installed \
+             ones: the result is not exact.",
+            parts.join(", ")
+        ));
+    }
+    if t["familyChanged"] == true {
+        tell.push(format!(
+            "A model's code changed since this project started using {id}: the result may differ from earlier ones."
+        ));
+    }
+    tell
+}
+
+/// What a refused Make again means and what to do next, for the agent (the core's message first).
+fn again_refusal(e: &CoreError) -> String {
+    let next = match e.code.as_str() {
+        "VariantMissing" => {
+            "To make it exactly, install that version of the model (a Hugging Face model: install_hf_model({repo, version}) \
+             with the version from inspect_model, once the user agreed to the download); or call make_again again with \
+             allowNotExact: true to run the best installed version (the result is then marked not exact)."
+        }
+        "ModelNotInstalled" => {
+            "Install the model with install_model (or install_hf_model for a Hugging Face one), then try again."
+        }
+        "AddonMissing" => "Install the add-on with install_addon, then try again.",
+        "InputMissing" => {
+            "Use mode \"change\" with inputs that name assets still in the project (list_assets, or import_media), or \
+             make a new one with generate."
+        }
+        // The card's add-ons are re-checked in every mode (inputs are all a Make again can lay over the card).
+        "GuideMissing" => {
+            "The guide map is gone, so no mode of make_again can run this card: make a new map with make_control_map \
+             and call generate with the card's settings (get_recipe) and the new map, or make it with generate \
+             without that guide."
+        }
+        "NoRecipe" if e.message.contains("newer OVS") => {
+            if e.message.contains("update OVS") {
+                return e.message.clone();
+            }
+            "Update OVS to make it again."
+        }
+        "NoRecipe" if e.message.contains("before OVS kept recipe cards") => {
+            "Make a new one with generate (its meta.made in list_assets says which model and add-ons it used)."
+        }
+        "NoRecipe" if e.message.contains("cannot be read") => {
+            "The card is damaged: make a new one with generate."
+        }
+        "NoRecipe" => {
+            "Only a picture or video OVS generated can be made again: make a new one with generate."
+        }
+        "CardInvalid" => {
+            "Its recipe card was changed by hand, so it cannot be made again from that card: make a new one with \
+             generate, or run the pipeline again with run_pipeline."
+        }
+        _ if e.status == 404 => "See list_assets for the asset ids.",
+        _ => return e.message.clone(),
+    };
+    format!("{} {next}", e.message)
+}
+
+/// The `generate` add-on entry for control map `asset` of `kind` with model `model`, from the core's answer to
+/// `/api/controls/guides` (the studio's Guides use the same): its add-on, mode, strength (a pose 1.2, others 0.8),
+/// start and end. `Err`: why there is none, and what to install.
+fn generate_entry(guides: &Value, kind: &str, asset: &str, model: &str) -> Result<Value, String> {
+    match &guides[kind] {
+        Value::Object(a) if a.get("kind").and_then(Value::as_str) == Some("controlnet") => {
+            let mut e = json!({ "id": a["addon"], "image": asset });
+            if let Some(m) = a.get("mode").filter(|m| m.is_string()) {
+                e["mode"] = m.clone();
+            }
+            e["strength"] = json!(if kind == "pose" { 1.2 } else { 0.8 });
+            e["start"] = json!(0);
+            e["end"] = json!(1);
+            Ok(e)
+        }
+        _ => Err(match guides["install"][kind].as_object() {
+            Some(i) => {
+                let id = i.get("id").and_then(Value::as_str).unwrap_or_default();
+                let family = guides["family"].as_str().unwrap_or(model);
+                format!(
+                    r#"No installed ControlNet takes {kind} maps for {model}: install the verified add-on {} with install_addon({{"family": "{family}", "verified": "{id}"}}), wait for its job, then ask again."#,
+                    i.get("name").and_then(Value::as_str).unwrap_or(id),
+                )
+            }
+            None => format!(
+                "No installed ControlNet takes {kind} maps for {model}, and OVS has no verified one for it (a model that takes no ControlNet says so in list_models addons): look with find_addons (kind controlnet), or use another kind of guide."
+            ),
+        }),
+    }
+}
+
+/// A store card as the agent sees it: what it is, its status here and why in a few words.
+fn model_card(m: &Value) -> Value {
+    let v = &m["verdict"];
+    let r = &v["reasons"];
+    let status = v["status"].as_str().unwrap_or("");
+    let why = match status {
+        "ready" => "installed".to_string(),
+        "installable" => format!("fits this PC ({} GB download)", m["sizeGb"]),
+        "slow" => "runs here, but slowly (the GPU is small for it)".to_string(),
+        "tooBig" => format!(
+            "needs {} GB of graphics memory; this PC has {} GB",
+            r["gpu"]["needGb"], r["gpu"]["haveGb"]
+        ),
+        "notEnoughDisk" => format!(
+            "needs {} GB of disk; {} GB free",
+            r["disk"]["needGb"], r["disk"]["freeGb"]
+        ),
+        "needsAccount" => "the download needs a Hugging Face account and approval".to_string(),
+        "unsupportedHere" => "does not run on this PC".to_string(),
+        _ => "OVS cannot run this kind of model yet".to_string(),
+    };
+    let mut out = json!({
+        "id": m["id"], "name": m["name"], "summary": m["summary"], "source": m["source"], "repo": m["repo"],
+        "kind": m["kind"], "capabilities": m["capabilities"], "status": status, "why": why,
+        "sizeGb": m["sizeGb"], "vramGb": m["vramGb"], "license": m["license"], "commercial": m["commercial"],
+        "downloads": m["downloads"], "remoteCode": m["remoteCode"],
+    });
+    with_note(&mut out, m);
+    out
+}
+
+/// The core's `note` on a model (an agent-made one that loads its decoder in half precision), when it has one.
+fn with_note(out: &mut Value, m: &Value) {
+    if let Some(n) = m.get("note").filter(|n| n.is_string()) {
+        out["note"] = n.clone();
+    }
+}
+
+/// What OVS's generator can make today; said when a search finds nothing that runs. Keep in step with the runners
+/// (crates/ovs-core/src/models) and the skill's "Making media".
+pub const WHAT_OVS_MAKES: &str = concat!(
+    "OVS's own models make images, video (without sound), captions from speech, masks, depth and cut-outs. ",
+    "Another Hugging Face image or video model can be brought in on this PC: inspect_model, then install_hf_model or ",
+    "write_family (get_guide(\"bring-models-in\")). ",
+    "For anything else (music, sound effects, voice, other kinds), make a model work on this PC with write_model ",
+    "(the user is asked first), or use an audio file or other file the user has (import_media)."
+);
+
+/// The note `find_models` adds when none of the models it found can run in OVS (or it found none).
+fn find_note(models: &[Value]) -> Option<String> {
+    let runs = |m: &Value| matches!(m["status"].as_str(), Some("ready" | "installable" | "slow"));
+    (!models.iter().any(runs))
+        .then(|| format!("None of these can run in OVS yet. {WHAT_OVS_MAKES}"))
+}
+
+pub fn fail(t: impl Into<String>) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(t)])
+}
+
+pub fn error_result(e: &ClientError) -> CallToolResult {
+    match e {
+        ClientError::Core(c) if c.code == "StaleVersion" || c.code == "Locked" => fail(STALE_TEXT),
+        // The user pressed Stop: the message is all the agent needs.
+        ClientError::Core(c) if c.code == "Stopped" => fail(c.message.clone()),
+        ClientError::Core(c) if c.code == "NoProject" => {
+            fail(format!("{}: {}. {NO_PROJECT_HINT}", c.code, c.message))
+        }
+        ClientError::Core(c) => fail(format!("{}: {}", c.code, c.message)),
+        other => fail(other.to_string()),
+    }
+}
+
+/// Added to a `NoProject` error: what an agent can do about it.
+pub const NO_PROJECT_HINT: &str = concat!(
+    "Open one with open_project (list_projects shows recent ones), make one with new_project, ",
+    "or ask the user to open one in OVS."
+);
+
+/// `Math.round(s * fps)`.
+fn frames(s: f64, fps: f64) -> i64 {
+    (s * fps + 0.5).floor() as i64
+}
+
+/// Where a blur over frames `[lo, hi)` goes when no track is given (spec 2026-12-12-hide-track-blur-area): the first
+/// video track above every video track with something in that time that is itself free there; `None` when there is
+/// none (a new track goes on top). The same rule as the studio's VFX tab.
+fn blur_track(seq: &Value, lo: i64, hi: i64) -> Option<String> {
+    let tracks = seq["tracks"].as_array()?;
+    let busy = |t: &Value| {
+        t["items"].as_array().into_iter().flatten().any(|it| {
+            let start = it["start"].as_i64().unwrap_or(0);
+            let len = match it["duration"].as_i64() {
+                Some(d) => d,
+                None => it["out"].as_i64().unwrap_or(0) - it["in"].as_i64().unwrap_or(0),
+            };
+            start < hi && start + len > lo
+        })
+    };
+    let video = |t: &Value| t["kind"] == "video";
+    let from = tracks
+        .iter()
+        .rposition(|t| video(t) && busy(t))
+        .map_or(0, |i| i + 1);
+    tracks[from..]
+        .iter()
+        .find(|t| video(t) && !busy(t))
+        .and_then(|t| t["id"].as_str())
+        .map(str::to_string)
+}
+
+/// How often stop_recording asks whether the recording is saved, and how long it waits.
+const RECORDING_POLL: Duration = Duration::from_millis(500);
+const RECORDING_SAVE_WAIT: Duration = Duration::from_secs(600);
+
+/// `elapsedSec` beside a recording view's `elapsedMs` (one decimal).
+fn add_elapsed_sec(view: &mut Value) {
+    if let Some(ms) = view["elapsedMs"].as_f64() {
+        view["elapsedSec"] = json!((ms / 100.0).round() / 10.0);
+    }
+}
+
+/// The long side, in pixels, of the reference pictures `list_styles` shows.
+const STYLE_PICTURE_PX: u32 = 512;
+
+/// The refusals of the style routes the agent can act on, each with what to do next (the core's message first).
+const STYLE_REFUSALS: [&str; 4] = ["StyleNotFound", "StyleDeleted", "StyleExists", "Exists"];
+
+/// What a refused style call means and what to do next, for the agent (the core's message first).
+fn style_refusal(e: &CoreError, tool: &str) -> String {
+    let next = match e.code.as_str() {
+        "StyleNotFound" => "See list_styles: each style's id and name (either one names it).",
+        "StyleDeleted" => {
+            "Stop using it: use_style({\"style\": null}), after telling the user and with their yes; or use another \
+             style (list_styles)."
+        }
+        "StyleExists" if tool == "import_style" => {
+            "Ask the user which name to give it, then call import_style again with name."
+        }
+        "StyleExists" => {
+            "Give another name (ask the user for one); or, to change that style instead, edit_style saves a new \
+             version of it (the old ones stay)."
+        }
+        "Exists" => "Choose another path, or ask the user whether that file may be removed first.",
+        _ => return e.message.clone(),
+    };
+    format!("{} {next}", e.message)
+}
+
+/// The id of style `given` in `listed` (`GET /api/styles`): an id as it is, else a style's name (case and spaces
+/// around ignored; names are unique that way), else the name of the deleted style this project still uses. A name no
+/// style has goes on as an id (the core then says it is not there).
+fn style_id(listed: &Value, given: &str) -> String {
+    let styles = listed["styles"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    if styles.iter().any(|s| s["id"] == json!(given)) {
+        return given.to_string();
+    }
+    let key = given.trim().to_lowercase();
+    let same = |v: &Value| v.as_str().is_some_and(|n| n.trim().to_lowercase() == key);
+    if let Some(s) = styles.iter().find(|s| same(&s["name"])) {
+        return s["id"].as_str().unwrap_or(given).to_string();
+    }
+    let pin = &listed["pin"];
+    if pin["deleted"] == true && same(&pin["name"]) {
+        return pin["id"].as_str().unwrap_or(given).to_string();
+    }
+    given.to_string()
+}
+
+/// What the agent should know about this project's pin (`GET /api/styles`'s `pin`), with the styles listed.
+fn pin_next(listed: &Value) -> Option<String> {
+    let pin = listed.get("pin").filter(|p| p.is_object())?;
+    let (id, name) = (
+        pin["id"].as_str().unwrap_or_default(),
+        pin["name"].as_str().unwrap_or_default(),
+    );
+    if pin["deleted"] == true {
+        return Some(format!(
+            "This project uses the style {name}, which the user deleted: tell the user; use_style({{\"style\": \
+             null}}) stops using it (after the user agrees), or use another."
+        ));
+    }
+    let mut next = format!(
+        "This project uses the style {name}, version {}: read it with list_styles({{\"style\": \"{id}\"}}) before \
+         making anything for it, and follow it.",
+        pin["version"]
+    );
+    if pin["updateAvailable"] == true {
+        next.push_str(&format!(
+            " A newer version exists: use_style({{\"style\": \"{id}\"}}) moves this project to it (offer it; do \
+             not do it unasked)."
+        ));
+    }
+    Some(next)
+}
+
+/// What of a style's `have` (`{models: [{name, installed}], looks: [{name, have}], techniques: [{name, have}]}`)
+/// this PC lacks, said for the agent, or `None` when it has everything.
+fn style_lacks(have: &Value) -> Option<String> {
+    let lacking = |k: &str, flag: &str, what: &str| -> Vec<String> {
+        have[k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|n| n[flag] != true)
+            .map(|n| format!("{} ({what})", n["name"].as_str().unwrap_or_default()))
+            .collect()
+    };
+    let mut all = lacking("models", "installed", "model");
+    all.extend(lacking("looks", "have", "look"));
+    all.extend(lacking("techniques", "have", "technique"));
+    (!all.is_empty()).then(|| {
+        format!(
+            "Not on this PC: {}. Tell the user before making a video in this style; a model may be installed \
+             (list_models, find_models), or made without it as the document allows.",
+            all.join(", ")
+        )
+    })
+}
+
+/// Argument `k` as given, `null` when it is missing (indexing a `Map` with a missing key panics; an optional argument
+/// may be missing).
+fn arg(a: &Map<String, Value>, k: &str) -> Value {
+    a.get(k).cloned().unwrap_or(Value::Null)
+}
+
+fn arg_str(a: &Map<String, Value>, k: &str) -> Option<String> {
+    a.get(k).and_then(Value::as_str).map(str::to_string)
+}
+
+/// Whether an add-on (a `/api/addons` entry) fits a family model's `addons` support: made for one of its base models and
+/// of a kind it takes. One the core hides (an adult add-on while Settings does not show them) has no base: never.
+fn addon_fits(addon: &Value, support: &Value) -> bool {
+    let takes = addon["kind"].as_str().is_some_and(|k| support[k] == true);
+    let bases: Vec<&str> = support["base"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    takes
+        && addon["base"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|b| bases.iter().any(|c| c.eq_ignore_ascii_case(b)))
+}
+
+fn arg_num(a: &Map<String, Value>, k: &str) -> Option<f64> {
+    a.get(k).and_then(Value::as_f64)
+}
+
+fn transform() -> Value {
+    json!({"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1})
+}
+
+/// Tools that only read the project (or write files outside it): they never need control.
+pub const READ_TOOLS: [&str; 33] = [
+    "list_looks",
+    "list_techniques",
+    "list_styles",
+    "get_style_sources",
+    "export_style",
+    "find_objects",
+    "get_control_map",
+    "get_scene_example",
+    "get_guide",
+    "list_projects",
+    "write_model",
+    "write_family",
+    "inspect_model",
+    "get_status",
+    "list_models",
+    "find_models",
+    "install_model",
+    "install_hf_model",
+    "find_addons",
+    "install_addon",
+    "list_addons",
+    "get_project",
+    "get_recovery",
+    "get_timeline",
+    "get_frame",
+    "list_assets",
+    "get_pending_edits",
+    "get_job",
+    "get_recipe",
+    "export_otio",
+    "render",
+    "list_recording_sources",
+    "get_recording",
+];
+
+struct FpsInfo {
+    fps: f64,
+    main: String,
+    at: Instant,
+}
+
+/// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
+/// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
+/// run agent code: one at a time, each looked at before the next (plan 3c, Decision 8).
+pub const NOT_IN_A_CHAIN: [&str; 12] = [
+    "write_model",
+    "write_family",
+    "begin_run",
+    "end_run",
+    "undo_run",
+    "run_chain",
+    "open_project",
+    "new_project",
+    "start_recording",
+    "stop_recording",
+    "run_pipeline",
+    "run_technique",
+];
+
+/// The tool-call state of one agent (an MCP connection, or a chain): who it is, its open runs, and the version of
+/// each item it last saw.
+pub struct ToolSession {
+    /// `inApp` or `external`: the side whose control an edit claims.
+    side: &'static str,
+    actor: Mutex<Value>,
+    /// Open runs, oldest first. Several when subagents of one agent work in parallel (they share this connection):
+    /// each edit then names its run (`runId`).
+    runs: Mutex<Vec<String>>,
+    /// A chain's session: every edit goes to this run, and run tools are refused.
+    pinned: Option<String>,
+    /// R34 (spec §6): the version of each item this session last saw (get_timeline, an item lookup, or the
+    /// `touched` of its own edits). Edits send it as `expect`, so a change the user made after the agent looked is
+    /// rejected as stale instead of being overwritten. Other actors' events never update it.
+    seen: Mutex<HashMap<String, Value>>,
+    /// fps rarely changes: cached briefly so each item edit costs one lookup, not two.
+    fps: Mutex<Option<FpsInfo>>,
+}
+
+/// Schema check of a call's arguments: the tool error for an unknown tool or arguments that do not fit (as in the TS
+/// SDK), or `None` when they fit.
+pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResult> {
+    let Some(schema) = schema_of(name) else {
+        return Some(fail(format!("MCP error -32602: Tool {name} not found")));
+    };
+    // generate's add-on entries refuse unknown keys (tools.json says so); everything else is checked as zod did.
+    let strict = match name {
+        "generate" => crate::schema::strict_items(schema, args, "addons"),
+        "save_look" => crate::schema::strict_items(schema, args, "addons")
+            .and_then(|()| strict_keys(schema, args, &["style", "from"])),
+        "update_look" | "rename_look" | "list_looks" => {
+            strict_keys(schema, args, &["style", "from"])
+        }
+        "save_technique" => crate::schema::strict_items(schema, args, "inputs")
+            .and_then(|()| strict_keys(schema, args, &["from"])),
+        "run_pipeline" | "list_techniques" | "run_technique" | "update_technique"
+        | "rename_technique" => strict_keys(schema, args, &[]),
+        "create_style" | "edit_style" | "save_style_as" => {
+            crate::schema::strict_items(schema, args, "refs")
+                .and_then(|()| strict_keys(schema, args, &["needs"]))
+        }
+        "list_styles" | "use_style" | "rename_style" | "export_style" | "import_style"
+        | "get_style_sources" => strict_keys(schema, args, &[]),
+        _ => Ok(()),
+    };
+    let checked = match (validate(schema, args), strict) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(a), Err(b)) => Err(format!("{a}\n{b}")),
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    };
+    checked.err().map(|msg| {
+        fail(format!(
+            "MCP error -32602: Input validation error: Invalid arguments for tool {name}: {msg}"
+        ))
+    })
+}
+
+/// The look, technique and style tools refuse a key their schema does not name (top level, and inside the objects
+/// `nested` names): a dropped `references` or a misspelt `overwrite` or `withoutMissing` would do something else
+/// than the agent meant.
+fn strict_keys(schema: &Value, args: &Map<String, Value>, nested: &[&str]) -> Result<(), String> {
+    let unknown = |o: &Map<String, Value>, known: Option<&Map<String, Value>>, at: &str| {
+        let bad: Vec<String> = o
+            .keys()
+            .filter(|k| known.is_none_or(|p| !p.contains_key(*k)))
+            .map(|k| format!("'{k}'"))
+            .collect();
+        (!bad.is_empty()).then(|| format!("Unrecognized key(s) in object: {}{at}", bad.join(", ")))
+    };
+    let props = schema.get("properties").and_then(Value::as_object);
+    let mut issues: Vec<String> = unknown(args, props, "").into_iter().collect();
+    for &k in nested {
+        if let Some(o) = args.get(k).and_then(Value::as_object) {
+            let known = schema
+                .pointer(&format!("/properties/{k}/properties"))
+                .and_then(Value::as_object);
+            issues.extend(unknown(o, known, &format!(" at {k}")));
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(issues.join("\n"))
+    }
+}
+
+impl ToolSession {
+    pub fn new(side: &'static str) -> ToolSession {
+        ToolSession {
+            side,
+            actor: Mutex::new(json!({"kind": "agent", "name": "agent"})),
+            runs: Mutex::new(Vec::new()),
+            pinned: None,
+            seen: Mutex::new(HashMap::new()),
+            fps: Mutex::new(None),
+        }
+    }
+
+    /// A chain's session: every edit belongs to `run`.
+    pub fn with_run(mut self, run: String) -> ToolSession {
+        self.pinned = Some(run);
+        self
+    }
+
+    /// Starts from these last-seen versions (the agent's, when it hands over a chain).
+    pub fn with_seen(self, seen: HashMap<String, Value>) -> ToolSession {
+        *self.seen.lock().unwrap() = seen;
+        self
+    }
+
+    pub fn set_actor(&self, actor: Value) {
+        *self.actor.lock().unwrap() = actor;
+    }
+
+    pub fn actor(&self) -> Value {
+        self.actor.lock().unwrap().clone()
+    }
+
+    pub fn side(&self) -> &'static str {
+        self.side
+    }
+
+    /// Stop ended this session's runs in the core: forget them, so later edits do not name an ended run.
+    pub fn forget_runs(&self) {
+        self.runs.lock().unwrap().clear();
+    }
+
+    pub fn open_runs(&self) -> Vec<String> {
+        self.runs.lock().unwrap().clone()
+    }
+
+    pub fn seen(&self) -> HashMap<String, Value> {
+        self.seen.lock().unwrap().clone()
+    }
+
+    async fn project<C: Core>(&self, c: &C) -> Result<Value, ClientError> {
+        Ok(c.request("GET", "/api/project", None).await?["project"].take())
+    }
+
+    /// The track `arg` names in `seq`: its id, or else its name in any case ("v2"). Err: a tool error that lists
+    /// the sequence's tracks, so an agent that guessed wrong can pick a real one.
+    async fn track_of<C: Core>(
+        &self,
+        c: &C,
+        seq: &str,
+        arg: &Value,
+    ) -> Result<Result<String, CallToolResult>, ClientError> {
+        let want = arg.as_str().unwrap_or_default();
+        let sq = c
+            .request("GET", &format!("/api/sequence/{}", enc(seq)), None)
+            .await?;
+        let tracks = sq["tracks"].as_array().cloned().unwrap_or_default();
+        if tracks.iter().any(|t| t["id"] == want) {
+            return Ok(Ok(want.to_string()));
+        }
+        let named: Vec<&Value> = tracks
+            .iter()
+            .filter(|t| {
+                t["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(want))
+            })
+            .collect();
+        if let [t] = named.as_slice() {
+            return Ok(Ok(t["id"].as_str().unwrap_or_default().to_string()));
+        }
+        let list = tracks
+            .iter()
+            .map(|t| {
+                format!(
+                    "{} ({}, id {})",
+                    t["name"].as_str().unwrap_or("?"),
+                    t["kind"].as_str().unwrap_or("?"),
+                    t["id"].as_str().unwrap_or("?")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        Ok(Err(fail(format!(
+            "NotFound: track {want} not found in sequence {seq}. Its tracks: {list}. add_track makes a new one."
+        ))))
+    }
+
+    async fn fps_info<C: Core>(&self, c: &C) -> Result<(f64, String), ClientError> {
+        if let Some(f) = self.fps.lock().unwrap().as_ref()
+            && f.at.elapsed() < Duration::from_secs(2)
+        {
+            return Ok((f.fps, f.main.clone()));
+        }
+        let p = self.project(c).await?;
+        let fps = p["fps"].as_f64().unwrap_or(30.0);
+        let main = p["mainSequence"].as_str().unwrap_or_default().to_string();
+        *self.fps.lock().unwrap() = Some(FpsInfo {
+            fps,
+            main: main.clone(),
+            at: Instant::now(),
+        });
+        Ok((fps, main))
+    }
+
+    /// Drops what this session remembered about the open project (after it switched to another).
+    fn forget_project(&self) {
+        *self.fps.lock().unwrap() = None;
+        self.seen.lock().unwrap().clear();
+    }
+
+    fn note_items(&self, seq: &Value) {
+        let mut seen = self.seen.lock().unwrap();
+        for t in seq["tracks"].as_array().into_iter().flatten() {
+            for it in t["items"].as_array().into_iter().flatten() {
+                if let (Some(id), v) = (it["id"].as_str(), &it["version"])
+                    && v.is_number()
+                {
+                    seen.insert(id.to_string(), v.clone());
+                }
+            }
+        }
+    }
+
+    /// The version to send as `expect`: the last one this connection saw; read fresh only for never-seen items.
+    async fn expected_version<C: Core>(
+        &self,
+        c: &C,
+        seq: &str,
+        item: &str,
+    ) -> Result<Value, ClientError> {
+        if let Some(v) = self.seen.lock().unwrap().get(item) {
+            return Ok(v.clone());
+        }
+        let r = c
+            .request(
+                "GET",
+                &format!("/api/item/{}?sequence={}", enc(item), enc(seq)),
+                None,
+            )
+            .await?;
+        let v = r["item"]["version"].clone();
+        self.seen
+            .lock()
+            .unwrap()
+            .insert(item.to_string(), v.clone());
+        Ok(v)
+    }
+
+    /// The run a call belongs to: the open run its `runId` names, else the only open run, else none. A tool error when
+    /// the id is not an open run, or several are open and the call did not say which.
+    fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
+        if let Some(run) = &self.pinned {
+            return Ok(Some(run.clone()));
+        }
+        let open = self.runs.lock().unwrap().clone();
+        match arg_str(a, "runId").filter(|r| !r.is_empty()) {
+            Some(id) if open.contains(&id) => Ok(Some(id)),
+            Some(id) if open.is_empty() => Err(format!(
+                "Invalid: run {id} is not open. Call begin_run first."
+            )),
+            Some(id) => Err(format!(
+                "Invalid: run {id} is not open. Open runs: {}.",
+                open.join(", ")
+            )),
+            None => match open.as_slice() {
+                [] => Ok(None),
+                [one] => Ok(Some(one.clone())),
+                _ => Err(format!(
+                    "Invalid: several runs are open ({}); pass runId to say which one this belongs to.",
+                    open.join(", ")
+                )),
+            },
+        }
+    }
+
+    async fn apply<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        ops: Vec<Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let run = match self.pick_run(a) {
+            Ok(r) => r,
+            Err(e) => return Ok(fail(e)),
+        };
+        let mut body = Map::new();
+        body.insert("actor".into(), self.actor());
+        if let Some(r) = run {
+            body.insert("runId".into(), Value::String(r));
+        }
+        body.insert("ops".into(), Value::Array(ops.clone()));
+        let r = match c
+            .request("POST", "/api/ops", Some(&Value::Object(body)))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                // R34 (parked loop fix): a stale reply means our version of that item is wrong. Forget it, so the
+                // next edit looks the item up afresh even if the agent's re-read was a range that missed it.
+                if let ClientError::Core(ce) = &e
+                    && ce.code == "StaleVersion"
+                {
+                    let mut seen = self.seen.lock().unwrap();
+                    match &ce.item {
+                        Some(item) => {
+                            seen.remove(item);
+                        }
+                        None => {
+                            for op in &ops {
+                                if let Some(i) = op["item"].as_str() {
+                                    seen.remove(i);
+                                }
+                            }
+                        }
+                    }
+                }
+                return Err(e);
+            }
+        };
+        {
+            let mut seen = self.seen.lock().unwrap();
+            if let Some(t) = r["touched"].as_object() {
+                for (id, v) in t {
+                    if v.is_number() {
+                        seen.insert(id.clone(), v.clone());
+                    }
+                }
+            }
+            for op in &ops {
+                if op["op"] == "deleteItem"
+                    && let Some(i) = op["item"].as_str()
+                {
+                    seen.remove(i);
+                }
+            }
+        }
+        Ok(json_result(&changed(&r)))
+    }
+
+    /// Runs one tool call: unknown names and arguments that do not fit the schema are tool errors, as in the TS SDK.
+    /// Runs one tool call: unknown names and arguments that do not fit the schema are tool errors, as in the TS SDK.
+    pub async fn call<C: Core>(
+        &self,
+        c: &C,
+        name: &str,
+        args: Map<String, Value>,
+    ) -> CallToolResult {
+        if let Some(r) = check_args(name, &args) {
+            return r;
+        }
+        if self.pinned.is_some() && NOT_IN_A_CHAIN.contains(&name) {
+            return fail(format!("Invalid: {name} cannot be a step of a chain."));
+        }
+        let side = self.side;
+        // Ask only when this side is not known to be in control (a `control` event clears that at once).
+        if !READ_TOOLS.contains(&name) && c.control_owner().as_deref() != Some(side) {
+            let client = self.actor()["name"].as_str().unwrap_or("agent").to_string();
+            let body = json!({ "side": side, "client": client });
+            match c.request("POST", "/api/control/claim", Some(&body)).await {
+                Ok(_) => c.set_control_owner(Some(side.to_string())),
+                // The other side is editing: say so, with what the user can do.
+                Err(ClientError::Core(e)) if e.code == "NotInControl" => return fail(e.message),
+                // A core without control (older version) lets every edit through, as before.
+                Err(_) => {}
+            }
+        }
+        match self.run(name, &args, c).await {
+            Ok(r) => r,
+            Err(e) => error_result(&e),
+        }
+    }
+
+    async fn item_tool<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        build: impl FnOnce(&str, Value, f64) -> Value,
+    ) -> Result<CallToolResult, ClientError> {
+        let (fps, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let item = arg_str(a, "item").unwrap_or_default();
+        let version = self.expected_version(c, &seq, &item).await?;
+        let op = build(&seq, version, fps);
+        self.apply(c, a, vec![op]).await
+    }
+
+    async fn run<C: Core>(
+        &self,
+        name: &str,
+        a: &Map<String, Value>,
+        c: &C,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq_or = |p: &Value| {
+            arg_str(a, "sequence")
+                .unwrap_or_else(|| p["mainSequence"].as_str().unwrap_or_default().to_string())
+        };
+        let fps_of = |p: &Value| p["fps"].as_f64().unwrap_or(30.0);
+        match name {
+            "get_project" => Ok(json_result(&c.request("GET", "/api/project", None).await?)),
+            "list_projects" => {
+                let mut v = c.request("GET", "/api/recent", None).await?;
+                v["open"] = match c.request("GET", "/api/project", None).await {
+                    Ok(p) => p["dir"].clone(),
+                    Err(ClientError::Core(e)) if e.code == "NoProject" => Value::Null,
+                    Err(e) => return Err(e),
+                };
+                Ok(json_result(&v))
+            }
+            "open_project" | "new_project" => {
+                let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
+                let path = if name == "new_project" {
+                    for k in ["name", "fps", "width", "height"] {
+                        if let Some(v) = a.get(k) {
+                            body[k] = v.clone();
+                        }
+                    }
+                    "/api/project/create"
+                } else {
+                    "/api/project/open"
+                };
+                let r = c.request("POST", path, Some(&body)).await?;
+                // Another project: what this session remembered (fps, main sequence, item versions) is about the old one.
+                self.forget_project();
+                Ok(json_result(&r))
+            }
+            "get_timeline" => {
+                let p = self.project(c).await?;
+                let query = {
+                    let mut q = form_urlencoded::Serializer::new(String::new());
+                    if let Some(s) = arg_num(a, "startSec") {
+                        q.append_pair("start", &frames(s, fps_of(&p)).to_string());
+                    }
+                    if let Some(s) = arg_num(a, "endSec") {
+                        q.append_pair("end", &frames(s, fps_of(&p)).to_string());
+                    }
+                    q.finish()
+                };
+                let path = format!("/api/sequence/{}?{query}", enc(&seq_or(&p)));
+                let seq = c.request("GET", &path, None).await?;
+                self.note_items(&seq);
+                Ok(json_result(&seq))
+            }
+            "get_frame" => {
+                let p = self.project(c).await?;
+                let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
+                let png = c.frame(Some(&seq_or(&p)), at, None).await?;
+                Ok(ok_result(vec![ContentBlock::image(
+                    base64::engine::general_purpose::STANDARD.encode(png),
+                    "image/png",
+                )]))
+            }
+            "list_assets" => {
+                let p = self.project(c).await?;
+                let assets: Vec<Value> = p["assets"]
+                    .as_object()
+                    .map(|m| m.values().cloned().collect())
+                    .unwrap_or_default();
+                Ok(json_result(&Value::Array(assets)))
+            }
+            "import_media" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let mut body = json!({"paths": arg(a, "paths"), "actor": self.actor()});
+                if let Some(r) = run {
+                    body["runId"] = json!(r);
+                }
+                Ok(json_result(
+                    &c.request("POST", "/api/import", Some(&body)).await?,
+                ))
+            }
+            "get_pending_edits" => self.pending_edits(c).await,
+            "get_recovery" => {
+                let mut v = c.request("GET", "/api/recovery", None).await?;
+                v["next"] = json!(recovery_next(&v));
+                Ok(json_result(&v))
+            }
+            "resolve_pending_edit" => {
+                let id = arg_str(a, "id").unwrap_or_default();
+                let body = json!({"resolution": arg(a, "note"), "actor": self.actor()});
+                Ok(json_result(
+                    &c.request(
+                        "POST",
+                        &format!("/api/comments/{}/resolve", enc(&id)),
+                        Some(&body),
+                    )
+                    .await?,
+                ))
+            }
+            "begin_run" => {
+                // Other open runs stay open: subagents of one agent work in parallel on this connection.
+                let body = json!({"actor": self.actor(), "description": arg(a, "description")});
+                let run = c.request("POST", "/api/runs", Some(&body)).await?;
+                if let Some(id) = run["id"].as_str() {
+                    self.runs.lock().unwrap().push(id.to_string());
+                }
+                Ok(json_result(&run))
+            }
+            "end_run" => {
+                let id = match self.pick_run(a) {
+                    Ok(Some(id)) => id,
+                    Ok(None) => return Ok(fail("No run is active; call begin_run first.")),
+                    Err(e) => return Ok(fail(e)),
+                };
+                self.runs.lock().unwrap().retain(|r| r != &id);
+                Ok(json_result(
+                    &c.request("POST", &format!("/api/runs/{}/end", enc(&id)), None)
+                        .await?,
+                ))
+            }
+            "undo_run" => {
+                let mut body = Map::new();
+                body.insert("runId".into(), arg(a, "runId"));
+                if a.get("force").and_then(Value::as_bool) == Some(true) {
+                    body.insert("force".into(), Value::Bool(true));
+                }
+                body.insert("actor".into(), self.actor());
+                Ok(json_result(
+                    &c.request("POST", "/api/undo", Some(&Value::Object(body)))
+                        .await?,
+                ))
+            }
+            "add_clip" => {
+                let p = self.project(c).await?;
+                let fps = fps_of(&p);
+                let asset_id = arg_str(a, "asset").unwrap_or_default();
+                let Some(asset) = p["assets"].get(&asset_id) else {
+                    return Ok(fail(format!("NotFound: asset {asset_id} not found")));
+                };
+                let in_f = arg_num(a, "inSec").map(|s| frames(s, fps)).unwrap_or(0);
+                let out = match arg_num(a, "outSec") {
+                    Some(s) => json!(frames(s, fps)),
+                    None => asset["durationFrames"].clone(),
+                };
+                if out.as_f64().unwrap_or(0.0) <= in_f as f64 {
+                    return Ok(fail(
+                        "Invalid: outSec is required (and must be after inSec) for assets without a duration",
+                    ));
+                }
+                let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
+                let track = match self.track_of(c, &seq_or(&p), &arg(a, "track")).await? {
+                    Ok(t) => t,
+                    Err(e) => return Ok(e),
+                };
+                let op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track, "item": {
+                    "type": "clip", "start": start, "asset": asset_id, "in": in_f, "out": out, "volumeDb": 0,
+                    "transform": transform(),
+                }});
+                self.apply(c, a, vec![op]).await
+            }
+            "add_scene" => {
+                let p = self.project(c).await?;
+                let fps = fps_of(&p);
+                let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
+                let duration = frames(arg_num(a, "durationSec").unwrap_or(0.0), fps).max(1);
+                let props = a.get("props").cloned().unwrap_or_else(|| json!({}));
+                let track = match self.track_of(c, &seq_or(&p), &arg(a, "track")).await? {
+                    Ok(t) => t,
+                    Err(e) => return Ok(e),
+                };
+                let mut op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track, "item": {
+                    "type": "scene", "start": start, "src": scene_path(&arg_str(a, "src").unwrap_or_default()), "duration": duration, "props": props,
+                    "transform": transform(),
+                }});
+                // Where in the scene the item starts (absent: its beginning).
+                let in_f = frames(arg_num(a, "inSec").unwrap_or(0.0), fps);
+                if in_f > 0 {
+                    op["item"]["in"] = json!(in_f);
+                }
+                self.apply(c, a, vec![op]).await
+            }
+            "write_scene" => {
+                let full = scene_path(&arg_str(a, "path").unwrap_or_default());
+                let body = json!({"path": full, "source": arg(a, "source")});
+                Ok(json_result(
+                    &c.request("POST", "/api/scenes", Some(&body)).await?,
+                ))
+            }
+            "add_caption" => {
+                let p = self.project(c).await?;
+                let fps = fps_of(&p);
+                let seq_id = seq_or(&p);
+                let mut ops = Vec::new();
+                let mut track = arg_str(a, "track").filter(|t| !t.is_empty());
+                if let Some(t) = &track {
+                    match self.track_of(c, &seq_id, &Value::String(t.clone())).await? {
+                        Ok(id) => track = Some(id),
+                        Err(e) => return Ok(e),
+                    }
+                }
+                if track.is_none() {
+                    let seq = c
+                        .request("GET", &format!("/api/sequence/{}", enc(&seq_id)), None)
+                        .await?;
+                    track = seq["tracks"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|t| t["kind"] == "caption")
+                        .and_then(|t| t["id"].as_str())
+                        .map(str::to_string);
+                    if track.is_none() {
+                        let id = ovs_project::new_id("t");
+                        ops.push(json!({"op": "addTrack", "sequence": seq_id, "kind": "caption", "name": "Captions", "id": id}));
+                        track = Some(id);
+                    }
+                }
+                let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
+                let duration = frames(arg_num(a, "durationSec").unwrap_or(0.0), fps).max(1);
+                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track, "item": {
+                    "type": "caption", "start": start, "duration": duration, "text": arg(a, "text"), "style": "default",
+                }}));
+                self.apply(c, a, ops).await
+            }
+            "move_item" => {
+                // A track given by name is looked up first (only then: the plain move stays one lookup).
+                let mut track = arg_str(a, "track").filter(|t| !t.is_empty());
+                if let Some(t) = &track {
+                    let seq = match arg_str(a, "sequence").filter(|s| !s.is_empty()) {
+                        Some(s) => s,
+                        None => self.fps_info(c).await?.1,
+                    };
+                    match self.track_of(c, &seq, &Value::String(t.clone())).await? {
+                        Ok(id) => track = Some(id),
+                        Err(e) => return Ok(e),
+                    }
+                }
+                self.item_tool(c, a, |seq, v, fps| {
+                    let mut op = json!({"op": "moveItem", "sequence": seq, "item": arg(a, "item"),
+                        "start": frames(arg_num(a, "startSec").unwrap_or(0.0), fps), "expect": v});
+                    if let Some(t) = &track {
+                        op["track"] = Value::String(t.clone());
+                    }
+                    op
+                })
+                .await
+            }
+            "trim_item" => {
+                self.item_tool(c, a, |seq, v, fps| {
+                    json!({"op": "trimItem", "sequence": seq, "item": arg(a, "item"), "edge": arg(a, "edge"),
+                        "to": frames(arg_num(a, "toSec").unwrap_or(0.0), fps), "expect": v})
+                })
+                .await
+            }
+            "split_item" => {
+                self.item_tool(c, a, |seq, v, fps| {
+                    json!({"op": "splitItem", "sequence": seq, "item": arg(a, "item"),
+                        "at": frames(arg_num(a, "atSec").unwrap_or(0.0), fps), "expect": v})
+                })
+                .await
+            }
+            "delete_item" => {
+                self.item_tool(c, a, |seq, v, _| {
+                    json!({"op": "deleteItem", "sequence": seq, "item": arg(a, "item"), "expect": v})
+                })
+                .await
+            }
+            "set_volume" => {
+                self.item_tool(c, a, |seq, v, _| {
+                    json!({"op": "setItem", "sequence": seq, "item": arg(a, "item"),
+                        "patch": {"volumeDb": arg(a, "db")}, "expect": v})
+                })
+                .await
+            }
+            // Even sound on request: the core measures each clip over the part it plays; the volumes go in as one edit.
+            "level_audio" => {
+                let mut body = json!({});
+                for k in ["items", "track", "sequence"] {
+                    if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
+                        body[k] = v.clone();
+                    }
+                }
+                let target = arg_num(a, "targetLufs").unwrap_or(-20.0);
+                let m = match c.request("POST", "/api/audio/loudness", Some(&body)).await {
+                    Ok(m) => m,
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => return Ok(fail(e.message)),
+                    Err(e) => return Err(e),
+                };
+                let seq = m["sequence"].clone();
+                let mut ops = Vec::new();
+                let mut levelled = Vec::new();
+                let mut skipped: Vec<Value> = m["skipped"].as_array().cloned().unwrap_or_default();
+                for it in m["items"].as_array().into_iter().flatten() {
+                    let (Some(lufs), Some(peak)) = (it["lufs"].as_f64(), it["truePeak"].as_f64()) else { continue };
+                    if lufs <= -69.0 {
+                        skipped.push(json!({ "item": it["item"], "why": "silent" }));
+                        continue;
+                    }
+                    let v = ((target - lufs).min(-1.5 - peak) * 10.0).round() / 10.0;
+                    if (v - it["volumeDb"].as_f64().unwrap_or(0.0)).abs() >= 0.3 {
+                        ops.push(json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": v } }));
+                    }
+                    levelled.push(json!({ "item": it["item"], "fromLufs": lufs, "volumeDb": v }));
+                }
+                let summary = json!({ "targetLufs": target, "levelled": levelled, "skipped": skipped });
+                if ops.is_empty() {
+                    let mut out = summary;
+                    out["next"] = json!("Nothing to change: every clip already plays at that loudness, or none has sound.");
+                    return Ok(json_result(&out));
+                }
+                let mut r = self.apply(c, a, ops).await?;
+                if r.is_error != Some(true) {
+                    r.content.insert(0, ContentBlock::text(pretty(&summary)));
+                }
+                Ok(r)
+            }
+            "set_transform" => {
+                self.item_tool(c, a, |seq, v, _| {
+                    let mut t = Map::new();
+                    for k in ["x", "y", "scale", "rotation", "opacity"] {
+                        if let Some(n) = a.get(k) {
+                            t.insert(k.into(), n.clone());
+                        }
+                    }
+                    json!({"op": "setItem", "sequence": seq, "item": arg(a, "item"),
+                        "patch": {"transform": t}, "expect": v})
+                })
+                .await
+            }
+            "set_track" => {
+                // `hidden` (video, caption) and `muted` (audio) are the same switch: the track's `muted`.
+                let off = match (
+                    a.get("hidden").and_then(Value::as_bool),
+                    a.get("muted").and_then(Value::as_bool),
+                ) {
+                    (Some(h), Some(m)) if h != m => {
+                        return Ok(fail(
+                            "Invalid: hidden and muted are the same switch; give one of them.",
+                        ));
+                    }
+                    (Some(v), _) | (None, Some(v)) => v,
+                    (None, None) => {
+                        return Ok(fail(
+                            "Invalid: give hidden (a video or caption track) or muted (an audio track), true or false.",
+                        ));
+                    }
+                };
+                let (_, main) = self.fps_info(c).await?;
+                let seq = arg_str(a, "sequence").filter(|s| !s.is_empty()).unwrap_or(main);
+                let track = match self.track_of(c, &seq, &arg(a, "track")).await? {
+                    Ok(t) => t,
+                    Err(e) => return Ok(e),
+                };
+                let op = json!({"op": "setTrack", "sequence": seq, "track": track, "patch": {"muted": off}});
+                self.apply(c, a, vec![op]).await
+            }
+            "add_blur" => {
+                let p = self.project(c).await?;
+                let fps = fps_of(&p);
+                let seq_id = seq_or(&p);
+                let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
+                let duration = frames(arg_num(a, "durationSec").unwrap_or(0.0), fps).max(1);
+                let mut ops = Vec::new();
+                let track = match arg_str(a, "track").filter(|t| !t.is_empty()) {
+                    Some(t) => match self.track_of(c, &seq_id, &Value::String(t)).await? {
+                        Ok(id) => id,
+                        Err(e) => return Ok(e),
+                    },
+                    None => {
+                        let sq = c
+                            .request("GET", &format!("/api/sequence/{}", enc(&seq_id)), None)
+                            .await?;
+                        match blur_track(&sq, start, start + duration) {
+                            Some(id) => id,
+                            None => {
+                                let id = ovs_project::new_id("t");
+                                ops.push(json!({"op": "addTrack", "sequence": seq_id, "kind": "video", "name": "Blur", "id": id}));
+                                id
+                            }
+                        }
+                    }
+                };
+                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track, "item": {
+                    "type": "blur", "start": start, "duration": duration, "region": arg(a, "region"),
+                    "kind": arg_str(a, "kind").unwrap_or_else(|| "blur".into()),
+                    "strength": a.get("strength").cloned().unwrap_or(json!(20)),
+                }}));
+                self.apply(c, a, ops).await
+            }
+            "set_blur" => {
+                let mut patch = Map::new();
+                for k in ["region", "kind", "strength"] {
+                    if let Some(v) = a.get(k) {
+                        patch.insert(k.into(), v.clone());
+                    }
+                }
+                if patch.is_empty() {
+                    return Ok(fail("Invalid: give region, kind or strength to change."));
+                }
+                self.item_tool(c, a, |seq, v, _| {
+                    json!({"op": "setItem", "sequence": seq, "item": arg(a, "item"), "patch": patch, "expect": v})
+                })
+                .await
+            }
+            "add_marker" => {
+                let p = self.project(c).await?;
+                let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
+                let kind = arg_str(a, "kind").unwrap_or_else(|| "marker".into());
+                let op = json!({"op": "addMarker", "sequence": seq_or(&p),
+                    "marker": {"at": at, "label": arg(a, "label"), "kind": kind}});
+                self.apply(c, a, vec![op]).await
+            }
+            "add_track" => {
+                let p = self.project(c).await?;
+                let seq_id = seq_or(&p);
+                let kind = arg_str(a, "kind").unwrap_or_default();
+                let sq = c.request("GET", &format!("/api/sequence/{}", enc(&seq_id)), None).await?;
+                let n = sq["tracks"].as_array().into_iter().flatten().filter(|t| t["kind"] == kind.as_str()).count() + 1;
+                let name = arg_str(a, "name").filter(|s| !s.is_empty()).unwrap_or_else(|| match kind.as_str() {
+                    "caption" if n == 1 => "Captions".to_string(),
+                    "caption" => format!("Captions {n}"),
+                    "audio" => format!("A{n}"),
+                    _ => format!("V{n}"),
+                });
+                let id = ovs_project::new_id("t");
+                let r = self
+                    .apply(c, a, vec![json!({"op": "addTrack", "sequence": seq_id, "kind": kind, "name": name, "id": id})])
+                    .await?;
+                if r.is_error == Some(true) {
+                    return Ok(r);
+                }
+                Ok(json_result(&json!({"id": id, "kind": kind, "name": name, "sequence": seq_id})))
+            }
+            "list_models" => {
+                let r = c.request("GET", "/api/models", None).await?;
+                let want = arg_str(a, "capability").filter(|s| !s.is_empty());
+                let keep = |m: &Value| match &want {
+                    None => true,
+                    Some(w) => m["kind"] == w.as_str() || m["capabilities"].as_array().is_some_and(|c| c.iter().any(|x| x == w.as_str())),
+                };
+                // The control detectors (stage 2d) make control maps, not media: generate refuses them, so they are
+                // listed apart, for make_control_map.
+                let detector = |m: &Value| m["controlDetector"] == true;
+                let detectors: Vec<Value> = r["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|m| keep(m) && detector(m))
+                    .map(|m| {
+                        json!({
+                            "id": m["id"], "name": m["name"], "kind": m["kind"], "installed": m["installed"],
+                            "diskGb": m["diskGb"], "license": m["license"], "commercial": m["commercial"],
+                        })
+                    })
+                    .collect();
+                let models: Vec<Value> = r["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|m| keep(m) && !detector(m))
+                    .map(|m| {
+                        let mut out = json!({
+                            "id": m["id"], "name": m["name"], "kind": m["kind"], "capabilities": m["capabilities"],
+                            "summary": m["summary"], "installed": m["installed"], "fit": m["fit"], "vramGb": m["vramGb"],
+                            "diskGb": m["diskGb"], "license": m["license"], "commercial": m["commercial"],
+                            "reviewed": m["reviewed"], "inputs": m["inputs"], "guide": m["guide"],
+                        });
+                        if let Some(n) = m.get("promptNotes").filter(|n| n.is_string()) {
+                            out["promptNotes"] = n.clone();
+                        }
+                        with_note(&mut out, m);
+                        // Which add-ons a family model takes (find_addons, list_addons and generate's addons).
+                        if let Some(x) = m.get("addons").filter(|x| x.is_object()) {
+                            out["addons"] = x.clone();
+                        }
+                        out
+                    })
+                    .collect();
+                let mut out = json!({ "gpu": r["gpu"], "models": models });
+                if !detectors.is_empty() {
+                    out["controlDetectors"] = json!(detectors);
+                    out["controlDetectorsNote"] = json!(
+                        "These make control maps (guides for a ControlNet), not media: use make_control_map, not generate."
+                    );
+                }
+                Ok(json_result(&out))
+            }
+            "find_models" => {
+                let mut q = Vec::new();
+                for (arg, key) in [("capability", "capability"), ("query", "q"), ("source", "source")] {
+                    if let Some(v) = arg_str(a, arg).filter(|s| !s.is_empty()) {
+                        q.push(format!("{key}={}", enc(&v)));
+                    }
+                }
+                let r = c
+                    .request("GET", &format!("/api/models/store?{}", q.join("&")), None)
+                    .await?;
+                let mut cards: Vec<Value> = r["cards"].as_array().cloned().unwrap_or_default();
+                cards.sort_by_key(|m| {
+                    let verified = m["source"] != "verified";
+                    let fit = match m["verdict"]["status"].as_str() {
+                        Some("ready") => 0,
+                        Some("installable") => 1,
+                        Some("slow") => 2,
+                        _ => 3,
+                    };
+                    (verified, fit, std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
+                });
+                let models: Vec<Value> = cards.iter().map(model_card).collect();
+                let mut out = json!({ "system": r["system"], "models": models });
+                if let Some(n) = find_note(&models) {
+                    out["note"] = json!(n);
+                }
+                if let Some(e) = r.get("hfError") {
+                    out["hfError"] = e.clone();
+                }
+                if let Some(n) = r.get("hfMissing") {
+                    out["hfMissing"] = n.clone();
+                }
+                Ok(json_result(&out))
+            }
+            "install_model" => {
+                let id = arg_str(a, "id").unwrap_or_default();
+                let body = json!({ "actor": self.actor() });
+                install_answer(
+                    c.request("POST", &format!("/api/models/{}/install", enc(&id)), Some(&body))
+                        .await,
+                )
+            }
+            "find_objects" => {
+                let body = json!({ "item": arg(a, "item"), "query": arg(a, "query"), "atSec": a.get("atSec") });
+                match c.request("POST", "/api/vfx/find", Some(&body)).await {
+                    Ok(v) => {
+                        let mut blocks = vec![ContentBlock::text(pretty(&json!({ "objects": v["objects"] })))];
+                        if let Some(img) = v["image"].as_str().filter(|s| !s.is_empty()) {
+                            blocks.push(ContentBlock::image(img.to_string(), "image/png"));
+                        }
+                        Ok(ok_result(blocks))
+                    }
+                    Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let (path, body) = vfx_request(name, a, &self.actor(), run.as_deref());
+                match c.request("POST", path, Some(&body)).await {
+                    Ok(v) => Ok(json_result(&v)),
+                    Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 || e.status == 400 => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "make_control_map" | "set_pose" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let (path, mut body) = control_request(name, a, &self.actor(), run.as_deref());
+                if name == "set_pose" {
+                    // Joints by name, the rest kept: the map's pose now is what the agent's changes go onto.
+                    let id = arg_str(a, "asset").unwrap_or_default();
+                    let current = match c.request("GET", &format!("/api/controls/{}", enc(&id)), None).await {
+                        Ok(v) => v,
+                        Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => return Ok(fail(e.message)),
+                        Err(e) => return Err(e),
+                    };
+                    match agent_pose(&arg(a, "pose"), current.get("pose")) {
+                        Ok(p) => body["pose"] = p,
+                        Err(m) => return Ok(fail(format!("Invalid: {m}"))),
+                    }
+                }
+                let next = if name == "set_pose" {
+                    "then look at it with get_control_map."
+                } else if arg_str(a, "kind").as_deref() == Some("reference") {
+                    r#"its result's asset is the reference picture: give it to an IP-Adapter in generate's addons ({"id": <IP-Adapter from list_addons>, "image": <that asset>, "strength": 0.6})."#
+                } else {
+                    "its result's asset is the map: look at it with get_control_map({asset, model}), which also gives the generate entry."
+                };
+                match c.request("POST", path, Some(&body)).await {
+                    Ok(v) => Ok(json_result(&job_answer(&v, next))),
+                    // A detector that is not installed: name the recipe and the tool that installs it.
+                    Err(ClientError::Core(e)) if e.status == 409 && e.code == "ModelNotInstalled" => {
+                        let id = e.item.clone().unwrap_or_default();
+                        let hint = format!("install_model {id}");
+                        Ok(fail(if e.message.contains(&hint) {
+                            e.message
+                        } else {
+                            format!(
+                                "{} The detector is the verified model \"{id}\": install it with install_model ({hint}), then try again.",
+                                e.message
+                            )
+                        }))
+                    }
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "get_control_map" => {
+                let id = arg_str(a, "asset").unwrap_or_default();
+                match c.request("GET", &format!("/api/controls/{}", enc(&id)), None).await {
+                    Ok(v) => {
+                        let mut info = json!({
+                            "asset": id, "kind": v["kind"], "detector": v["detector"], "settings": v["settings"],
+                            "label": v["label"], "of": v["of"], "from": v["from"],
+                        });
+                        for k in ["detectorName", "licence", "licenceName", "edited"] {
+                            if !v[k].is_null() {
+                                info[k] = v[k].clone();
+                            }
+                        }
+                        if v["pose"].is_object() {
+                            info["pose"] = named_pose(&v["pose"]);
+                        }
+                        // With a model: the add-on entry to put in generate's addons, as the studio's guide sends it.
+                        if let Some(model) = arg_str(a, "model").filter(|m| !m.is_empty()) {
+                            let kind = v["kind"].as_str().unwrap_or_default();
+                            let path = format!("/api/controls/guides?model={}", enc(&model));
+                            match c.request("GET", &path, None).await {
+                                Ok(g) => match generate_entry(&g, kind, &id, &model) {
+                                    Ok(e) => info["generate"] = e,
+                                    Err(why) => {
+                                        info["generate"] = Value::Null;
+                                        info["why"] = json!(why);
+                                    }
+                                },
+                                // A model OVS does not know: the map still comes, with why there is no entry.
+                                Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                                    info["generate"] = Value::Null;
+                                    info["why"] = json!(format!("{} (model is a list_models id.)", e.message));
+                                }
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        // Compact: a pose is 18 points a person.
+                        let mut blocks = vec![ContentBlock::text(info.to_string())];
+                        match c.bytes(&format!("/api/controls/{}/image", enc(&id))).await {
+                            Ok(png) => blocks.push(ContentBlock::image(
+                                base64::engine::general_purpose::STANDARD.encode(png),
+                                "image/png",
+                            )),
+                            Err(ClientError::Core(e)) if matches!(e.status, 404 | 400) => return Ok(fail(e.message)),
+                            Err(e) => return Err(e),
+                        }
+                        Ok(ok_result(blocks))
+                    }
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "write_model" => {
+                let body = json!({
+                    "recipe": arg(a, "recipe"), "adapter": arg(a, "adapter"), "example": arg(a, "example"), "actor": self.actor(),
+                });
+                install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)
+            }
+            // How to prompt a model, read from its documentation: every agent sees it in list_models (promptNotes).
+            "set_model_guide" => {
+                let id = arg_str(a, "model").unwrap_or_default();
+                let body = json!({ "notes": arg_str(a, "notes").unwrap_or_default() });
+                match c.request("PUT", &format!("/api/models/{}/guide", enc(&id)), Some(&body)).await {
+                    Ok(v) => Ok(json_result(&json!({
+                        "model": v["model"], "promptNotes": v["promptNotes"],
+                        "next": "Saved: list_models shows these notes with the model. Write prompts the way they say.",
+                    }))),
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => Ok(fail(format!("{} (list_models has the ids)", e.message))),
+                    Err(e) => Err(e),
+                }
+            }
+            "install_hf_model" => {
+                let mut body = json!({ "repo": arg(a, "repo"), "actor": self.actor() });
+                if let Some(v) = arg_str(a, "version") {
+                    body["version"] = json!(v);
+                }
+                install_answer(c.request("POST", "/api/models/hf/install", Some(&body)).await)
+            }
+            // Add-ons for a model family: the cards, an install (the user is asked unless it is a verified, ungated one) and
+            // what is on this PC. Importing a file and removing are the user's: no tool for them.
+            "find_addons" => {
+                let mut path = format!("/api/addons/hf?family={}", enc(&arg_str(a, "family").unwrap_or_default()));
+                for k in ["kind", "q"] {
+                    if let Some(v) = arg_str(a, k).filter(|s| !s.is_empty()) {
+                        path.push_str(&format!("&{k}={}", enc(&v)));
+                    }
+                }
+                match c.request("GET", &path, None).await {
+                    // `{cards, hfFailed}`; an older core answered the cards alone.
+                    Ok(Value::Array(cards)) => Ok(json_result(&json!({ "cards": cards }))),
+                    Ok(found) => Ok(json_result(&json!({
+                        "cards": found.get("cards").cloned().unwrap_or_else(|| json!([])),
+                        "hfFailed": found.get("hfFailed").cloned().unwrap_or(Value::Bool(false)),
+                    }))),
+                    Err(ClientError::Core(e)) if matches!(e.status, 404 | 409 | 502) => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "install_addon" => {
+                let mut body = json!({ "family": arg(a, "family"), "actor": self.actor() });
+                for k in ["repo", "verified", "file"] {
+                    if let Some(v) = arg_str(a, k) {
+                        body[k] = json!(v);
+                    }
+                }
+                match c.request("POST", "/api/addons/install", Some(&body)).await {
+                    Err(ClientError::Core(e)) if e.code == "NeedsApproval" => Ok(json_result(&json!({
+                        "waitingForUser": true,
+                        "message": format!(
+                            "{} Wait for the user to answer in the studio; do not ask again.",
+                            e.message
+                        ),
+                    }))),
+                    r => install_answer(r),
+                }
+            }
+            "list_addons" => {
+                let all = c.request("GET", "/api/addons", None).await?;
+                // The adult stubs the core sends while Settings hides adult add-ons are not for the agent.
+                let mut addons: Vec<Value> = all.as_array().cloned().unwrap_or_default();
+                addons.retain(|x| x["hidden"] != true);
+                if let Some(family) = arg_str(a, "family").filter(|s| !s.is_empty()) {
+                    let models = c.request("GET", "/api/models", None).await?;
+                    let support = models["models"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|m| m["id"] == family.as_str())
+                        .map(|m| m["addons"].clone());
+                    let Some(support) = support else {
+                        return Ok(fail(format!("There is no model {family}; list_models has the ids.")));
+                    };
+                    if !support.is_object() {
+                        return Ok(fail(format!("{family} takes no add-ons.")));
+                    }
+                    addons.retain(|x| addon_fits(x, &support));
+                }
+                Ok(json_result(&json!({ "addons": addons })))
+            }
+            // The inspection as the core gives it; a gated repository's refusal says where to go, as an install's does.
+            "inspect_model" => {
+                let repo = arg_str(a, "repo").unwrap_or_default();
+                let path = format!("/api/models/hf/inspect?repo={}", enc(&repo));
+                install_answer(c.request("GET", &path, None).await)
+            }
+            "write_family" => {
+                let body = json!({
+                    "family": arg(a, "family"), "familyPy": arg(a, "familyPy"), "recipe": arg(a, "recipe"), "example": arg(a, "example"),
+                    "actor": self.actor(),
+                });
+                install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)
+            }
+            "get_scene_example" => {
+                let path = match a.get("name").and_then(Value::as_str) {
+                    Some(n) => format!(
+                        "/api/scene-examples/{}",
+                        percent_encoding::utf8_percent_encode(n, percent_encoding::NON_ALPHANUMERIC)
+                    ),
+                    None => "/api/scene-examples".to_string(),
+                };
+                match c.request("GET", &path, None).await {
+                    Ok(v) => Ok(json_result(&v)),
+                    Err(ClientError::Core(e)) if e.status == 404 => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "get_guide" => {
+                let path = match a.get("topic").and_then(Value::as_str) {
+                    Some(t) => format!(
+                        "/api/guide/{}",
+                        percent_encoding::utf8_percent_encode(t, percent_encoding::NON_ALPHANUMERIC)
+                    ),
+                    None => "/api/guide".to_string(),
+                };
+                match c.request("GET", &path, None).await {
+                    Ok(v) => Ok(json_result(&v)),
+                    Err(ClientError::Core(e)) if e.status == 404 => Ok(fail(e.message)),
+                    Err(e) => Err(e),
+                }
+            }
+            "install_scene_package" => {
+                let body = json!({ "name": arg(a, "name"), "version": arg(a, "version"), "actor": self.actor() });
+                install_answer(c.request("POST", "/api/scene-packages", Some(&body)).await)
+            }
+            "generate" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let look = arg_str(a, "look").filter(|l| !l.is_empty());
+                let model = arg_str(a, "model").filter(|m| !m.is_empty());
+                if look.is_none() && model.is_none() {
+                    return Ok(fail("generate needs a model (list_models), or a look (list_looks), which has its own model."));
+                }
+                // `false` asks nothing: only `true` needs a look.
+                if look.is_none() && a.get("withoutMissing") == Some(&Value::Bool(true)) {
+                    return Ok(fail("withoutMissing is only for a generation with a look."));
+                }
+                let mut body = json!({ "inputs": arg(a, "inputs"), "actor": self.actor() });
+                if let Some(m) = &model {
+                    body["model"] = json!(m);
+                }
+                if let Some(r) = run {
+                    body["runId"] = json!(r);
+                }
+                if let Some(x) = a.get("addons").filter(|x| !x.is_null()) {
+                    body["addons"] = x.clone();
+                }
+                if let Some(l) = &look {
+                    body["look"] = json!(l);
+                    if let Some(x) = a.get("withoutMissing").filter(|x| !x.is_null()) {
+                        body["withoutMissing"] = x.clone();
+                    }
+                }
+                match c.request("POST", "/api/generate", Some(&body)).await {
+                    Ok(job) if look.is_some() => Ok(json_result(&look_generate_answer(&job))),
+                    Ok(job) => Ok(json_result(&job)),
+                    Err(ClientError::Core(e)) if look.is_some() && (e.code.starts_with("Look") || e.code == "ModelNotInstalled") => {
+                        Ok(fail(look_refusal(&e)))
+                    }
+                    Err(ClientError::Core(e)) if e.code == "NotInstalled" => Ok(fail(format!(
+                        "{} Call install_model with {} first.",
+                        e.message,
+                        arg(a, "model").as_str().unwrap_or("it")
+                    ))),
+                    Err(e) => Err(e),
+                }
+            }
+            "list_looks" => {
+                let all = c.request("GET", "/api/looks", None).await?;
+                let looks: Vec<Value> = all.as_array().into_iter().flatten().map(look_entry).collect();
+                Ok(json_result(&json!({ "looks": looks })))
+            }
+            "save_look" => {
+                let ingredients = ["model", "addons", "style", "references", "defaults"];
+                let has = |k: &str| a.get(k).is_some_and(|x| !x.is_null());
+                let from = has("from");
+                let ing = ingredients.iter().any(|k| has(k));
+                if from == ing {
+                    return Ok(fail(if from {
+                        "save_look takes from (a generated asset's card) or the ingredients (model, addons, style, references, defaults), not both."
+                    } else {
+                        "save_look needs from ({asset}: a generated asset) or the ingredients: at least a model."
+                    }));
+                }
+                if ing && !has("model") {
+                    return Ok(fail("save_look from ingredients needs a model (list_models); or give from: {asset} to save from a generated asset's card."));
+                }
+                let mut body = json!({ "actor": self.actor() });
+                for k in ["name", "from", "model", "addons", "style", "references", "defaults", "overwrite"] {
+                    if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
+                        body[k] = x.clone();
+                    }
+                }
+                match c.request("POST", "/api/looks", Some(&body)).await {
+                    Ok(l) => Ok(json_result(&json!({
+                        "id": l["id"], "name": l["name"], "version": l["version"],
+                        "next": format!(
+                            "Saved. Use it with generate({{\"look\": \"{}\", \"inputs\": {{...}}}}); it is kept for every project.",
+                            l["id"].as_str().unwrap_or_default()
+                        ),
+                    }))),
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(look_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "rename_look" => {
+                let id = arg_str(a, "look").unwrap_or_default();
+                let body = json!({ "name": arg(a, "name"), "actor": self.actor() });
+                match c.request("POST", &format!("/api/looks/{}/rename", enc(&id)), Some(&body)).await {
+                    Ok(l) => Ok(json_result(&json!({
+                        "id": l["id"], "name": l["name"], "version": l["version"],
+                        "next": format!(
+                            "Renamed: its id stays {}, so generate({{\"look\": \"{}\"}}) and the projects using it are unchanged.",
+                            l["id"].as_str().unwrap_or(&id),
+                            l["id"].as_str().unwrap_or(&id)
+                        ),
+                    }))),
+                    Err(ClientError::Core(e)) if e.code == "LookExists" => Ok(fail(format!(
+                        "{} Ask the user for another name.",
+                        e.message
+                    ))),
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(look_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "update_look" => {
+                let id = arg_str(a, "look").unwrap_or_default();
+                let body = json!({ "actor": self.actor() });
+                match c.request("POST", &format!("/api/looks/{}/update", enc(&id)), Some(&body)).await {
+                    Ok(l) => {
+                        let mut out = look_entry(&l);
+                        let mut next = format!(
+                            "This project now uses version {} of {id} for new generations; existing assets keep their cards.",
+                            l["version"]
+                        );
+                        if l["familyChanged"] == true {
+                            next.push_str(" The model changed since the project started using the look: results may differ; tell the user.");
+                        }
+                        out["next"] = json!(next);
+                        Ok(json_result(&out))
+                    }
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(look_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "run_pipeline" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let mut body = json!({ "code": arg(a, "code"), "models": arg(a, "models"), "actor": self.actor() });
+                for k in ["name", "addons", "inputs"] {
+                    if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
+                        body[k] = x.clone();
+                    }
+                }
+                if let Some(r) = run {
+                    body["runId"] = json!(r);
+                }
+                match c.request("POST", "/api/pipelines/run", Some(&body)).await {
+                    Ok(job) => Ok(json_result(&job_answer(
+                        &job,
+                        "its result names the new assets (one per file the code saved, one undoable step): look at \
+                         them with get_frame or add_clip. If it failed, its error names the line of your code \
+                         (pipeline.py line N): fix it and call run_pipeline again. When the result is right, keep \
+                         it with save_technique({\"name\": \"...\", \"from\": {\"asset\": \"<the new asset>\"}}).",
+                    ))),
+                    Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(pipeline_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "save_technique" => {
+                let has = |k: &str| a.get(k).is_some_and(|x| !x.is_null());
+                let from = has("from");
+                let ing = ["code", "models", "addons"].iter().any(|k| has(k));
+                if from && ing {
+                    return Ok(fail(
+                        "save_technique takes from (a pipeline result's card) or the code and models, not both.",
+                    ));
+                }
+                if !from && !(has("code") && has("models")) {
+                    return Ok(fail(
+                        "save_technique needs from ({asset}: a result a pipeline made) or the code with its models \
+                         (every model the code runs), and addons and inputs (the form) when it has them.",
+                    ));
+                }
+                let mut body = json!({ "actor": self.actor() });
+                for k in [
+                    "name",
+                    "description",
+                    "from",
+                    "code",
+                    "models",
+                    "addons",
+                    "inputs",
+                    "overwrite",
+                ] {
+                    if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
+                        body[k] = x.clone();
+                    }
+                }
+                match c.request("POST", "/api/techniques", Some(&body)).await {
+                    Ok(t) => {
+                        let id = t["id"].as_str().unwrap_or_default();
+                        Ok(json_result(&json!({
+                            "id": id, "name": t["name"], "version": t["version"],
+                            "next": format!(
+                                "Saved (version {}). Run it with run_technique({{\"technique\": \"{id}\", \"inputs\": {{...}}}}) \
+                                 (list_techniques shows its form); it is kept for every project.",
+                                t["version"]
+                            ),
+                        })))
+                    }
+                    Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(technique_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "list_techniques" => {
+                let all = c.request("GET", "/api/techniques", None).await?;
+                let all = all.as_array().cloned().unwrap_or_default();
+                let Some(given) = arg_str(a, "technique") else {
+                    let list: Vec<Value> = all.iter().map(technique_entry).collect();
+                    return Ok(json_result(&json!({ "techniques": list })));
+                };
+                let id = match technique_id(&all, &given) {
+                    Ok(id) => id,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let Some(t) = all.iter().find(|t| t["id"] == json!(id)) else {
+                    return Ok(fail(format!(
+                        "There is no technique {given}: list_techniques lists each one's id and name."
+                    )));
+                };
+                let mut out = technique_entry(t);
+                if t["deleted"] != true {
+                    let used = t.get("pinned").filter(|p| p.is_object()).unwrap_or(t);
+                    let path = format!("/api/techniques/{}/code?version={}", enc(&id), used["version"]);
+                    match c.request("GET", &path, None).await {
+                        Ok(code) => out["code"] = code["code"].clone(),
+                        Err(ClientError::Core(e)) if e.status == 404 => out["code"] = json!(null),
+                        Err(e) => return Err(e),
+                    }
+                }
+                Ok(json_result(&json!({ "techniques": [out] })))
+            }
+            "run_technique" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let id = match self.technique_arg(c, a).await? {
+                    Ok(id) => id,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let mut body = json!({ "actor": self.actor() });
+                for k in ["inputs", "withoutMissing"] {
+                    if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
+                        body[k] = x.clone();
+                    }
+                }
+                if let Some(r) = run {
+                    body["runId"] = json!(r);
+                }
+                let path = format!("/api/techniques/{}/run", enc(&id));
+                match c.request("POST", &path, Some(&body)).await {
+                    Ok(job) => {
+                        let t = &job["technique"];
+                        let mut out = job_answer(
+                            &job,
+                            "its result names the new assets (one undoable step): look at them with get_frame or \
+                             add_clip.",
+                        );
+                        if t["pins"] == true {
+                            let next = out["next"].as_str().unwrap_or_default().to_string();
+                            out["next"] = json!(format!(
+                                "{next} This first run pins version {} of {id} for this project: later runs use it.",
+                                t["version"]
+                            ));
+                        }
+                        out["technique"] = t.clone();
+                        let tell = technique_tell(t);
+                        if !tell.is_empty() {
+                            out["tell"] = json!(tell);
+                        }
+                        Ok(json_result(&out))
+                    }
+                    Err(ClientError::Core(e)) if e.code == "TechniqueNeedsModels" => {
+                        Ok(fail(self.needs_models(c, &id, &e).await))
+                    }
+                    Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(technique_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "update_technique" => {
+                let id = match self.technique_arg(c, a).await? {
+                    Ok(id) => id,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let body = json!({ "actor": self.actor() });
+                let path = format!("/api/techniques/{}/update", enc(&id));
+                match c.request("POST", &path, Some(&body)).await {
+                    Ok(t) => {
+                        let mut out = technique_entry(&t);
+                        // The entry's own next (what the new version still needs, a model's code changed) follows.
+                        let mut next = format!(
+                            "This project now uses version {} of {id} for new runs; existing assets keep their cards.",
+                            t["version"]
+                        );
+                        if let Some(more) = out["next"].as_str() {
+                            next = format!("{next} {more}");
+                        }
+                        out["next"] = json!(next);
+                        Ok(json_result(&out))
+                    }
+                    Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(technique_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "rename_technique" => {
+                let id = match self.technique_arg(c, a).await? {
+                    Ok(id) => id,
+                    Err(m) => return Ok(fail(m)),
+                };
+                let body = json!({ "name": arg(a, "name"), "actor": self.actor() });
+                let path = format!("/api/techniques/{}/rename", enc(&id));
+                match c.request("POST", &path, Some(&body)).await {
+                    Ok(t) => {
+                        let id = t["id"].as_str().unwrap_or(&id).to_string();
+                        Ok(json_result(&json!({
+                            "id": id, "name": t["name"], "version": t["version"],
+                            "next": format!(
+                                "Renamed: its id stays {id}, so run_technique({{\"technique\": \"{id}\"}}) and the \
+                                 projects using it are unchanged."
+                            ),
+                        })))
+                    }
+                    Err(ClientError::Core(e)) if e.code == "TechniqueExists" => {
+                        Ok(fail(format!("{} Ask the user for another name.", e.message)))
+                    }
+                    Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(technique_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "list_styles" => {
+                let listed = c.request("GET", "/api/styles", None).await?;
+                let Some(given) = arg_str(a, "style") else {
+                    let mut out =
+                        json!({ "styles": listed["styles"], "pin": listed["pin"] });
+                    if let Some(next) = pin_next(&listed) {
+                        out["next"] = json!(next);
+                    }
+                    return Ok(json_result(&out));
+                };
+                self.style_in_full(c, &listed, &given, arg_num(a, "version"))
+                    .await
+            }
+            "create_style" | "edit_style" | "save_style_as" => {
+                // The list names a style by its id: the one edited or copied, and another style's picture.
+                let other_pictures = a
+                    .get("refs")
+                    .and_then(Value::as_array)
+                    .is_some_and(|r| r.iter().any(|x| x.get("styleRef").is_some()));
+                let listed = if name != "create_style" || other_pictures {
+                    self.styles_listed(c).await?
+                } else {
+                    json!({})
+                };
+                let mut body = json!({ "actor": self.actor() });
+                let keys: &[&str] = match name {
+                    "create_style" => &["name"],
+                    "save_style_as" => &["name", "version"],
+                    _ => &[],
+                };
+                for k in keys.iter().chain(&[
+                    "description",
+                    "doc",
+                    "words",
+                    "data",
+                    "refs",
+                    "needs",
+                    "change",
+                ]) {
+                    if let Some(x) = a.get(*k).filter(|x| !x.is_null()) {
+                        body[*k] = x.clone();
+                    }
+                }
+                // Another style's picture is named by its id, whichever the agent gave.
+                if let Some(refs) = body.get_mut("refs").and_then(Value::as_array_mut) {
+                    for r in refs {
+                        if let Some(s) = r.pointer_mut("/styleRef/style")
+                            && let Some(given) = s.as_str().map(str::to_string)
+                        {
+                            *s = json!(style_id(&listed, &given));
+                        }
+                    }
+                }
+                if a.get("fromProject") == Some(&json!(true)) {
+                    let p = c.request("GET", "/api/project", None).await?;
+                    body["from"] = json!({
+                        "project": { "name": p["project"]["name"], "dir": p["dir"] }
+                    });
+                }
+                let path = match name {
+                    "create_style" => "/api/styles".to_string(),
+                    _ => {
+                        let id = style_id(&listed, &arg_str(a, "style").unwrap_or_default());
+                        let verb = if name == "edit_style" { "edit" } else { "copy" };
+                        format!("/api/styles/{}/{verb}", enc(&id))
+                    }
+                };
+                match c.request("POST", &path, Some(&body)).await {
+                    Ok(s) => {
+                        let id = s["id"].as_str().unwrap_or_default();
+                        let use_it = format!(
+                            "use_style({{\"style\": \"{id}\"}}) makes this project use it (ask the user)."
+                        );
+                        let next = match name {
+                            "edit_style" => format!(
+                                "Saved as version {}; the earlier versions stay. A project using an earlier \
+                                 version keeps it until use_style({{\"style\": \"{id}\"}}) moves it (offer it to \
+                                 the user).",
+                                s["version"]
+                            ),
+                            "save_style_as" => format!(
+                                "Saved as a new style, kept for every project; the one it came from is unchanged. \
+                                 {use_it}"
+                            ),
+                            _ => format!(
+                                "Saved (version {}), kept for every project. This project does not use it until \
+                                 {use_it}",
+                                s["version"]
+                            ),
+                        };
+                        let mut out = json!({
+                            "id": id, "name": s["name"], "version": s["version"], "next": next,
+                        });
+                        if name == "edit_style" {
+                            out["change"] = s["change"].clone();
+                        }
+                        Ok(json_result(&out))
+                    }
+                    Err(ClientError::Core(e)) if STYLE_REFUSALS.contains(&e.code.as_str()) => {
+                        Ok(fail(style_refusal(&e, name)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "use_style" => {
+                let version = a.get("version").filter(|v| !v.is_null());
+                let (path, body) = match a.get("style") {
+                    Some(Value::Null) if version.is_some() => {
+                        return Ok(fail(
+                            "A version goes with a style: give style, or leave version out to stop using one.",
+                        ));
+                    }
+                    Some(Value::Null) => (
+                        "/api/styles/stop-using".to_string(),
+                        json!({ "actor": self.actor() }),
+                    ),
+                    Some(Value::String(given)) => {
+                        let listed = self.styles_listed(c).await?;
+                        let id = style_id(&listed, given);
+                        let mut body = json!({ "actor": self.actor() });
+                        if let Some(v) = version {
+                            body["version"] = v.clone();
+                        }
+                        (format!("/api/styles/{}/use", enc(&id)), body)
+                    }
+                    _ => {
+                        return Ok(fail(
+                            "MCP error -32602: Input validation error: Invalid arguments for tool use_style: \
+                             Expected string or null at style",
+                        ));
+                    }
+                };
+                match c.request("POST", &path, Some(&body)).await {
+                    Ok(r) => {
+                        let pin = &r["pin"];
+                        let next = match pin["id"].as_str() {
+                            Some(id) => format!(
+                                "This project now uses the style {}, version {}. Read it with \
+                                 list_styles({{\"style\": \"{id}\"}}) and follow it: nothing is added to prompts \
+                                 by itself, so write its words into yours.",
+                                pin["name"].as_str().unwrap_or(id),
+                                pin["version"]
+                            ),
+                            None => "This project uses no style now.".to_string(),
+                        };
+                        Ok(json_result(&json!({ "pin": pin, "next": next })))
+                    }
+                    Err(ClientError::Core(e)) if STYLE_REFUSALS.contains(&e.code.as_str()) => {
+                        Ok(fail(style_refusal(&e, name)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "rename_style" | "export_style" => {
+                let listed = self.styles_listed(c).await?;
+                let id = style_id(&listed, &arg_str(a, "style").unwrap_or_default());
+                let mut body = json!({ "actor": self.actor() });
+                let keys: &[&str] = if name == "rename_style" {
+                    &["name"]
+                } else {
+                    &["path", "version"]
+                };
+                for k in keys {
+                    if let Some(x) = a.get(*k).filter(|x| !x.is_null()) {
+                        body[*k] = x.clone();
+                    }
+                }
+                let verb = if name == "rename_style" {
+                    "rename"
+                } else {
+                    "export"
+                };
+                let path = format!("/api/styles/{}/{verb}", enc(&id));
+                match c.request("POST", &path, Some(&body)).await {
+                    Ok(r) if name == "export_style" => Ok(json_result(&json!({
+                        "path": r["path"],
+                        "next": "Written. Share this file; import_style brings the style in on another PC.",
+                    }))),
+                    Ok(s) => {
+                        let id = s["id"].as_str().unwrap_or(&id).to_string();
+                        Ok(json_result(&json!({
+                            "id": id, "name": s["name"], "version": s["version"],
+                            "next": format!(
+                                "Renamed: its id stays {id}, so the projects using it are unchanged."
+                            ),
+                        })))
+                    }
+                    Err(ClientError::Core(e)) if STYLE_REFUSALS.contains(&e.code.as_str()) => {
+                        Ok(fail(style_refusal(&e, name)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "import_style" => {
+                let mut body = json!({ "actor": self.actor() });
+                for k in ["path", "name"] {
+                    if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
+                        body[k] = x.clone();
+                    }
+                }
+                match c.request("POST", "/api/styles/import", Some(&body)).await {
+                    Ok(s) => {
+                        let id = s["id"].as_str().unwrap_or_default();
+                        Ok(json_result(&json!({
+                            "id": id, "name": s["name"], "version": s["version"],
+                            "next": format!(
+                                "Imported as a new style, kept for every project. Read it with \
+                                 list_styles({{\"style\": \"{id}\"}}); use_style({{\"style\": \"{id}\"}}) makes \
+                                 this project use it (ask the user)."
+                            ),
+                        })))
+                    }
+                    Err(ClientError::Core(e)) if STYLE_REFUSALS.contains(&e.code.as_str()) => {
+                        Ok(fail(style_refusal(&e, name)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "get_style_sources" => Ok(json_result(
+                &c.request("GET", "/api/styles/sources", None).await?,
+            )),
+            "get_recipe" => {
+                let id = arg_str(a, "asset").unwrap_or_default();
+                let p = self.project(c).await?;
+                let Some(asset) = p["assets"].get(&id).filter(|x| x.is_object()) else {
+                    return Ok(fail(format!("Asset {id} not found: see list_assets.")));
+                };
+                let meta = &asset["meta"];
+                match meta.get("recipe").filter(|r| r.is_object()) {
+                    Some(recipe) => Ok(json_result(&json!({ "recipe": recipe, "made": meta["made"] }))),
+                    None if meta.get("made").is_some_and(Value::is_object) => Ok(fail(format!(
+                        "{id} was generated before OVS kept recipe cards, so it has no recipe and cannot be made again; \
+                         its meta.made (list_assets) says what it was asked. Make a new one with generate."
+                    ))),
+                    None => Ok(fail(format!(
+                        "{id} has no recipe card: only a picture or video OVS generated has one, so it cannot be made \
+                         again. Make a new one with generate."
+                    ))),
+                }
+            }
+            "make_again" => {
+                let run = match self.pick_run(a) {
+                    Ok(r) => r,
+                    Err(m) => return Ok(fail(m)),
+                };
+                if self.pinned.is_some() && arg_num(a, "count").is_some_and(|n| n > 1.0) {
+                    return Ok(fail(
+                        "A run_chain step waits for one job: use count 1 per step, or call make_again with a higher count outside a chain.",
+                    ));
+                }
+                let mut body = json!({ "asset": arg(a, "asset"), "mode": arg(a, "mode"), "actor": self.actor() });
+                for k in ["count", "inputs", "allowNotExact"] {
+                    if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
+                        body[k] = x.clone();
+                    }
+                }
+                if let Some(r) = run {
+                    body["runId"] = json!(r);
+                }
+                match c.request("POST", "/api/recipes/again", Some(&body)).await {
+                    Ok(v) => Ok(match again_answer(&v) {
+                        Some(out) => json_result(&out),
+                        None => fail("OVS started no job for make_again: try again, or make a new one with generate."),
+                    }),
+                    Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                        Ok(fail(again_refusal(&e)))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "apply_ops" => {
+                let ops = arg(a, "ops").as_array().cloned().unwrap_or_default();
+                self.apply(c, a, ops).await
+            }
+            "render" => {
+                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});
+                // Render options (spec 2026-12-12-render-dialog), passed on as given.
+                for k in ["size", "quality"] {
+                    if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
+                        body[k] = v.clone();
+                    }
+                }
+                let mut notes_path = "/api/render/licences".to_string();
+                if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
+                    notes_path = format!("{notes_path}?sequence={}", enc(&s));
+                    body["sequence"] = Value::String(s);
+                }
+                let mut job = c.request("POST", "/api/render", Some(&body)).await?;
+                // The licences of what made the video's generated media: a note, never a block (Decision 16).
+                if let Ok(notes) = c.request("GET", &notes_path, None).await
+                    && let Some(o) = job.as_object_mut()
+                {
+                    o.insert("licences".into(), notes);
+                }
+                Ok(json_result(&job))
+            }
+            "get_status" => Ok(json_result(&c.request("GET", "/api/status", None).await?)),
+            "run_chain" => {
+                let body = json!({
+                    "label": arg(a, "label"), "steps": arg(a, "steps"), "actor": self.actor(), "side": self.side,
+                    "seen": self.seen(),
+                });
+                let r = c.request("POST", "/api/chains", Some(&body)).await?;
+                let wait = arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0);
+                let Some(id) = r["job"]["id"].as_str().filter(|_| wait > 0.0) else {
+                    return Ok(json_result(&r));
+                };
+                let path = format!("/api/jobs/{}", enc(id));
+                let until = Instant::now() + Duration::from_secs_f64(wait);
+                loop {
+                    let j = c.request("GET", &path, None).await?;
+                    let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
+                    if done || Instant::now() >= until {
+                        return Ok(json_result(&json!({ "job": j, "runId": r["runId"] })));
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+            "get_job" => {
+                let id = arg_str(a, "id").unwrap_or_default();
+                let path = format!("/api/jobs/{}", enc(&id));
+                // waitSec: answer when the job ends (or the wait is up), not after every poll.
+                let wait = std::time::Duration::from_secs_f64(arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0));
+                let until = std::time::Instant::now() + wait;
+                loop {
+                    let j = c.request("GET", &path, None).await?;
+                    let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
+                    if done || std::time::Instant::now() >= until {
+                        return Ok(json_result(&j));
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+            }
+            "export_otio" => {
+                let mut body = json!({"path": arg(a, "path")});
+                if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
+                    body["sequence"] = Value::String(s);
+                }
+                let job = c.request("POST", "/api/export-otio", Some(&body)).await?;
+                let id = job["id"].as_str().unwrap_or_default().to_string();
+                loop {
+                    let j = c
+                        .request("GET", &format!("/api/jobs/{}", enc(&id)), None)
+                        .await?;
+                    match j["state"].as_str() {
+                        Some("done") => return Ok(json_result(&json!({"path": j["result"]}))),
+                        Some(s @ ("failed" | "cancelled")) => {
+                            let err = j["error"].as_str().filter(|e| !e.is_empty());
+                            return Ok(fail(match err {
+                                Some(e) => format!("export {s}: {e}"),
+                                None => format!("export {s}"),
+                            }));
+                        }
+                        _ => tokio::time::sleep(Duration::from_millis(250)).await,
+                    }
+                }
+            }
+            "list_recording_sources" => Ok(json_result(
+                &c.request("GET", "/api/recorder/sources", None).await?,
+            )),
+            "start_recording" => {
+                let mut sources = Map::new();
+                for k in ["screen", "systemSound", "webcam", "mic"] {
+                    if let Some(v) = a.get(k) {
+                        sources.insert(k.into(), v.clone());
+                    }
+                }
+                let mut body = Map::new();
+                if !sources.is_empty() {
+                    body.insert("sources".into(), Value::Object(sources));
+                }
+                for k in ["note", "timeline", "sequence"] {
+                    if let Some(v) = a.get(k) {
+                        body.insert(k.into(), v.clone());
+                    }
+                }
+                body.insert("actor".into(), self.actor());
+                let r = c
+                    .request("POST", "/api/recordings", Some(&Value::Object(body)))
+                    .await?;
+                let rec = &r["recording"];
+                let waiting = rec["phase"] == "asking" || r["waitingForUser"] == true;
+                let message = if waiting {
+                    "OVS asked the user to allow this recording. Tell them what you will record and why, then wait: get_recording says when they answered and when it runs. Never stop it before the user says they are done."
+                } else {
+                    "Recording starts after a 3-second countdown. Tell the user, and never stop it before they say they are done."
+                };
+                Ok(json_result(
+                    &json!({"waitingForUser": waiting, "recording": rec["id"], "message": message}),
+                ))
+            }
+            "get_recording" => match arg_str(a, "id") {
+                Some(id) => {
+                    let mut v = c
+                        .request("GET", &format!("/api/recordings/{}", enc(&id)), None)
+                        .await?;
+                    add_elapsed_sec(&mut v);
+                    Ok(json_result(&v))
+                }
+                None => {
+                    let mut v = c.request("GET", "/api/recordings/current", None).await?;
+                    if v["recording"].is_object() {
+                        add_elapsed_sec(&mut v["recording"]);
+                    }
+                    Ok(json_result(&v))
+                }
+            },
+            "stop_recording" => {
+                let id = match arg_str(a, "id") {
+                    Some(id) => id,
+                    None => {
+                        let cur = c.request("GET", "/api/recordings/current", None).await?;
+                        match cur["recording"]["id"].as_str() {
+                            Some(id) => id.to_string(),
+                            None => return Ok(fail("No recording is running.")),
+                        }
+                    }
+                };
+                let path = format!("/api/recordings/{}", enc(&id));
+                // The user may have stopped it already: then only wait for the result.
+                let first = c.request("GET", &path, None).await?;
+                let over = |v: &Value| {
+                    matches!(
+                        v["phase"].as_str(),
+                        Some("saving" | "done" | "failed" | "refused")
+                    )
+                };
+                if !over(&first) {
+                    match c.request("POST", &format!("{path}/stop"), None).await {
+                        Ok(_) => {}
+                        // It ended between the look and the stop: go on to the result.
+                        Err(ClientError::Core(e)) if e.status == 409 => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+                let until = Instant::now() + RECORDING_SAVE_WAIT;
+                let mut v = first;
+                loop {
+                    if matches!(v["phase"].as_str(), Some("done" | "failed" | "refused")) {
+                        add_elapsed_sec(&mut v);
+                        return Ok(json_result(&v));
+                    }
+                    if Instant::now() >= until {
+                        add_elapsed_sec(&mut v);
+                        v["timedOut"] = json!(true);
+                        v["message"] = json!("Still saving; call get_recording later.");
+                        return Ok(json_result(&v));
+                    }
+                    tokio::time::sleep(RECORDING_POLL).await;
+                    v = c.request("GET", &path, None).await?;
+                }
+            }
+            other => Ok(fail(format!("MCP error -32602: Tool {other} not found"))),
+        }
+    }
+
+    /// `GET /api/styles`, to name a style by its id ([`style_id`]); when it cannot be read, nothing (a name then goes
+    /// on as an id).
+    async fn styles_listed<C: Core>(&self, c: &C) -> Result<Value, ClientError> {
+        match c.request("GET", "/api/styles", None).await {
+            Ok(v) => Ok(v),
+            Err(ClientError::Core(_)) => Ok(json!({})),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `list_styles` with a style: the version this project uses (when it uses this style and no `version` is
+    /// given), else the newest, or `version`; what this PC lacks of its needs; then each reference picture at most
+    /// [`STYLE_PICTURE_PX`] on its long side (made by the core), after a line naming it. A picture that cannot be
+    /// made is said in words.
+    async fn style_in_full<C: Core>(
+        &self,
+        c: &C,
+        listed: &Value,
+        given: &str,
+        version: Option<f64>,
+    ) -> Result<CallToolResult, ClientError> {
+        let id = style_id(listed, given);
+        let pin = listed.get("pin").filter(|p| p["id"] == json!(id));
+        let version = version
+            .map(|v| v as i64)
+            .or_else(|| pin.and_then(|p| p["version"].as_i64()));
+        let path = match version {
+            Some(v) => format!("/api/styles/{}?version={v}", enc(&id)),
+            None => format!("/api/styles/{}", enc(&id)),
+        };
+        let mut s = match c.request("GET", &path, None).await {
+            Ok(s) => s,
+            Err(ClientError::Core(e)) if STYLE_REFUSALS.contains(&e.code.as_str()) => {
+                return Ok(fail(style_refusal(&e, "list_styles")));
+            }
+            Err(e) => return Err(e),
+        };
+        let refs = s["refs"].as_array().cloned().unwrap_or_default();
+        if let Some(list) = s["refs"].as_array_mut() {
+            for r in list.iter_mut().filter_map(Value::as_object_mut) {
+                r.remove("sha256");
+            }
+        }
+        let mut next = Vec::new();
+        if let Some(p) = pin {
+            let newest = listed["styles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|x| x["id"] == json!(id))
+                .map(|x| x["version"].clone())
+                .unwrap_or(Value::Null);
+            next.push(format!(
+                "This project uses version {} of this style (the newest is {newest}): follow that version.",
+                p["version"]
+            ));
+        }
+        if let Some(lacks) = style_lacks(&s["have"]) {
+            next.push(lacks);
+        }
+        if !refs.is_empty() {
+            next.push(format!(
+                "Its {} reference pictures follow, each after a line naming it (refs[i]); match the cast and the \
+                 look to them.",
+                refs.len()
+            ));
+        }
+        if !next.is_empty() {
+            s["next"] = json!(next.join(" "));
+        }
+        let mut blocks = vec![ContentBlock::text(pretty(&s))];
+        for (i, r) in refs.iter().enumerate() {
+            let file = r["file"].as_str().unwrap_or_default();
+            let kind = r["kind"].as_str().unwrap_or("other");
+            let named = match r["label"].as_str().filter(|l| !l.is_empty()) {
+                Some(l) => format!("refs[{i}] ({kind}: {l}), {file}"),
+                None => format!("refs[{i}] ({kind}), {file}"),
+            };
+            let at = format!(
+                "/api/styles/{}/ref/{}?max={STYLE_PICTURE_PX}",
+                enc(&id),
+                enc(file)
+            );
+            match c.bytes(&at).await {
+                Ok(png) => {
+                    blocks.push(ContentBlock::text(named));
+                    blocks.push(ContentBlock::image(
+                        base64::engine::general_purpose::STANDARD.encode(png),
+                        "image/png",
+                    ));
+                }
+                Err(ClientError::Core(e)) => blocks.push(ContentBlock::text(format!(
+                    "{named} could not be shown: {}",
+                    e.message
+                ))),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(ok_result(blocks))
+    }
+
+    /// The `technique` argument as an id ([`technique_id`]); the list is read first (when it cannot be read, the
+    /// argument goes on as an id).
+    async fn technique_arg<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<Result<String, String>, ClientError> {
+        let given = arg_str(a, "technique").unwrap_or_default();
+        let listed = match c.request("GET", "/api/techniques", None).await {
+            Ok(v) => v.as_array().cloned().unwrap_or_default(),
+            Err(ClientError::Core(_)) => vec![],
+            Err(e) => return Err(e),
+        };
+        Ok(technique_id(&listed, &given))
+    }
+
+    /// `TechniqueNeedsModels` for the agent: the core's message, each install (read from the list, which has the
+    /// same `missing` for the version this project runs) and when `withoutMissing` helps.
+    async fn needs_models<C: Core>(&self, c: &C, id: &str, e: &CoreError) -> String {
+        let listed = c.request("GET", "/api/techniques", None).await.ok();
+        let entry = listed
+            .as_ref()
+            .and_then(Value::as_array)
+            .and_then(|all| all.iter().find(|t| t["id"] == json!(id)))
+            .map(technique_entry);
+        let mut out = e.message.clone();
+        if let Some(t) = &entry {
+            let installs = install_hints(&t["missing"]);
+            if !installs.is_empty() {
+                out.push_str(&format!(" Install: {}.", installs.join("; ")));
+            }
+        }
+        let only_addons = entry.as_ref().is_some_and(|t| {
+            t["missing"]
+                .as_array()
+                .is_some_and(|m| !m.is_empty() && m.iter().all(|x| x["kind"] == "addon"))
+        });
+        out.push_str(if only_addons {
+            " Or, once the user agreed, call run_technique again with withoutMissing: true to run without those \
+             add-ons (the result then differs from the technique's own)."
+        } else {
+            " A missing model must be installed; withoutMissing: true leaves out only missing add-ons, once the user \
+             agreed."
+        });
+        out
+    }
+
+    async fn pending_edits<C: Core>(&self, c: &C) -> Result<CallToolResult, ClientError> {
+        let r = c.request("GET", "/api/comments", None).await?;
+        let open: Vec<Value> = r["comments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|x| x["status"] == "pending" || x["status"] == "sent")
+            .cloned()
+            .collect();
+        let mut content = vec![ContentBlock::text(pretty(&Value::Array(open.clone())))];
+        if r["stopped"].is_object() {
+            content.insert(0, ContentBlock::text(STOPPED_TEXT));
+        }
+        // R37: prefer the frame captured when the user commented (what they saw); render one only when there is none.
+        let shot = |cm: &Value| {
+            let c = c.clone();
+            let id = cm["id"].as_str().unwrap_or_default().to_string();
+            let seq = cm["sequence"].as_str().unwrap_or_default().to_string();
+            let at = cm["at"].as_f64().unwrap_or(0.0) as i64;
+            let has_shot = cm["screenshot"].as_str().is_some_and(|s| !s.is_empty());
+            async move {
+                if has_shot {
+                    match c
+                        .bytes(&format!("/api/comments/{}/screenshot", enc(&id)))
+                        .await
+                    {
+                        Ok(b) => Ok(b),
+                        Err(_) => c.frame(Some(&seq), at, Some(640)).await,
+                    }
+                } else {
+                    c.frame(Some(&seq), at, Some(640)).await
+                }
+            }
+        };
+        let frames = futures::future::join_all(open.iter().map(shot)).await;
+        for (cm, f) in open.iter().zip(frames) {
+            let id = cm["id"].as_str().unwrap_or_default();
+            match f {
+                Ok(png) => {
+                    content.push(ContentBlock::text(format!("comment {id}")));
+                    content.push(ContentBlock::image(
+                        base64::engine::general_purpose::STANDARD.encode(png),
+                        "image/png",
+                    ));
+                }
+                Err(e) => content.push(ContentBlock::text(format!(
+                    "comment {id}: frame unavailable ({e})"
+                ))),
+            }
+        }
+        Ok(ok_result(content))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An argument that is missing reads as `null` (never a panic), one that is given as itself.
+    #[test]
+    fn a_missing_argument_is_null() {
+        let a = json!({"name": "lottie-web", "version": null, "n": 2});
+        let a = a.as_object().unwrap();
+        assert_eq!(arg(a, "track"), Value::Null);
+        assert_eq!(arg(a, "version"), Value::Null);
+        assert_eq!(arg(a, "name"), json!("lottie-web"));
+        assert_eq!(arg(a, "n"), json!(2));
+    }
+
+    /// Found testing as a new user: asked for music, find_models listed 12 Hugging Face music models, none runnable,
+    /// with nothing saying OVS cannot make audio at all.
+    #[test]
+    fn find_models_says_so_when_nothing_found_can_run() {
+        let unsupported = json!({"status": "unsupportedModel"});
+        let note = find_note(&[unsupported.clone(), unsupported.clone()]).expect("a note");
+        assert!(note.contains("None of these can run in OVS yet"), "{note}");
+        assert!(note.contains("music"), "{note}");
+        assert!(note.contains("audio file"), "{note}");
+        assert!(find_note(&[]).is_some());
+        for ok in ["ready", "installable", "slow"] {
+            assert_eq!(
+                find_note(&[unsupported.clone(), json!({"status": ok})]),
+                None,
+                "{ok}"
+            );
+        }
+    }
+
+    use crate::CoreError;
+
+    fn text_of(r: &CallToolResult) -> String {
+        r.content
+            .iter()
+            .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+            .collect()
+    }
+
+    fn core_err(status: u16, code: &str, message: &str) -> ClientError {
+        ClientError::Core(CoreError {
+            status,
+            code: code.into(),
+            message: message.into(),
+            item: None,
+            link: None,
+        })
+    }
+
+    #[test]
+    fn control_tools_send_the_agent_and_run() {
+        let actor = json!({"kind": "agent", "name": "claude"});
+        let a =
+            json!({"from": {"asset": "a1"}, "kind": "pose", "detector": "dwpose", "runId": "r9"});
+        let (path, body) = control_request(
+            "make_control_map",
+            a.as_object().unwrap(),
+            &actor,
+            Some("r1"),
+        );
+        assert_eq!(path, "/api/controls/make");
+        assert_eq!(
+            body,
+            json!({"from": {"asset": "a1"}, "kind": "pose", "detector": "dwpose", "actor": actor, "runId": "r1"})
+        );
+        let a = json!({"asset": "m1", "pose": {"width": 8, "height": 8, "people": []}});
+        let (path, body) = control_request("set_pose", a.as_object().unwrap(), &actor, None);
+        assert_eq!(path, "/api/controls/pose");
+        assert_eq!(body["actor"], actor);
+        assert!(body.get("runId").is_none());
+    }
+
+    #[test]
+    fn get_control_map_reads_without_control_and_the_two_edits_are_chain_steps() {
+        assert!(READ_TOOLS.contains(&"get_control_map"));
+        assert!(!READ_TOOLS.contains(&"make_control_map"));
+        assert!(!READ_TOOLS.contains(&"set_pose"));
+    }
+
+    #[test]
+    fn vfx_tools_send_the_agent_and_run() {
+        let a = json!({"item": "c1", "target": {"what": "cup"}, "method": "select", "runId": "r9"});
+        let actor = json!({"kind": "agent", "name": "claude"});
+        let (path, body) = vfx_request("make_mask", a.as_object().unwrap(), &actor, Some("r1"));
+        assert_eq!(path, "/api/vfx/mask");
+        assert_eq!(
+            body,
+            json!({"item": "c1", "target": {"what": "cup"}, "method": "select", "actor": actor, "runId": "r1"})
+        );
+        for (tool, want) in [
+            ("set_mask", "/api/vfx/mask/set"),
+            ("subject_on_top", "/api/vfx/subject-on-top"),
+            ("replace_background", "/api/vfx/replace-background"),
+            ("remove_object", "/api/vfx/remove-object"),
+        ] {
+            assert_eq!(
+                vfx_request(tool, a.as_object().unwrap(), &actor, None).0,
+                want
+            );
+        }
+        assert!(
+            vfx_request("set_mask", a.as_object().unwrap(), &actor, None)
+                .1
+                .get("runId")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn an_install_waiting_for_the_user_is_not_a_failure() {
+        let r = install_answer(Err(core_err(409, "NeedsApproval", "asked the user"))).unwrap();
+        assert_ne!(r.is_error, Some(true));
+        let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(
+            (v["waitingForUser"].as_bool(), v["message"].as_str()),
+            (Some(true), Some("asked the user"))
+        );
+        let r = install_answer(Err(core_err(409, "TooBig", "needs 40 GB"))).unwrap();
+        assert_eq!(
+            (r.is_error, text_of(&r)),
+            (Some(true), "needs 40 GB".to_string())
+        );
+        // A refusal that sends the user somewhere carries its code, url and settings, and says where to go.
+        let mut gated = core_err(
+            409,
+            "NeedsAccount",
+            "facebook/sam3 needs your Hugging Face account.",
+        );
+        if let ClientError::Core(c) = &mut gated {
+            c.link = Some(Box::new(crate::CoreLink {
+                url: Some("https://huggingface.co/facebook/sam3".into()),
+                settings: Some("accounts".into()),
+            }));
+        }
+        let r = install_answer(Err(gated)).unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(
+            (
+                v["error"].as_str(),
+                v["url"].as_str(),
+                v["settings"].as_str()
+            ),
+            (
+                Some("NeedsAccount"),
+                Some("https://huggingface.co/facebook/sam3"),
+                Some("accounts")
+            )
+        );
+        assert!(
+            v["message"]
+                .as_str()
+                .unwrap()
+                .ends_with("Open https://huggingface.co/facebook/sam3"),
+            "{v}"
+        );
+        let r = install_answer(Ok(json!({"id": "j1"}))).unwrap();
+        assert_ne!(r.is_error, Some(true));
+        assert!(install_answer(Err(core_err(500, "Internal", "x"))).is_err());
+    }
+
+    #[test]
+    fn recovery_next_names_the_run_the_render_and_the_report() {
+        let v = json!({
+            "runs": [{ "id": "r1", "description": "Tighten the intro", "steps": ["Trim", "Move"] }],
+            "renders": [{ "outFile": "C:/out/a.mp4", "progress": 0.6 }],
+            "crashes": [{ "message": "boom", "file": "C:/home/crashes/x.json" }],
+        });
+        assert_eq!(
+            recovery_next(&v),
+            "The run \"Tighten the intro\" (r1) was interrupted by a crash after 2 step(s). Check the timeline \
+             (get_timeline), then finish it and call end_run with that id, or take it back with undo_run. Tell the user \
+             which. A render to C:/out/a.mp4 stopped at 60%. Rendering to the same file again reuses the finished parts; \
+             ask the user before you start it. OVS crashed (boom). A crash report was saved on this computer: \
+             C:/home/crashes/x.json."
+        );
+    }
+
+    #[test]
+    fn recovery_next_names_each_interrupted_recording() {
+        let v = json!({
+            "recordings": [
+                { "id": "2026-12-09_10-00-00", "dir": "media/recordings/2026-12-09_10-00-00", "startedAt": 1, "sources": ["screen", "mic"], "bytes": 10 },
+                { "id": "2026-12-08_09-00-00", "dir": "media/recordings/2026-12-08_09-00-00", "startedAt": 0, "sources": ["systemSound"], "bytes": 5 }
+            ],
+        });
+        assert_eq!(
+            recovery_next(&v),
+            "A recording (screen, mic) in media/recordings/2026-12-09_10-00-00 was cut off before it was saved; what \
+             was recorded is kept. Tell the user they can put it on the timeline or delete it in OVS's recovery notice. \
+             A recording (systemSound) in media/recordings/2026-12-08_09-00-00 was cut off before it was saved; what \
+             was recorded is kept. Tell the user they can put it on the timeline or delete it in OVS's recovery notice."
+        );
+    }
+}

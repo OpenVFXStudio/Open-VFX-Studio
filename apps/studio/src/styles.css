@@ -1,0 +1,6892 @@
+/* Open VFX Studio, "grading suite".
+ * The interface is true neutral graphite (no blue tint) so it never colors how you judge the picture, and the
+ * picture is the brightest thing on screen. Two signal colors carry meaning, from broadcast practice:
+ *   tally amber = the agent (its words, its steps, "working"); cue red = time (the playhead) and errors.
+ * Everything else is neutral. Your own marks on the picture are white.
+ *
+ * Dark and light mode: every color is a token below; <html data-theme="dark|light"> (theme.ts) picks the set.
+ * In light mode the preview area keeps the dark set, as in grading apps: the picture is judged against a dark
+ * neutral surround, and the marks and tools drawn on it stay white. */
+:root {
+  color-scheme: dark;
+  --g0: #161617; /* stage surround, deepest */
+  --g1: #1d1d1e; /* app background */
+  --g2: #252526; /* bars and raised surfaces */
+  --g3: #2f2f31; /* controls */
+  --g4: #3b3b3e; /* lines, control hover */
+  --ink: #ececea;
+  --ink-2: #a4a4a0;
+  --ink-3: #75756f;
+  --ink-hi: #ffffff; /* the brightest ink (primary button hover) */
+  --tally: #f0a23b;
+  --tally-ink: #1d1406;
+  --tally-wash: rgba(240, 162, 59, 0.1);
+  --tally-line: rgba(240, 162, 59, 0.35);
+  --cue: #e5484d;
+  --cue-ink: #ff8f8f; /* error text */
+  --ok: #5fb38a;
+  /* Brand emerald, from the icon's glass film (DESIGN.md §2): primary actions, the selected tab, focus, progress. */
+  --brand: #35e0a1;
+  --brand-2: #17a873;
+  --brand-ink: #03170f;
+  --brand-glow: rgba(53, 224, 161, 0.45);
+  --brand-line: rgba(53, 224, 161, 0.38);
+  --brand-wash: rgba(53, 224, 161, 0.1);
+  --aurora-a: rgba(53, 224, 161, 0.18);
+  --aurora-b: rgba(36, 150, 196, 0.14);
+  --glass: rgba(255, 255, 255, 0.035);
+  --glass-line: rgba(255, 255, 255, 0.09);
+  /* Liquid Glass (DESIGN.md §1): fill, highlight fill, rim light, blur, depth. */
+  --lg-fill: rgba(255, 255, 255, 0.055);
+  --lg-fill-hi: rgba(255, 255, 255, 0.1);
+  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.12) 28%, rgba(255, 255, 255, 0.03) 60%, rgba(255, 255, 255, 0.2) 100%);
+  --lg-blur: blur(26px) saturate(180%);
+  --lg-spec: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --lg-depth: 0 14px 40px -14px rgba(0, 0, 0, 0.7), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  --field-bg: rgba(0, 0, 0, 0.26);
+  --range-track: rgba(255, 255, 255, 0.16);
+  --field-line: rgba(255, 255, 255, 0.1);
+  --scroll-thumb: rgba(255, 255, 255, 0.16);
+  --scroll-thumb-hi: rgba(255, 255, 255, 0.28);
+  /* The wallpaper behind the floating glass panels (DESIGN.md §1): the brand's light on deep graphite. */
+  --wall-base: linear-gradient(180deg, #111213 0%, #0b0c0d 100%);
+  --wall-glow: radial-gradient(48% 55% at 86% 8%, rgba(53, 224, 161, 0.2), transparent 62%), radial-gradient(52% 58% at 8% 92%, rgba(36, 150, 196, 0.17), transparent 62%), radial-gradient(38% 46% at 48% 42%, rgba(124, 92, 214, 0.1), transparent 70%);
+  --panel-glass: rgba(24, 24, 26, 0.6);
+  --panel-rim: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
+  --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
+  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.4);
+  /* The primary button (the user's pick, 2026-12-08): frosted glass with an emerald dot in dark (C1), white glass in light (C). */
+  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+  --pri-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.29), rgba(255, 255, 255, 0.14));
+  --pri-ink: #f4f7f5;
+  --pri-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.7);
+  --ok-line: rgba(95, 179, 138, 0.5);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  /* The timeline is glass (draw.ts reads these): see-through rows over the panel, a glass ruler and name tabs. */
+  --tl-bg: rgba(0, 0, 0, 0.14);
+  --tl-row-a: rgba(255, 255, 255, 0.045);
+  --tl-row-b: rgba(255, 255, 255, 0.02);
+  --tl-label-bg: rgba(20, 20, 22, 0.6);
+  --tl-ruler: rgba(255, 255, 255, 0.06);
+  /* The items keep their own colours in both themes, muted so the picture is the most saturated thing on screen. */
+  --tl-clip: #4c6e9e;
+  --tl-scene: #6f5fa8;
+  --tl-caption: #3f8770;
+  --tl-sequence: #9a7444;
+  --tl-blur: #5f6b78;
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --tc: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
+  font: var(--fs-ui)/1.45 var(--ui);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --skel: rgba(255, 255, 255, 0.05);
+  --skel-hi: rgba(255, 255, 255, 0.12);
+  --sweep-light: rgba(255, 255, 255, 0.1);
+  /* Corners (DESIGN.md §3), concentric: a dialog or floating window, the studio's glass panels, the cards in them,
+   * rows and fields inside cards, small pieces inside rows (thumbnails, keys, code), capsules. */
+  --r-dialog: 24px;
+  --r-panel: 18px;
+  --r-card: 16px;
+  --r-inner: 10px;
+  --r-small: 6px;
+  --r-pill: 999px;
+  /* Type (DESIGN.md §3): small labels and badges, secondary lines, the UI's 13 px, card titles, dialog headings, and
+   * the welcome screen's one large line. */
+  --fs-ui: 13px;
+  --fs-small: 12px;
+  --fs-tiny: 11px;
+  --fs-title: 14px;
+  --fs-head: 15px;
+  --fs-display: 40px;
+  /* Space (DESIGN.md §3): one scale for the gaps between parts. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  /* What sits on the picture: the stage's black, the user's own marks (white over a dark edge), and the dark glass
+   * that floats over the picture in both themes (DESIGN.md §1). */
+  --stage-bg: #000000;
+  --mark: #ffffff;
+  --mark-saved: rgba(255, 255, 255, 0.8);
+  --mark-fill: rgba(255, 255, 255, 0.08);
+  --mark-edge: rgba(0, 0, 0, 0.6);
+  --float-glass: rgba(20, 20, 22, 0.6);
+  --float-glass-thin: rgba(20, 20, 22, 0.38);
+  --float-glass-solid: rgba(18, 18, 20, 0.84);
+  --float-ink: #ececea;
+  --float-ink-2: #b9b9b5;
+  --float-ink-3: rgba(255, 255, 255, 0.5);
+  --float-ink-hi: #ffffff;
+  /* The recording bar is dark glass in both themes (DESIGN.md §5). */
+  --rec-glass: linear-gradient(180deg, rgba(34, 35, 38, 0.94), rgba(18, 19, 21, 0.95));
+  /* The agent's orb: a black tile like the app icon. */
+  --orb-bg: #111213;
+  /* A slider's knob: small white glass. */
+  --knob: linear-gradient(180deg, #ffffff, #e9eeec);
+  /* The window's close button turns red on hover, as on every Windows window (DESIGN.md §4). */
+  --win-close: linear-gradient(180deg, #f0555a, #d93b40);
+  --win-close-press: #c4343a;
+  --win-close-glow: rgba(217, 59, 64, 0.45);
+  --win-close-ink: #ffffff;
+  /* The page under the wallpaper, and the tints over a see-through window (Acrylic, vibrancy). */
+  --wall-solid: #0e0f10;
+  --mat-studio: rgba(12, 13, 14, 0.4);
+  --mat-bar: color-mix(in srgb, var(--g2) 40%, transparent);
+  --mat-panel: color-mix(in srgb, var(--panel-glass) 85%, transparent);
+  /* Grey grain (fractal noise), to dither soft gradients. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --g0: #ffffff; /* fields, deepest contrast */
+  --g1: #f3f3f3; /* app background */
+  --g2: #fbfbfb; /* bars and raised surfaces */
+  --g3: #e9e9e9; /* controls */
+  --g4: #d5d5d5; /* lines, control hover */
+  --ink: #1c1c1d;
+  --ink-2: #58585b;
+  --ink-3: #8c8c8f;
+  --ink-hi: #000000;
+  --tally: #c06f00; /* amber, darkened to read on white */
+  --tally-ink: #ffffff;
+  --tally-wash: rgba(192, 111, 0, 0.1);
+  --tally-line: rgba(192, 111, 0, 0.4);
+  --cue: #d33a3f;
+  --cue-ink: #c42f35;
+  --ok: #2e8a5e;
+  --brand: #12b07a;
+  --brand-2: #0b8a5d;
+  --brand-ink: #ffffff;
+  --brand-glow: rgba(18, 176, 122, 0.3);
+  --brand-line: rgba(18, 176, 122, 0.4);
+  --brand-wash: rgba(18, 176, 122, 0.09);
+  --aurora-a: rgba(18, 176, 122, 0.12);
+  --aurora-b: rgba(36, 130, 196, 0.08);
+  --glass: rgba(255, 255, 255, 0.7);
+  --glass-line: rgba(0, 0, 0, 0.07);
+  --lg-fill: rgba(255, 255, 255, 0.55);
+  --lg-fill-hi: rgba(255, 255, 255, 0.8);
+  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.5) 30%, rgba(0, 0, 0, 0.07) 65%, rgba(255, 255, 255, 0.75) 100%);
+  --lg-blur: blur(26px) saturate(160%);
+  --lg-spec: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+  --wall-base: linear-gradient(180deg, #eef1f0 0%, #e4e9e7 100%);
+  --btn-bg: linear-gradient(180deg, #ffffff, #f0f0f0);
+  --btn-bg-hi: linear-gradient(180deg, #ffffff, #e7e7e7);
+  --btn-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 #ffffff;
+  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(234, 240, 237, 0.9));
+  --pri-bg-hi: linear-gradient(180deg, #ffffff, rgba(238, 246, 242, 0.95));
+  --pri-ink: #06231a;
+  --pri-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgba(0, 0, 0, 0.09), 0 4px 14px -6px rgba(0, 0, 0, 0.28);
+  --ok-line: rgba(46, 138, 94, 0.45);
+  --shadow: rgba(0, 0, 0, 0.16);
+  --backdrop: rgba(0, 0, 0, 0.3);
+  --tl-bg: rgba(255, 255, 255, 0.08);
+  --tl-row-a: rgba(255, 255, 255, 0.55);
+  --tl-row-b: rgba(255, 255, 255, 0.3);
+  --tl-label-bg: rgba(255, 255, 255, 0.8);
+  --tl-ruler: rgba(255, 255, 255, 0.55);
+  --skel: rgba(0, 0, 0, 0.055);
+  --skel-hi: rgba(0, 0, 0, 0.018);
+  --sweep-light: rgba(255, 255, 255, 0.65);
+  --wall-glow: radial-gradient(46% 55% at 88% 6%, rgba(46, 214, 150, 0.26), transparent 62%), radial-gradient(50% 58% at 6% 94%, rgba(70, 160, 230, 0.22), transparent 62%), radial-gradient(40% 48% at 50% 40%, rgba(160, 130, 240, 0.14), transparent 70%);
+  --panel-glass: rgba(255, 255, 255, 0.8);
+  --panel-rim: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(20, 40, 30, 0.06);
+  --lg-depth: 0 18px 48px -22px rgba(20, 45, 35, 0.28), 0 2px 6px -2px rgba(20, 45, 35, 0.08);
+  --field-bg: rgba(255, 255, 255, 0.72);
+  --field-line: rgba(0, 0, 0, 0.1);
+  --scroll-thumb: rgba(0, 0, 0, 0.18);
+  --scroll-thumb-hi: rgba(0, 0, 0, 0.3);
+  --range-track: rgba(0, 0, 0, 0.12);
+  --wall-solid: #e9edeb;
+  --mat-studio: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(240, 246, 243, 0.24) 100%);
+  --mat-bar: rgba(255, 255, 255, 0.32);
+  --mat-panel: rgba(255, 255, 255, 0.58);
+  /* The selection popover over the timeline: a clear edge and soft depth on white. */
+  --pop-bg: rgba(255, 255, 255, 0.86);
+  --pop-shadow: 0 10px 28px -12px rgba(20, 45, 35, 0.35), 0 1px 3px rgba(20, 45, 35, 0.1), inset 0 0 0 1px rgba(0, 0, 0, 0.07), inset 0 1px 0 #ffffff;
+}
+:root[data-theme='light'] .preview-area {
+  color-scheme: dark;
+  --g0: #161617; /* stage surround, deepest */
+  --g1: #1d1d1e; /* app background */
+  --g2: #252526; /* bars and raised surfaces */
+  --g3: #2f2f31; /* controls */
+  --g4: #3b3b3e; /* lines, control hover */
+  --ink: #ececea;
+  --ink-2: #a4a4a0;
+  --ink-3: #75756f;
+  --ink-hi: #ffffff; /* the brightest ink (primary button hover) */
+  --tally: #f0a23b;
+  --tally-ink: #1d1406;
+  --tally-wash: rgba(240, 162, 59, 0.1);
+  --tally-line: rgba(240, 162, 59, 0.35);
+  --cue: #e5484d;
+  --cue-ink: #ff8f8f; /* error text */
+  --ok: #5fb38a;
+  --ok-line: rgba(95, 179, 138, 0.5);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.45);
+  /* The timeline is glass (draw.ts reads these): see-through rows over the panel, a glass ruler and name tabs. */
+  --tl-bg: rgba(0, 0, 0, 0.14);
+  --tl-row-a: rgba(255, 255, 255, 0.045);
+  --tl-row-b: rgba(255, 255, 255, 0.02);
+  --tl-label-bg: rgba(20, 20, 22, 0.6);
+  --tl-ruler: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
+  --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
+  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.4);
+  /* The primary button (the user's pick, 2026-12-08): frosted glass with an emerald dot in dark (C1), white glass in light (C). */
+  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+  --pri-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.29), rgba(255, 255, 255, 0.14));
+  --pri-ink: #f4f7f5;
+  --pri-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.7);
+  --field-bg: rgba(0, 0, 0, 0.3);
+  --field-line: rgba(255, 255, 255, 0.14);
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+p {
+  margin: 0;
+}
+
+/* Controls ------------------------------------------------------------------------------------------------------ */
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  line-height: 1.3;
+  min-height: 28px;
+  box-shadow: var(--btn-shadow);
+  backdrop-filter: none;
+  font-weight: 500;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary:hover:not(:disabled) {
+  box-shadow:
+    var(--pri-shadow),
+    0 0 0 1px var(--brand-line),
+    0 8px 22px -10px var(--brand-glow);
+}
+button.wide {
+  width: 100%;
+  padding: 8px 12px;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+select,
+input,
+textarea {
+  padding: 5px 8px;
+}
+:focus-visible {
+  outline-offset: 1px;
+}
+.muted,
+.hint {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.error-text {
+  color: var(--cue-ink);
+}
+.timecode {
+  font-family: var(--tc);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Frame --------------------------------------------------------------------------------------------------------- */
+.studio {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+/* The project bar is also the window's title bar in the desktop app: it is the drag area and ends with our own window
+ * buttons (Windows, Linux); on macOS it keeps clear of the traffic lights (CSS env(titlebar-area-*); elsewhere these
+ * fall back to plain padding).
+ * Its height (incl. the 1 px bottom border) = TITLE_BAR_H in apps/desktop/src/chrome.ts: 33 px, a standard Windows
+ * title bar. Everything in it sits level (24-26 px controls). */
+.project-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  flex: none;
+  padding: 0 12px;
+  padding-left: calc(env(titlebar-area-x, 0px) + 12px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+  background: var(--g2);
+  border-bottom: 1px solid var(--g4);
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+}
+/* The path gives way when the window narrows; the buttons keep their size and one-line labels. */
+.project-bar button {
+  flex: none;
+  white-space: nowrap;
+}
+.project-bar button,
+.project-bar input,
+.project-bar .prompt {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.app-mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.project-name {
+  font-size: var(--fs-head);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.project-dir {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* Left (logo, menus, project name), what this PC is using, right (Render video, window buttons). The meters sit
+ * midway between the project name and Render video: their auto margins share the room between them. A long project
+ * name is cut, never the meters. */
+.project-bar .bar-start,
+.project-bar .bar-end {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.project-bar .bar-start {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.project-bar .bar-end {
+  flex: none;
+  margin-left: auto;
+}
+.project-bar .usage-meters + .bar-end {
+  margin-left: 0;
+}
+/* What this PC is using: small meters (label, a thin neutral bar, the share; details on hover).
+ * A nearly full one turns amber: a signal, not decoration. */
+.project-bar .usage-meters {
+  margin: 0 auto;
+  padding: 0 12px;
+}
+.usage-meters {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-tiny);
+  color: var(--ink-2);
+}
+.usage-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: default;
+}
+.usage-bar {
+  width: 28px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.usage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+  transition: width var(--dur-base) var(--ease-out);
+}
+.usage-num {
+  min-width: 3ch;
+  font-family: var(--tc);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.usage-meter.full .usage-bar > span {
+  background: var(--tally);
+}
+.usage-meter.full .usage-num {
+  color: var(--tally);
+}
+/* A narrow window keeps the numbers and lets the bars go, so the project name keeps some room. */
+@media (max-width: 1279px) {
+  .usage-bar {
+    display: none;
+  }
+}
+:root[data-theme='light'] .usage-bar {
+  background: rgba(0, 0, 0, 0.1);
+}
+.prompt {
+  display: flex;
+  gap: 6px;
+}
+.prompt input {
+  width: 320px;
+}
+/* The side panel runs the window's full height, top to bottom; the timeline sits under the preview only (the user's
+ * call, 2026-12-10: the Generate form and its guides were cut off where the timeline started). */
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-rows: minmax(0, 1fr) 260px;
+  grid-template-areas: 'preview side' 'timeline side';
+}
+.panel {
+  overflow: auto;
+}
+.panel.preview {
+  grid-area: preview;
+}
+.panel.side {
+  grid-area: side;
+  overflow: clip;
+}
+.panel.timeline {
+  grid-area: timeline;
+}
+/* Only the tab body scrolls: the panel itself never does, not even for a scroll into view, so its tabs stay put. */
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: clip;
+}
+/* A scroll area (DESIGN.md §4): 12 px at both ends, plus room at the end for the agent orb while it sits over the end
+ * of the side panel (AgentDock sets --orb-top: how high the orb's top stands over the window's bottom; the panel ends
+ * 8 px above it), so the last row ends 12 px above the orb. The gutter keeps rows still when a scrollbar comes. */
+.tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* The scrollbar's kept room counts toward the right side's 12 px, so content sits as far from both sides. */
+  padding-inline: 12px calc(12px - var(--scrollbar));
+  --scroll-end: max(0px, calc(var(--orb-top, 0px) - 8px));
+  scrollbar-gutter: stable;
+}
+.tabs {
+  display: flex;
+  /* Seven tabs: names stay on one line; a narrow panel scrolls them sideways. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs button {
+  /* Seven names fit the 380 px panel in English and Korean; extra room spreads between them. */
+  white-space: nowrap;
+  flex: 1 0 auto;
+  color: var(--ink-2);
+  z-index: 1;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.tabs button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.tabs [aria-selected='true'] {
+  text-shadow: none;
+}
+.timeline {
+  overflow: hidden;
+  position: relative;
+  /* The agent-at-work strip sits above the timeline, never over it. */
+  display: flex;
+  flex-direction: column;
+}
+.timeline-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  outline: none;
+}
+/* The timeline's scroll bars, along the canvas's bottom and right edges: the app's own thin scrollbars over a spacer
+ * as long as the content (scrollbars.ts), so a drag, a click on the track and the wheel all work. */
+.timeline-hscroll,
+.timeline-vscroll {
+  position: absolute;
+}
+.timeline-hscroll {
+  left: 0;
+  bottom: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.timeline-vscroll {
+  right: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.selection-popover {
+  position: absolute;
+  right: 12px;
+  top: 28px;
+  font-size: var(--fs-small);
+}
+/* A track's off switch (eye or speaker), in front of its name pill on the canvas: a thin line icon, no fill, struck
+   through and dimmed when the track is off (DESIGN.md §4). */
+.track-switches {
+  position: absolute;
+  left: 0;
+  /* Above the time scroll bar. */
+  bottom: var(--scrollbar);
+  width: 26px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.track-switch {
+  pointer-events: auto;
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.track-switch:hover:not(:disabled) {
+  background: var(--btn-bg-hi);
+  color: var(--ink);
+}
+.track-switch.off {
+  color: var(--ink-3);
+}
+.track-switch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.track-switch svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.selection-popover input {
+  vertical-align: middle;
+}
+.toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  cursor: pointer;
+  max-width: 560px;
+}
+/* Dialogs are centred in the window (DESIGN.md §5), whatever their height, and never run past it: the margin takes
+ * what the fixed inset leaves (as the HTML dialog element does), so no transform blurs the text. A column: what can run
+ * long sits in a .dialog-body.scroll-area, which shrinks and scrolls inside the glass while the title, the answers and
+ * the rim stay. */
+.dialog {
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+}
+.dialog button {
+  margin-right: 8px;
+}
+
+/* Picture ------------------------------------------------------------------------------------------------------- */
+.preview {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.preview-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.preview > .muted {
+  padding: 16px;
+}
+/* The review tools sit in a strip above the picture (DESIGN.md §1: outside it), so the picture starts under them. */
+.preview-area {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--g0);
+}
+.stage {
+  position: relative;
+  background: var(--stage-bg);
+  overflow: hidden;
+}
+/* The one moving thing: while the agent works, its tally runs around the picture it is changing. */
+.agent-working .stage {
+  outline: 2px solid var(--tally);
+  outline-offset: 3px;
+  animation: tally 1.6s ease-in-out infinite;
+}
+@keyframes tally {
+  50% {
+    outline-color: var(--tally-line);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-working .stage {
+    animation: none;
+  }
+}
+.caption-layer {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 8%;
+  text-align: center;
+  font-size: 2.2cqw;
+  color: var(--mark);
+  text-shadow: 0 1px 4px var(--stage-bg);
+  pointer-events: none;
+}
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+.transport .timecode {
+  margin-left: 6px;
+  font-size: var(--fs-ui);
+  letter-spacing: 0.02em;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+}
+.overlay.tool-box,
+.overlay.tool-pen,
+.overlay.tool-comment {
+  cursor: crosshair;
+}
+.overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* The dark edge under every mark drawn on the picture (white alone vanishes on a white picture). */
+.mark-halo {
+  stroke: var(--mark-edge);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.draft-region {
+  fill: var(--mark-fill);
+  stroke: var(--mark);
+  stroke-width: 2;
+}
+.saved-region {
+  fill: none;
+  stroke: var(--mark-saved);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.draft-pen {
+  stroke: var(--mark);
+  stroke-width: 3;
+}
+.comment-form {
+  position: absolute;
+  z-index: 1002;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Lists (comments, history, jobs) ---------------------------------------------------------------------------- */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--g3);
+  font-size: var(--fs-ui);
+}
+.row .row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row.undone .row-text {
+  text-decoration: line-through;
+  color: var(--ink-3);
+}
+.note {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.note.error {
+  color: var(--cue-ink);
+}
+.comments .row {
+  cursor: pointer;
+}
+.row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-basis: 100%;
+}
+.pill {
+  font-size: var(--fs-tiny);
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  color: var(--ink-2);
+}
+.pill-sent {
+  border-color: var(--tally);
+  color: var(--tally);
+}
+.pill-resolved {
+  color: var(--ok);
+  border-color: var(--ok-line);
+}
+.comments-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+}
+
+/* Agent ---------------------------------------------------------------------------------------------------------- */
+.side .tab-body:has(.chat) {
+  padding: 0;
+  overflow: hidden;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.chat-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--g3);
+}
+.picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.picker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.picker-label {
+  flex: none;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.state-ready::before {
+  background: var(--ok);
+}
+.state-working,
+.state-starting {
+  color: var(--tally);
+}
+.state-working::before,
+.state-starting::before {
+  background: var(--tally);
+}
+.state-needsSignIn::before {
+  background: var(--tally);
+}
+.state-error::before {
+  background: var(--cue);
+}
+/* A web address in a reply: the brand colour, underlined, opening in the system browser. */
+.chat-log a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  --scroll-pad: 14px;
+  padding-inline: 12px;
+}
+/* The log's end marker takes back the gap before it, so the end keeps only the 14 px (DESIGN.md §4). */
+.chat-end {
+  flex: none;
+  margin-top: -10px;
+}
+/* Agent tab, desktop app picked: what OVS can do here (connect once) and where the chat happens, padded like the log. */
+.chat-external {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  --scroll-pad: 14px;
+  padding-inline: 12px;
+  overflow: auto;
+}
+/* The one-time "connect OVS to Claude Code" question (spec 2026-12-08): the same box as the control banner above it,
+ * not a red cue (nothing is wrong); Connect is the primary button. */
+.connect-desktop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.connect-desktop strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.connect-desktop .actions {
+  display: flex;
+  gap: 8px;
+}
+.connect-desktop code {
+  font-family: var(--tc);
+  user-select: all;
+}
+/* The hint fills the agent window's width: a cap in ch (a Latin digit) cut Korean lines at about half the window. */
+.chat-empty {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.msg-you {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 7px 10px;
+}
+.msg-agent {
+  padding-left: 10px;
+  border-left: 2px solid var(--tally);
+}
+.msg-thought {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  white-space: pre-wrap;
+  padding-left: 12px;
+}
+.msg-thought summary {
+  cursor: pointer;
+}
+.msg-notice {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  align-self: flex-end;
+}
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  padding: 2px 0 2px 12px;
+  color: var(--ink-2);
+}
+.tool-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.tool-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--tally);
+  flex: none;
+}
+.tool-row.is-in_progress .tool-dot {
+  background: var(--tally);
+}
+.tool-row.is-completed .tool-dot {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.tool-row.is-failed .tool-dot {
+  background: var(--cue);
+  border-color: var(--cue);
+}
+.tool-row.is-failed .tool-status {
+  color: var(--cue-ink);
+}
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--tally-wash);
+  border: 1px solid var(--tally-line);
+  border-radius: var(--r-card);
+}
+.ask-what {
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.ask-answered {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.sign-in h2 {
+  margin: 0;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.sign-in > p {
+  color: var(--ink-2);
+}
+.sign-in .sign-in-wait {
+  color: var(--tally);
+}
+.sign-in .link {
+  align-self: flex-start;
+}
+.key-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-end;
+}
+.key-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  flex: 1;
+}
+.key-form .hint {
+  flex-basis: 100%;
+}
+.stopped {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--cue);
+}
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--g3);
+}
+.composer textarea {
+  resize: none;
+  min-height: 64px;
+}
+/* The message box: the text, with a round send button in its bottom-right corner (an up arrow; a square stops). */
+.composer-box {
+  position: relative;
+}
+.composer-box textarea {
+  display: block;
+  width: 100%;
+  padding-right: 44px;
+}
+.composer-send {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.composer-send:disabled {
+  background: var(--g3);
+  color: var(--ink-3);
+  cursor: default;
+}
+.composer-foot:empty,
+.composer-foot:has(> .composer-info:empty) {
+  display: none;
+}
+.composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+/* Agent replies (Markdown.tsx): plain paragraphs and lists, not pre-wrapped text. */
+.msg-agent {
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.msg-agent ul,
+.msg-agent ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.msg-agent code {
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  padding: 0 4px;
+}
+.msg-agent strong,
+.msg-agent .md-h {
+  font-weight: 600;
+}
+/* Who pays for the chosen agent, under the picker. */
+.billing {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+/* The status sits at the end of the picker row; the billing line wraps under the picker only. */
+.chat-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.chat-head .picker {
+  flex: 1;
+  min-width: 0;
+}
+/* The agent menu takes the room left beside the status, never more (a long agent name used to run under it). */
+.chat-head .picker label {
+  flex: 1;
+  min-width: 0;
+}
+.chat-head .picker select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.chat-head .state {
+  flex: none;
+  margin-top: 7px;
+  margin-left: 4px;
+}
+/* One editor at a time: who edits, and the switch. */
+.control-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  color: var(--ink-2);
+}
+.control-banner.is-request {
+  background: var(--tally-wash);
+  border-color: var(--tally-line);
+  color: var(--ink);
+}
+.composer textarea:disabled {
+  opacity: 0.6;
+}
+
+/* A destructive answer (Delete, Discard: DESIGN.md §5) is a plain glass button with red words, never the brand's
+ * primary with its emerald dot. */
+button.danger,
+button.danger:hover:not(:disabled) {
+  color: var(--cue-ink);
+  font-weight: 600;
+}
+/* A disabled primary button must not still read as the brightest call to action. */
+button.primary:disabled {
+  border-color: var(--g4);
+  opacity: 1;
+}
+
+/* Welcome (no project open) --------------------------------------------------------------------------------------- */
+/* The page itself never scrolls: the start column stays put and only the recent list scrolls, inside its column
+ * (the user's call, 2026-12-09). The start column sits in the middle row, centred; the recent column starts level
+ * with it and grows down into the room below (Show all never re-centres it), scrolling once it reaches the end. */
+.welcome {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 440px) minmax(0, 420px);
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  justify-content: center;
+  align-items: center;
+  gap: 64px;
+  padding: 48px 24px;
+  isolation: isolate;
+}
+.welcome-start h1 {
+  margin: 0 0 10px;
+  line-height: 1.15;
+  -webkit-background-clip: text;
+}
+.welcome-start p {
+  color: var(--ink-2);
+  font-size: var(--fs-title);
+  /* In em, not ch: a ch is a Latin digit, so Korean lines broke at about half the width. */
+  max-width: 24em;
+  text-wrap: pretty;
+}
+.welcome-actions {
+  display: flex;
+  gap: 8px;
+  margin: 24px 0 12px;
+}
+.welcome-actions button {
+  font-size: var(--fs-title);
+}
+.welcome-start .prompt input {
+  width: 100%;
+  min-width: 0;
+}
+.welcome-start {
+  grid-row: 2;
+}
+/* The recent column takes the whole height and is measured (a size container): its heading starts half the height of
+ * the first five cards (with Recent and Show all) above the middle, so they sit level with the start column, with no
+ * empty band above them; Show all then grows the list down (scrolling inside) instead of re-centring it (2026-12-11, the
+ * user: Recent started too low). */
+.welcome-recent {
+  --recent-half: 245px;
+  grid-row: 1 / 4;
+  align-self: stretch;
+  container-type: size;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.welcome-recent-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.welcome-recent h2 {
+  margin: 4px 0 10px;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+/* After the heading's own margin, which it overrides (see .welcome-recent). */
+.welcome-recent > h2 {
+  margin-top: max(0px, calc(50cqh - var(--recent-half)));
+}
+.welcome-recent ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.welcome-recent li button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  text-align: left;
+}
+.welcome-recent li button:hover:not(:disabled) {
+  background: var(--glass);
+  border-color: var(--brand-line);
+  box-shadow: 0 10px 30px -16px var(--brand-glow);
+  transform: translateY(-1px);
+}
+.recent-name {
+  font-weight: 600;
+}
+.recent-when {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  grid-row: 1;
+  grid-column: 2;
+}
+.recent-dir {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 860px) {
+  /* Stacked: the page scrolls as one again. */
+  .welcome {
+    overflow: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 32px;
+    align-content: start;
+    align-items: start;
+  }
+  .welcome-start,
+  .welcome-recent {
+    grid-row: auto;
+  }
+  .welcome-recent {
+    max-height: none;
+    container-type: normal;
+  }
+  .welcome-recent > h2 {
+    margin-top: 4px;
+  }
+  .welcome-recent-list {
+    overflow-y: visible;
+  }
+}
+
+/* Media tab ------------------------------------------------------------------------------------------------------- */
+.media-list {
+  list-style: none;
+  /* The rows' content reaches the panel's edges, as the top row does: a row keeps 6 px for its hover fill, and the
+   * list reaches that far out. */
+  margin: 0 -6px;
+  padding: 0;
+}
+.media-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: var(--r-inner);
+  cursor: grab;
+}
+.media-item:hover {
+  background: var(--g2);
+}
+.media-item.missing {
+  cursor: default;
+}
+.media-item.missing .media-meta {
+  color: var(--cue);
+}
+.media-thumb {
+  display: block;
+  width: 64px;
+  height: 36px;
+  background-color: var(--g3);
+  background-repeat: no-repeat;
+}
+/* Until a thumbnail exists: a quiet mark for the kind of file. */
+.media-thumb.kind-audio {
+  background-image: repeating-linear-gradient(90deg, var(--g4) 0 2px, transparent 2px 5px);
+  background-size: 100% 40%;
+  background-position: center;
+}
+.media-thumb.kind-image,
+.media-thumb.kind-video {
+  background-image: linear-gradient(135deg, var(--g3), var(--g4));
+}
+/* A picture shown whole in the box, cropped to fill it. */
+.media-thumb.is-picture {
+  background-size: cover;
+  background-position: center;
+}
+.media-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.media-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-meta {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  /* One line: a generated picture's file name leads it. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  color: var(--ink-2);
+}
+
+/* Timeline as a drop target for media. */
+.timeline-wrap.dropping {
+  box-shadow: inset 0 0 0 2px var(--ink-2);
+}
+
+/* A finished render: where the video is. */
+.job-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.job-file .muted {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+}
+
+/* Title bar: brand, menus, project name ------------------------------------------------------------------------- */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-right: 6px;
+}
+.wordmark {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+.project-bar .project-name {
+  font-size: var(--fs-ui);
+  font-weight: 400;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  padding-left: 12px;
+  margin-left: 4px;
+  border-left: 1px solid var(--g4);
+}
+.menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.menu-root {
+  position: relative;
+}
+.project-bar .menu-title {
+  background: none;
+  border: none;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--ink-2);
+}
+.project-bar .menu-title:hover:not(:disabled),
+.project-bar .menu-title.open {
+  color: var(--ink);
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 5px); /* right under the bar: (33 - 24) / 2 rounded up */
+  left: 0;
+  z-index: 3000;
+  min-width: 248px;
+  transform-origin: top left;
+}
+.project-bar .menu-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 5px 10px;
+  border: none;
+  text-align: left;
+  white-space: nowrap;
+}
+.project-bar .menu-item:hover:not([aria-disabled='true']),
+.project-bar .menu-item:focus-visible {
+  outline: none;
+}
+.project-bar .menu-item[aria-disabled='true'] {
+  color: var(--ink-3);
+  cursor: default;
+}
+.menu-shortcut {
+  font: inherit;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+  background: none;
+  border: none;
+  padding: 0;
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--g4);
+}
+.project-bar .menu-item[aria-checked='true']::after {
+  content: '✓';
+  color: var(--tally);
+}
+.menu-heading {
+  padding: 6px 10px 2px;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+
+/* Help > Keyboard shortcuts. */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1999;
+  background: var(--backdrop);
+  backdrop-filter: blur(3px);
+}
+.dialog.shortcuts {
+  width: 440px;
+  outline: none;
+}
+.dialog.shortcuts h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.dialog.shortcuts dl {
+  margin: 0;
+}
+.dialog.shortcuts dl > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--g3);
+}
+.dialog.shortcuts dt {
+  color: var(--ink-2);
+}
+.dialog.shortcuts dd {
+  margin: 0;
+}
+.dialog.shortcuts kbd {
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+/* Bar controls level with the 24 px menu titles. */
+.project-bar .bar-end > button,
+.project-bar .prompt button,
+.project-bar .prompt input {
+  height: 24px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.project-bar .bar-end > button {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* After a crash: what it left, under the title bar. Cue red marks it as an error; the rest stays neutral. */
+.recovery {
+  flex: none;
+  padding: 8px 12px 8px 14px;
+}
+.recovery-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recovery-head p {
+  color: var(--ink-2);
+}
+.recovery-head strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.recovery .spacer {
+  flex: 1;
+}
+.recovery ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.recovery li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--g3);
+}
+.recovery li span {
+  flex: 1;
+  min-width: 0;
+}
+.recovery button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* File > Settings…: sections on the left, the chosen one on the right. The selected option carries tally amber
+ * (the one chosen item in a set: DESIGN.md §2). Settings never runs past the window: the chosen section scrolls. */
+.dialog.settings {
+  width: min(640px, calc(100vw - 32px));
+  /* One height for every section, so the centred dialog never jumps when another section is chosen. */
+  height: min(640px, calc(100vh - 48px));
+  padding: 0;
+  outline: none;
+}
+.dialog.settings h2 {
+  margin: 0;
+  padding: 14px 16px 12px;
+  font-size: var(--fs-head);
+  font-weight: 600;
+  border-bottom: 1px solid var(--g4);
+}
+.settings-body {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  flex: 1 1 auto;
+  min-height: min(300px, 50vh);
+  grid-template-rows: minmax(0, 1fr);
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-right: 1px solid var(--g4);
+}
+.dialog .settings-nav button {
+  margin: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 6px 10px;
+  color: var(--ink-2);
+}
+.dialog .settings-nav button:hover {
+  background: var(--g3);
+  color: var(--ink);
+}
+.dialog .settings-nav button[aria-selected='true'] {
+  background: var(--g3);
+  color: var(--ink);
+  font-weight: 600;
+}
+.settings-panel {
+  --scroll-pad: 14px;
+  padding-inline: 18px calc(18px - var(--scrollbar));
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+.settings-field {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.settings-field legend {
+  padding: 0;
+  font-weight: 600;
+}
+/* A section's groups stand apart (DESIGN.md §3: a section gap), so a legend never touches the group above it. */
+.settings-field + .settings-field {
+  margin-top: var(--sp-5);
+}
+/* The saved choice is not read yet (aria-busy): the choices wait, faded, nothing picked; after the skeletons' 150 ms,
+ * so a fast read never flashes. */
+.settings-field[aria-busy='true'] .settings-choices,
+.settings-field[aria-busy='true'] .settings-check {
+  animation: settings-wait var(--dur-base) var(--ease-out) 150ms both;
+}
+@keyframes settings-wait {
+  to {
+    opacity: 0.45;
+  }
+}
+.settings-hint {
+  margin: 2px 0 10px;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.settings-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+.settings-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.settings-choice.checked {
+  border-color: var(--tally-line);
+  background: var(--tally-wash);
+}
+.settings-choice input {
+  margin: 0;
+  accent-color: var(--tally);
+}
+.settings-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 16px;
+  border-top: 1px solid var(--g4);
+}
+.dialog .settings-foot button {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .settings-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--g4);
+  }
+}
+
+/* Agent tab: a subagent the agent started, with its own steps. Tally amber marks it while it works (DESIGN.md §2). */
+.subagent {
+  margin: 4px 0 4px 12px;
+  padding: 6px 8px 6px 10px;
+  font-size: var(--fs-small);
+}
+.subagent.is-in_progress,
+.subagent.is-pending {
+  border-color: var(--tally-line);
+  box-shadow: inset 2px 0 0 var(--tally);
+}
+.subagent.is-failed {
+  box-shadow: inset 2px 0 0 var(--cue);
+}
+.subagent-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.subagent-role {
+  flex: none;
+  color: var(--ink-3);
+}
+.subagent-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+.subagent.is-in_progress > .subagent-head .tool-dot,
+.subagent.is-pending > .subagent-head .tool-dot {
+  background: var(--tally);
+}
+.subagent.is-completed > .subagent-head .tool-dot {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.subagent.is-failed > .subagent-head .tool-dot {
+  background: var(--cue);
+  border-color: var(--cue);
+}
+.subagent-steps {
+  margin-top: 4px;
+}
+.subagent-steps .tool-row {
+  padding-left: 4px;
+}
+.subagent-earlier summary {
+  margin-top: 4px;
+  padding-left: 4px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+/* Generate tab: models as a radio list (what each makes, whether installed), then the chosen one's form. */
+/* Inside the tab body, which is the one scroll area: no second scroller and no padding of its own at the ends. */
+.generate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px;
+}
+.gen-skel-models {
+  --skel-h: 52px;
+}
+.gen-gpu {
+  font-size: var(--fs-small);
+}
+.gen-models {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gen-model {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: 'dot name kind' 'dot state state';
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.gen-model input {
+  grid-area: dot;
+  margin: 0;
+  accent-color: var(--tally);
+}
+.gen-model.on {
+  border-color: var(--tally-line);
+  background: var(--tally-wash);
+}
+.gen-model-name {
+  grid-area: name;
+  font-weight: 600;
+}
+.gen-model-kind {
+  grid-area: kind;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.gen-model-state {
+  grid-area: state;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.gen-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--g3);
+}
+.gen-summary {
+  color: var(--ink-2);
+}
+.gen-warn {
+  color: var(--cue-ink);
+}
+.gen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.gen-label {
+  padding: 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.gen-field textarea {
+  resize: vertical;
+}
+.gen-hint {
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.gen-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gen-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  font-size: var(--fs-small);
+}
+.gen-pill input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.gen-pill:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.gen-form > button.primary {
+  align-self: flex-start;
+}
+.gen-job {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-small);
+}
+.gen-job progress {
+  width: 100%;
+  accent-color: var(--tally);
+}
+.gen-job-log {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gen-job-done {
+  color: var(--ok);
+}
+
+/* Settings › Models. */
+.settings-legend {
+  font-weight: 600;
+}
+.settings-models {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 420px;
+}
+.settings-models li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--g3);
+}
+.settings-models .model-name {
+  flex: 1;
+}
+.dialog .settings-models button {
+  margin: 0;
+}
+
+/* Model library: sources and capabilities left, search and filters on top, cards with the verdict for this PC. */
+.dialog.store {
+  width: min(980px, calc(100vw - 32px));
+  height: min(760px, calc(100vh - 64px));
+  padding: 0;
+  outline: none;
+}
+/* The header row: the title, then the Models / Add-ons switch beside it (DESIGN.md §5). */
+.store-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--g4);
+}
+.dialog.store h2 {
+  margin: 0;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.store-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 180px 1fr;
+}
+/* The Add-ons view has no nav column: its one child spans the whole body. */
+.store-body.store-body-single {
+  grid-template-columns: 1fr;
+}
+.store-nav {
+  overflow: auto;
+}
+.store-nav-heading {
+  margin: 10px 10px 2px;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.store-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  --scroll-pad: 12px;
+  padding-inline: 14px calc(14px - var(--scrollbar));
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+/* Cards' shapes while the library (or Hugging Face) answers. */
+.skeleton.store-cards {
+  --skel-h: 150px;
+}
+.addon-preview-slot.sweep {
+  height: 140px;
+  border-radius: var(--r-small);
+  background: var(--skel);
+}
+.store-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.store-tools input[type='search'] {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 5px 8px;
+}
+.store-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.store-tools input[type='checkbox'] {
+  accent-color: var(--tally);
+}
+.store-error {
+  color: var(--cue-ink);
+  font-size: var(--fs-small);
+}
+.store-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.store-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.store-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.store-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-badge {
+  flex: none;
+  font-size: var(--fs-tiny);
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  color: var(--ink-3);
+}
+.store-badge.verified {
+  color: var(--ok);
+  border-color: var(--ok-line);
+}
+.store-card-summary,
+.store-card-repo {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.store-card-repo {
+  font-family: var(--tc);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-status strong {
+  font-weight: 600;
+}
+/* Green is for done (installed) only, amber for the agent only (DESIGN.md §2): what could be installed, or would run
+ * slowly, is said in the neutral ink. */
+.store-status.is-ready {
+  color: var(--ok);
+}
+.store-status.is-installable,
+.store-status.is-slow {
+  color: var(--ink);
+}
+.store-status.is-tooBig,
+.store-status.is-notEnoughDisk,
+.store-status.is-unsupportedHere,
+.store-status.is-unsupportedModel,
+.store-status.is-needsAccount {
+  color: var(--cue-ink);
+}
+.store-because {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.store-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.store-code {
+  color: var(--ink-2);
+}
+.store-reasons {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.store-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.store-actions .spacer {
+  flex: 1;
+}
+.store-installing {
+  font-size: var(--fs-small);
+  color: var(--tally);
+}
+.dialog .store-actions button {
+  margin: 0;
+}
+.store-confirm {
+  position: absolute;
+  inset: auto 16px 16px auto;
+  width: min(440px, calc(100% - 32px));
+  padding: 14px 16px;
+}
+.store-confirm h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-title);
+}
+.store-confirm p {
+  color: var(--ink-2);
+  margin-bottom: 10px;
+}
+.gen-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gen-top .gen-gpu {
+  flex: 1;
+  min-width: 0;
+}
+.gen-browse {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .store-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* A masked clip whose masked preview is still being made (VFX). */
+.mask-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  font-size: var(--fs-small);
+}
+
+/* The Select tool (VFX): picking a subject on the preview. */
+.subject-picker {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  cursor: crosshair;
+  box-shadow: inset 0 0 0 2px var(--cue);
+}
+/* The selected blur item's box over the picture, above the review overlay while it is selected: a light dashed line
+   over a dark edge (marks on the picture, DESIGN.md §8), corner handles; dragging elsewhere draws a new box. */
+.blur-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 1001;
+  cursor: crosshair;
+  touch-action: none;
+}
+.blur-rect {
+  position: absolute;
+  cursor: move;
+  outline: 1.5px dashed rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65), inset 0 0 0 1.5px rgba(0, 0, 0, 0.65);
+}
+.blur-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid rgba(0, 0, 0, 0.75);
+  border-radius: var(--r-small);
+}
+.blur-handle.nw {
+  left: -6px;
+  top: -6px;
+  cursor: nwse-resize;
+}
+.blur-handle.ne {
+  right: -6px;
+  top: -6px;
+  cursor: nesw-resize;
+}
+.blur-handle.sw {
+  left: -6px;
+  bottom: -6px;
+  cursor: nesw-resize;
+}
+.blur-handle.se {
+  right: -6px;
+  bottom: -6px;
+  cursor: nwse-resize;
+}
+/* The frame SAM picks on, placed as the clip is (its turn too), with the mask over it. */
+.subject-place {
+  pointer-events: none;
+}
+.subject-frame,
+.subject-mask {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+.subject-mask {
+  opacity: 0.6;
+  mix-blend-mode: screen;
+}
+/* A found object the VFX tab points at: its box (a light line over a dark edge, as every mark) and its number. */
+.found-box {
+  position: absolute;
+  z-index: 999;
+  pointer-events: none;
+  border: 2px solid var(--mark);
+  box-shadow:
+    0 0 0 1.5px var(--mark-edge),
+    inset 0 0 0 1.5px var(--mark-edge);
+  background: var(--mark-fill);
+}
+.found-box span {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  transform: translateY(-100%);
+  padding: 0 6px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--mark);
+  background: var(--mark-edge);
+  border-radius: var(--r-small);
+}
+.subject-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  cursor: default;
+}
+.subject-bar span {
+  flex: 1;
+  font-size: var(--fs-small);
+}
+
+/* The control editor (plan 2d): a guide's map over the preview, joints to drag, its own bar and a side list. */
+/* The picture takes what the bar leaves, so the bar never covers it. */
+.control-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: var(--stage-bg);
+  box-shadow: inset 0 0 0 2px var(--cue);
+}
+/* The picture and, for a pose, the side list beside it (never over it). */
+.control-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+}
+.control-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+.control-picture {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.control-picture.placing {
+  cursor: crosshair;
+}
+.control-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.control-limbs {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.control-limbs line {
+  stroke-width: 4px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.8;
+}
+.control-joint {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 2px solid var(--mark);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  cursor: grab;
+  opacity: 0.75;
+}
+.control-joint.mine {
+  opacity: 1;
+}
+.control-joint.on {
+  opacity: 1;
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 3px var(--cue);
+}
+.control-joint:active {
+  cursor: grabbing;
+}
+/* The people list: a narrow column at the top, sized to what it holds (not a tall box), so the picture centres in the
+ * rest of the preview. It scrolls only when the missing joints outgrow the picture's height. */
+.control-side {
+  flex: none;
+  align-self: flex-start;
+  max-height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: max-content;
+  max-width: 150px;
+  --scroll-pad: 8px;
+  padding-inline: 8px;
+  font-size: var(--fs-small);
+}
+.control-side .gen-pills {
+  flex-direction: column;
+}
+.control-side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.control-side button {
+  padding: 3px 10px;
+  font-size: var(--fs-small);
+}
+.control-side-title {
+  margin: 0;
+  color: var(--float-ink-2);
+}
+.control-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.control-missing button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--cue);
+}
+.control-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: var(--fs-small);
+}
+.control-kind {
+  font-weight: 600;
+}
+.control-strength,
+.control-setting {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.control-setting input {
+  width: 64px;
+}
+.control-hint {
+  flex: 1;
+  min-width: 120px;
+}
+/* Where the map's picture came from (a file, or a clip's file and time): quiet, after the kind. */
+.control-from {
+  opacity: 0.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+/* The open map was changed from outside while the person had edits: a full-width line with Load the new map. */
+.control-stale {
+  flex-basis: 100%;
+  color: var(--tally);
+}
+.control-error {
+  flex-basis: 100%;
+}
+
+/* The VFX tab. */
+.vfx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+}
+.vfx-panel h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vfx-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vfx-row,
+.vfx-actions,
+.vfx-find {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.vfx-row span {
+  min-width: 110px;
+}
+.vfx-find input {
+  flex: 1;
+}
+.vfx-warn {
+  margin: 0;
+  color: var(--tally);
+}
+.vfx-offer,
+.vfx-needs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+}
+.vfx-offer span,
+.vfx-needs span {
+  flex: 1;
+}
+.vfx-found img {
+  width: 100%;
+  border-radius: var(--r-small);
+}
+.vfx-found ul {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.vfx-found li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-inner);
+}
+.vfx-found li:hover {
+  background: var(--g2);
+}
+/* The chosen object (what Remove object acts on) is washed in emerald. */
+.vfx-found li.chosen {
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+/* A row's own fill is the li's (hover, chosen): the button inside is not a capsule. */
+.vfx-panel .vfx-found li button.found-pick,
+.vfx-panel .vfx-found li button.found-pick:hover:not(:disabled) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  background: none;
+  box-shadow: none;
+  padding: 2px;
+  border-radius: var(--r-inner);
+}
+.found-thumb {
+  flex: none;
+  width: 48px;
+  height: 36px;
+  border-radius: var(--r-small);
+  background-color: var(--g3);
+  background-repeat: no-repeat;
+}
+.found-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.found-score {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+/* Backgrounds: each picture or video by its thumbnail and name; the chosen one washed in emerald. */
+.vfx-bgs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.vfx-bgs .vfx-bg {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px;
+  text-align: left;
+  background: none;
+  box-shadow: none;
+  border-radius: var(--r-inner);
+}
+.vfx-bgs .vfx-bg:hover:not(:disabled) {
+  background: var(--g2);
+}
+.vfx-bgs .vfx-bg[aria-checked='true'],
+.vfx-bgs .vfx-bg[aria-checked='true']:hover:not(:disabled) {
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.vfx-bg .media-thumb {
+  flex: none;
+  border-radius: var(--r-small);
+}
+.vfx-bg-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Agents at work (spec: agent chains): a strip over the timeline, in the tally colour, with Stop. Not a dialog. */
+.agent-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  color: var(--ink);
+}
+.agent-bar-text {
+  flex: 1;
+  min-width: 0;
+  /* Up to two lines (a long run description wraps instead of being cut); the whole text is on hover. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.agent-bar button {
+  flex: none;
+}
+.agent-bar.agent-bar-stopped {
+  box-shadow: inset 3px 0 0 var(--cue);
+}
+.chain-steps {
+  flex-basis: 100%;
+  margin: 4px 0 0 18px;
+  padding: 0;
+  color: var(--ink-2);
+}
+.chain-step.step-running {
+  color: var(--ink);
+}
+.chain-step.step-failed {
+  color: var(--cue-ink);
+}
+.chain-step.step-notRun {
+  opacity: 0.6;
+}
+
+/* Developer mode (spec: developer mode): a small badge by the app name, and the Developer section of Settings. */
+.dev-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-tiny);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--g1);
+  background: var(--tally);
+}
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.settings-dev {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--g3);
+}
+.settings-dev code {
+  /* the browser's default monospace is a Korean font on Korean Windows, which draws \ as ₩ */
+  font-family: var(--tc);
+  overflow-wrap: anywhere;
+}
+.settings-dev-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Settings › Models' loaded parts: short headers (Korean 버전, 위치) stay on one line in a narrow column */
+.settings-table th {
+  white-space: nowrap;
+}
+
+/* New project dialog -------------------------------------------------------------------------------------------- */
+.dialog.new-project {
+  width: min(460px, calc(100vw - 32px));
+  outline: none;
+}
+/* Render video: its four sizes (each with its pixels) fit one row. */
+.dialog.render-dialog {
+  width: min(540px, calc(100vw - 32px));
+}
+.dialog.new-project h2 {
+  /* With the body's 4 px and the first label's 8 px: 20 px to the first label. */
+  margin: 0 0 8px;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+/* The fields scroll in a small window (.dialog-body); Cancel and Create stay under them. */
+.dialog.new-project form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dialog.new-project .np-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dialog.new-project label:not(.gen-pill),
+.dialog.new-project .np-label {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  margin-top: 8px;
+}
+.dialog.new-project .np-pills .gen-pill {
+  margin: 0;
+}
+.dialog.new-project .np-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dialog.new-project .np-row input {
+  flex: 1;
+  min-width: 0;
+}
+.dialog.new-project .np-row button {
+  margin-right: 0;
+  white-space: nowrap;
+}
+.dialog.new-project .np-size label {
+  margin-top: 0;
+}
+.dialog.new-project .np-size input {
+  width: 80px;
+  flex: 0 1 80px;
+}
+.dialog.new-project input[aria-invalid='true'] {
+  border-color: var(--cue);
+}
+.dialog.new-project .np-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.dialog.new-project .np-actions button {
+  margin-right: 0;
+}
+.recent-format {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  grid-column: 1 / -1;
+}
+
+/* An agent-made model in the approval notice and the store ----------------------------------------------------- */
+.recovery li.approval-agent {
+  align-items: flex-start;
+}
+.approval-agent-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.approval-agent-text details ul {
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: var(--fs-small);
+}
+.approval-agent-text pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 4px 0;
+  --scroll-pad: 8px;
+  padding-inline: 8px;
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  white-space: pre;
+}
+.store-badge.agent {
+  color: var(--tally-ink);
+  background: var(--tally-wash);
+}
+
+/* Jobs: a row is the name and state on one line, then progress, time left and Cancel. */
+.row.job-row {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+.job-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.job-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The state: quiet, done in the "done" green (DESIGN.md §2), failed in the error colour. */
+.job-state {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.job-state.state-done {
+  color: var(--ok);
+}
+.job-state.state-failed {
+  color: var(--cue-ink);
+}
+/* A history row says at most two lines (an import names two files, then how many more); the whole on hover. */
+.history-panel .row-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.job-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.job-bar progress {
+  flex: 1;
+  min-width: 60px;
+}
+.job-bar .muted {
+  white-space: nowrap;
+}
+
+/* Model library: what models do, in groups; the licence on every card. */
+.store-nav-group {
+  display: flex;
+  flex-direction: column;
+}
+.store-nav-group-heading {
+  margin: 8px 0 2px 10px;
+  font-size: var(--fs-tiny);
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.store-licence {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+
+/* Hugging Face cards (stage 2b): how a model connects, in the signal colours (the agent is amber), its versions, and
+   the explainer at the top of the Hugging Face section. */
+.store-status.is-connect-ready,
+.store-label.is-ready {
+  color: var(--ok);
+}
+.store-status.is-connect-agent,
+.store-label.is-agent {
+  color: var(--tally);
+}
+.store-status.is-connect-cantRun,
+.store-label.is-cantRun {
+  color: var(--cue-ink);
+}
+.store-status.is-waiting {
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.store-card.is-connect-agent {
+  border-color: var(--tally-line);
+}
+.store-agent-first {
+  font-size: var(--fs-small);
+  color: var(--tally);
+}
+.store-why {
+  color: var(--ink-3);
+}
+/* The core's own words (no code the studio knows) start lower case. */
+.store-why.is-raw::first-letter {
+  text-transform: uppercase;
+}
+.store-versions {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--glass-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-small);
+}
+.store-versions li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 6px;
+  border-radius: var(--r-small);
+}
+.store-versions li.is-best {
+  background: var(--brand-wash);
+}
+.store-version-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.store-version-size {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.store-version-status.is-ready {
+  color: var(--ok);
+}
+.store-version-status.is-installable,
+.store-version-status.is-slow {
+  color: var(--ink);
+}
+.store-version-status.is-tooBig,
+.store-version-status.is-notEnoughDisk,
+.store-version-status.is-unsupportedHere,
+.store-version-status.is-unsupportedModel,
+.store-version-status.is-needsAccount {
+  color: var(--cue-ink);
+}
+.dialog .store-versions button.link {
+  margin: 0;
+  padding: 0 2px;
+}
+.store-explainer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-card);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)), var(--g2);
+  color: var(--ink-2);
+  line-height: 1.5;
+  animation: ovs-drop var(--dur-base) var(--ease-out);
+}
+.store-explainer h3 {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+  color: var(--ink);
+}
+.store-explainer-labels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.store-label {
+  font-weight: 600;
+}
+.store-explainer-agent {
+  margin: 0;
+}
+.store-explainer-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+.store-explainer-foot .spacer {
+  flex: 1;
+}
+.dialog .store-explainer-foot button {
+  margin: 0;
+}
+.store-agent-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+.store-agent-state::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.store-agent-state.is-on::before {
+  background: var(--brand);
+  box-shadow: 0 0 6px var(--brand-glow);
+}
+/* A request handed to an agent outside OVS, to copy into it (the agent window). */
+.handed-request {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--tally-line);
+  border-radius: var(--r-card);
+  background: var(--tally-wash);
+}
+.handed-request p {
+  margin: 0;
+}
+.handed-text {
+  font-weight: 600;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.handed-request .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.store-how {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+/* Motion (DESIGN.md §9): short, quiet, and only to show where something came from or that work is moving. Nothing
+ * loops but work in progress; everything stops for prefers-reduced-motion. */
+@keyframes ovs-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ovs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes ovs-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+/* Floating things grow from where they open (DESIGN.md §9). The individual translate and scale properties are used,
+ * so these compose with whatever transform places the element (a dialog's centring, a toast's). */
+@keyframes ovs-pop {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes ovs-grow {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.98;
+  }
+}
+/* Closing: floating things fade (and shrink back a little) in 120 ms before they go (ui/Leave.tsx). */
+@keyframes ovs-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ovs-shrink {
+  to {
+    opacity: 0;
+    translate: 0 4px;
+    scale: 0.98;
+  }
+}
+@keyframes ovs-pop-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes ovs-toast {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
+  }
+}
+@keyframes ovs-sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+button,
+.tabs button,
+.menu button {
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.tab-body {
+  animation: ovs-fade var(--dur-base) var(--ease-out);
+}
+.dialog {
+  animation: ovs-grow var(--dur-base) var(--ease-out);
+}
+.dialog-backdrop {
+  animation: ovs-fade var(--dur-base) var(--ease-out);
+}
+/* Menus and popovers grow from the point they open from (a context menu sets its origin at the pointer). */
+.menu {
+  animation: ovs-pop var(--dur-fast) var(--ease-out);
+}
+.toast {
+  animation: ovs-toast var(--dur-base) var(--ease-out);
+}
+.recovery,
+.control-banner,
+.connect-desktop,
+.agent-bar,
+.prompt {
+  animation: ovs-drop var(--dur-base) var(--ease-out);
+}
+/* What floats over the picture fades in where it is. */
+.comment-form,
+.subject-bar,
+.control-bar,
+.mask-badge {
+  animation: ovs-fade var(--dur-fast) var(--ease-out);
+}
+.selection-popover {
+  animation: ovs-pop var(--dur-fast) var(--ease-out);
+  transform-origin: top right;
+}
+.store-confirm {
+  animation: ovs-grow var(--dur-base) var(--ease-out);
+  transform-origin: bottom right;
+}
+/* The review tools unfold sideways: the tools that come back fade in beside the one kept. */
+/* Folding the review tools slides the others shut (and open again), so the toolbar's width moves, never snaps. */
+.review-tools > button:not(.tools-fold) {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    width var(--dur-base) var(--ease-out),
+    padding var(--dur-base) var(--ease-out),
+    margin var(--dur-base) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+.review-tools > button.icon[data-off] {
+  width: 0;
+  padding-inline: 0;
+  /* Takes back the toolbar's gap, so a shut tool leaves no space. */
+  margin-inline-end: -2px;
+  opacity: 0;
+  transition-duration: var(--dur-fast);
+}
+/* Content that swaps in place (a settings section, the library's sections, Conversations and the chat, Show recipe)
+ * fades in as tab content does. */
+.swap-in {
+  animation: ovs-fade var(--dur-base) var(--ease-out);
+}
+
+/* Leaving (ui/Leave.tsx): kept for 120 ms, out of reach, fading; a dialog shrinks back a little, a menu toward where
+ * it opened from. */
+.leave {
+  display: contents;
+}
+.leave[data-leaving] > *,
+.is-leaving {
+  animation: ovs-out var(--dur-fast) var(--ease-out) forwards;
+  pointer-events: none;
+}
+.leave[data-leaving] .dialog,
+.leave[data-leaving] .agent-window {
+  animation: ovs-shrink var(--dur-fast) var(--ease-out) forwards;
+}
+.leave[data-leaving] > .menu,
+.menu.is-leaving {
+  animation: ovs-pop-out var(--dur-fast) var(--ease-out) forwards;
+}
+
+/* Things grow open in place (ui/Grow.tsx): rows 0fr → 1fr while the content fades in, 180 ms; back in 120 ms. */
+.grow {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+.grow > .grow-inner {
+  min-height: 0;
+  min-width: 0;
+}
+.grow:not([data-state='open']) > .grow-inner {
+  overflow: clip;
+}
+.grow[data-state='closing'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-duration: var(--dur-fast);
+}
+@starting-style {
+  .grow[data-state='opening'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+/* Native disclosures grow the same way. */
+details {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    content-visibility var(--dur-fast) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+  transition-duration: var(--dur-base);
+}
+
+/* Skeletons (ui/Skeleton.tsx, DESIGN.md §9): the shape of what is coming in faint glass, a slow light sweeping across
+ * (1.4 s). :where() keeps the layout defaults weak, so a skeleton given a list's class (store-cards) lays out as it. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+:where(.skeleton-rows, .skeleton-lines) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:where(.skeleton-lines) {
+  gap: 7px;
+}
+:where(.skeleton-tile) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--skel-w, 160px), 1fr));
+  gap: 8px;
+}
+.skel,
+.sweep-line {
+  display: block;
+  background: linear-gradient(90deg, var(--skel) 0%, var(--skel-hi) 50%, var(--skel) 100%);
+  background-size: 200% 100%;
+  animation:
+    ovs-sweep 1.4s linear infinite,
+    ovs-fade var(--dur-base) var(--ease-out);
+}
+.skel {
+  border-radius: var(--r-inner);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.skeleton-rows > .skel {
+  height: var(--skel-h, 40px);
+}
+.skeleton-tile > .skel {
+  height: var(--skel-h, 120px);
+  border-radius: var(--r-card);
+}
+.skeleton-lines > .skel {
+  height: 10px;
+  border-radius: var(--r-pill);
+  box-shadow: none;
+}
+.skeleton-lines > .skel:nth-child(3n + 2) {
+  width: 94%;
+}
+.skeleton-lines > .skel:nth-child(3n + 3) {
+  width: 100%;
+}
+.skeleton-lines > .skel:nth-child(3n + 4) {
+  width: 82%;
+}
+.skeleton-lines > .skel:last-child {
+  width: 58%;
+}
+.sweep-line {
+  height: 6px;
+  border-radius: var(--r-pill);
+  --skel-hi: var(--brand-line);
+}
+/* The sweep laid over something already there (a status line, a picture box, a badge). Weak (:where), so a badge
+ * placed absolutely keeps its place; the light stays inside the box by the box's own corners. */
+:where(.sweep) {
+  position: relative;
+}
+.sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent 0%, var(--sweep-light) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: ovs-sweep 1.4s linear infinite;
+  pointer-events: none;
+}
+/* Content that replaces a skeleton fades in where it was. */
+.loaded {
+  animation: ovs-fade var(--dur-base) var(--ease-out);
+}
+/* A list still showing the last answer while a new one loads: dimmed, after the same 150 ms. */
+.is-stale {
+  opacity: 0.45;
+  transition: opacity var(--dur-base) var(--ease-out) 150ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel,
+  .sweep-line {
+    animation: none;
+    background: var(--skel);
+  }
+  .sweep::after {
+    animation: none;
+    background: none;
+  }
+}
+
+/* Space at both ends of anything that scrolls (DESIGN.md §4): the same room above the first item and below the last.
+ * Chromium keeps a scroller's end padding in block, flex and grid containers alike, so plain padding does it; the
+ * first and last items' own margins are dropped so they cannot add to one end. --scroll-end adds room at the end only
+ * for something floating over the area (the agent orb over the side panel). Each area keeps its own overflow and
+ * inline padding, and sets --scroll-pad when 12 px is not its size; none sets its own block padding. */
+.scroll-area {
+  padding-block: var(--scroll-pad, 12px) calc(var(--scroll-pad, 12px) + var(--scroll-end, 0px));
+}
+.scroll-area > :first-child {
+  margin-block-start: 0;
+}
+.scroll-area > :last-child {
+  margin-block-end: 0;
+}
+.msg,
+.msg-notice,
+.msg-thought,
+.tool-row,
+.subagent {
+  animation: ovs-rise var(--dur-base) var(--ease-out);
+}
+/* Progress bars: thin and neutral (the Generate tab's stay amber). They move smoothly between the core's updates; a job
+ * that has not reported yet shows a slow sweep. */
+progress {
+  appearance: none;
+  height: 6px;
+  border: none;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--g3);
+}
+progress::-webkit-progress-bar {
+  background: var(--g3);
+  border-radius: var(--r-pill);
+}
+progress::-webkit-progress-value {
+  border-radius: var(--r-pill);
+  transition: width 400ms var(--ease-out);
+  background: linear-gradient(90deg, var(--brand-2), var(--brand));
+  box-shadow: 0 0 8px var(--brand-glow);
+}
+.gen-job progress::-webkit-progress-value {
+  background: var(--tally);
+}
+.job-bar progress[value='0']::-webkit-progress-bar,
+.gen-job progress[value='0']::-webkit-progress-bar {
+  background: linear-gradient(90deg, var(--g3) 0%, var(--tally-line) 50%, var(--g3) 100%);
+  background-size: 200% 100%;
+  animation: ovs-sweep 1.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Brand layer (DESIGN.md §1-2): the chrome is rich (black glass, the logo's emerald light, glow, depth); the stage and
+ * the timeline stay neutral. Later rules here refine the plain ones above. */
+:focus-visible {
+  outline: 2px solid var(--brand);
+}
+button.primary {
+  border-color: transparent;
+  transition:
+    filter var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) ease;
+}
+button.primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+/* The title bar: a faint emerald line where it meets the work. */
+.project-bar {
+  position: relative;
+}
+.project-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--brand-line) 30%, var(--brand-line) 70%, transparent 100%);
+  pointer-events: none;
+}
+
+/* Welcome: the logo's loop over the brand's drifting light; recent projects as glass cards. */
+.welcome {
+  position: relative;
+}
+/* Pinned to the screen and clipped there, so the drifting light never adds scrollbars. */
+.welcome-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.welcome-aurora {
+  position: fixed;
+  top: 33px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.welcome-aurora::before {
+  content: '';
+  position: absolute;
+  inset: -25%;
+  background:
+    radial-gradient(32% 30% at 30% 42%, var(--aurora-a), transparent 70%),
+    radial-gradient(30% 26% at 68% 58%, var(--aurora-b), transparent 70%),
+    radial-gradient(22% 20% at 52% 28%, var(--aurora-a), transparent 70%);
+  filter: blur(24px);
+  animation: aurora 22s ease-in-out infinite alternate;
+}
+/* A faint grain over the light: soft gradients on dark band into rings on an 8-bit display; the grain dithers them. */
+.welcome-aurora::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  background-size: 160px 160px;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+}
+@keyframes aurora {
+  0% {
+    transform: translate(-3%, -2%) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate(3%, 2%) rotate(6deg) scale(1.06);
+  }
+  100% {
+    transform: translate(-1%, 3%) rotate(-4deg) scale(1.02);
+  }
+}
+.welcome-hero {
+  width: 152px;
+  height: 152px;
+  margin: 0 0 28px;
+  border-radius: 19%;
+  overflow: hidden;
+  box-shadow:
+    0 28px 60px -24px rgba(0, 0, 0, 0.7),
+    0 0 90px -12px var(--brand-glow);
+  animation: ovs-rise var(--dur-base) var(--ease-out) both;
+}
+.welcome-hero video,
+.welcome-hero .still {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.welcome-hero .still {
+  display: none;
+}
+.welcome-start h1 {
+  font-size: var(--fs-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  background: linear-gradient(100deg, var(--ink) 0%, var(--ink) 45%, var(--brand) 100%);
+  background-clip: text;
+  color: transparent;
+  animation: ovs-rise var(--dur-base) var(--ease-out) 20ms both;
+}
+.welcome-start p,
+.welcome-actions {
+  animation: ovs-rise var(--dur-base) var(--ease-out) 40ms both;
+}
+.welcome-actions button {
+  padding: 10px 20px;
+}
+.welcome-recent {
+  animation: ovs-rise var(--dur-base) var(--ease-out) 60ms both;
+}
+.welcome-recent ul {
+  border-top: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Room inside the scrolling list for the cards' shadow and hover lift, the same at both ends (DESIGN.md §4); the
+ * margin keeps the cards where they were. */
+.welcome-recent-list {
+  --scroll-pad: 10px;
+  padding-inline: 4px 10px;
+  margin: -10px -10px 0 -4px;
+}
+/* The rest (Show all) under the first five, a card's gap apart. */
+.welcome-recent-list .grow-inner > ul {
+  padding-top: 8px;
+}
+.welcome-recent-skel {
+  --skel-h: 62px;
+}
+.welcome-recent li button {
+  padding: 12px 14px;
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) ease;
+}
+/* "Show all (N)" under the five newest: quiet text, not another card. */
+.welcome-more {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 4px 6px;
+  background: none;
+  border: none;
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+}
+.welcome-more:hover {
+  background: none;
+  color: var(--brand-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-hero video {
+    display: none;
+  }
+  .welcome-hero .still {
+    display: block;
+  }
+}
+
+/* Empty panels: a glowing brand icon over what to do next (EmptyState.tsx). */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: var(--sp-5) var(--sp-4);
+  text-align: center;
+  color: var(--ink-2);
+  animation: ovs-rise var(--dur-base) var(--ease-out);
+}
+.empty-state p {
+  margin: 0;
+  max-width: 32ch;
+  line-height: 1.55;
+}
+.empty-icon {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 35%, var(--brand-wash), transparent 70%),
+    var(--glass);
+  box-shadow:
+    0 0 32px -6px var(--brand-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: empty-float 4s ease-in-out infinite;
+}
+.empty-icon svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px var(--brand-glow));
+}
+/* In the middle of its tab, the same in every tab (DESIGN.md §8): the tab body and the panel in it become a column
+ * the height of the tab, and the empty state takes the room left over, centred. */
+.tab-body:has(.empty-state) {
+  display: flex;
+  flex-direction: column;
+}
+.tab-body:has(.empty-state) > :has(.empty-state) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.tab-body .empty-state {
+  margin-block: auto;
+}
+@keyframes empty-float {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* Korean breaks between words, not inside them (DESIGN.md §7); long paths still wrap anywhere. */
+:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* Malgun Gothic has no medium weight: Hangul in a 500 button falls back to regular while a Latin name beside it (VFX)
+ * takes 500 and reads heavier. Korean tabs are regular, so both scripts match. */
+:lang(ko) .tabs button {
+  font-weight: 400;
+}
+
+/* Dialogs and menus (DESIGN.md §1): dialogs and menus are black glass; the library's cards lift and glow; the preview's tools
+ * are a glass pill (no glow: they sit on the picture); the Agent tab speaks in the brand's light. */
+.menu {
+  padding: 5px;
+}
+/* Navigation inside dialogs (Settings, the library): the selected section in the brand's colour. */
+.dialog [role='tablist'] [role='tab'][aria-selected='true'] {
+  color: var(--ink);
+  border-color: transparent;
+  background: var(--brand-wash);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px var(--brand-line);
+}
+
+/* The model library's cards. */
+.store-card {
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) ease;
+}
+.store-card:hover {
+  border-color: var(--brand-line);
+  box-shadow: 0 14px 34px -18px var(--brand-glow);
+  transform: translateY(-1px);
+}
+.store-card.is-ready {
+  border-color: var(--brand-line);
+}
+.store-card-name {
+  font-weight: 650;
+}
+
+/* The transport: the timecode in the neutral ink (time is not the brand's voice: DESIGN.md §2). */
+.transport .timecode {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The Agent tab. */
+.msg-you {
+  background: linear-gradient(180deg, var(--brand-wash), transparent), var(--g3);
+}
+.composer-box textarea {
+  border-radius: var(--r-inner);
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.composer-box textarea:focus {
+  border-color: var(--brand-line);
+  box-shadow: 0 0 0 3px var(--brand-wash), 0 10px 30px -18px var(--brand-glow);
+  outline: none;
+}
+.composer-send {
+  border: none;
+}
+
+/* Liquid Glass (DESIGN.md §1). Chrome is glass floating over the work: a translucent fill, a blur that
+ * saturates what is behind, a rim catching light top-left, depth below. Controls are capsules; corners concentric. */
+
+/* The rim: a 1 px gradient ring drawn inside the element's own corners. */
+.tabs::before,
+.dialog::before,
+.menu::before,
+.store-card::before,
+.welcome-recent li button::before,
+.empty-icon::before,
+.msg-you::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--lg-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.store-card,
+.welcome-recent li button,
+.empty-icon,
+.msg-you {
+  position: relative;
+}
+
+/* Capsule controls. */
+button.primary {
+  border-radius: var(--r-pill);
+}
+input,
+select,
+textarea {
+  border-radius: var(--r-inner);
+}
+input[type='checkbox'],
+input[type='radio'] {
+  border-radius: revert;
+}
+
+/* The side panel's tabs: a floating glass capsule; the chosen tab sits on a highlight that slides (Layout.tsx). */
+.tabs {
+  position: relative;
+  margin: 8px 8px 2px;
+  padding: 3px;
+  gap: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--lg-fill);
+  box-shadow: var(--lg-depth), var(--lg-spec);
+}
+.tabs button {
+  position: relative;
+  border: none;
+  border-radius: var(--r-pill);
+  margin: 0;
+  padding: 6px 6px;
+  background: none;
+}
+.tabs button:hover:not(:disabled) {
+  background: none;
+}
+.tabs [aria-selected='true'] {
+  color: var(--ink);
+  border-bottom-color: transparent;
+  box-shadow: none;
+}
+.tab-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: var(--w, 0);
+  transform: translateX(var(--x, 0));
+  border-radius: var(--r-pill);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)),
+    var(--brand-wash);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 0 1px var(--brand-line),
+    0 6px 18px -8px var(--brand-glow);
+  transition:
+    transform 420ms cubic-bezier(0.3, 1.35, 0.5, 1),
+    width 420ms cubic-bezier(0.3, 1.35, 0.5, 1);
+  pointer-events: none;
+}
+
+/* Dialogs and menus: thicker glass (DESIGN.md: an expanded surface reads as more substantial). */
+.dialog {
+  border: none;
+  border-radius: var(--r-dialog);
+  box-shadow: var(--lg-depth), var(--lg-spec), 0 30px 90px -30px rgba(0, 0, 0, 0.6);
+}
+.menu {
+  border: none;
+  border-radius: var(--r-card);
+  box-shadow: var(--lg-depth), var(--lg-spec);
+}
+.project-bar .menu-item {
+  border-radius: var(--r-inner);
+}
+
+
+/* Cards: glass with concentric corners. */
+.store-card,
+.welcome-recent li button {
+  border: none;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  backdrop-filter: var(--lg-blur);
+  box-shadow: var(--lg-spec), 0 6px 22px -14px rgba(0, 0, 0, 0.55);
+}
+.store-card.is-ready::before {
+  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-line) 35%, transparent 70%, var(--brand-line) 100%);
+}
+.empty-icon {
+  border: none;
+  border-radius: var(--r-panel);
+}
+.msg-you {
+  border: none;
+  border-radius: var(--r-card) var(--r-card) var(--r-small) var(--r-card);
+  backdrop-filter: var(--lg-blur);
+}
+
+/* Lists of choices inside glass (menus, the sections of Settings and the library) are not buttons on their own: no
+ * fill or edge until hovered or chosen. */
+.project-bar .menu-item,
+.dialog [role='tablist'] [role='tab'] {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.dialog [role='tablist'] [role='tab'] {
+  border-radius: var(--r-inner);
+}
+.dialog [role='tablist'] [role='tab']:hover:not(:disabled) {
+  background: var(--lg-fill);
+}
+.project-bar .menu-item:hover:not([aria-disabled='true']),
+.project-bar .menu-item:focus-visible {
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+
+/* Buttons: filled, tinted capsules with no outline (Apple's gray buttons), a press, and an emerald primary
+ * with its own light. Icon buttons sit in glass groups (the transport). */
+button {
+  padding: 4px 14px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--btn-bg);
+  transition:
+    background-color var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) ease,
+    filter var(--dur-fast) ease;
+}
+button:hover:not(:disabled) {
+  background: var(--btn-bg-hi);
+}
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+button.link {
+  min-height: 0;
+  box-shadow: none;
+}
+/* Buttons inside lists (media, history, the library's cards) are compact. */
+.tab-body li button:not(.primary),
+.store-card button:not(.primary):not(.link) {
+  min-height: 24px;
+  padding: 2px 11px;
+  font-size: var(--fs-small);
+}
+/* The transport: one glass group of icon buttons; Play is the emerald one. */
+.transport-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 1px 3px rgba(0, 0, 0, 0.45);
+}
+button.icon {
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+}
+button.icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+button.icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button.icon svg.filled {
+  fill: currentColor;
+  stroke: none;
+}
+.transport-group button.play {
+  width: 34px;
+  height: 34px;
+}
+.transport-group button.play svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The lens (GlassLens.tsx): the floating glass bends what is behind it near its edges. Only where there is something
+ * behind to bend (the tabs over the brand light, the tools over the picture, menus and dialogs over the work). */
+.tabs {
+  backdrop-filter: url(#lg-lens) blur(18px) saturate(180%);
+}
+.menu,
+.dialog {
+  backdrop-filter: url(#lg-lens) blur(24px) saturate(180%);
+}
+
+/* The title bar's menus (File, Help) are words until hovered or open, then a soft glass pill. */
+.project-bar .menu-title {
+  min-height: 0;
+  border-radius: var(--r-pill);
+  box-shadow: none;
+  font-weight: 500;
+}
+.project-bar .menu-title:hover:not(:disabled),
+.project-bar .menu-title.open {
+  background: var(--lg-fill-hi);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* The primary button is glass with an emerald dot (C1 in dark, C in light; the user's pick). The same glass
+ * marks the chosen tool, Play and Send, with the emerald on their icon. */
+button.primary,
+button.primary:hover:not(:disabled) {
+  filter: none;
+}
+button.primary {
+  background: var(--pri-bg);
+  color: var(--pri-ink);
+  box-shadow: var(--pri-shadow);
+  backdrop-filter: blur(14px) saturate(160%);
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) {
+  background: var(--pri-bg-hi);
+}
+button.primary::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 7px 1px 0;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow:
+    0 0 6px var(--brand),
+    0 0 12px var(--brand-glow);
+}
+button.primary:disabled {
+  background: var(--btn-bg);
+  box-shadow: none;
+  color: var(--ink-3);
+}
+button.primary:disabled::before {
+  background: var(--ink-3);
+  box-shadow: none;
+}
+.transport-group button.play,
+.transport-group button.play:hover:not(:disabled),
+.composer-send,
+.composer-send:hover:not(:disabled) {
+  background: var(--pri-bg);
+  box-shadow: var(--pri-shadow);
+  filter: none;
+}
+.transport-group button.play,
+.composer-send {
+  color: var(--brand);
+}
+.transport-group button.play svg,
+.composer-send svg {
+  filter: drop-shadow(0 0 4px var(--brand-glow));
+}
+/* The review tool in use: lit glass in the playback bar (the brand's colour stays Play's). */
+.review-tools [aria-pressed='true'] {
+  color: var(--ink-hi);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* The glass needs something behind it. The app sits on a wallpaper of the brand's light (slowly drifting),
+ * and the preview, the side panel and the timeline float over it as glass cards. The stage and the timeline's rows
+ * keep their own neutral fill inside (DESIGN.md §1). */
+html,
+body,
+#root {
+  background: var(--wall-solid);
+}
+.studio {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden; /* the drifting light is blurred past the edges; it must not add scrollbars */
+  background: var(--wall-base);
+}
+.studio::before {
+  content: '';
+  position: absolute;
+  inset: 33px 0 0 0;
+  z-index: -1;
+  background: var(--wall-glow);
+  filter: blur(10px);
+  animation: aurora 30s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+.grid {
+  gap: 8px;
+  padding: 8px;
+  background: transparent;
+}
+.panel,
+.panel.side {
+  border-radius: var(--r-panel);
+  background: var(--panel-glass);
+  backdrop-filter: blur(30px) saturate(160%);
+  box-shadow: var(--lg-depth), var(--panel-rim);
+}
+.welcome {
+  background: transparent;
+}
+
+/* A see-through window (Acrylic on Windows, vibrancy on macOS; <html data-material>, set from the desktop shell): the
+ * desktop itself shows through, blurred by the system, under a light tint; the glass panels float over it. The stage
+ * and the timeline's rows stay solid. The title bar is glass too, so the system's buttons sit on it. */
+:root[data-material],
+:root[data-material] body,
+:root[data-material] #root {
+  /* over the theme's own page colour (a more specific rule): the window itself is the background here */
+  background: transparent !important;
+}
+html[data-material] .studio {
+  background: var(--mat-studio);
+}
+html[data-material] .studio::before {
+  opacity: 0.55;
+}
+html[data-material] .project-bar {
+  background: var(--mat-bar);
+}
+html[data-material] .panel,
+html[data-material] .panel.side {
+  background: var(--mat-panel);
+}
+
+/* Light mode: Apple's light glass is bright, clear frosted white with colour in it, never grey. A dark
+ * desktop behind must not turn it muddy: a strong white base over the window's material, livelier pastel light,
+ * whiter panels with a crisp rim and soft, wide shadows. */
+:root[data-material][data-theme='light'] .studio::before {
+  opacity: 1;
+}
+
+/* The design everywhere (the user: "find every place it is missing"). Notices are glass cards; what floats
+ * over the picture is dark glass; fields are glass with an emerald focus ring; scrollbars are thin glass capsules;
+ * lines are faint glass lines; pills, badges and keys are small glass pieces. */
+
+/* Fields. */
+select,
+input,
+textarea {
+  background: var(--field-bg);
+  border: 1px solid var(--field-line);
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out);
+}
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--brand-line);
+  box-shadow: 0 0 0 3px var(--brand-wash);
+}
+input[type='search'],
+.store-tools input[type='search'] {
+  border-radius: var(--r-pill);
+  padding-left: 14px;
+  background: var(--field-bg);
+  border: 1px solid var(--field-line);
+}
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--brand);
+}
+
+/* Scrollbars. Their room (--scrollbar) is kept where a list may grow (scrollbar-gutter: stable) and taken off that
+ * side's padding, so content sits as far from both sides. */
+:root {
+  --scrollbar: 10px;
+}
+::-webkit-scrollbar {
+  width: var(--scrollbar);
+  height: var(--scrollbar);
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border: 3px solid transparent;
+  border-radius: var(--r-pill);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hi);
+  background-clip: padding-box;
+}
+
+/* Notices and cards inside the panels. */
+.comments-hint,
+.sign-in,
+.control-banner,
+.connect-desktop,
+.subagent,
+.store-confirm,
+.vfx-offer,
+.vfx-needs,
+.gen-model,
+.settings-choice {
+  border: none;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  backdrop-filter: blur(16px) saturate(150%);
+  box-shadow:
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line);
+}
+.vfx-offer,
+.vfx-needs {
+  box-shadow:
+    inset 3px 0 0 var(--cue),
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line);
+}
+.store-confirm {
+  box-shadow:
+    var(--lg-depth),
+    var(--lg-spec),
+    inset 0 0 0 1px var(--tally-line);
+}
+.gen-model:hover,
+.settings-choice:hover {
+  background: var(--lg-fill-hi);
+}
+/* Strips: crash recovery (under the title bar) and agents at work (over the timeline) float as glass bars. */
+.recovery,
+.agent-bar {
+  margin: 8px 8px 0;
+  border: none;
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--g2) 70%, transparent);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.recovery {
+  box-shadow:
+    inset 3px 0 0 var(--cue),
+    var(--lg-depth),
+    var(--lg-spec);
+}
+.agent-bar {
+  margin: 6px 6px 0;
+  box-shadow:
+    inset 3px 0 0 var(--tally),
+    var(--lg-spec),
+    inset 0 0 0 1px var(--tally-line);
+}
+
+/* What floats over the picture: dark glass, whatever the theme. Its pills, buttons, fields and sliders take the dark
+ * set's fills, lines and ink here, so in light mode a chosen pill still reads as chosen (live check, 2026-12-10). */
+.comment-form,
+.subject-bar,
+.control-bar,
+.control-side,
+.mask-badge {
+  color-scheme: dark;
+  --ink: var(--float-ink);
+  --ink-2: var(--float-ink-2);
+  --ink-3: #8a8a85;
+  --lg-fill: rgba(255, 255, 255, 0.07);
+  --lg-fill-hi: rgba(255, 255, 255, 0.13);
+  --lg-spec: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --glass-line: rgba(255, 255, 255, 0.12);
+  --tally: #f0a23b;
+  --tally-wash: rgba(240, 162, 59, 0.2);
+  --tally-line: rgba(240, 162, 59, 0.6);
+  --field-bg: rgba(0, 0, 0, 0.3);
+  --field-line: rgba(255, 255, 255, 0.14);
+  --range-track: rgba(255, 255, 255, 0.24);
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
+  --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
+  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+  --pri-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.29), rgba(255, 255, 255, 0.14));
+  --pri-ink: #f4f7f5;
+  --pri-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.7);
+  border: none;
+  background: var(--float-glass);
+  backdrop-filter: blur(18px) saturate(170%);
+  box-shadow:
+    0 12px 30px -12px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--float-ink);
+}
+.comment-form,
+.subject-bar,
+.control-bar,
+.control-side {
+  border-radius: var(--r-card);
+}
+.mask-badge {
+  border-radius: var(--r-pill);
+  padding: 2px 10px;
+}
+
+/* The toast: a glass bar. */
+.toast {
+  border: none;
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--g2) 72%, transparent);
+  backdrop-filter: blur(22px) saturate(170%);
+  box-shadow:
+    var(--lg-depth),
+    var(--lg-spec),
+    inset 3px 0 0 var(--brand);
+}
+
+/* Lines and bars inside glass. */
+.row,
+.settings-models li {
+  border-bottom-color: var(--glass-line);
+}
+.comments .row:hover {
+  background: var(--lg-fill);
+  border-radius: var(--r-inner);
+}
+.chat-head,
+.settings-nav,
+.dialog.settings h2,
+.dialog.store .store-head {
+  border-color: var(--glass-line);
+}
+.gen-form,
+.settings-foot,
+.composer {
+  border-top-color: var(--glass-line);
+}
+.composer {
+  background: transparent;
+}
+.settings-nav {
+  background: transparent;
+}
+.transport {
+  background: transparent;
+  border-top: 1px solid var(--glass-line);
+}
+.project-bar .project-name {
+  border-color: var(--glass-line);
+}
+
+/* Small glass pieces. */
+.pill,
+.store-badge,
+.gen-pill {
+  border: none;
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+/* A two-way view switch at the top of a view (Generate's Model | Technique, the library's Models / Add-ons) is glass
+ * pills whatever its role (radios or tabs); the chosen pill of a set is amber (DESIGN.md §2), a wash and a rim. */
+.dialog .store-switch[role='tablist'] [role='tab'] {
+  margin: 0;
+  padding: 3px 12px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  color: var(--ink-2);
+  text-align: center;
+}
+.gen-pill.on,
+.dialog .store-switch[role='tablist'] [role='tab'][aria-selected='true'] {
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+  color: var(--ink);
+}
+/* The pill not chosen lights on hover as a button does (its own glass fill would beat the plain button hover). */
+.dialog .store-switch[role='tablist'] [role='tab']:hover:not([aria-selected='true']) {
+  background: var(--btn-bg-hi);
+}
+.dialog.shortcuts kbd {
+  border: none;
+  border-radius: var(--r-small);
+  padding: 1px 7px;
+  background: var(--lg-fill-hi);
+  box-shadow:
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    inset 0 0 0 1px var(--glass-line);
+}
+.msg-agent code {
+  background: var(--lg-fill-hi);
+  border-radius: var(--r-small);
+}
+.approval-agent-text pre {
+  background: var(--field-bg);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-inner);
+}
+.media-thumb {
+  border-radius: var(--r-small);
+}
+
+/* The clip's volume (over the timeline) is the theme's glass, like a menu. */
+.selection-popover {
+  border: none;
+  border-radius: var(--r-pill);
+  padding: 6px 14px;
+  background: color-mix(in srgb, var(--g2) 80%, transparent);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow:
+    var(--lg-depth),
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line);
+}
+/* Dialogs and menus hold text: over a vivid picture they must stay readable, so the glass is thicker. */
+.dialog {
+  background: color-mix(in srgb, var(--g2) 88%, transparent);
+}
+.menu {
+  background: color-mix(in srgb, var(--g2) 86%, transparent);
+}
+
+/* Sliders (ui/rangeFill.ts marks --fill): a thin track, emerald up to the value, a small white glass knob. */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+input[type='range']:focus-visible {
+  box-shadow: none;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--brand-2), var(--brand) var(--fill, 0%), var(--range-track) var(--fill, 0%));
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    0 0 0 0.5px rgba(0, 0, 0, 0.15);
+  transition: box-shadow var(--dur-fast) ease;
+}
+input[type='range']:hover::-webkit-slider-thumb,
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 0 0 5px var(--brand-wash);
+}
+input[type='range']:disabled {
+  opacity: 0.5;
+}
+/* The clip's volume in light mode: a clear edge and depth, so it never melts into the white timeline. */
+:root[data-theme='light'] .selection-popover {
+  background: var(--pop-bg);
+  box-shadow:
+    var(--pop-shadow);
+}
+.selection-popover label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.selection-popover input {
+  margin-left: 0;
+  width: 120px;
+}
+
+/* The floating agent (AgentDock.tsx, spec 2026-12-08): an orb at the bottom right, and the glass chat window it opens
+ * above it. The orb is the logo; while the agent works it plays the logo loop in a tally ring; a dot marks a reply
+ * that came while it was closed. */
+.agent-dock {
+  position: fixed;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+.agent-dock > * {
+  pointer-events: auto;
+}
+.agent-orb,
+.agent-orb:hover:not(:disabled) {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--r-panel);
+  overflow: visible;
+  background: var(--orb-bg);
+  box-shadow:
+    0 14px 34px -10px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 0 26px -6px var(--brand-glow);
+  cursor: pointer;
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.agent-orb:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow:
+    0 18px 40px -10px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 0 34px -4px var(--brand-glow);
+}
+.agent-orb img,
+.agent-orb video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-panel);
+  object-fit: cover;
+}
+.agent-orb[aria-expanded='true'] {
+  box-shadow:
+    0 14px 34px -10px rgba(0, 0, 0, 0.6),
+    0 0 0 2px var(--brand-line),
+    0 0 30px -4px var(--brand-glow);
+}
+.agent-orb.working::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: calc(var(--r-panel) + 4px);
+  border: 2px solid var(--tally);
+  animation: tally 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.agent-orb[data-unread='true']::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow:
+    0 0 0 2px var(--orb-bg), 0 0 10px var(--brand-glow);
+  z-index: 1;
+}
+/* Its size is set inline (AgentDock: 380 × min(560, height - 140) at first, then the user's, kept). */
+.agent-window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--r-dialog);
+  background: color-mix(in srgb, var(--g2) 82%, transparent);
+  backdrop-filter: url(#lg-lens) blur(26px) saturate(170%);
+  box-shadow:
+    var(--lg-depth),
+    0 30px 80px -30px rgba(0, 0, 0, 0.55),
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line);
+  outline: none;
+  transform-origin: bottom right;
+  animation: ovs-grow var(--dur-base) var(--ease-out);
+}
+.agent-window-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 8px 14px;
+  border-bottom: 1px solid var(--glass-line);
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+}
+.agent-window-head:active {
+  cursor: grabbing;
+}
+.agent-window-head > span {
+  flex: 1;
+}
+.agent-window-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-small);
+}
+.agent-window-head button.icon {
+  width: 28px;
+  height: 28px;
+}
+.agent-window-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.agent-window-body > * {
+  flex: 1;
+  min-height: 0;
+}
+/* Resize grips on the top and left edges and the top-left corner: invisible strips with the resize cursor. */
+.agent-resize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.agent-resize.is-top {
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.agent-resize.is-left {
+  left: 0;
+  top: 24px;
+  bottom: 24px;
+  width: 6px;
+  cursor: ew-resize;
+}
+/* As big as the window's rounded corner (24 px): the window clips its very corner, so the grip covers the curve. */
+.agent-resize.is-corner {
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  cursor: nwse-resize;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-window {
+    animation: none;
+  }
+}
+
+/* ---------- The window's own buttons (Windows, Linux) ----------
+ * The system's minimize / maximize / close vanish over the see-through window, so the title bar draws them (DESIGN.md
+ * §4): soft glass capsules at its right end, thin line icons in the ink, a glass lift on hover; close turns red on
+ * hover, as on every Windows window. No border or fill until hovered, so the bar stays quiet. */
+/* The window buttons reach into the bar's right padding (as close to the edge as before), so the bar's padding stays
+ * even and its middle stays the window's middle. */
+.project-bar .bar-end > .window-buttons {
+  margin-right: -8px;
+}
+.window-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  height: 100%;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.project-bar .window-buttons .window-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  cursor: default;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+.project-bar .window-buttons .window-button svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.project-bar .window-buttons .window-button:hover {
+  background: var(--btn-bg-hi);
+  box-shadow: var(--btn-shadow);
+  color: var(--ink);
+}
+.project-bar .window-buttons .window-button:active {
+  background: var(--btn-bg);
+}
+.project-bar .window-buttons .window-button.close:hover {
+  background: var(--win-close);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 3px var(--win-close-glow);
+  color: var(--win-close-ink);
+}
+.project-bar .window-buttons .window-button.close:active {
+  background: var(--win-close-press);
+}
+.project-bar .window-buttons .window-button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+/* Dragging the agent: the pointer stays ours (no touch scrolling, no picking up the logo picture). */
+.agent-orb,
+.agent-window-head {
+  touch-action: none;
+}
+.agent-dock img,
+.agent-dock video {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* ---------- Comments on the picture ----------
+ * The comment box floats over the picture, so it is dark glass in both themes: the preview area keeps the dark field
+ * colours too (light mode's white fields made white text on white). More opaque than other glass, so a bright picture
+ * does not tint it. Cancel and Add sit side by side; Enter adds, Shift+Enter is a new line, Escape closes. */
+.comment-form {
+  width: 280px;
+  padding: 12px;
+  gap: 8px;
+  background: var(--float-glass-solid);
+  backdrop-filter: blur(26px) saturate(140%);
+}
+.comment-form textarea {
+  min-height: 64px;
+  resize: none;
+  border-radius: var(--r-inner);
+  padding: 8px 10px;
+  color: var(--float-ink);
+  line-height: 1.45;
+}
+.comment-form textarea::placeholder {
+  color: var(--float-ink-3);
+}
+.comment-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+/* A point comment: a light dot over a dark edge, with a soft emerald ring while it is being written. */
+.pin-halo {
+  fill: none;
+  stroke: var(--mark-edge);
+  stroke-width: 15;
+  stroke-linecap: round;
+}
+.draft-pin,
+.saved-pin {
+  fill: none;
+  stroke: var(--mark);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+.saved-pin {
+  stroke: var(--mark-saved);
+}
+.draft-pin {
+  filter: drop-shadow(0 0 6px var(--brand));
+}
+
+/* A question waiting for the user (an agent asking to install a model) is amber, like other things waiting; red is
+ * kept for what went wrong (the crash strip). */
+.recovery.ask {
+  box-shadow:
+    inset 3px 0 0 var(--tally),
+    var(--lg-depth),
+    var(--lg-spec);
+}
+
+/* A yes-or-no question (ConfirmDialog): the question, then Cancel and the answer side by side, the answer primary. */
+.dialog.confirm {
+  width: min(380px, calc(100vw - 48px));
+}
+.dialog.confirm p {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+/* The question's words scroll when they are taller than the window (.dialog-body); the answers stay. Spaced as plain
+ * words are: no room for focus rings is needed around text. */
+.dialog.confirm > .confirm-text {
+  --scroll-pad: 0px;
+}
+.dialog.confirm > .confirm-text + .confirm-actions {
+  margin-top: 0;
+}
+/* Undo's conflicts (HistoryPanel): what another edit changed since, in a list that scrolls in a small window. */
+.dialog.conflicts .conflicts-list {
+  margin-block: 0;
+  padding-inline-start: 22px;
+}
+/* The licence check before a render: each add-on with its badge and reason, the credits to copy, then the answer. */
+/* Never past the window (the dialog's own max height): the body scrolls between the title and the answers, which stay
+ * put with the rim (DESIGN.md §4). */
+.dialog.licence-check {
+  width: min(520px, calc(100vw - 48px));
+}
+/* A dialog's scrolling body: 4 px at both ends and sides, so focus rings and the last item's edge are not cut. */
+.dialog-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  --scroll-pad: 4px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+.dialog-body + .confirm-actions,
+.dialog-body + .record-actions {
+  margin-top: 12px;
+}
+.licence-check h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-head);
+}
+.licence-check h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-ui);
+}
+.licence-items {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.licence-item-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.licence-items p {
+  margin: 2px 0;
+}
+.store-switch {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.addon-store {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+}
+.addon-store .store-tools select {
+  margin-left: 6px;
+}
+.addon-kinds {
+  display: inline-flex;
+  gap: 2px;
+}
+.addon-kinds button[aria-selected='true'] {
+  background: var(--g4);
+  border-color: var(--tally);
+}
+.addon-section h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-small);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+.addon-kind {
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-tiny);
+  border: 1px solid var(--g4);
+  color: var(--ink-2);
+}
+.addon-preview-slot {
+  min-height: 1px;
+}
+.addon-picked {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+.addon-preview {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: var(--r-small);
+}
+.addon-pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.addon-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.addon-add label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.approval-addon {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.approval-addon .addon-preview {
+  width: 72px;
+  height: 72px;
+  max-height: none;
+  flex: none;
+}
+.approval-addon-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.licence-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.licence-badge {
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-tiny);
+  border: 1px solid var(--g3);
+}
+/* Commercial OK is a neutral outline: amber is the agent's, green is done (DESIGN.md §2); Non-commercial is red. */
+.licence-badge.use-commercial {
+  color: var(--ink-2);
+  border-color: var(--ink-3);
+}
+/* Check licence: the same visible outline as Commercial OK (the plain control grey is lost on a dark card). */
+.licence-badge.use-check {
+  color: var(--ink-2);
+  border-color: var(--ink-3);
+}
+.licence-badge.use-nonCommercial {
+  color: var(--cue-ink);
+  border-color: var(--cue);
+}
+.licence-credits {
+  margin-bottom: 14px;
+}
+.licence-credits pre {
+  margin: 0 0 8px;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+  border: 1px solid var(--g3);
+  border-radius: var(--r-inner);
+  font-size: var(--fs-small);
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Conversations in the agent window (spec: 2026-12-08-agent-conversations-design.md) ----------
+ * The list: quiet rows that light up as glass on hover, the open one with an emerald wash; delete shows on hover and
+ * focus. The divider where a welcome-screen conversation continues is an emerald hairline with its words; what came
+ * before it folds into one glass pill. */
+.conversation-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  --scroll-pad: 8px;
+  padding-inline: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* The delete button sits over the row's right end, so the row (and the current one's pill) spans the list's width
+ * with equal margins; the words make room for the button only while it shows. */
+.conversation-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-card);
+  transition: background-color var(--dur-fast) ease;
+}
+.conversation-row:hover,
+.conversation-row:focus-within {
+  background: var(--lg-fill-hi);
+}
+/* No conversations yet: the shared empty state in the middle of the list. */
+.conversation-list .empty-state {
+  margin-block: auto;
+}
+.conversation-list .conversation-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  color: var(--ink);
+}
+.conversation-list .conversation-open[aria-current='true'] {
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.conversation-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.conversation-meta {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.conversation-list .conversation-delete {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+.conversation-row:hover .conversation-delete,
+.conversation-row:focus-within .conversation-delete {
+  opacity: 1;
+}
+.conversation-row:hover .conversation-open,
+.conversation-row:focus-within .conversation-open {
+  padding-right: 40px;
+}
+.chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 6px;
+  color: var(--brand);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-divider::before,
+.chat-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--brand-line), transparent);
+}
+.chat-log .chat-fold {
+  align-self: center;
+  min-height: 0;
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+
+/* What's new after an update: the version's release notes as plain text, in a calm dialog. */
+.dialog.whats-new {
+  width: min(520px, calc(100vw - 48px));
+  max-height: min(calc(100vh - 48px), 640px);
+}
+.whats-new-notes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 0 12px;
+  --scroll-pad: 4px;
+  white-space: pre-wrap;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+/* Dropdowns: the open list is the app's own glass menu, not the system's grey one (customizable select, Chromium
+   135+; the element stays a native <select>, so keyboard, screen readers and forms work as before). */
+select,
+::picker(select) {
+  appearance: base-select;
+}
+select {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+select::picker-icon {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px auto;
+  border-right: 1.5px solid var(--ink-2);
+  border-bottom: 1.5px solid var(--ink-2);
+  transform: rotate(45deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+select:open::picker-icon {
+  margin-bottom: -3px;
+  transform: rotate(-135deg);
+}
+::picker(select) {
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--g2) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 12px 32px var(--shadow);
+  color: var(--ink);
+  opacity: 1;
+  scale: 1;
+  /* Grows from the select it opens under (DESIGN.md §9, ovs-pop), and fades back into it when it closes. */
+  transform-origin: top center;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out),
+    display var(--dur-fast) allow-discrete,
+    overlay var(--dur-fast) allow-discrete;
+}
+select:not(:open)::picker(select) {
+  opacity: 0;
+  scale: 0.96;
+}
+@starting-style {
+  select:open::picker(select) {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: var(--r-inner);
+  background: transparent;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+option:hover,
+option:focus-visible {
+  background: var(--g4);
+  outline: none;
+}
+option:checked {
+  background: var(--brand-wash);
+}
+option::checkmark {
+  order: 1;
+  margin-left: auto;
+  content: '✓';
+  color: var(--brand);
+}
+option:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+/* The review tools: a group in the playback bar, across from Play, beside the volume (no band over the picture). */
+.transport > .review-tools {
+  margin-left: auto;
+}
+.review-tools + .transport-volume {
+  margin-left: 0;
+}
+.review-tools button.icon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-pill);
+}
+.review-tools button.icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.review-tools .tools-fold {
+  width: 22px;
+  color: var(--ink-2);
+}
+.review-tools .tools-fold:hover {
+  color: var(--ink);
+}
+.review-tools .tools-fold svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Why Play or a frame step did nothing: the control editor is open (it fades in, then goes after a moment). */
+.transport-hint {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  animation: ovs-fade var(--dur-fast) var(--ease-out);
+}
+.transport-hint:empty {
+  display: none;
+}
+/* The preview's volume, at the right end of the transport: the same glass group as Playback, the speaker and its
+   slider inside one capsule. */
+.transport-group.transport-volume {
+  gap: 6px;
+  margin-left: auto;
+  padding-right: 14px;
+}
+.transport-volume input[type='range'] {
+  width: 96px;
+}
+.transport-volume button[aria-pressed='true'] {
+  color: var(--ink-3);
+}
+
+/* The agent window being moved: lifted a little, the hand closed; it glides by transform (AgentDock.tsx). */
+.agent-dock.dragging {
+  cursor: grabbing;
+  will-change: transform;
+}
+.agent-dock.dragging .agent-orb {
+  transform: scale(1.06);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.6);
+}
+.agent-dock.dragging .agent-window {
+  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.6);
+}
+
+/* Settings › Accounts (DESIGN.md §5): the section's title and one line, then one glass card per service: its logo in
+ * a glass tile, its name, a status badge (emerald connected, grey not connected, amber needs attention), then what to
+ * do. Sign in with Hugging Face is the view's primary button, Hugging Face's logo in place of the emerald dot. */
+.settings-title {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.accounts > .settings-hint {
+  margin: 2px 0 14px;
+  text-wrap: pretty;
+}
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  box-shadow:
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line),
+    0 6px 22px -14px rgba(0, 0, 0, 0.55);
+}
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.account-head h4 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.account-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-inner);
+  background: var(--lg-fill-hi);
+  box-shadow:
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line);
+}
+.account-logo img {
+  width: 28px;
+  height: 28px;
+}
+.account-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  color: var(--ink-2);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.account-badge i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.account-badge.connected {
+  color: var(--ink);
+}
+.account-badge.connected i {
+  background: var(--brand);
+  box-shadow:
+    0 0 6px var(--brand),
+    0 0 10px var(--brand-glow);
+}
+.account-badge.attention {
+  color: var(--tally);
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+}
+.account-badge.attention i {
+  background: var(--tally);
+}
+.account-why {
+  margin: 0;
+  color: var(--ink-2);
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dialog .account-card button {
+  margin: 0;
+}
+.dialog .account-card button.hf-sign-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 6px 18px 6px 12px;
+  font-size: var(--fs-ui);
+}
+button.hf-sign-in::before {
+  content: none;
+}
+button.hf-sign-in img {
+  width: 22px;
+  height: 22px;
+}
+.dialog .account-actions button.link {
+  margin-left: 6px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.dialog .account-actions button.link:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+button.quiet {
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+button.quiet:hover:not(:disabled) {
+  background: var(--lg-fill-hi);
+  color: var(--ink);
+}
+.account-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.account-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: var(--fs-head);
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--lg-fill-hi);
+  box-shadow:
+    var(--lg-spec),
+    inset 0 0 0 1px var(--glass-line);
+}
+.account-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.account-line {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.account-warn {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-card);
+  font-size: var(--fs-small);
+  color: var(--tally);
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+}
+.account-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-2);
+  flex-wrap: wrap;
+}
+.dialog .account-wait button {
+  margin-left: auto;
+}
+/* The sign-in in the browser is work in progress: the sweep runs along the whole row, under the line. */
+.account-sweep {
+  flex: 1 0 100%;
+}
+/* Not read yet: the badge's shape, neutral, with the sweep. */
+.account-badge.waiting {
+  width: 96px;
+  height: 22px;
+  padding: 0;
+}
+.account-token {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--glass-line);
+}
+.account-token input {
+  flex: 1;
+  min-width: 0;
+}
+.account-error {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--cue-ink);
+}
+
+/* The recording bar (recorder/RecorderBar.tsx): the desktop shell's recorder window (`?view=recorder`) is a transparent,
+ * frameless, always-on-top window sized to it (bar 480 × 72, asking 560 × 220). Dark glass in both themes: it floats
+ * over whatever is being recorded. A transparent window has nothing behind it to blur, so the glass is denser. */
+html[data-view='recorder'],
+html[data-view='recorder'] body,
+html[data-view='recorder'] #root {
+  background: transparent;
+  overflow: hidden;
+}
+.rec-bar,
+.rec-ask {
+  position: fixed;
+  color: var(--ink);
+  background: var(--rec-glass);
+  box-shadow:
+    var(--lg-spec),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+  animation: ovs-drop var(--dur-base) var(--ease-out);
+}
+.rec-bar button,
+.rec-ask button {
+  border-radius: var(--r-pill);
+  padding: 5px 14px;
+  white-space: nowrap;
+}
+.rec-bar {
+  inset: 4px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 20px;
+  border-radius: var(--r-pill);
+}
+.rec-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cue);
+}
+.rec-dot-live {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cue) 70%, transparent);
+  animation: rec-pulse 1.6s ease-in-out infinite;
+}
+.rec-dot-paused {
+  background: var(--ink-3);
+}
+.rec-dot-agent {
+  background: var(--tally);
+}
+@keyframes rec-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.rec-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.rec-time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.rec-timer {
+  font: 600 17px/1.2 var(--tc);
+  font-variant-numeric: tabular-nums;
+}
+.rec-paused,
+.rec-line {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rec-line-warn {
+  color: var(--tally);
+}
+.rec-meter {
+  flex: none;
+  width: 64px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--range-track);
+  overflow: hidden;
+}
+.rec-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--ink-2);
+  transition: width 90ms linear;
+}
+.rec-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.rec-starts {
+  color: var(--ink-2);
+}
+.rec-count {
+  font: 600 26px/1 var(--tc);
+  animation: ovs-fade var(--dur-base) var(--ease-out);
+}
+.rec-saving {
+  font-weight: 600;
+}
+.rec-sweep {
+  margin-top: 6px;
+  max-width: 200px;
+}
+.rec-dot-error {
+  box-shadow: none;
+}
+.rec-error {
+  font-size: var(--fs-small);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* An agent asks: a glass card with the agent's amber edge (DESIGN.md §1: notices keep their edge). */
+.rec-ask {
+  inset: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px 14px;
+  border-radius: var(--r-dialog);
+  box-shadow:
+    inset 3px 0 0 var(--tally),
+    var(--lg-spec),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.rec-ask-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.rec-what {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rec-what li {
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-small);
+  background: var(--lg-fill-hi);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rec-note {
+  margin: 0;
+  color: var(--ink-2);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.rec-ask-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+.rec-left {
+  margin-right: auto;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Recording in the studio (spec: 2026-12-09-recording-design.md; DESIGN.md §5). The Record dialog is the app's glass
+ * dialog: screens and windows as thumbnail tiles (the chosen one washed in emerald, like other single choices), toggles
+ * with their line under them, the webcam's live picture and the mic's thin level, Cancel and Start recording. */
+/* The body scrolls between the title and the answers (.dialog-body), so the rim stays with the dialog. */
+.dialog.record {
+  width: min(560px, calc(100vw - 32px));
+  max-height: 80vh;
+  outline: none;
+}
+.dialog.record h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.record-field {
+  margin: 0 0 10px;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.record-field legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.record-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  --scroll-pad: 2px;
+  padding-inline: 2px;
+}
+.record-source {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-card);
+  cursor: pointer;
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.record-source:hover {
+  background: var(--lg-fill-hi);
+}
+.record-source.checked {
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1.5px var(--brand-line);
+}
+.record-source input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.record-source:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.record-source img,
+.record-thumb-empty {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  border-radius: var(--r-small);
+  background: rgba(0, 0, 0, 0.35);
+}
+.record-source-name {
+  font-size: var(--fs-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.record-devices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 4px 0 10px;
+}
+.record-device {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.record-device label {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.record-camera {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-inner);
+  background: var(--stage-bg);
+  object-fit: cover;
+}
+.record-meter {
+  display: block;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: var(--r-pill);
+  background: var(--range-track);
+  overflow: hidden;
+}
+.record-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--ink-2);
+  transition: width 90ms linear;
+}
+.record-trouble,
+.record-error {
+  margin: 2px 0 0;
+  font-size: var(--fs-small);
+  color: var(--cue-ink);
+}
+.record-error {
+  margin: 0 0 10px;
+}
+.record-needs {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+.record-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.dialog .record-actions button {
+  margin-right: 0;
+}
+/* The Media tab's Record: a quiet button above the list, and beside Import media when the list is empty. */
+.media-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.media-head button {
+  min-height: 0;
+  padding: 3px 10px;
+  font-size: var(--fs-small);
+}
+/* Record's dot: the same red as the title bar's while it records (a signal, not a danger). */
+.media-record::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--cue);
+  vertical-align: 1px;
+}
+.media-record:disabled::before {
+  background: var(--ink-3);
+}
+.media-count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.media-empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+/* The title bar while recording: a red dot and the time (the recording bar holds the controls). */
+.title-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--cue-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.title-rec.paused {
+  color: var(--ink-2);
+}
+.title-rec .rec-dot {
+  width: 8px;
+  height: 8px;
+}
+/* An agent's ask in the notice strip: the amber dot of the recording bar's ask. */
+.recovery li .rec-dot {
+  flex: none;
+}
+
+/* The Generate tab's Add-ons block: a row per add-on (name, kind chip, strength), with its image, mode and range. */
+.gen-addons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gen-addons > h3 {
+  margin: 0;
+}
+.gen-addon {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--g4);
+  border-radius: var(--r-inner);
+}
+.gen-addon-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gen-addon-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gen-addon-kind {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--tally-wash);
+  font-size: var(--fs-tiny);
+  color: var(--ink-2);
+}
+.gen-addon-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gen-addon-strength input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.gen-addon-num {
+  width: 64px;
+}
+.gen-addon-range {
+  display: flex;
+  gap: 8px;
+}
+.gen-addon-range .gen-field {
+  flex: 1;
+}
+.gen-addon-triggers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gen-addon-problem {
+  color: var(--cue-ink);
+}
+/* A guide (plan 2d): its source, detector, the map's thumbnail with Edit, a missing detector to install. */
+.gen-guide-file,
+.gen-guide-map {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gen-guide-file input {
+  flex: 1;
+  min-width: 0;
+}
+/* Where the map's picture came from, under the thumbnail. */
+.gen-guide-from {
+  overflow-wrap: anywhere;
+}
+.gen-guide-thumb {
+  width: 96px;
+  max-height: 72px;
+  object-fit: contain;
+  border-radius: var(--r-small);
+  background: var(--stage-bg);
+}
+/* Make map, and for a picture that already is a map, Use as the map beside it. */
+.gen-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gen-guide-make {
+  align-self: flex-start;
+}
+.gen-guide-nc {
+  margin-left: 6px;
+  font-size: var(--fs-tiny);
+  color: var(--cue-ink);
+}
+.gen-guide-needs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--g2);
+  border-radius: var(--r-inner);
+  box-shadow: inset 3px 0 0 var(--cue);
+}
+.gen-guide-needs span {
+  flex: 1;
+}
+.gen-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+/* Why Generate is shut, beside it. */
+.gen-why {
+  flex: 1 1 140px;
+  color: var(--ink-2);
+}
+.gen-form > .gen-foot > button.primary {
+  align-self: auto;
+}
+
+/* The context menu (ui/ContextMenu.tsx): the title bar's menu glass, at the pointer. Greyed items, and one line under
+   them that says why. */
+.context-menu {
+  position: fixed;
+  top: auto;
+  min-width: 200px;
+  max-width: 300px;
+}
+.context-menu .menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 0;
+  padding: 5px 10px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  border-radius: var(--r-inner);
+  text-align: left;
+  white-space: nowrap;
+}
+.context-menu .menu-item:hover:not([aria-disabled='true']),
+.context-menu .menu-item:focus-visible,
+.context-menu .menu-item:focus:not([aria-disabled='true']) {
+  background: var(--brand-wash);
+  box-shadow: inset 2px 0 0 var(--brand);
+  outline: none;
+}
+.context-menu .menu-item[aria-disabled='true'] {
+  color: var(--ink-3);
+  cursor: default;
+}
+.menu-note {
+  margin: 4px 0 0;
+  padding: 6px 10px 4px;
+  border-top: 1px solid var(--glass-line);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  white-space: normal;
+}
+.media-item:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+/* Show recipe (panels/RecipeCard.tsx): the card in the Media tab, in place of the list. */
+.recipe-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 2px 8px;
+}
+.recipe-head {
+  display: flex;
+}
+.recipe-back {
+  min-height: 0;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-small);
+}
+.recipe-back::before {
+  content: '‹ ';
+}
+.recipe-top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.recipe-picture {
+  width: 72px;
+  max-height: 96px;
+  object-fit: contain;
+  border-radius: var(--r-inner);
+  background: var(--stage-bg);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.recipe-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.recipe-title h3 {
+  margin: 0;
+  font-size: var(--fs-title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recipe-notes {
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  border-radius: var(--r-inner);
+  background: var(--lg-fill);
+  box-shadow: inset 3px 0 0 var(--ink-3);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.recipe-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.recipe-facts dt {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  padding-top: 1px;
+}
+.recipe-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recipe-model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.recipe-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.recipe-pill {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.recipe-pill b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.recipe-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recipe-guides li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.recipe-prompt {
+  white-space: pre-wrap;
+}
+.recipe-mono {
+  font-family: var(--tc, ui-monospace, monospace);
+  font-size: var(--fs-small);
+}
+.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* A Make again missing a version: three answers on one line. */
+.dialog.confirm.again-ask {
+  width: min(520px, calc(100vw - 48px));
+}
+.dialog.confirm.again-ask p + p.muted {
+  margin-top: -8px;
+  font-size: var(--fs-small);
+}
+.again-ask .confirm-actions {
+  flex-wrap: wrap;
+}
+.again-ask .confirm-actions button {
+  white-space: nowrap;
+}
+
+/* Looks (model engine stage 3b): the picker above the model's form, a wrapping row of tiles (a preview, the name, its
+ * model), the chosen one amber like every chosen item of a set; what the chosen look sets as a glass card of pills
+ * with Change; the name dialog of Save as look…; the list in Settings › Models. */
+.gen-looks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gen-look-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+.gen-look {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.gen-look:hover {
+  background: var(--g3);
+}
+.gen-look input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.gen-look.on {
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+}
+.gen-look:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.gen-look-thumb {
+  display: block;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--r-small);
+  overflow: hidden;
+  background: var(--stage-bg);
+}
+.gen-look-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* A look with no preview (saved from ingredients): plain glass, not a black hole. */
+.gen-look-thumb.empty,
+.look-row-thumb.empty {
+  background: var(--lg-fill-hi);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+/* A look with no picture at all: its model's name on glass, so the box is never blank. */
+.gen-look-thumb.text,
+.look-row-thumb.text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: var(--fs-tiny);
+  line-height: 1.25;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  background: var(--lg-fill-hi);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+/* The name: at most three lines, cut with an ellipsis, never mid-line. */
+.thumb-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+/* None: an empty frame, no picture. */
+.gen-look-thumb.none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background-image: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--glass-line) 50%, transparent calc(50% + 0.5px));
+}
+.gen-look-name {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gen-look-sub {
+  font-size: var(--fs-tiny);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Update available, on the tile: a small glass pill with the brand's dot. */
+.gen-look-badge {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-tiny);
+  color: var(--float-ink-hi);
+  background: var(--float-glass);
+  backdrop-filter: blur(6px);
+}
+.gen-look-badge::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 6px var(--brand-glow);
+}
+.gen-look-sets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gen-look-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gen-look-head h3 {
+  margin: 0;
+}
+.gen-look-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--fs-small);
+}
+.gen-look-update span {
+  flex: 1;
+  min-width: 0;
+}
+.gen-look-note {
+  margin: 0;
+}
+.gen-look-ref {
+  flex: none;
+  display: block;
+  width: 64px;
+  height: 48px;
+  border-radius: var(--r-small);
+  overflow: hidden;
+  background: var(--stage-bg);
+}
+.gen-look-ref img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.gen-look-sets > p.gen-hint {
+  margin: 0;
+}
+.dialog.confirm.save-look {
+  width: min(440px, calc(100vw - 48px));
+}
+.save-look h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-head);
+}
+.save-look form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.save-look .save-look-hint {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.save-look .error-text {
+  margin: 0;
+}
+/* The taken-name question keeps the description field: the form's gap above its buttons. */
+.save-look .gen-field + .confirm-actions {
+  margin-top: 10px;
+}
+.look-manager {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.look-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.look-row-thumb {
+  flex: none;
+  display: block;
+  width: 64px;
+  height: 48px;
+  border-radius: var(--r-small);
+  overflow: hidden;
+  background: var(--stage-bg);
+}
+.look-row-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.look-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.look-row-text .settings-hint {
+  margin: 0;
+}
+.look-row-name {
+  font-weight: 600;
+}
+.look-row-text input {
+  margin-bottom: 2px;
+}
+.look-row-error {
+  font-size: var(--fs-small);
+}
+.look-row-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+/* Techniques (model engine stage 3c): the Model | Technique switch at the top of Generate (glass pills, the chosen one
+ * amber); the Technique view's tiles reuse the look tiles; Uses as a glass list with Install on what is missing; code
+ * (Show code, a recipe card's Code, Settings' versions) in the mono face on the field's glass, scrolling inside. */
+.gen-switch {
+  align-self: flex-start;
+}
+.gen-techniques {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gen-technique .gen-look-update b {
+  font-weight: 600;
+}
+.tech-uses li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+.tech-uses-what {
+  flex: 1;
+  min-width: 0;
+}
+.tech-uses li.missing .tech-uses-name {
+  color: var(--ink-2);
+}
+.tech-uses li button {
+  margin-left: auto;
+}
+.tech-code {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.tech-code .gen-hint {
+  margin: 0;
+}
+/* Show code grows open under its button (ui/Grow.tsx): the note, then the code. */
+.tech-code > .grow {
+  align-self: stretch;
+}
+.tech-code .grow-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.code-view {
+  align-self: stretch;
+  max-height: 280px;
+  overflow: auto;
+  margin: 0;
+  /* A scroll area (DESIGN.md §4): 8 px above the first line and below the last. */
+  --scroll-pad: 8px;
+  padding-inline: 10px;
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--field-line);
+  border-radius: var(--r-inner);
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  white-space: pre;
+  tab-size: 4;
+}
+.code-view:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+/* The code box's skeleton: the box at its size, lines in faint glass. */
+.code-view.code-skel {
+  padding-block: 10px;
+  overflow: hidden;
+}
+.recipe-steps {
+  counter-reset: step;
+}
+.recipe-steps li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  counter-increment: step;
+}
+.recipe-steps li::before {
+  content: counter(step) '.';
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.4em;
+}
+.recipe-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.recipe-code summary {
+  cursor: pointer;
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.recipe-code[open] summary {
+  margin-bottom: 6px;
+}
+.recipe-code .gen-hint {
+  margin: 0 0 6px;
+}
+/* A technique's row is one card: its code opens inside it, under the row (not beside the card). */
+.tech-row {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-card);
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.tech-row > .look-row {
+  background: none;
+  box-shadow: none;
+}
+.tech-row-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+.tech-row-code .settings-hint,
+.tech-row-code .error-text {
+  margin: 0;
+}
+.tech-row-code-toggle {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* Settings › Styles (spec 2026-12-11-styles-design.md): the hint with Import… beside it; a style is a card whose
+ * header is the disclosure (a click anywhere on it, or its chevron button, opens and closes it): its first look
+ * picture (else its initial on glass) top left, the name, description and one status line ("Used by this project ·
+ * version N" after a brand dot, amber with Update to version M when a newer one is kept; else the version with Use in
+ * this project), then ⋯ (Rename, Export…, Stop using, Delete…) and the chevron at the far right. Open, the style grows
+ * under the card: the versions as a list (the one shown in the selected look: brand wash and edge), the document as
+ * text in a box that scrolls inside, the pictures, what it needs. */
+.style-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+  padding: 8px;
+  border-radius: var(--r-card);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease;
+}
+.style-card:hover {
+  background: var(--lg-fill);
+}
+.style-card:has(.style-toggle:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.style-row-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+.style-row-text .settings-hint {
+  margin: 0;
+}
+.style-row-text input {
+  cursor: text;
+}
+.style-rename-actions {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0;
+}
+.style-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+}
+.style-status-line {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.style-status-line.used {
+  color: var(--ink);
+}
+.style-status-line.used::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+  vertical-align: middle;
+}
+/* A newer version is kept: amber, the signal that something waits for the user (DESIGN.md §2). */
+.style-status-line.used.newer::before {
+  background: var(--tally);
+}
+.dialog .style-status button.small {
+  min-height: 24px;
+  margin: 0;
+  padding: 2px 10px;
+  font-size: var(--fs-small);
+}
+.style-card-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* ⋯ and the chevron: quiet 28 px round icon buttons, lit on hover. */
+.dialog .style-card-tools button {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--r-pill);
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.dialog .style-card-tools button:hover:not(:disabled),
+.dialog .style-card-tools .style-more[aria-expanded='true'] {
+  background: var(--lg-fill-hi);
+  color: var(--ink);
+}
+.style-card-tools svg {
+  width: 16px;
+  height: 16px;
+}
+.style-more svg {
+  fill: currentColor;
+}
+.style-toggle svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.style-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+/* A menu item that deletes says so in red words, as a destructive answer does (DESIGN.md §5). */
+.context-menu .menu-item.danger {
+  color: var(--cue-ink);
+}
+/* The section's hint on its own line, then its two ways to add a style (save this project, import) side by side. */
+.styles-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.styles-top .settings-hint {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.styles-top > button {
+  flex: none;
+}
+.style-path {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.style-path input {
+  flex: 1;
+  min-width: 0;
+}
+.style-thumb.text {
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.style-row-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.style-pin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.style-pin-gone {
+  margin-bottom: 10px;
+}
+.style-pin-gone .settings-hint {
+  margin: 0;
+}
+.style-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: 0 10px 10px;
+}
+.style-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.style-version {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-radius: var(--r-inner);
+  cursor: pointer;
+  font-size: var(--fs-small);
+}
+.style-version:hover {
+  background: var(--lg-fill);
+}
+/* The version shown: the selected look of the app's lists and tabs (brand wash and edge), not amber. */
+.style-version.on {
+  background: var(--brand-wash);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px var(--brand-line);
+}
+.style-version input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.style-version:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.style-version-n {
+  grid-row: span 2;
+  min-width: 2ch;
+  font-family: var(--tc);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.style-version-change {
+  overflow-wrap: anywhere;
+}
+.style-version-by {
+  color: var(--ink-3);
+  font-size: var(--fs-tiny);
+}
+.style-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.style-view-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+/* The document: text on the field's glass, scrolling inside its box (never past the panel). */
+.style-doc {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  --scroll-pad: 10px;
+  padding-inline: 12px;
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--field-line);
+  border-radius: var(--r-inner);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.style-doc:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.style-doc p,
+.style-doc ul,
+.style-doc ol {
+  margin: 0 0 8px;
+}
+.style-doc ul,
+.style-doc ol {
+  padding-left: 18px;
+}
+.style-doc code {
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+}
+.dialog.settings .style-doc :is(h2, h3, h4, h5, h6) {
+  margin: 12px 0 4px;
+  padding: 0;
+  border: none;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.dialog.settings .style-doc :is(h3, h4, h5, h6) {
+  font-size: var(--fs-ui);
+}
+.dialog.settings .style-doc > :first-child {
+  margin-top: 0;
+}
+.style-doc.style-doc-skel {
+  height: 160px;
+  padding-block: 10px;
+  overflow: hidden;
+}
+.style-pictures {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.style-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+.style-picture-img {
+  display: block;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--r-small);
+  overflow: hidden;
+  background: var(--stage-bg);
+}
+.style-picture-img.empty {
+  background: var(--lg-fill-hi);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+.style-picture-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.style-picture-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.style-picture-kind {
+  color: var(--ink-3);
+  font-size: var(--fs-tiny);
+}
+.style-needs,
+.style-needs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.style-needs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.style-needs-kind {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.style-needs ul li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 2px 0;
+  font-size: var(--fs-small);
+}
+.style-need-note {
+  color: var(--ink-3);
+}
+.style-need-have,
+.style-need-lack {
+  margin-left: auto;
+  font-size: var(--fs-tiny);
+}
+.style-need-have {
+  color: var(--ok);
+}
+.style-need-lack {
+  color: var(--ink-2);
+}
+/* A toast with an action (an agent changed a style: Open): the words, then the button on the same line. */
+.toast.with-action {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.toast-action {
+  flex: none;
+}
+
+/* The Model library's end while Hugging Face has more: scrolled into view it loads the next page; a quiet button too. */
+.store-more {
+  display: block;
+  margin: 12px auto 4px;
+}

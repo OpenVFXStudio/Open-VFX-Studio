@@ -1,0 +1,109 @@
+{
+ "id": "ByteDance/SDXL-Lightning",
+ "sha": "c9a24f48e1c025556787b0c58dd67a091ece2e44",
+ "gated": false,
+ "library_name": "diffusers",
+ "downloads": 296730,
+ "pipeline_tag": "text-to-image",
+ "tags": [
+  "diffusers",
+  "text-to-image",
+  "stable-diffusion",
+  "arxiv:2402.13929",
+  "license:openrail++",
+  "region:us"
+ ],
+ "cardData": {
+  "license": "openrail++"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1581
+  },
+  {
+   "rfilename": "LICENSE.md",
+   "size": 14143
+  },
+  {
+   "rfilename": "README.md",
+   "size": 6527
+  },
+  {
+   "rfilename": "comfyui/sdxl_lightning_workflow_full.jpg",
+   "size": 269508
+  },
+  {
+   "rfilename": "comfyui/sdxl_lightning_workflow_full.json",
+   "size": 6644
+  },
+  {
+   "rfilename": "comfyui/sdxl_lightning_workflow_full_1step.jpg",
+   "size": 285298
+  },
+  {
+   "rfilename": "comfyui/sdxl_lightning_workflow_full_1step.json",
+   "size": 7184
+  },
+  {
+   "rfilename": "comfyui/sdxl_lightning_workflow_lora.jpg",
+   "size": 287313
+  },
+  {
+   "rfilename": "comfyui/sdxl_lightning_workflow_lora.json",
+   "size": 7436
+  },
+  {
+   "rfilename": "sdxl_lightning_1step_unet_x0.safetensors",
+   "size": 5135149736
+  },
+  {
+   "rfilename": "sdxl_lightning_1step_x0.safetensors",
+   "size": 6938040682
+  },
+  {
+   "rfilename": "sdxl_lightning_2step.safetensors",
+   "size": 6938040682
+  },
+  {
+   "rfilename": "sdxl_lightning_2step_lora.safetensors",
+   "size": 393854592
+  },
+  {
+   "rfilename": "sdxl_lightning_2step_unet.safetensors",
+   "size": 5135149736
+  },
+  {
+   "rfilename": "sdxl_lightning_4step.safetensors",
+   "size": 6938040682
+  },
+  {
+   "rfilename": "sdxl_lightning_4step_lora.safetensors",
+   "size": 393854592
+  },
+  {
+   "rfilename": "sdxl_lightning_4step_unet.safetensors",
+   "size": 5135149736
+  },
+  {
+   "rfilename": "sdxl_lightning_8step.safetensors",
+   "size": 6938040682
+  },
+  {
+   "rfilename": "sdxl_lightning_8step_lora.safetensors",
+   "size": 393854592
+  },
+  {
+   "rfilename": "sdxl_lightning_8step_unet.safetensors",
+   "size": 5135149736
+  },
+  {
+   "rfilename": "sdxl_lightning_report.pdf",
+   "size": 16494599
+  },
+  {
+   "rfilename": "sdxl_lightning_samples.jpg",
+   "size": 300292
+  }
+ ]
+}

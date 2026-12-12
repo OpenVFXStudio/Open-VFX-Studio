@@ -1,0 +1,1346 @@
+[
+  {
+    "name": "overlays_two_video_layers_in_z_order",
+    "layers": [
+      {
+        "z": 1,
+        "start": 30,
+        "end": 60,
+        "itemId": "top",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "top.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "bottom",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "bottom.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "bottom.mp4"
+          ],
+          [
+            "-ss",
+            "0",
+            "-t",
+            "1.066667",
+            "-i",
+            "top.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[1:v]fps=30,setpts=PTS-STARTPTS+30/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l1];[v1][l1]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,30,59)'[v2];[v2]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "applies_volume_delay_and_amix_without_normalisation",
+    "layers": [
+      {
+        "z": 0,
+        "start": 15,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": -6,
+        "kind": "audio",
+        "source": {
+          "file": "t.wav",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "1.5",
+            "-i",
+            "t.wav"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=start=0:end=1.5,asetpts=PTS-STARTPTS,volume=-6dB,adelay=500|500[a0];[v0]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[a0s];[a0s][a0]amix=inputs=2:duration=first:normalize=0[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "emits_silence_when_there_are_no_layers",
+    "layers": [],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[v0]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "proxies_used_when_asked",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "full.mp4",
+          "assetId": "a1",
+          "proxy": "prox.mp4",
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": true,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "prox.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "proxies_not_used_by_default",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "full.mp4",
+          "assetId": "a1",
+          "proxy": "prox.mp4",
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "full.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "scene_file_by_item_id",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "s1",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "scene": "a.tsx",
+          "props": {},
+          "inSec": 0
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {
+        "s1": "out.mov"
+      },
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "out.mov"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "scene_without_rendered_file_throws",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "s1",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "scene": "a.tsx",
+          "props": {},
+          "inSec": 0
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "error": {
+        "message": "no rendered scene file for s1 (a.tsx)"
+      }
+    }
+  },
+  {
+    "name": "applies_transform_filters",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 10,
+          "y": -5,
+          "scale": 0.5,
+          "rotation": 90,
+          "opacity": 0.5
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "a.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "a.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=960:h=540:force_original_aspect_ratio=decrease,setsar=1,rotate=a=1.570796:c=none:ow=rotw(1.570796):oh=roth(1.570796),colorchannelmixer=aa=0.5[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+10':y='(main_h-overlay_h)/2+-5':eof_action=pass:enable='between(n,0,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "escapes_caption_text_and_the_font_path",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "caption",
+        "source": {
+          "text": "a:b 'c'",
+          "style": "default"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:\\Windows\\Fonts\\malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[v0]drawtext=fontfile=C\\\\:/Windows/Fonts/malgun.ttf:text=a\\\\:b \\\\\\'c\\\\\\':expansion=none:fontsize=56:fontcolor=white:borderw=4:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':enable='between(n,0,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "fractional_timing_with_range_offset",
+    "layers": [
+      {
+        "z": 0,
+        "start": 10,
+        "end": 77,
+        "itemId": "x",
+        "transform": {
+          "x": 3.3333333,
+          "y": -0.1234567,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "a.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0.3333333333333333,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 0,
+        "start": 10,
+        "end": 77,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": -3.55555555,
+        "kind": "audio",
+        "source": {
+          "file": "a.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0.7,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 7,
+        "end": 83
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0.333333",
+            "-t",
+            "2.3",
+            "-i",
+            "a.mp4"
+          ],
+          [
+            "-ss",
+            "0.7",
+            "-t",
+            "2.233333",
+            "-i",
+            "a.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=2.533333,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+3/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+3.333333':y='(main_h-overlay_h)/2+-0.123457':eof_action=pass:enable='between(n,3,69)'[v1];[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=start=0:end=2.233333,asetpts=PTS-STARTPTS,volume=-3.555556dB,adelay=100|100[a1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=2.533333[a0s];[a0s][a1]amix=inputs=2:duration=first:normalize=0[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "ntsc_fps_and_odd_range",
+    "layers": [
+      {
+        "z": 0,
+        "start": 1,
+        "end": 100,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 0.333,
+          "rotation": 0,
+          "opacity": 0.3333333
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "n.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 0,
+        "start": 1,
+        "end": 100,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "audio",
+        "source": {
+          "file": "n.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 29.97,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 101
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "3.370037",
+            "-i",
+            "n.mp4"
+          ],
+          [
+            "-ss",
+            "0",
+            "-t",
+            "3.303303",
+            "-i",
+            "n.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=29.97:d=3.370037,format=yuv420p[v0];[0:v]fps=29.97,setpts=PTS-STARTPTS+1/(29.97*TB),format=rgba,scale=w=639:h=360:force_original_aspect_ratio=decrease,setsar=1,colorchannelmixer=aa=0.333333[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,1,99)'[v1];[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=start=0:end=3.303303,asetpts=PTS-STARTPTS,adelay=33|33[a1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3.370037[a0s];[a0s][a1]amix=inputs=2:duration=first:normalize=0[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "rotation_negative_and_projected_offsets_on_small_output",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": -100,
+          "y": 50.5,
+          "scale": 1.7,
+          "rotation": -45.5,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "r.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 1,
+        "start": 5,
+        "end": 40,
+        "itemId": "cap",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "caption",
+        "source": {
+          "text": "hi, there; [x]",
+          "style": "default"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 960,
+      "height": 540,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf",
+      "projectWidth": 1920,
+      "projectHeight": 1080
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "r.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=960x540:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1632:h=918:force_original_aspect_ratio=decrease,setsar=1,rotate=a=-0.794125:c=none:ow=rotw(-0.794125):oh=roth(-0.794125)[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+-50':y='(main_h-overlay_h)/2+25.25':eof_action=pass:enable='between(n,0,59)'[v1];[v1]drawtext=fontfile=C\\\\:/Windows/Fonts/malgun.ttf:text=hi\\, there\\; \\[x\\]:expansion=none:fontsize=28:fontcolor=white:borderw=2:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':enable='between(n,5,39)'[v2];[v2]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "image_layer_loops_with_framerate",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "p.png",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": false,
+          "assetKind": "image"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-loop",
+            "1",
+            "-framerate",
+            "30",
+            "-t",
+            "2",
+            "-i",
+            "p.png"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "scene_by_src_key_and_inside_offset",
+    "layers": [
+      {
+        "z": 0,
+        "start": 20,
+        "end": 80,
+        "itemId": "sx",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "scene": "intro.tsx",
+          "props": {
+            "a": 1
+          },
+          "inSec": 0.5
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 10,
+        "end": 70
+      },
+      "useProxies": false,
+      "sceneFiles": {
+        "intro.tsx": "scene.mov"
+      },
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0.5",
+            "-t",
+            "1.733333",
+            "-i",
+            "scene.mov"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=2,format=yuv420p[v0];[0:v]setpts=PTS-STARTPTS+10/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,10,59)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=2[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "layers_outside_range_are_dropped_and_clipped",
+    "layers": [
+      {
+        "z": 0,
+        "start": 100,
+        "end": 200,
+        "itemId": "out",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "o.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 1,
+        "start": 40,
+        "end": 200,
+        "itemId": "clip",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "c.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 2,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "2",
+            "-t",
+            "1.733333",
+            "-i",
+            "c.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+40/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,40,89)'[v1];[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "audio_skips_silent_assets_and_images",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "audio",
+        "source": {
+          "file": "s.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": false,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "img",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "audio",
+        "source": {
+          "file": "i.png",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "image"
+        }
+      },
+      {
+        "z": 2,
+        "start": 3,
+        "end": 60,
+        "itemId": "ok",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "audio",
+        "source": {
+          "file": "ok.wav",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0.25,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0.25",
+            "-t",
+            "1.9",
+            "-i",
+            "ok.wav"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=start=0:end=1.9,asetpts=PTS-STARTPTS,adelay=100|100[a0];[v0]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[a0s];[a0s][a0]amix=inputs=2:duration=first:normalize=0[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "only_video",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "v.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 1,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "caption",
+        "source": {
+          "text": "c",
+          "style": "default"
+        }
+      },
+      {
+        "z": 2,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 1.5,
+        "kind": "audio",
+        "source": {
+          "file": "v.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf",
+      "only": "video"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "v.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[v1]drawtext=fontfile=C\\\\:/Windows/Fonts/malgun.ttf:text=c:expansion=none:fontsize=56:fontcolor=white:borderw=4:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':enable='between(n,0,59)'[v2];[v2]format=yuv420p[vout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "only_audio",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "v.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 1,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "caption",
+        "source": {
+          "text": "c",
+          "style": "default"
+        }
+      },
+      {
+        "z": 2,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 1.5,
+        "kind": "audio",
+        "source": {
+          "file": "v.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf",
+      "only": "audio"
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2",
+            "-i",
+            "v.mp4"
+          ]
+        ],
+        "filter": "[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=start=0:end=2,asetpts=PTS-STARTPTS,volume=1.5dB[a0];anullsrc=r=48000:cl=stereo:d=3[a0s];[a0s][a0]amix=inputs=2:duration=first:normalize=0[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  },
+  {
+    "name": "custom_sample_rate_and_tiny_size",
+    "layers": [
+      {
+        "z": 0,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "video",
+        "source": {
+          "file": "v.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      },
+      {
+        "z": 1,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 0,
+        "kind": "caption",
+        "source": {
+          "text": "c",
+          "style": "default"
+        }
+      },
+      {
+        "z": 2,
+        "start": 0,
+        "end": 60,
+        "itemId": "x",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1
+        },
+        "volumeDb": 1.5,
+        "kind": "audio",
+        "source": {
+          "file": "v.mp4",
+          "assetId": "a1",
+          "proxy": null,
+          "inSec": 0,
+          "hasAudio": true,
+          "assetKind": "video"
+        }
+      }
+    ],
+    "options": {
+      "fps": 30,
+      "width": 1,
+      "height": 1,
+      "range": {
+        "start": 0,
+        "end": 90
+      },
+      "useProxies": false,
+      "sceneFiles": {},
+      "fontFile": "C:/Windows/Fonts/malgun.ttf",
+      "sampleRate": 44100
+    },
+    "expect": {
+      "graph": {
+        "inputs": [
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2.066667",
+            "-i",
+            "v.mp4"
+          ],
+          [
+            "-ss",
+            "0",
+            "-t",
+            "2",
+            "-i",
+            "v.mp4"
+          ]
+        ],
+        "filter": "color=c=black:s=1x1:r=30:d=3,format=yuv420p[v0];[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=2:h=2:force_original_aspect_ratio=decrease,setsar=1[l0];[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];[v1]drawtext=fontfile=C\\\\:/Windows/Fonts/malgun.ttf:text=c:expansion=none:fontsize=56:fontcolor=white:borderw=4:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':enable='between(n,0,59)'[v2];[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=start=0:end=2,asetpts=PTS-STARTPTS,volume=1.5dB[a1];[v2]format=yuv420p[vout];anullsrc=r=44100:cl=stereo:d=3[a0s];[a0s][a1]amix=inputs=2:duration=first:normalize=0[aout]",
+        "videoOut": "[vout]",
+        "audioOut": "[aout]"
+      }
+    }
+  }
+]

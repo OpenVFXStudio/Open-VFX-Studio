@@ -1,0 +1,23 @@
+{
+  "id": "hf--lightx2v--qwen-image-lightning--qwen-image-lightning-8steps-v2.0-bf16",
+  "name": "Qwen-Image Lightning 8-step V2.0 (bf16)",
+  "kind": "lora",
+  "base": [
+    "Qwen/Qwen-Image"
+  ],
+  "source": "verified",
+  "repo": "lightx2v/Qwen-Image-Lightning",
+  "revision": "d468c534b360e0754c6bf9e38ed49e1e09cd2e2a",
+  "page": "https://huggingface.co/lightx2v/Qwen-Image-Lightning",
+  "files": [
+    {
+      "path": "Qwen-Image-Lightning-8steps-V2.0-bf16.safetensors",
+      "sha256": "5bdbf69912280a9944be9b3aacd8db0cfbb429fcbd66c994d7b38b5a37e357ee",
+      "bytes": 849608296
+    }
+  ],
+  "weight": "Qwen-Image-Lightning-8steps-V2.0-bf16.safetensors",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

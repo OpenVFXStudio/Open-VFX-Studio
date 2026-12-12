@@ -1,0 +1,169 @@
+<!-- ovs-guide: {"title":"Bringing a model in","about":"Bringing a Hugging Face image or video model into OVS on this PC: inspect_model and its verdict, the version to take, install_hf_model for Ready to install, write_family for Needs the agent, the trial, licences and gates, and when to stop."} -->
+# Bringing a Hugging Face model in
+
+Use this when the user wants a Hugging Face image or video model in OVS ("this repo", "make videos like this"), asks
+whether a model runs on their PC, or a store card says **Needs the agent**. OVS does not ship every model: you bring
+the one the user wants in on their own PC, in six steps. Nothing downloads before the user has agreed to exactly what
+downloads. Music, voice and other kinds that are not image or video go through `write_model` instead
+(`get_guide("models")`).
+
+## The six steps
+
+1. **Ask.** Take the repository the user names (`org/name`). For a goal rather than a name, search with
+   `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`), pick two or three candidates (downloads,
+   licence, size) and say why.
+2. **Look before downloading.** `inspect_model(repo)` reads metadata only, no weights: `connect`, `why`, `task`,
+   `versions`, `best`, `license`, `commercial`, `gated`. It has already found the repository's smaller versions on
+   Hugging Face (FP8 made from its own files; GGUF Q8 to Q4 from one repository quantized from it, the most
+   downloaded one that holds this model's denoiser, not a whole stable-diffusion.cpp checkpoint, an inpainting model
+   or a finetune) and judged each one for this PC.
+3. **Judge this PC, in plain words.** Tell the user what will run and how well, with the version you suggest and its
+   sizes, in one or two sentences. Read it from the answer:
+   - `best`: the version this PC and the user's Quality setting would take. Suggest it unless the user asked for
+     something else.
+   - each version: `label` (BF16, FP8, GGUF Q8, ...), `sizeGb` (the whole download, shared parts included), `vramGb`
+     (the GPU memory it needs to run fully on the GPU) and `verdict.status`: `installable` (runs on the GPU; `ready`
+     once installed), `slow` (runs with part of the model waiting in RAM: minutes per result, not seconds), `tooBig`
+     (needs more GPU memory and RAM than this PC has), `notEnoughDisk` (say how much to free), `needsAccount` (see
+     Gated models), `unsupportedHere` (OVS does not run it on this PC's GPU, e.g. no NVIDIA GPU) and
+     `unsupportedModel` (OVS cannot run this kind of model). When every version is `tooBig`, `unsupportedHere` or
+     `unsupportedModel`, `connect` is `"cantRun"` and `why` says why: what the smallest version needs when they are
+     too big, else the GPU OVS cannot use here.
+   - Say it as the user would: "As it is, it runs slowly here (part of it waits in RAM). The FP8 version is a 34 GB
+     download and runs fully on your GPU: I suggest that one." Never ask about precision in the abstract: suggest a
+     version and say why; the user may pick another.
+   - Add the licence (below) and, for a gated model, what the user must do first.
+4. **Wire it**, by `connect`:
+   - `"ready"` (the store says **Ready to install**): a standard diffusers repository; OVS makes its family itself, no
+     code. Once the user agreed to the version and its size, `install_hf_model(repo, version)` with that version
+     (`best` unless they chose another).
+   - `"agent"` (**Needs the agent**): not a standard repository; `why` says what is different. You write the family
+     with `write_family` (see "Writing a family").
+   - `"cantRun"` (**Can't run here**): stop; see "When to stop".
+5. **Try it small.** Either tool may answer `waitingForUser`: OVS is asking the user in the studio; tell them what you
+   asked for and why, and wait. Then follow the install job (`get_status` lists jobs; `get_job(id, waitSec: 120)`).
+   Every install of a family OVS did not ship ends with a trial, one small run (256×256, 2 steps; a video 9 frames).
+   The job's result says `trial`: `"ok"` or `"failed: <why>"`; for a family OVS made, `"skipped"` when the user
+   stopped the trial (the install is kept). Your own family's job also says `works`; stopping its trial cancels the
+   job and keeps nothing (call `write_family` again to try again).
+   - `"ok"` means it ran and made something that is not blank, not that it is right. Look at a real result: `generate`
+     with the user's prompt, then look at it with `get_frame` once it is on the timeline (`add_clip` inside a run, so
+     the user can undo it) or after `import_media` of an output file. Noise, a black or grey frame, stripes or banding
+     mean the wiring is wrong (scheduler, sizes, a decoder in half precision), not the prompt.
+   - `"failed: ..."`: read the error and the job's log. A generated family cannot be edited: try another version
+     (`install_hf_model(repo, version)`), or wire the repository yourself with `write_family`. Your own family: fix it
+     and call `write_family` again with the same id.
+6. **Keep it.** A family that passed its trial stays: `list_models` shows it, the Generate tab and every agent can use
+   it, and OVS picks its version for each PC as for any model. Tell the user it is ready and how to use it.
+
+## Writing a family (Needs the agent)
+
+`write_family(family, familyPy, recipe, example)`:
+
+- `family`: the `family.json`. `{id, name, parts, packages}`; `parts` maps each part's name (as the pipeline calls
+  it: `transformer`, `text_encoder`, `vae`, ...) to `{role: "encoder" | "denoiser" | "decoder" | "other", precision?,
+  variants: [{id, precision: "bf16" | "fp16" | "fp8" | "q8" | "q6" | "q5" | "q4", format: "diffusers" | "safetensors"
+  | "gguf", files: {repo, allow}, file?, vramGb, diskGb}]}`. A `gguf` variant names its `file`, and its `allow`
+  includes it. OVS pins each repository to its current commit (a `revision` you give is replaced) and reads the
+  download sizes itself. `packages`: each Python package from PyPI by name with its version and licence (no URL, git
+  source, path or file; permissive licences only, never GPL; no torch). The engine's own packages (diffusers,
+  transformers, accelerate, huggingface_hub, safetensors, gguf, numpy) only by name or with a lower bound
+  (`diffusers>=0.43`): every family shares one environment, and while it installs yours OVS holds every package
+  already there at its version (the engine's own and those other families use). Yours may add packages but never
+  move one: a version that conflicts with what is installed fails the install, and uv's answer in the job's log
+  names the package in the way. Pick versions that work with it, or leave the version open.
+- The decoder (VAE, vocoder) loads in float32: give its part `"precision": "fp32"`, and never cast it to bfloat16 or
+  float16 in `family.py`. In half precision it adds noise (banding in pictures, hiss in audio). The rest may stay in
+  half precision.
+- `familyPy`: the `family.py` source:
+
+  ```python
+  CLASSES = {"transformer": "diffusers:FluxTransformer2DModel", "vae": "diffusers:AutoencoderKL"}  # "library:Class"
+  def load_part(part, variant, path): ...  # optional: load one part yourself (else the engine's own loading)
+  def build(parts, files): ...             # the pipeline from the loaded parts; files["shared"] = the shared files
+  def run(pipe, inputs, out, report): ...  # write into out; return {"kind": "image"|"video", "files": [...], "seed": seed}
+  ```
+
+  `report` gives `progress(0..1)`, `message(text)`, `check()` (stops a cancelled run), `place(part)`, `use(part)`
+  (the part on the GPU, right before it computes), `park(part)` and `offload(part)`. When the pipeline is a diffusers
+  one and only the loading differs (an FP8 single-file checkpoint, say), reuse OVS's generic module:
+  `from ovs_engine import generic` and `build, run = generic.family("diffusers:<Pipeline>", "image")` (or
+  `"video"`), plus your `load_part`.
+- `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
+  `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
+  tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,
+  from the model card, with the link). An input's `type` is `text`, `asset`, `choice`, `integer` or `number`; a file
+  input (picture, video, audio) is `"asset"`, and `run(pipe, inputs, ...)` gets it as a dict
+  `{"asset": "<id>", "path": "<absolute file path>"}`, not a bare path.
+- `example`: the inputs of one small try. The trial always runs at 256×256 with 2 steps (a video 9 frames), whatever
+  the example says; its other inputs (the prompt, a seed, your model's own settings) are used as given.
+
+Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
+prompt it too (the card's prompt section, the maker's prompting guide) and, once the model is in, save that advice
+with `set_model_guide(model, notes)`, with the link: agents read it in `list_models` (`promptNotes`) before writing
+a prompt. OVS asks the
+user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any
+change to a family that works.
+
+## Licences
+
+Say the licence before the download, from `license` and `commercial`:
+- `commercial: true`: fine for any use.
+- `commercial: false`: say plainly it is not for commercial use (results may not be used in paid work).
+- no `commercial` (a licence OVS cannot read, often `other`): say the user should read the licence on the model page
+  before using results commercially.
+
+## Gated models
+
+`gated: true` means Hugging Face lets only a signed-in user who accepted the model's terms download it. The user
+connects their account in Settings › Accounts ("Sign in with Hugging Face") and accepts the terms on the model's page.
+`inspect_model`, `install_hf_model` and `write_family` answer `NeedsAccount`, `AcceptTerms` or `NoGatedAccess` (with
+`url` and `settings` when there is one): tell the user what to do, then try again. Never ask for a token in chat, and
+never get around a gate with a community re-upload of the same model.
+
+## When to stop
+
+Stop and explain, in plain words, when:
+- `connect` is `"cantRun"`: say `why` and what would make it run (a GPU with that much memory, more RAM, an NVIDIA
+  GPU, free disk), and offer a model that does run here (`find_models`).
+- the only versions that run are `slow` and the user wants many results: say so before installing.
+- a family still fails after two or three fixes: say what you tried and what failed; leave the user's PC as it was
+  (nothing more downloads).
+
+## Add-ons
+
+A model can take add-ons: LoRAs (a style or subject), ControlNets (follow the shape of a picture) and IP-Adapters (look
+like a reference). `get_guide("addons")` has the whole story; in short: `find_addons(family)` (verified ones first),
+say the licence label to the user, `install_addon` (OVS asks the user unless it is verified and ungated), then
+`generate(..., addons: [{id, strength?, image?, mode?}])`. A ControlNet's `image` is the control map, fitted to the run's size with its aspect kept
+(letterboxed; make the map from a photo or clip frame with `make_control_map`, look at it with `get_control_map`, fix a pose
+with `set_pose`); a union ControlNet needs a `mode`; one ControlNet and one IP-Adapter per run, up to 5 LoRAs. A model your agent
+made (`write_family`) takes no add-ons. Nothing adult unless the user turned it on; only the user imports or removes
+add-ons.
+
+## A worked example
+
+The user: "Bring in black-forest-labs/FLUX.1-dev." It is gated, and no Hugging Face account is connected yet, so
+`inspect_model` answers `NeedsAccount` with the model's `url` and `settings`. Tell the user: "FLUX.1 [dev] is gated:
+connect your Hugging Face account in Settings › Accounts ("Sign in with Hugging Face"), then accept its terms on the
+model page (the url). Tell me when that is done." Once they have, call `inspect_model` again (it answers
+`AcceptTerms` if the terms are still not accepted). Now it answers `connect: "ready"`, `gated: true`,
+`license: "other"` with no `commercial`, and four versions (the numbers here are only an example: quote the
+inspection's own):
+
+| Version | Download | GPU memory |
+| --- | --- | --- |
+| BF16 | 34 GB | 24 GB |
+| FP8 | 34 GB | 12 GB |
+| GGUF Q8 | 23 GB | 13 GB |
+| GGUF Q4 | 17 GB | 7 GB |
+
+- **A 32 GB card**: `best` is `bf16` (`installable`). "FLUX.1 [dev] runs fully on your GPU as it is: a 34 GB
+  download, about 24 GB of GPU memory. Its licence is not a standard one OVS can read: read it on the model page
+  before using results in paid work. Shall I install it?" On yes:
+  `install_hf_model("black-forest-labs/FLUX.1-dev", "bf16")`, follow the job, check the trial, look at a first real
+  picture.
+- **An 8 GB card** (32 GB of RAM): BF16 is `tooBig`, FP8 and GGUF Q8 are `slow`, GGUF Q4 is `installable`; `best` is
+  `q4`. "As it is, FLUX.1 [dev] is too big for this PC. The smallest version, GGUF Q4, is a 17 GB download and runs
+  fully on your GPU, with slightly less detail than the full model. (Read its licence before paid work, as above.)
+  Shall I install that one?" On yes: `install_hf_model("black-forest-labs/FLUX.1-dev", "q4")`.

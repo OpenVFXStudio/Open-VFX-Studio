@@ -1,0 +1,59 @@
+{
+  "id": "depth-anything-v2-small",
+  "name": "Depth Anything V2 (small)",
+  "kind": "depth",
+  "capabilities": [
+    "depth"
+  ],
+  "summary": "Makes a depth picture (near is bright) from an image or video, for a depth ControlNet or to find surface directions (normals). Free for commercial use.",
+  "summaryKo": "그림이나 영상에서 깊이 그림을 만들어요(가까울수록 밝아요). 깊이 ControlNet이나 표면 방향(노멀)을 만들 때 써요. 상업적으로 써도 돼요.",
+  "guide": "Input: an image or a video. Output: a grey picture where near things are bright and far things dark (relative depth, not metres). Only the small model is free for commercial use; the Base, Large and Giant versions are non-commercial and are not used. Source: https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf",
+  "license": "Apache-2.0",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 1,
+  "diskGb": 0.1,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": [
+      "transformers>=5",
+      "accelerate>=1.16",
+      "pillow",
+      "numpy"
+    ]
+  },
+  "files": [
+    {
+      "repo": "depth-anything/Depth-Anything-V2-Small-hf",
+      "revision": "5426e4f0f36572d16453bbda7a8389317b1bef99",
+      "allow": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "source",
+      "type": "asset",
+      "label": "Image or video",
+      "required": true,
+      "accepts": [
+        "image",
+        "video"
+      ]
+    }
+  ],
+  "output": "depth",
+  "runner": "depth",
+  "repo": "depth-anything/Depth-Anything-V2-Small-hf",
+  "revision": "5426e4f0f36572d16453bbda7a8389317b1bef99"
+}

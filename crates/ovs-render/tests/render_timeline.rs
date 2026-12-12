@@ -1,0 +1,1288 @@
+//! Task 11: the chunked, resumable timeline render. Ports `packages/render/test/renderTimeline.int.test.ts` (7),
+//! `compose.int.test.ts` (1) and `playbook.test.ts` (3: the example list plus one render per example), plus Rust-only
+//! checks: an unchanged re-render reuses every chunk, a dropped progress receiver is harmless, a cancelled render
+//! leaves no temp files, a scene layer in a timeline, and the loudness of the output.
+//!
+//! Prerequisites (P24: fail loudly, never skip): ffmpeg/ffprobe (`OVS_FFMPEG`/`OVS_FFPROBE`), a usable H.264 encoder,
+//! `tests/fixtures/{bars-5s.mp4,tone-3s.wav}`, the caption font (`OVS_FONT` or malgun.ttf), and for the scene
+//! cases the prebuilt scene runtime and chrome-headless-shell.
+use ovs_project::{
+    Asset, AssetKind, CaptionItem, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, SceneItem,
+    State, Track, TrackKind, create_project,
+};
+use ovs_render::scene::{
+    CancellationToken, SceneRenderReq, bundle_scene, prepare_scene, render_prepared, render_scene,
+    sha, stable_stringify,
+};
+use ovs_render::{
+    GraphOptions, PreflightError, Progress, Range, RenderError, RenderOutput, RenderStage,
+    TimelineRenderReq, build_graph, parse_loudness, preset, render_timeline, resolve_timeline,
+};
+use serde_json::Map;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+use tokio::sync::{Semaphore, mpsc};
+
+/// NVENC sessions and CPU are shared: cap concurrent renders so the suite stays quick and deterministic.
+static RENDERS: Semaphore = Semaphore::const_new(2);
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .to_path_buf()
+}
+
+fn fixtures() -> PathBuf {
+    repo_root().join("tests/fixtures")
+}
+
+fn font() -> String {
+    std::env::var("OVS_FONT")
+        .ok()
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| "C:/Windows/Fonts/malgun.ttf".into())
+}
+
+/// P24: the prerequisites of a real render, checked loudly.
+async fn prerequisites() -> String {
+    ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG");
+    ovs_media::ffprobe_path().expect("ffprobe not found: set OVS_FFPROBE");
+    for f in ["bars-5s.mp4", "tone-3s.wav"] {
+        assert!(
+            fixtures().join(f).is_file(),
+            "fixture tests/fixtures/{f} missing"
+        );
+    }
+    assert!(
+        Path::new(&font()).is_file(),
+        "caption font {} missing: set OVS_FONT",
+        font()
+    );
+    let enc = ovs_media::detect_encoders().await.unwrap();
+    let h264 = ovs_media::pick_h264(&enc).to_string();
+    assert!(!h264.is_empty(), "no usable H.264 encoder on this machine");
+    h264
+}
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> Self {
+        let p = std::env::temp_dir().join(format!(
+            "ovs-t11-{}-{:08x}",
+            std::process::id(),
+            fastrand::u32(..)
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        TempDir(p)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
+    Item::Clip(ClipItem {
+        id: id.into(),
+        start,
+        version: 1,
+        asset: asset.into(),
+        r#in: 0,
+        out,
+        volume_db: 0.0,
+        transform: DEFAULT_TRANSFORM,
+        mask: None,
+        audio: None,
+        linked_to: None,
+    })
+}
+
+fn asset(id: &str, path: &str, kind: AssetKind, frames: i64) -> Asset {
+    let video = kind == AssetKind::Video;
+    Asset {
+        id: id.into(),
+        path: path.into(),
+        kind,
+        duration_frames: frames,
+        src_fps: video.then_some(30.0),
+        width: video.then_some(640.0),
+        height: video.then_some(360.0),
+        has_audio: !video,
+        vfr: false,
+        proxy: None,
+        missing: None,
+        meta: Map::new(),
+        role: None,
+        of: None,
+        mask_from_sec: None,
+        mask_to_sec: None,
+        alpha: None,
+    }
+}
+
+#[derive(Default)]
+struct BuildOpts {
+    project_name: Option<&'static str>,
+    clips: usize,
+    tone: bool,
+    tone_clips: usize,
+}
+
+struct Built {
+    tmp: TempDir,
+    project_dir: PathBuf,
+    state: State,
+    seq_id: String,
+}
+
+impl Built {
+    fn root(&self) -> &Path {
+        &self.tmp.0
+    }
+    fn render_dir(&self) -> PathBuf {
+        let base = self.project_dir.join("cache").join("render");
+        let dirs: Vec<PathBuf> = std::fs::read_dir(&base)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(dirs.len(), 1, "one work dir per (output, sequence, preset)");
+        dirs[0].clone()
+    }
+    fn seq_mut(&mut self) -> &mut ovs_project::Sequence {
+        self.state.sequences.get_mut(&self.seq_id).unwrap()
+    }
+}
+
+/// TS `build(opts)`: bars clips on V1 (`media/클립 1.mp4`), an optional tone, short tone placements, one caption.
+fn build(o: BuildOpts) -> Built {
+    let tmp = TempDir::new();
+    let project_dir = tmp.0.join(o.project_name.unwrap_or("proj"));
+    std::fs::create_dir_all(project_dir.join("media")).unwrap();
+    std::fs::copy(
+        fixtures().join("bars-5s.mp4"),
+        project_dir.join("media").join("클립 1.mp4"),
+    )
+    .unwrap();
+    std::fs::copy(
+        fixtures().join("tone-3s.wav"),
+        project_dir.join("media").join("tone.wav"),
+    )
+    .unwrap();
+    let (mut project, mut sequence) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            ..Default::default()
+        },
+    );
+    project.assets.insert(
+        "v".into(),
+        asset("v", "media/클립 1.mp4", AssetKind::Video, 150),
+    );
+    project.assets.insert(
+        "a".into(),
+        asset("a", "media/tone.wav", AssetKind::Audio, 90),
+    );
+    for i in 0..o.clips {
+        sequence.tracks[0]
+            .items
+            .push(clip(&format!("c{i}"), i as i64 * 150, "v", 150));
+    }
+    if o.tone {
+        sequence.tracks[1].items.push(clip("m1", 0, "a", 90));
+    }
+    for i in 0..o.tone_clips {
+        sequence.tracks[1]
+            .items
+            .push(clip(&format!("t{i}"), i as i64 * 30, "a", 30));
+    }
+    sequence.tracks[2].items.push(Item::Caption(CaptionItem {
+        id: "k1".into(),
+        start: 0,
+        version: 1,
+        duration: 60,
+        text: "안녕 (1)".into(),
+        style: "default".into(),
+    }));
+    let seq_id = sequence.id.clone();
+    Built {
+        tmp,
+        project_dir,
+        state: State::new(project, vec![sequence]),
+        seq_id,
+    }
+}
+
+/// A request with a progress channel whose receiver is drained into `stages` (when given) or dropped.
+fn req(
+    b: &Built,
+    out_file: &Path,
+    chunk_sec: f64,
+) -> (TimelineRenderReq, mpsc::Receiver<Progress>) {
+    let (tx, rx) = mpsc::channel(4096);
+    (
+        TimelineRenderReq {
+            project_dir: b.project_dir.clone(),
+            state: Arc::new(b.state.clone()),
+            seq_id: b.seq_id.clone(),
+            preset: *preset("preview").unwrap(),
+            out_file: out_file.to_path_buf(),
+            chunk_sec: Some(chunk_sec),
+            cancel: CancellationToken::new(),
+            progress: tx,
+            runtime_js: ovs_render::scene::scene_runtime_path(),
+        },
+        rx,
+    )
+}
+
+/// Renders with the progress receiver dropped up front (a caller that does not listen must not break the render).
+async fn render(b: &Built, out_file: &Path, chunk_sec: f64) -> Result<RenderOutput, RenderError> {
+    let _permit = RENDERS.acquire().await.unwrap();
+    let (r, rx) = req(b, out_file, chunk_sec);
+    drop(rx);
+    render_timeline(r).await
+}
+
+async fn duration(file: &Path) -> f64 {
+    ovs_media::probe(file).await.unwrap().duration_sec
+}
+
+/// Integrated loudness and true peak of a file's audio, measured with a loudnorm analysis pass.
+async fn loudness(file: &Path) -> (f64, f64) {
+    let args: Vec<OsString> = [
+        "-hide_banner",
+        "-i",
+        &file.to_string_lossy(),
+        "-vn",
+        "-af",
+        "loudnorm=I=-14:TP=-1:LRA=11:print_format=json",
+        "-f",
+        "null",
+        "-",
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    let out = ovs_media::run(
+        &ovs_media::ffmpeg_path().unwrap(),
+        &args,
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    let m = parse_loudness(&out.stderr).expect("loudness measured");
+    (m.i, m.tp)
+}
+
+fn mtime(p: &Path) -> SystemTime {
+    std::fs::metadata(p).unwrap().modified().unwrap()
+}
+
+/// Every file (recursively) under `dir` whose name holds `.part-` (a temp output).
+fn part_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.to_string_lossy().contains(".part-") {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renders_a_150_s_timeline_in_5_chunks() {
+    prerequisites().await;
+    let b = build(BuildOpts {
+        clips: 30,
+        tone: true,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    let (r, mut rx) = req(&b, &out_file, 30.0);
+    let stages = tokio::spawn(async move {
+        let mut s = HashSet::new();
+        let mut last = 0.0f64;
+        // The whole render by its work: only ever forward, ending whole.
+        let mut overall = 0.0f64;
+        while let Some(p) = rx.recv().await {
+            assert!((0.0..=1.0).contains(&p.frac), "frac {}", p.frac);
+            assert!(p.overall + 1e-12 >= overall, "{p:?} after {overall}");
+            overall = p.overall;
+            s.insert(p.stage);
+            if p.stage == RenderStage::Video {
+                last = p.frac;
+            }
+        }
+        assert_eq!(overall, 1.0);
+        (s, last)
+    });
+    let r = {
+        let _permit = RENDERS.acquire().await.unwrap();
+        render_timeline(r).await.unwrap()
+    };
+    assert_eq!(r.chunks, 5);
+    assert_eq!(r.resumed, 0);
+    assert_eq!(r.out_file, out_file);
+    let p = ovs_media::probe(&r.out_file).await.unwrap();
+    assert!((p.duration_sec - 150.0).abs() < 0.1, "{}", p.duration_sec);
+    assert!(p.has_audio);
+    assert_eq!((p.width, p.height), (Some(960), Some(540)));
+    let (stages, last_video) = stages.await.unwrap();
+    for s in [RenderStage::Video, RenderStage::Audio, RenderStage::Mux] {
+        assert!(stages.contains(&s), "{s:?} missing from {stages:?}");
+    }
+    assert_eq!(last_video, 1.0);
+    // R22: two-pass loudnorm to -14 LUFS / -1 dBTP.
+    let (i, tp) = loudness(&r.out_file).await;
+    println!("loudness of the 150 s render: I={i} LUFS, TP={tp} dBTP");
+    assert!((i + 14.0).abs() < 1.0, "integrated loudness {i}");
+    assert!(tp <= -0.5, "true peak {tp}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resumes_an_aborted_render_without_redoing_finished_chunks() {
+    prerequisites().await;
+    let b = build(BuildOpts {
+        clips: 30,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    let (r, mut rx) = req(&b, &out_file, 30.0);
+    let cancel = r.cancel.clone();
+    let watcher = tokio::spawn(async move {
+        while let Some(p) = rx.recv().await {
+            if p.stage == RenderStage::Video && p.frac >= 2.0 / 5.0 - 1e-9 {
+                cancel.cancel();
+            }
+        }
+    });
+    let err = {
+        let _permit = RENDERS.acquire().await.unwrap();
+        render_timeline(r).await.unwrap_err()
+    };
+    watcher.await.unwrap();
+    assert!(matches!(err, RenderError::Cancelled), "{err:?}");
+    assert_eq!(err.code(), "Aborted");
+    assert!(err.to_string().to_lowercase().contains("abort"));
+    assert!(!out_file.exists());
+    // The killed ffmpeg releases its temp chunk; the guard removes it (retrying while Windows holds the file).
+    let mut left = part_files(b.root());
+    for _ in 0..100 {
+        if left.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        left = part_files(b.root());
+    }
+    assert!(left.is_empty(), "temp outputs left behind: {left:?}");
+
+    let r = render(&b, &out_file, 30.0).await.unwrap();
+    println!("after abort: {} of {} chunks resumed", r.resumed, r.chunks);
+    assert!(r.resumed >= 2, "resumed {}", r.resumed);
+    assert_eq!(r.chunks, 5);
+    assert!((duration(&r.out_file).await - 150.0).abs() < 0.1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn re_renders_with_a_different_chunk_sec_hash_mismatch_path_and_keeps_durations_right() {
+    prerequisites().await;
+    let b = build(BuildOpts {
+        clips: 8,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    let r1 = render(&b, &out_file, 30.0).await.unwrap();
+    assert_eq!(r1.chunks, 2);
+    let r2 = render(&b, &out_file, 20.0).await.unwrap();
+    assert_eq!(r2.chunks, 2);
+    assert_eq!(r2.resumed, 0);
+    let r3 = render(&b, &out_file, 7.0).await.unwrap();
+    assert_eq!(r3.chunks, 6);
+    assert_eq!(r3.resumed, 0);
+    for r in [r1, r2, r3] {
+        assert!((duration(&r.out_file).await - 40.0).abs() < 0.1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn i7_an_edit_in_the_last_chunk_re_renders_only_that_chunk() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 4,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    let r1 = render(&b, &out_file, 5.0).await.unwrap();
+    assert_eq!(r1.chunks, 4);
+    assert_eq!(r1.resumed, 0);
+
+    // Rust-only: an unchanged timeline reuses every chunk (no chunk file is rewritten).
+    let dir = b.render_dir();
+    let chunk = |i: usize| dir.join(format!("chunk-{i:04}.mp4"));
+    let before: Vec<SystemTime> = (1..=4).map(|i| mtime(&chunk(i))).collect();
+    let again = render(&b, &out_file, 5.0).await.unwrap();
+    assert_eq!((again.chunks, again.resumed), (4, 4));
+    assert_eq!(
+        (1..=4).map(|i| mtime(&chunk(i))).collect::<Vec<_>>(),
+        before
+    );
+
+    for it in b.seq_mut().tracks[0].items.iter_mut() {
+        if let Item::Clip(c) = it
+            && c.id == "c3"
+        {
+            c.version = 2;
+            c.transform.scale = 0.5;
+        }
+    }
+    let r2 = render(&b, &out_file, 5.0).await.unwrap();
+    assert_eq!(r2.chunks, 4);
+    assert_eq!(r2.resumed, 3);
+    println!(
+        "I7: unchanged re-render resumed {}/4; after the edit resumed {}/4",
+        again.resumed, r2.resumed
+    );
+    // Counted on disk: chunks 1-3 untouched, only chunk 4 rewritten.
+    let after: Vec<SystemTime> = (1..=4).map(|i| mtime(&chunk(i))).collect();
+    assert_eq!(&after[..3], &before[..3]);
+    assert_ne!(after[3], before[3]);
+    assert!((duration(&r2.out_file).await - 20.0).abs() < 0.1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renders_audio_from_many_placements_across_several_slices() {
+    prerequisites().await;
+    let b = build(BuildOpts {
+        tone_clips: 60,
+        ..Default::default()
+    });
+    let r = render(&b, &b.root().join("out.mp4"), 10.0).await.unwrap();
+    assert_eq!(r.chunks, 6);
+    let p = ovs_media::probe(&r.out_file).await.unwrap();
+    assert!((p.duration_sec - 60.0).abs() < 0.15, "{}", p.duration_sec);
+    assert!(p.has_audio);
+}
+
+const PLAIN_SCENE: &str = r#"<!doctype html>
+<html><body style="margin:0;background:transparent">
+<div id="box" style="width:100px;height:100px;background:red"></div>
+<script>
+  window.__ovs = {
+    ready: Promise.resolve(),
+    durationInFrames: 30,
+    seek: async (f) => { document.getElementById('box').style.marginLeft = f * 10 + 'px' },
+    setProps: async () => {},
+  }
+</script>
+</body></html>
+"#;
+
+/// Review Focus 2: the project lives under `내 영상 프로젝트`; a scene layer is rendered in Chrome on the way.
+#[tokio::test(flavor = "multi_thread")]
+async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_the_output() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        project_name: Some("내 영상 프로젝트"),
+        clips: 2,
+        tone: true,
+        ..Default::default()
+    });
+    let scene = b.project_dir.join("scenes").join("box.html");
+    std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    std::fs::write(&scene, PLAIN_SCENE).unwrap();
+    b.seq_mut().tracks.push(Track {
+        id: "t_v2".into(),
+        kind: TrackKind::Video,
+        name: "V2".into(),
+        muted: false,
+        items: vec![Item::Scene(SceneItem {
+            id: "s1".into(),
+            start: 0,
+            version: 1,
+            src: "scenes/box.html".into(),
+            r#in: 0,
+            duration: 30,
+            props: Map::new(),
+            transform: DEFAULT_TRANSFORM,
+        })],
+    });
+    let out_file = b.root().join("out.mp4");
+    std::fs::write(&out_file, "existing").unwrap();
+    let r = render(&b, &out_file, 5.0).await.unwrap();
+    assert_eq!(r.out_file, b.root().join("out-2.mp4"));
+    assert_eq!(std::fs::read_to_string(&out_file).unwrap(), "existing");
+    assert!((duration(&r.out_file).await - 10.0).abs() < 0.1);
+    assert_eq!(r.chunks, 2);
+    // The scene went through the scene cache inside the project.
+    let scenes: Vec<_> = std::fs::read_dir(b.project_dir.join("cache").join("scenes"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "mov"))
+        .collect();
+    assert_eq!(scenes.len(), 1);
+    let r3 = render(&b, &out_file, 5.0).await.unwrap();
+    assert_eq!(r3.out_file, b.root().join("out-3.mp4"));
+    assert_eq!(r3.resumed, 2);
+}
+
+/// Puts scene items of `scenes/box.html` (30 frames each) on a new track, writing the file; returns its path.
+fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
+    let scene = b.project_dir.join("scenes").join("box.html");
+    std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    std::fs::write(&scene, PLAIN_SCENE).unwrap();
+    let items = starts
+        .iter()
+        .enumerate()
+        .map(|(i, &start)| {
+            Item::Scene(SceneItem {
+                id: format!("s{i}"),
+                start,
+                version: 1,
+                src: "scenes/box.html".into(),
+                r#in: 0,
+                duration: 30,
+                props: Map::new(),
+                transform: DEFAULT_TRANSFORM,
+            })
+        })
+        .collect();
+    b.seq_mut().tracks.push(Track {
+        id: "t_v2".into(),
+        kind: TrackKind::Video,
+        name: "V2".into(),
+        muted: false,
+        items,
+    });
+    scene
+}
+
+/// One HTML scene: drawn, then taken from the cache with no browser launched, then drawn again once its file changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_scene_is_not_drawn_again_until_its_file_changes() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    let scene = add_scenes(&mut b, &[0]);
+    let out_file = b.root().join("out.mp4");
+    let seen = |r: &RenderOutput| (r.scenes_drawn, r.scenes_cached, r.browser_launched);
+
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!(seen(&r), (1, 0, true));
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!(seen(&r), (0, 1, false));
+    std::fs::write(
+        &scene,
+        format!(
+            "{PLAIN_SCENE}<!-- edited -->
+"
+        ),
+    )
+    .unwrap();
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!(seen(&r), (1, 0, true));
+    assert!((duration(&r.out_file).await - 5.0).abs() < 0.1);
+}
+
+/// A file the scene loads that is not part of its bundle (here a style sheet beside a single-file scene; equally a
+/// shared script or a project image) edited on disk: the next render draws the scene again and re-renders the chunk
+/// that shows it, instead of reusing the cached frames of the old file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_scene_loads_changed_on_disk_draws_it_again() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    let scene = add_scenes(&mut b, &[0]);
+    std::fs::write(
+        &scene,
+        PLAIN_SCENE.replace(
+            "<html>",
+            "<html><head><link rel=\"stylesheet\" href=\"/scenes/box.css\"></head>",
+        ),
+    )
+    .unwrap();
+    let css = scene.with_file_name("box.css");
+    std::fs::write(&css, "#box { background: blue !important }").unwrap();
+    let out_file = b.root().join("out.mp4");
+    let seen = |r: &RenderOutput| (r.scenes_drawn, r.scenes_cached, r.resumed);
+
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!(seen(&r), (1, 0, 0));
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!(seen(&r), (0, 1, 1));
+    std::fs::write(&css, "#box { background: lime !important }").unwrap();
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!(seen(&r), (1, 0, 0));
+}
+
+/// `prepare_scene` + `render_prepared` name the cache file as `render_scene` always has (the TS key):
+/// sha(bundle hash, stable props, fps, output size, layout size, length, frame range).
+#[tokio::test(flavor = "multi_thread")]
+async fn prepared_scenes_keep_the_scene_cache_key() {
+    let runtime = ovs_render::scene::scene_runtime_path();
+    let tmp = TempDir::new();
+    let proj = tmp.0.join("p");
+    std::fs::create_dir_all(proj.join("scenes")).unwrap();
+    std::fs::write(proj.join("scenes").join("box.html"), PLAIN_SCENE).unwrap();
+    let props = serde_json::json!({"b": 1, "a": "x"});
+    let req = || {
+        let mut r = SceneRenderReq::new(&proj, "scenes/box.html", 30.0, 640, 360, 10);
+        r.props = props.clone();
+        r.runtime_js = Some(runtime.clone());
+        r
+    };
+    let p = prepare_scene(req()).await.unwrap();
+    assert!(!p.is_cached().await);
+    let out = render_prepared(p).await.unwrap();
+    assert!(!out.cached);
+
+    let bundle = bundle_scene(&proj, "scenes/box.html", &runtime)
+        .await
+        .unwrap();
+    let parts = [
+        bundle.hash.clone(),
+        stable_stringify(&props),
+        "30".into(),
+        "640x360".into(),
+        "layout 640x360".into(),
+        "10".into(),
+        "frames 0+10".into(),
+    ];
+    let key = sha(&parts.iter().map(|s| s.as_bytes()).collect::<Vec<_>>());
+    let file = proj.join("cache").join("scenes").join(format!("{key}.mov"));
+    assert_eq!(out.out_file, file);
+
+    let again = render_scene(req()).await.unwrap();
+    assert!(again.cached);
+    assert_eq!(again.out_file, file);
+    assert!(prepare_scene(req()).await.unwrap().is_cached().await);
+}
+
+/// Two items of one scene both count as work before drawing; the second comes from the cache the first just filled,
+/// and its share is reported done then, not left for the stage's end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scene_found_in_the_cache_while_drawing_still_moves_the_bar() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    add_scenes(&mut b, &[0, 60]);
+    let out_file = b.root().join("out.mp4");
+    let (r, mut rx) = req(&b, &out_file, 60.0);
+    let events = tokio::spawn(async move {
+        let mut v = vec![];
+        while let Some(p) = rx.recv().await {
+            v.push(p);
+        }
+        v
+    });
+    let r = {
+        let _permit = RENDERS.acquire().await.unwrap();
+        render_timeline(r).await.unwrap()
+    };
+    assert_eq!((r.scenes_drawn, r.scenes_cached), (1, 1));
+    let scenes: Vec<Progress> = events
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.stage == RenderStage::Scenes)
+        .collect();
+    assert!(scenes.len() >= 3, "{scenes:?}");
+    // The event before the stage's own end already has the scenes whole.
+    assert_eq!(scenes[scenes.len() - 2].frac, 1.0, "{scenes:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fails_early_with_a_preflight_error_listing_missing_assets() {
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    b.state.project.assets.get_mut("v").unwrap().path = "media/gone.mp4".into();
+    let err = render(&b, &b.root().join("o.mp4"), 60.0).await.unwrap_err();
+    assert_eq!(err.code(), "Preflight");
+    match err {
+        RenderError::Preflight { errors, .. } => assert_eq!(
+            errors,
+            vec![PreflightError::MissingMedia {
+                assets: vec!["v".into()]
+            }]
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+// --- compose.int.test.ts ---------------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
+    let enc = prerequisites().await;
+    let tmp = TempDir::new();
+    let (mut project, mut sequence) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            ..Default::default()
+        },
+    );
+    let bars = fixtures()
+        .join("bars-5s.mp4")
+        .to_string_lossy()
+        .into_owned();
+    let tone = fixtures()
+        .join("tone-3s.wav")
+        .to_string_lossy()
+        .into_owned();
+    project
+        .assets
+        .insert("v".into(), asset("v", &bars, AssetKind::Video, 150));
+    project
+        .assets
+        .insert("a".into(), asset("a", &tone, AssetKind::Audio, 90));
+    let mut c1 = clip("c1", 0, "v", 90);
+    if let Item::Clip(c) = &mut c1 {
+        c.transform.scale = 0.8;
+        c.transform.rotation = 5.0;
+        c.transform.opacity = 0.9;
+    }
+    sequence.tracks[0].items.push(c1);
+    let mut m1 = clip("m1", 0, "a", 90);
+    if let Item::Clip(c) = &mut m1 {
+        c.volume_db = -6.0;
+    }
+    sequence.tracks[1].items.push(m1);
+    for (id, start, text) in [
+        ("k1", 0, "a:b 'c'"),
+        ("k2", 45, "안녕하세요, 100% 한글; [테스트]"),
+    ] {
+        sequence.tracks[2].items.push(Item::Caption(CaptionItem {
+            id: id.into(),
+            start,
+            version: 1,
+            duration: 45,
+            text: text.into(),
+            style: "default".into(),
+        }));
+    }
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let range = Range { start: 0, end: 90 };
+    let layers = resolve_timeline(&state, &seq_id, range, "").unwrap();
+    let p = *preset("preview").unwrap();
+    let g = build_graph(
+        &layers,
+        &GraphOptions {
+            fps: 30.0,
+            width: p.width as f64,
+            height: p.height as f64,
+            range,
+            use_proxies: false,
+            scene_files: Default::default(),
+            project_width: Some(state.project.width as f64),
+            project_height: Some(state.project.height as f64),
+            sample_rate: None,
+            font_file: None,
+            only: None,
+            alpha_files: Default::default(),
+        },
+    )
+    .unwrap();
+    let script = tmp.0.join("filter.txt");
+    std::fs::write(&script, &g.filter).unwrap();
+    let out = tmp.0.join("out.mp4");
+    let mut args: Vec<OsString> = vec!["-y".into(), "-hide_banner".into()];
+    args.extend(g.inputs.iter().flatten().map(OsString::from));
+    args.extend(["-/filter_complex".into(), script.into_os_string()]);
+    args.extend(
+        ["-map", &g.video_out, "-map", &g.audio_out]
+            .iter()
+            .map(OsString::from),
+    );
+    args.extend(p.video_args(&enc).unwrap().into_iter().map(OsString::from));
+    args.extend(p.audio_args.iter().map(OsString::from));
+    args.push(out.clone().into_os_string());
+    {
+        let _permit = RENDERS.acquire().await.unwrap();
+        ovs_media::run(
+            &ovs_media::ffmpeg_path().unwrap(),
+            &args,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    }
+    let pr = ovs_media::probe(&out).await.unwrap();
+    assert!(
+        pr.duration_sec > 2.95 && pr.duration_sec < 3.05,
+        "{}",
+        pr.duration_sec
+    );
+    assert!(pr.has_audio);
+    assert_eq!((pr.width, pr.height), (Some(960), Some(540)));
+}
+
+// --- playbook.test.ts --------------------------------------------------------------------------------------
+
+/// `<!-- example:NAME -->` followed by a fenced block: NAME -> code.
+fn examples(md: &str) -> Vec<(String, String)> {
+    let md = md.replace("\r\n", "\n");
+    let mut out = vec![];
+    let mut rest = md.as_str();
+    while let Some(at) = rest.find("<!-- example:") {
+        rest = &rest[at + "<!-- example:".len()..];
+        let Some(end) = rest.find(" -->\n```") else {
+            continue;
+        };
+        let name = rest[..end].to_string();
+        let after = &rest[end + " -->\n```".len()..];
+        let Some(nl) = after.find('\n') else { continue };
+        let lang = &after[..nl];
+        if lang.is_empty() || !lang.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let body = &after[nl + 1..];
+        let Some(close) = body.find("\n```") else {
+            continue;
+        };
+        out.push((name, body[..close].to_string()));
+    }
+    out
+}
+
+/// The agent guide's topic files (playbooks/guide), where its code examples live.
+fn skill_md() -> String {
+    let mut files: Vec<_> = std::fs::read_dir(repo_root().join("playbooks/guide"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+}
+
+#[test]
+fn contains_both_examples() {
+    let mut names: Vec<String> = examples(&skill_md()).into_iter().map(|e| e.0).collect();
+    names.sort();
+    assert_eq!(names, ["lower-third.html", "title-card.tsx"]);
+}
+
+async fn renders_example(name: &str) {
+    let runtime = repo_root().join("packages/scene/dist/scene-runtime.js");
+    assert!(
+        runtime.is_file(),
+        "scene runtime missing: run `pnpm --filter @ovs/scene build`"
+    );
+    ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG");
+    let src = examples(&skill_md())
+        .into_iter()
+        .find(|e| e.0 == name)
+        .unwrap()
+        .1;
+    let tmp = TempDir::new();
+    let proj = tmp.0.join("ovs-playbook");
+    std::fs::create_dir_all(proj.join("scenes")).unwrap();
+    std::fs::write(proj.join("scenes").join(name), src).unwrap();
+    let r = render_scene(SceneRenderReq::new(
+        &proj,
+        format!("scenes/{name}"),
+        30.0,
+        640,
+        360,
+        10,
+    ))
+    .await
+    .unwrap();
+    assert!(r.out_file.is_file());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renders_title_card_tsx_10_frames() {
+    renders_example("title-card.tsx").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renders_lower_third_html_10_frames() {
+    renders_example("lower-third.html").await;
+}
+
+// --- VFX spec: a mask applied in the real render ----------------------------------------------------------
+
+async fn ffmpeg_make(args: &[&str], out: &Path) {
+    let mut a: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    a.extend(args.iter().map(OsString::from));
+    a.push(out.as_os_str().to_owned());
+    ovs_media::run(&ovs_media::ffmpeg_path().unwrap(), &a, Default::default())
+        .await
+        .unwrap();
+}
+
+/// The RGB of one pixel of `file` at `t` seconds (x, y in 0..1 of the frame).
+async fn pixel(file: &Path, t: f64, x: f64, y: f64) -> [u8; 3] {
+    let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-ss", &t.to_string(), "-i"])
+        .arg(file)
+        .args([
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-vf",
+            "scale=100:100",
+            "-",
+        ])
+        .output()
+        .unwrap();
+    let (px, py) = ((x * 99.0) as usize, (y * 99.0) as usize);
+    let i = (py * 100 + px) * 3;
+    [out.stdout[i], out.stdout[i + 1], out.stdout[i + 2]]
+}
+
+/// Red (masked: left half kept, for source 0–1 s) over blue; 2 s rendered.
+async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
+    let (red, blue, mask) = (
+        tmp.0.join("빨강 red.mp4"),
+        tmp.0.join("blue.mp4"),
+        tmp.0.join("mask 마스크.mkv"),
+    );
+    let enc_args = ["-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p"];
+    ffmpeg_make(
+        &[
+            &["-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=2"][..],
+            &enc_args,
+        ]
+        .concat(),
+        &red,
+    )
+    .await;
+    ffmpeg_make(
+        &[
+            &["-f", "lavfi", "-i", "color=c=blue:s=320x180:r=30:d=2"][..],
+            &enc_args,
+        ]
+        .concat(),
+        &blue,
+    )
+    .await;
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=160x180:r=30:d=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x180:r=30:d=1",
+            "-filter_complex",
+            "[0][1]hstack,format=gray",
+            "-c:v",
+            "ffv1",
+        ],
+        &mask,
+    )
+    .await;
+    let (mut project, mut sequence) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            ..Default::default()
+        },
+    );
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    project
+        .assets
+        .insert("r".into(), asset("r", &s(&red), AssetKind::Video, 60));
+    project
+        .assets
+        .insert("b".into(), asset("b", &s(&blue), AssetKind::Video, 60));
+    let mut k = asset("k", &s(&mask), AssetKind::Video, 30);
+    k.role = Some("mask".into());
+    k.of = Some("r".into());
+    k.mask_from_sec = Some(0.0);
+    k.mask_to_sec = Some(1.0);
+    project.assets.insert("k".into(), k);
+    sequence.tracks[0].items.push(clip("blue", 0, "b", 60));
+    let mut top = clip("red", 0, "r", 60);
+    if let Item::Clip(c) = &mut top {
+        c.mask = Some(ovs_project::Mask {
+            asset: "k".into(),
+            invert: false,
+            feather: 0.0,
+            grow: 0.0,
+        });
+    }
+    sequence.tracks.insert(
+        1,
+        Track {
+            id: "tv2".into(),
+            kind: TrackKind::Video,
+            name: "V2".into(),
+            muted: false,
+            items: vec![top],
+        },
+    );
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let range = Range { start: 0, end: 60 };
+    let layers = resolve_timeline(&state, &seq_id, range, "").unwrap();
+    let p = *preset("preview").unwrap();
+    let g = build_graph(
+        &layers,
+        &GraphOptions {
+            fps: 30.0,
+            width: p.width as f64,
+            height: p.height as f64,
+            range,
+            use_proxies: false,
+            scene_files: Default::default(),
+            project_width: Some(state.project.width as f64),
+            project_height: Some(state.project.height as f64),
+            sample_rate: None,
+            font_file: None,
+            only: Some(ovs_render::compose::graph::Only::Video),
+            alpha_files: Default::default(),
+        },
+    )
+    .unwrap();
+    let script = tmp.0.join("filter.txt");
+    std::fs::write(&script, &g.filter).unwrap();
+    let out = tmp.0.join("masked.mp4");
+    let mut args: Vec<OsString> = vec!["-y".into(), "-hide_banner".into()];
+    args.extend(g.inputs.iter().flatten().map(OsString::from));
+    args.extend([
+        "-/filter_complex".into(),
+        script.into_os_string(),
+        "-map".into(),
+        g.video_out.clone().into(),
+    ]);
+    args.extend(p.video_args(enc).unwrap().into_iter().map(OsString::from));
+    args.push(out.clone().into_os_string());
+    let _permit = RENDERS.acquire().await.unwrap();
+    ovs_media::run(
+        &ovs_media::ffmpeg_path().unwrap(),
+        &args,
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    out
+}
+
+fn near(c: [u8; 3], want: [u8; 3]) -> bool {
+    c.iter()
+        .zip(want)
+        .all(|(a, b)| (*a as i32 - b as i32).abs() < 60)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn masked_clip_renders_transparent_outside_mask() {
+    let enc = prerequisites().await;
+    let tmp = TempDir::new();
+    let out = render_masked(&tmp, &enc).await;
+    let (left, right) = (
+        pixel(&out, 0.5, 0.25, 0.5).await,
+        pixel(&out, 0.5, 0.75, 0.5).await,
+    );
+    assert!(near(left, [255, 0, 0]), "left {left:?}");
+    assert!(near(right, [0, 0, 255]), "right {right:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mask_outside_range_is_black() {
+    let enc = prerequisites().await;
+    let tmp = TempDir::new();
+    let out = render_masked(&tmp, &enc).await;
+    // Past the mask's 1 s nothing of the red clip is kept: blue shows everywhere.
+    let left = pixel(&out, 1.5, 0.25, 0.5).await;
+    assert!(near(left, [0, 0, 255]), "left {left:?}");
+}
+
+// --- Spec 2026-12-12: a blur item in the real render ---------------------------------------------------------
+
+/// White left half, black right half (2 s), with a blur item of `kind` over the middle from 0.5 s to 1.5 s on a
+/// track above; rendered at the preview size through the real graph.
+async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x: f64) -> PathBuf {
+    let src = tmp.0.join("반반 half.mp4");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=160x180:r=30:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x180:r=30:d=2",
+            "-filter_complex",
+            "[0][1]hstack,format=yuv420p",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "2",
+        ],
+        &src,
+    )
+    .await;
+    let (mut project, mut sequence) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            ..Default::default()
+        },
+    );
+    project.assets.insert(
+        "h".into(),
+        asset("h", &src.to_string_lossy(), AssetKind::Video, 60),
+    );
+    sequence.tracks[0].items.push(clip("half", 0, "h", 60));
+    sequence.tracks.insert(
+        1,
+        Track {
+            id: "tb".into(),
+            kind: TrackKind::Video,
+            name: "Blur".into(),
+            muted: false,
+            items: vec![Item::Blur(ovs_project::BlurItem {
+                id: "b".into(),
+                start: 15,
+                version: 1,
+                duration: 30,
+                region: ovs_project::BlurRegion {
+                    x,
+                    y: 340.0,
+                    w: 400.0,
+                    h: 400.0,
+                },
+                kind,
+                strength: 100.0,
+            })],
+        },
+    );
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let range = Range { start: 0, end: 60 };
+    let layers = resolve_timeline(&state, &seq_id, range, "").unwrap();
+    let p = *preset("preview").unwrap();
+    let g = build_graph(
+        &layers,
+        &GraphOptions {
+            fps: 30.0,
+            width: p.width as f64,
+            height: p.height as f64,
+            range,
+            use_proxies: false,
+            scene_files: Default::default(),
+            project_width: Some(state.project.width as f64),
+            project_height: Some(state.project.height as f64),
+            sample_rate: None,
+            font_file: None,
+            only: Some(ovs_render::compose::graph::Only::Video),
+            alpha_files: Default::default(),
+        },
+    )
+    .unwrap();
+    let script = tmp.0.join("filter.txt");
+    std::fs::write(&script, &g.filter).unwrap();
+    let out = tmp.0.join("blurred.mp4");
+    let mut args: Vec<OsString> = vec!["-y".into(), "-hide_banner".into()];
+    args.extend(g.inputs.iter().flatten().map(OsString::from));
+    args.extend([
+        "-/filter_complex".into(),
+        script.into_os_string(),
+        "-map".into(),
+        g.video_out.clone().into(),
+    ]);
+    args.extend(p.video_args(enc).unwrap().into_iter().map(OsString::from));
+    args.push(out.clone().into_os_string());
+    let _permit = RENDERS.acquire().await.unwrap();
+    ovs_media::run(
+        &ovs_media::ffmpeg_path().unwrap(),
+        &args,
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blur_item_blurs_its_rectangle_for_its_time_only() {
+    let enc = prerequisites().await;
+    let tmp = TempDir::new();
+    let out = render_blurred(&tmp, &enc, ovs_project::BlurKind::Blur, 760.0).await;
+    // Just left of the edge, inside the rectangle: white before, smeared towards grey while the blur runs.
+    let before = pixel(&out, 0.2, 0.47, 0.5).await;
+    let during = pixel(&out, 1.0, 0.47, 0.5).await;
+    let after = pixel(&out, 1.8, 0.47, 0.5).await;
+    assert!(before[0] > 240, "before {before:?}");
+    assert!(during[0] < 225 && during[0] > 100, "during {during:?}");
+    assert!(after[0] > 240, "after {after:?}");
+    // Outside the rectangle (above it) the edge stays sharp while it runs.
+    let above = pixel(&out, 1.0, 0.47, 0.15).await;
+    assert!(above[0] > 240, "above {above:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pixelate_item_turns_its_rectangle_into_blocks() {
+    let enc = prerequisites().await;
+    let tmp = TempDir::new();
+    let out = render_blurred(&tmp, &enc, ovs_project::BlurKind::Pixelate, 730.0).await;
+    // Blocks of 50 px (100 at the project size) from the crop's left edge at 364 px: the block 464..514 holds 16
+    // white and 34 black columns, so while it runs a white pixel just left of the edge turns dark grey.
+    let before = pixel_at(&out, 0.2, 475, 270).await;
+    let during = pixel_at(&out, 1.0, 475, 270).await;
+    assert!(before[0] > 240, "before {before:?}");
+    assert!(during[0] > 30 && during[0] < 160, "during {during:?}");
+    // The block 414..464 is all white and stays white.
+    let white = pixel_at(&out, 1.0, 440, 270).await;
+    assert!(white[0] > 240, "white {white:?}");
+}
+
+/// The RGB of the pixel at (x, y) of `file` at `t` seconds, at the file's own size.
+async fn pixel_at(file: &Path, t: f64, x: u32, y: u32) -> [u8; 3] {
+    let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-ss", &t.to_string(), "-i"])
+        .arg(file)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &format!("format=rgb24,crop=1:1:{x}:{y}"),
+        ])
+        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        .output()
+        .unwrap();
+    [out.stdout[0], out.stdout[1], out.stdout[2]]
+}

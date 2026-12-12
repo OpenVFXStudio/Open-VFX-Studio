@@ -1,0 +1,77 @@
+{
+ "id": "diffusers/controlnet-canny-sdxl-1.0",
+ "sha": "eb115a19a10d14909256db740ed109532ab1483c",
+ "gated": false,
+ "library_name": "diffusers",
+ "downloads": 47640,
+ "pipeline_tag": "text-to-image",
+ "tags": [
+  "diffusers",
+  "safetensors",
+  "stable-diffusion-xl",
+  "stable-diffusion-xl-diffusers",
+  "text-to-image",
+  "base_model:runwayml/stable-diffusion-v1-5",
+  "base_model:finetune:runwayml/stable-diffusion-v1-5",
+  "license:openrail++",
+  "region:us"
+ ],
+ "cardData": {
+  "license": "openrail++",
+  "base_model": "runwayml/stable-diffusion-v1-5"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1824
+  },
+  {
+   "rfilename": "README.md",
+   "size": 3580
+  },
+  {
+   "rfilename": "config.json",
+   "size": 1309
+  },
+  {
+   "rfilename": "diffusion_pytorch_model.bin",
+   "size": 5004438321
+  },
+  {
+   "rfilename": "diffusion_pytorch_model.fp16.bin",
+   "size": 2502401039
+  },
+  {
+   "rfilename": "diffusion_pytorch_model.fp16.safetensors",
+   "size": 2502139136
+  },
+  {
+   "rfilename": "diffusion_pytorch_model.safetensors",
+   "size": 5004167864
+  },
+  {
+   "rfilename": "out_bird.png",
+   "size": 6935069
+  },
+  {
+   "rfilename": "out_couple.png",
+   "size": 7286999
+  },
+  {
+   "rfilename": "out_hug_lab_7.png",
+   "size": 1967716
+  },
+  {
+   "rfilename": "out_room.png",
+   "size": 6420362
+  },
+  {
+   "rfilename": "out_tornado.png",
+   "size": 8511428
+  },
+  {
+   "rfilename": "out_women.png",
+   "size": 7586978
+  }
+ ]
+}

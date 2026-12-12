@@ -1,0 +1,374 @@
+// Edit history, agent runs and per-run undo. Pure and browser-safe: imports only ./ops and ./schema.
+import { applyOps, inversePhase, type Actor, type Op, type OpState, type RestoreEntry } from './ops.js'
+import { newId, type Item } from './schema.js'
+
+export type UndoTarget = { runId: string } | { entryId: string }
+
+export type Entry = {
+  id: string
+  actor: Actor
+  runId: string | null
+  description: string
+  ops: Op[]
+  inverse: Op[]
+  /** itemId → version after this entry (from applyOps). */
+  touched: Record<string, number>
+  at: string
+  undone: boolean
+  /** Set on the entry that records an undo: what it undid. */
+  undoOf?: UndoTarget
+}
+
+/** An entry without its ops (I6): what lists and the UI need. */
+export type EntrySummary = Omit<Entry, 'ops' | 'inverse' | 'touched'>
+
+export type Run = { id: string; actor: Actor; description: string; startedAt: string; endedAt: string | null }
+
+/**
+ * One line of the append-only history log (I6, history/history.jsonl): a new entry, a run's current state (the
+ * latest line for a run id wins), or entries marked undone.
+ */
+export type HistoryRecord = { t: 'entry'; entry: Entry } | { t: 'run'; run: Run } | { t: 'undone'; ids: string[] }
+
+export function summarize(e: Entry): EntrySummary {
+  const { ops: _o, inverse: _i, touched: _t, ...rest } = e
+  return structuredClone(rest)
+}
+
+export type UndoPlan = { ops: Op[]; conflicts: string[] }
+
+/** What the target did to one item, merged over all its entries (oldest first). */
+type ItemTrail = {
+  sequence: string
+  /** State before the target's first touch; null = the target created the item. */
+  first: { track: string; item: Item } | null
+  /** Version after the target's last touch; undefined = the target's last touch deleted it. */
+  last: number | undefined
+  /** Highest version the item ever had inside the target (keeps re-created items monotonic, R14). */
+  maxVersion: number
+  /** Index in the history of the target's first entry touching the item. */
+  firstIndex: number
+  /** Someone outside the target wrote the item after the target first touched it. */
+  interfered: boolean
+}
+
+/** Item ids an entry wrote: its `touched` plus every id its inverse restores (covers deletes). */
+function idsWritten(e: Entry): string[] {
+  const ids = Object.keys(e.touched)
+  for (const op of e.inverse) if (op.op === 'restoreItems') for (const r of op.items) ids.push(r.id)
+  return ids
+}
+
+export class History {
+  private readonly list: Entry[]
+  private readonly runList: Run[]
+  private readonly byId = new Map<string, Entry>()
+  /** Changes not yet handed out by drain() (the persistence log). */
+  private log: HistoryRecord[] = []
+
+  constructor(entries: Entry[] = [], runs: Run[] = []) {
+    this.list = structuredClone(entries)
+    this.runList = structuredClone(runs)
+    for (const e of this.list) this.byId.set(e.id, e)
+  }
+
+  /** Rebuilds a history from its log lines (later lines win). */
+  static fromRecords(records: Iterable<HistoryRecord>): History {
+    const h = new History()
+    const runs = new Map<string, Run>()
+    for (const r of records) {
+      if (r.t === 'entry') {
+        if (h.byId.has(r.entry.id)) continue
+        h.list.push(r.entry)
+        h.byId.set(r.entry.id, r.entry)
+      } else if (r.t === 'run') runs.set(r.run.id, r.run)
+      else for (const id of r.ids) {
+        const e = h.byId.get(id)
+        if (e) e.undone = true
+      }
+    }
+    h.runList.push(...runs.values())
+    return h
+  }
+
+  /** Every line needed to rebuild this history from scratch (runs first). */
+  snapshotRecords(): HistoryRecord[] {
+    return [...this.runList.map((run): HistoryRecord => ({ t: 'run', run: structuredClone(run) })), ...this.list.map((entry): HistoryRecord => ({ t: 'entry', entry: structuredClone(entry) }))]
+  }
+
+  /** The changes since the last drain, oldest first, for an append-only log. */
+  drain(): HistoryRecord[] {
+    const out = this.log
+    this.log = []
+    return out
+  }
+
+  beginRun(actor: Actor, description: string): Run {
+    const run: Run = { id: newId('r'), actor: { ...actor }, description, startedAt: new Date().toISOString(), endedAt: null }
+    this.runList.push(run)
+    this.log.push({ t: 'run', run: { ...run } })
+    return { ...run }
+  }
+
+  endRun(runId: string): void {
+    const run = this.runList.find((r) => r.id === runId)
+    if (!run) throw new Error(`run ${runId} not found`)
+    if (run.endedAt === null) {
+      run.endedAt = new Date().toISOString()
+      this.log.push({ t: 'run', run: { ...run } })
+    }
+  }
+
+  /** Records an applied batch. An undo is recorded like any other edit (description `Undo: …`, `undoOf` set). */
+  record(entry: Omit<Entry, 'id' | 'at' | 'undone'>): Entry {
+    if (entry.runId !== null && !this.runList.some((r) => r.id === entry.runId)) throw new Error(`run ${entry.runId} not found`)
+    const e: Entry = { ...structuredClone(entry), id: newId('h'), at: new Date().toISOString(), undone: false }
+    this.list.push(e)
+    this.byId.set(e.id, e)
+    this.log.push({ t: 'entry', entry: structuredClone(e) })
+    return structuredClone(e)
+  }
+
+  entries(): Entry[] {
+    return structuredClone(this.list)
+  }
+
+  /** All entries without their ops (cheap; I6). */
+  summaries(): EntrySummary[] {
+    return this.list.map(summarize)
+  }
+
+  /** One entry by id (a copy), or undefined. */
+  entry(id: string): Entry | undefined {
+    const e = this.byId.get(id)
+    return e && structuredClone(e)
+  }
+
+  runs(): Run[] {
+    return structuredClone(this.runList)
+  }
+
+  /**
+   * Ops that undo the target as one unit, merged per item over all the target's entries: each item
+   * goes back to the state before the target first touched it (`put`, absent = delete), guarded by
+   * `expect` = the newest version the target left it at, in ONE atomic restoreItems. Versions only
+   * climb, so replaying each entry's inverse in turn would fail; merging avoids that.
+   *
+   * Entries already undone count as part of the target together with the entries that undid them:
+   * their item versions are "ours", while their non-item effects cancel out and are skipped.
+   *
+   * An item is a conflict (dropped from the plan, listed in `conflicts`) when someone else wrote it
+   * after the target first touched it: another history entry wrote that id (between or after the
+   * target's entries), an entry of the target found it at a version its previous entry did not
+   * leave, its current version differs from the newest the target recorded (or it is gone), or the
+   * target deleted it and the id exists again.
+   *
+   * With `state` (the current project), non-item effects are guarded too (R35, see guardNonItem).
+   */
+  undoPlan(target: UndoTarget, currentVersions: (itemId: string) => number | undefined, state?: OpState): UndoPlan {
+    const own = this.targetEntries(target)
+    if (own.every((e) => e.undone)) return { ops: [], conflicts: [] }
+    const undoneIds = new Set(own.filter((e) => e.undone).map((e) => e.id))
+    const undoers = this.list.filter((e) => e.undoOf !== undefined && this.undoesAny(e.undoOf, undoneIds))
+    const chain = [...own, ...undoers].sort((a, b) => this.list.indexOf(a) - this.list.indexOf(b))
+
+    // Items, oldest first.
+    const trails = new Map<string, ItemTrail>()
+    for (const e of chain) {
+      const index = this.list.indexOf(e)
+      for (const op of e.inverse) {
+        if (op.op !== 'restoreItems') continue
+        for (const r of op.items) {
+          const last = e.touched[r.id]
+          let t = trails.get(r.id)
+          if (!t) {
+            t = { sequence: r.sequence, first: r.put ? structuredClone(r.put) : null, last, maxVersion: 0, firstIndex: index, interfered: false }
+            trails.set(r.id, t)
+          } else if (t.last === undefined ? r.put !== undefined : r.put?.item.version !== t.last) {
+            // This entry found the item in a state the target's previous entry did not leave it in:
+            // someone else wrote it in between (even if that write is not in this history).
+            t.interfered = true
+          }
+          t.last = last
+          t.maxVersion = Math.max(t.maxVersion, r.put?.item.version ?? 0, last ?? 0)
+        }
+      }
+    }
+
+    // Any other entry that wrote the item after the target first touched it is someone else's edit,
+    // even if versions happen to line up again (an id deleted and re-added restarts at version 1).
+    const inChain = new Set(chain)
+    const from = Math.min(...[...trails.values()].map((t) => t.firstIndex))
+    for (let i = from + 1; i < this.list.length; i++) {
+      const e = this.list[i]!
+      if (inChain.has(e)) continue
+      for (const id of idsWritten(e)) {
+        const t = trails.get(id)
+        if (t && i > t.firstIndex) t.interfered = true
+      }
+    }
+
+    const items: RestoreEntry[] = []
+    const conflicts: string[] = []
+    for (const [id, t] of trails) {
+      const now = currentVersions(id)
+      if (t.interfered) {
+        conflicts.push(id)
+        continue
+      }
+      if (t.last !== undefined) {
+        if (now !== t.last) {
+          conflicts.push(id)
+          continue
+        }
+        const e: RestoreEntry = { sequence: t.sequence, id, expect: t.last }
+        if (t.first) e.put = t.first
+        items.push(e)
+      } else if (t.first) {
+        if (now !== undefined) {
+          conflicts.push(id)
+          continue
+        }
+        // Re-created at maxVersion + 1, above any version the id had before (R14, R17).
+        items.push({ sequence: t.sequence, id, put: { track: t.first.track, item: { ...t.first.item, version: t.maxVersion } } })
+      }
+      // else: created and deleted inside the target; nothing to undo.
+    }
+
+    // Non-item ops of entries still in effect, newest entry first (each inverse is already reversed).
+    const before: Op[] = []
+    const after: Op[] = []
+    for (const e of [...own].reverse()) {
+      if (e.undone) continue
+      for (const op of e.inverse) {
+        if (op.op === 'restoreItems') continue
+        ;(inversePhase(op) === 'after' ? after : before).push(structuredClone(op))
+      }
+    }
+    const restore: Op | null = items.length ? { op: 'restoreItems', items } : null
+    if (!state) return { ops: restore ? [...before, restore, ...after] : [...before, ...after], conflicts }
+    return this.guardNonItem(own, inChain, before, restore, after, conflicts, state)
+  }
+
+  /**
+   * R35: a non-item inverse whose target changed since the target's entries is a conflict, listed as
+   * `<kind>:<id>` and left out of the plan (so `force` skips it instead of failing the whole undo):
+   *  - a comment that an entry outside the target wrote afterwards (status/resolution changed since, e.g. the
+   *    agent resolved it or Send to agent marked it sent);
+   *  - a sequence in which an entry outside the target edited anything afterwards;
+   *  - any inverse that no longer applies to the current state once the items are restored (a track that is not
+   *    empty, an asset still used by an item, an id that exists again, ...). Checked by applying the plan op by
+   *    op to a scratch copy of `state`.
+   */
+  private guardNonItem(own: Entry[], inChain: Set<Entry>, before: Op[], restore: Op | null, after: Op[], conflicts: string[], state: OpState): UndoPlan {
+    const live = own.filter((e) => !e.undone)
+    const from = live.length ? Math.min(...live.map((e) => this.list.indexOf(e))) : this.list.length
+    const foreignComments = new Set<string>()
+    const foreignSeqs = new Set<string>()
+    const foreignTracks = new Set<string>()
+    for (let i = from + 1; i < this.list.length; i++) {
+      const e = this.list[i]!
+      if (inChain.has(e)) continue
+      for (const op of e.ops) {
+        if (op.op === 'setComment' || op.op === 'removeComment') foreignComments.add(op.comment)
+        else if (op.op === 'addComment' && op.comment.id) foreignComments.add(op.comment.id)
+        else if (op.op === 'setTrack') foreignTracks.add(op.track)
+        if (op.op === 'restoreItems') for (const r of op.items) foreignSeqs.add(r.sequence)
+        else if ('sequence' in op && typeof op.sequence === 'string') foreignSeqs.add(op.sequence)
+      }
+    }
+    const label = (op: Op): string => {
+      switch (op.op) {
+        case 'setComment':
+        case 'removeComment':
+          return `comment:${op.comment}`
+        case 'addComment':
+          return `comment:${op.comment.id ?? '?'}`
+        case 'addTrack':
+          return `track:${op.id ?? '?'}`
+        case 'removeTrack':
+        case 'setTrack':
+          return `track:${op.track}`
+        case 'addMarker':
+          return `marker:${op.marker.id ?? '?'}`
+        case 'removeMarker':
+          return `marker:${op.marker}`
+        case 'addSequence':
+          return `sequence:${op.sequence.id}`
+        case 'removeSequence':
+          return `sequence:${op.sequence}`
+        case 'addAsset':
+          return `asset:${op.asset.id}`
+        case 'removeAsset':
+        case 'setAsset':
+          return `asset:${op.asset}`
+        case 'setLookPin':
+        case 'removeLookPin':
+          return `look:${op.look}`
+        case 'setTechniquePin':
+        case 'removeTechniquePin':
+          return `technique:${op.technique}`
+        case 'setStylePin':
+          return `style:${op.style}`
+        default:
+          return op.op
+      }
+    }
+    const changedSince = (op: Op): boolean =>
+      ((op.op === 'setComment' || op.op === 'removeComment') && foreignComments.has(op.comment)) ||
+      (op.op === 'removeSequence' && foreignSeqs.has(op.sequence)) ||
+      (op.op === 'setTrack' && foreignTracks.has(op.track))
+
+    const SIM: Actor = { kind: 'human', name: '' }
+    let cur = state
+    let simulate = true
+    const keep = (list: Op[]): Op[] =>
+      list.filter((op) => {
+        let ok = !changedSince(op)
+        if (ok && simulate) {
+          const r = applyOps(cur, [op], SIM, new Map())
+          if (r.ok) cur = r.state
+          else ok = false
+        }
+        if (!ok) conflicts.push(label(op))
+        return ok
+      })
+    const b = keep(before)
+    if (restore) {
+      const r = applyOps(cur, [restore], SIM, new Map())
+      // If the items cannot be restored the real apply reports that; the after-phase cannot be judged then.
+      if (r.ok) cur = r.state
+      else simulate = false
+    }
+    const a = keep(after)
+    return { ops: restore ? [...b, restore, ...a] : [...b, ...a], conflicts }
+  }
+
+  /** Marks the target's entries undone; returns the summaries of the entries that changed. */
+  markUndone(target: UndoTarget): EntrySummary[] {
+    const changed = this.targetEntries(target).filter((e) => !e.undone)
+    for (const e of changed) e.undone = true
+    if (changed.length) this.log.push({ t: 'undone', ids: changed.map((e) => e.id) })
+    return changed.map(summarize)
+  }
+
+  toJSON(): { entries: Entry[]; runs: Run[] } {
+    return { entries: this.entries(), runs: this.runs() }
+  }
+
+  /** The live entries of a target, oldest first. */
+  private targetEntries(target: UndoTarget): Entry[] {
+    if ('runId' in target) {
+      if (!this.runList.some((r) => r.id === target.runId)) throw new Error(`run ${target.runId} not found`)
+      return this.list.filter((e) => e.runId === target.runId)
+    }
+    const e = this.byId.get(target.entryId)
+    if (!e) throw new Error(`entry ${target.entryId} not found`)
+    return [e]
+  }
+
+  private undoesAny(undoOf: UndoTarget, ids: Set<string>): boolean {
+    if ('entryId' in undoOf) return ids.has(undoOf.entryId)
+    return this.list.some((e) => e.runId === undoOf.runId && ids.has(e.id))
+  }
+}

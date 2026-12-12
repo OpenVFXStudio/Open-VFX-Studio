@@ -1,0 +1,1215 @@
+// Generates the language-neutral conformance corpus in conformance/{ops,history,resolve}/*.json by running
+// every scenario through the TypeScript implementation. See conformance/README.md for the formats.
+//
+//   pnpm exec tsx scripts/gen-conformance.ts          (writes the files; re-running must leave `git diff` empty)
+//
+// Determinism: every id, timestamp and actor is spelled out below, and Math.random / Date.now are poisoned while
+// cases are built, so an op that would invent an id (or a timestamp) fails loudly instead of leaking noise.
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
+import {
+  jsonify,
+  runHistoryCase,
+  runOpsCase,
+  runResolveCase,
+  toOpState,
+  toWire,
+  type HistoryCase,
+  type Json,
+  type OpsCase,
+  type ResolveCase,
+  type WireState,
+} from '../packages/project/test/conformance-runner.js'
+
+const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance')
+
+// ---------------------------------------------------------------------------------------------------------------
+// fixtures
+
+const human: Actor = { kind: 'human', name: 'josh' }
+const agent: Actor = { kind: 'agent', name: 'claude' }
+const other: Actor = { kind: 'human', name: 'someone-else' }
+const TR = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+
+function asset(id: string, durationFrames: number, over: Partial<Asset> = {}): Asset {
+  return { id, path: `media/${id}.mp4`, kind: 'video', durationFrames, srcFps: 30, width: 1920, height: 1080, hasAudio: true, vfr: false, proxy: null, meta: {}, ...over }
+}
+
+function clip(id: string, start: number, inF: number, out: number, assetId = 'a1') {
+  return { id, type: 'clip' as const, asset: assetId, start, in: inF, out, volumeDb: 0, transform: { ...TR } }
+}
+const caption = (id: string, start: number, duration: number, text = 'hello') => ({ id, type: 'caption' as const, start, duration, text, style: 'default' })
+const scene = (id: string, start: number, duration: number) => ({ id, type: 'scene' as const, src: 'scenes/a.tsx', start, duration, props: { title: 'hi' }, transform: { ...TR } })
+
+const V1 = 't-v1'
+const A1 = 't-a1'
+const CC = 't-cc'
+const SEQ = 'q1'
+
+function emptyState(): WireState {
+  const sequence: Sequence = {
+    id: SEQ,
+    name: 'Main',
+    tracks: [
+      { id: V1, kind: 'video', name: 'V1', muted: false, items: [] },
+      { id: A1, kind: 'audio', name: 'A1', muted: false, items: [] },
+      { id: CC, kind: 'caption', name: 'CC', muted: false, items: [] },
+    ],
+    markers: [],
+    comments: [],
+  }
+  const project: Project = {
+    schema: 1,
+    id: 'p1',
+    name: 'Demo',
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    sampleRate: 48000,
+    mainSequence: SEQ,
+    sequenceIds: [SEQ],
+    assets: { a1: asset('a1', 300) },
+    settings: { loudnessLufs: -14 },
+  }
+  return { project, sequences: [sequence] }
+}
+
+/** Applies ops to build a starting state; a failure here is a bug in this script. */
+function build(w: WireState, ops: Op[], actor: Actor = human): WireState {
+  const r = applyOps(toOpState(w), structuredClone(ops), actor, new Map())
+  if (!r.ok) throw new Error(`fixture failed: ${r.error.code}: ${r.error.message}`)
+  return toWire(r.state)
+}
+
+/** c1 [0,30), c2 [30,60) on V1, both version 1. */
+const twoClips = (): WireState => build(emptyState(), [
+  { op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 0, 30) },
+  { op: 'addItem', sequence: SEQ, track: V1, item: clip('c2', 30, 30, 60) },
+])
+
+const comment = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  at: 10,
+  region: null,
+  drawing: null,
+  itemIds: ['c1'],
+  text: 'tighten this',
+  screenshot: null,
+  author: 'josh',
+  status: 'pending' as const,
+  resolution: null,
+  createdAt: '2026-12-06T00:00:00.000Z',
+  ...over,
+})
+
+const emptySeq = (id: string, name = id): Sequence => ({ id, name, tracks: [], markers: [], comments: [] })
+
+/** twoClips + comment m1, caption k, an unused asset a9, an empty sequence q9 and marker mk0. */
+const rich = (): WireState =>
+  build(twoClips(), [
+    { op: 'addComment', sequence: SEQ, comment: comment('m1') },
+    { op: 'addItem', sequence: SEQ, track: CC, item: caption('k', 0, 30) },
+    { op: 'addAsset', asset: asset('a9', 60) },
+    { op: 'addSequence', sequence: emptySeq('q9') },
+    { op: 'addMarker', sequence: SEQ, marker: { id: 'mk0', at: 3, label: 'start', kind: 'marker' } },
+  ])
+
+/** twoClips + a child sequence and one item of every type (scene, caption, nested sequence). */
+const mixed = (): WireState =>
+  build(twoClips(), [
+    { op: 'addSequence', sequence: { id: 'q-child', name: 'Child', tracks: [{ id: 'ct1', kind: 'video', name: 'V1', muted: false, items: [] }], markers: [], comments: [] } },
+    { op: 'addItem', sequence: SEQ, track: V1, item: scene('s1', 100, 40) },
+    { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n1', type: 'sequence', start: 200, sequence: 'q-child', in: 10, out: 70 } },
+    { op: 'addItem', sequence: SEQ, track: CC, item: caption('k1', 0, 30) },
+  ])
+
+// ---------------------------------------------------------------------------------------------------------------
+// collection
+
+type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid'
+const opsFiles = new Map<string, OpsCase[]>()
+const histFiles = new Map<string, HistoryCase[]>()
+const resFiles = new Map<string, ResolveCase[]>()
+const names = new Set<string>()
+
+function uniq(kind: string, name: string) {
+  const key = `${kind}:${name}`
+  if (names.has(key)) throw new Error(`duplicate case name ${key}`)
+  names.add(key)
+}
+
+type OpsOpts = { actor?: Actor; locks?: Record<string, Actor>; probe?: string[]; want?: Want }
+
+/** Adds an ops case; returns it so a follow-up case can chain from its result. */
+function ops(file: string, name: string, state: WireState, list: Op[], o: OpsOpts = {}): OpsCase {
+  uniq('ops', name)
+  const input = {
+    name,
+    state: structuredClone(state),
+    actor: o.actor ?? human,
+    ...(o.locks ? { locks: o.locks } : {}),
+    ops: structuredClone(list),
+    ...(o.probe ? { probe: { items: o.probe } } : {}),
+  }
+  const expect = runOpsCase(input)
+  const got = 'error' in expect ? (expect.error as { code: string }).code : 'ok'
+  const want = o.want ?? 'ok'
+  if (got !== want) throw new Error(`case "${name}": wanted ${want}, got ${got} ${JSON.stringify(expect).slice(0, 300)}`)
+  const c: OpsCase = { ...input, expect }
+  const arr = opsFiles.get(file) ?? []
+  arr.push(c)
+  opsFiles.set(file, arr)
+  return c
+}
+
+/** The state a successful case ended in. */
+const after = (c: OpsCase): WireState => c.expect.state as unknown as WireState
+const inverseOf = (c: OpsCase): Op[] => c.expect.inverse as unknown as Op[]
+
+function hist(file: string, name: string, w: World, target: HistoryCase['target'], o: { force?: boolean; withState?: boolean; check?: (e: Record<string, Json>) => void } = {}): HistoryCase {
+  uniq('history', name)
+  const snap = w.snapshot()
+  const input = { name, state: snap.state, history: snap.history, target, force: o.force ?? false, withState: o.withState ?? true }
+  const expect = runHistoryCase(input)
+  o.check?.(expect)
+  const c: HistoryCase = { ...input, expect }
+  const arr = histFiles.get(file) ?? []
+  arr.push(c)
+  histFiles.set(file, arr)
+  return c
+}
+
+/** A live editing session whose every batch is recorded as a history entry with fixed ids and timestamps. */
+class World {
+  state: OpState = toOpState(emptyState())
+  entries: Entry[] = []
+  runs: Run[] = []
+  private n = 0
+
+  constructor(setup = true) {
+    if (setup) {
+      this.apply(
+        [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 0, 30) }, { op: 'addItem', sequence: SEQ, track: V1, item: clip('c2', 30, 30, 60) }, { op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 60, 60, 90) }],
+        human,
+        'add clips',
+        null,
+      )
+    }
+  }
+
+  private stamp(i: number) {
+    return `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`
+  }
+
+  beginRun(id: string, actor: Actor, description: string): string {
+    this.runs.push({ id, actor, description, startedAt: this.stamp(this.runs.length + 100), endedAt: null })
+    return id
+  }
+  endRun(id: string) {
+    this.runs.find((r) => r.id === id)!.endedAt = this.stamp(this.runs.length + 200)
+  }
+
+  /** Applies a batch and records it. */
+  apply(list: Op[], actor: Actor, description: string, runId: string | null, extra: Partial<Entry> = {}) {
+    const r = applyOps(this.state, structuredClone(list), actor, new Map())
+    if (!r.ok) throw new Error(`world edit "${description}" failed: ${r.error.code}: ${r.error.message}`)
+    this.state = r.state
+    this.n++
+    const entry: Entry = { id: `h${this.n}`, actor, runId, description, ops: structuredClone(list), inverse: r.inverse, touched: r.touched, at: this.stamp(this.n), undone: false, ...extra }
+    this.entries.push(entry)
+    return entry
+  }
+
+  /** An edit that never reaches the history (another session wrote it). */
+  unrecorded(list: Op[], actor: Actor = human) {
+    const r = applyOps(this.state, structuredClone(list), actor, new Map())
+    if (!r.ok) throw new Error(`unrecorded edit failed: ${r.error.code}`)
+    this.state = r.state
+  }
+
+  /** Performs an undo the way the core does: plan, apply, record an `Undo:` entry, mark the target undone. */
+  undo(target: HistoryCase['target']) {
+    const h = new History(structuredClone(this.entries), structuredClone(this.runs))
+    const versions = new Map<string, number>()
+    for (const s of this.state.sequences.values()) for (const t of s.tracks) for (const it of t.items) versions.set(it.id, it.version)
+    const plan = h.undoPlan(target, (id) => versions.get(id), this.state)
+    if (plan.conflicts.length) throw new Error('world undo has conflicts')
+    const desc = 'runId' in target ? this.runs.find((r) => r.id === target.runId)!.description : this.entries.find((e) => e.id === target.entryId)!.description
+    this.apply(plan.ops, human, `Undo: ${desc}`, null, { undoOf: target })
+    for (const e of h.markUndone(target)) this.entries.find((x) => x.id === e.id)!.undone = true
+  }
+
+  find(id: string): Item | undefined {
+    for (const s of this.state.sequences.values()) for (const t of s.tracks) for (const it of t.items) if (it.id === id) return it
+    return undefined
+  }
+
+  snapshot() {
+    return { state: structuredClone(toWire(this.state)), history: { entries: structuredClone(this.entries) as unknown[], runs: structuredClone(this.runs) as unknown[] } }
+  }
+}
+
+const mv = (item: string, start: number, extra: Record<string, unknown> = {}): Op => ({ op: 'moveItem', sequence: SEQ, item, start, ...extra }) as Op
+
+/** The agent run used by several history cases: 3 entries touching c1, c2 and c3 (as in history.test.ts). */
+function agentRun(w: World, runId = 'r1') {
+  w.beginRun(runId, agent, 'tighten the intro')
+  w.apply([mv('c1', 100)], agent, 'move c1', runId)
+  w.apply([{ op: 'trimItem', sequence: SEQ, item: 'c2', edge: 'end', to: 50 }], agent, 'trim c2', runId)
+  w.apply([mv('c3', 200), { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 } }], agent, 'move c3 and c1 again', runId)
+  w.endRun(runId)
+  return runId
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: versions
+
+function versions() {
+  const F = 'versions'
+  const two = twoClips()
+  ops(F, 'moveItem with the current version succeeds and bumps the version', two, [mv('c1', 100, { expect: 1 })])
+  const moved = ops(F, 'moveItem without expect skips the version check', two, [mv('c1', 100)])
+  ops(F, 'moveItem with a stale expect is rejected as StaleVersion', after(moved), [mv('c1', 200, { expect: 1 })], { actor: agent, want: 'StaleVersion' })
+  ops(F, 'setItem with a stale expect is rejected', after(moved), [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 }, expect: 1 }], { want: 'StaleVersion' })
+  ops(F, 'trimItem with a stale expect is rejected', after(moved), [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 20, expect: 1 }], { want: 'StaleVersion' })
+  ops(F, 'splitItem with a stale expect is rejected', after(moved), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 115, rightId: 'r', expect: 1 }], { want: 'StaleVersion' })
+  ops(F, 'deleteItem with a stale expect is rejected', after(moved), [{ op: 'deleteItem', sequence: SEQ, item: 'c1', expect: 1 }], { want: 'StaleVersion' })
+  ops(F, 'a batch applies a matching expect then fails on the next stale one', two, [mv('c1', 100, { expect: 1 }), mv('c1', 200, { expect: 1 })], { want: 'StaleVersion' })
+  ops(F, 'a batch can chain expects by counting its own version bumps', two, [mv('c1', 100, { expect: 1 }), mv('c1', 110, { expect: 2 }), mv('c1', 120, { expect: 3 })])
+
+  // R14: undo bumps versions instead of restoring them, so a stale expect still fails after undo (ABA).
+  const fwd = ops(F, 'R14 forward: move c1 (version 2)', two, [mv('c1', 100)])
+  const undo = ops(F, 'R14 undo of a move lands at version 3, never back at 1', after(fwd), inverseOf(fwd))
+  ops(F, 'R14 after undo a stale expect of 1 is still rejected', after(undo), [mv('c1', 500, { expect: 1 })], { actor: agent, want: 'StaleVersion' })
+  ops(F, 'R14 after undo a stale expect of 2 is still rejected', after(undo), [mv('c1', 500, { expect: 2 })], { actor: agent, want: 'StaleVersion' })
+  ops(F, 'R14 after undo the current version 3 is accepted', after(undo), [mv('c1', 500, { expect: 3 })], { actor: agent })
+  ops(F, 'R14 redo (inverse of the undo) keeps climbing to version 4', after(undo), inverseOf(undo))
+
+  // R17: undo of a delete re-creates the item at snapshot version + 1.
+  const del = ops(F, 'R17 forward: delete c1', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }])
+  ops(F, 'R17 undo of a delete re-creates the item at snapshot version + 1', after(del), inverseOf(del))
+  const del2 = ops(F, 'R17 forward: move c1 twice then delete it', two, [mv('c1', 100), mv('c1', 110), { op: 'deleteItem', sequence: SEQ, item: 'c1' }])
+  ops(F, 'R17 undo of move-move-delete restores the pre-batch snapshot at version 2', after(del2), inverseOf(del2))
+
+  const mixedBatch = ops(F, 'a batch touching one item three times coalesces to one restoreItems entry per item', two, [mv('c1', 100), { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -2 } }, { op: 'splitItem', sequence: SEQ, item: 'c1', at: 110, rightId: 'r' }])
+  ops(F, 'undo of the coalesced batch deletes the created half and restores the original', after(mixedBatch), inverseOf(mixedBatch))
+  const dead = ops(F, 'an item created and deleted inside one batch leaves no trace in the inverse', two, [
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('tmp', 100, 0, 10) },
+    { op: 'deleteItem', sequence: SEQ, item: 'tmp' },
+  ])
+  void dead
+
+  // the inverse carries `expect`: someone else editing afterwards makes the undo fail instead of clobbering
+  const f = ops(F, 'inverse item entries carry the version they expect to undo', two, [mv('c1', 100)])
+  const later = ops(F, 'another actor edits c1 after the batch', after(f), [mv('c1', 200)], { actor: agent })
+  ops(F, 'undoing the first batch now fails with StaleVersion', after(later), inverseOf(f), { want: 'StaleVersion' })
+
+  // restoreItems edge cases
+  const d1 = ops(F, 'restoreItems put-without-expect after a delete', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }])
+  const again = ops(F, 'a different actor re-creates the deleted id', after(d1), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 200, 0, 10) }], { actor: agent })
+  ops(F, 'restoreItems put without expect fails with StaleVersion when the id exists again', after(again), inverseOf(d1), { want: 'StaleVersion' })
+  ops(F, 'restoreItems with expect for a missing item is NotFound', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'ghost', expect: 1 }] }], { want: 'NotFound' })
+  ops(F, 'restoreItems for a missing item without a put is Invalid', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'ghost' }] }], { want: 'Invalid' })
+  ops(F, 'restoreItems naming the same id twice is Invalid', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'c1', expect: 1 }, { sequence: SEQ, id: 'c1', expect: 1 }] }], { want: 'Invalid' })
+  ops(F, 'restoreItems without a put deletes the item (guarded by expect)', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'c1', expect: 1 }] }])
+  ops(F, 'restoreItems with a wrong expect is StaleVersion', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'c1', expect: 7 }] }], { want: 'StaleVersion' })
+  const c1 = (two.sequences[0]!.tracks[0]!.items[0]) as Item
+  ops(F, 'restoreItems puts a snapshot back with version = current + 1', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'c1', expect: 1, put: { track: V1, item: { ...c1, start: 300, version: 1 } as Item } }] }])
+  ops(F, 'restoreItems judges overlap only on the end result (atomic swap)', two, [
+    {
+      op: 'restoreItems',
+      items: [
+        { sequence: SEQ, id: 'c1', expect: 1, put: { track: V1, item: { ...c1, start: 30 } as Item } },
+        { sequence: SEQ, id: 'c2', expect: 1, put: { track: V1, item: { ...(two.sequences[0]!.tracks[0]!.items[1] as Item), start: 0 } } },
+      ],
+    },
+  ])
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: locks
+
+function locks() {
+  const F = 'locks'
+  const two = twoClips()
+  const setv: Op = { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 } }
+  const L = { c1: human }
+  ops(F, 'a human lock rejects an agent edit', two, [setv], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'a human lock rejects a different human', two, [setv], { actor: other, locks: L, want: 'Locked' })
+  ops(F, 'a human lock allows the same human', two, [setv], { actor: human, locks: L })
+  ops(F, 'an agent lock rejects a human', two, [setv], { actor: human, locks: { c1: agent }, want: 'Locked' })
+  ops(F, 'a lock on another item does not matter', two, [setv], { actor: agent, locks: { c2: human } })
+  ops(F, 'a lock rejects moveItem', two, [mv('c1', 100)], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'a lock rejects trimItem', two, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 20 }], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'a lock rejects splitItem', two, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'a lock rejects deleteItem', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'a lock rejects restoreItems on that item', two, [{ op: 'restoreItems', items: [{ sequence: SEQ, id: 'c1', expect: 1 }] }], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'the lock check runs before the version check', two, [mv('c1', 100, { expect: 9 })], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'a locked item later in the batch fails the whole batch', two, [mv('c2', 100), mv('c1', 200)], { actor: agent, locks: L, want: 'Locked' })
+  ops(F, 'adding an item is not blocked by a lock on another item', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 60, 0, 10) }], { actor: agent, locks: L })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: overlap and ordering
+
+function overlap() {
+  const F = 'overlap'
+  const two = twoClips()
+  ops(F, 'moving onto an occupied range is rejected', two, [mv('c1', 45)], { want: 'Overlap' })
+  ops(F, 'adding an item over an existing one is rejected', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 59, 0, 10) }], { want: 'Overlap' })
+  ops(F, 'adding an item that would cover an existing one from the left is rejected', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 20, 0, 20) }], { want: 'Overlap' })
+  ops(F, 'touching edges are fine', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 60, 0, 10) }])
+  ops(F, 'an item may fit exactly into a gap', build(twoClips(), [mv('c2', 50)]), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 30, 0, 20) }])
+  ops(F, 'track items stay sorted by start', emptyState(), [
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('x', 100, 0, 10) },
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('y', 0, 0, 10) },
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('z', 50, 0, 10) },
+    mv('x', 20),
+  ])
+  ops(F, 'trimming the end of a clip may not run into its neighbour', build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 0, 30) }, { op: 'addItem', sequence: SEQ, track: V1, item: clip('c2', 40, 0, 30) }]), [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 45 }], { want: 'Overlap' })
+  ops(F, 'splitting never overlaps: the right half takes the freed range', two, [{ op: 'splitItem', sequence: SEQ, item: 'c2', at: 45, rightId: 'c2b' }])
+  const a1 = A1
+  ops(F, 'moving to another track must also be free there', build(twoClips(), [{ op: 'addItem', sequence: SEQ, track: a1, item: clip('au', 10, 0, 30) }]), [mv('c1', 0, { track: a1 })], { want: 'Overlap' })
+  ops(F, 'a move may swap two clips within one batch', two, [mv('c1', 100), mv('c2', 0), mv('c1', 30)])
+  ops(F, 'a batch is checked op by op: overlapping in the middle fails even if the end state is free', two, [mv('c1', 30)], { want: 'Overlap' })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: split
+
+function split() {
+  const F = 'split'
+  const one = build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 0, 30) }])
+  ops(F, 'splits a clip into aligned halves', one, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 15, rightId: 'c1b' }])
+  const two = twoClips()
+  for (const at of [0, 30, 31]) ops(F, `rejects a split at ${at}, not strictly inside [0,30)`, two, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at, rightId: 'r' }], { want: 'Invalid' })
+  ops(F, 'rejects a non-integer split point', two, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10.5, rightId: 'r' }], { want: 'Invalid' })
+  const cap = build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: CC, item: caption('k', 10, 20) }])
+  ops(F, 'splits a caption by duration and honours the caller-chosen right id', cap, [{ op: 'splitItem', sequence: SEQ, item: 'k', at: 18, rightId: 'k2' }])
+  const m = mixed()
+  ops(F, 'R2 splits a scene by duration', m, [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 120, rightId: 's1b' }])
+  ops(F, 'R2 splits a nested sequence item like a clip (in/out move)', m, [{ op: 'splitItem', sequence: SEQ, item: 'n1', at: 230, rightId: 'n1b' }])
+  ops(F, 'R2 splitting a caption keeps its text and style on both halves', m, [{ op: 'splitItem', sequence: SEQ, item: 'k1', at: 5, rightId: 'k1b' }])
+  ops(F, 'split into an id that exists in the same sequence is Invalid', two, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'c2' }], { want: 'Invalid' })
+  ops(F, 'split into an id that exists in another sequence is Invalid', build(twoClips(), [{ op: 'addSequence', sequence: { id: 'qz', name: 'Z', tracks: [{ id: 'tz', kind: 'video', name: 'V', muted: false, items: [{ ...clip('zz', 0, 0, 10), version: 1 }] }], markers: [], comments: [] } }]), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'zz' }], { want: 'Invalid' })
+  ops(F, 'a split bumps the left half and starts the right half at version 1', two, [{ op: 'splitItem', sequence: SEQ, item: 'c2', at: 40, rightId: 'c2b' }])
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: trim
+
+function trim() {
+  const F = 'trim'
+  const two = twoClips()
+  ops(F, 'rejects trimming a clip start before the source', two, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'start', to: -5 }], { want: 'Invalid' })
+  const edge = build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c', 0, 250, 290) }])
+  ops(F, 'rejects trimming a clip end past the asset duration', edge, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'end', to: 51 }], { want: 'Invalid' })
+  ops(F, 'accepts trimming a clip end exactly to the asset duration', edge, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'end', to: 50 }])
+  const mid = build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c', 100, 40, 80) }])
+  ops(F, 'keeps media aligned when trimming a clip start later', mid, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'start', to: 110 }])
+  ops(F, 'keeps media aligned when trimming a clip start earlier', mid, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'start', to: 70 }])
+  ops(F, 'rejects trimming a clip start earlier than its source allows', mid, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'start', to: 50 }], { want: 'Invalid' })
+  ops(F, 'rejects a trim that leaves the clip empty (start)', mid, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'start', to: 140 }], { want: 'Invalid' })
+  ops(F, 'rejects a trim that leaves the clip empty (end)', mid, [{ op: 'trimItem', sequence: SEQ, item: 'c', edge: 'end', to: 100 }], { want: 'Invalid' })
+  const sc = build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: scene('s', 10, 20) }])
+  ops(F, 'R2 trims a scene end by duration', sc, [{ op: 'trimItem', sequence: SEQ, item: 's', edge: 'end', to: 50 }])
+  ops(F, 'R2 trims a scene start keeping its end fixed', sc, [{ op: 'trimItem', sequence: SEQ, item: 's', edge: 'start', to: 5 }])
+  ops(F, 'R2 rejects trimming a scene start to its end', sc, [{ op: 'trimItem', sequence: SEQ, item: 's', edge: 'start', to: 30 }], { want: 'Invalid' })
+  ops(F, 'a scene start trimmed later moves its in point', sc, [{ op: 'trimItem', sequence: SEQ, item: 's', edge: 'start', to: 16 }])
+  const scIn = build(emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...scene('s', 10, 20), in: 6 } }])
+  ops(F, 'a scene start trimmed back past its beginning starts it at its beginning', scIn, [{ op: 'trimItem', sequence: SEQ, item: 's', edge: 'start', to: 2 }])
+  ops(F, 'a scene start trimmed back within its in point keeps the rest', scIn, [{ op: 'trimItem', sequence: SEQ, item: 's', edge: 'start', to: 7 }])
+  ops(F, 'a split scene with an in point continues it on the right', scIn, [{ op: 'splitItem', sequence: SEQ, item: 's', at: 15, rightId: 's2' }])
+  const m = mixed()
+  ops(F, 'R2 trims a caption end', m, [{ op: 'trimItem', sequence: SEQ, item: 'k1', edge: 'end', to: 10 }])
+  ops(F, 'R2 trims a caption start', m, [{ op: 'trimItem', sequence: SEQ, item: 'k1', edge: 'start', to: 10 }])
+  ops(F, 'R2 trims a nested sequence item end like a clip', m, [{ op: 'trimItem', sequence: SEQ, item: 'n1', edge: 'end', to: 230 }])
+  ops(F, 'R2 trims a nested sequence item start like a clip', m, [{ op: 'trimItem', sequence: SEQ, item: 'n1', edge: 'start', to: 215 }])
+  ops(F, 'R2 rejects trimming a nested sequence item start before its in', m, [{ op: 'trimItem', sequence: SEQ, item: 'n1', edge: 'start', to: 180 }], { want: 'Invalid' })
+  ops(F, 'rejects an unknown trim edge', two, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'middle', to: 10 } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'rejects a non-integer trim target', two, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 10.5 }], { want: 'Invalid' })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: track kinds (R16), items, set patches
+
+function itemRules() {
+  const F = 'track-kinds'
+  const two = twoClips()
+  const cap = caption('k9', 500, 10)
+  const sc = scene('s9', 500, 10)
+  ops(F, 'R16 rejects a clip on a caption track', two, [{ op: 'addItem', sequence: SEQ, track: CC, item: clip('c9', 0, 0, 10) }], { want: 'Invalid' })
+  ops(F, 'R16 rejects a caption on a video track', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: cap }], { want: 'Invalid' })
+  ops(F, 'R16 rejects a scene on an audio track', two, [{ op: 'addItem', sequence: SEQ, track: A1, item: sc }], { want: 'Invalid' })
+  ops(F, 'R16 rejects a scene on a caption track', two, [{ op: 'addItem', sequence: SEQ, track: CC, item: sc }], { want: 'Invalid' })
+  ops(F, 'R16 rejects a sequence item on an audio track', mixed(), [{ op: 'addItem', sequence: SEQ, track: A1, item: { id: 'n9', type: 'sequence', start: 0, sequence: 'q-child', in: 0, out: 10 } }], { want: 'Invalid' })
+  ops(F, 'R16 rejects moving a clip onto a caption track', two, [mv('c1', 0, { track: CC })], { want: 'Invalid' })
+  ops(F, 'R16 accepts a caption on a caption track', two, [{ op: 'addItem', sequence: SEQ, track: CC, item: cap }])
+  ops(F, 'R16 accepts a scene on a video track', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: sc }])
+  ops(F, 'R16 accepts a clip on an audio track', two, [{ op: 'addItem', sequence: SEQ, track: A1, item: clip('c9', 0, 0, 10) }])
+  ops(F, 'R16 accepts moving a clip to the audio track', two, [mv('c1', 0, { track: A1 })])
+  ops(F, 'a move without a track keeps the item on its track', two, [mv('c2', 100)])
+
+  const G = 'items'
+  ops(G, 'addItem appends a clip at version 1 (any version in the input is ignored)', emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('c1', 0, 0, 30), version: 9 } as never }])
+  ops(G, 'addItem of a scene, a caption and a nested sequence', mixed(), [
+    { op: 'addItem', sequence: SEQ, track: V1, item: scene('s2', 300, 10) },
+    { op: 'addItem', sequence: SEQ, track: CC, item: caption('k2', 40, 10, 'second') },
+    { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n2', type: 'sequence', start: 400, sequence: 'q-child', in: 0, out: 30 } },
+  ])
+  ops(G, 'addItem fills in the default caption style', emptyState(), [{ op: 'addItem', sequence: SEQ, track: CC, item: { id: 'k', type: 'caption', start: 0, duration: 10, text: 'x' } as never }])
+  ops(G, 'addItem with an id that exists in the same sequence is Invalid', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 100, 0, 10) }], { want: 'Invalid' })
+  ops(G, 'addItem on a track in another sequence reusing an item id is Invalid (ids are unique project-wide)', build(twoClips(), [{ op: 'addSequence', sequence: { id: 'qz', name: 'Z', tracks: [{ id: 'tz', kind: 'video', name: 'V', muted: false, items: [] }], markers: [], comments: [] } }]), [{ op: 'addItem', sequence: 'qz', track: 'tz', item: clip('c1', 0, 0, 10) }], { want: 'Invalid' })
+  ops(G, 'id reuse: delete then add the same id in one batch', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }, { op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 200, 0, 10) }])
+  ops(G, 'addItem past the asset duration is Invalid', emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 0, 301) }], { want: 'Invalid' })
+  ops(G, 'addItem with in before the source start is Invalid', emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, -1, 10) }], { want: 'Invalid' })
+  ops(G, 'addItem with out <= in is Invalid', emptyState(), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 10, 10) }], { want: 'Invalid' })
+  ops(G, 'a still image may be held for any duration', build(emptyState(), [{ op: 'addAsset', asset: asset('img', 0, { kind: 'image', hasAudio: false, path: 'media/i.png', srcFps: null }) }]), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('i1', 0, 0, 5000, 'img') }])
+  ops(G, 'a sequence item may not nest its own sequence', mixed(), [{ op: 'addItem', sequence: SEQ, track: V1, item: { id: 'self', type: 'sequence', start: 500, sequence: SEQ, in: 0, out: 10 } }], { want: 'Invalid' })
+  ops(G, 'a sequence item must reference an existing sequence', two, [{ op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n', type: 'sequence', start: 500, sequence: 'ghost', in: 0, out: 10 } }], { want: 'NotFound' })
+  ops(G, 'deleteItem removes the item and omits it from touched', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }])
+
+  const H = 'set-item'
+  ops(H, 'setItem merges a partial transform and sets volume on a clip', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3, transform: { x: 50 } } }])
+  ops(H, 'setItem text and style on a caption', mixed(), [{ op: 'setItem', sequence: SEQ, item: 'k1', patch: { text: 'bye', style: 'bold' } }])
+  ops(H, 'setItem replaces a scene props object wholesale', mixed(), [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { props: { subtitle: 'x' } } }])
+  ops(H, 'setItem transform on a scene', mixed(), [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { transform: { opacity: 0.5, rotation: 90 } } }])
+  ops(H, 'setItem sets a scene in point alone', mixed(), [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { in: 12 } }])
+  ops(H, 'setItem of a scene in point 0 leaves none', mixed(), [
+    { op: 'setItem', sequence: SEQ, item: 's1', patch: { in: 12 } },
+    { op: 'setItem', sequence: SEQ, item: 's1', patch: { in: 0 } },
+  ])
+  ops(H, 'setItem rejects a negative scene in point', mixed(), [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { in: -1 } }], { want: 'Invalid' })
+  ops(H, 'setItem with an empty patch still bumps the version', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: {} }])
+  ops(H, 'setItem text on a clip is Invalid', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { text: 'clips have no text' } }], { want: 'Invalid' })
+  ops(H, 'setItem on a nested sequence item is always Invalid', mixed(), [{ op: 'setItem', sequence: SEQ, item: 'n1', patch: { volumeDb: 1 } }], { want: 'Invalid' })
+  ops(H, 'setItem with transform opacity out of range is Invalid', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { transform: { opacity: 2 } } }], { want: 'Invalid' })
+  ops(H, 'setItem with a non-object transform is Invalid', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { transform: 5 } } as unknown as Op], { want: 'Invalid' })
+  ops(H, 'setItem with a non-object patch is Invalid', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: 'loud' } as unknown as Op], { want: 'Invalid' })
+  // VFX spec: masks, silent clips, links, swapping the source.
+  const masked = build(two, [
+    { op: 'addAsset', asset: asset('m1', 300, { role: 'mask', of: 'a1', path: 'generated/m1/mask.mkv', hasAudio: false, maskFromSec: 0, maskToSec: 10 }) },
+    { op: 'addAsset', asset: asset('a2', 90) },
+  ])
+  const M = { asset: 'm1', invert: false, feather: 2, grow: 0 }
+  ops(H, 'setItem sets a mask on a clip', masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { mask: M } }])
+  const withMask = build(masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { mask: M } }])
+  ops(H, 'setItem mask null removes the mask', withMask, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { mask: null } } as unknown as Op])
+  ops(H, 'setItem with feather out of range is Invalid', masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { mask: { ...M, feather: 51 } } }], { want: 'Invalid' })
+  ops(H, 'setItem with a missing mask asset is NotFound', masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { mask: { ...M, asset: 'nope' } } }], { want: 'NotFound' })
+  ops(H, 'setItem with an asset that is not a mask is Invalid', masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { mask: { ...M, asset: 'a2' } } }], { want: 'Invalid' })
+  ops(H, 'setItem audio false and a link on a clip', masked, [{ op: 'setItem', sequence: SEQ, item: 'c2', patch: { audio: false, linkedTo: 'c1' } }])
+  ops(H, 'setItem swaps the source together with its range', masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { asset: 'a2', in: 10, out: 40 } }])
+  ops('assets-sequences', 'removeAsset of a mask a clip uses is Invalid', withMask, [{ op: 'removeAsset', asset: 'm1' }], { want: 'Invalid' })
+  ops(H, 'setItem with a source but no range is Invalid', masked, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { asset: 'a2' } }], { want: 'Invalid' })
+  ops('split', 'a split copies the mask, the link and silence to both halves', build(withMask, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { linkedTo: 'c2', audio: false } }]), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }])
+  ops(H, 'setItem with a wrongly typed value is Invalid', two, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: 'loud' } } as unknown as Op], { want: 'Invalid' })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: errors and malformed input
+
+function errors() {
+  const F = 'errors'
+  const two = twoClips()
+  const bad: Array<[string, Op, Want]> = [
+    ['NotFound: moveItem of a missing item', mv('nope', 0), 'NotFound'],
+    ['NotFound: addItem to a missing track', { op: 'addItem', sequence: SEQ, track: 'nope', item: clip('c9', 500, 0, 10) }, 'NotFound'],
+    ['NotFound: addItem to a missing sequence', { op: 'addItem', sequence: 'nope', track: V1, item: clip('c9', 500, 0, 10) }, 'NotFound'],
+    ['NotFound: addItem of a clip whose asset is missing', { op: 'addItem', sequence: SEQ, track: V1, item: clip('c9', 500, 0, 10, 'missing-asset') }, 'NotFound'],
+    ['NotFound: moveItem to a missing track', mv('c1', 0, { track: 'nope' }), 'NotFound'],
+    ['NotFound: splitItem of a missing item', { op: 'splitItem', sequence: SEQ, item: 'nope', at: 5, rightId: 'r' }, 'NotFound'],
+    ['NotFound: deleteItem of a missing item', { op: 'deleteItem', sequence: SEQ, item: 'nope' }, 'NotFound'],
+    ['NotFound: setComment of a missing comment', { op: 'setComment', sequence: SEQ, comment: 'nope', patch: { status: 'sent' } }, 'NotFound'],
+    ['NotFound: removeMarker of a missing marker', { op: 'removeMarker', sequence: SEQ, marker: 'nope' }, 'NotFound'],
+    ['NotFound: removeTrack of a missing track', { op: 'removeTrack', sequence: SEQ, track: 'nope' }, 'NotFound'],
+    ['NotFound: setAsset of a missing asset', { op: 'setAsset', asset: 'nope', patch: { proxy: 'x' } }, 'NotFound'],
+    ['NotFound: removeAsset of a missing asset', { op: 'removeAsset', asset: 'nope' }, 'NotFound'],
+    ['NotFound: removeSequence of a missing sequence', { op: 'removeSequence', sequence: 'nope' }, 'NotFound'],
+    ['Invalid: moveItem with a string start', { op: 'moveItem', sequence: SEQ, item: 'c1', start: 'soon' } as unknown as Op, 'Invalid'],
+    ['Invalid: moveItem with a fractional start', { op: 'moveItem', sequence: SEQ, item: 'c1', start: 1.5 }, 'Invalid'],
+    ['Invalid: moveItem with a negative start', { op: 'moveItem', sequence: SEQ, item: 'c1', start: -1 }, 'Invalid'],
+    ['Invalid: moveItem with a non-integer expect', { op: 'moveItem', sequence: SEQ, item: 'c1', start: 5, expect: 1.5 }, 'Invalid'],
+    ['Invalid: an unknown op name', { op: 'explode' } as unknown as Op, 'Invalid'],
+    ['Invalid: an op that is not an object', 'moveItem' as unknown as Op, 'Invalid'],
+    ['Invalid: addItem without an item', { op: 'addItem', sequence: SEQ, track: V1 } as unknown as Op, 'Invalid'],
+    ['Invalid: addItem with an unknown item type', { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'x', type: 'banana', start: 0 } } as unknown as Op, 'Invalid'],
+    ['Invalid: addMarker with a negative frame', { op: 'addMarker', sequence: SEQ, marker: { id: 'm', at: -1, label: 'x', kind: 'marker' } }, 'Invalid'],
+    ['Invalid: addMarker with an unknown kind', { op: 'addMarker', sequence: SEQ, marker: { id: 'm', at: 1, label: 'x', kind: 'bookmark' } } as unknown as Op, 'Invalid'],
+    ['Invalid: addTrack with an unknown kind', { op: 'addTrack', sequence: SEQ, kind: 'subtitle', name: 'S', id: 'ts' } as unknown as Op, 'Invalid'],
+    ['Invalid: addTrack with an id that exists', { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: V1 }, 'Invalid'],
+    ['Invalid: addTrack with an out-of-range index', { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tx', index: 9 }, 'Invalid'],
+    ['Invalid: addAsset with an id that exists', { op: 'addAsset', asset: asset('a1', 10) }, 'Invalid'],
+    ['Invalid: addAsset with a negative duration', { op: 'addAsset', asset: asset('a5', -1) }, 'Invalid'],
+    ['Invalid: setAsset that tries to change the id', { op: 'setAsset', asset: 'a1', patch: { id: 'a2' } } as unknown as Op, 'Invalid'],
+    ['Invalid: addSequence with an id that exists', { op: 'addSequence', sequence: emptySeq(SEQ) }, 'Invalid'],
+    ['Invalid: removeSequence of the main sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+  ]
+  for (const [name, op, want] of bad) ops(F, name, two, [op], { want })
+  ops(F, 'a failing op in a batch of three leaves the state unchanged (all-or-nothing)', two, [
+    mv('c1', 100, { expect: 1 }),
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 200, 0, 10) },
+    mv('c2', 105),
+  ], { want: 'Overlap' })
+  ops(F, 'the first failing op decides the error code', two, [mv('nope', 0), mv('c1', 45)], { want: 'NotFound' })
+  ops(F, 'an empty batch succeeds and changes nothing', two, [])
+
+  // I5: ids are plain tokens
+  const G = 'id-rules'
+  const badIds = ['..\\..\\x', '../x', 'a b', '', 'é', 'x'.repeat(65), 'a:b', '.', '..']
+  const okSeq: Sequence = emptySeq('ok')
+  const withSeq = twoClips()
+  for (const id of badIds) {
+    const label = JSON.stringify(id.length > 20 ? `${id.slice(0, 5)}...(${id.length})` : id)
+    ops(G, `I5 addSequence rejects id ${label}`, withSeq, [{ op: 'addSequence', sequence: { ...okSeq, id } }], { want: 'Invalid' })
+    ops(G, `I5 addTrack rejects id ${label}`, withSeq, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'x', id }], { want: 'Invalid' })
+    ops(G, `I5 addItem rejects id ${label}`, withSeq, [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('ok', 500, 0, 10), id } }], { want: 'Invalid' })
+    ops(G, `I5 addMarker rejects id ${label}`, withSeq, [{ op: 'addMarker', sequence: SEQ, marker: { id, at: 0, label: 'x', kind: 'marker' } }], { want: 'Invalid' })
+    ops(G, `I5 addAsset rejects id ${label}`, withSeq, [{ op: 'addAsset', asset: asset(id, 10) }], { want: 'Invalid' })
+    ops(G, `I5 splitItem rejects rightId ${label}`, withSeq, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: id }], { want: 'Invalid' })
+  }
+  ops(G, 'I5 accepts ids made of A-Z a-z 0-9 _ - up to 64 characters', withSeq, [
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('Z_9-z', 100, 0, 10) },
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('y'.repeat(64), 200, 0, 10) },
+  ])
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: context ops (tracks, markers, comments, assets, sequences) and inverses of every op
+
+function context() {
+  const F = 'tracks-markers-comments'
+  const r = rich()
+  const two = twoClips()
+  ops(F, 'addTrack appends an unmuted empty track', two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tV2' }])
+  ops(F, 'addTrack inserts at an index (internal)', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A0', id: 'tA0', index: 0 }])
+  ops(F, 'removeTrack removes an empty track', two, [{ op: 'removeTrack', sequence: SEQ, track: CC }])
+  ops(F, 'removeTrack of a track that still has items is Invalid', two, [{ op: 'removeTrack', sequence: SEQ, track: V1 }], { want: 'Invalid' })
+  const mutedState = structuredClone(two)
+  mutedState.sequences[0]!.tracks[2]!.muted = true
+  ops(F, 'removeTrack of a muted track is Invalid (it could not be restored exactly)', mutedState, [{ op: 'removeTrack', sequence: SEQ, track: CC }], { want: 'Invalid' })
+  ops(F, 'a track emptied earlier in the batch can then be removed', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }, { op: 'deleteItem', sequence: SEQ, item: 'c2' }, { op: 'removeTrack', sequence: SEQ, track: V1 }])
+  ops(F, 'addMarker appends a marker', two, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 5, label: 'intro', kind: 'chapter' } }])
+  ops(F, 'addMarker with an existing id is Invalid', r, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'mk0', at: 5, label: 'dup', kind: 'marker' } }], { want: 'Invalid' })
+  ops(F, 'removeMarker removes the marker', r, [{ op: 'removeMarker', sequence: SEQ, marker: 'mk0' }])
+  ops(F, 'addComment appends a comment', two, [{ op: 'addComment', sequence: SEQ, comment: comment('m1') }])
+  ops(F, 'addComment with an existing id is Invalid', r, [{ op: 'addComment', sequence: SEQ, comment: comment('m1') }], { want: 'Invalid' })
+  ops(F, 'addComment with an unknown status is Invalid', two, [{ op: 'addComment', sequence: SEQ, comment: comment('mx', { status: 'done' }) }], { want: 'Invalid' })
+  ops(F, 'addComment with a region and a screenshot path', two, [{ op: 'addComment', sequence: SEQ, comment: comment('mr', { region: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, screenshot: 'cache/comments/mr.png', drawing: 'M0 0L10 10' }) }])
+  ops(F, 'setComment changes status and resolution', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }])
+  ops(F, 'setComment status only leaves the resolution alone', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'sent' } }])
+  ops(F, 'setComment with an unknown status is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'bogus' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setComment of a field other than status/resolution is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { text: 'rewrite' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'removeComment removes the comment', r, [{ op: 'removeComment', sequence: SEQ, comment: 'm1' }])
+
+  const G = 'assets-sequences'
+  ops(G, 'addAsset registers an asset', two, [{ op: 'addAsset', asset: asset('a2', 90) }])
+  ops(G, 'setAsset patches proxy and missing', two, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }])
+  ops(G, 'setAsset patches metadata and dimensions', two, [{ op: 'setAsset', asset: 'a1', patch: { meta: { codec: 'h264' }, width: 1280, height: 720 } }])
+  ops(G, 'setAsset with a wrongly typed value is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { durationFrames: 'long' } } as unknown as Op], { want: 'Invalid' })
+  ops(G, 'removeAsset removes an unused asset', r, [{ op: 'removeAsset', asset: 'a9' }])
+  ops(G, 'removeAsset of an asset a clip still uses is Invalid', two, [{ op: 'removeAsset', asset: 'a1' }], { want: 'Invalid' })
+  ops(G, 'addSequence registers a sequence after the existing ones', two, [{ op: 'addSequence', sequence: emptySeq('q-nested', 'B-roll') }])
+  ops(G, 'addSequence with items validates and inserts them (overlap, kinds, sources)', two, [{
+    op: 'addSequence',
+    sequence: { id: 'q-filled', name: 'Filled', tracks: [{ id: 'tf', kind: 'video', name: 'V', muted: false, items: [{ ...clip('f1', 0, 0, 10), version: 1 }] }], markers: [], comments: [] },
+  }])
+  ops(G, 'addSequence whose items overlap is Overlap', two, [{
+    op: 'addSequence',
+    sequence: { id: 'q-bad', name: 'Bad', tracks: [{ id: 'tf', kind: 'video', name: 'V', muted: false, items: [{ ...clip('f1', 0, 0, 20), version: 1 }, { ...clip('f2', 10, 0, 20), version: 1 }] }], markers: [], comments: [] },
+  }], { want: 'Overlap' })
+  ops(G, 'addSequence at an index (internal)', r, [{ op: 'addSequence', sequence: emptySeq('qI'), index: 1 }])
+  ops(G, 'removeSequence removes an unused sequence', r, [{ op: 'removeSequence', sequence: 'q9' }])
+  ops(G, 'removeSequence of a sequence a nested item still uses is Invalid', mixed(), [{ op: 'removeSequence', sequence: 'q-child' }], { want: 'Invalid' })
+  ops(G, 'dirtySequences lists every touched sequence once, in first-touched order', r, [
+    { op: 'addSequence', sequence: emptySeq('qA') },
+    { op: 'addMarker', sequence: SEQ, marker: { id: 'mm', at: 1, label: 'x', kind: 'marker' } },
+    { op: 'addMarker', sequence: 'qA', marker: { id: 'mq', at: 1, label: 'x', kind: 'marker' } },
+    { op: 'removeSequence', sequence: 'q9' },
+    mv('c1', 100),
+  ])
+  ops(G, 'setAsset and addAsset leave dirtySequences empty', two, [{ op: 'addAsset', asset: asset('a2', 90) }, { op: 'setAsset', asset: 'a2', patch: { proxy: 'p.mp4' } }])
+}
+
+const inverseTable = (): Array<[string, WireState, Op[]]> => {
+  const b = rich()
+  const nested = emptySeq('q-nested', 'B-roll')
+  return [
+    ['addTrack', b, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tV2' }]],
+    ['addTrack at an index', b, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V0', id: 'tV0', index: 1 }]],
+    ['addItem', b, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c3', 60, 0, 10) }]],
+    ['moveItem', b, [mv('c1', 100, { expect: 1 })]],
+    ['moveItem across tracks', b, [mv('c2', 0, { track: A1 })]],
+    ['trimItem start', b, [{ op: 'trimItem', sequence: SEQ, item: 'c2', edge: 'start', to: 40 }]],
+    ['trimItem end', b, [{ op: 'trimItem', sequence: SEQ, item: 'k', edge: 'end', to: 10 }]],
+    ['splitItem', b, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 15, rightId: 'c1b' }]],
+    ['deleteItem', b, [{ op: 'deleteItem', sequence: SEQ, item: 'c1', expect: 1 }]],
+    ['setItem', b, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3, transform: { x: 50 } } }]],
+    ['setItem caption', b, [{ op: 'setItem', sequence: SEQ, item: 'k', patch: { text: 'bye', style: 'bold' } }]],
+    ['addMarker', b, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'm5', at: 5, label: 'intro', kind: 'chapter' } }]],
+    ['removeMarker', b, [{ op: 'removeMarker', sequence: SEQ, marker: 'mk0' }]],
+    ['addComment', b, [{ op: 'addComment', sequence: SEQ, comment: comment('m2') }]],
+    ['removeComment', b, [{ op: 'removeComment', sequence: SEQ, comment: 'm1' }]],
+    ['setComment', b, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }]],
+    ['addAsset', b, [{ op: 'addAsset', asset: asset('a2', 90) }]],
+    ['removeAsset', b, [{ op: 'removeAsset', asset: 'a9' }]],
+    ['setAsset', b, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
+    ['addSequence', b, [{ op: 'addSequence', sequence: nested }]],
+    ['removeSequence', b, [{ op: 'removeSequence', sequence: 'q9' }]],
+    ['removeTrack', b, [{ op: 'deleteItem', sequence: SEQ, item: 'k' }, { op: 'removeTrack', sequence: SEQ, track: CC }]],
+    ['a mixed batch touching one item repeatedly', b, [
+      mv('c1', 100),
+      { op: 'splitItem', sequence: SEQ, item: 'c1', at: 110, rightId: 'r' },
+      { op: 'trimItem', sequence: SEQ, item: 'r', edge: 'end', to: 125 },
+      { op: 'deleteItem', sequence: SEQ, item: 'c2' },
+      { op: 'addItem', sequence: SEQ, track: V1, item: clip('c4', 30, 0, 20) },
+      { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: 2 } },
+    ]],
+    ['a swap whose undo needs an atomic restore', b, [mv('c1', 100), mv('c2', 0), mv('c1', 30)]],
+    ['removeTrack T then addTrack U in one batch', b, [{ op: 'removeTrack', sequence: SEQ, track: A1 }, { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tU' }]],
+    ['deleting from T, removing T, adding U and filling U in one batch', b, [
+      { op: 'deleteItem', sequence: SEQ, item: 'k' },
+      { op: 'removeTrack', sequence: SEQ, track: CC },
+      { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tU' },
+      mv('c1', 0, { track: 'tU' }),
+      { op: 'addItem', sequence: SEQ, track: 'tU', item: clip('c9', 50, 0, 10) },
+    ]],
+    ['markers, comments and sequences added and removed together', b, [
+      { op: 'addMarker', sequence: SEQ, marker: { id: 'm6', at: 6, label: 'f', kind: 'marker' } },
+      { op: 'removeMarker', sequence: SEQ, marker: 'mk0' },
+      { op: 'addSequence', sequence: emptySeq('qA') },
+      { op: 'removeSequence', sequence: 'q9' },
+      { op: 'removeComment', sequence: SEQ, comment: 'm1' },
+      { op: 'addComment', sequence: SEQ, comment: comment('m7') },
+    ]],
+  ]
+}
+
+function inverses() {
+  const F = 'inverse'
+  for (const [name, state, list] of inverseTable()) {
+    const fwd = ops(F, `forward: ${name}`, state, list)
+    ops(F, `inverse of ${name} restores the state (versions climb, R14)`, after(fwd), inverseOf(fwd))
+  }
+
+  // Inverses stay exact when someone else appended after the batch (R15/R19: index on add ops).
+  const G = 'inverse-order'
+  const b = twoClips()
+  const add = ops(G, 'agent adds track tA2', b, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2' }], { actor: agent })
+  const later = ops(G, 'human then adds track tA3', after(add), [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A3', id: 'tA3' }])
+  ops(G, 'undoing the agent track add leaves the later track in place', after(later), inverseOf(add), { actor: agent })
+
+  const base = build(twoClips(), [
+    { op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 1, label: 'a', kind: 'chapter' } },
+    { op: 'addMarker', sequence: SEQ, marker: { id: 'm2', at: 2, label: 'b', kind: 'chapter' } },
+    { op: 'addSequence', sequence: emptySeq('qA', 'A') },
+    { op: 'addSequence', sequence: emptySeq('qB', 'B') },
+  ])
+  const agentBatch = ops(G, 'agent adds marker m3 and sequence qC', base, [
+    { op: 'addMarker', sequence: SEQ, marker: { id: 'm3', at: 3, label: 'c', kind: 'chapter' } },
+    { op: 'addSequence', sequence: emptySeq('qC', 'C') },
+  ], { actor: agent })
+  const humanBatch = ops(G, 'human then adds marker m4 and sequence qD', after(agentBatch), [
+    { op: 'addMarker', sequence: SEQ, marker: { id: 'm4', at: 4, label: 'd', kind: 'chapter' } },
+    { op: 'addSequence', sequence: emptySeq('qD', 'D') },
+  ])
+  ops(G, 'undoing the agent batch removes only m3 and qC and keeps the order of the rest', after(humanBatch), inverseOf(agentBatch), { actor: agent })
+  const rm = ops(G, 'removing a middle marker and sequence directly', base, [
+    { op: 'removeMarker', sequence: SEQ, marker: 'm1' },
+    { op: 'removeSequence', sequence: 'qA' },
+  ])
+  ops(G, 'the inverse of a middle removal puts both back at their index', after(rm), inverseOf(rm))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: scale (5,000 items)
+
+function scale() {
+  const F = 'scale'
+  const big = emptyState()
+  const items: Item[] = []
+  for (let i = 0; i < 5000; i++) items.push({ ...clip(`p${i}`, i * 10, 0, 10), version: 1 } as Item)
+  big.sequences[0]!.tracks[0]!.items = items
+  ops(F, '5,000-item track: a mixed batch of set, move, trim, split, delete and add', big, [
+    { op: 'setItem', sequence: SEQ, item: 'p2500', patch: { volumeDb: -3 }, expect: 1 },
+    { op: 'moveItem', sequence: SEQ, item: 'p0', start: 50000 },
+    { op: 'trimItem', sequence: SEQ, item: 'p2', edge: 'end', to: 25 },
+    { op: 'splitItem', sequence: SEQ, item: 'p4999', at: 49995, rightId: 'p5000' },
+    { op: 'deleteItem', sequence: SEQ, item: 'p1' },
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('p5001', 50010, 0, 10) },
+    { op: 'moveItem', sequence: SEQ, item: 'p3000', start: 1, track: A1 },
+  ], { probe: ['p2500', 'p0', 'p2', 'p4999', 'p5000', 'p5001', 'p3000'] })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// history: undo plans
+
+function history() {
+  const F = 'undo-plan'
+
+  {
+    const w = new World()
+    const run = agentRun(w)
+    hist(F, 'undoes an agent run of 3 entries as one coalesced restoreItems', w, { runId: run }, {
+      check: (e) => {
+        if ((e.conflicts as Json[]).length !== 0) throw new Error('unexpected conflicts')
+      },
+    })
+    hist(F, 'the same run undone with the R35 guard off gives the same plan', w, { runId: run }, { withState: false })
+    hist(F, 'undoes one entry of the run by id', w, { entryId: 'h4' })
+    hist(F, 'undoing only the first entry of a run conflicts with the later entry of the run on the same item', w, { entryId: 'h2' })
+  }
+  {
+    const w = new World()
+    const run = agentRun(w)
+    w.apply([mv('c3', 250)], human, 'nudge c3', null)
+    const c = hist(F, 'a clip the human edited after the run is a conflict; without force nothing is applied', w, { runId: run }, { check: (e) => assertEq(e.conflicts, ['c3']) })
+    void c
+    hist(F, 'with force the rest of the run is undone and the human edit stays', w, { runId: run }, { force: true, check: (e) => assertEq(e.conflicts, ['c3']) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'restructure')
+    w.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c4', 120, 0, 10) }], agent, 'add c4', 'r1')
+    w.apply([mv('c2', 300)], agent, 'move c2', 'r1')
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'c2' }, mv('c4', 130)], agent, 'delete c2, move c4', 'r1')
+    w.endRun('r1')
+    hist(F, 'removes items the run created and re-creates items it deleted above any version they had', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'cleanup')
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'c1' }], agent, 'delete c1', 'r1')
+    w.apply([mv('c2', 300)], agent, 'move c2', 'r1')
+    w.apply([mv('c3', 400)], agent, 'move c3', 'r1')
+    w.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 500, 0, 10) }], human, 'my own c1', null)
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'c2' }], human, 'drop c2', null)
+    hist(F, 'an item the run deleted but someone re-created, or deleted after the run, is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq([...(e.conflicts as string[])].sort(), ['c1', 'c2']) })
+    hist(F, 'with force the non-conflicting items are still undone', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    const w = new World()
+    const before = w.snapshot()
+    void before
+    w.beginRun('r1', agent, 'retrack')
+    w.apply([{ op: 'removeTrack', sequence: SEQ, track: CC }], agent, 'remove CC', 'r1')
+    w.apply([{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tU' }], agent, 'add V2', 'r1')
+    w.apply([mv('c1', 0, { track: 'tU' })], agent, 'c1 onto V2', 'r1')
+    hist(F, 'undoes track removal and addition across entries in reverse order', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    const run = agentRun(w)
+    const last = w.entries.at(-1)!
+    w.undo({ entryId: last.id })
+    hist(F, 'an entry that was already undone has nothing left to undo', w, { entryId: last.id }, { check: (e) => assertEq(e.ops, []) })
+    hist(F, 'undoing the rest of a run counts the earlier undo of its entry as part of the run', w, { runId: run }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'shuffle')
+    w.apply([mv('c1', 100)], agent, 'move c1', 'r1')
+    w.apply([mv('c1', 110)], agent, 'move c1 again', 'r1')
+    w.apply([mv('c2', 300)], agent, 'move c2', 'r1')
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'c1' }], human, 'delete c1', null)
+    w.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 500, 0, 10) }], human, 'my c1', null)
+    w.apply([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -1 } }], human, 'edit c1', null)
+    w.apply([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -2 } }], human, 'edit c1 again', null)
+    if (w.find('c1')!.version !== 3) throw new Error('ABA setup: c1 should be back at version 3')
+    hist(F, 'ABA via id reuse: deleted, re-added and edited back to the same version is still a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'shuffle')
+    w.apply([mv('c1', 100)], agent, 'move c1', 'r1')
+    w.apply([mv('c1', 110)], agent, 'move c1 again', 'r1')
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'c1' }], human, 'delete c1', null)
+    w.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 500, 0, 10) }], human, 'my c1', null)
+    hist(F, 'an item whose current version is below the recorded one is a conflict, not a failing plan', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+    hist(F, 'with force the below-recorded-version conflict still leaves the human item untouched', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'shuffle')
+    w.apply([mv('c1', 100)], agent, 'move c1', 'r1')
+    w.apply([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -9 } }], human, 'quieter c1', null)
+    w.apply([mv('c1', 110)], agent, 'move c1 again', 'r1')
+    w.apply([mv('c2', 300)], agent, 'move c2', 'r1')
+    hist(F, 'a human edit sandwiched between two run entries is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+    hist(F, 'with force the sandwiched item is skipped and the rest undone', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'shuffle')
+    w.apply([mv('c1', 100)], agent, 'move c1', 'r1')
+    w.unrecorded([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -9 } }])
+    w.apply([mv('c1', 110)], agent, 'move c1 again', 'r1')
+    hist(F, 'a sandwiched edit is detected from versions alone when the history lacks that entry', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'add and drop')
+    w.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('tmp', 200, 0, 10) }], agent, 'add tmp', 'r1')
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'tmp' }], agent, 'delete tmp', 'r1')
+    hist(F, 'an item created and deleted inside the target needs no undo', w, { runId: 'r1' }, { check: (e) => assertEq(e.ops, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'one batch, many touches')
+    w.apply([mv('c1', 100), { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -2 } }, { op: 'splitItem', sequence: SEQ, item: 'c1', at: 110, rightId: 'c1r' }], agent, 'move, set and split c1', 'r1')
+    hist(F, 'restoreItems coalescing: one batch touching an item three times undoes to the pre-run snapshot', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    const run = agentRun(w)
+    w.undo({ runId: run })
+    hist(F, 'a run that was undone as a whole has an empty plan', w, { runId: run }, { check: (e) => assertEq(e.ops, []) })
+    // redo = undo of the undo entry
+    const undoEntry = w.entries.at(-1)!
+    hist(F, 'undoing the undo entry (redo) restores the run result', w, { entryId: undoEntry.id }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    agentRun(w)
+    hist(F, 'an unknown run id throws', w, { runId: 'nope' }, { check: (e) => assertEq(e, { throws: true }) })
+    hist(F, 'an unknown entry id throws', w, { entryId: 'nope' }, { check: (e) => assertEq(e, { throws: true }) })
+  }
+  {
+    // entries of two runs interleaved on different items do not interfere
+    const w = new World()
+    w.beginRun('r1', agent, 'run one')
+    w.beginRun('r2', agent, 'run two')
+    w.apply([mv('c1', 100)], agent, 'r1 move c1', 'r1')
+    w.apply([mv('c2', 200)], agent, 'r2 move c2', 'r2')
+    w.apply([mv('c3', 300)], agent, 'r1 move c3', 'r1')
+    hist(F, 'two interleaved runs on different items undo independently', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([mv('c2', 210)], agent, 'r2 move c2 again', 'r2')
+    hist(F, 'undoing run two after its own later entry is conflict free', w, { runId: 'r2' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    // items in a second sequence
+    const w = new World()
+    w.apply([{ op: 'addSequence', sequence: { id: 'q2', name: 'Two', tracks: [{ id: 't2', kind: 'video', name: 'V', muted: false, items: [] }], markers: [], comments: [] } }], human, 'add q2', null)
+    w.beginRun('r1', agent, 'edit q2')
+    w.apply([{ op: 'addItem', sequence: 'q2', track: 't2', item: clip('d1', 0, 0, 30) }], agent, 'add d1', 'r1')
+    w.apply([mv('c1', 100), { op: 'splitItem', sequence: 'q2', item: 'd1', at: 10, rightId: 'd2' }], agent, 'move c1, split d1', 'r1')
+    hist(F, 'a run touching items in two sequences undoes both', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+
+  // R35: non-item effects are guarded
+  const G = 'non-item-guards'
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'comment pass')
+    w.apply([{ op: 'addComment', sequence: SEQ, comment: comment('m1') }], agent, 'add comment', 'r1')
+    w.apply([mv('c1', 100)], agent, 'move c1', 'r1')
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'sent' } }], { kind: 'agent', name: 'ovs-core' }, 'send to agent', null)
+    hist(G, 'R35 a comment whose status changed after the run is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['comment:m1']) })
+    hist(G, 'R35 with force the comment stays and the rest of the run is undone', w, { runId: 'r1' }, { force: true, check: (e) => assertEq(e.conflicts, ['comment:m1']) })
+    hist(G, 'R35 with the guard off (no state passed) the comment is not reported', w, { runId: 'r1' }, { withState: false, check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.apply([{ op: 'addComment', sequence: SEQ, comment: comment('m1') }], human, 'add comment', null)
+    w.beginRun('r1', agent, 'resolve')
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'fixed' } }], agent, 'resolve m1', 'r1')
+    hist(G, 'R35 a resolved comment with no later edits is reverted by the undo', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { resolution: 'fixed differently' } }], human, 'edit resolution', null)
+    hist(G, 'R35 a resolved comment edited afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['comment:m1']) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'add a track')
+    w.apply([{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tU' }], agent, 'add V2', 'r1')
+    w.apply([{ op: 'addItem', sequence: SEQ, track: 'tU', item: clip('u1', 0, 0, 10) }], human, 'my clip on V2', null)
+    hist(G, 'R35 undoing an added track that is no longer empty is a conflict (track:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['track:tU']) })
+    hist(G, 'R35 force skips the non-empty track instead of failing the undo', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'add an asset')
+    w.apply([{ op: 'addAsset', asset: asset('a2', 90) }], agent, 'add a2', 'r1')
+    w.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('u1', 100, 0, 10, 'a2') }], human, 'use a2', null)
+    hist(G, 'R35 undoing an added asset that an item now uses is a conflict (asset:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['asset:a2']) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'add a sequence')
+    w.apply([{ op: 'addSequence', sequence: { id: 'qX', name: 'X', tracks: [{ id: 'tx', kind: 'video', name: 'V', muted: false, items: [] }], markers: [], comments: [] } }], agent, 'add qX', 'r1')
+    w.apply([{ op: 'addMarker', sequence: 'qX', marker: { id: 'mx', at: 1, label: 'x', kind: 'marker' } }], human, 'mark qX', null)
+    hist(G, 'R35 undoing an added sequence that someone edited afterwards is a conflict (sequence:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['sequence:qX']) })
+    hist(G, 'R35 force skips the edited sequence', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'markers')
+    w.apply([{ op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 1, label: 'a', kind: 'chapter' } }], agent, 'add m1', 'r1')
+    w.apply([{ op: 'addMarker', sequence: SEQ, marker: { id: 'm2', at: 2, label: 'b', kind: 'chapter' } }], human, 'my marker', null)
+    hist(G, 'markers added later by someone else do not block undoing an earlier marker add', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'mixed context')
+    w.apply([
+      { op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2' },
+      { op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 1, label: 'a', kind: 'chapter' } },
+      { op: 'addComment', sequence: SEQ, comment: comment('m9') },
+      { op: 'addAsset', asset: asset('a2', 90) },
+      { op: 'addSequence', sequence: emptySeq('qZ') },
+      mv('c1', 100),
+    ], agent, 'a bit of everything', 'r1')
+    hist(G, 'a run with one of every kind of effect undoes in the right phases', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  // Spec 2026-12-12: a track's off switch is guarded like a comment's status.
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'hide captions')
+    w.apply([{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: true } }], agent, 'hide CC', 'r1')
+    w.apply([mv('c1', 100)], agent, 'move c1', 'r1')
+    hist(G, 'undoing a track switch with no later switch of that track turns it back', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: false } }], human, 'show CC', null)
+    hist(G, 'R35 a track switched again by someone else is a conflict (track:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['track:t-cc']) })
+    hist(G, 'R35 force leaves the later switch and undoes the rest', w, { runId: 'r1' }, { force: true })
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ops: setTrack and blur items (spec 2026-12-12-hide-track-blur-area)
+
+const blur = (id: string, start: number, duration: number, over: Record<string, unknown> = {}) => ({
+  id, type: 'blur' as const, start, duration, region: { x: 100, y: 50, w: 400, h: 80 }, kind: 'blur' as const, strength: 20, ...over,
+})
+
+function trackSwitch() {
+  const F = 'set-track'
+  const two = twoClips()
+  const hide = ops(F, 'setTrack hides a caption track; its inverse shows it again', two, [{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: true } }])
+  ops(F, 'the inverse of setTrack puts the old value back', after(hide), inverseOf(hide))
+  ops(F, 'setTrack mutes an audio track, twice in one batch', two, [
+    { op: 'setTrack', sequence: SEQ, track: A1, patch: { muted: true } },
+    { op: 'setTrack', sequence: SEQ, track: A1, patch: { muted: false } },
+    { op: 'setTrack', sequence: SEQ, track: A1, patch: { muted: true } },
+  ])
+  ops(F, 'setTrack to the value it has is allowed', two, [{ op: 'setTrack', sequence: SEQ, track: V1, patch: { muted: false } }])
+  ops(F, 'setTrack on an unknown track is NotFound', two, [{ op: 'setTrack', sequence: SEQ, track: 'ghost', patch: { muted: true } }], { want: 'NotFound' })
+  ops(F, 'setTrack in an unknown sequence is NotFound', two, [{ op: 'setTrack', sequence: 'q-ghost', track: V1, patch: { muted: true } }], { want: 'NotFound' })
+  ops(F, 'setTrack without a patch is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1 } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setTrack with a muted that is not a boolean is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1, patch: { muted: 1 } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setTrack with another key is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1, patch: { muted: true, name: 'X' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'a failing op after setTrack leaves the track as it was', two, [{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: true } }, mv('ghost', 1)], { want: 'NotFound' })
+}
+
+function blurs() {
+  const F = 'blur'
+  const withTrack = build(twoClips(), [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Blur', id: 't-b', index: 1 }])
+  const add = ops(F, 'a blur item goes on a video track', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 10, 60) }])
+  ops(F, 'undo of adding a blur item deletes it', after(add), inverseOf(add))
+  ops(F, 'a pixelate item with a region partly off the frame', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 0, 30, { region: { x: -40, y: 1050, w: 300.5, h: 90 }, kind: 'pixelate', strength: 100 }) }])
+  ops(F, 'a blur item on an audio track is Invalid (R16)', withTrack, [{ op: 'addItem', sequence: SEQ, track: A1, item: blur('b1', 10, 60) }], { want: 'Invalid' })
+  ops(F, 'a blur item on a caption track is Invalid (R16)', withTrack, [{ op: 'addItem', sequence: SEQ, track: CC, item: blur('b1', 10, 60) }], { want: 'Invalid' })
+  ops(F, 'a blur item with a zero-wide region is Invalid', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 10, 60, { region: { x: 0, y: 0, w: 0, h: 10 } }) }], { want: 'Invalid' })
+  ops(F, 'a blur item of an unknown kind is Invalid', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 10, 60, { kind: 'smear' }) as unknown as Item }], { want: 'Invalid' })
+  ops(F, 'a blur item with strength 0 is Invalid', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 10, 60, { strength: 0 }) }], { want: 'Invalid' })
+  ops(F, 'a blur item with strength over 100 is Invalid', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 10, 60, { strength: 101 }) }], { want: 'Invalid' })
+  ops(F, 'a blur item without a duration is Invalid', withTrack, [{ op: 'addItem', sequence: SEQ, track: 't-b', item: blur('b1', 10, 0) }], { want: 'Invalid' })
+  const one = after(add)
+  ops(F, 'trimming a blur item moves its start and keeps its end', one, [{ op: 'trimItem', sequence: SEQ, item: 'b1', edge: 'start', to: 20, expect: 1 }])
+  ops(F, 'trimming the end of a blur item', one, [{ op: 'trimItem', sequence: SEQ, item: 'b1', edge: 'end', to: 30 }])
+  const sp = ops(F, 'splitting a blur item gives two with the same region', one, [{ op: 'splitItem', sequence: SEQ, item: 'b1', at: 40, rightId: 'b2' }])
+  ops(F, 'undo of a blur split', after(sp), inverseOf(sp))
+  const set = ops(F, 'setItem changes a blur item region, kind and strength', one, [{ op: 'setItem', sequence: SEQ, item: 'b1', patch: { region: { x: 1, y: 2, w: 3, h: 4 }, kind: 'pixelate', strength: 8 }, expect: 1 }])
+  ops(F, 'undo of a blur setItem', after(set), inverseOf(set))
+  ops(F, 'setItem of volumeDb on a blur item is Invalid', one, [{ op: 'setItem', sequence: SEQ, item: 'b1', patch: { volumeDb: -3 } }], { want: 'Invalid' })
+  ops(F, 'setItem of a bad region on a blur item is Invalid', one, [{ op: 'setItem', sequence: SEQ, item: 'b1', patch: { region: { x: 0, y: 0, w: 10, h: -1 } } }], { want: 'Invalid' })
+  ops(F, 'moving a blur item onto a video track', one, [mv('b1', 100, { track: V1 })])
+  ops(F, 'moving a blur item onto an audio track is Invalid', one, [mv('b1', 100, { track: A1 })], { want: 'Invalid' })
+  ops(F, 'deleting a blur item', one, [{ op: 'deleteItem', sequence: SEQ, item: 'b1' }])
+}
+
+function assertEq(got: unknown, want: unknown) {
+  const a = JSON.stringify(got)
+  const b = JSON.stringify(want)
+  if (a !== b) throw new Error(`expected ${b}, got ${a}`)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// resolve
+
+function resolveFixture(): { project: Project; seq: Sequence } {
+  const { project, sequences } = emptyState()
+  project.assets = {
+    a1: asset('a1', 300, { path: 'media/a.mp4', hasAudio: false, proxy: 'proxy/a.mp4' }),
+    v2: asset('v2', 300, { path: 'media/with sound.mp4', hasAudio: true }),
+    m1: asset('m1', 300, { path: 'C:/abs/m.wav', kind: 'audio', srcFps: null, width: null, height: null }),
+    i1: asset('i1', 0, { path: 'media/still.png', kind: 'image', srcFps: null, hasAudio: false }),
+    w1: asset('w1', 300, { path: '\\\\server\\share\\w.mp4', hasAudio: false }),
+  }
+  return { project, seq: sequences[0]! }
+}
+
+const vitem = (id: string, start: number, len: number, over: Record<string, unknown> = {}): Item => ({ ...clip(id, start, 0, len), version: 1, ...over }) as Item
+
+function res(file: string, name: string, project: Project, sequences: Sequence[], range: { start: number; end: number }, o: { sequence?: string; projectDir?: string; want?: 'ok' | 'Invalid' } = {}) {
+  uniq('resolve', name)
+  const input = { name, project: structuredClone(project), sequences: structuredClone(sequences), sequence: o.sequence ?? sequences[0]!.id, range, projectDir: o.projectDir ?? '' }
+  const expect = runResolveCase(input)
+  const got = 'error' in expect ? 'Invalid' : 'ok'
+  if (got !== (o.want ?? 'ok')) throw new Error(`resolve case "${name}": wanted ${o.want ?? 'ok'}, got ${JSON.stringify(expect)}`)
+  const arr = resFiles.get(file) ?? []
+  arr.push({ ...input, expect })
+  resFiles.set(file, arr)
+}
+
+function resolves() {
+  const { project, seq } = resolveFixture()
+  const mk = (tracks: Sequence['tracks'], id = SEQ): Sequence => ({ ...seq, id, tracks })
+  const T = (id: string, kind: 'video' | 'audio' | 'caption', items: Item[], muted = false) => ({ id, kind, name: id, muted, items })
+  const F = 'resolve'
+
+  res(F, 'an audio asset on a video track emits an audio layer', project, [mk([T('v', 'video', [vitem('wav', 0, 60, { asset: 'm1' })])])], { start: 0, end: 60 })
+  res(F, 'a video asset with sound emits a video layer and an audio layer', project, [mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2' })])])], { start: 0, end: 30 })
+  res(F, 'a video asset without sound emits only a video layer', project, [mk([T('v', 'video', [vitem('c', 0, 30)])])], { start: 0, end: 30 })
+  res(F, 'a video asset on an audio track emits only audio', project, [mk([T('a', 'audio', [vitem('c', 0, 30, { asset: 'v2' })])])], { start: 0, end: 30 })
+  // VFX spec: a mask rides on the video layer; a silent clip gives no audio layer.
+  const masks = structuredClone(project)
+  masks.assets.k1 = asset('k1', 300, { path: 'generated/j/mask.mkv', hasAudio: false, role: 'mask', of: 'v2', maskFromSec: 0.5, maskToSec: 2 })
+  res(F, 'a masked clip carries its mask on the video layer only', masks, [mk([T('v', 'video', [vitem('c', 10, 30, { asset: 'v2', mask: { asset: 'k1', invert: true, feather: 3, grow: 1 } })])])], { start: 0, end: 60 }, { projectDir: 'C:\\proj dir' })
+  res(F, 'a silent clip emits no audio layer', project, [mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', audio: false })]), T('a', 'audio', [vitem('w', 0, 30, { asset: 'm1', audio: false })])])], { start: 0, end: 30 })
+  res(F, 'a mask asset that is missing is Invalid', project, [mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', mask: { asset: 'gone', invert: false, feather: 2, grow: 0 } })])])], { start: 0, end: 30 }, { want: 'Invalid' })
+  res(F, 'a still image on a video track', project, [mk([T('v', 'video', [vitem('img', 10, 30, { asset: 'i1' })])])], { start: 0, end: 100 })
+  // Spec 2026-12-12: blur items become blur layers in the stack; a hidden track's blur does nothing.
+  {
+    const b = (id: string, start: number, duration: number, over: Record<string, unknown> = {}) => ({ ...blur(id, start, duration, over), version: 1 }) as Item
+    const tracks = [T('v', 'video', [vitem('c', 0, 90, { asset: 'v2' })]), T('tb', 'video', [b('b1', 10, 30), b('b2', 50, 30, { kind: 'pixelate', strength: 7 })]), T('cc', 'caption', [{ ...caption('k', 0, 90), version: 1 } as Item])]
+    res(F, 'blur items resolve to blur layers between the picture and the captions', project, [mk(tracks)], { start: 20, end: 70 })
+    res(F, 'a blur item on a hidden track is left out', project, [mk([tracks[0]!, { ...tracks[1]!, muted: true }, tracks[2]!])], { start: 0, end: 90 })
+    res(F, 'a blur item inside a nested sequence is shifted onto the root timeline', project, [
+      mk([T('v', 'video', [vitem('c', 0, 90)]), T('vn', 'video', [{ id: 'n', type: 'sequence', start: 30, version: 1, sequence: 'inner', in: 5, out: 40 } as Item])]),
+      mk([T('ti', 'video', [b('bi', 0, 20)])], 'inner'),
+    ], { start: 0, end: 90 })
+  }
+
+  {
+    const v2 = T('tv2', 'video', [vitem('c2', 30, 60)])
+    const v1 = T('v', 'video', [vitem('c1', 0, 90)])
+    const a1 = T('a', 'audio', [vitem('m', 0, 90, { asset: 'm1' })])
+    const hidden = T('tm', 'video', [vitem('hidden', 0, 30)], true)
+    res(F, 'paths, z order, muting and range clipping with a project dir containing a space', project, [mk([v1, v2, a1, hidden])], { start: 45, end: 75 }, { projectDir: 'C:\\proj dir' })
+    res(F, 'the same timeline with an empty project dir keeps relative paths', project, [mk([v1, v2, a1, hidden])], { start: 0, end: 90 })
+    res(F, 'a posix project dir and a trailing slash', project, [mk([v1, v2, a1, hidden])], { start: 0, end: 90 }, { projectDir: '/home/user/내 영상 프로젝트/' })
+    res(F, 'absolute, drive-letter and UNC asset paths are not joined to the project dir', project, [mk([T('v', 'video', [vitem('u', 0, 30, { asset: 'w1' })]), T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1' })])])], { start: 0, end: 30 }, { projectDir: '/proj' })
+  }
+  res(F, 'a range that contains nothing yields no layers', project, [mk([T('v', 'video', [vitem('c', 100, 30)])])], { start: 0, end: 50 })
+  res(F, 'an empty range yields no layers', project, [mk([T('v', 'video', [vitem('c', 0, 30)])])], { start: 10, end: 10 })
+  res(F, 'a clip cut at the range start advances inSec by the cut', project, [mk([T('v', 'video', [{ ...vitem('c', 0, 90), in: 30, out: 120 } as Item])])], { start: 15, end: 45 })
+  res(F, 'a scene layer carries src, props, inSec and the full duration', project, [mk([T('v', 'video', [{ ...scene('s', 30, 60), version: 1 } as Item])])], { start: 45, end: 200 })
+  res(F, 'a scene with an in point starts that far in and is that much longer', project, [mk([T('v', 'video', [{ ...scene('s', 30, 60), in: 25, version: 1 } as Item])])], { start: 45, end: 200 })
+  res(F, 'a caption layer carries text and style and an identity transform', project, [mk([T('cc', 'caption', [{ ...caption('k', 0, 60, 'a:b "c"'), version: 1 } as Item])])], { start: 0, end: 30 })
+  res(F, 'transform and volume pass through to the layer', project, [mk([T('v', 'video', [vitem('c', 0, 30, { volumeDb: -6, transform: { x: 10, y: -5, scale: 0.5, rotation: 90, opacity: 0.5 } })])])], { start: 0, end: 30 })
+  res(F, 'z order follows track order then item order across kinds', project, [mk([
+    T('v1', 'video', [vitem('a', 0, 30), vitem('b', 30, 30)]),
+    T('cc', 'caption', [{ ...caption('k', 0, 60), version: 1 } as Item]),
+    T('v2', 'video', [vitem('c', 10, 40, { asset: 'v2' })]),
+    T('a', 'audio', [vitem('m', 0, 60, { asset: 'm1' })]),
+  ])], { start: 0, end: 60 })
+
+  {
+    const child = mk([T('ct', 'video', [vitem('inner', 10, 100)])], 'child')
+    const parent = mk([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 100, version: 1, sequence: 'child', in: 20, out: 80 } as Item])])
+    res(F, 'nested sequences resolve with offset and trim', project, [parent, child], { start: 0, end: 1000 })
+    res(F, 'a nested sequence is clipped to the parent range', project, [parent, child], { start: 120, end: 140 })
+    const mutedChild = mk([T('ct', 'video', [vitem('inner', 10, 100)], true), T('ct2', 'video', [vitem('inner2', 0, 100)])], 'child')
+    res(F, 'a muted track inside a nested sequence is dropped', project, [parent, mutedChild], { start: 0, end: 1000 })
+    const mutedParent = mk([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 100, version: 1, sequence: 'child', in: 20, out: 80 } as Item], true)])
+    res(F, 'a muted track holding a nested sequence drops all of it', project, [mutedParent, child], { start: 0, end: 1000 })
+    const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
+    const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
+    res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })
+  }
+  {
+    // depth: 8 nested levels resolve, 9 do not
+    const chain = (n: number): Sequence[] => {
+      const out: Sequence[] = []
+      for (let i = 0; i <= n; i++) {
+        const items: Item[] = i < n ? [{ id: `n${i}`, type: 'sequence', start: 0, version: 1, sequence: `s${i + 1}`, in: 0, out: 30 } as Item] : [vitem('leaf', 0, 30)]
+        out.push(mk([T(`t${i}`, 'video', items)], i === 0 ? SEQ : `s${i}`))
+      }
+      return out
+    }
+    res(F, 'nesting 8 levels deep is allowed', project, chain(8), { start: 0, end: 100 })
+    res(F, 'nesting deeper than 8 is Invalid', project, chain(10), { start: 0, end: 100 }, { want: 'Invalid' })
+  }
+  res(F, 'a self-referencing sequence is Invalid', project, [mk([T('v', 'video', [{ id: 'self', type: 'sequence', start: 0, version: 1, sequence: SEQ, in: 0, out: 30 } as Item])])], { start: 0, end: 100 }, { want: 'Invalid' })
+  res(F, 'a two-sequence cycle is Invalid', project, [
+    mk([T('v', 'video', [{ id: 'x', type: 'sequence', start: 0, version: 1, sequence: 'b', in: 0, out: 30 } as Item])]),
+    mk([T('v', 'video', [{ id: 'y', type: 'sequence', start: 0, version: 1, sequence: SEQ, in: 0, out: 30 } as Item])], 'b'),
+  ], { start: 0, end: 100 }, { want: 'Invalid' })
+  res(F, 'the same sequence nested twice side by side is not a cycle', project, [
+    mk([T('v', 'video', [{ id: 'x', type: 'sequence', start: 0, version: 1, sequence: 'b', in: 0, out: 30 } as Item, { id: 'y', type: 'sequence', start: 40, version: 1, sequence: 'b', in: 0, out: 30 } as Item])]),
+    mk([T('v', 'video', [vitem('leaf', 0, 30)])], 'b'),
+  ], { start: 0, end: 100 })
+  res(F, 'a clip with a missing asset is Invalid', project, [mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'ghost' })])])], { start: 0, end: 30 }, { want: 'Invalid' })
+  res(F, 'a nested sequence that does not exist is Invalid', project, [mk([T('v', 'video', [{ id: 'x', type: 'sequence', start: 0, version: 1, sequence: 'ghost', in: 0, out: 30 } as Item])])], { start: 0, end: 30 }, { want: 'Invalid' })
+  res(F, 'resolving a sequence id that does not exist is Invalid', project, [mk([])], { start: 0, end: 30 }, { sequence: 'ghost', want: 'Invalid' })
+  res(F, 'a missing asset in an item outside the range is not an error', project, [mk([T('v', 'video', [vitem('c', 100, 30, { asset: 'ghost' })])])], { start: 0, end: 30 })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// write
+
+function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+}
+
+/** One case per block, one top-level key per line, values compact: keeps the 5,000-item case small and diffs line-based. */
+function render(cases: unknown[]): string {
+  const block = (c: unknown) => `  {\n${Object.entries(c as Record<string, unknown>).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`
+  return `[\n${cases.map(block).join(',\n')}\n]\n`
+}
+
+function write(dir: string, files: Map<string, unknown[]>) {
+  const d = join(OUT, dir)
+  mkdirSync(d, { recursive: true })
+  for (const f of readdirSync(d)) if (f.endsWith('.json')) rmSync(join(d, f))
+  for (const [file, cases] of sorted(files)) writeFileSync(join(d, `${file}.json`), render(cases))
+}
+
+function main() {
+  const realRandom = Math.random
+  const realNow = Date.now
+  Math.random = () => {
+    throw new Error('Math.random during corpus generation: give every id explicitly')
+  }
+  Date.now = () => {
+    throw new Error('Date.now during corpus generation: give every timestamp explicitly')
+  }
+  try {
+    versions()
+    locks()
+    overlap()
+    split()
+    trim()
+    itemRules()
+    errors()
+    context()
+    inverses()
+    scale()
+    trackSwitch()
+    blurs()
+    history()
+    resolves()
+  } finally {
+    Math.random = realRandom
+    Date.now = realNow
+  }
+  write('ops', opsFiles as Map<string, unknown[]>)
+  write('history', histFiles as Map<string, unknown[]>)
+  write('resolve', resFiles as Map<string, unknown[]>)
+  const n = (m: Map<string, unknown[]>) => [...m.values()].reduce((s, a) => s + a.length, 0)
+  console.log(`conformance: ${n(opsFiles)} ops cases in ${opsFiles.size} files, ${n(histFiles)} history cases in ${histFiles.size} files, ${n(resFiles)} resolve cases in ${resFiles.size} files`)
+}
+
+void jsonify
+main()

@@ -1,0 +1,1693 @@
+//! The op engine: [`apply`] / [`apply_json`], the rollback journal and inverse building.
+use std::collections::{HashMap, HashSet};
+
+use indexmap::IndexMap;
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use super::types::*;
+use crate::error::{OpError, codes};
+use crate::ids::new_id;
+use crate::schema::{
+    Asset, Comment, Item, LookPin, Marker, Schema, Sequence, StylePin, TechniquePin, Track,
+    TrackKind, parse_json,
+};
+
+/// Applies a batch of typed ops all-or-nothing (see [`apply_json`]).
+pub fn apply(
+    state: &mut State,
+    actor: &Actor,
+    ops: &[Op],
+    opts: ApplyOpts,
+) -> Result<ApplyResult, OpError> {
+    let values: Vec<Value> = ops
+        .iter()
+        .map(|o| serde_json::to_value(o).unwrap_or(Value::Null))
+        .collect();
+    apply_json(state, actor, &values, opts)
+}
+
+/// `ops` with the ids the engine would make filled in (`addTrack.id`, `addItem.item.id`, `splitItem.rightId`,
+/// `addMarker.marker.id`, `addComment.comment.id`), so every copy that replays the batch (the studio, a redo) makes
+/// the same things. Given ids and malformed ops are left as they are (the engine says what is wrong with them).
+pub fn with_ids(ops: &[Value]) -> Vec<Value> {
+    ops.iter()
+        .map(|op| {
+            let mut op = op.clone();
+            let Some(o) = op.as_object_mut() else {
+                return op;
+            };
+            let (prefix, key, inner) = match o.get("op").and_then(Value::as_str) {
+                Some("addTrack") => ("t", "id", None),
+                Some("addItem") => ("i", "id", Some("item")),
+                Some("splitItem") => ("i", "rightId", None),
+                Some("addMarker") => ("m", "id", Some("marker")),
+                Some("addComment") => ("c", "id", Some("comment")),
+                _ => return op,
+            };
+            let target = match inner {
+                None => Some(o),
+                Some(k) => o.get_mut(k).and_then(Value::as_object_mut),
+            };
+            if let Some(t) = target
+                && nullish(t.get(key))
+            {
+                t.insert(key.into(), Value::String(new_id(prefix)));
+            }
+            op
+        })
+        .collect()
+}
+
+/// Applies a batch of wire ops all-or-nothing: on error `state` is left exactly as it was.
+pub fn apply_json(
+    state: &mut State,
+    actor: &Actor,
+    ops: &[Value],
+    opts: ApplyOpts,
+) -> Result<ApplyResult, OpError> {
+    let mut ctx = Ctx {
+        st: state,
+        actor,
+        locks: opts.locks,
+        journal: Vec::new(),
+        index: HashMap::new(),
+        dirty: Vec::new(),
+        dirty_set: HashSet::new(),
+        touched: IndexMap::new(),
+        log: IndexMap::new(),
+    };
+    let mut inverses: Vec<Vec<Op>> = Vec::with_capacity(ops.len());
+    for (i, op) in ops.iter().enumerate() {
+        match ctx.apply_one(op) {
+            Ok(inv) => inverses.push(inv),
+            Err(mut e) => {
+                ctx.rollback();
+                e.message = format!("op {i} ({}): {}", op_name(op), e.message);
+                return Err(e);
+            }
+        }
+    }
+    let inverse = ctx.build_inverse(inverses);
+    Ok(ApplyResult {
+        inverse,
+        touched: ctx.touched,
+        dirty_sequences: ctx.dirty,
+    })
+}
+
+// --- engine --------------------------------------------------------------------------------------------
+
+type R<T> = Result<T, OpError>;
+
+fn invalid(message: impl Into<String>, item: Option<&str>) -> OpError {
+    OpError::new(codes::INVALID, message, item)
+}
+fn not_found(message: impl Into<String>, item: Option<&str>) -> OpError {
+    OpError::new(codes::NOT_FOUND, message, item)
+}
+
+/// `need(cond, message, item)` of the TS core: Invalid unless `cond`.
+macro_rules! need {
+    ($cond:expr, $item:expr, $($fmt:tt)+) => {
+        if !$cond {
+            return Err(invalid(format!($($fmt)+), $item));
+        }
+    };
+}
+
+fn op_name(op: &Value) -> &str {
+    op.get("op").and_then(Value::as_str).unwrap_or("unknown")
+}
+
+/// JS `String(v)` for messages; `None` is `undefined`.
+fn js(v: Option<&Value>) -> String {
+    match v {
+        None => "undefined".into(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+    }
+}
+
+/// `Number.isInteger`.
+fn int_of(v: &Value) -> Option<i64> {
+    if let Some(i) = v.as_i64() {
+        return Some(i);
+    }
+    let f = v.as_f64()?;
+    (f.is_finite() && f.fract() == 0.0 && f.abs() < 9.2e18).then_some(f as i64)
+}
+
+/// A non-empty string.
+fn str_of(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// `undefined` or `null` (the `??` test).
+fn nullish(v: Option<&Value>) -> bool {
+    matches!(v, None | Some(Value::Null))
+}
+
+/// JS truthiness.
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+
+fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
+    match serde_json::to_value(t) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
+}
+
+/// `insertAt`: validates an optional insert index for a list of `len`.
+fn insert_at(index: Option<&Value>, len: usize) -> R<usize> {
+    let Some(v) = index else { return Ok(len) };
+    match int_of(v) {
+        Some(i) if i >= 0 && (i as u64) <= len as u64 => Ok(i as usize),
+        _ => Err(invalid(
+            format!("index must be an integer in [0, {len}]"),
+            None,
+        )),
+    }
+}
+
+/// First index whose item starts at or after `start` (items sorted by start).
+fn lower_bound(items: &[Item], start: i64) -> usize {
+    items.partition_point(|it| it.start() < start)
+}
+
+fn validated(item: Item, id: &str) -> R<Item> {
+    item.validate()
+        .map_err(|e| invalid(format!("item {id}: {e}"), Some(id)))?;
+    Ok(item)
+}
+
+fn item_from(map: Map<String, Value>, id: &str) -> R<Item> {
+    parse_json::<Item>(Value::Object(map)).map_err(|e| invalid(format!("item {id}: {e}"), Some(id)))
+}
+
+/// R16: which track kinds each item type may live on.
+fn check_kind(item: &Item, kind: TrackKind, track_id: &str) -> R<()> {
+    let ok = match item {
+        Item::Clip(_) => matches!(kind, TrackKind::Video | TrackKind::Audio),
+        Item::Scene(_) | Item::Sequence(_) => kind == TrackKind::Video,
+        Item::Caption(_) => kind == TrackKind::Caption,
+        Item::Blur(_) => kind == TrackKind::Video,
+    };
+    need!(
+        ok,
+        Some(item.id()),
+        "a {} item cannot go on {} track {track_id}",
+        item.type_name(),
+        kind.as_str()
+    );
+    Ok(())
+}
+
+/// One journaled primitive mutation; rolled back in reverse order.
+enum Undo {
+    ItemInserted {
+        seq: String,
+        track: usize,
+        at: usize,
+    },
+    ItemRemoved {
+        seq: String,
+        track: usize,
+        at: usize,
+        item: Item,
+    },
+    TrackInserted {
+        seq: String,
+        at: usize,
+    },
+    TrackRemoved {
+        seq: String,
+        at: usize,
+        track: Track,
+    },
+    TrackMuted {
+        seq: String,
+        at: usize,
+        old: bool,
+    },
+    MarkerInserted {
+        seq: String,
+        at: usize,
+    },
+    MarkerRemoved {
+        seq: String,
+        at: usize,
+        marker: Marker,
+    },
+    CommentInserted {
+        seq: String,
+        at: usize,
+    },
+    CommentRemoved {
+        seq: String,
+        at: usize,
+        comment: Comment,
+    },
+    CommentReplaced {
+        seq: String,
+        at: usize,
+        old: Comment,
+    },
+    AssetInserted {
+        id: String,
+    },
+    AssetRemoved {
+        at: usize,
+        id: String,
+        asset: Asset,
+    },
+    AssetReplaced {
+        id: String,
+        old: Asset,
+    },
+    /// `old: None` = the look had no pin.
+    LookPinReplaced {
+        look: String,
+        at: Option<usize>,
+        old: Option<LookPin>,
+    },
+    /// `old: None` = the technique had no pin.
+    TechniquePinReplaced {
+        technique: String,
+        at: Option<usize>,
+        old: Option<TechniquePin>,
+    },
+    /// `old: None` = the project had no style pin.
+    StylePinReplaced {
+        old: Option<StylePin>,
+    },
+    SequenceInserted {
+        id: String,
+    },
+    SequenceRemoved {
+        at: usize,
+        id: String,
+        seq: Sequence,
+    },
+    SequenceIdInserted {
+        at: usize,
+    },
+    SequenceIdRemoved {
+        at: usize,
+        id: String,
+    },
+}
+
+/// Pre-batch snapshot of an item the batch touched; `before: None` means the batch created it.
+struct LogEntry {
+    sequence: String,
+    before: Option<(String, Item)>,
+}
+
+struct Ctx<'a> {
+    st: &'a mut State,
+    actor: &'a Actor,
+    locks: Option<&'a Locks>,
+    journal: Vec<Undo>,
+    /// Per sequence: itemId -> track position, built lazily; dropped when the sequence's track list changes.
+    index: HashMap<String, HashMap<String, usize>>,
+    dirty: Vec<String>,
+    dirty_set: HashSet<String>,
+    touched: Touched,
+    log: IndexMap<String, LogEntry>,
+}
+
+/// Builds (if needed) and returns a sequence's item index. Free function so callers can borrow `st` alongside.
+fn item_index<'i>(
+    index: &'i mut HashMap<String, HashMap<String, usize>>,
+    st: &State,
+    seq: &str,
+) -> &'i mut HashMap<String, usize> {
+    index.entry(seq.to_string()).or_insert_with(|| {
+        let mut m = HashMap::new();
+        if let Some(s) = st.sequences.get(seq) {
+            for (ti, t) in s.tracks.iter().enumerate() {
+                for it in &t.items {
+                    m.insert(it.id().to_string(), ti);
+                }
+            }
+        }
+        m
+    })
+}
+
+impl Ctx<'_> {
+    fn rollback(&mut self) {
+        let st = &mut *self.st;
+        while let Some(u) = self.journal.pop() {
+            match u {
+                Undo::ItemInserted { seq, track, at } => {
+                    st.sequences[&seq].tracks[track].items.remove(at);
+                }
+                Undo::ItemRemoved {
+                    seq,
+                    track,
+                    at,
+                    item,
+                } => st.sequences[&seq].tracks[track].items.insert(at, item),
+                Undo::TrackInserted { seq, at } => {
+                    st.sequences[&seq].tracks.remove(at);
+                }
+                Undo::TrackRemoved { seq, at, track } => {
+                    st.sequences[&seq].tracks.insert(at, track)
+                }
+                Undo::TrackMuted { seq, at, old } => st.sequences[&seq].tracks[at].muted = old,
+                Undo::MarkerInserted { seq, at } => {
+                    st.sequences[&seq].markers.remove(at);
+                }
+                Undo::MarkerRemoved { seq, at, marker } => {
+                    st.sequences[&seq].markers.insert(at, marker)
+                }
+                Undo::CommentInserted { seq, at } => {
+                    st.sequences[&seq].comments.remove(at);
+                }
+                Undo::CommentRemoved { seq, at, comment } => {
+                    st.sequences[&seq].comments.insert(at, comment)
+                }
+                Undo::CommentReplaced { seq, at, old } => st.sequences[&seq].comments[at] = old,
+                Undo::AssetInserted { id } => {
+                    st.project.assets.shift_remove(&id);
+                }
+                Undo::AssetRemoved { at, id, asset } => {
+                    st.project.assets.shift_insert(at, id, asset);
+                }
+                Undo::AssetReplaced { id, old } => st.project.assets[&id] = old,
+                Undo::LookPinReplaced { look, at, old } => match (old, at) {
+                    // Replaced in place: the key is still there, so the order is untouched.
+                    (Some(pin), _) if st.project.look_pins.contains_key(&look) => {
+                        st.project.look_pins.insert(look, pin);
+                    }
+                    // Removed: put it back where it was.
+                    (Some(pin), at) => {
+                        st.project.look_pins.insert(look, pin);
+                        if let Some(at) = at {
+                            let last = st.project.look_pins.len() - 1;
+                            st.project.look_pins.move_index(last, at.min(last));
+                        }
+                    }
+                    (None, _) => {
+                        st.project.look_pins.shift_remove(&look);
+                    }
+                },
+                Undo::TechniquePinReplaced { technique, at, old } => match (old, at) {
+                    // Replaced in place: the key is still there, so the order is untouched.
+                    (Some(pin), _) if st.project.technique_pins.contains_key(&technique) => {
+                        st.project.technique_pins.insert(technique, pin);
+                    }
+                    // Removed: put it back where it was.
+                    (Some(pin), at) => {
+                        st.project.technique_pins.insert(technique, pin);
+                        if let Some(at) = at {
+                            let last = st.project.technique_pins.len() - 1;
+                            st.project.technique_pins.move_index(last, at.min(last));
+                        }
+                    }
+                    (None, _) => {
+                        st.project.technique_pins.shift_remove(&technique);
+                    }
+                },
+                Undo::StylePinReplaced { old } => st.project.style_pin = old,
+                Undo::SequenceInserted { id } => {
+                    st.sequences.shift_remove(&id);
+                }
+                Undo::SequenceRemoved { at, id, seq } => {
+                    st.sequences.shift_insert(at, id, seq);
+                }
+                Undo::SequenceIdInserted { at } => {
+                    st.project.sequence_ids.remove(at);
+                }
+                Undo::SequenceIdRemoved { at, id } => st.project.sequence_ids.insert(at, id),
+            }
+        }
+    }
+
+    fn mark_dirty(&mut self, seq: &str) {
+        if self.dirty_set.insert(seq.to_string()) {
+            self.dirty.push(seq.to_string());
+        }
+    }
+
+    fn note(&mut self, sequence: &str, id: &str, before: Option<(String, Item)>) {
+        if !self.log.contains_key(id) {
+            self.log.insert(
+                id.to_string(),
+                LogEntry {
+                    sequence: sequence.to_string(),
+                    before,
+                },
+            );
+        }
+    }
+
+    /// `d.seq(id)`: the id of an existing sequence, else NotFound.
+    fn seq_id(&self, v: Option<&Value>) -> R<String> {
+        match v.and_then(Value::as_str) {
+            Some(id) if self.st.sequences.contains_key(id) => Ok(id.to_string()),
+            _ => Err(not_found(format!("sequence {} not found", js(v)), None)),
+        }
+    }
+
+    fn seq(&self, id: &str) -> &Sequence {
+        &self.st.sequences[id]
+    }
+
+    /// `d.track(seq, trackId)`: position of the first track with that id, else NotFound.
+    fn track_idx(&self, seq: &str, v: Option<&Value>) -> R<usize> {
+        let found = v
+            .and_then(Value::as_str)
+            .and_then(|id| self.seq(seq).tracks.iter().position(|t| t.id == id));
+        found.ok_or_else(|| not_found(format!("track {} not found in sequence {seq}", js(v)), None))
+    }
+
+    /// Locates an item: (track position, item position); `None` when absent.
+    fn locate(&mut self, seq: &str, id: &str) -> Option<(usize, usize)> {
+        let ti = *item_index(&mut self.index, self.st, seq).get(id)?;
+        let ii = self.st.sequences[seq].tracks[ti]
+            .items
+            .iter()
+            .position(|x| x.id() == id)?;
+        Some((ti, ii))
+    }
+
+    /// True if the id is used by an item anywhere (all sequences).
+    fn item_id_taken(&mut self, id: &str) -> bool {
+        let seqs: Vec<String> = self.st.sequences.keys().cloned().collect();
+        seqs.iter()
+            .any(|s| item_index(&mut self.index, self.st, s).contains_key(id))
+    }
+
+    fn remove_item(&mut self, seq: &str, track: usize, id: &str, start: i64) -> R<Item> {
+        let items = &mut self.st.sequences[seq].tracks[track].items;
+        let i = lower_bound(items, start);
+        let at = if items.get(i).is_some_and(|x| x.id() == id) {
+            i
+        } else {
+            items
+                .iter()
+                .position(|x| x.id() == id)
+                .ok_or_else(|| not_found(format!("item {id} not found"), Some(id)))?
+        };
+        let item = items.remove(at);
+        self.journal.push(Undo::ItemRemoved {
+            seq: seq.to_string(),
+            track,
+            at,
+            item: item.clone(),
+        });
+        item_index(&mut self.index, self.st, seq).remove(id);
+        self.mark_dirty(seq);
+        Ok(item)
+    }
+
+    /// Inserts keeping the track sorted; Overlap if the range is occupied.
+    fn insert_item(&mut self, seq: &str, track: usize, item: Item) -> R<()> {
+        let id = item.id().to_string();
+        if item_index(&mut self.index, self.st, seq).contains_key(&id) {
+            return Err(invalid(format!("item id {id} already exists"), Some(&id)));
+        }
+        let items = &self.st.sequences[seq].tracks[track].items;
+        let (start, end) = (item.start(), item.end());
+        let i = lower_bound(items, start);
+        if let Some(prev) = i.checked_sub(1).map(|p| &items[p])
+            && prev.end() > start
+        {
+            return Err(OpError::new(
+                codes::OVERLAP,
+                format!("item {id} [{start},{end}) overlaps {}", prev.id()),
+                Some(&id),
+            ));
+        }
+        if let Some(next) = items.get(i)
+            && next.start() < end
+        {
+            return Err(OpError::new(
+                codes::OVERLAP,
+                format!("item {id} [{start},{end}) overlaps {}", next.id()),
+                Some(&id),
+            ));
+        }
+        self.st.sequences[seq].tracks[track].items.insert(i, item);
+        self.journal.push(Undo::ItemInserted {
+            seq: seq.to_string(),
+            track,
+            at: i,
+        });
+        item_index(&mut self.index, self.st, seq).insert(id, track);
+        self.mark_dirty(seq);
+        Ok(())
+    }
+
+    fn check_access(&self, expect: Option<i64>, item: &Item) -> R<()> {
+        if let Some(holder) = self.locks.and_then(|l| l.get(item.id()))
+            && holder != self.actor
+        {
+            let kind = if holder.kind == ActorKind::Human {
+                "human"
+            } else {
+                "agent"
+            };
+            return Err(OpError::new(
+                codes::LOCKED,
+                format!("item {} is locked by {kind} {}", item.id(), holder.name),
+                Some(item.id()),
+            ));
+        }
+        if let Some(e) = expect
+            && e != item.version()
+        {
+            return Err(OpError::new(
+                codes::STALE_VERSION,
+                format!(
+                    "item {} is at version {}, you expected {e}",
+                    item.id(),
+                    item.version()
+                ),
+                Some(item.id()),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Source-range rules for clips and sequence items (media must stay inside the source).
+    fn check_source(&self, seq: &str, item: &Item) -> R<()> {
+        let id = item.id();
+        match item {
+            Item::Clip(c) => {
+                let Some(a) = self.st.project.assets.get(&c.asset) else {
+                    return Err(not_found(format!("asset {} not found", c.asset), Some(id)));
+                };
+                need!(
+                    c.r#in >= 0,
+                    Some(id),
+                    "clip {id} in ({}) is before the start of the source",
+                    c.r#in
+                );
+                if let Some(m) = &c.mask {
+                    let Some(ma) = self.st.project.assets.get(&m.asset) else {
+                        return Err(not_found(
+                            format!("mask asset {} not found", m.asset),
+                            Some(id),
+                        ));
+                    };
+                    need!(
+                        ma.role.as_deref() == Some("mask"),
+                        Some(id),
+                        "asset {} is not a mask",
+                        m.asset
+                    );
+                    need!(
+                        ma.of.as_deref() == Some(c.asset.as_str()),
+                        Some(id),
+                        "mask {} belongs to another source than {}",
+                        m.asset,
+                        c.asset
+                    );
+                }
+                // Stills have no intrinsic length and may be held for any duration.
+                if a.kind != crate::schema::AssetKind::Image {
+                    need!(
+                        c.out <= a.duration_frames,
+                        Some(id),
+                        "clip {id} out ({}) is past the end of {} ({})",
+                        c.out,
+                        a.id,
+                        a.duration_frames
+                    );
+                }
+            }
+            Item::Sequence(s) => {
+                if !self.st.sequences.contains_key(&s.sequence) {
+                    return Err(not_found(
+                        format!("sequence {} not found", s.sequence),
+                        Some(id),
+                    ));
+                }
+                need!(
+                    s.sequence != seq,
+                    Some(id),
+                    "sequence item {id} cannot nest its own sequence"
+                );
+                need!(
+                    s.r#in >= 0,
+                    Some(id),
+                    "sequence item {id} in ({}) is before the start of the source",
+                    s.r#in
+                );
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// `itemOp`: finds the op's item and checks lock and `expect`. Returns (sequence, track position, item).
+    fn item_op(&mut self, o: &Map<String, Value>) -> R<(String, usize, Item, Option<i64>)> {
+        let expect = match o.get("expect") {
+            None => None,
+            Some(v) => Some(int_of(v).ok_or_else(|| invalid("expect must be an integer", None))?),
+        };
+        let seq = self.seq_id(o.get("sequence"))?;
+        let iv = o.get("item");
+        let found = iv
+            .and_then(Value::as_str)
+            .and_then(|id| self.locate(&seq, id));
+        let Some((ti, ii)) = found else {
+            return Err(not_found(
+                format!("item {} not found in sequence {seq}", js(iv)),
+                iv.and_then(Value::as_str),
+            ));
+        };
+        let item = self.seq(&seq).tracks[ti].items[ii].clone();
+        self.check_access(expect, &item)?;
+        Ok((seq, ti, item, expect))
+    }
+
+    /// Replaces an item with a changed copy: version+1, re-validated, re-inserted at its (possibly new) place.
+    fn replace(&mut self, seq: &str, from: usize, old: Item, mut next: Item, to: usize) -> R<Item> {
+        let id = old.id().to_string();
+        next.set_id(id.clone());
+        next.set_version(old.version() + 1);
+        let item = validated(next, &id)?;
+        self.check_source(seq, &item)?;
+        if to != from {
+            let t = &self.seq(seq).tracks[to];
+            check_kind(&item, t.kind, &t.id)?;
+        }
+        let from_id = self.seq(seq).tracks[from].id.clone();
+        let (start, version) = (old.start(), item.version());
+        self.note(seq, &id, Some((from_id, old)));
+        self.remove_item(seq, from, &id, start)?;
+        self.insert_item(seq, to, item.clone())?;
+        self.touched.insert(id, version);
+        Ok(item)
+    }
+
+    /// Applies one op and returns the inverse of its non-item effects. Item changes go to `log` instead and
+    /// become one coalesced `restoreItems` in [`Ctx::build_inverse`].
+    fn apply_one(&mut self, op: &Value) -> R<Vec<Op>> {
+        let Some(o) = op.as_object() else {
+            return Err(invalid("op must be an object", None));
+        };
+        match o.get("op").and_then(Value::as_str).unwrap_or("") {
+            "addTrack" => self.add_track(o),
+            "removeTrack" => self.remove_track(o),
+            "setTrack" => self.set_track(o),
+            "addItem" => self.add_item(o),
+            "restoreItems" => self.restore_items(o),
+            "moveItem" => self.move_item(o),
+            "trimItem" => self.trim_item(o),
+            "splitItem" => self.split_item(o),
+            "deleteItem" => {
+                let (seq, ti, item, _) = self.item_op(o)?;
+                let track_id = self.seq(&seq).tracks[ti].id.clone();
+                let (id, start) = (item.id().to_string(), item.start());
+                self.note(&seq, &id, Some((track_id, item)));
+                self.remove_item(&seq, ti, &id, start)?;
+                self.touched.shift_remove(&id);
+                Ok(vec![])
+            }
+            "setItem" => self.set_item(o),
+            "addMarker" => self.add_marker(o),
+            "removeMarker" => self.remove_marker(o),
+            "addComment" => self.add_comment(o),
+            "removeComment" => self.remove_comment(o),
+            "setComment" => self.set_comment(o),
+            "addAsset" => self.add_asset(o),
+            "removeAsset" => self.remove_asset(o),
+            "setAsset" => self.set_asset(o),
+            "setLookPin" => self.set_look_pin(o),
+            "removeLookPin" => self.remove_look_pin(o),
+            "setTechniquePin" => self.set_technique_pin(o),
+            "removeTechniquePin" => self.remove_technique_pin(o),
+            "setStylePin" => self.set_style_pin(o),
+            "removeStylePin" => self.remove_style_pin(),
+            "addSequence" => self.add_sequence(o),
+            "removeSequence" => self.remove_sequence(o),
+            _ => Err(invalid(format!("unknown op {}", js(o.get("op"))), None)),
+        }
+    }
+
+    fn add_track(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        // Agents guess shapes (a nested `track: {...}`): say the real one instead of a parse error.
+        need!(
+            o.contains_key("kind") && o.contains_key("name") && !o.contains_key("track"),
+            None,
+            "addTrack takes kind (video, audio or caption) and name at the top level: {{op: addTrack, sequence, kind, name, id?}}. The add_track tool does this for you"
+        );
+        let id = if nullish(o.get("id")) {
+            Value::String(new_id("t"))
+        } else {
+            o["id"].clone()
+        };
+        let Some(id) = str_of(Some(&id)).map(str::to_string) else {
+            return Err(invalid("track id must be a non-empty string", None));
+        };
+        need!(
+            !self.seq(&seq).tracks.iter().any(|t| t.id == id),
+            None,
+            "track {id} already exists"
+        );
+        let mut raw = Map::new();
+        raw.insert("id".into(), Value::String(id.clone()));
+        raw.insert("kind".into(), o.get("kind").cloned().unwrap_or(Value::Null));
+        raw.insert("name".into(), o.get("name").cloned().unwrap_or(Value::Null));
+        raw.insert("muted".into(), Value::Bool(false));
+        raw.insert("items".into(), Value::Array(vec![]));
+        let track: Track =
+            parse_json(Value::Object(raw)).map_err(|e| invalid(format!("track: {e}"), None))?;
+        let at = insert_at(o.get("index"), self.seq(&seq).tracks.len())?;
+        self.st.sequences[&seq].tracks.insert(at, track);
+        self.journal.push(Undo::TrackInserted {
+            seq: seq.clone(),
+            at,
+        });
+        self.index.remove(&seq);
+        self.mark_dirty(&seq);
+        Ok(vec![Op::RemoveTrack {
+            sequence: seq,
+            track: id,
+        }])
+    }
+
+    fn remove_track(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        self.mark_dirty(&seq);
+        let tv = o.get("track");
+        let Some(i) = tv
+            .and_then(Value::as_str)
+            .and_then(|id| self.seq(&seq).tracks.iter().position(|t| t.id == id))
+        else {
+            return Err(not_found(
+                format!("track {} not found in sequence {seq}", js(tv)),
+                None,
+            ));
+        };
+        let t = &self.seq(&seq).tracks[i];
+        need!(t.items.is_empty(), None, "track {} is not empty", t.id);
+        // addTrack creates an unmuted track, so only that shape can be removed and re-added exactly.
+        need!(
+            !t.muted,
+            None,
+            "track {} is muted; removing it would not be reversible",
+            t.id
+        );
+        let t = self.st.sequences[&seq].tracks.remove(i);
+        self.index.remove(&seq);
+        let inv = Op::AddTrack {
+            sequence: seq.clone(),
+            kind: t.kind,
+            name: t.name.clone(),
+            id: Some(t.id.clone()),
+            index: Some(i),
+        };
+        self.journal.push(Undo::TrackRemoved {
+            seq,
+            at: i,
+            track: t,
+        });
+        Ok(vec![inv])
+    }
+
+    /// Switches a track off or on (`patch.muted`); the inverse sets the old value back.
+    fn set_track(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let ti = self.track_idx(&seq, o.get("track"))?;
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setTrack needs a patch", None));
+        };
+        for k in patch.keys() {
+            need!(k == "muted", None, "{k} cannot be set on a track");
+        }
+        let Some(muted) = patch.get("muted").and_then(Value::as_bool) else {
+            return Err(invalid("muted must be true or false", None));
+        };
+        let t = &mut self.st.sequences[&seq].tracks[ti];
+        let (old, id) = (t.muted, t.id.clone());
+        t.muted = muted;
+        self.journal.push(Undo::TrackMuted {
+            seq: seq.clone(),
+            at: ti,
+            old,
+        });
+        self.mark_dirty(&seq);
+        Ok(vec![Op::SetTrack {
+            sequence: seq,
+            track: id,
+            patch: TrackPatch { muted: old },
+        }])
+    }
+
+    fn add_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let ti = self.track_idx(&seq, o.get("track"))?;
+        let Some(raw) = o.get("item").and_then(Value::as_object) else {
+            return Err(invalid("addItem needs an item", None));
+        };
+        let id = if nullish(raw.get("id")) {
+            Value::String(new_id("i"))
+        } else {
+            raw["id"].clone()
+        };
+        let Some(id) = str_of(Some(&id)).map(str::to_string) else {
+            return Err(invalid("item id must be a non-empty string", None));
+        };
+        if self.item_id_taken(&id) {
+            return Err(invalid(format!("item id {id} already exists"), Some(&id)));
+        }
+        let mut m = raw.clone();
+        m.insert("id".into(), Value::String(id.clone()));
+        m.insert("version".into(), Value::from(1));
+        let item = item_from(m, &id)?;
+        let t = &self.seq(&seq).tracks[ti];
+        check_kind(&item, t.kind, &t.id)?;
+        self.check_source(&seq, &item)?;
+        self.note(&seq, &id, None);
+        self.insert_item(&seq, ti, item)?;
+        self.touched.insert(id, 1);
+        Ok(vec![])
+    }
+
+    fn restore_items(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(entries) = o.get("items").and_then(Value::as_array) else {
+            return Err(invalid("restoreItems needs an items array", None));
+        };
+        struct Plan<'v> {
+            e: &'v Map<String, Value>,
+            id: String,
+            seq: String,
+            found: Option<(usize, Item)>,
+        }
+        // Phase 1: check every target, then detach the ones that exist.
+        let mut plan: Vec<Plan> = Vec::with_capacity(entries.len());
+        let mut seen = HashSet::new();
+        for e in entries {
+            let Some((e, id)) = e
+                .as_object()
+                .and_then(|m| str_of(m.get("id")).map(|id| (m, id.to_string())))
+            else {
+                return Err(invalid("restoreItems entries need an id", None));
+            };
+            need!(
+                seen.insert(id.clone()),
+                Some(&id),
+                "item {id} appears twice in restoreItems"
+            );
+            let expect = match e.get("expect") {
+                None => None,
+                Some(v) => {
+                    Some(int_of(v).ok_or_else(|| invalid("expect must be an integer", Some(&id)))?)
+                }
+            };
+            let seq = self.seq_id(e.get("sequence"))?;
+            let found = self
+                .locate(&seq, &id)
+                .map(|(ti, ii)| (ti, self.seq(&seq).tracks[ti].items[ii].clone()));
+            if let Some((_, item)) = &found {
+                self.check_access(expect, item)?;
+                // A put without expect re-creates a deleted item; if the id exists again it is someone else's.
+                if expect.is_none() && e.contains_key("put") {
+                    return Err(OpError::new(
+                        codes::STALE_VERSION,
+                        format!(
+                            "item {id} was re-created (version {}); it will not be overwritten",
+                            item.version()
+                        ),
+                        Some(&id),
+                    ));
+                }
+            } else if expect.is_some() {
+                return Err(not_found(
+                    format!("item {id} not found in sequence {seq}"),
+                    Some(&id),
+                ));
+            } else {
+                need!(
+                    e.contains_key("put"),
+                    Some(&id),
+                    "item {id} not found in sequence {seq}"
+                );
+            }
+            plan.push(Plan { e, id, seq, found });
+        }
+        for p in &plan {
+            let Some((ti, item)) = &p.found else { continue };
+            let track_id = self.seq(&p.seq).tracks[*ti].id.clone();
+            self.note(&p.seq, &p.id, Some((track_id, item.clone())));
+            self.remove_item(&p.seq, *ti, &p.id, item.start())?;
+            self.touched.shift_remove(&p.id);
+        }
+        // Phase 2: insert snapshots with server-computed versions (R14, R17).
+        for p in &plan {
+            let put = p.e.get("put");
+            if !truthy(put) {
+                continue;
+            }
+            let id = p.id.as_str();
+            let put = put.and_then(Value::as_object);
+            let snap = put.and_then(|m| m.get("item")).and_then(Value::as_object);
+            let (Some(put), Some(snap)) = (put, snap) else {
+                return Err(invalid(
+                    format!("restoreItems put for {id} must carry item {id}"),
+                    Some(id),
+                ));
+            };
+            need!(
+                snap.get("id").and_then(Value::as_str) == Some(id),
+                Some(id),
+                "restoreItems put for {id} must carry item {id}"
+            );
+            let ti = self.track_idx(&p.seq, put.get("track"))?;
+            let base = match &p.found {
+                Some((_, item)) => Some(item.version()),
+                None => snap.get("version").and_then(int_of),
+            };
+            let Some(base) = base else {
+                return Err(invalid(
+                    format!("item {id} snapshot has no version"),
+                    Some(id),
+                ));
+            };
+            let mut m = snap.clone();
+            m.insert("version".into(), Value::from(base + 1));
+            let item = item_from(m, id)?;
+            if p.found.is_none() {
+                if self.item_id_taken(id) {
+                    return Err(invalid(format!("item id {id} already exists"), Some(id)));
+                }
+                self.note(&p.seq, id, None);
+            }
+            let t = &self.seq(&p.seq).tracks[ti];
+            check_kind(&item, t.kind, &t.id)?;
+            self.check_source(&p.seq, &item)?;
+            let version = item.version();
+            self.insert_item(&p.seq, ti, item)?;
+            self.touched.insert(id.to_string(), version);
+        }
+        Ok(vec![])
+    }
+
+    fn move_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let (seq, ti, item, _) = self.item_op(o)?;
+        let start = o.get("start").and_then(int_of).filter(|s| *s >= 0);
+        let Some(start) = start else {
+            return Err(invalid(
+                "start must be a non-negative integer frame",
+                Some(item.id()),
+            ));
+        };
+        let to = match o.get("track") {
+            None => ti,
+            Some(v) => self.track_idx(&seq, Some(v))?,
+        };
+        let mut next = item.clone();
+        next.set_start(start);
+        self.replace(&seq, ti, item, next, to)?;
+        Ok(vec![])
+    }
+
+    fn trim_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let (seq, ti, item, _) = self.item_op(o)?;
+        let id = item.id().to_string();
+        let edge = o.get("edge").and_then(Value::as_str);
+        need!(
+            edge == Some("start") || edge == Some("end"),
+            Some(&id),
+            "edge must be 'start' or 'end'"
+        );
+        let Some(to) = o.get("to").and_then(int_of) else {
+            return Err(invalid("to must be an integer frame", Some(&id)));
+        };
+        need!(
+            to >= 0,
+            Some(&id),
+            "cannot trim {id} to frame {to}: before the timeline start"
+        );
+        let end = item.end();
+        let mut next = item.clone();
+        if edge == Some("start") {
+            need!(to < end, Some(&id), "trim would leave {id} empty");
+            match &mut next {
+                Item::Clip(c) => (c.r#in, c.start) = (c.r#in + (to - c.start), to),
+                Item::Sequence(c) => (c.r#in, c.start) = (c.r#in + (to - c.start), to),
+                // Keeps its place in the scene; trimmed back past the scene's beginning, it starts there.
+                Item::Scene(c) => {
+                    (c.r#in, c.start, c.duration) = ((c.r#in + (to - c.start)).max(0), to, end - to)
+                }
+                Item::Caption(c) => (c.start, c.duration) = (to, end - to),
+                Item::Blur(c) => (c.start, c.duration) = (to, end - to),
+            }
+        } else {
+            need!(to > item.start(), Some(&id), "trim would leave {id} empty");
+            match &mut next {
+                Item::Clip(c) => c.out = c.r#in + (to - c.start),
+                Item::Sequence(c) => c.out = c.r#in + (to - c.start),
+                Item::Scene(c) => c.duration = to - c.start,
+                Item::Caption(c) => c.duration = to - c.start,
+                Item::Blur(c) => c.duration = to - c.start,
+            }
+        }
+        self.replace(&seq, ti, item, next, ti)?;
+        Ok(vec![])
+    }
+
+    fn split_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let (seq, ti, item, _) = self.item_op(o)?;
+        let id = item.id().to_string();
+        let Some(at) = o.get("at").and_then(int_of) else {
+            return Err(invalid("at must be an integer frame", Some(&id)));
+        };
+        let end = item.end();
+        need!(
+            at > item.start() && at < end,
+            Some(&id),
+            "split point {at} is not strictly inside {id} [{},{end})",
+            item.start()
+        );
+        let right_id = if nullish(o.get("rightId")) {
+            Value::String(new_id("i"))
+        } else {
+            o["rightId"].clone()
+        };
+        let Some(right_id) = str_of(Some(&right_id)).map(str::to_string) else {
+            return Err(invalid("rightId must be a non-empty string", Some(&id)));
+        };
+        if self.item_id_taken(&right_id) {
+            return Err(invalid(
+                format!("item id {right_id} already exists"),
+                Some(&right_id),
+            ));
+        }
+        let mut left = item.clone();
+        let mut right = item.clone();
+        match (&mut left, &mut right) {
+            (Item::Clip(l), Item::Clip(r)) => {
+                let cut = l.r#in + (at - l.start);
+                l.out = cut;
+                (r.start, r.r#in) = (at, cut);
+            }
+            (Item::Sequence(l), Item::Sequence(r)) => {
+                let cut = l.r#in + (at - l.start);
+                l.out = cut;
+                (r.start, r.r#in) = (at, cut);
+            }
+            (Item::Scene(l), Item::Scene(r)) => {
+                l.duration = at - l.start;
+                (r.start, r.r#in, r.duration) = (at, l.r#in + (at - l.start), end - at);
+            }
+            (Item::Caption(l), Item::Caption(r)) => {
+                l.duration = at - l.start;
+                (r.start, r.duration) = (at, end - at);
+            }
+            (Item::Blur(l), Item::Blur(r)) => {
+                l.duration = at - l.start;
+                (r.start, r.duration) = (at, end - at);
+            }
+            _ => unreachable!("left and right are clones of one item"),
+        }
+        right.set_id(right_id.clone());
+        right.set_version(1);
+        self.replace(&seq, ti, item, left, ti)?;
+        let r = validated(right, &right_id)?;
+        self.note(&seq, &right_id, None);
+        self.insert_item(&seq, ti, r)?;
+        self.touched.insert(right_id, 1);
+        Ok(vec![])
+    }
+
+    fn set_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let (seq, ti, item, _) = self.item_op(o)?;
+        let id = item.id().to_string();
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setItem needs a patch", Some(&id)));
+        };
+        let allowed: &[&str] = match item {
+            Item::Clip(_) => &[
+                "volumeDb",
+                "transform",
+                "mask",
+                "asset",
+                "in",
+                "out",
+                "audio",
+                "linkedTo",
+            ],
+            Item::Scene(_) => &["transform", "props", "in"],
+            Item::Caption(_) => &["text", "style"],
+            Item::Sequence(_) => &[],
+            Item::Blur(_) => &["region", "kind", "strength"],
+        };
+        // A new source comes with its range (the old in/out mean nothing in another file).
+        let source_keys = ["asset", "in", "out"]
+            .iter()
+            .filter(|k| patch.contains_key(**k))
+            .count();
+        need!(
+            !matches!(item, Item::Clip(_)) || source_keys == 0 || source_keys == 3,
+            Some(&id),
+            "asset, in and out are set together"
+        );
+        let mut next = to_map(&item);
+        for (k, v) in patch {
+            need!(
+                allowed.contains(&k.as_str()),
+                Some(&id),
+                "{k} cannot be set on a {} item",
+                item.type_name()
+            );
+            if k == "transform" {
+                let Some(tp) = v.as_object() else {
+                    return Err(invalid("transform patch must be an object", Some(&id)));
+                };
+                let mut t = next
+                    .get("transform")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                t.extend(tp.iter().map(|(k, v)| (k.clone(), v.clone())));
+                next.insert("transform".into(), Value::Object(t));
+            } else if v.is_null()
+                && (k == "mask" || k == "linkedTo" || (k == "in" && matches!(item, Item::Scene(_))))
+            {
+                // null takes an optional field away (a scene's in point: back to its beginning).
+                next.remove(k);
+            } else {
+                next.insert(k.clone(), v.clone());
+            }
+        }
+        next.insert("version".into(), Value::from(item.version() + 1));
+        let parsed = item_from(next, &id)?;
+        self.replace(&seq, ti, item, parsed, ti)?;
+        Ok(vec![])
+    }
+
+    fn add_marker(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let Some(raw) = o.get("marker").and_then(Value::as_object) else {
+            return Err(invalid("addMarker needs a marker", None));
+        };
+        let id = if nullish(raw.get("id")) {
+            Value::String(new_id("m"))
+        } else {
+            raw["id"].clone()
+        };
+        let taken = id
+            .as_str()
+            .is_some_and(|id| self.seq(&seq).markers.iter().any(|m| m.id == id));
+        need!(!taken, None, "marker {} already exists", js(Some(&id)));
+        let mut m = raw.clone();
+        m.insert("id".into(), id);
+        let marker: Marker =
+            parse_json(Value::Object(m)).map_err(|e| invalid(format!("marker: {e}"), None))?;
+        let at = insert_at(o.get("index"), self.seq(&seq).markers.len())?;
+        let mid = marker.id.clone();
+        self.st.sequences[&seq].markers.insert(at, marker);
+        self.journal.push(Undo::MarkerInserted {
+            seq: seq.clone(),
+            at,
+        });
+        self.mark_dirty(&seq);
+        Ok(vec![Op::RemoveMarker {
+            sequence: seq,
+            marker: mid,
+        }])
+    }
+
+    fn remove_marker(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let mv = o.get("marker");
+        let Some(i) = mv
+            .and_then(Value::as_str)
+            .and_then(|id| self.seq(&seq).markers.iter().position(|m| m.id == id))
+        else {
+            return Err(not_found(format!("marker {} not found", js(mv)), None));
+        };
+        let m = self.st.sequences[&seq].markers.remove(i);
+        self.mark_dirty(&seq);
+        let inv = Op::AddMarker {
+            sequence: seq.clone(),
+            marker: m.clone().into(),
+            index: Some(i),
+        };
+        self.journal.push(Undo::MarkerRemoved {
+            seq,
+            at: i,
+            marker: m,
+        });
+        Ok(vec![inv])
+    }
+
+    fn add_comment(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let Some(raw) = o.get("comment").and_then(Value::as_object) else {
+            return Err(invalid("addComment needs a comment", None));
+        };
+        let id = if nullish(raw.get("id")) {
+            Value::String(new_id("c"))
+        } else {
+            raw["id"].clone()
+        };
+        let taken = id
+            .as_str()
+            .is_some_and(|id| self.seq(&seq).comments.iter().any(|c| c.id == id));
+        need!(!taken, None, "comment {} already exists", js(Some(&id)));
+        let mut m = raw.clone();
+        m.insert("id".into(), id);
+        let comment: Comment =
+            parse_json(Value::Object(m)).map_err(|e| invalid(format!("comment: {e}"), None))?;
+        let at = insert_at(o.get("index"), self.seq(&seq).comments.len())?;
+        let cid = comment.id.clone();
+        self.st.sequences[&seq].comments.insert(at, comment);
+        self.journal.push(Undo::CommentInserted {
+            seq: seq.clone(),
+            at,
+        });
+        self.mark_dirty(&seq);
+        Ok(vec![Op::RemoveComment {
+            sequence: seq,
+            comment: cid,
+        }])
+    }
+
+    fn comment_idx(&self, seq: &str, v: Option<&Value>) -> R<usize> {
+        let found = v
+            .and_then(Value::as_str)
+            .and_then(|id| self.seq(seq).comments.iter().position(|c| c.id == id));
+        found.ok_or_else(|| not_found(format!("comment {} not found", js(v)), None))
+    }
+
+    fn remove_comment(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let i = self.comment_idx(&seq, o.get("comment"))?;
+        let c = self.st.sequences[&seq].comments.remove(i);
+        self.mark_dirty(&seq);
+        let inv = Op::AddComment {
+            sequence: seq.clone(),
+            comment: c.clone().into(),
+            index: Some(i),
+        };
+        self.journal.push(Undo::CommentRemoved {
+            seq,
+            at: i,
+            comment: c,
+        });
+        Ok(vec![inv])
+    }
+
+    fn set_comment(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let i = self.comment_idx(&seq, o.get("comment"))?;
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setComment needs a patch", None));
+        };
+        let old = self.seq(&seq).comments[i].clone();
+        let mut back = CommentPatch::default();
+        for k in patch.keys() {
+            match k.as_str() {
+                "status" => back.status = Some(old.status),
+                "resolution" => back.resolution = Some(old.resolution.clone()),
+                _ => return Err(invalid(format!("{k} cannot be set on a comment"), None)),
+            }
+        }
+        let mut next = to_map(&old);
+        next.extend(patch.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let c: Comment =
+            parse_json(Value::Object(next)).map_err(|e| invalid(format!("comment: {e}"), None))?;
+        self.st.sequences[&seq].comments[i] = c;
+        self.mark_dirty(&seq);
+        let inv = Op::SetComment {
+            sequence: seq.clone(),
+            comment: old.id.clone(),
+            patch: back,
+        };
+        self.journal.push(Undo::CommentReplaced { seq, at: i, old });
+        Ok(vec![inv])
+    }
+
+    fn add_asset(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(raw) = o.get("asset").filter(|v| v.is_object()) else {
+            return Err(invalid("addAsset needs an asset", None));
+        };
+        let a: Asset = parse_json(raw.clone()).map_err(|e| invalid(format!("asset: {e}"), None))?;
+        need!(
+            !self.st.project.assets.contains_key(&a.id),
+            None,
+            "asset {} already exists",
+            a.id
+        );
+        let id = a.id.clone();
+        self.st.project.assets.insert(id.clone(), a);
+        self.journal.push(Undo::AssetInserted { id: id.clone() });
+        Ok(vec![Op::RemoveAsset { asset: id }])
+    }
+
+    fn remove_asset(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let av = o.get("asset");
+        let Some((at, id)) = av.and_then(Value::as_str).and_then(|id| {
+            self.st
+                .project
+                .assets
+                .get_index_of(id)
+                .map(|i| (i, id.to_string()))
+        }) else {
+            return Err(not_found(format!("asset {} not found", js(av)), None));
+        };
+        for s in self.st.sequences.values() {
+            for t in &s.tracks {
+                for it in &t.items {
+                    if let Item::Clip(c) = it {
+                        need!(
+                            c.asset != id,
+                            Some(&c.id),
+                            "asset {id} is used by item {}",
+                            c.id
+                        );
+                        need!(
+                            c.mask.as_ref().is_none_or(|m| m.asset != id),
+                            Some(&c.id),
+                            "asset {id} is the mask of item {}",
+                            c.id
+                        );
+                    }
+                }
+            }
+        }
+        let Some(a) = self.st.project.assets.shift_remove(&id) else {
+            unreachable!("asset {id} was found above")
+        };
+        self.journal.push(Undo::AssetRemoved {
+            at,
+            id,
+            asset: a.clone(),
+        });
+        Ok(vec![Op::AddAsset { asset: a }])
+    }
+
+    fn set_asset(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let av = o.get("asset");
+        let Some(old) = av
+            .and_then(Value::as_str)
+            .and_then(|id| self.st.project.assets.get(id))
+            .cloned()
+        else {
+            return Err(not_found(format!("asset {} not found", js(av)), None));
+        };
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setAsset needs a patch", None));
+        };
+        need!(
+            !patch.contains_key("id"),
+            None,
+            "asset id cannot be changed"
+        );
+        let mut next = to_map(&old);
+        let mut back = Map::new();
+        for (k, v) in patch {
+            // A key the asset lacks would be `undefined` in TS, which JSON (and so the history) drops.
+            if let Some(ov) = next.get(k) {
+                back.insert(k.clone(), ov.clone());
+            }
+            next.insert(k.clone(), v.clone());
+        }
+        let a: Asset =
+            parse_json(Value::Object(next)).map_err(|e| invalid(format!("asset: {e}"), None))?;
+        let id = old.id.clone();
+        self.st.project.assets[&id] = a;
+        self.journal.push(Undo::AssetReplaced {
+            id: id.clone(),
+            old,
+        });
+        Ok(vec![Op::SetAsset {
+            asset: id,
+            patch: back,
+        }])
+    }
+
+    fn set_look_pin(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(look) = str_of(o.get("look")).map(str::to_string) else {
+            return Err(invalid("setLookPin needs a look id", None));
+        };
+        let Some(raw) = o.get("pin").filter(|v| v.is_object()) else {
+            return Err(invalid("setLookPin needs a pin", None));
+        };
+        let pin: LookPin =
+            parse_json(raw.clone()).map_err(|e| invalid(format!("pin: {e}"), None))?;
+        let old = self.st.project.look_pins.get(&look).cloned();
+        let at = self.st.project.look_pins.get_index_of(&look);
+        self.st.project.look_pins.insert(look.clone(), pin);
+        self.journal.push(Undo::LookPinReplaced {
+            look: look.clone(),
+            at,
+            old: old.clone(),
+        });
+        Ok(vec![match old {
+            Some(pin) => Op::SetLookPin { look, pin },
+            None => Op::RemoveLookPin { look },
+        }])
+    }
+
+    fn remove_look_pin(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(look) = str_of(o.get("look")).map(str::to_string) else {
+            return Err(invalid("removeLookPin needs a look id", None));
+        };
+        let Some(at) = self.st.project.look_pins.get_index_of(&look) else {
+            return Ok(vec![]);
+        };
+        let old = self.st.project.look_pins.shift_remove(&look);
+        self.journal.push(Undo::LookPinReplaced {
+            look: look.clone(),
+            at: Some(at),
+            old: old.clone(),
+        });
+        Ok(match old {
+            Some(pin) => vec![Op::SetLookPin { look, pin }],
+            None => vec![],
+        })
+    }
+
+    fn set_technique_pin(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(technique) = str_of(o.get("technique")).map(str::to_string) else {
+            return Err(invalid("setTechniquePin needs a technique id", None));
+        };
+        let Some(raw) = o.get("pin").filter(|v| v.is_object()) else {
+            return Err(invalid("setTechniquePin needs a pin", None));
+        };
+        let pin: TechniquePin =
+            parse_json(raw.clone()).map_err(|e| invalid(format!("pin: {e}"), None))?;
+        let old = self.st.project.technique_pins.get(&technique).cloned();
+        let at = self.st.project.technique_pins.get_index_of(&technique);
+        self.st
+            .project
+            .technique_pins
+            .insert(technique.clone(), pin);
+        self.journal.push(Undo::TechniquePinReplaced {
+            technique: technique.clone(),
+            at,
+            old: old.clone(),
+        });
+        Ok(vec![match old {
+            Some(pin) => Op::SetTechniquePin { technique, pin },
+            None => Op::RemoveTechniquePin { technique },
+        }])
+    }
+
+    fn remove_technique_pin(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(technique) = str_of(o.get("technique")).map(str::to_string) else {
+            return Err(invalid("removeTechniquePin needs a technique id", None));
+        };
+        let Some(at) = self.st.project.technique_pins.get_index_of(&technique) else {
+            return Ok(vec![]);
+        };
+        let old = self.st.project.technique_pins.shift_remove(&technique);
+        self.journal.push(Undo::TechniquePinReplaced {
+            technique: technique.clone(),
+            at: Some(at),
+            old: old.clone(),
+        });
+        Ok(match old {
+            Some(pin) => vec![Op::SetTechniquePin { technique, pin }],
+            None => vec![],
+        })
+    }
+
+    fn set_style_pin(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(style) = str_of(o.get("style")) else {
+            return Err(invalid("setStylePin needs a style id", None));
+        };
+        let version = o
+            .get("version")
+            .and_then(int_of)
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| *v >= 1)
+            .ok_or_else(|| invalid("setStylePin needs a version of 1 or more", None))?;
+        let pin = StylePin {
+            id: style.to_string(),
+            version,
+        };
+        let old = self.st.project.style_pin.replace(pin);
+        self.journal
+            .push(Undo::StylePinReplaced { old: old.clone() });
+        Ok(vec![match old {
+            Some(old) => Op::SetStylePin {
+                style: old.id,
+                version: old.version,
+            },
+            None => Op::RemoveStylePin,
+        }])
+    }
+
+    fn remove_style_pin(&mut self) -> R<Vec<Op>> {
+        let Some(old) = self.st.project.style_pin.take() else {
+            return Ok(vec![]);
+        };
+        self.journal.push(Undo::StylePinReplaced {
+            old: Some(old.clone()),
+        });
+        Ok(vec![Op::SetStylePin {
+            style: old.id,
+            version: old.version,
+        }])
+    }
+
+    fn add_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let Some(raw) = o.get("sequence").filter(|v| v.is_object()) else {
+            return Err(invalid("addSequence needs a sequence", None));
+        };
+        let seq: Sequence =
+            parse_json(raw.clone()).map_err(|e| invalid(format!("sequence: {e}"), None))?;
+        need!(
+            !self.st.sequences.contains_key(&seq.id),
+            None,
+            "sequence {} already exists",
+            seq.id
+        );
+        let at = insert_at(o.get("index"), self.st.project.sequence_ids.len())?;
+        let id = seq.id.clone();
+        let mut empty = seq.clone();
+        for t in &mut empty.tracks {
+            t.items.clear();
+        }
+        self.st.sequences.insert(id.clone(), empty);
+        self.journal.push(Undo::SequenceInserted { id: id.clone() });
+        self.index.remove(&id);
+        self.mark_dirty(&id);
+        // Insert items through the normal path so overlap, id and source rules hold.
+        for t in seq.tracks {
+            for it in t.items {
+                if self.item_id_taken(it.id()) {
+                    return Err(invalid(
+                        format!("item id {} already exists", it.id()),
+                        Some(it.id()),
+                    ));
+                }
+                check_kind(&it, t.kind, &t.id)?;
+                self.check_source(&id, &it)?;
+                let ti = self.track_idx(&id, Some(&Value::String(t.id.clone())))?;
+                self.insert_item(&id, ti, it)?;
+            }
+        }
+        self.st.project.sequence_ids.insert(at, id.clone());
+        self.journal.push(Undo::SequenceIdInserted { at });
+        Ok(vec![Op::RemoveSequence { sequence: id }])
+    }
+
+    fn remove_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let id = self.seq_id(o.get("sequence"))?;
+        need!(
+            id != self.st.project.main_sequence,
+            None,
+            "the main sequence cannot be removed"
+        );
+        for other in self.st.sequences.values() {
+            for t in &other.tracks {
+                for it in &t.items {
+                    if let Item::Sequence(s) = it {
+                        need!(
+                            s.sequence != id,
+                            Some(&s.id),
+                            "sequence {id} is used by item {}",
+                            s.id
+                        );
+                    }
+                }
+            }
+        }
+        let Some((at, _, s)) = self.st.sequences.shift_remove_full(&id) else {
+            unreachable!("sequence {id} was found above")
+        };
+        self.journal.push(Undo::SequenceRemoved {
+            at,
+            id: id.clone(),
+            seq: s.clone(),
+        });
+        let i = self.st.project.sequence_ids.iter().position(|x| *x == id);
+        if let Some(i) = i {
+            self.st.project.sequence_ids.remove(i);
+            self.journal.push(Undo::SequenceIdRemoved {
+                at: i,
+                id: id.clone(),
+            });
+        }
+        self.mark_dirty(&id);
+        self.index.remove(&id);
+        Ok(vec![Op::AddSequence {
+            sequence: s,
+            index: i,
+        }])
+    }
+
+    /// The batch inverse, in three phases:
+    ///  1. reversed inverses that bring context back (tracks, assets, sequences, markers, comments);
+    ///  2. one coalesced `restoreItems`: each touched item goes back to its pre-batch snapshot with
+    ///     `expect` = its version after the batch; items the batch created are deleted;
+    ///  3. reversed inverses that remove context the batch added (tracks, assets, sequences).
+    fn build_inverse(&mut self, inverses: Vec<Vec<Op>>) -> Vec<Op> {
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for ops in inverses.into_iter().rev() {
+            for op in ops {
+                match inverse_phase(&op) {
+                    InversePhase::After => after.push(op),
+                    InversePhase::Before => before.push(op),
+                }
+            }
+        }
+        let mut entries = Vec::new();
+        for (
+            id,
+            LogEntry {
+                sequence,
+                before: snap,
+            },
+        ) in std::mem::take(&mut self.log)
+        {
+            let fin = self.touched.get(&id).copied();
+            if snap.is_none() && fin.is_none() {
+                continue; // created and deleted within the batch
+            }
+            entries.push(RestoreEntry {
+                sequence,
+                id,
+                expect: fin,
+                put: snap.map(|(track, item)| RestorePut { track, item }),
+            });
+        }
+        if !entries.is_empty() {
+            before.push(Op::RestoreItems { items: entries });
+        }
+        before.extend(after);
+        before
+    }
+}

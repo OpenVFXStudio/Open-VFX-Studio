@@ -1,0 +1,47 @@
+<!-- ovs-example: {"title": "Bar chart (d3)", "about": "d3 scales and axes with nothing installed (import 'd3'); the bars grow one after another and values count up.", "durationSec": 4, "props": {"title": "Videos per month", "data": [["Jan", 12], ["Feb", 19], ["Mar", 15], ["Apr", 27], ["May", 31], ["Jun", 24]]}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif }
+  #card { position: absolute; left: 260px; top: 140px; width: 1400px; height: 800px; border-radius: 24px; background: rgba(12, 16, 28, .86); color: #fff }
+  h2 { margin: 40px 56px 0; font-size: 54px }
+  .axis text { fill: #c9d4e5; font-size: 28px } .axis path, .axis line { stroke: #55627a }
+  .value { fill: #fff; font-size: 30px; font-weight: 700; text-anchor: middle }
+</style>
+</head>
+<body>
+<div id="card"><h2 id="title"></h2><svg id="chart" width="1400" height="660"></svg></div>
+<script type="module">
+  import * as d3 from 'd3'
+  const m = { top: 40, right: 60, bottom: 70, left: 90 }, W = 1400, H = 660
+  const svg = d3.select('#chart')
+  const g = svg.append('g').attr('transform', `translate(${m.left},${m.top})`)
+  let data = null, x, y, bars, values
+  function build(rows) {
+    data = rows.map(([k, v]) => ({ k, v }))
+    x = d3.scaleBand().domain(data.map((d) => d.k)).range([0, W - m.left - m.right]).padding(0.28)
+    y = d3.scaleLinear().domain([0, d3.max(data, (d) => d.v) * 1.15]).range([H - m.top - m.bottom, 0])
+    g.selectAll('*').remove()
+    g.append('g').attr('class', 'axis').attr('transform', `translate(0,${y(0)})`).call(d3.axisBottom(x).tickSize(0).tickPadding(18))
+    g.append('g').attr('class', 'axis').call(d3.axisLeft(y).ticks(5))
+    bars = g.selectAll('rect').data(data).join('rect').attr('x', (d) => x(d.k)).attr('width', x.bandwidth()).attr('rx', 10).attr('fill', '#4cc9f0')
+    values = g.selectAll('.value').data(data).join('text').attr('class', 'value').attr('x', (d) => x(d.k) + x.bandwidth() / 2)
+  }
+  let shown = null
+  // Times in seconds, so the scene plays the same at any frame rate.
+  const sec = (seconds) => seconds * ovs.fps
+  ovs.onFrame((frame) => {
+    document.getElementById('title').textContent = ovs.props.title ?? 'Videos per month'
+    const rows = ovs.props.data ?? [['Jan', 12], ['Feb', 19], ['Mar', 15], ['Apr', 27], ['May', 31], ['Jun', 24]]
+    if (JSON.stringify(rows) !== shown) { build(rows); shown = JSON.stringify(rows) }
+    bars.each(function (d, i) {
+      const t = ovs.staggerProgress(frame, i, { each: sec(0.17), duration: sec(0.6), start: sec(0.2), easing: ovs.Easing.outCubic })
+      const v = d.v * t
+      d3.select(this).attr('y', y(v)).attr('height', y(0) - y(v))
+      d3.select(values.nodes()[i]).attr('y', y(v) - 16).attr('opacity', t).text(Math.round(v))
+    })
+  })
+</script>
+</body>
+</html>

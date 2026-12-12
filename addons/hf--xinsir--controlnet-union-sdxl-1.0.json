@@ -1,0 +1,36 @@
+{
+  "id": "hf--xinsir--controlnet-union-sdxl-1.0",
+  "name": "ControlNet Union SDXL (xinsir)",
+  "kind": "controlnet",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "xinsir/controlnet-union-sdxl-1.0",
+  "revision": "801a4a3fa3d4c936f4feea95b98607bc6726f80c",
+  "page": "https://huggingface.co/xinsir/controlnet-union-sdxl-1.0",
+  "files": [
+    {
+      "path": "config.json",
+      "sha256": "b5b8f9a7619c9452f19407ef73a01ce3f061fcf932de43ddbaca336d12d02801",
+      "bytes": 1235
+    },
+    {
+      "path": "diffusion_pytorch_model.safetensors",
+      "sha256": "a9e13fd61f3193887791c8a0dd07a07202174dc47d5ddaea94ea1344f07c7467",
+      "bytes": 2512030408
+    }
+  ],
+  "class": "ControlNetUnionModel",
+  "modes": [
+    "openpose",
+    "depth",
+    "scribble",
+    "canny",
+    "normal",
+    "segment"
+  ],
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

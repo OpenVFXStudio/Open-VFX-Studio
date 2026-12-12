@@ -1,0 +1,24 @@
+<!-- ovs-example: {"title": "Typewriter", "about": "Text typed letter by letter with a blinking cursor (ovs.typeOn; the cursor blinks from the frame number, so every frame is exact).", "durationSec": 3, "props": {"text": "Hello, world. 안녕하세요!"}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden }
+  #box { position: absolute; left: 160px; top: 420px; padding: 28px 44px; border-radius: 14px; background: rgba(0, 0, 0, .7); font: 600 76px Consolas, "Cascadia Mono", monospace; color: #7CFC9A; white-space: pre }
+  #cursor { display: inline-block; width: .55em; height: 1em; margin-left: 4px; vertical-align: -0.12em; background: #7CFC9A }
+</style>
+</head>
+<body>
+<div id="box"><span id="text"></span><span id="cursor"></span></div>
+<script>
+  ovs.onFrame((frame) => {
+    const text = ovs.props.text ?? 'Hello, world. 안녕하세요!'
+    // Type over the first 70% of the scene, then hold.
+    const progress = frame / (ovs.durationInFrames * 0.7)
+    document.getElementById('text').textContent = ovs.typeOn(text, progress)
+    const typing = progress < 1
+    document.getElementById('cursor').style.opacity = typing || Math.floor(frame / (ovs.fps / 2)) % 2 === 0 ? '1' : '0'
+  })
+</script>
+</body>
+</html>

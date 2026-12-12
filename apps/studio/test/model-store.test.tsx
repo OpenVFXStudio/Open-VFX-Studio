@@ -1,0 +1,675 @@
+// The model store (spec: Open-VFX-Studio-dev specs/2026-12-07-model-store-design.md): sources, search, filters, and a
+// verdict for this PC on every card, with its reasons and the one action it allows.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { ModelStore } from '../src/panels/ModelStore'
+import { GeneratePanel } from '../src/panels/GeneratePanel'
+import { ProjectBar } from '../src/panels/Layout'
+import { useStudio } from '../src/store'
+
+const reasons = (o: Record<string, unknown> = {}) => ({
+  gpu: { needGb: 4, haveGb: 31.8, name: 'NVIDIA GeForce RTX 5090', fit: 'fits' },
+  ramGb: 63.6,
+  disk: { needGb: 1, freeGb: 300, enough: true },
+  platform: 'windows-nvidia',
+  platformStatus: 'works',
+  runner: null,
+  gated: false,
+  license: 'Apache-2.0',
+  commercial: true,
+  verified: true,
+  remoteCode: false,
+  ...o,
+})
+const card = (o: Record<string, unknown>) => ({
+  summary: '', kind: 'image', capabilities: ['text-to-image'], runner: null, repo: null, sizeGb: 33, vramGb: 20, license: 'Apache-2.0',
+  commercial: true, downloads: null, remoteCode: false, source: 'verified', verdict: { status: 'installable', reasons: reasons() }, ...o,
+})
+const SYSTEM = { os: 'windows', gpu: { vendor: 'nvidia', name: 'NVIDIA GeForce RTX 5090', vramGb: 31.8 }, ramGb: 63.6, freeDiskGb: 300 }
+
+let calls: { method: string; url: string; body: any }[] = []
+let reply: (url: string) => unknown
+beforeEach(() => {
+  calls = []
+  reply = () => ({
+    system: SYSTEM,
+    cards: [
+      card({ id: 'z-image-turbo', name: 'Z-Image Turbo', verdict: { status: 'ready', reasons: reasons() } }),
+      card({ id: 'huge', name: 'Huge video', kind: 'video', sizeGb: 80, vramGb: 40, verdict: { status: 'tooBig', reasons: reasons({ gpu: { needGb: 40, haveGb: 31.8, name: 'RTX', fit: 'tooBig' }, ramGb: 16 }) } }),
+    ],
+  })
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    const method = init?.method ?? 'GET'
+    calls.push({ method, url: String(url), body: init?.body ? JSON.parse(init.body) : undefined })
+    const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+    if (String(url).startsWith('/api/models/store')) return ok(await reply(String(url)))
+    if (String(url) === '/api/models') return ok({ gpu: SYSTEM.gpu, models: [] })
+    if (method === 'POST') return ok({ id: 'j1', kind: 'install-model', label: 'Install x', state: 'queued', progress: 0, log: [] })
+    return ok({ projects: [] })
+  })
+  useStudio.setState({ lang: 'en', jobs: [] })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const storeUrls = () => calls.filter((c) => c.url.startsWith('/api/models/store')).map((c) => c.url)
+
+describe('Model library', () => {
+  it('opens from File › Model library… and from the Generate tab', async () => {
+    render(<ProjectBar />)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'File' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Model library/ }))
+    expect(await screen.findByRole('dialog', { name: 'Model library' })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Model library' }), { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Model library' })).toBeNull()
+    cleanup()
+    render(
+      <>
+        <ProjectBar />
+        <GeneratePanel />
+      </>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse models…' }))
+    expect(await screen.findByRole('dialog', { name: 'Model library' })).toBeTruthy()
+  })
+
+  it('shows each verdict with its main reason, the reasons on Why?, and only the action it allows', async () => {
+    render(<ModelStore onClose={() => {}} />)
+    const huge = (await screen.findByText('Huge video')).closest('[data-testid=store-card]') as HTMLElement
+    expect(within(huge).getByText('Too big for this PC')).toBeTruthy()
+    expect(within(huge).getByText('Needs 40 GB GPU memory, this PC has 31.8 GB')).toBeTruthy()
+    expect((within(huge).getByRole('button', { name: 'Install' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(huge).getByRole('button', { name: 'Why?' }))
+    expect(within(huge).getByText('System memory: 16 GB')).toBeTruthy()
+    expect(within(huge).getByText('Apache-2.0 · commercial use allowed')).toBeTruthy()
+    const z = screen.getByText('Z-Image Turbo').closest('[data-testid=store-card]') as HTMLElement
+    expect(within(z).getByText('Ready')).toBeTruthy()
+    fireEvent.click(within(z).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/models/z-image-turbo')).toBe(true))
+  })
+
+  it('has the Models / Add-ons switch in its header, beside the title', () => {
+    render(<ModelStore onClose={() => {}} />)
+    const head = screen.getByRole('heading', { name: 'Model library' }).parentElement!
+    expect(head.classList.contains('store-head')).toBe(true)
+    expect(within(head).getByRole('tablist')).toBeTruthy()
+  })
+
+  it('groups the sections by task under a plain heading', async () => {
+    render(<ModelStore onClose={() => {}} />)
+    const nav = screen.getByRole('tablist', { name: 'Model library sections' })
+    expect(nav.textContent).toContain('By task')
+    expect(nav.textContent).not.toContain('What it does')
+  })
+
+  it('a first install says the disk it needs includes setting up Python', async () => {
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'small', name: 'Small', sizeGb: 1, verdict: { status: 'notEnoughDisk', reasons: reasons({ disk: { needGb: 4.5, envGb: 3.5, freeGb: 4, enough: false } }) } }),
+      ],
+    })
+    render(<ModelStore onClose={() => {}} />)
+    const small = (await screen.findByText('Small')).closest('[data-testid=store-card]') as HTMLElement
+    expect(within(small).getByText('Needs 4.5 GB of disk space (3.5 GB of it sets up Python the first time); 4 GB is free.')).toBeTruthy()
+    fireEvent.click(within(small).getByRole('button', { name: 'Why?' }))
+    expect(within(small).getByText('Download: 4.5 GB, with 3.5 GB to set up Python the first time (4 GB free)')).toBeTruthy()
+  })
+
+  it('filters ask the core: runs on this PC, commercial use, verified only; sections pick the source', async () => {
+    render(<ModelStore onClose={() => {}} />)
+    await screen.findByText('Huge video')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Runs on this PC' }))
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('runsHere=1'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Installed' }))
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('source=installed'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Masks' }))
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('capability=segment'))
+  })
+
+  it('Hugging Face results say they are not verified; a model with code asks first, then installs with allowCode', async () => {
+    reply = (url) =>
+      url.includes('source=hf')
+        ? {
+            system: SYSTEM,
+            cards: [
+              card({ id: 'hf--zhengpeng7--birefnet', name: 'BiRefNet', source: 'huggingface', repo: 'ZhengPeng7/BiRefNet', runner: 'matte', kind: 'matte', sizeGb: 0.4, downloads: 391655, remoteCode: true,
+                verdict: { status: 'installable', reasons: reasons({ verified: false, remoteCode: true, runner: 'matte', license: 'mit' }) } }),
+            ],
+          }
+        : { system: SYSTEM, cards: [] }
+    render(<ModelStore onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search models' }), { target: { value: 'background' } })
+    const c = (await screen.findByText('BiRefNet')).closest('[data-testid=store-card]') as HTMLElement
+    expect(within(c).getByText('Not verified by OVS')).toBeTruthy()
+    expect(within(c).getByText('Runs code from its download')).toBeTruthy()
+    // One primary per view (DESIGN.md §2): a card's Install is not it.
+    expect(within(c).getByRole('button', { name: 'Install' }).classList.contains('primary')).toBe(false)
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+    const confirm = screen.getByRole('alertdialog')
+    expect(confirm.textContent).toContain('ZhengPeng7/BiRefNet')
+    expect(calls.some((x) => x.url === '/api/models/hf/install')).toBe(false)
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Install anyway' }))
+    await waitFor(() =>
+      expect(calls.find((x) => x.url === '/api/models/hf/install')?.body).toEqual({ repo: 'ZhengPeng7/BiRefNet', allowCode: true, actor: { kind: 'human', name: 'user' } }),
+    )
+    await waitFor(() => expect(storeUrls().some((u) => u.includes('q=background'))).toBe(true))
+  })
+
+  it('says when Hugging Face cannot be reached, and still lists the rest', async () => {
+    reply = () => ({ system: SYSTEM, cards: [card({ id: 'z-image-turbo', name: 'Z-Image Turbo' })], hfError: 'Hugging Face did not answer: 503' })
+    render(<ModelStore onClose={() => {}} />)
+    expect(await screen.findByText(/Hugging Face can't be reached right now/)).toBeTruthy()
+    expect(screen.getByText('Z-Image Turbo')).toBeTruthy()
+  })
+
+  it('shows what is here at once while Hugging Face is searched, and says when results could not be read', async () => {
+    let release: (v: unknown) => void = () => {}
+    reply = (url) =>
+      url.includes('noHf=1')
+        ? { system: SYSTEM, cards: [card({ id: 'z-image-turbo', name: 'Z-Image Turbo' })] }
+        : url.includes('q=sam')
+          ? new Promise((r) => (release = r))
+          : { system: SYSTEM, cards: [] }
+    render(<ModelStore onClose={() => {}} />)
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search models' }), { target: { value: 'sam' } })
+    expect(await screen.findByText('Searching Hugging Face…')).toBeTruthy()
+    expect(await screen.findByText('Z-Image Turbo')).toBeTruthy()
+    act(() => release({ system: SYSTEM, cards: [card({ id: 'hf--sam', name: 'SAM 2.1', source: 'huggingface' })], hfMissing: 2 }))
+    expect(await screen.findByText('SAM 2.1')).toBeTruthy()
+    expect(screen.queryByText('Searching Hugging Face…')).toBeNull()
+    expect(screen.getByText(/2 results from Hugging Face could not be read/)).toBeTruthy()
+  })
+
+  it('a model OVS cannot run shows no size', async () => {
+    reply = () => ({ system: SYSTEM, cards: [card({ id: 'x', name: 'Odd model', sizeGb: 0, source: 'huggingface', verdict: { status: 'unsupportedModel', reasons: reasons() } })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = (await screen.findByText('Odd model')).closest('li')!
+    expect(c.textContent).not.toContain('0 GB')
+  })
+
+  it('updates the verified list on request', async () => {
+    render(<ModelStore onClose={() => {}} />)
+    await screen.findByText('Z-Image Turbo')
+    const before = storeUrls().length
+    fireEvent.click(screen.getByRole('button', { name: 'Update the verified list' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/models/registry/refresh')).toBe(true))
+    await waitFor(() => expect(storeUrls().length).toBeGreaterThan(before))
+  })
+
+  it('reads in Korean', async () => {
+    act(() => useStudio.setState({ lang: 'ko' }))
+    render(<ModelStore onClose={() => {}} />)
+    expect(await screen.findByText('이 PC에서 실행 불가')).toBeTruthy()
+    expect(screen.getByText('바로 사용 가능')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: '모델 라이브러리' })).toBeTruthy()
+  })
+
+  it('says what a model does in Korean when the card has it, else in English', async () => {
+    act(() => useStudio.setState({ lang: 'ko' }))
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'lama', name: 'LaMa', summary: 'Paints a masked object out.', summaryKo: '마스크한 물체를 지워요.' }),
+        card({ id: 'other', name: 'Other', summary: 'Only English here.' }),
+      ],
+    })
+    render(<ModelStore onClose={() => {}} />)
+    expect(await screen.findByText('마스크한 물체를 지워요.')).toBeTruthy()
+    expect(screen.queryByText('Paints a masked object out.')).toBeNull()
+    expect(screen.getByText('Only English here.')).toBeTruthy()
+  })
+
+  it('lists agent-made models, and one that is not working yet with its error and Remove', async () => {
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'musicgen-small', name: 'MusicGen small', kind: 'audio', source: 'agent', agentState: 'working', verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+        card({ id: 'voice-model', name: 'Voice model', kind: 'audio', source: 'agent', agentState: 'notWorkingYet', agentError: 'boom: no module named scipy', verdict: { status: 'installable', reasons: reasons({ verified: false }) } }),
+      ],
+    })
+    render(<ModelStore onClose={() => undefined} />)
+    const cards = await screen.findAllByTestId('store-card')
+    const music = cards.find((c) => c.textContent?.includes('MusicGen small'))!
+    expect(music.textContent).toContain('Made by your agent')
+    expect(music.textContent).not.toContain('OVS verified')
+    const voice = cards.find((c) => c.textContent?.includes('Voice model'))!
+    expect(voice.textContent).toContain('Not working yet')
+    expect(voice.textContent).toContain('boom: no module named scipy')
+    expect(within(voice).queryByRole('button', { name: 'Install' })).toBeNull()
+    fireEvent.click(within(voice).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/models/voice-model')).toBe(true))
+  })
+
+  it('marks an agent-made model that loads its decoder in half precision, in both languages', async () => {
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'hissy', name: 'Hissy music', kind: 'audio', source: 'agent', agentState: 'working', note: 'Load the decoder (VAE/vocoder) in float32.', verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+        card({ id: 'clean', name: 'Clean music', kind: 'audio', source: 'agent', agentState: 'working', verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+      ],
+    })
+    render(<ModelStore onClose={() => undefined} />)
+    const cards = await screen.findAllByTestId('store-card')
+    const hissy = cards.find((c) => c.textContent?.includes('Hissy music'))!
+    const clean = cards.find((c) => c.textContent?.includes('Clean music'))!
+    expect(hissy.textContent).toContain('half precision')
+    expect(clean.textContent).not.toContain('half precision')
+    cleanup()
+    act(() => useStudio.setState({ lang: 'ko' }))
+    render(<ModelStore onClose={() => undefined} />)
+    const ko = (await screen.findAllByTestId('store-card')).find((c) => c.textContent?.includes('Hissy music'))!
+    expect(ko.textContent).toContain('반정밀도')
+  })
+
+  it('groups what models do as designed, audio, voice, music, upscale and interpolate included', async () => {
+    render(<ModelStore onClose={() => undefined} />)
+    await screen.findAllByTestId('store-card')
+    const nav = screen.getByRole('tablist', { name: 'Model library sections' })
+    for (const heading of ['Generate', 'VFX', 'Quality', 'Audio']) expect(nav.textContent).toContain(heading)
+    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Frame interpolation', 'Speech to text', 'Voice', 'Music'])
+      expect(within(nav).getByRole('tab', { name: tab })).toBeTruthy()
+    reply = () => ({ system: SYSTEM, cards: [] })
+    fireEvent.click(within(nav).getByRole('tab', { name: 'Music' }))
+    await waitFor(() => expect(storeUrls().some((u) => u.includes('capability=music'))).toBe(true))
+    // Nothing yet for it: the agent can make a model work (the shared empty state, with the way to the agent).
+    const said = await screen.findByText(/Ask your agent/)
+    const empty = said.closest('.empty-state') as HTMLElement
+    expect(empty).toBeTruthy()
+    expect(within(empty).getByRole('button', { name: /agent/ })).toBeTruthy()
+  })
+
+  it('shows the licence badge of every card: what the use allows, and credit when asked', async () => {
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'a', name: 'Free one', license: 'Apache-2.0', commercial: true, label: { use: 'commercial', credit: false } }),
+        card({ id: 'b', name: 'Research one', license: 'cc-by-nc-4.0', commercial: false, label: { use: 'nonCommercial', credit: true } }),
+        card({ id: 'c', name: 'Unclear one', license: 'other', commercial: null }),
+        card({ id: 'd', name: 'Credit one', license: 'cc-by-4.0', commercial: true }),
+      ],
+    })
+    render(<ModelStore onClose={() => undefined} />)
+    const cards = await screen.findAllByTestId('store-card')
+    const text = (name: string) => cards.find((c) => c.textContent?.includes(name))!.textContent
+    expect(text('Free one')).toContain('Commercial OK')
+    expect(text('Free one')).not.toContain('Credit required')
+    expect(text('Research one')).toContain('Non-commercial')
+    expect(text('Research one')).toContain('Credit required')
+    // No label from the core: read from the licence and its commercial flag.
+    expect(text('Unclear one')).toContain('Check licence')
+    expect(text('Credit one')).toContain('Commercial OK')
+    expect(text('Credit one')).toContain('Credit required')
+    expect(text('Free one')).not.toContain('Licence: ')
+  })
+})
+
+describe('gated models', () => {
+  it('a card that needs the Hugging Face account offers Settings › Accounts', async () => {
+    reply = () => ({
+      system: SYSTEM,
+      cards: [card({ id: 'flux', name: 'FLUX.1-dev', source: 'huggingface', repo: 'black-forest-labs/FLUX.1-dev', verdict: { status: 'needsAccount', reasons: reasons({ gated: true }) } })],
+    })
+    render(<ModelStore onClose={() => undefined} />)
+    const flux = (await screen.findAllByTestId('store-card')).find((c) => c.textContent?.includes('FLUX.1-dev'))!
+    expect(within(flux).getByRole('button', { name: 'Open Settings › Accounts' })).toBeTruthy()
+  })
+})
+
+// Stage 2b: a Hugging Face card says whether the model runs on this PC (the best version for it) and how it connects:
+// Ready to install, Needs the agent or Can't run here (spec "Bringing a Hugging Face model in").
+describe('Hugging Face cards: will it run here, and how it connects', () => {
+  const verdict = (status: string, o: Record<string, unknown> = {}) => ({ status, reasons: reasons({ verified: false, ...o }) })
+  const version = (id: string, label: string, sizeGb: number, vramGb: number, status = 'installable') => ({
+    id, label, precision: id, sizeGb, vramGb,
+    verdict: verdict(status, { gpu: { needGb: vramGb, haveGb: 31.8, name: 'RTX', fit: status === 'tooBig' ? 'tooBig' : 'fits' } }),
+  })
+  const READY = {
+    repo: 'acme/flux', connect: 'ready', why: null, task: 'image', best: 'fp8', license: 'apache-2.0', commercial: true, gated: false,
+    versions: [version('bf16', 'BF16', 33, 40, 'tooBig'), version('fp8', 'FP8', 17, 20), version('q4', 'GGUF Q4', 9.42, 10)],
+  }
+  const AGENT = { repo: 'acme/odd', connect: 'agent', why: 'its pipeline class OddPipeline is not one OVS knows', task: null, best: null, versions: [], license: 'mit', commercial: true, gated: false }
+  const READY_ODD = { ...READY, repo: 'acme/odd' }
+  const CANT = { repo: 'acme/text', connect: 'cantRun', why: 'it makes text, which OVS has no place for', task: null, best: null, versions: [], license: 'mit', commercial: true, gated: false }
+  const hfCard = (repo: string, o: Record<string, unknown> = {}) =>
+    card({ id: `hf--${repo.replace('/', '--')}`, name: repo.split('/')[1], source: 'huggingface', repo, runner: null, downloads: 10, verdict: verdict('unsupportedModel'), ...o })
+  let inspections: Record<string, unknown>
+  let installAnswer: (() => Response) | null
+  /** The agent picked in Settings (as `/api/settings` answers): by default the desktop app, which counts only while
+   *  attached. */
+  let settings: Record<string, unknown>
+  const SETTINGS = (o: Record<string, unknown> = {}) => ({
+    agent: 'external', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false }, ...o,
+  })
+  const inspectUrls = () => calls.filter((c) => c.url.startsWith('/api/models/hf/inspect')).map((c) => c.url)
+  const installs = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/models/hf/install')
+  beforeEach(() => {
+    inspections = { 'acme/flux': READY, 'acme/odd': AGENT, 'acme/text': CANT }
+    installAnswer = null
+    settings = SETTINGS()
+    localStorage.clear()
+    useStudio.setState({ agents: [], agentOpen: false, agentDraft: null, chat: { status: { state: 'idle', agent: null, authMethods: [], error: null, queued: 0 }, entries: [] } })
+    const base = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      const u = String(url)
+      if (u.startsWith('/api/models/hf/inspect')) {
+        calls.push({ method: 'GET', url: u, body: undefined })
+        const repo = new URLSearchParams(u.split('?')[1]).get('repo')!
+        const v = inspections[repo]
+        if (v instanceof Promise) return new Response(JSON.stringify(await v), { status: 200 })
+        return v ? new Response(JSON.stringify(v), { status: 200 }) : new Response(JSON.stringify({ error: { code: 'HubUnavailable', message: 'no' } }), { status: 502 })
+      }
+      if (u === '/api/settings') return new Response(JSON.stringify(settings), { status: 200 })
+      if (u === '/api/models/hf/install' && installAnswer) {
+        calls.push({ method: 'POST', url: u, body: init?.body ? JSON.parse(init.body) : undefined })
+        return installAnswer()
+      }
+      return base(url, init as RequestInit)
+    })
+  })
+  const cardOf = async (name: string) => (await screen.findByText(name)).closest('[data-testid=store-card]') as HTMLElement
+
+  it('a_ready_card_names_its_best_version_and_installs_it', async () => {
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('flux')
+    expect(await within(c).findByText('Ready to install')).toBeTruthy()
+    expect(within(c).getByText('Runs here with the FP8 version (17 GB).')).toBeTruthy()
+    expect(within(c).queryByText('Not supported by OVS yet')).toBeNull()
+    fireEvent.click(within(c).getByRole('button', { name: 'Install · FP8 17 GB' }))
+    await waitFor(() => expect(installs()[0]?.body).toEqual({ repo: 'acme/flux', version: 'fp8', actor: { kind: 'human', name: 'user' } }))
+  })
+
+  it('the_versions_row_lists_each_with_its_verdict', async () => {
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux')] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('flux')
+    const toggle = await within(c).findByRole('button', { name: 'Versions (3)' })
+    expect(within(c).queryByTestId('store-versions')).toBeNull()
+    fireEvent.click(toggle)
+    const rows = within(within(c).getByTestId('store-versions')).getAllByRole('listitem')
+    expect(rows.map((r) => r.querySelector('.store-version-name')?.textContent)).toEqual(['BF16', 'FP8', 'GGUF Q4'])
+    expect(rows[0]!.textContent).toContain('33 GB')
+    expect(rows[0]!.textContent).toContain('Too big for this PC')
+    expect(rows[2]!.textContent).toContain('9.4 GB')
+    expect(rows[2]!.textContent).toContain('Installable')
+    expect(within(rows[0]!).queryByRole('button', { name: 'Install' })).toBeNull()
+    // The best one is the card's own button.
+    expect(within(rows[1]!).queryByRole('button', { name: 'Install' })).toBeNull()
+    fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Install' }))
+    await waitFor(() => expect(installs()[0]?.body).toEqual({ repo: 'acme/flux', version: 'q4', actor: { kind: 'human', name: 'user' } }))
+  })
+
+  it('a_needs_the_agent_card_asks_the_agent', async () => {
+    useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] })
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
+    const onClose = vi.fn()
+    render(<ModelStore onClose={onClose} />)
+    const c = await cardOf('odd')
+    expect(await within(c).findByText('Needs the agent')).toBeTruthy()
+    expect(within(c).getByText(/OddPipeline/)).toBeTruthy()
+    fireEvent.click(within(c).getByRole('button', { name: 'Ask the agent' }))
+    expect(useStudio.getState().agentDraft).toBe('Bring in acme/odd for this PC')
+    expect(useStudio.getState().agentOpen).toBe(true)
+    // The agent window shows over the library: the library closes.
+    expect(onClose).toHaveBeenCalled()
+    expect(installs()).toEqual([])
+  })
+
+  it('a_needs_the_agent_card_counts_claude_in_ovs_unless_it_waits_for_a_sign_in', async () => {
+    // Claude in OVS is the agent picked: off until the first message starts it, so it takes the request.
+    settings = SETTINGS({ agent: 'claude', claudeAuth: 'plan' })
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('odd')
+    expect(await within(c).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    act(() => useStudio.setState({ chat: { status: { state: 'needsSignIn', agent: 'Claude Code', authMethods: [], error: null, queued: 0 }, entries: [] } }))
+    expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+  })
+
+  it('an_agent_that_cannot_start_does_not_count', async () => {
+    // Claude Code on an API key with no key saved, or "another agent" with no command: neither can take the request.
+    for (const s of [SETTINGS({ agent: 'claude', claudeAuth: 'apiKey' }), SETTINGS({ agent: 'custom', customCommand: null })]) {
+      settings = s
+      reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
+      render(<ModelStore onClose={() => {}} />)
+      const c = await cardOf('odd')
+      await within(c).findByText('Needs the agent')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+      cleanup()
+    }
+    settings = SETTINGS({ agent: 'claude', claudeAuth: 'apiKey', keys: { anthropic: true, openai: false } })
+    render(<ModelStore onClose={() => {}} />)
+    expect(await within(await cardOf('odd')).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+  })
+
+  it('says_why_in_korean', async () => {
+    act(() => useStudio.setState({ lang: 'ko' }))
+    inspections['acme/odd'] = { ...AGENT, why: 'OVS does not know the pipeline OddPipeline', whyCode: 'unknownPipeline', whyParams: { class: 'OddPipeline' } }
+    inspections['acme/text'] = { ...CANT, why: 'even the smallest version (GGUF Q4) needs 11.3 GB…', whyCode: 'tooBig', whyParams: { label: 'GGUF Q4', needGb: '11.3', slowGb: '5.7', haveGb: '4.0', ramGb: '8.0' } }
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd'), hfCard('acme/text')] })
+    render(<ModelStore onClose={() => {}} />)
+    const odd = await cardOf('odd')
+    expect(await within(odd).findByText('OVS가 모르는 파이프라인(OddPipeline)이에요.')).toBeTruthy()
+    expect(odd.textContent).not.toContain('does not know')
+    const text = await cardOf('text')
+    expect(await within(text).findByText(/가장 작은 버전\(GGUF Q4\)도 GPU 메모리가 11.3 GB 필요해요/)).toBeTruthy()
+  })
+
+  it('an_install_refused_for_the_agent_says_why_in_korean', async () => {
+    act(() => useStudio.setState({ lang: 'ko' }))
+    inspections = {}
+    installAnswer = () =>
+      new Response(JSON.stringify({ error: { code: 'NeedsAgent', message: 'OVS cannot wire acme/odd by itself: …', whyCode: 'componentWeights', whyParams: { name: 'transformer' } } }), { status: 409 })
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('odd')
+    await waitFor(() => expect(inspectUrls().length).toBe(2))
+    fireEvent.click(within(c).getByRole('button', { name: '설치' }))
+    expect(await within(c).findByText('에이전트 필요')).toBeTruthy()
+    expect(within(c).getByText(/transformer/).textContent).not.toContain('OVS cannot wire')
+  })
+
+  it('an_install_refused_because_the_repo_moved_says_so_in_korean', async () => {
+    act(() => useStudio.setState({ lang: 'ko', toast: null }))
+    installAnswer = () =>
+      new Response(JSON.stringify({ error: { code: 'RepoMoved', message: 'acme/flux changed on Hugging Face since flux was installed (commit 1111111 is now 2222222)…' } }), { status: 409 })
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('flux')
+    fireEvent.click(await within(c).findByRole('button', { name: /^설치 · FP8/ }))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('설치한 뒤에 Hugging Face에서 모델이 바뀌어서 다른 버전을 더할 수 없어요. 업데이트하려면 지우고 다시 설치하세요.'))
+  })
+
+  it('the_stores_other_refusals_are_said_in_the_users_words', async () => {
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('flux')
+    const button = await within(c).findByRole('button', { name: /^Install · FP8/ })
+    for (const [code, said] of [
+      ['UnsupportedHere', "OVS can't run this model on this PC. The card says why."],
+      ['AlreadyInstalled', "It's already installed and ready."],
+      ['Busy', "It's in use right now (a generation, or its install and first try). Try again when that ends."],
+      ['Invalid', "That version isn't offered for this model any more. Check the model again."],
+    ]) {
+      act(() => useStudio.setState({ toast: null }))
+      installAnswer = () => new Response(JSON.stringify({ error: { code, message: `core words for ${code}` } }), { status: code === 'Invalid' ? 400 : 409 })
+      fireEvent.click(button)
+      await waitFor(() => expect(useStudio.getState().toast).toBe(said))
+    }
+  })
+
+  it('a_failed_inspection_is_tried_again_once_and_never_says_not_supported_for_images', async () => {
+    let n = 0
+    inspections = {}
+    const base = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (String(url).startsWith('/api/models/hf/inspect')) n++
+      return base(url, init)
+    })
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/pic', { kind: 'text-to-image' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('pic')
+    expect(await within(c).findByText("Couldn't check how it runs here")).toBeTruthy()
+    expect(n).toBe(2)
+    expect(within(c).queryByText('Not supported by OVS yet')).toBeNull()
+    fireEvent.click(within(c).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(n).toBe(4))
+  })
+
+  it('an_answer_from_before_the_account_changed_is_dropped', async () => {
+    let first: (v: unknown) => void = () => {}
+    inspections = { 'acme/odd': new Promise((r) => (first = r)) }
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('odd')
+    await waitFor(() => expect(inspectUrls().length).toBe(1))
+    inspections = { 'acme/odd': READY_ODD }
+    act(() => {
+      window.dispatchEvent(new CustomEvent('ovs:account', { detail: { account: { connected: true } } }))
+    })
+    await waitFor(() => expect(inspectUrls().length).toBe(2))
+    expect(await within(c).findByText('Ready to install')).toBeTruthy()
+    act(() => first(AGENT))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(within(c).getByText('Ready to install')).toBeTruthy()
+    expect(within(c).queryByText('Needs the agent')).toBeNull()
+  })
+
+  it('with_no_agent_it_says_how_to_connect', async () => {
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('odd')
+    expect(await within(c).findByText('Connect an agent first: it wires this model on your PC')).toBeTruthy()
+    expect(within(c).queryByRole('button', { name: 'Ask the agent' })).toBeNull()
+    fireEvent.click(within(c).getByRole('button', { name: 'Connect an agent' }))
+    expect(useStudio.getState().agentOpen).toBe(true)
+    expect(installs()).toEqual([])
+  })
+
+  it('an_install_the_core_sends_to_the_agent_shows_the_agent_path', async () => {
+    inspections = {}
+    installAnswer = () => new Response(JSON.stringify({ error: { code: 'NeedsAgent', message: 'OVS cannot wire acme/odd by itself: it has two denoisers. Ask the agent to bring it in for this PC.' } }), { status: 409 })
+    useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] })
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('odd')
+    // Hugging Face did not answer: asked once more, then the quick verdict stays.
+    await waitFor(() => expect(inspectUrls().length).toBe(2))
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+    expect(await within(c).findByText('Needs the agent')).toBeTruthy()
+    expect(within(c).getByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+  })
+
+  it('a_cant_run_card_says_why', async () => {
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/text')] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('text')
+    expect(await within(c).findByText("Can't run here")).toBeTruthy()
+    expect(within(c).getByText(/it makes text, which OVS has no place for/)).toBeTruthy()
+    expect(within(c).queryByText('Not supported by OVS yet')).toBeNull()
+    expect(within(c).queryByRole('button', { name: /^Install/ })).toBeNull()
+  })
+
+  it('a_failed_trial_shows_on_the_card', async () => {
+    reply = () => ({ system: SYSTEM, cards: [card({ id: 'hf--acme--flux', name: 'flux', source: 'huggingface', repo: 'acme/flux', trialError: 'CUDA out of memory', verdict: verdict('ready') })] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('flux')
+    expect(c.textContent).toContain('OVS tried it once, small, after installing, and it did not work here: CUDA out of memory')
+  })
+
+  it('the_hugging_face_section_explains_first', async () => {
+    reply = () => ({ system: SYSTEM, cards: [] })
+    render(<ModelStore onClose={() => {}} />)
+    expect(screen.queryByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
+    const ex = screen.getByRole('region', { name: 'Bringing in a model from Hugging Face' })
+    for (const label of ['Ready to install', 'Needs the agent', "Can't run here"]) expect(within(ex).getByText(label)).toBeTruthy()
+    expect(ex.textContent).toContain('needs one connected to OVS')
+    expect(ex.textContent).toContain('Nothing downloads')
+    expect(await within(ex).findByText('No agent is connected now.')).toBeTruthy()
+    fireEvent.click(within(ex).getByRole('button', { name: 'Connect an agent' }))
+    expect(useStudio.getState().agentOpen).toBe(true)
+    act(() => useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] }))
+    expect(within(ex).getByText('An agent is connected.')).toBeTruthy()
+    expect(within(ex).queryByRole('button', { name: 'Connect an agent' })).toBeNull()
+    fireEvent.click(within(ex).getByRole('button', { name: 'Got it' }))
+    expect(screen.queryByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeNull()
+    expect(localStorage.getItem('ovs.hfExplainer')).toBe('dismissed')
+    cleanup()
+    render(<ModelStore onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
+    expect(screen.queryByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'How does this work?' }))
+    expect(screen.getByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeTruthy()
+  })
+
+  it('inspects_only_cards_in_view_four_at_a_time', async () => {
+    const seen: ((e: { isIntersecting: boolean; target: Element }[]) => void)[] = []
+    const watched: Element[] = []
+    class IO {
+      constructor(private cb: (e: { isIntersecting: boolean; target: Element }[]) => void) {
+        seen.push(cb)
+      }
+      observe(el: Element) {
+        watched.push(el)
+        // The last two cards are out of view.
+        const visible = !['acme/m10', 'acme/m11'].includes(el.querySelector('.store-card-repo')?.textContent ?? '')
+        this.cb([{ isIntersecting: visible, target: el }])
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', IO)
+    const release: Record<string, (v: unknown) => void> = {}
+    const repos = Array.from({ length: 12 }, (_, i) => `acme/m${i}`)
+    inspections = Object.fromEntries(repos.map((r) => [r, new Promise((res) => (release[r] = res))]))
+    reply = () => ({ system: SYSTEM, cards: repos.map((r) => hfCard(r)) })
+    render(<ModelStore onClose={() => {}} />)
+    await screen.findByText('m0')
+    await waitFor(() => expect(inspectUrls().length).toBe(4))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(inspectUrls().length).toBe(4)
+    for (let round = 0; round < 3; round++) {
+      const asked = inspectUrls().map((u) => decodeURIComponent(u.split('repo=')[1]!))
+      act(() => asked.forEach((r) => release[r]!({ ...AGENT, repo: r })))
+      await waitFor(() => expect(inspectUrls().length).toBe(Math.min(10, 4 * (round + 2))))
+    }
+    // Out of view: never asked.
+    expect(inspectUrls().some((u) => u.includes('m10') || u.includes('m11'))).toBe(false)
+    expect(watched.length).toBeGreaterThanOrEqual(12)
+  })
+
+  it('reads in Korean', async () => {
+    act(() => useStudio.setState({ lang: 'ko' }))
+    reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux'), hfCard('acme/odd')] })
+    render(<ModelStore onClose={() => {}} />)
+    const c = await cardOf('flux')
+    expect(await within(c).findByText('바로 설치 가능')).toBeTruthy()
+    expect(within(c).getByRole('button', { name: '설치 · FP8 17 GB' })).toBeTruthy()
+    const odd = await cardOf('odd')
+    expect(await within(odd).findByText('에이전트 필요')).toBeTruthy()
+    expect(within(odd).getByRole('button', { name: '에이전트 연결' })).toBeTruthy()
+  })
+})
+
+describe('Model library: more from Hugging Face', () => {
+  it('when Hugging Face has more, the next page joins the list at the end of it', async () => {
+    reply = (url) =>
+      url.includes('page=1')
+        ? { system: SYSTEM, cards: [card({ id: 'hf--b--two', name: 'Two', source: 'huggingface', repo: 'b/two' })] }
+        : { system: SYSTEM, cards: [card({ id: 'hf--a--one', name: 'One', source: 'huggingface', repo: 'a/one' })], hfMore: true }
+    render(<ModelStore onClose={() => {}} />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More from Hugging Face' }))
+    expect(await screen.findByText('Two')).toBeTruthy()
+    expect(screen.getByText('One')).toBeTruthy()
+    expect(storeUrls().some((u) => u.includes('source=hf') && u.includes('page=1'))).toBe(true)
+    // That page was the last: no button to ask for more.
+    expect(screen.queryByRole('button', { name: 'More from Hugging Face' })).toBeNull()
+  })
+})

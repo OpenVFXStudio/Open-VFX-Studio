@@ -1,0 +1,143 @@
+# Conformance corpus
+
+Language-neutral JSON cases that pin down the behaviour of the project core: applying ops, planning undo, and
+resolving a timeline to layers. The TypeScript implementation generated and passes them; the Rust core
+(plan 1b tasks 4, 5 and 7) loads the same files and must reproduce every `expect` exactly.
+
+```
+conformance/
+  ops/*.json       apply cases      -> applyOps            (Rust task 4)
+  history/*.json   undo-plan cases  -> History.undoPlan    (Rust task 5)
+  resolve/*.json   resolve cases    -> resolveTimeline     (Rust task 7)
+  graph/graph.json filter graphs    -> buildGraph          (Rust task 7; frozen, see below)
+```
+
+Every file is a JSON array of cases. A case's `name` is unique within its folder. Files are committed and are the
+source of truth: `scripts/gen-conformance.ts` writes ops/history/resolve from `@ovs/project` (`pnpm exec tsx
+scripts/gen-conformance.ts`; re-running leaves `git diff` empty), and `packages/project/test/conformance.test.ts`
+replays them against `@ovs/project` so a hand edit or a TS-side drift fails loudly.
+
+`graph/graph.json` was generated from the TypeScript `buildGraph` of `@ovs/render`, which was deleted with the rest of
+the TypeScript core in plan 1b task 17 (together with its generator, `scripts/gen-graph-golden.ts`; both are in git
+history). The file stays committed and is no longer regenerated; `crates/ovs-render/tests/conformance_graph.rs`
+checks the Rust graph builder against it.
+
+## Determinism
+
+Nothing varies per run. Every id, timestamp and actor is spelled out in the generator, and while cases are built
+`Math.random` and `Date.now` throw, so an op that would invent an id fails generation instead of leaking noise.
+Consequences for implementers:
+
+- Cases never rely on generated ids. Wherever TS would pick an id (`splitItem` without `rightId`, `addTrack`
+  without `id`, an item without `id`, ...) the case supplies one. Generated-id behaviour is not part of the corpus.
+- History timestamps (`at`, `startedAt`, `endedAt`) are fixed ISO strings; they are inputs, never compared.
+- JSON has no `undefined`. A `setAsset` patch value of `undefined` (delete the key) cannot be expressed and is not
+  covered. Optional fields that are absent in TS are absent in JSON; `null` always means a real null.
+- Compare JSON semantically (key order is irrelevant). Arrays are ordered and the order is part of the contract
+  (sequences in the state, tracks, items sorted by start, `inverse` ops, `conflicts`, `dirtySequences`).
+- Numbers: integers are exact. The only non-integers are `inSec` in resolve cases (`frames / fps`, an IEEE double
+  as printed by JS); compare them as f64 equal.
+
+## Shared types
+
+`state` is `{ "project": Project, "sequences": Sequence[] }` using the project folder format (`project.json` shape for
+`project`, `sequences/<id>.json` shape for each sequence). `sequences` is an array (not a map) so its order is
+defined; it follows the TS `Map` insertion order, i.e. the order of `project.sequenceIds` as sequences were added.
+`Actor` is `{ "kind": "human" | "agent", "name": string }`. `Op` is the wire op (see `packages/project/src/ops.ts`).
+
+## `ops/*.json`: apply cases
+
+```jsonc
+{
+  "name": "…",
+  "state": { "project": {…}, "sequences": [ … ] },   // state before
+  "actor": { "kind": "human", "name": "josh" },
+  "locks": { "c1": { "kind": "human", "name": "josh" } },   // optional: itemId -> holder
+  "ops": [ … ],                                              // one applyOps batch, all-or-nothing
+  "probe": { "items": ["p17"] },                             // optional, see below
+  "expect": …
+}
+```
+
+`expect` is one of:
+
+- success: `{ "state": {project, sequences}, "inverse": Op[], "touched": { itemId: versionAfterBatch }, "dirtySequences": string[] }`
+- failure: `{ "error": { "code": "StaleVersion"|"Locked"|"Overlap"|"NotFound"|"Invalid", "item"?: string } }`
+
+A failure leaves the state unchanged (all-or-nothing); error messages are not part of the contract, only `code` and
+`item` (when the key is present it must match; when absent the error carries no item).
+
+`probe` is used by the 5,000-item case (`scale.json`) to keep the file small: instead of `state`, `expect` holds
+`"itemCounts": { "<sequenceId>/<trackId>": n }` for every track and `"items": { id: Item }` for the probed ids
+(the full item as it must be after the batch; an id that is gone is absent).
+
+Follow-up cases chain: the input state of an "undo" case is the `expect.state` of the case before it and its `ops`
+are that case's `expect.inverse`, so inverses, version monotonicity (R14/R17) and redo are checked by applying
+them, not by comparing hand-written values.
+
+Case files: `versions` (expect/StaleVersion, R14 ABA, R17, coalesced inverse, restoreItems edge cases), `locks`,
+`overlap`, `split`, `trim` (R2 on clip/scene/caption/nested sequence), `track-kinds` (R16), `items`, `set-item`,
+`errors` (NotFound/Invalid/malformed, atomic batch), `id-rules` (I5), `tracks-markers-comments`,
+`assets-sequences`, `inverse` (forward + undo case for every op), `inverse-order` (R15/R19 index handling),
+`scale` (5,000 items), `set-track` (a track's off switch), `blur` (blur items: R16, checks, trim, split, set).
+
+## `history/*.json`: undo-plan cases
+
+Inputs: the history (`entries` and `runs`, exactly as `history/history.jsonl` rebuilds them), the current `state`,
+the undo `target`, and `force`. The expectation is what the core's undo does with them.
+
+```jsonc
+{
+  "name": "…",
+  "state": { "project": {…}, "sequences": [ … ] },   // current state, after all the entries
+  "history": { "entries": Entry[], "runs": Run[] },   // oldest first; Entry/Run as in packages/project/src/history.ts
+  "target": { "runId": "r1" } | { "entryId": "h4" },
+  "force": false,
+  "withState": true,   // true: pass the current state to undoPlan (R35 non-item guards). The core always does.
+  "expect": …
+}
+```
+
+Procedure the expectation encodes (the core's `undo`):
+
+1. `currentVersions(id)` = the version of the item with that id anywhere in `state` (undefined when absent).
+2. `plan = undoPlan(target, currentVersions, withState ? state : none)` giving `{ ops, conflicts }`. An unknown
+   run or entry id throws.
+3. If `plan.conflicts` is non-empty and not `force`, nothing is applied. Otherwise the plan's ops are applied as
+   one batch (actor `{human, josh}`, no locks) and the target's live entries are marked undone.
+
+`expect`:
+
+- `{ "throws": true }` when planning throws (unknown target); nothing else is present.
+- otherwise `{ "ops": Op[], "conflicts": string[], "applied": bool, "undone": number, "markedUndone": string[], "state": {…} }`
+  plus, when `applied` and `ops` is non-empty and the batch applies: `"inverse": Op[]` and `"touched": {…}`.
+  `ops` and `conflicts` are the plan (exact, ordered). `applied` is `conflicts.length == 0 || force`.
+  `undone` is the number of `restoreItems` entries in `ops` when applied, else 0. `markedUndone` is the ids of the
+  entries newly marked undone (empty when not applied). `state` is the state after (unchanged when not applied).
+  If applying the plan fails, `"error": { code, item? }` replaces `undone`, `markedUndone`, `inverse`, `touched` and `state`.
+- conflict labels: bare item ids for item conflicts, and `comment:<id>`, `track:<id>`, `asset:<id>`, `sequence:<id>`,
+  `marker:<id>` for R35 non-item conflicts.
+
+Case files: `undo-plan` (coalescing, per-item `expect`, created/deleted items, conflicts with and without `force`,
+ABA via id reuse, sandwiched edits, undone entries counting as part of the run, redo, throwing targets) and
+`non-item-guards` (R35: comment status, non-empty track, asset in use, edited sequence, a track switched again, plan
+phases).
+
+## `resolve/*.json`: resolve cases
+
+```jsonc
+{
+  "name": "…",
+  "project": Project,
+  "sequences": [ Sequence, … ],     // every sequence resolvable by id
+  "sequence": "q1",                 // the root sequence to resolve
+  "range": { "start": 0, "end": 90 },   // frames on the root timeline, [start, end)
+  "projectDir": "C:\\proj dir",     // base for relative asset paths ("" = leave them as they are)
+  "expect": { "layers": Layer[] } | { "error": { "code": "Invalid" } }
+}
+```
+
+`Layer` is exactly the TS shape from `packages/project/src/resolve.ts` (`kind`, `z`, `start`, `end`, `itemId`,
+`source`, `transform`, `volumeDb`). `z` is the 0-based rank after sorting by (track index, item index) path through
+nested sequences. Paths join with `/` after converting `\` to `/`; absolute paths (drive letter, leading `/` or `\`)
+are returned untouched.

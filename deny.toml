@@ -1,0 +1,28 @@
+# Mirrors the ALLOWED set in scripts/check-licenses.mjs. Fails closed: anything
+# not listed (including unlicensed crates) is rejected.
+[licenses]
+version = 2
+allow = [
+  "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD",
+  "BlueOak-1.0.0", "CC0-1.0", "Python-2.0",
+  "Unlicense", "CC-BY-4.0", "MPL-2.0",
+  # Rust-only additions (not in check-licenses.mjs): Unicode-3.0 for unicode-ident (via serde_derive/proc-macro2),
+  # Zlib for foldhash (via serde_json preserve_order).
+  "Unicode-3.0", "Zlib",
+]
+confidence-threshold = 0.8
+
+# Our own crates (AGPL-3.0-only, all `publish = false`) are not dependencies: they are left out of the check, which
+# stays exactly as strict for everything we depend on.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+# Ruling P12: crates come from crates.io only.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

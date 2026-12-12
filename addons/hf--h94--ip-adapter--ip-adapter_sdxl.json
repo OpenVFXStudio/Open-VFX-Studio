@@ -1,0 +1,34 @@
+{
+  "id": "hf--h94--ip-adapter--ip-adapter_sdxl",
+  "name": "IP-Adapter SDXL",
+  "kind": "ipadapter",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "h94/IP-Adapter",
+  "revision": "018e402774aeeddd60609b4ecdb7e298259dc729",
+  "page": "https://huggingface.co/h94/IP-Adapter",
+  "files": [
+    {
+      "path": "sdxl_models/ip-adapter_sdxl.safetensors",
+      "sha256": "ba1002529e783604c5f326d49f0122025392d1d20ac8d573b3eeb3e6dea4ebb6",
+      "bytes": 702585376
+    },
+    {
+      "path": "sdxl_models/image_encoder/config.json",
+      "sha256": "1d53c2b4b74c5f85171d313adda3e3b8771ff5c698ee66a29710d0ac822298e4",
+      "bytes": 2013
+    },
+    {
+      "path": "sdxl_models/image_encoder/model.safetensors",
+      "sha256": "657723e09f46a7c3957df651601029f66b1748afb12b419816330f16ed45d64d",
+      "bytes": 3689912664
+    }
+  ],
+  "weight": "sdxl_models/ip-adapter_sdxl.safetensors",
+  "encoder": "sdxl_models/image_encoder",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

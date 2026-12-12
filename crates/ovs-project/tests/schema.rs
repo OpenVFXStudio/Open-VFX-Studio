@@ -1,0 +1,358 @@
+//! Port of packages/project/test/schema.test.ts plus serde-mirror checks (round-trip of TS-written JSON).
+use ovs_project::{
+    CreateProjectOpts, Item, Project, Sequence, TrackKind, create_project, new_id, parse_json,
+    validate_id,
+};
+use serde_json::{Value, json};
+
+// --- createProject -------------------------------------------------------------------------------------
+
+#[test]
+fn builds_a_default_project_with_one_sequence_and_three_tracks() {
+    let (project, sequence) = create_project("Demo", CreateProjectOpts::default());
+    assert_eq!(project.fps, 30.0);
+    assert_eq!(project.width, 1920);
+    assert_eq!(project.height, 1080);
+    assert_eq!(project.sample_rate, 48000);
+    assert_eq!(project.main_sequence, sequence.id);
+    assert_eq!(project.sequence_ids, vec![sequence.id.clone()]);
+    let tracks: Vec<(&str, TrackKind)> = sequence
+        .tracks
+        .iter()
+        .map(|t| (t.name.as_str(), t.kind))
+        .collect();
+    assert_eq!(
+        tracks,
+        vec![
+            ("V1", TrackKind::Video),
+            ("A1", TrackKind::Audio),
+            ("CC", TrackKind::Caption)
+        ]
+    );
+    let p: Project = parse_json(serde_json::to_value(&project).unwrap()).unwrap();
+    assert_eq!(p, project);
+    let s: Sequence = parse_json(serde_json::to_value(&sequence).unwrap()).unwrap();
+    assert_eq!(s, sequence);
+}
+
+#[test]
+fn honours_overrides() {
+    let (project, _) = create_project(
+        "X",
+        CreateProjectOpts {
+            fps: Some(24.0),
+            width: Some(1280),
+            height: Some(720),
+        },
+    );
+    assert_eq!(
+        (project.fps, project.width, project.height),
+        (24.0, 1280, 720)
+    );
+}
+
+// --- schema validation ---------------------------------------------------------------------------------
+
+#[test]
+fn rejects_a_clip_with_out_lte_in() {
+    let (_, sequence) = create_project("Demo", CreateProjectOpts::default());
+    let clip = json!({
+        "type": "clip", "id": "c1", "start": 0, "version": 1, "asset": "a1",
+        "in": 10, "out": 10, "volumeDb": 0,
+        "transform": { "x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1 },
+    });
+    let mut bad = serde_json::to_value(&sequence).unwrap();
+    bad["tracks"][0]["items"] = json!([clip]);
+    assert!(parse_json::<Sequence>(bad.clone()).is_err());
+    let mut good = bad;
+    good["tracks"][0]["items"][0]["out"] = json!(11);
+    assert!(parse_json::<Sequence>(good).is_ok());
+}
+
+// --- itemEnd -------------------------------------------------------------------------------------------
+
+#[test]
+fn computes_clip_and_scene_ends() {
+    let t = json!({ "x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1 });
+    let clip: Item = parse_json(json!({ "type": "clip", "id": "c", "start": 10, "version": 1, "asset": "a", "in": 5, "out": 20, "volumeDb": 0, "transform": t })).unwrap();
+    let scene: Item = parse_json(json!({ "type": "scene", "id": "s", "start": 10, "version": 1, "src": "scenes/x.tsx", "duration": 30, "props": {}, "transform": t })).unwrap();
+    assert_eq!(clip.end(), 25);
+    assert_eq!(scene.end(), 40);
+}
+
+// --- newId ---------------------------------------------------------------------------------------------
+
+#[test]
+fn is_prefix_plus_8_base36_chars() {
+    let id = new_id("c");
+    assert_eq!(id.len(), 9);
+    assert!(id.starts_with('c'));
+    assert!(
+        id[1..]
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch.is_ascii_lowercase()),
+        "{id}"
+    );
+    assert_ne!(new_id("c"), new_id("c"));
+}
+
+// --- Rust-side extras: serde mirror of schema.ts -------------------------------------------------------
+
+/// A project + sequence exactly as the TS core writes them (JSON.stringify output).
+fn ts_project() -> Value {
+    json!({"schema":1,"id":"p1","name":"Demo","fps":29.97,"width":1920,"height":1080,"sampleRate":48000,
+        "mainSequence":"q1","sequenceIds":["q1"],
+        "assets":{"a1":{"id":"a1","path":"media/a 1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,
+            "height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{"codec":"h264","nested":{"k":[1,2.5]}}},
+            "a2":{"id":"a2","path":"x.png","kind":"image","durationFrames":0,"srcFps":null,"width":null,"height":null,
+            "hasAudio":false,"vfr":false,"proxy":"cache/a2.png","missing":true,"meta":{}}},
+        "settings":{"loudnessLufs":-14}})
+}
+
+fn ts_sequence() -> Value {
+    json!({"id":"q1","name":"Main","tracks":[
+        {"id":"t1","kind":"video","name":"V1","muted":false,"items":[
+            {"id":"c1","start":0,"version":3,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":-3.5,
+             "transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":0.5}},
+            {"id":"s1","start":30,"version":1,"type":"scene","src":"scenes/a.tsx","duration":60,"props":{"title":"hi","n":1},
+             "transform":{"x":10,"y":-20,"scale":1.25,"rotation":90,"opacity":1}},
+            {"id":"n1","start":90,"version":1,"type":"sequence","sequence":"q2","in":0,"out":10}]},
+        {"id":"t2","kind":"caption","name":"CC","muted":true,"items":[
+            {"id":"k1","start":0,"version":1,"type":"caption","duration":30,"text":"hello","style":"bold"}]}],
+        "markers":[{"id":"m1","at":5,"label":"intro","kind":"chapter"}],
+        "comments":[{"id":"cm1","at":10,"region":{"x":0.1,"y":0.2,"w":0.3,"h":0.4},"drawing":"M0 0L1 1","itemIds":["c1"],
+            "text":"tighten","screenshot":"cache/comments/cm1.png","author":"josh","status":"pending","resolution":null,
+            "createdAt":"2026-12-06T00:00:00.000Z"}]})
+}
+
+#[test]
+fn ts_written_project_and_sequence_round_trip_exactly() {
+    for v in [ts_project(), ts_sequence()] {
+        let text = if v.get("schema").is_some() {
+            serde_json::to_string(&parse_json::<Project>(v.clone()).unwrap()).unwrap()
+        } else {
+            serde_json::to_string(&parse_json::<Sequence>(v.clone()).unwrap()).unwrap()
+        };
+        let back: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, v);
+        // integers TS writes as 1 come back as 1, never 1.0
+        assert!(!text.contains(".0,") && !text.contains(".0}"), "{text}");
+    }
+}
+
+#[test]
+fn unknown_fields_are_stripped_like_zod() {
+    let mut p = ts_project();
+    p["extra"] = json!(1);
+    p["settings"]["extra"] = json!(2);
+    p["assets"]["a1"]["extra"] = json!(3);
+    let back = serde_json::to_value(parse_json::<Project>(p).unwrap()).unwrap();
+    assert_eq!(back, ts_project());
+    let mut s = ts_sequence();
+    s["extra"] = json!(1);
+    s["tracks"][0]["items"][0]["extra"] = json!(1);
+    s["tracks"][0]["items"][0]["transform"]["extra"] = json!(1);
+    s["markers"][0]["extra"] = json!(1);
+    s["comments"][0]["region"]["extra"] = json!(1);
+    let back = serde_json::to_value(parse_json::<Sequence>(s).unwrap()).unwrap();
+    assert_eq!(back, ts_sequence());
+}
+
+#[test]
+fn nullable_fields_are_required_and_optional_fields_are_not() {
+    let mut p = ts_project();
+    p["assets"]["a1"].as_object_mut().unwrap().remove("proxy");
+    assert!(
+        parse_json::<Project>(p).is_err(),
+        "proxy is nullable, not optional"
+    );
+    let mut s = ts_sequence();
+    s["comments"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("resolution");
+    assert!(
+        parse_json::<Sequence>(s).is_err(),
+        "resolution is nullable, not optional"
+    );
+    // missing is optional and stays absent
+    let p: Project = parse_json(ts_project()).unwrap();
+    assert_eq!(p.assets["a1"].missing, None);
+    assert!(
+        serde_json::to_value(&p).unwrap()["assets"]["a1"]
+            .get("missing")
+            .is_none()
+    );
+}
+
+#[test]
+fn caption_style_defaults_to_default() {
+    let k: Item = parse_json(
+        json!({"id":"k","start":0,"version":1,"type":"caption","duration":3,"text":"x"}),
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(&k).unwrap()["style"], json!("default"));
+}
+
+#[test]
+fn integer_fields_accept_integral_floats_and_reject_fractions() {
+    let ok: Item = parse_json(
+        json!({"id":"k","start":5.0,"version":1,"type":"caption","duration":3,"text":"x"}),
+    )
+    .unwrap();
+    assert_eq!(ok.start(), 5);
+    assert!(
+        parse_json::<Item>(
+            json!({"id":"k","start":5.5,"version":1,"type":"caption","duration":3,"text":"x"})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn schema_constraints_match_zod() {
+    let base = json!({"id":"k","start":0,"version":1,"type":"caption","duration":3,"text":"x"});
+    let bad = |k: &str, v: Value| {
+        let mut b = base.clone();
+        b[k] = v;
+        b
+    };
+    assert!(parse_json::<Item>(bad("start", json!(-1))).is_err());
+    assert!(parse_json::<Item>(bad("version", json!(0))).is_err());
+    assert!(parse_json::<Item>(bad("duration", json!(0))).is_err());
+    assert!(parse_json::<Item>(bad("id", json!("a/b"))).is_err());
+    assert!(parse_json::<Item>(bad("type", json!("banana"))).is_err());
+    let mut p = ts_project();
+    p["schema"] = json!(2);
+    assert!(parse_json::<Project>(p).is_err());
+    let mut p = ts_project();
+    p["fps"] = json!(0);
+    assert!(parse_json::<Project>(p).is_err());
+    let mut s = ts_sequence();
+    s["tracks"][0]["items"][0]["transform"]["opacity"] = json!(1.5);
+    assert!(parse_json::<Sequence>(s).is_err());
+}
+
+#[test]
+fn validate_id_matches_the_i5_pattern() {
+    for ok in ["a", "Z_9-z", &"x".repeat(64)] {
+        assert!(validate_id(ok), "{ok}");
+    }
+    for bad in [
+        "",
+        "..\\..\\x",
+        "../x",
+        "a/b",
+        "a b",
+        ".",
+        "..",
+        &"x".repeat(65),
+        "a:b",
+        "é",
+    ] {
+        assert!(!validate_id(bad), "{bad}");
+    }
+}
+
+#[test]
+fn optional_fields_reject_null_like_zod() {
+    let mut p = ts_project();
+    p["assets"]["a2"]["missing"] = Value::Null;
+    assert!(
+        parse_json::<Project>(p).is_err(),
+        "missing is .optional(), not .nullable()"
+    );
+    let mut p = ts_project();
+    p["assets"]["a2"]["missing"] = json!(false);
+    assert_eq!(
+        parse_json::<Project>(p).unwrap().assets["a2"].missing,
+        Some(false)
+    );
+    // style has a default for an absent key only; null is rejected like zod
+    assert!(parse_json::<Item>(json!({"id":"k","start":0,"version":1,"type":"caption","duration":3,"text":"x","style":null})).is_err());
+}
+
+// --- look pins (3b) ---------------------------------------------------------------------------------------
+
+#[test]
+fn a_project_without_look_pins_loads_and_saves_unchanged() {
+    let (project, _) = create_project("Demo", CreateProjectOpts::default());
+    let v = serde_json::to_value(&project).unwrap();
+    assert!(v.get("lookPins").is_none());
+    let p: Project = parse_json(v.clone()).unwrap();
+    assert!(p.look_pins.is_empty());
+    assert_eq!(serde_json::to_value(&p).unwrap(), v);
+    // An explicitly empty map is also written back as absent.
+    let mut with_empty = v.clone();
+    with_empty["lookPins"] = json!({});
+    let q: Project = parse_json(with_empty).unwrap();
+    assert_eq!(serde_json::to_value(&q).unwrap(), v);
+}
+
+#[test]
+fn look_pins_round_trip_and_keep_their_order() {
+    let (project, _) = create_project("Demo", CreateProjectOpts::default());
+    let mut v = serde_json::to_value(&project).unwrap();
+    v["lookPins"] = json!({
+        "zeta": { "version": 2, "familyVersion": "1.0.0", "variants": { "unet": "fp8", "text": "q4" } },
+        "alpha": { "version": 1 },
+    });
+    let p: Project = parse_json(v.clone()).unwrap();
+    assert_eq!(p.look_pins.len(), 2);
+    assert_eq!(
+        serde_json::to_string(&p).unwrap(),
+        serde_json::to_string(&v).unwrap()
+    );
+    let mut bad = v.clone();
+    bad["lookPins"]["zeta"]["version"] = json!(0);
+    assert!(parse_json::<Project>(bad).is_err());
+}
+
+// --- technique pins (3c) ----------------------------------------------------------------------------------
+
+#[test]
+fn old_project_without_technique_pins_round_trips_byte_identical() {
+    let (project, _) = create_project("Demo", CreateProjectOpts::default());
+    let v = serde_json::to_value(&project).unwrap();
+    assert!(v.get("techniquePins").is_none());
+    let text = serde_json::to_string(&v).unwrap();
+    let p: Project = parse_json(v.clone()).unwrap();
+    assert!(p.technique_pins.is_empty());
+    assert_eq!(serde_json::to_string(&p).unwrap(), text);
+    // An explicitly empty map is also written back as absent.
+    let mut with_empty = v.clone();
+    with_empty["techniquePins"] = json!({});
+    let q: Project = parse_json(with_empty).unwrap();
+    assert_eq!(serde_json::to_string(&q).unwrap(), text);
+}
+
+#[test]
+fn technique_pins_round_trip_and_keep_their_order() {
+    let (project, _) = create_project("Demo", CreateProjectOpts::default());
+    let mut v = serde_json::to_value(&project).unwrap();
+    v["techniquePins"] = json!({
+        "zeta": { "version": 2, "models": {
+            "flux": { "familyVersion": "1.0.0", "variants": { "unet": "fp8", "text": "q4" } },
+            "depth": {},
+        } },
+        "alpha": { "version": 1, "models": {} },
+    });
+    let p: Project = parse_json(v.clone()).unwrap();
+    assert_eq!(p.technique_pins.len(), 2);
+    assert_eq!(
+        serde_json::to_string(&p).unwrap(),
+        serde_json::to_string(&v).unwrap()
+    );
+    let mut bad = v.clone();
+    bad["techniquePins"]["zeta"]["version"] = json!(0);
+    assert!(parse_json::<Project>(bad).is_err());
+    let mut bad = v.clone();
+    bad["techniquePins"]["zeta"]["models"]["flux"]["variants"]["unet"] = json!(3);
+    assert!(parse_json::<Project>(bad).is_err());
+    let mut bad = v.clone();
+    bad["techniquePins"]["zeta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("models");
+    assert!(parse_json::<Project>(bad).is_err());
+}

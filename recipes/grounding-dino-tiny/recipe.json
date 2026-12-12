@@ -1,0 +1,78 @@
+{
+  "id": "grounding-dino-tiny",
+  "name": "Grounding DINO (tiny)",
+  "kind": "objects",
+  "capabilities": [
+    "detect"
+  ],
+  "summary": "Finds things by words (\"trash can\", \"man in a red shirt\") and gives their boxes, so a click is not needed to pick them.",
+  "summaryKo": "말로 물체를 찾아요(\"쓰레기통\", \"빨간 셔츠 입은 남자\"). 찾은 위치를 상자로 알려줘서 클릭하지 않아도 골라져요.",
+  "guide": "Query: short English noun phrases for what to find (\"man in a red shirt\", \"trash can\"); several things separated by periods. The card says queries must be lowercase and end with a period: OVS does that for you. It returns boxes with scores; give a box to make_mask (SAM 2.1) for the exact shape. Source: https://huggingface.co/IDEA-Research/grounding-dino-tiny",
+  "license": "Apache-2.0",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 2,
+  "diskGb": 0.7,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": [
+      "transformers>=5",
+      "accelerate>=1.16",
+      "pillow",
+      "numpy"
+    ]
+  },
+  "files": [
+    {
+      "repo": "IDEA-Research/grounding-dino-tiny",
+      "revision": "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+      "allow": [
+        "added_tokens.json",
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vocab.txt"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "source",
+      "type": "asset",
+      "label": "Image or video",
+      "required": true,
+      "accepts": [
+        "image",
+        "video"
+      ]
+    },
+    {
+      "id": "query",
+      "type": "text",
+      "label": "What to find",
+      "required": true,
+      "hint": "English words, e.g. \"trash can\""
+    },
+    {
+      "id": "atSec",
+      "type": "number",
+      "label": "At (seconds)",
+      "min": 0,
+      "default": 0
+    }
+  ],
+  "output": "objects",
+  "runner": "detect",
+  "repo": "IDEA-Research/grounding-dino-tiny",
+  "revision": "a2bb814dd30d776dcf7e30523b00659f4f141c71"
+}

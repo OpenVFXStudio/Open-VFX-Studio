@@ -1,0 +1,23 @@
+<!-- ovs-example: {"title": "Counter", "about": "A big number counting up with thousands separators, easing out as it lands (ovs.countUp with Easing.outExpo).", "durationSec": 3, "props": {"to": 1250000, "label": "views this year", "prefix": ""}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif }
+  .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center }
+  #n { font-size: 200px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 8px 30px rgba(0, 0, 0, .5) }
+  #l { font-size: 52px; color: #9fd3ff; letter-spacing: .04em }
+</style>
+</head>
+<body>
+<div class="wrap"><div id="n"></div><div id="l"></div></div>
+<script>
+  ovs.onFrame((frame) => {
+    const p = ovs.props
+    const t = ovs.Easing.outExpo(Math.min(1, frame / (ovs.durationInFrames * 0.75)))
+    document.getElementById('n').textContent = (p.prefix ?? '') + ovs.countUp(0, p.to ?? 1250000, t, { separator: ',' })
+    document.getElementById('l').textContent = p.label ?? 'views this year'
+  })
+</script>
+</body>
+</html>

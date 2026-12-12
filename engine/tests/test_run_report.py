@@ -1,0 +1,124 @@
+"""The engine reports what it ran: the variants it loaded and the versions it ran on (the recipe card's source)."""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.metadata
+import io
+import json
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ovs_engine import __main__ as engine_main
+from ovs_engine import runners
+
+
+def fake_version(installed: dict):
+    def version(name: str) -> str:
+        if name in installed:
+            return installed[name]
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    return version
+
+
+class VersionsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        runners._VERSIONS = None
+        self.addCleanup(setattr, runners, "_VERSIONS", None)
+
+    def test_the_installed_packages_and_python_are_reported(self) -> None:
+        torch = types.SimpleNamespace(version=types.SimpleNamespace(cuda="12.8"))
+        with mock.patch.dict(sys.modules, {"torch": torch}), mock.patch.object(
+            importlib.metadata, "version", fake_version({"torch": "2.9.0", "diffusers": "0.43.1", "transformers": "4.57.0"})
+        ):
+            v = runners.engine_versions()
+        self.assertEqual(
+            v,
+            {
+                "python": sys.version.split()[0],
+                "torch": "2.9.0",
+                "diffusers": "0.43.1",
+                "transformers": "4.57.0",
+                "cuda": "12.8",
+            },
+        )
+
+    def test_a_package_that_is_not_installed_is_left_out_and_cpu_torch_has_no_cuda(self) -> None:
+        torch = types.SimpleNamespace(version=types.SimpleNamespace(cuda=None))
+        with mock.patch.dict(sys.modules, {"torch": torch}), mock.patch.object(
+            importlib.metadata, "version", fake_version({"torch": "2.9.0+cpu"})
+        ):
+            v = runners.engine_versions()
+        self.assertEqual(set(v), {"python", "torch"})
+
+    def test_cuda_is_inferred_from_the_wheel_suffix_without_importing_torch(self) -> None:
+        with mock.patch.dict(sys.modules), mock.patch.object(
+            importlib.metadata, "version", fake_version({"torch": "2.9.0+cu128"})
+        ), mock.patch.object(importlib, "import_module", side_effect=AssertionError("torch must not be imported")):
+            sys.modules.pop("torch", None)
+            v = runners.engine_versions()
+        self.assertEqual(v["cuda"], "12.8")
+
+    def test_a_cpu_wheel_without_torch_loaded_has_no_cuda(self) -> None:
+        with mock.patch.dict(sys.modules), mock.patch.object(
+            importlib.metadata, "version", fake_version({"torch": "2.9.0+cpu"})
+        ):
+            sys.modules.pop("torch", None)
+            self.assertNotIn("cuda", runners.engine_versions())
+
+    def test_the_versions_are_read_once_per_process(self) -> None:
+        with mock.patch.object(importlib.metadata, "version", mock.Mock(side_effect=fake_version({}))) as read:
+            runners.engine_versions()
+            runners.engine_versions()
+        self.assertEqual(read.call_count, 3)  # torch, diffusers, transformers: once
+
+
+class RunnerResultTest(unittest.TestCase):
+    def test_a_runner_generate_result_carries_the_engine_versions(self) -> None:
+        runners._VERSIONS = {"python": "3.12.0", "torch": "2.9.0"}
+        self.addCleanup(setattr, runners, "_VERSIONS", None)
+        fake = types.SimpleNamespace(generate=lambda model, inputs, out, report: {"kind": "image", "files": ["a.png"], "seed": 7})
+        with tempfile.TemporaryDirectory(prefix="ovs run 보고 ") as tmp, mock.patch.object(
+            runners, "load", return_value=fake
+        ), contextlib.redirect_stdout(io.StringIO()):
+            result = engine_main.generate({"runner": "x", "out": str(Path(tmp) / "o"), "inputs": {}})
+        self.assertEqual(result["engine"], {"python": "3.12.0", "torch": "2.9.0"})
+        self.assertEqual((result["kind"], result["files"], result["seed"]), ("image", ["a.png"], 7))
+
+    def run_runner(self, returns) -> object:
+        runners._VERSIONS = {"python": "3.12.0"}
+        self.addCleanup(setattr, runners, "_VERSIONS", None)
+        fake = types.SimpleNamespace(generate=lambda model, inputs, out, report: returns)
+        with tempfile.TemporaryDirectory(prefix="ovs run 보고 ") as tmp, mock.patch.object(
+            runners, "load", return_value=fake
+        ), contextlib.redirect_stdout(io.StringIO()):
+            return engine_main.generate({"runner": "x", "out": str(Path(tmp) / "o"), "inputs": {}})
+
+    def test_a_runner_result_that_is_not_a_dict_comes_back_unchanged(self) -> None:
+        self.assertIsNone(self.run_runner(None))
+
+    def test_an_adapter_recipe_result_carries_the_engine_versions(self) -> None:
+        runners._VERSIONS = {"python": "3.12.0"}
+        self.addCleanup(setattr, runners, "_VERSIONS", None)
+        with tempfile.TemporaryDirectory(prefix="ovs adapter 어댑터 ") as tmp:
+            recipe = Path(tmp) / "recipe"
+            recipe.mkdir()
+            (recipe / "adapter.py").write_text(
+                "def generate(inputs, out, report):\n    return {'kind': 'image', 'files': ['a.png']}\n", encoding="utf-8"
+            )
+            job = {"model": "m", "recipe": str(recipe), "out": str(Path(tmp) / "o"), "inputs": {}}
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = engine_main.generate(job)
+            self.assertEqual(result, {"kind": "image", "files": ["a.png"], "engine": {"python": "3.12.0"}})
+            (recipe / "adapter.py").write_text("def generate(inputs, out, report):\n    return None\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertIsNone(engine_main.generate({**job, "model": "n"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

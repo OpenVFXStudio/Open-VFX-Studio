@@ -1,0 +1,365 @@
+//! Connecting OVS to Claude Code (the desktop app's Code tab and the CLI share `~/.claude.json`): register the `ovs`
+//! MCP server for every project and install OVS's skills ([`SKILLS`]: ovs-editor, ovs-models, ovs-styles) (spec:
+//! Open-VFX-Studio-dev specs/2026-12-08-desktop-app-connect-design.md). With the `claude` CLI when there is one, else by
+//! adding only `mcpServers.ovs` to `~/.claude.json`. Credentials are never read: they are not in that file, and
+//! nothing but that one key is changed.
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::McpLaunch;
+use crate::errors::{ApiError, ApiResult};
+use crate::routes::{Body, Fields};
+use crate::server::AppState;
+
+/// The Claude Code skills OVS ships (`playbooks/claude/<name>/SKILL.md`), installed as `~/.claude/skills/<name>/`.
+pub const SKILLS: [&str; 3] = ["ovs-editor", "ovs-models", "ovs-styles"];
+
+/// What to connect: the user's home, how Claude Code starts this OVS's MCP server, and each skill's name and text.
+#[derive(Debug, Clone)]
+pub struct ClaudeSetup {
+    pub home: PathBuf,
+    pub launch: McpLaunch,
+    pub skills: Vec<(String, String)>,
+}
+
+/// Where it stands: `mcp` is `ok`, `missing` or `stale` (it points at another ovs); `skills` each skill's `ok`,
+/// `missing` or `outdated`; `skill` all of them at once (`ok` when every one is, `missing` when none is installed,
+/// else `outdated`); `cli` whether the `claude` CLI was found.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConnectState {
+    pub mcp: &'static str,
+    pub skill: &'static str,
+    pub skills: BTreeMap<String, &'static str>,
+    pub cli: bool,
+}
+
+impl ConnectState {
+    pub fn done(&self) -> bool {
+        self.mcp == "ok" && self.skill == "ok"
+    }
+}
+
+fn config_path(home: &Path) -> PathBuf {
+    home.join(".claude.json")
+}
+
+/// `~/.claude/skills/<name>/SKILL.md`.
+pub fn skill_path(home: &Path, name: &str) -> PathBuf {
+    home.join(".claude")
+        .join("skills")
+        .join(name)
+        .join("SKILL.md")
+}
+
+/// A file of the playbooks folder (`rel` inside `dir`); a missing one says the folder is missing from this install.
+pub fn read_playbook(dir: &Path, rel: &Path) -> Result<String, String> {
+    let p = dir.join(rel);
+    std::fs::read_to_string(&p).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            format!(
+                "playbook file not found: {} (the playbooks directory is missing from this install)",
+                p.display()
+            )
+        } else {
+            format!("{}: {e}", p.display())
+        }
+    })
+}
+
+/// The shipped skills ([`SKILLS`]) read from a playbooks folder: `(name, text)`.
+pub fn read_skills(playbooks: &Path) -> Result<Vec<(String, String)>, String> {
+    SKILLS
+        .iter()
+        .map(|name| {
+            let rel = Path::new("claude").join(name).join("SKILL.md");
+            read_playbook(playbooks, &rel).map(|text| (name.to_string(), text))
+        })
+        .collect()
+}
+
+/// The same path, as Windows compares paths (slashes and case).
+fn same_path(a: &str, b: &str) -> bool {
+    let n = |s: &str| {
+        let s = s.replace('\\', "/");
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    n(a) == n(b)
+}
+
+fn mcp_state(s: &ClaudeSetup) -> &'static str {
+    let Ok(text) = std::fs::read_to_string(config_path(&s.home)) else {
+        return "missing";
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return "missing";
+    };
+    let entry = &v["mcpServers"]["ovs"];
+    if entry.is_null() {
+        return "missing";
+    }
+    let command = entry["command"].as_str().unwrap_or_default();
+    let args: Vec<&str> = entry["args"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let want: Vec<&str> = s.launch.args.iter().map(String::as_str).collect();
+    if same_path(command, &s.launch.command) && args == want {
+        "ok"
+    } else {
+        "stale"
+    }
+}
+
+/// One skill's state: `ok` (the same text, line endings aside), `missing` or `outdated`.
+fn skill_state(home: &Path, name: &str, text: &str) -> &'static str {
+    match std::fs::read_to_string(skill_path(home, name)) {
+        Err(_) => "missing",
+        Ok(t) if t.replace("\r\n", "\n") == text.replace("\r\n", "\n") => "ok",
+        Ok(_) => "outdated",
+    }
+}
+
+pub fn state(s: &ClaudeSetup, cli: Option<&Path>) -> ConnectState {
+    let skills: BTreeMap<String, &'static str> = s
+        .skills
+        .iter()
+        .map(|(name, text)| (name.clone(), skill_state(&s.home, name, text)))
+        .collect();
+    let skill = if skills.values().all(|v| *v == "ok") {
+        "ok"
+    } else if skills.values().all(|v| *v == "missing") {
+        "missing"
+    } else {
+        "outdated"
+    };
+    ConnectState {
+        mcp: mcp_state(s),
+        skill,
+        skills,
+        cli: cli.is_some(),
+    }
+}
+
+/// `mcp add --scope user [--env=K=V…] ovs -- <command> <args…>` (`--env=` form: `-e` would swallow the name).
+pub fn add_args(l: &McpLaunch) -> Vec<String> {
+    let mut a: Vec<String> = ["mcp", "add", "--scope", "user"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    a.extend(
+        l.env
+            .iter()
+            .flatten()
+            .map(|(k, v)| format!("--env={k}={v}")),
+    );
+    a.extend(["ovs".to_string(), "--".to_string(), l.command.clone()]);
+    a.extend(l.args.iter().cloned());
+    a
+}
+
+/// `text` (a `~/.claude.json`) with `mcpServers.ovs` set to `l`, and nothing else changed (keys keep their order).
+pub fn upsert_mcp(text: &str, l: &McpLaunch) -> Result<String, String> {
+    let mut v: Value = if text.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(text)
+            .map_err(|e| format!("~/.claude.json could not be read ({e}); OVS left it as it is"))?
+    };
+    let obj = v
+        .as_object_mut()
+        .ok_or("~/.claude.json is not a JSON object; OVS left it as it is")?;
+    let servers = obj
+        .entry("mcpServers")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let servers = servers
+        .as_object_mut()
+        .ok_or("mcpServers in ~/.claude.json is not an object; OVS left it as it is")?;
+    let env: Map<String, Value> = l
+        .env
+        .iter()
+        .flatten()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect();
+    servers.insert(
+        "ovs".into(),
+        json!({ "type": "stdio", "command": l.command, "args": l.args, "env": env }),
+    );
+    let mut out = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    out.push('\n');
+    Ok(out)
+}
+
+/// Writes `text` to `path` through a temporary file moved into place (never half-written).
+fn write_whole(path: &Path, text: &str) -> io::Result<()> {
+    let tmp = path.with_extension("json.ovs-tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Runs the CLI: its exit code. Tests pass their own.
+pub type Exec<'a> = dyn FnMut(&Path, &[String]) -> io::Result<i32> + 'a;
+
+/// Connects: registers the MCP server (CLI, or the config file without one or when the CLI fails) and installs each
+/// skill that is not up to date (an edited one is kept as its `SKILL.md.bak`). Says how it did it.
+pub fn connect(s: &ClaudeSetup, cli: Option<&Path>, exec: &mut Exec) -> Result<String, String> {
+    let mut how = String::new();
+    let mcp = mcp_state(s);
+    if mcp != "ok" {
+        let mut by_cli = false;
+        if let Some(c) = cli {
+            if mcp == "stale" {
+                let rm: Vec<String> = ["mcp", "remove", "--scope", "user", "ovs"]
+                    .iter()
+                    .map(|x| x.to_string())
+                    .collect();
+                let _ = exec(c, &rm);
+            }
+            by_cli = exec(c, &add_args(&s.launch)).is_ok_and(|code| code == 0);
+        }
+        if by_cli {
+            how.push_str("registered with the claude CLI");
+        } else {
+            let path = config_path(&s.home);
+            let text = match std::fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(format!("~/.claude.json: {e}")),
+            };
+            let new = upsert_mcp(&text, &s.launch)?;
+            write_whole(&path, &new).map_err(|e| format!("~/.claude.json: {e}"))?;
+            how.push_str("added to Claude Code's user config (~/.claude.json)");
+        }
+    }
+    let mut installed: Vec<&str> = Vec::new();
+    for (name, text) in &s.skills {
+        if skill_state(&s.home, name, text) == "ok" {
+            continue;
+        }
+        let p = skill_path(&s.home, name);
+        if p.is_file() {
+            let _ = std::fs::copy(&p, p.with_file_name("SKILL.md.bak"));
+        }
+        std::fs::create_dir_all(p.parent().unwrap_or(&s.home)).map_err(|e| e.to_string())?;
+        std::fs::write(&p, text).map_err(|e| e.to_string())?;
+        installed.push(name);
+    }
+    if let Some((last, rest)) = installed.split_last() {
+        if !how.is_empty() {
+            how.push_str("; ");
+        }
+        how.push_str(&if rest.is_empty() {
+            format!("installed the {last} skill")
+        } else {
+            format!("installed the {} and {last} skills", rest.join(", "))
+        });
+    }
+    Ok(how)
+}
+
+/// The `claude` CLI: on PATH, else where its installers put it.
+pub fn find_cli(home: &Path) -> Option<PathBuf> {
+    if let Ok(p) = crate::process::resolve_program(std::ffi::OsStr::new("claude"), None, None) {
+        return Some(p);
+    }
+    let mut cands = vec![
+        home.join(".local").join("bin").join(if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        }),
+        home.join(".claude").join("local").join(if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        }),
+    ];
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        cands.push(PathBuf::from(appdata).join("npm").join("claude.cmd"));
+    }
+    cands.into_iter().find(|p| p.is_file())
+}
+
+/// Runs the CLI quietly (no window); its exit code.
+fn real_exec(cli: &Path, args: &[String]) -> io::Result<i32> {
+    let mut cmd = std::process::Command::new(cli);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    Ok(cmd.status()?.code().unwrap_or(1))
+}
+
+/// This OVS's setup: the user's home, `ovs mcp` with this binary, and the shipped skills.
+fn this_setup() -> Result<ClaudeSetup, ApiError> {
+    let home =
+        std::env::home_dir().ok_or_else(|| ApiError::internal("cannot find the home directory"))?;
+    let launch = crate::mcp_launch_command().map_err(|e| ApiError::internal(e.to_string()))?;
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf));
+    let playbooks = crate::resolve_resource(
+        None,
+        exe_dir.as_deref(),
+        "playbooks",
+        "playbooks",
+        |p| p.is_dir(),
+        ovs_media::platform::workspace_root_from,
+    );
+    let skills = read_skills(&playbooks).map_err(ApiError::internal)?;
+    Ok(ClaudeSetup {
+        home,
+        launch,
+        skills,
+    })
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/api/connect/claude", get(get_state).post(post_connect))
+}
+
+async fn get_state(State(_app): State<AppState>) -> ApiResult<Json<Value>> {
+    let st = tokio::task::spawn_blocking(|| {
+        let s = this_setup()?;
+        let cli = find_cli(&s.home);
+        Ok::<_, ApiError>(state(&s, cli.as_deref()))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(json!(st)))
+}
+
+/// `{actor?}`: only the user connects (an agent may not register itself).
+async fn post_connect(State(_app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
+    let actor = Fields::of(&b)?.opt_actor("actor")?;
+    if actor.is_some_and(|a| a.kind == ovs_project::ActorKind::Agent) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Forbidden",
+            "Only the user connects OVS to Claude Code (in the Agent tab).",
+        ));
+    }
+    let (how, st) = tokio::task::spawn_blocking(|| {
+        let s = this_setup()?;
+        let cli = find_cli(&s.home);
+        let how = connect(&s, cli.as_deref(), &mut real_exec).map_err(ApiError::invalid)?;
+        Ok::<_, ApiError>((how, state(&s, cli.as_deref())))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(json!({ "how": how, "state": st })))
+}

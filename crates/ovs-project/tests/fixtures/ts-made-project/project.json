@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "pannhm0nj",
+  "name": "Golden 골든 프로젝트",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "sampleRate": 48000,
+  "mainSequence": "q0nsq3i5d",
+  "sequenceIds": [
+    "q0nsq3i5d",
+    "q-inner",
+    "q-mix"
+  ],
+  "assets": {
+    "a1": {
+      "id": "a1",
+      "path": "assets/a1.mp4",
+      "durationFrames": 60000,
+      "kind": "video",
+      "srcFps": 30,
+      "width": 1920,
+      "height": 1080,
+      "hasAudio": true,
+      "vfr": false,
+      "proxy": null,
+      "meta": {}
+    },
+    "a2": {
+      "id": "a2",
+      "path": "assets/gone.mp4",
+      "durationFrames": 900,
+      "kind": "video",
+      "srcFps": 30,
+      "width": 1920,
+      "height": 1080,
+      "hasAudio": true,
+      "vfr": false,
+      "proxy": null,
+      "meta": {}
+    }
+  },
+  "settings": {
+    "loudnessLufs": -14
+  }
+}

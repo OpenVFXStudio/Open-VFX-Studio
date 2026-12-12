@@ -1,0 +1,387 @@
+[
+  {
+    "name": "I5 addSequence rejects id \"..\\\\..\\\\x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"..\\..\\x","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"..\\\\..\\\\x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"..\\..\\x"}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"..\\\\..\\\\x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"..\\..\\x","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"..\\..\\x"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"..\\\\..\\\\x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"..\\..\\x","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"..\\\\..\\\\x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"..\\..\\x","path":"media/..\\..\\x.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"..\\\\..\\\\x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"..\\..\\x"}],
+    "expect": {"error":{"code":"Invalid","item":"..\\..\\x"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"../x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"../x","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"../x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"../x"}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"../x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"../x","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"../x"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"../x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"../x","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"../x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"../x","path":"media/../x.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"../x\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"../x"}],
+    "expect": {"error":{"code":"Invalid","item":"../x"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"a b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"a b","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"a b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"a b"}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"a b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"a b","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"a b"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"a b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"a b","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"a b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"a b","path":"media/a b.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"a b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"a b"}],
+    "expect": {"error":{"code":"Invalid","item":"a b"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":""}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"","path":"media/.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":""}],
+    "expect": {"error":{"code":"Invalid","item":"c1"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"é\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"é","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"é\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"é"}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"é\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"é","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"é"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"é\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"é","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"é\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"é","path":"media/é.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"é\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"é"}],
+    "expect": {"error":{"code":"Invalid","item":"é"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"xxxxx...(65)\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"xxxxx...(65)\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"xxxxx...(65)\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"xxxxx...(65)\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"xxxxx...(65)\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","path":"media/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"xxxxx...(65)\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}],
+    "expect": {"error":{"code":"Invalid","item":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"a:b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"a:b","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"a:b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"a:b"}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"a:b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"a:b","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"a:b"}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"a:b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"a:b","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"a:b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"a:b","path":"media/a:b.mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"a:b\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"a:b"}],
+    "expect": {"error":{"code":"Invalid","item":"a:b"}}
+  },
+  {
+    "name": "I5 addSequence rejects id \".\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":".","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \".\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":"."}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \".\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":".","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":"."}}
+  },
+  {
+    "name": "I5 addMarker rejects id \".\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":".","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \".\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":".","path":"media/..mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \".\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":"."}],
+    "expect": {"error":{"code":"Invalid","item":"."}}
+  },
+  {
+    "name": "I5 addSequence rejects id \"..\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addSequence","sequence":{"id":"..","name":"ok","tracks":[],"markers":[],"comments":[]}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addTrack rejects id \"..\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addTrack","sequence":"q1","kind":"video","name":"x","id":".."}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addItem rejects id \"..\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"..","type":"clip","asset":"a1","start":500,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"error":{"code":"Invalid","item":".."}}
+  },
+  {
+    "name": "I5 addMarker rejects id \"..\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addMarker","sequence":"q1","marker":{"id":"..","at":0,"label":"x","kind":"marker"}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 addAsset rejects id \"..\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addAsset","asset":{"id":"..","path":"media/...mp4","kind":"video","durationFrames":10,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}}],
+    "expect": {"error":{"code":"Invalid"}}
+  },
+  {
+    "name": "I5 splitItem rejects rightId \"..\"",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"splitItem","sequence":"q1","item":"c1","at":10,"rightId":".."}],
+    "expect": {"error":{"code":"Invalid","item":".."}}
+  },
+  {
+    "name": "I5 accepts ids made of A-Z a-z 0-9 _ - up to 64 characters",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"Z_9-z","type":"clip","asset":"a1","start":100,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}},{"op":"addItem","sequence":"q1","track":"t-v1","item":{"id":"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy","type":"clip","asset":"a1","start":200,"in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}}],
+    "expect": {"state":{"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"Z_9-z","start":100,"version":1,"type":"clip","asset":"a1","in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy","start":200,"version":1,"type":"clip","asset":"a1","in":0,"out":10,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},"inverse":[{"op":"restoreItems","items":[{"sequence":"q1","id":"Z_9-z","expect":1},{"sequence":"q1","id":"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy","expect":1}]}],"touched":{"Z_9-z":1,"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy":1},"dirtySequences":["q1"]}
+  }
+]

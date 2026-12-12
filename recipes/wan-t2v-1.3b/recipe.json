@@ -1,0 +1,38 @@
+{
+  "id": "wan-t2v-1.3b",
+  "name": "Wan 2.1 (1.3B)",
+  "kind": "video",
+  "capabilities": ["text-to-video"],
+  "summary": "Short video shots (up to 5 s, 480p) from a description; runs on most NVIDIA GPUs.",
+  "summaryKo": "설명으로 짧은 영상을 만들어요(최대 5초, 480p). 대부분의 NVIDIA 그래픽카드에서 돌아가요.",
+  "guide": "Prompt: a detailed description of the shot: subject and action, setting, lighting, style and camera movement. The official card recommends extending short prompts into detailed ones (its prompt extension): do that yourself from what the user asked. 480p (832x480) is its stable size: OVS renders 832x480 (16:9) or 480x832 (9:16), up to 5 s. It can draw short English or Chinese text. OVS uses the Diffusers release with guidance 5.0 and 40 steps. Sources: https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B and https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+  "license": "Apache-2.0",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 12,
+  "diskGb": 29,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": ["diffusers>=0.43", "transformers>=5", "accelerate>=1.16", "sentencepiece", "ftfy", "pillow"]
+  },
+  "files": [
+    {
+      "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+      "allow": ["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*", "transformer/*", "vae/*"]
+    }
+  ],
+  "inputs": [
+    { "id": "prompt", "type": "text", "label": "Prompt", "required": true, "hint": "The shot: subject, action, camera, light." },
+    { "id": "aspect", "type": "choice", "label": "Shape", "options": ["16:9", "9:16"], "default": "16:9" },
+    { "id": "seconds", "type": "choice", "label": "Length", "options": ["3", "5"], "default": "5" },
+    { "id": "seed", "type": "integer", "label": "Seed", "min": 0, "max": 2147483647 }
+  ],
+  "output": "video"
+}

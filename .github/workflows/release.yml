@@ -1,0 +1,71 @@
+# Builds the Windows installer and publishes it to this repository's GitHub Releases, where the installed app finds
+# its updates (spec: Open-VFX-Studio-dev specs/2026-12-08-in-app-updates-design.md). Free on a public repository.
+#
+# Release: set the same version in apps/desktop/package.json and in Cargo.toml [workspace.package] (e.g. 0.2.0),
+#          commit, then push the tag v0.2.0.
+# Beta:    version 0.2.0-beta.1 and tag v0.2.0-beta.1: published as a pre-release, for users who turned on betas.
+#
+# Code signing (SignPath) goes here once set up; until then the installer is unsigned.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match the app version
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          core=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "v$version" != "$GITHUB_REF_NAME" ] || [ "$core" != "$version" ]; then
+            echo "Tag $GITHUB_REF_NAME, app version $version and core version $core must all match" >&2
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then echo "RELEASE_TYPE=prerelease" >> "$GITHUB_ENV"; else echo "RELEASE_TYPE=release" >> "$GITHUB_ENV"; fi
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      # One release per tag: electron-builder uploads its files in parallel and, with no release yet, each upload may
+      # create its own (v0.1.0 came out as two). So the draft is made first, the files go into it, then it is published.
+      - name: Create the draft release
+        shell: bash
+        run: |
+          flags=()
+          if [ "$RELEASE_TYPE" = prerelease ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes "Open VFX Studio ${GITHUB_REF_NAME#v}" "${flags[@]}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the installer and upload it into the draft
+        run: pnpm --filter desktop run dist -- --publish always -c.publish.releaseType=draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the release
+        shell: bash
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

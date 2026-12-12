@@ -1,0 +1,25 @@
+{
+  "id": "hf--tarn59--pixel_art_style_lora_z_image_turbo",
+  "name": "Pixel Art style (Z-Image Turbo)",
+  "kind": "lora",
+  "base": [
+    "Tongyi-MAI/Z-Image-Turbo"
+  ],
+  "source": "verified",
+  "repo": "tarn59/pixel_art_style_lora_z_image_turbo",
+  "revision": "0a5092d1619664d94a5a36784f92db84b3ae62bd",
+  "page": "https://huggingface.co/tarn59/pixel_art_style_lora_z_image_turbo",
+  "files": [
+    {
+      "path": "pixel_art_style_z_image_turbo.safetensors",
+      "sha256": "09b1b45ceed0202929bca528e51b50208d0160f4e9d2ba0f42cb7e739a43577f",
+      "bytes": 170128328
+    }
+  ],
+  "weight": "pixel_art_style_z_image_turbo.safetensors",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": [
+    "Pixel art style"
+  ]
+}

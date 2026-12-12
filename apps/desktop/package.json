@@ -1,0 +1,24 @@
+{
+  "name": "desktop",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && node launch.mjs",
+    "smoke:recorder": "node build.mjs && node smoke-recorder.mjs",
+    "dist": "node package.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.0"
+  },
+  "description": "Open VFX Studio: AI video, VFX and music, made with your own agent.",
+  "author": "Open VFX Studio contributors",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

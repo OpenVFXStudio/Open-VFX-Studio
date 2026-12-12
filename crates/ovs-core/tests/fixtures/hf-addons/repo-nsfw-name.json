@@ -1,0 +1,40 @@
+{
+ "id": "Kakelaka/Smnth_v1_NSFW1",
+ "sha": "a6239cf7523ff91a10969b9cc9ccf633537e0ebb",
+ "gated": false,
+ "library_name": "diffusers",
+ "downloads": 1368,
+ "pipeline_tag": "text-to-image",
+ "tags": [
+  "diffusers",
+  "text-to-image",
+  "lora",
+  "template:diffusion-lora",
+  "base_model:Tongyi-MAI/Z-Image-Turbo",
+  "base_model:adapter:Tongyi-MAI/Z-Image-Turbo",
+  "license:openrail",
+  "region:us"
+ ],
+ "cardData": {
+  "license": "openrail",
+  "base_model": "Tongyi-MAI/Z-Image-Turbo"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 2307
+  },
+  {
+   "rfilename": "README.md",
+   "size": 1423
+  },
+  {
+   "rfilename": "Smnth_v1_NSFW1.safetensors",
+   "size": 680326984
+  },
+  {
+   "rfilename": "images/s18.JPG",
+   "size": 665317
+  }
+ ]
+}

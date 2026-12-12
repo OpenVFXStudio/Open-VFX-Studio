@@ -1,0 +1,23 @@
+{
+  "id": "hf--latent-consistency--lcm-lora-sdxl",
+  "name": "LCM-LoRA SDXL (fast, 4 steps)",
+  "kind": "lora",
+  "base": [
+    "stabilityai/stable-diffusion-xl-base-1.0"
+  ],
+  "source": "verified",
+  "repo": "latent-consistency/lcm-lora-sdxl",
+  "revision": "a18548dd4956b174ec5b0d78d340c8dae0a129cd",
+  "page": "https://huggingface.co/latent-consistency/lcm-lora-sdxl",
+  "files": [
+    {
+      "path": "pytorch_lora_weights.safetensors",
+      "sha256": "a764e6859b6e04047cd761c08ff0cee96413a8e004c9f07707530cd776b19141",
+      "bytes": 393855224
+    }
+  ],
+  "weight": "pytorch_lora_weights.safetensors",
+  "licence": "openrail++",
+  "adult": false,
+  "trigger": []
+}

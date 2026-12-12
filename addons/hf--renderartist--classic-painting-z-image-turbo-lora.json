@@ -1,0 +1,23 @@
+{
+  "id": "hf--renderartist--classic-painting-z-image-turbo-lora",
+  "name": "Classic Painting (Z-Image Turbo)",
+  "kind": "lora",
+  "base": [
+    "Tongyi-MAI/Z-Image-Turbo"
+  ],
+  "source": "verified",
+  "repo": "renderartist/Classic-Painting-Z-Image-Turbo-LoRA",
+  "revision": "e873cc474ce517d49d09ed1f64358ff43660b276",
+  "page": "https://huggingface.co/renderartist/Classic-Painting-Z-Image-Turbo-LoRA",
+  "files": [
+    {
+      "path": "Classic_Painting_Z_Image_Turbo_v1_renderartist_1750.safetensors",
+      "sha256": "8beebb73725ec10ad21155d91c1d7667cb9a05544e8b2dfa0cbd72f5fa64a27b",
+      "bytes": 170128288
+    }
+  ],
+  "weight": "Classic_Painting_Z_Image_Turbo_v1_renderartist_1750.safetensors",
+  "licence": "apache-2.0",
+  "adult": false,
+  "trigger": []
+}

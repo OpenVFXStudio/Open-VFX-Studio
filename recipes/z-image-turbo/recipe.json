@@ -1,0 +1,39 @@
+{
+  "id": "z-image-turbo",
+  "name": "Z-Image Turbo",
+  "kind": "image",
+  "capabilities": ["text-to-image"],
+  "summary": "Photoreal or illustrated images in a few seconds; good at lettering in English and Chinese.",
+  "summaryKo": "사진 같은 이미지나 일러스트를 몇 초 만에 만들어요. 영어와 중국어 글자를 잘 써요.",
+  "guide": "Prompt: one long, detailed description in natural sentences (subject, setting, lighting, style, composition), as the official example does, in English or Chinese. It renders English and Chinese lettering accurately, so write the exact words to show. Turbo runs without guidance (0, per the card), so a negative prompt has no effect: describe what you want instead. OVS uses the card's settings (9 steps = 8 denoising passes). Pick aspect 16:9, 9:16 or 1:1; keep the seed to change one thing at a time. Source: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+  "family": "z-image-turbo",
+  "license": "Apache-2.0",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 20,
+  "diskGb": 33,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": ["diffusers>=0.43", "transformers>=5", "accelerate>=1.16", "sentencepiece", "pillow", "peft>=0.17"]
+  },
+  "files": [
+    {
+      "repo": "Tongyi-MAI/Z-Image-Turbo",
+      "allow": ["model_index.json", "scheduler/*", "tokenizer/*", "transformer/config.json"],
+      "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+    }
+  ],
+  "inputs": [
+    { "id": "prompt", "type": "text", "label": "Prompt", "required": true, "hint": "What the picture shows, in a sentence or two." },
+    { "id": "aspect", "type": "choice", "label": "Shape", "options": ["16:9", "9:16", "1:1"], "default": "16:9" },
+    { "id": "seed", "type": "integer", "label": "Seed", "min": 0, "max": 2147483647, "hint": "Same seed and prompt, same picture." }
+  ],
+  "output": "image"
+}

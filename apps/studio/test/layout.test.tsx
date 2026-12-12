@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { Layout } from '../src/panels/Layout'
+import { useStudio } from '../src/store'
+import { buildFixture } from './fixtures'
+
+afterEach(cleanup)
+
+describe('studio layout', () => {
+  it('has the preview, side panel tabs, timeline and project bar mount points once a project is open', () => {
+    const fx = buildFixture()
+    HTMLCanvasElement.prototype.getContext = (() => null) as never
+    useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
+    render(<Layout />)
+    for (const id of ['preview-panel', 'side-panel', 'timeline-panel', 'project-bar']) expect(screen.getByTestId(id)).toBeTruthy()
+    for (const t of ['media', 'edits', 'history', 'jobs']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
+    expect(screen.getByTestId('btn-render')).toBeTruthy()
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Help'])
+    useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
+  })
+
+  // The user's call, 2026-12-10: the side panel runs the full height of the window, top to bottom; the timeline sits
+  // under the preview only, so the Generate form and its guides are never cut off where the timeline starts.
+  it('the side panel spans both rows; the timeline sits under the preview only', async () => {
+    const { existsSync, readFileSync } = await import('node:fs')
+    const { dirname, join } = await import('node:path')
+    let dir = process.cwd()
+    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+    const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8')
+    const rule = (sel: string) => {
+      const re = new RegExp(`(?:^|\\n)${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`, 'g')
+      return [...css.matchAll(re)].map((x) => x[1]).join(';')
+    }
+    expect(rule('.grid')).toMatch(/grid-template-areas:\s*'preview side'\s*'timeline side'/)
+    expect(rule('.grid')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) 260px/)
+    expect(rule('.panel.preview')).toMatch(/grid-area:\s*preview/)
+    expect(rule('.panel.side')).toMatch(/grid-area:\s*side/)
+    expect(rule('.panel.timeline')).toMatch(/grid-area:\s*timeline/)
+    // Nothing else puts the timeline across both columns.
+    expect(css).not.toMatch(/\.timeline\s*\{[^}]*grid-column/)
+    // The side panel never scrolls itself (only its tab body does), so a scroll into view cannot hide its tabs.
+    expect(rule('.side')).toMatch(/overflow:\s*clip/)
+
+    const fx = buildFixture()
+    HTMLCanvasElement.prototype.getContext = (() => null) as never
+    useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
+    render(<Layout />)
+    const grid = document.querySelector('main.grid')!
+    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-panel', 'timeline-panel'])
+    expect(screen.getByTestId('side-panel').classList.contains('side')).toBe(true)
+    useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
+  })
+
+  it('shows the conflict toast', () => {
+    useStudio.getState().showToast('Someone else changed this; your edit was not applied.')
+    render(<Layout />)
+    expect(screen.getByTestId('toast').textContent).toBe('Someone else changed this; your edit was not applied.')
+    useStudio.getState().dismissToast()
+  })
+})

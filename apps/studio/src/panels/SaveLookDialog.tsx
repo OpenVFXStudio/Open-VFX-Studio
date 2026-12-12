@@ -1,0 +1,112 @@
+// Save as look… (model engine stage 3b, Decision 6), from a recipe card or the context menu of a picture: a name, then
+// the card's model, add-ons, guide pictures and settings are kept as a look. A name that is taken asks, in the same
+// dialog, to save it as that look's next version (the one before is kept). A dialog like the others (DESIGN.md §5):
+// centred, focus moves in, Escape closes, focus goes back.
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useT } from '../i18n'
+import { saveLook } from '../looks'
+import { useStudio } from '../store'
+import { Leave } from '../ui/Leave'
+
+export function SaveLookDialog() {
+  const ask = useStudio((s) => s.saveLook)
+  const t = useT()
+  const m = t.looks
+  const [name, setName] = useState('')
+  const [exists, setExists] = useState<{ name: string; version: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const back = useRef<Element | null>(null)
+  useEffect(() => {
+    setName('')
+    setExists(null)
+    setError(null)
+    setBusy(false)
+    if (!ask) return
+    back.current = document.activeElement
+    nameRef.current?.focus()
+  }, [ask])
+  // The question about a taken name starts on Cancel.
+  useEffect(() => {
+    if (exists) cancelRef.current?.focus()
+  }, [exists])
+  if (!ask) return <Leave>{null}</Leave>
+  const close = () => {
+    useStudio.setState({ saveLook: null })
+    ;(back.current as HTMLElement | null)?.focus?.()
+  }
+  const send = async (overwrite: boolean) => {
+    const n = name.trim()
+    if (!n || busy) return
+    setBusy(true)
+    setError(null)
+    const r = await saveLook(ask.asset, n, overwrite)
+    setBusy(false)
+    if ('saved' in r) {
+      close()
+      useStudio.getState().showToast(m.saved(r.saved.name || n))
+    } else if ('exists' in r) setExists(r.exists)
+    else setError(r.error)
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void send(false)
+  }
+  return (
+    <Leave>
+      <div className="dialog-backdrop" onClick={close}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={m.saveTitle}
+          className="dialog confirm save-look"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              close()
+            }
+          }}
+        >
+          <h2>{m.saveTitle}</h2>
+          {exists ? (
+            <>
+              <p>{m.exists(exists.name, exists.version)}</p>
+              <div className="confirm-actions">
+                <button ref={cancelRef} type="button" onClick={() => setExists(null)}>
+                  {m.cancel}
+                </button>
+                <button type="button" className="primary" disabled={busy} onClick={() => void send(true)}>
+                  {m.saveVersion(exists.version + 1)}
+                </button>
+              </div>
+            </>
+          ) : (
+            <form onSubmit={submit}>
+              <label className="gen-field">
+                <span className="gen-label">{m.name}</span>
+                <input ref={nameRef} type="text" aria-label={m.name} placeholder={m.namePlaceholder} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <p className="muted save-look-hint">{m.saveHint}</p>
+              {error && (
+                <p className="error-text" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="confirm-actions">
+                <button type="button" onClick={close}>
+                  {m.cancel}
+                </button>
+                <button type="submit" className="primary" disabled={!name.trim() || busy}>
+                  {m.saveOk}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </Leave>
+  )
+}

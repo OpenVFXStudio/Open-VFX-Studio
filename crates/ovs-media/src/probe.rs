@@ -1,0 +1,187 @@
+use crate::bin::{ffprobe_path, os, run};
+use crate::{MediaError, Result, RunOpts};
+use serde::Serialize;
+use serde_json::Value;
+use std::ffi::OsString;
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    Video,
+    Audio,
+    Image,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Probe {
+    pub kind: MediaKind,
+    pub duration_sec: f64,
+    pub fps: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub has_audio: bool,
+    pub vfr: bool,
+    /// The picture carries transparency (an alpha pixel format, or VP9 with an alpha side channel).
+    pub alpha: bool,
+}
+
+const IMAGE_CODECS: [&str; 8] = [
+    "png", "mjpeg", "bmp", "webp", "gif", "tiff", "jpeg2000", "ppm",
+];
+
+fn rate(s: Option<&str>) -> Option<f64> {
+    let (n, d) = s?.split_once('/')?;
+    let (n, d): (f64, f64) = (n.parse().ok()?, d.parse().ok()?);
+    if n == 0.0 || d == 0.0 {
+        None
+    } else {
+        Some(n / d)
+    }
+}
+
+fn num_str(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::String(s) => s.parse().ok(),
+        Value::Number(n) => n.as_f64(),
+        _ => None,
+    }
+}
+
+pub async fn probe(file: &Path) -> Result<Probe> {
+    let mut args: Vec<OsString> = [
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+    ]
+    .map(os)
+    .into();
+    args.push(file.as_os_str().to_owned());
+    let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
+    parse_probe(&out.stdout)
+}
+
+pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
+    let info: Value = serde_json::from_str(json).map_err(|e| MediaError::Parse(e.to_string()))?;
+    let streams: Vec<&Value> = info["streams"]
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    let codec_type = |s: &Value| s["codec_type"].as_str().map(str::to_owned);
+    let v = streams
+        .iter()
+        .find(|s| codec_type(s).as_deref() == Some("video"))
+        .copied();
+    let has_audio = streams
+        .iter()
+        .any(|s| codec_type(s).as_deref() == Some("audio"));
+    let fmt = &info["format"];
+    // `format.duration ?? stream.duration ?? 0`, NaN -> 0
+    let duration = num_str(fmt.get("duration"))
+        .or_else(|| v.and_then(|v| num_str(v.get("duration"))))
+        .filter(|d| d.is_finite())
+        .unwrap_or(0.0);
+    let Some(v) = v else {
+        return Ok(Probe {
+            kind: MediaKind::Audio,
+            duration_sec: duration,
+            fps: None,
+            width: None,
+            height: None,
+            has_audio,
+            vfr: false,
+            alpha: false,
+        });
+    };
+    let format_name = fmt["format_name"].as_str().unwrap_or("");
+    let codec = v["codec_name"].as_str().unwrap_or("");
+    let is_image = ["image2", "_pipe", "png_pipe", "webp_pipe"]
+        .iter()
+        .any(|k| format_name.contains(k))
+        || (IMAGE_CODECS.contains(&codec) && !has_audio && duration == 0.0);
+    let r = rate(v["r_frame_rate"].as_str());
+    let avg = rate(v["avg_frame_rate"].as_str());
+    let vfr = !is_image && matches!((r, avg), (Some(r), Some(a)) if (r - a).abs() / r > 0.005);
+    let dim = |k: &str| v[k].as_u64().map(|n| n as u32);
+    Ok(Probe {
+        kind: if is_image {
+            MediaKind::Image
+        } else {
+            MediaKind::Video
+        },
+        duration_sec: if is_image { 0.0 } else { duration },
+        // Nominal rate for CFR sources; a VFR file's average is what plays back.
+        fps: if is_image {
+            None
+        } else if vfr {
+            avg
+        } else {
+            r
+        },
+        width: dim("width"),
+        height: dim("height"),
+        has_audio,
+        vfr,
+        alpha: has_alpha(v),
+    })
+}
+
+/// FFmpeg reports VP9 alpha as a tag (its decoder gives yuv420p); other codecs show it in the pixel format.
+fn has_alpha(v: &Value) -> bool {
+    let tag = v["tags"].as_object().is_some_and(|t| {
+        t.iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("alpha_mode") && v == "1")
+    });
+    let fmt = v["pix_fmt"].as_str().unwrap_or("");
+    tag || fmt.starts_with("yuva")
+        || fmt.starts_with("rgba")
+        || fmt.starts_with("bgra")
+        || fmt.starts_with("argb")
+        || fmt.starts_with("abgr")
+        || fmt.starts_with("gbrap")
+        || fmt.starts_with("ya")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_cfr_video_and_image_and_audio() {
+        let v = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"mpeg4","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":1280,"height":720},{"codec_type":"audio"}],"format":{"duration":"5.0","format_name":"mov,mp4"}}"#).unwrap();
+        assert_eq!(
+            (v.kind, v.fps, v.width, v.has_audio, v.vfr),
+            (MediaKind::Video, Some(30.0), Some(1280), true, false)
+        );
+        let i = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"png","r_frame_rate":"25/1","avg_frame_rate":"0/0","width":4,"height":4}],"format":{"format_name":"png_pipe"}}"#).unwrap();
+        assert_eq!(
+            (i.kind, i.duration_sec, i.fps),
+            (MediaKind::Image, 0.0, None)
+        );
+        let a = parse_probe(r#"{"streams":[{"codec_type":"audio"}],"format":{"duration":"3.0"}}"#)
+            .unwrap();
+        assert_eq!(
+            (a.kind, a.duration_sec, a.width),
+            (MediaKind::Audio, 3.0, None)
+        );
+    }
+
+    #[test]
+    fn reads_alpha_from_pixel_format_or_the_vp9_tag() {
+        let vp9 = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"vp9","pix_fmt":"yuv420p","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2,"tags":{"ALPHA_MODE":"1"}}],"format":{"duration":"1","format_name":"matroska,webm"}}"#).unwrap();
+        let png = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"png","pix_fmt":"rgba","width":4,"height":4}],"format":{"format_name":"png_pipe"}}"#).unwrap();
+        let mp4 = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2}],"format":{"duration":"1"}}"#).unwrap();
+        assert_eq!((vp9.alpha, png.alpha, mp4.alpha), (true, true, false));
+    }
+
+    #[test]
+    fn vfr_uses_average_rate() {
+        let v = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"mpeg4","r_frame_rate":"30/1","avg_frame_rate":"2700/100","width":2,"height":2}],"format":{"duration":"4"}}"#).unwrap();
+        assert!(v.vfr);
+        assert_eq!(v.fps, Some(27.0));
+    }
+}

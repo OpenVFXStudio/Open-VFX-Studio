@@ -1,0 +1,199 @@
+"""The memory manager's choices: what goes to the GPU, what is parked in RAM, what is dropped."""
+
+from __future__ import annotations
+
+import unittest
+
+from ovs_engine.memory import MemoryManager
+
+
+class RecordingMover:
+    """Records each move instead of moving tensors."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def to_gpu(self, obj):
+        self.calls.append(("to_gpu", obj))
+        return obj
+
+    def to_ram(self, obj):
+        self.calls.append(("to_ram", obj))
+        return obj
+
+    def drop(self, obj) -> None:
+        self.calls.append(("drop", obj))
+
+    def offload(self, obj):
+        self.calls.append(("offload", obj))
+        return obj
+
+
+def places(mm: MemoryManager) -> dict:
+    return {p["key"]: p["place"] for p in mm.status()}
+
+
+class MemoryManagerTest(unittest.TestCase):
+    def test_need_parks_least_recently_used(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=10, ram_gb=64, device=mover)
+        mm.add("a", "A", 6, "ram")
+        mm.need(["a"])
+        mm.add("b", "B", 6, "ram")
+        mm.need(["b"])
+        self.assertEqual(places(mm), {"a": "ram", "b": "gpu"})
+        self.assertEqual(mover.calls, [("to_gpu", "A"), ("to_ram", "A"), ("to_gpu", "B")])
+
+    def test_need_parks_the_oldest_first(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=10, ram_gb=64, device=mover)
+        for key in ("a", "b", "c"):
+            mm.add(key, key.upper(), 3, "ram")
+        mm.need(["a"])
+        mm.need(["b"])
+        mm.need(["c"])
+        mm.need(["a"])  # a is used again: b is now the least recently used
+        mm.add("d", "D", 3, "ram")
+        mm.need(["d"])
+        self.assertEqual(places(mm), {"a": "gpu", "b": "ram", "c": "gpu", "d": "gpu"})
+
+    def test_never_parks_what_the_run_needs(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=12, ram_gb=64, device=mover)
+        mm.add("enc", "ENC", 4, "gpu")
+        mm.add("den", "DEN", 6, "gpu")
+        mm.add("vae", "VAE", 2, "ram")
+        mm.add("other", "OTHER", 3, "ram")
+        mm.need(["enc", "den", "vae"])  # exactly the budget: all three, nothing parked
+        self.assertEqual(places(mm), {"enc": "gpu", "den": "gpu", "vae": "gpu", "other": "ram"})
+        self.assertNotIn("to_ram", [c[0] for c in mover.calls])
+        self.assertNotIn("drop", [c[0] for c in mover.calls])
+
+    def test_refuses_what_cannot_fit_even_with_everything_else_parked(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=10, ram_gb=64, device=mover)
+        mm.add("enc", "ENC", 4, "gpu")
+        mm.add("den", "DEN", 7, "ram")
+        mm.add("vae", "VAE", 5, "ram")
+        with self.assertRaisesRegex(RuntimeError, r"den, vae needs 12\.0 GB of GPU memory; OVS may use 10\.0 GB here"):
+            mm.need(["den", "vae"])
+        self.assertEqual(mover.calls, [])
+        self.assertEqual(places(mm), {"enc": "gpu", "den": "ram", "vae": "ram"})
+
+    def test_ram_ceiling_drops_oldest_parked(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=10, ram_gb=8, device=mover)
+        for key in ("a", "b", "c"):
+            mm.add(key, key.upper(), 6, "ram")
+            mm.need([key])
+        # a parked, then b parked: 12 GB parked > 8 → a (the oldest parked) is dropped.
+        self.assertEqual(places(mm), {"b": "ram", "c": "gpu"})
+        self.assertIn(("drop", "A"), mover.calls)
+        self.assertNotIn(("drop", "B"), mover.calls)
+
+    def test_ram_ceiling_keeps_what_the_run_keeps(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=10, ram_gb=4, device=mover)
+        mm.add("enc", "ENC", 6, "ram")  # parked on purpose for this run (RAM first, moved in when used)
+        mm.add("den", "DEN", 6, "ram")
+        mm.need(["den"], keep=["enc"])
+        self.assertEqual(places(mm), {"enc": "ram", "den": "gpu"})
+
+    def test_park_all_moves_gpu_parts_to_ram(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=mover)
+        mm.add("a", "A", 6, "gpu")
+        mm.add("b", "B", 4, "gpu")
+        mm.park_all()
+        self.assertEqual(places(mm), {"a": "ram", "b": "ram"})
+
+    def test_park_all_drops_past_the_ram_ceiling(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=7, device=mover)
+        mm.add("old", "OLD", 6, "ram")
+        mm.add("a", "A", 6, "gpu")
+        mm.need(["a"])
+        mm.park_all()
+        self.assertEqual(places(mm), {"a": "ram"})
+        self.assertIn(("drop", "OLD"), mover.calls)
+
+    def test_drop_all(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=mover)
+        mm.add("a", "A", 6, "gpu")
+        mm.add("b", "B", 4, "ram")
+        mm.drop_all()
+        self.assertEqual(mm.status(), [])
+        self.assertCountEqual([c for c in mover.calls if c[0] == "drop"], [("drop", "A"), ("drop", "B")])
+
+    def test_status_reports_place_and_size(self) -> None:
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=RecordingMover())
+        mm.add(("fam", "transformer", "bf16"), object(), 12.5, "gpu")
+        mm.add(("fam", "vae", "bf16"), object(), 0.5, "ram")
+        status = sorted(mm.status(), key=lambda p: p["gb"])
+        self.assertEqual(
+            status,
+            [
+                {"key": ("fam", "vae", "bf16"), "place": "ram", "gb": 0.5},
+                {"key": ("fam", "transformer", "bf16"), "place": "gpu", "gb": 12.5},
+            ],
+        )
+        self.assertEqual(mm.gpu_gb(), 12.5)
+
+    def test_need_of_an_unknown_part_fails(self) -> None:
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=RecordingMover())
+        with self.assertRaises(KeyError):
+            mm.need(["nope"])
+
+    def test_park_moves_only_the_named_parts_to_ram(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=mover)
+        mm.add("enc", "ENC", 4, "gpu")
+        mm.add("den", "DEN", 6, "gpu")
+        mm.add("vae", "VAE", 1, "ram")
+        mm.park(["enc", "vae"])  # vae is already in RAM: nothing to move
+        self.assertEqual(places(mm), {"enc": "ram", "den": "gpu", "vae": "ram"})
+        self.assertEqual(mover.calls, [("to_ram", "ENC")])
+
+    def test_offload_parks_a_gpu_part_then_offloads_it_once(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=mover)
+        mm.add("den", "DEN", 12, "gpu")
+        mm.offload("den")
+        mm.offload("den")  # already offloaded: nothing happens
+        self.assertEqual(mover.calls, [("to_ram", "DEN"), ("offload", "DEN")])
+        self.assertEqual(places(mm), {"den": "ram"})  # accounted as RAM-resident
+        self.assertEqual(mm.gpu_gb(), 0)
+        self.assertTrue(mm.offloaded("den"))
+
+    def test_an_offloaded_part_is_not_moved_to_the_gpu(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=mover)
+        mm.add("den", "DEN", 6, "ram")
+        mm.offload("den")
+        with self.assertRaisesRegex(RuntimeError, "offloaded"):
+            mm.need(["den"])
+        self.assertEqual(mover.calls, [("offload", "DEN")])
+
+    def test_an_offloaded_part_counts_against_the_ram_ceiling(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=8, device=mover)
+        mm.add("den", "DEN", 6, "ram")
+        mm.offload("den")
+        mm.add("enc", "ENC", 4, "gpu")
+        mm.park_all()  # 6 + 4 parked > 8: the older one goes
+        self.assertEqual(places(mm), {"enc": "ram"})
+        self.assertIn(("drop", "DEN"), mover.calls)
+
+    def test_drop_forgets_one_part(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=20, ram_gb=64, device=mover)
+        mm.add("a", "A", 6, "gpu")
+        mm.add("b", "B", 4, "ram")
+        mm.drop("a")
+        self.assertEqual(places(mm), {"b": "ram"})
+        self.assertEqual(mover.calls, [("drop", "A")])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,147 @@
+//! One-frame preview render (port of `frame.ts`): resolve the 1-frame range, render scenes (cached), composite with
+//! ffmpeg on proxies, return PNG bytes.
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use ovs_project::State;
+use ovs_render::{
+    GraphOptions, LayerKind, LayerSource, Only, Range, SceneRenderReq, build_graph, render_scene,
+    resolve_timeline,
+};
+use serde_json::Value;
+
+use crate::errors::{ApiError, ApiResult};
+use crate::jobs::random_uuid;
+use ovs_render::js::js_round;
+
+pub struct FrameReq {
+    pub project_dir: PathBuf,
+    pub state: Arc<State>,
+    pub sequence_id: String,
+    /// Frame on the sequence timeline.
+    pub at: i64,
+    /// Output width in pixels (height follows the project aspect). Default: project width, at most 1920.
+    pub width: Option<i64>,
+    pub scene_runtime: PathBuf,
+}
+
+fn even(n: f64) -> i64 {
+    (2.0 * js_round(n / 2.0)).max(2.0) as i64
+}
+
+pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
+    let project = &o.state.project;
+    let fps = project.fps;
+    if o.at < 0 {
+        return Err(ApiError::invalid("at must be a frame number >= 0"));
+    }
+    let want = o.width.unwrap_or(project.width.min(1920)).min(3840);
+    let width = even(want as f64);
+    let height = even(width as f64 * project.height as f64 / project.width as f64);
+    let range = Range {
+        start: o.at,
+        end: o.at + 1,
+    };
+    let dir_str = o.project_dir.to_string_lossy().into_owned();
+    let mut layers = resolve_timeline(&o.state, &o.sequence_id, range, &dir_str)
+        .map_err(|e| ApiError::invalid(e.to_string()))?;
+    layers.retain(|l| l.kind != LayerKind::Audio);
+
+    // R37: each scene renders only the one frame shown (single-frame path), laid out at the project size and scaled
+    // to the output width, so a 640 px capture shows the same composition as a full-size render.
+    let mut scene_files: HashMap<String, String> = HashMap::new();
+    for l in layers.iter_mut() {
+        let LayerSource::Scene {
+            scene,
+            props,
+            in_sec,
+            duration_frames,
+        } = &mut l.source
+        else {
+            continue;
+        };
+        let scene_frame = js_round(*in_sec * fps).max(0.0) as i64;
+        let duration = duration_frames.unwrap_or(0).max(scene_frame + 1);
+        let mut req = SceneRenderReq::new(
+            &o.project_dir,
+            scene.clone(),
+            fps,
+            project.width as u32,
+            project.height as u32,
+            duration as u32,
+        );
+        req.props = Value::Object(props.clone());
+        req.out_width = width as u32;
+        req.out_height = height as u32;
+        req.start_frame = scene_frame as u32;
+        req.frames = Some(1);
+        req.runtime_js = Some(o.scene_runtime.clone());
+        let r = render_scene(req).await?;
+        scene_files.insert(l.item_id.clone(), r.out_file.to_string_lossy().into_owned());
+        *in_sec = 0.0; // the file starts at that frame
+    }
+
+    let g = build_graph(
+        &layers,
+        &GraphOptions {
+            fps,
+            width: width as f64,
+            height: height as f64,
+            range,
+            use_proxies: true,
+            scene_files,
+            project_width: Some(project.width as f64),
+            project_height: Some(project.height as f64),
+            sample_rate: None,
+            font_file: None,
+            only: Some(Only::Video),
+            alpha_files: ovs_render::compose::resolve::alpha_files(&o.state.project, &dir_str),
+        },
+    )
+    .map_err(|e| ApiError::internal(e.to_string()))?;
+    let ffmpeg = tokio::task::spawn_blocking(ovs_media::ffmpeg_path)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    let dir = o.project_dir.join("cache").join("frames");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let id = random_uuid();
+    let script = dir.join(format!("{id}.txt"));
+    let out = dir.join(format!("{id}.png"));
+    let result = async {
+        tokio::fs::write(&script, g.filter.as_bytes())
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        args.extend(g.inputs.iter().flatten().map(OsString::from));
+        args.push("-/filter_complex".into());
+        args.push(script.clone().into_os_string());
+        for a in [
+            "-map",
+            &g.video_out,
+            "-frames:v",
+            "1",
+            "-c:v",
+            "png",
+            "-f",
+            "image2",
+        ] {
+            args.push(a.into());
+        }
+        args.push(out.clone().into_os_string());
+        ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default()).await?;
+        tokio::fs::read(&out)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))
+    }
+    .await;
+    let _ = tokio::fs::remove_file(&script).await;
+    let _ = tokio::fs::remove_file(&out).await;
+    result
+}

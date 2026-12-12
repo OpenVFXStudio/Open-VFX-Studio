@@ -1,0 +1,40 @@
+{
+ "id": "Dremmar/nsfw-xl",
+ "sha": "fe153f60fb9d7db983108d273b84f60925f40d19",
+ "gated": false,
+ "library_name": "diffusers",
+ "downloads": 6109,
+ "pipeline_tag": "text-to-image",
+ "tags": [
+  "diffusers",
+  "text-to-image",
+  "stable-diffusion",
+  "lora",
+  "template:sd-lora",
+  "base_model:stabilityai/stable-diffusion-xl-base-1.0",
+  "base_model:adapter:stabilityai/stable-diffusion-xl-base-1.0",
+  "region:us",
+  "not-for-all-audiences"
+ ],
+ "cardData": {
+  "base_model": "stabilityai/stable-diffusion-xl-base-1.0"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 2307
+  },
+  {
+   "rfilename": "README.md",
+   "size": 1157
+  },
+  {
+   "rfilename": "images/00097-3192725504.jpeg",
+   "size": 27078
+  },
+  {
+   "rfilename": "nsfw-xl-2.0.safetensors",
+   "size": 681232236
+  }
+ ]
+}

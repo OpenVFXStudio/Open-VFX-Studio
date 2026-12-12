@@ -1,0 +1,46 @@
+<!-- ovs-example: {"title": "Quote card", "about": "A quote fades in line by line behind a big quotation mark, then the author slides in. Line breaks come from the text; fitText keeps long quotes inside the card.", "durationSec": 4, "props": {"quote": "Simplicity is the ultimate sophistication.", "author": "Leonardo da Vinci"}} -->
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: Georgia, "Times New Roman", serif }
+  #card { position: absolute; left: 260px; top: 240px; width: 1400px; height: 600px; border-radius: 28px; background: #fdf6e3; box-shadow: 0 30px 80px rgba(0, 0, 0, .4) }
+  #mark { position: absolute; left: 60px; top: -40px; font-size: 360px; color: #e76f51; line-height: 1 }
+  #quote { position: absolute; left: 180px; right: 120px; top: 120px; color: #264653; line-height: 1.25 }
+  #quote div { opacity: 0 }
+  #author { position: absolute; left: 180px; bottom: 80px; font: 600 44px "Segoe UI", Arial, sans-serif; color: #2a9d8f }
+</style>
+</head>
+<body>
+<div id="card"><div id="mark">“</div><div id="quote"></div><div id="author"></div></div>
+<script>
+  const q = document.getElementById('quote')
+  let shown = null
+  // Times in seconds, so the scene plays the same at any frame rate.
+  const sec = (seconds) => seconds * ovs.fps
+  ovs.onFrame((frame) => {
+    const text = ovs.props.quote ?? 'Simplicity is the ultimate sophistication.'
+    if (text !== shown) {
+      // Two lines: split near the middle word.
+      const words = ovs.splitWords(text), half = Math.ceil(words.length / 2)
+      const lines = [words.slice(0, half).join(' '), words.slice(half).join(' ')].filter(Boolean)
+      const size = Math.min(...lines.map((l) => ovs.fitText(l, { width: 1100 }, { family: 'Georgia', weight: 400, maxSize: 88 })))
+      q.style.fontSize = `${size}px`
+      q.replaceChildren(...lines.map((l) => Object.assign(document.createElement('div'), { textContent: l })))
+      shown = text
+    }
+    ;[...q.children].forEach((el, i) => {
+      const t = ovs.staggerProgress(frame, i, { each: sec(0.4), duration: sec(0.6), start: sec(0.2), easing: ovs.Easing.outCubic })
+      el.style.opacity = String(t)
+      el.style.transform = `translateY(${(1 - t) * 30}px)`
+    })
+    const a = document.getElementById('author')
+    a.textContent = '— ' + (ovs.props.author ?? 'Leonardo da Vinci')
+    const t = ovs.Easing.outCubic(ovs.interpolate(frame, [sec(1.35), sec(1.85)], [0, 1]))
+    a.style.opacity = String(t)
+    a.style.transform = `translateX(${(1 - t) * -50}px)`
+    document.getElementById('mark').style.opacity = String(ovs.interpolate(frame, [0, sec(0.35)], [0, 1]))
+  })
+</script>
+</body>
+</html>

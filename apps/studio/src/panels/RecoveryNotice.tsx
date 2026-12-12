@@ -1,0 +1,174 @@
+// After a crash: what it left (GET /api/recovery) and one click to pick each piece up. Shown under the title bar on
+// the welcome screen and in a project; nothing when a crash left nothing. Edits themselves are never lost (they are
+// saved as they happen), so this is only about renders, agent runs, recordings that never finished and the crash report.
+import { useEffect, useState } from 'react'
+import { api, ApiError } from '../api'
+import { canReveal, reveal } from '../desktop'
+import { t, useT } from '../i18n'
+import { HUMAN, useStudio } from '../store'
+import { askConfirm } from '../ui/ConfirmDialog'
+import { Leave } from '../ui/Leave'
+
+type Crash = { id: string; kind: string; message: string; at: string; file: string }
+type Render = { jobId: string; outFile: string; progress: number }
+type Run = { id: string; description: string; steps: string[] }
+/** A recording of the open project that never finished (`id`: its folder; `startedAt`: epoch ms). */
+type Recording = { id: string; dir: string; startedAt: number; sources: string[]; bytes: number }
+type Recovery = { crashes: Crash[]; renders: Render[]; runs: Run[]; recordings: Recording[] }
+
+const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? p
+
+/** When a recording started, in the user's language and time zone. */
+const startedWhen = (ms: number): string => new Date(ms).toLocaleString(useStudio.getState().lang, { dateStyle: 'medium', timeStyle: 'short' })
+
+export function RecoveryNotice() {
+  const dir = useStudio((s) => s.dir)
+  const [r, setR] = useState<Recovery | null>(null)
+  const [hidden, setHidden] = useState(false)
+  /** Rows whose action is on its way (placing a recording remuxes it first). */
+  const [working, setWorking] = useState<string[]>([])
+  const m = useT()
+  /** A recording that failed now (e.g. its window crashed) may have left files: offer them at once. */
+  const failed = useStudio((s) => (s.recording?.phase === 'failed' ? s.recording.id : null))
+
+  // Read again when a project opens: its interrupted renders, runs and recordings are per project.
+  useEffect(() => {
+    if (failed) setHidden(false)
+    let live = true
+    api
+      .get<Recovery>('/api/recovery')
+      .then((v) => {
+        if (live) setR({ crashes: v.crashes ?? [], renders: v.renders ?? [], runs: v.runs ?? [], recordings: v.recordings ?? [] })
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [dir, failed])
+
+  if (!r || hidden || (r.crashes.length === 0 && r.renders.length === 0 && r.runs.length === 0 && r.recordings.length === 0)) return <Leave>{null}</Leave>
+
+  const act = async (fn: () => Promise<unknown>, drop: (v: Recovery) => Recovery, row?: string) => {
+    if (row) setWorking((w) => [...w, row])
+    try {
+      await fn()
+      setR((v) => (v ? drop(v) : v))
+    } catch (e) {
+      useStudio.getState().showToast(e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
+    } finally {
+      if (row) setWorking((w) => w.filter((x) => x !== row))
+    }
+  }
+  const withoutRender = (id: string) => (v: Recovery) => ({ ...v, renders: v.renders.filter((x) => x.jobId !== id) })
+  const withoutRun = (id: string) => (v: Recovery) => ({ ...v, runs: v.runs.filter((x) => x.id !== id) })
+  const withoutRecording = (id: string) => (v: Recovery) => ({ ...v, recordings: v.recordings.filter((x) => x.id !== id) })
+  const recordingPath = (id: string, what: 'place' | 'delete') => `/api/recovery/recordings/${encodeURIComponent(id)}/${what}`
+  // On the sequence the studio shows (the core falls back to the one it was recorded for, then the main one).
+  const placeOn = () => {
+    const sequence = useStudio.getState().currentSequence
+    return sequence ? { sequence } : {}
+  }
+  const deleteRecording = async (id: string) => {
+    const words = t().recovery
+    if (!(await askConfirm(words.deleteRecordingAsk, words.deleteRecording, undefined, true))) return
+    await act(() => api.post(recordingPath(id, 'delete')), withoutRecording(id), id)
+  }
+  const dismiss = async () => {
+    setHidden(true)
+    await Promise.allSettled(r.crashes.map((c) => api.post(`/api/crashes/${encodeURIComponent(c.id)}/seen`)))
+  }
+  const report = r.crashes[0]
+
+  return (
+    <Leave>
+      <section role="region" aria-label={m.recovery.region} className="recovery">
+        <div className="recovery-head">
+          <p>
+            <strong>{report ? m.recovery.crashed : m.recovery.unfinished}</strong>
+            {report && ` ${m.recovery.reportKept}`}
+          </p>
+          <span className="spacer" />
+          {report && canReveal() && (
+            <button type="button" onClick={() => void reveal(report.file)}>
+              {m.recovery.showReport}
+            </button>
+          )}
+          <button type="button" onClick={() => void dismiss()}>
+            {m.recovery.dismiss}
+          </button>
+        </div>
+        {(r.renders.length > 0 || r.runs.length > 0 || r.recordings.length > 0) && (
+          <ul>
+            {r.renders.map((x) => (
+              <li key={x.jobId}>
+                <span>{m.recovery.renderStopped(fileName(x.outFile), Math.round(x.progress * 100))}</span>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() =>
+                    void act(async () => {
+                      await api.post(`/api/recovery/renders/${encodeURIComponent(x.jobId)}/resume`)
+                      useStudio.getState().setTab('jobs')
+                    }, withoutRender(x.jobId))
+                  }
+                >
+                  {m.recovery.resume}
+                </button>
+                <button type="button" onClick={() => void act(() => api.post(`/api/recovery/renders/${encodeURIComponent(x.jobId)}/dismiss`), withoutRender(x.jobId))}>
+                  {m.recovery.forget}
+                </button>
+              </li>
+            ))}
+            {r.runs.map((x) =>
+              // Interrupted before its first change: nothing to keep or undo, only to let go of.
+              x.steps.length === 0 ? (
+                <li key={x.id}>
+                  <span>{m.recovery.runNothingDone(x.description)}</span>
+                  <button type="button" onClick={() => void act(() => api.post(`/api/runs/${encodeURIComponent(x.id)}/end`), withoutRun(x.id))}>
+                    {m.recovery.dismiss}
+                  </button>
+                </li>
+              ) : (
+              <li key={x.id}>
+                <span>{m.recovery.runInterrupted(x.description, x.steps.length)}</span>
+                <button type="button" onClick={() => void act(() => api.post(`/api/runs/${encodeURIComponent(x.id)}/end`), withoutRun(x.id))}>
+                  {m.recovery.keep}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void act(async () => {
+                      const u = await api.post<{ conflicts?: string[] }>('/api/undo', { runId: x.id, actor: HUMAN })
+                      // Nothing is undone when some of its changes were edited since: the History tab lets the user choose.
+                      if (u?.conflicts?.length) throw new Error(t().recovery.undoConflict)
+                      await api.post(`/api/runs/${encodeURIComponent(x.id)}/end`)
+                    }, withoutRun(x.id))
+                  }
+                >
+                  {m.recovery.undo}
+                </button>
+              </li>
+              ),
+            )}
+            {r.recordings.map((x) => (
+              <li key={`rec-${x.id}`}>
+                <span>{m.recovery.recordingStopped(startedWhen(x.startedAt))}</span>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={working.includes(x.id)}
+                  onClick={() => void act(() => api.post(recordingPath(x.id, 'place'), placeOn()), withoutRecording(x.id), x.id)}
+                >
+                  {m.recovery.placeRecording}
+                </button>
+                <button type="button" disabled={working.includes(x.id)} onClick={() => void deleteRecording(x.id)}>
+                  {m.recovery.deleteRecording}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </Leave>
+  )
+}

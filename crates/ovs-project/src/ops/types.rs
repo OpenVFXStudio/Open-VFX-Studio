@@ -1,0 +1,421 @@
+//! Public op types: the wire [`Op`] enum, its payloads, actors, state and apply options/results.
+use std::collections::HashMap;
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+
+use crate::schema::{
+    Asset, BlurKind, BlurRegion, Comment, CommentStatus, Item, LookPin, Marker, MarkerKind,
+    Project, Region, Sequence, TechniquePin, TrackKind, num,
+};
+
+// --- public types --------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActorKind {
+    Human,
+    Agent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Actor {
+    pub kind: ActorKind,
+    pub name: String,
+}
+
+/// itemId -> lock holder.
+pub type Locks = HashMap<String, Actor>;
+
+/// itemId -> version after the batch, for every item the batch changed or created (deleted items omitted).
+pub type Touched = IndexMap<String, i64>;
+
+/// The project and its sequences. Sequence order is the TS `Map` insertion order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct State {
+    pub project: Project,
+    pub sequences: IndexMap<String, Sequence>,
+}
+
+impl State {
+    pub fn new(project: Project, sequences: Vec<Sequence>) -> Self {
+        State {
+            project,
+            sequences: sequences.into_iter().map(|s| (s.id.clone(), s)).collect(),
+        }
+    }
+}
+
+/// An item to add: an item without `version`, `id` optional (generated when absent or null).
+pub type NewItem = Map<String, Value>;
+
+/// Partial transform, merged into the current one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransformPatch {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub x: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub y: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub scale: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub rotation: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub opacity: Option<f64>,
+}
+
+/// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`, scene `transform`/`props`, caption `text`/`style`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemPatch {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub volume_db: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<TransformPatch>,
+    /// Replaces the scene's props.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub props: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// A blur item's rectangle, kind and strength.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<BlurRegion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<BlurKind>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "num::ser_opt"
+    )]
+    pub strength: Option<f64>,
+}
+
+/// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackPatch {
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewMarker {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub at: i64,
+    pub label: String,
+    pub kind: MarkerKind,
+}
+
+impl From<Marker> for NewMarker {
+    fn from(m: Marker) -> Self {
+        NewMarker {
+            id: Some(m.id),
+            at: m.at,
+            label: m.label,
+            kind: m.kind,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewComment {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub at: i64,
+    pub region: Option<Region>,
+    pub drawing: Option<String>,
+    pub item_ids: Vec<String>,
+    pub text: String,
+    pub screenshot: Option<String>,
+    pub author: String,
+    pub status: CommentStatus,
+    pub resolution: Option<String>,
+    pub created_at: String,
+}
+
+impl From<Comment> for NewComment {
+    fn from(c: Comment) -> Self {
+        NewComment {
+            id: Some(c.id),
+            at: c.at,
+            region: c.region,
+            drawing: c.drawing,
+            item_ids: c.item_ids,
+            text: c.text,
+            screenshot: c.screenshot,
+            author: c.author,
+            status: c.status,
+            resolution: c.resolution,
+            created_at: c.created_at,
+        }
+    }
+}
+
+fn some_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// `setComment` patch: `resolution: Some(None)` sets it to null.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<CommentStatus>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_option"
+    )]
+    pub resolution: Option<Option<String>>,
+}
+
+/// `setAsset` patch: any asset fields except `id`.
+pub type AssetPatch = Map<String, Value>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestorePut {
+    pub track: String,
+    pub item: Item,
+}
+
+/// One `restoreItems` entry: without `put` deletes the item; `put` without `expect` re-creates a deleted one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestoreEntry {
+    pub sequence: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub put: Option<RestorePut>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    Start,
+    End,
+}
+
+/// The wire op, tagged by `op`. `index` and the ops from `restoreItems` on are internal (R15/R19).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Op {
+    AddTrack {
+        sequence: String,
+        kind: TrackKind,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    AddItem {
+        sequence: String,
+        track: String,
+        item: NewItem,
+    },
+    /// Switches a track off (hidden / muted) or on.
+    SetTrack {
+        sequence: String,
+        track: String,
+        patch: TrackPatch,
+    },
+    MoveItem {
+        sequence: String,
+        item: String,
+        start: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        track: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<i64>,
+    },
+    TrimItem {
+        sequence: String,
+        item: String,
+        edge: Edge,
+        to: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<i64>,
+    },
+    SplitItem {
+        sequence: String,
+        item: String,
+        at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        right_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<i64>,
+    },
+    DeleteItem {
+        sequence: String,
+        item: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<i64>,
+    },
+    SetItem {
+        sequence: String,
+        item: String,
+        patch: ItemPatch,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<i64>,
+    },
+    AddMarker {
+        sequence: String,
+        marker: NewMarker,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    AddComment {
+        sequence: String,
+        comment: NewComment,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    SetComment {
+        sequence: String,
+        comment: String,
+        patch: CommentPatch,
+    },
+    AddAsset {
+        asset: Asset,
+    },
+    SetAsset {
+        asset: String,
+        patch: AssetPatch,
+    },
+    /// Pins (or re-pins) a look's version, family version and variants in this project.
+    SetLookPin {
+        look: String,
+        pin: LookPin,
+    },
+    /// Drops a look's pin; an unknown look is a no-op.
+    RemoveLookPin {
+        look: String,
+    },
+    /// Pins (or re-pins) a technique's version and models in this project.
+    SetTechniquePin {
+        technique: String,
+        pin: TechniquePin,
+    },
+    /// Drops a technique's pin; an unknown technique is a no-op.
+    RemoveTechniquePin {
+        technique: String,
+    },
+    /// Pins (or re-pins) the one style this project is made in, at a version.
+    SetStylePin {
+        style: String,
+        version: u32,
+    },
+    /// Drops the style pin; with none set it is a no-op.
+    RemoveStylePin,
+    AddSequence {
+        sequence: Sequence,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    /// Atomically sets several items back to snapshots (see [`RestoreEntry`]). Versions are never taken from
+    /// the op (R14/R17): an existing item gets current+1, a re-created one snapshot+1.
+    RestoreItems {
+        items: Vec<RestoreEntry>,
+    },
+    RemoveTrack {
+        sequence: String,
+        track: String,
+    },
+    RemoveMarker {
+        sequence: String,
+        marker: String,
+    },
+    RemoveComment {
+        sequence: String,
+        comment: String,
+    },
+    RemoveAsset {
+        asset: String,
+    },
+    RemoveSequence {
+        sequence: String,
+    },
+}
+
+/// Op names only History undo may apply (R15).
+pub const INTERNAL_OPS: [&str; 6] = [
+    "restoreItems",
+    "removeTrack",
+    "removeMarker",
+    "removeComment",
+    "removeAsset",
+    "removeSequence",
+];
+
+/// R15: inverse-only ops.
+pub fn is_internal_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::RestoreItems { .. }
+            | Op::RemoveTrack { .. }
+            | Op::RemoveMarker { .. }
+            | Op::RemoveComment { .. }
+            | Op::RemoveAsset { .. }
+            | Op::RemoveSequence { .. }
+    )
+}
+
+/// Which side of an undo's single `restoreItems` a non-item inverse op belongs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InversePhase {
+    Before,
+    After,
+}
+
+/// Ops that take away context items may sit on run after items are restored; the rest before.
+pub fn inverse_phase(op: &Op) -> InversePhase {
+    match op {
+        Op::RemoveTrack { .. } | Op::RemoveAsset { .. } | Op::RemoveSequence { .. } => {
+            InversePhase::After
+        }
+        _ => InversePhase::Before,
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApplyOpts<'a> {
+    /// Active item locks; `None` = no locks.
+    pub locks: Option<&'a Locks>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplyResult {
+    pub inverse: Vec<Op>,
+    pub touched: Touched,
+    /// Sequences changed, added or removed by the batch, in first-touched order.
+    pub dirty_sequences: Vec<String>,
+}

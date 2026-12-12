@@ -1,0 +1,924 @@
+//! Chunked, resumable timeline render. Port of `packages/render/src/renderTimeline.ts`.
+//!
+//! Stages: scenes (rendered once each through the scene cache) -> video-only chunks -> audio (per-slice PCM WAV,
+//! joined losslessly, two-pass loudnorm to -14 LUFS / -1 dBTP once over the joined WAV, R22) -> concat + mux.
+//!
+//! I7: one work dir per (resolved output, sequence, preset): `<project>/cache/render/<sha>/` holding
+//! `manifest.json`, `chunk-0001.mp4`…, `filter-1.txt`…, `audio-0001.wav`…, `filter-audio-1.txt`…,
+//! `audio-slices.txt`, `audio-joined.wav`, `audio.m4a` and `chunks.txt` — the same layout and names as the TS core.
+//! Each chunk/slice is keyed by a hash of its own layers, source-file stamps and frame range, so an edit re-renders
+//! only the chunks it touches. Chunk hashes are not byte-identical to the TS core's (JSON number formatting
+//! differs), so a work dir left by the TS core is re-rendered once, never misused.
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use ovs_media::{CancellationToken, RunOpts, run, with_temp_output};
+use ovs_project::State;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::sync::mpsc;
+
+use crate::compose::graph::{GraphOptions, Only, build_graph};
+use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
+use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+use crate::js::{js_num, js_round};
+use crate::preflight::{PreflightError, preflight, sequence_length};
+use crate::render_work::{ChunkWork, Meter, RenderWork};
+use crate::scene::{
+    RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RenderStage {
+    Scenes,
+    Video,
+    Audio,
+    Mux,
+}
+
+/// `frac` (0..1) within `stage`; `overall` (0..1) of the whole render, by the work each part is
+/// ([`crate::render_work`]), so a render that is mostly scenes gives them most of the bar.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    pub stage: RenderStage,
+    pub frac: f64,
+    #[serde(default)]
+    pub overall: f64,
+}
+
+/// One timeline render (TS `RenderTimelineOpts`).
+pub struct TimelineRenderReq {
+    pub project_dir: PathBuf,
+    /// A snapshot of the project; the render never sees later edits.
+    pub state: Arc<State>,
+    pub seq_id: String,
+    pub preset: Preset,
+    /// Never overwritten: an existing file makes the render write `out-2.mp4`, `out-3.mp4`, ….
+    pub out_file: PathBuf,
+    /// Seconds per video chunk (default 60); boundaries land on multiples of `round(chunk_sec * fps)` frames.
+    pub chunk_sec: Option<f64>,
+    /// Cancelling kills the running ffmpeg/Chrome children; the render returns [`RenderError::Cancelled`] and leaves
+    /// no partial output (finished chunks stay for the next attempt).
+    pub cancel: CancellationToken,
+    /// Advisory progress: sent with `try_send`, so a full or dropped receiver never stalls or fails the render.
+    pub progress: mpsc::Sender<Progress>,
+    /// The prebuilt scene runtime for this render's scenes (P6/P35): the caller resolves it (the core passes the same
+    /// path its frame previews and scene pages use), so no lookup happens here.
+    pub runtime_js: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderOutput {
+    /// The file written (`out_file`, or `out-N.ext` when `out_file` already existed).
+    pub out_file: PathBuf,
+    pub chunks: u32,
+    /// Chunks reused from an earlier render.
+    pub resumed: u32,
+    /// Scenes drawn in the browser by this render, and scenes taken from the scene cache.
+    pub scenes_drawn: u32,
+    pub scenes_cached: u32,
+    /// Whether this render launched Chrome (only when a scene is not in the cache).
+    pub browser_launched: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Entry {
+    index: u32,
+    hash: String,
+    done: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct AudioEntry {
+    hash: String,
+    done: bool,
+}
+
+/// `manifest.json` (TS `Manifest`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    chunks: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_slices: Option<Vec<Entry>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio: Option<AudioEntry>,
+}
+
+impl Manifest {
+    fn find(list: &[Entry], i: u32) -> Option<&Entry> {
+        list.iter().find(|c| c.index == i)
+    }
+    /// Replaces entry `i` with a not-done one carrying `hash`, keeping the list sorted by index.
+    fn begin(list: &mut Vec<Entry>, i: u32, hash: String) {
+        list.retain(|c| c.index != i);
+        list.push(Entry {
+            index: i,
+            hash,
+            done: false,
+        });
+        list.sort_by_key(|c| c.index);
+    }
+    fn finish(list: &mut [Entry], i: u32) {
+        if let Some(e) = list.iter_mut().find(|c| c.index == i) {
+            e.done = true;
+        }
+    }
+}
+
+/// Sends progress, measured by the render's work ([`Meter`]).
+#[derive(Clone)]
+struct Prog(mpsc::Sender<Progress>, Arc<Mutex<Meter>>);
+impl Prog {
+    fn meter(&self) -> std::sync::MutexGuard<'_, Meter> {
+        self.1.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    fn send(&self, p: Progress) {
+        let _ = self.0.try_send(p);
+    }
+    fn emit(&self, frac: f64, stage: RenderStage) {
+        let p = self.meter().stage(stage, frac);
+        self.send(p);
+    }
+    fn scene(&self, k: usize, frac: f64) {
+        let p = self.meter().scene(k, frac);
+        self.send(p);
+    }
+    fn chunk(&self, i: usize, frac: f64, stage_frac: f64) {
+        let p = self.meter().chunk(i, frac, stage_frac);
+        self.send(p);
+    }
+    fn skip_chunk(&self, i: usize) {
+        self.meter().skip_chunk(i);
+    }
+    fn skip_scene(&self, k: usize) {
+        self.meter().skip_scene(k);
+    }
+    fn bundled(&self, n: usize) {
+        let p = self.meter().bundled(n);
+        self.send(p);
+    }
+}
+
+/// Frames of scene layers a chunk composes.
+fn scene_layer_frames(layers: &[Layer], range: Range) -> u64 {
+    layers
+        .iter()
+        .filter(|l| matches!(l.source, LayerSource::Scene { .. }))
+        .map(|l| (l.end.min(range.end) - l.start.max(range.start)).max(0) as u64)
+        .sum()
+}
+
+fn check(cancel: &CancellationToken) -> Result<(), RenderError> {
+    if cancel.is_cancelled() {
+        Err(RenderError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, RenderError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| RenderError::Io(std::io::Error::other(e)))
+}
+
+fn os<S: Into<OsString>>(s: S) -> OsString {
+    s.into()
+}
+
+/// Node's `path.resolve`: absolute, with `.` and `..` folded lexically.
+fn resolve_abs(p: &Path) -> PathBuf {
+    let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut out = PathBuf::new();
+    for c in abs.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// `out.mp4` -> `out-2.mp4`, `out-3.mp4`… so an existing file is never overwritten.
+pub async fn unique_out_file(out_file: &Path) -> PathBuf {
+    let exists = |p: PathBuf| async move { tokio::fs::try_exists(&p).await.unwrap_or(false) };
+    if !exists(out_file.to_path_buf()).await {
+        return out_file.to_path_buf();
+    }
+    let ext = out_file
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let stem = out_file.with_extension("");
+    for n in 2.. {
+        let mut name = stem.clone().into_os_string();
+        name.push(format!("-{n}{ext}"));
+        let candidate = PathBuf::from(name);
+        if !exists(candidate.clone()).await {
+            return candidate;
+        }
+    }
+    unreachable!("an unbounded range always finds a free name")
+}
+
+/// The loudness block printed by `loudnorm=…:print_format=json` (the last `{…}` in ffmpeg's stderr). `None` when
+/// absent or not finite (silent input measures `-inf`: nothing to normalise).
+pub fn parse_loudness(stderr: &str) -> Option<LoudnessMeasured> {
+    let end = stderr.rfind('}')?;
+    let start = stderr[..end].rfind('{')?;
+    let j: serde_json::Map<String, Value> = serde_json::from_str(&stderr[start..=end]).ok()?;
+    let num = |k: &str| -> f64 {
+        match j.get(k) {
+            Some(Value::String(s)) => s.trim().parse().unwrap_or(f64::NAN),
+            Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+            _ => f64::NAN,
+        }
+    };
+    let m = LoudnessMeasured {
+        i: num("input_i"),
+        tp: num("input_tp"),
+        lra: num("input_lra"),
+        thresh: num("input_thresh"),
+        offset: num("target_offset"),
+    };
+    [m.i, m.tp, m.lra, m.thresh, m.offset]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some(m)
+}
+
+/// mtime+size of each distinct source file, so replaced media at the same path invalidates the hash. Blocking.
+fn stamp_files(layers: &[Layer]) -> String {
+    let mut files: Vec<&str> = layers
+        .iter()
+        .filter_map(|l| match &l.source {
+            LayerSource::File { file, .. } => Some(file.as_str()),
+            _ => None,
+        })
+        .collect();
+    files.sort_unstable();
+    files.dedup();
+    files
+        .into_iter()
+        .map(|f| match std::fs::metadata(f) {
+            Ok(m) => {
+                let ms = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as f64 * 1e3 + d.subsec_nanos() as f64 / 1e6)
+                    .unwrap_or(0.0);
+                format!("{f}:{}:{}", m.len(), js_num(ms))
+            }
+            Err(_) => f.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn hash(parts: &[&str]) -> String {
+    sha(&parts.iter().map(|s| s.as_bytes()).collect::<Vec<_>>())
+}
+
+struct SceneJob {
+    item_id: String,
+    src: String,
+    props: serde_json::Map<String, Value>,
+    duration_frames: i64,
+    frames: i64,
+}
+
+struct ChunkPlan {
+    range: Range,
+    video: Vec<Layer>,
+    /// `JSON.stringify(layers)` + `stampFiles(layers)` of the video layers.
+    video_key: (String, String),
+    audio: Vec<Layer>,
+    audio_hash: String,
+}
+
+struct Plan {
+    total: i64,
+    scenes: Vec<SceneJob>,
+    chunks: Vec<ChunkPlan>,
+}
+
+/// Resolves the whole timeline and every chunk, and hashes what can be hashed before scenes render. Blocking.
+fn plan(
+    state: &State,
+    seq_id: &str,
+    project_dir: &str,
+    chunk_sec: f64,
+) -> Result<Plan, RenderError> {
+    let fps = state.project.fps;
+    let total = sequence_length(state, seq_id);
+    let chunk_frames = (js_round(chunk_sec * fps) as i64).max(1);
+    let chunk_count = (total + chunk_frames - 1) / chunk_frames;
+    let all = resolve_timeline(
+        state,
+        seq_id,
+        Range {
+            start: 0,
+            end: total,
+        },
+        project_dir,
+    )?;
+
+    // Each scene item renders once, long enough for its longest use (insertion order, like the TS Map).
+    let mut scenes: Vec<SceneJob> = vec![];
+    for l in &all {
+        let LayerSource::Scene {
+            scene,
+            props,
+            in_sec,
+            duration_frames,
+        } = &l.source
+        else {
+            continue;
+        };
+        if l.kind != LayerKind::Video {
+            continue;
+        }
+        let frames = js_round(in_sec * fps) as i64 + (l.end - l.start);
+        match scenes.iter_mut().find(|s| s.item_id == l.item_id) {
+            Some(prev) if prev.frames >= frames => {}
+            Some(prev) => {
+                prev.frames = frames;
+                prev.src = scene.clone();
+                prev.props = props.clone();
+                prev.duration_frames = duration_frames.unwrap_or(0);
+            }
+            None => scenes.push(SceneJob {
+                item_id: l.item_id.clone(),
+                src: scene.clone(),
+                props: props.clone(),
+                duration_frames: duration_frames.unwrap_or(0),
+                frames,
+            }),
+        }
+    }
+
+    let sample_rate = state.project.sample_rate.to_string();
+    let fps_s = js_num(fps);
+    let mut chunks = Vec::with_capacity(chunk_count.max(0) as usize);
+    for i in 0..chunk_count {
+        let range = Range {
+            start: i * chunk_frames,
+            end: total.min((i + 1) * chunk_frames),
+        };
+        let layers = if all.is_empty() {
+            vec![]
+        } else {
+            resolve_timeline(state, seq_id, range, project_dir)?
+        };
+        let (audio, video): (Vec<Layer>, Vec<Layer>) =
+            layers.into_iter().partition(|l| l.kind == LayerKind::Audio);
+        let r = format!("{}-{}", range.start, range.end);
+        let video_key = (
+            serde_json::to_string(&video).unwrap_or_default(),
+            stamp_files(&video),
+        );
+        let audio_hash = hash(&[
+            &serde_json::to_string(&audio).unwrap_or_default(),
+            &stamp_files(&audio),
+            &r,
+            &sample_rate,
+            &fps_s,
+        ]);
+        chunks.push(ChunkPlan {
+            range,
+            video,
+            video_key,
+            audio,
+            audio_hash,
+        });
+    }
+    Ok(Plan {
+        total,
+        scenes,
+        chunks,
+    })
+}
+
+async fn read_manifest(file: &Path) -> Manifest {
+    match tokio::fs::read(file).await {
+        Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
+        Err(_) => Manifest::default(),
+    }
+}
+
+async fn save_manifest(file: &Path, m: &Manifest) -> Result<(), RenderError> {
+    let text = serde_json::to_string_pretty(m).map_err(std::io::Error::other)?;
+    tokio::fs::write(file, text).await?;
+    Ok(())
+}
+
+async fn exists(p: &Path) -> bool {
+    tokio::fs::try_exists(p).await.unwrap_or(false)
+}
+
+/// Runs ffmpeg writing `dest` through a temp file (removed on failure or cancellation).
+async fn ffmpeg_to(
+    ffmpeg: &Path,
+    dest: &Path,
+    args: Vec<OsString>,
+    opts: RunOpts,
+) -> Result<(), RenderError> {
+    with_temp_output(dest, |tmp| async move {
+        let mut a = args;
+        a.push(tmp.into_os_string());
+        run(ffmpeg, &a, opts).await?;
+        Ok::<(), RenderError>(())
+    })
+    .await
+}
+
+/// Renders a sequence in resumable chunks: scenes -> video-only chunks -> one loudness-normalised audio file ->
+/// concat + mux. Re-running with the same project content, preset and `out_file` skips chunks whose hash matches.
+pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, RenderError> {
+    let TimelineRenderReq {
+        project_dir,
+        state,
+        seq_id,
+        preset,
+        out_file,
+        chunk_sec,
+        cancel,
+        progress,
+        runtime_js,
+    } = req;
+    check(&cancel)?;
+    let dir_str = project_dir.to_string_lossy().into_owned();
+    let fps = state.project.fps;
+    let (project_w, project_h) = (state.project.width, state.project.height);
+    let sample_rate = state.project.sample_rate;
+    // Transparent sources (and their proxies) are decoded keeping alpha.
+    let alpha_files = crate::compose::resolve::alpha_files(&state.project, &dir_str);
+
+    let pre = {
+        let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
+        blocking(move || preflight(&s, &q, &d)).await?
+    };
+    if !pre.errors.is_empty() {
+        let what: Vec<String> = pre
+            .errors
+            .iter()
+            .map(|e| match e {
+                PreflightError::MissingMedia { assets } => {
+                    format!("missing media {}", assets.join(", "))
+                }
+                PreflightError::EmptyTimeline => "EmptyTimeline".into(),
+            })
+            .collect();
+        return Err(RenderError::Preflight {
+            message: format!("Preflight failed: {}", what.join("; ")),
+            errors: pre.errors,
+        });
+    }
+    let encoders = ovs_media::detect_encoders().await?;
+    let enc = ovs_media::pick_h264(&encoders).to_string();
+    if enc.is_empty() {
+        return Err(ovs_media::MediaError::NoEncoder.into());
+    }
+    let ffmpeg = blocking(ovs_media::ffmpeg_path).await??;
+    let plan = {
+        let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
+        let cs = chunk_sec.unwrap_or(60.0);
+        blocking(move || plan(&s, &q, &d, cs)).await??
+    };
+    let chunk_count = plan.chunks.len() as u32;
+    let n = chunk_count as f64;
+
+    // Every scene is bundled and checked against the cache first, so the work left (the scenes the cache lacks) is
+    // known before any is drawn; bundling is counted, so a slow one still moves the bar.
+    let work = RenderWork {
+        scene_frames: plan.scenes.iter().map(|s| s.frames.max(0) as u64).collect(),
+        chunks: plan
+            .chunks
+            .iter()
+            .map(|c| ChunkWork {
+                frames: (c.range.end - c.range.start).max(0) as u64,
+                scene_frames: scene_layer_frames(&c.video, c.range),
+            })
+            .collect(),
+        total_frames: plan.total.max(0) as u64,
+    };
+    let prog = Prog(progress, Arc::new(Mutex::new(Meter::new(work))));
+    prog.emit(0.0, RenderStage::Scenes);
+    let mut prepared = Vec::with_capacity(plan.scenes.len());
+    for (k, s) in plan.scenes.iter().enumerate() {
+        check(&cancel)?;
+        // R37: lay out at the project size; the preset size is reached by scaling.
+        let mut r = SceneRenderReq::new(
+            &project_dir,
+            s.src.clone(),
+            fps,
+            project_w as u32,
+            project_h as u32,
+            s.duration_frames.max(s.frames) as u32,
+        );
+        r.out_width = preset.width;
+        r.out_height = preset.height;
+        r.frames = Some(s.frames as u32);
+        r.props = Value::Object(s.props.clone());
+        r.cancel = Some(cancel.clone());
+        r.runtime_js = Some(runtime_js.clone());
+        let p = prepare_scene(r).await?;
+        let cached = p.is_cached().await;
+        if cached {
+            prog.skip_scene(k);
+        }
+        prog.bundled(k + 1);
+        prepared.push((s, p, cached));
+    }
+
+    // 1. Scenes (cached by render_scene). One shared Chrome, launched only when a scene is not in the cache;
+    // dropping it (error, cancel) kills it.
+    let mut scene_files: HashMap<String, String> = HashMap::new();
+    let (mut scenes_drawn, mut scenes_cached) = (0u32, 0u32);
+    let browser_launched = prepared.iter().any(|(_, _, cached)| !cached);
+    if !prepared.is_empty() {
+        let browser = if browser_launched {
+            tokio::select! {
+                b = SceneBrowser::launch() => Some(Arc::new(b?)),
+                () = cancel.cancelled() => return Err(RenderError::Cancelled),
+            }
+        } else {
+            None
+        };
+        let result: Result<(), RenderError> = async {
+            for (k, (s, mut p, cached)) in prepared.into_iter().enumerate() {
+                check(&cancel)?;
+                if let Some(b) = &browser {
+                    p.set_browser(b.clone());
+                }
+                if !cached {
+                    let pr = prog.clone();
+                    p.set_progress(Box::new(move |f| pr.scene(k, f)));
+                }
+                let out = render_prepared(p).await?;
+                // A scene counted as work can come from the cache after all (an earlier item of the same scene just
+                // filled it): its share is done now, not at the stage's end.
+                if !cached {
+                    prog.scene(k, 1.0);
+                }
+                if out.cached {
+                    scenes_cached += 1;
+                } else {
+                    scenes_drawn += 1;
+                }
+                scene_files.insert(
+                    s.item_id.clone(),
+                    out.out_file.to_string_lossy().into_owned(),
+                );
+            }
+            Ok(())
+        }
+        .await;
+        match browser.map(Arc::try_unwrap) {
+            Some(Ok(b)) => b.close().await,
+            Some(Err(b)) => drop(b),
+            None => {}
+        }
+        result?;
+    }
+    prog.emit(1.0, RenderStage::Scenes);
+
+    // I7: one work dir per (output, sequence, preset); content is covered by the per-chunk/slice hashes.
+    let abs_out = resolve_abs(&out_file);
+    let dir = project_dir.join("cache").join("render").join(hash(&[
+        &abs_out.to_string_lossy(),
+        &seq_id,
+        preset.id,
+    ]));
+    tokio::fs::create_dir_all(&dir).await?;
+    let manifest_file = dir.join("manifest.json");
+    let mut manifest = read_manifest(&manifest_file).await;
+    let chunk_name = |i: u32| format!("chunk-{:04}.mp4", i + 1);
+    let graph = |layers: &[Layer], range: Range, w: f64, h: f64, only: Only| {
+        build_graph(
+            layers,
+            &GraphOptions {
+                fps,
+                width: w,
+                height: h,
+                range,
+                use_proxies: false,
+                scene_files: scene_files.clone(),
+                project_width: Some(project_w as f64),
+                project_height: Some(project_h as f64),
+                sample_rate: None,
+                font_file: None,
+                only: Some(only),
+                alpha_files: alpha_files.clone(),
+            },
+        )
+    };
+    let size = format!("{}x{}@{}", preset.width, preset.height, js_num(fps));
+    let video_args = preset
+        .video_args(&enc)
+        .map_err(|e| RenderError::Ffmpeg(e.to_string()))?;
+
+    // 2. Video chunks.
+    let mut resumed = 0;
+    prog.emit(0.0, RenderStage::Video);
+    for (i, c) in plan.chunks.iter().enumerate() {
+        let i = i as u32;
+        check(&cancel)?;
+        // Each scene's file and its stamp: a scene drawn again under the same cache key (a file it loads changed on
+        // disk) is a new file there, so the chunks showing it are made again.
+        let scene_used: Vec<Option<(String, Option<String>)>> = c
+            .video
+            .iter()
+            .filter(|l| matches!(l.source, LayerSource::Scene { .. }))
+            .map(|l| {
+                scene_files
+                    .get(&l.item_id)
+                    .map(|f| (f.clone(), crate::scene::file_stamp(Path::new(f))))
+            })
+            .collect();
+        let h = hash(&[
+            &c.video_key.0,
+            &c.video_key.1,
+            &format!("{}-{}", c.range.start, c.range.end),
+            preset.id,
+            // The encoder's arguments, its quality among them: a chunk of another quality is not reused.
+            &video_args.join(" "),
+            &size,
+            &serde_json::to_string(&scene_used).unwrap_or_default(),
+        ]);
+        let file = dir.join(chunk_name(i));
+        if Manifest::find(&manifest.chunks, i).is_some_and(|p| p.done && p.hash == h)
+            && exists(&file).await
+        {
+            resumed += 1;
+            prog.skip_chunk(i as usize);
+            prog.chunk(i as usize, 1.0, (i + 1) as f64 / n);
+            continue;
+        }
+        Manifest::begin(&mut manifest.chunks, i, h);
+        save_manifest(&manifest_file, &manifest).await?;
+
+        let g = graph(
+            &c.video,
+            c.range,
+            preset.width as f64,
+            preset.height as f64,
+            Only::Video,
+        )?;
+        let script = dir.join(format!("filter-{}.txt", i + 1));
+        tokio::fs::write(&script, &g.filter).await?;
+        let frames = c.range.end - c.range.start;
+        let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
+        args.extend(g.inputs.iter().flatten().map(os));
+        args.extend([os("-/filter_complex"), script.into_os_string()]);
+        args.extend([os("-map"), os(&g.video_out), os("-an")]);
+        args.extend(video_args.iter().map(os));
+        args.extend([os("-frames:v"), os(frames.to_string())]);
+        let p = prog.clone();
+        let opts = RunOpts {
+            on_progress: Some(Box::new(move |f: f64| {
+                let f = f.min(0.99);
+                p.chunk(i as usize, f, (i as f64 + f) / n)
+            })),
+            duration_sec: Some(frames as f64 / fps),
+            cancel: Some(cancel.clone()),
+        };
+        ffmpeg_to(&ffmpeg, &file, args, opts).await?;
+        Manifest::finish(&mut manifest.chunks, i);
+        save_manifest(&manifest_file, &manifest).await?;
+        prog.chunk(i as usize, 1.0, (i + 1) as f64 / n);
+    }
+
+    // 3. Audio (R22): per-slice PCM WAV -> lossless join -> two-pass loudnorm once over the joined WAV.
+    let audio_file = dir.join("audio.m4a");
+    let joined = dir.join("audio-joined.wav");
+    let slice_name = |i: u32| format!("audio-{:04}.wav", i + 1);
+    let sr = sample_rate.to_string();
+    prog.emit(0.0, RenderStage::Audio);
+    let mut slices = manifest.audio_slices.take().unwrap_or_default();
+    let mut slice_hashes: Vec<&str> = vec![];
+    for (i, c) in plan.chunks.iter().enumerate() {
+        let i = i as u32;
+        check(&cancel)?;
+        slice_hashes.push(&c.audio_hash);
+        let file = dir.join(slice_name(i));
+        let fresh = Manifest::find(&slices, i).is_some_and(|p| p.done && p.hash == c.audio_hash)
+            && exists(&file).await;
+        if !fresh {
+            Manifest::begin(&mut slices, i, c.audio_hash.clone());
+            manifest.audio_slices = Some(slices.clone());
+            save_manifest(&manifest_file, &manifest).await?;
+            let g = graph(&c.audio, c.range, 16.0, 16.0, Only::Audio)?;
+            let script = dir.join(format!("filter-audio-{}.txt", i + 1));
+            tokio::fs::write(&script, &g.filter).await?;
+            let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
+            args.extend(g.inputs.iter().flatten().map(os));
+            args.extend([os("-/filter_complex"), script.into_os_string()]);
+            args.extend([
+                os("-map"),
+                os(&g.audio_out),
+                os("-c:a"),
+                os("pcm_f32le"),
+                os("-ar"),
+                os(&sr),
+            ]);
+            let opts = RunOpts {
+                cancel: Some(cancel.clone()),
+                ..Default::default()
+            };
+            ffmpeg_to(&ffmpeg, &file, args, opts).await?;
+            Manifest::finish(&mut slices, i);
+            manifest.audio_slices = Some(slices.clone());
+            save_manifest(&manifest_file, &manifest).await?;
+        }
+        prog.emit((i + 1) as f64 / n * 0.5, RenderStage::Audio);
+    }
+    manifest.audio_slices = Some(slices);
+    let audio_hash = hash(&[&slice_hashes.join(","), &loudness_args(None), &sr]);
+    let audio_fresh = manifest
+        .audio
+        .as_ref()
+        .is_some_and(|a| a.done && a.hash == audio_hash)
+        && exists(&audio_file).await;
+    if !audio_fresh {
+        check(&cancel)?;
+        manifest.audio = Some(AudioEntry {
+            hash: audio_hash,
+            done: false,
+        });
+        save_manifest(&manifest_file, &manifest).await?;
+        let wav_list = dir.join("audio-slices.txt");
+        let list: String = (0..chunk_count)
+            .map(|i| format!("file '{}'\n", slice_name(i)))
+            .collect();
+        tokio::fs::write(&wav_list, list).await?;
+        let args = vec![
+            os("-y"),
+            os("-hide_banner"),
+            os("-f"),
+            os("concat"),
+            os("-safe"),
+            os("0"),
+            os("-i"),
+            wav_list.into_os_string(),
+            os("-c"),
+            os("copy"),
+        ];
+        let opts = RunOpts {
+            cancel: Some(cancel.clone()),
+            ..Default::default()
+        };
+        ffmpeg_to(&ffmpeg, &joined, args, opts).await?;
+
+        let duration_sec = plan.total as f64 / fps;
+        let p = prog.clone();
+        let pass1 = run(
+            &ffmpeg,
+            &[
+                os("-hide_banner"),
+                os("-i"),
+                joined.clone().into_os_string(),
+                os("-af"),
+                os(format!("{}:print_format=json", loudness_args(None))),
+                os("-f"),
+                os("null"),
+                os("-"),
+            ],
+            RunOpts {
+                on_progress: Some(Box::new(move |f: f64| {
+                    p.emit(0.5 + f * 0.25, RenderStage::Audio)
+                })),
+                duration_sec: Some(duration_sec),
+                cancel: Some(cancel.clone()),
+            },
+        )
+        .await?;
+        let measured = parse_loudness(&pass1.stderr);
+        let af = match &measured {
+            Some(m) => format!("{},aresample={sr}", loudness_args(Some(m))),
+            None => format!("aresample={sr}"),
+        };
+        let mut args = vec![
+            os("-y"),
+            os("-hide_banner"),
+            os("-i"),
+            joined.clone().into_os_string(),
+            os("-af"),
+            os(af),
+        ];
+        args.extend(preset.audio_args.iter().map(os));
+        let p = prog.clone();
+        let opts = RunOpts {
+            on_progress: Some(Box::new(move |f: f64| {
+                p.emit(0.75 + f * 0.25, RenderStage::Audio)
+            })),
+            duration_sec: Some(duration_sec),
+            cancel: Some(cancel.clone()),
+        };
+        ffmpeg_to(&ffmpeg, &audio_file, args, opts).await?;
+        if let Some(a) = manifest.audio.as_mut() {
+            a.done = true;
+        }
+        save_manifest(&manifest_file, &manifest).await?;
+    }
+    prog.emit(1.0, RenderStage::Audio);
+
+    // 4. Concat demuxer (-c copy) + mux the audio.
+    check(&cancel)?;
+    prog.emit(0.0, RenderStage::Mux);
+    let list = dir.join("chunks.txt");
+    let text: String = (0..chunk_count)
+        .map(|i| format!("file '{}'\n", chunk_name(i)))
+        .collect();
+    tokio::fs::write(&list, text).await?;
+    if let Some(parent) = abs_out.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let final_out = unique_out_file(&out_file).await;
+    let args = vec![
+        os("-y"),
+        os("-hide_banner"),
+        os("-f"),
+        os("concat"),
+        os("-safe"),
+        os("0"),
+        os("-i"),
+        list.into_os_string(),
+        os("-i"),
+        audio_file.into_os_string(),
+        os("-map"),
+        os("0:v:0"),
+        os("-map"),
+        os("1:a:0"),
+        os("-c"),
+        os("copy"),
+        os("-movflags"),
+        os("+faststart"),
+    ];
+    let opts = RunOpts {
+        cancel: Some(cancel.clone()),
+        ..Default::default()
+    };
+    ffmpeg_to(&ffmpeg, &final_out, args, opts).await?;
+    prog.emit(1.0, RenderStage::Mux);
+    Ok(RenderOutput {
+        out_file: final_out,
+        chunks: chunk_count,
+        resumed,
+        scenes_drawn,
+        scenes_cached,
+        browser_launched,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_loudness_reads_the_last_json_block_and_rejects_silence() {
+        let err = "[Parsed_loudnorm_0 @ 0x1] \n{\n\t\"input_i\" : \"-23.54\",\n\t\"input_tp\" : \"-5.00\",\n\t\"input_lra\" : \"0.10\",\n\t\"input_thresh\" : \"-33.6\",\n\t\"output_i\" : \"-14.0\",\n\t\"target_offset\" : \"0.12\"\n}\n";
+        let m = parse_loudness(err).unwrap();
+        assert_eq!(
+            (m.i, m.tp, m.lra, m.thresh, m.offset),
+            (-23.54, -5.0, 0.1, -33.6, 0.12)
+        );
+        let silent = err.replace("-23.54", "-inf");
+        assert!(parse_loudness(&silent).is_none());
+        assert!(parse_loudness("no json here").is_none());
+    }
+
+    #[test]
+    fn manifest_round_trips_the_ts_shape() {
+        let ts = r#"{"chunks":[{"index":1,"hash":"b","done":true},{"index":0,"hash":"a","done":false}],"audioSlices":[{"index":0,"hash":"s","done":true}],"audio":{"hash":"h","done":true}}"#;
+        let mut m: Manifest = serde_json::from_str(ts).unwrap();
+        Manifest::begin(&mut m.chunks, 0, "a2".into());
+        Manifest::finish(&mut m.chunks, 0);
+        let v: Value = serde_json::to_value(&m).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"chunks":[{"index":0,"hash":"a2","done":true},{"index":1,"hash":"b","done":true}],"audioSlices":[{"index":0,"hash":"s","done":true}],"audio":{"hash":"h","done":true}})
+        );
+        let empty: Value = serde_json::to_value(Manifest::default()).unwrap();
+        assert_eq!(empty, serde_json::json!({"chunks": []}));
+    }
+
+    #[test]
+    fn resolve_abs_folds_dot_segments() {
+        let base = std::env::current_dir().unwrap();
+        assert_eq!(
+            resolve_abs(Path::new("a/./b/../c.mp4")),
+            base.join("a").join("c.mp4")
+        );
+    }
+}

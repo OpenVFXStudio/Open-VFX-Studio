@@ -1,0 +1,65 @@
+{
+  "id": "birefnet",
+  "name": "BiRefNet",
+  "kind": "matte",
+  "capabilities": [
+    "matte",
+    "remove-background"
+  ],
+  "summary": "Cuts out people and the main subject without clicks, hair included. Runs its own code from the download (reviewed by OVS, pinned).",
+  "summaryKo": "클릭 없이 사람과 주인공을 머리카락까지 오려내요. 다운로드한 자체 코드를 실행해요(OVS가 검토하고 버전을 고정했어요).",
+  "guide": "No prompt: it cuts out the main subject of the picture (people, hair included); the card's model works at 1024x1024 internally. To cut out one particular object among several, use SAM 2.1 with a click or a box instead. Source: https://huggingface.co/ZhengPeng7/BiRefNet",
+  "license": "MIT",
+  "commercial": true,
+  "reviewed": true,
+  "vramGb": 3,
+  "diskGb": 0.5,
+  "platforms": {
+    "windows-nvidia": "works",
+    "linux-nvidia": "works",
+    "windows-amd": "unsupported",
+    "linux-amd": "untested",
+    "mac": "untested"
+  },
+  "python": {
+    "torch": true,
+    "packages": [
+      "transformers>=5",
+      "accelerate>=1.16",
+      "timm",
+      "einops",
+      "kornia",
+      "pillow",
+      "numpy"
+    ]
+  },
+  "files": [
+    {
+      "repo": "ZhengPeng7/BiRefNet",
+      "revision": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+      "allow": [
+        "birefnet.py",
+        "BiRefNet_config.py",
+        "config.json",
+        "model.safetensors"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "source",
+      "type": "asset",
+      "label": "Image or video",
+      "required": true,
+      "accepts": [
+        "image",
+        "video"
+      ]
+    }
+  ],
+  "output": "matte",
+  "runner": "matte",
+  "repo": "ZhengPeng7/BiRefNet",
+  "revision": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+  "remoteCode": true
+}

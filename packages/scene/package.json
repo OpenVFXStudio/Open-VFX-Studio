@@ -1,0 +1,33 @@
+{
+  "name": "@ovs/scene",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.0.0",
+    "@types/jsdom": "^30.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "scripts": {
+    "build": "node build-runtime.mjs"
+  },
+  "dependencies": {
+    "animejs": "^5.0.0",
+    "d3": "^7.9.2",
+    "lottie-web": "^5.13.0",
+    "motion": "^15.0.1",
+    "three": "^0.187.0"
+  }
+}
