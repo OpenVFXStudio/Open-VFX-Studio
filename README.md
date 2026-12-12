@@ -57,6 +57,22 @@ When something looks wrong, draw on the frame: your comment goes to the agent.
   </tr>
 </table>
 
+### 🎬 Make something new
+
+Start from nothing. Make an animated video from pictures and clips your local models generate, or bring in a
+song your AI made and have your agent cut a music video to it, with titles and visuals that move to the beat.
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/use-animation.jpg" alt="An animated explainer"></td>
+    <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
+  </tr>
+  <tr>
+    <td align="center">🖍️ Animated videos</td>
+    <td align="center">🎵 Music videos for your AI songs</td>
+  </tr>
+</table>
+
 ### 🎨 Motion graphics
 
 Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the timeline next to your
