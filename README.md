@@ -156,6 +156,10 @@ use a changed version over a network, you must make its complete source availabl
 
 There is no separate commercial licence: AGPL-3.0-only is the only licence, for everyone.
 
+**The name and the logo are not part of that licence.** "Open VFX Studio", "OVS" and the logo are trademarks: a
+changed version, or a product or service built on the code, must use a name and a logo of its own. Saying what is
+true ("made with Open VFX Studio", "based on Open VFX Studio") is always fine. See [TRADEMARKS.md](TRADEMARKS.md).
+
 Contributions: OVS does not accept code from outside; issues, ideas and bug reports are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
