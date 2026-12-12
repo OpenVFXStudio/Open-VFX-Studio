@@ -11,7 +11,7 @@
 <p align="center">
   🌐 <a href="https://openvfxstudio.com">Website</a> ·
   ▶️ <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
-  💚 <a href="https://www.patreon.com/c/JoshCho">Support</a> ·
+  💚 <a href="https://www.patreon.com/c/openvfxstudio">Support</a> ·
   🧪 Public beta (v0.1.0)
 </p>
 
@@ -213,7 +213,7 @@ and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Co
 Every Open VFX Studio product is open source, and none of them is sold. There is no fee, royalty or revenue share on
 anything you make with them: what you make is yours. The work is kept going by supporters.
 
-💚 **[Support Open VFX Studio on Patreon](https://www.patreon.com/c/JoshCho).** Every supporter dollar goes only to four things: test hardware
+💚 **[Support Open VFX Studio on Patreon](https://www.patreon.com/c/openvfxstudio).** Every supporter dollar goes only to four things: test hardware
 (AMD, Intel and Mac machines, so OVS runs beyond NVIDIA and Windows), store and signing costs, finishing OVS's own
 game engine, and the maintainer's living costs so the products can be built full time. Supporters get their name in
 the supporters list, a dev log, and early betas of the family products (OVS Sound, OVS Game, OVS DJ, OVS Live and more); nothing stays
