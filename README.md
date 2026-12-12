@@ -5,7 +5,7 @@
 <h1 align="center">Open VFX Studio (OVS)</h1>
 
 <p align="center">
-  AI video, VFX and music, made with <b>your own agent</b> and <b>open-source models</b>.
+  AI video, VFX and music with <b>open-source AI models</b> on your own GPU, edited by <b>your own agent</b>.
 </p>
 
 <p align="center">
@@ -24,11 +24,18 @@
 
 <p align="center">🪟 Windows 10/11 · 🟢 NVIDIA graphics card for local models · 💸 free, forever</p>
 
-Open VFX Studio is a free, open-source video editor **you and your coding agent work in together**. OVS has no AI of
-its own: it works with the agent you already use (Claude Code, Codex, Gemini or a local LLM, on your own subscription
-or API key). Your agent edits the project with the same tools you have while you watch and edit the same timeline,
-and the pictures, video, music and voices come from open-source AI models running on **your own graphics card**, so
-there is no price per picture or per second of video.
+Open VFX Studio is a free, open-source video editor built on **open-source AI models**. Image, video, music and
+voice models run on **your own graphics card**: no extra subscription, no credits, no price per picture or per second of
+video, and you can make as much as you like. Your coding agent (Claude Code, Codex, Gemini or a local LLM) picks the
+right model, installs it, runs it and edits the project with you on the same timeline.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>🧠 Open-source AI models</b><br>Image, video, music, voice, masks and depth, on your GPU. Z-Image, Wan, Whisper, SAM 2 and more, or any model from Hugging Face.</td>
+    <td width="33%" valign="top"><b>💸 No price per render</b><br>Generate as many pictures, clips and takes as you want. Your PC does the work; nothing is billed per second.</td>
+    <td width="33%" valign="top"><b>🤖 Your own agent</b><br>OVS has no AI of its own. The agent you already use, on your subscription or API key, does the editing.</td>
+  </tr>
+</table>
 
 > 🎬 The intro video above was made in OVS itself.
 
