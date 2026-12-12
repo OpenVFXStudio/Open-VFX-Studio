@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/Vl-5X4CAQ8o"><img src=".github/readme/intro-video.jpg" alt="Watch the 6-minute intro video" width="760"></a>
+  <a href="https://youtu.be/Vl-5X4CAQ8o"><img src=".github/readme/intro-video-play.jpg" alt="Watch the 6-minute intro video" width="760"></a>
 </p>
 
 <h3 align="center">
