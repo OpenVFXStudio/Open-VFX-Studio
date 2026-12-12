@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://openvfxstudio.com">Website</a> ·
-  <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
-  Public beta (v0.1.0)
+  🌐 <a href="https://openvfxstudio.com">Website</a> ·
+  ▶️ <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
+  🧪 Public beta (v0.1.0)
 </p>
 
 <p align="center">
@@ -19,60 +19,104 @@
 </p>
 
 <h3 align="center">
-  <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest">⬇ Download for Windows</a>
+  <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest">⬇️ Download for Windows</a>
 </h3>
 
-<p align="center">Windows 10/11 · NVIDIA graphics card for local models · free</p>
+<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA graphics card for local models · 💸 free, forever</p>
 
-Open VFX Studio is a free, open-source video editor you and your coding agent work in together. OVS has no AI of its
-own: it works with the agent you already use (Claude Code, Codex, Gemini or a local LLM, on your own subscription or
-API key). Your agent edits the project with the same tools you have while you watch and edit the same timeline, and
-the pictures, video, music and voices come from open-source AI models running on your own graphics card, so there is
-no price per picture or per second of video.
+Open VFX Studio is a free, open-source video editor **you and your coding agent work in together**. OVS has no AI of
+its own: it works with the agent you already use (Claude Code, Codex, Gemini or a local LLM, on your own subscription
+or API key). Your agent edits the project with the same tools you have while you watch and edit the same timeline,
+and the pictures, video, music and voices come from open-source AI models running on **your own graphics card**, so
+there is no price per picture or per second of video.
 
-The intro video above was made in OVS itself.
+> 🎬 The intro video above was made in OVS itself.
 
-## What it does
+## ✨ What it does
 
-- **Ask your agent.** Tell it what you want in plain words, or ask how anything in OVS works. Watch every step it
-  takes, stop it at any time, and undo everything it did in one click.
-- **A real video editor.** Import footage, cut, move, add captions from the speech, blur names and chat in game clips,
-  and render on your PC. When something looks wrong, draw on the frame: your comment goes to the agent.
-- **Motion graphics.** Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the
-  timeline next to your footage.
-- **Local AI models.** A model library that tells you which models run on this PC before you download anything.
-  Install with one click, no terminal, no Python. Any other Hugging Face model, your agent can bring in.
-- **Visual effects.** Click a person and a mask follows them through the clip; replace the background, remove an
-  object, or put the subject in front of your titles.
-- **More control without node graphs.** LoRAs and ControlNets, a recipe kept with every picture, saved looks,
+### 💬 Ask your agent
+
+Tell it what you want in plain words, or ask how anything in OVS works. Watch every step it takes, stop it at any
+time, and undo everything it did in one click. No buttons to learn.
+
+<p align="center"><img src=".github/readme/agent.jpg" alt="The agent working in OVS, next to the timeline" width="860"></p>
+
+### ✂️ A real video editor
+
+Import footage, cut, move, add captions from the speech, blur names and chat in game clips, and render on your PC.
+When something looks wrong, draw on the frame: your comment goes to the agent.
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/comment.jpg" alt="A comment drawn on the frame"></td>
+    <td width="50%"><img src=".github/readme/game.jpg" alt="A game highlight with a title, names blurred"></td>
+  </tr>
+  <tr>
+    <td align="center">✏️ Draw on the frame, the agent fixes it</td>
+    <td align="center">🎮 Game highlights: blur, captions, markers</td>
+  </tr>
+</table>
+
+### 🎨 Motion graphics
+
+Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the timeline next to your
+footage. You change them by asking.
+
+<p align="center"><img src=".github/readme/motion.jpg" alt="An animated bar chart made by the agent" width="720"></p>
+
+### 🧠 Local AI models
+
+A model library that tells you which models run on this PC **before** you download anything. Install with one click:
+no terminal, no Python. Images, video, music, voices, masks, depth and more. Any other Hugging Face model, your agent
+can bring in.
+
+<p align="center"><img src=".github/readme/models.jpg" alt="The model library" width="640"></p>
+
+### 🪄 Visual effects
+
+Click a person and a mask follows them through the clip. Replace the background, remove an object, or put the subject
+in front of your titles.
+
+<p align="center"><img src=".github/readme/vfx.jpg" alt="A replaced background behind a person" width="860"></p>
+
+### 🎛️ And more
+
+- 🧩 **More control without node graphs**: LoRAs and ControlNets, a recipe kept with every picture, saved looks,
   techniques and styles you can reuse in any project.
-- **Recording.** Screen, the computer's sound, webcam and microphone, straight into your project.
+- 🎙️ **Recording**: screen, the computer's sound, webcam and microphone, straight into your project.
+- 🔊 **Even sound**: ask the agent to level voices to the same loudness.
 
-## Get started
+## 💻 Platforms
 
-**You need:** Windows 10 or 11 and an NVIDIA graphics card for the local models. macOS, Linux, Apple silicon, AMD
-Radeon, Intel Arc and PCs with no graphics card are coming.
+|  | ✅ Today | 🔜 Coming soon |
+| --- | --- | --- |
+| **Operating system** | 🪟 Windows 10 / 11 | 🍎 macOS · 🐧 Linux |
+| **Graphics (local models)** | 🟢 NVIDIA | Apple silicon · AMD Radeon · Intel Arc · PCs with no graphics card |
+| **Agents** | Claude Code · Codex · Claude Code desktop app · any ACP agent (Gemini, …) · any MCP client | |
+| **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
-1. **Download** `Open-VFX-Studio-Setup-<version>.exe` from the
+## 🚀 Get started
+
+1. ⬇️ **Download** `Open-VFX-Studio-Setup-<version>.exe` from the
    [latest release](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest) and run it. It installs for
    your user only; no administrator needed. The installer is not signed yet (see
-   [Code signing policy](#code-signing-policy)), so Windows may say "Windows protected your PC": choose
+   [Code signing policy](#-code-signing-policy)), so Windows may say "Windows protected your PC": choose
    **More info**, then **Run anyway**.
-2. **Open OVS.** On first start it downloads its own FFmpeg. Models download when you first use them, into your
+2. 📂 **Open OVS.** On first start it downloads its own FFmpeg. Models download when you first use them, into your
    `.ovs` folder; video models are several GB.
-3. **Connect your agent** in the **Agent** tab:
+3. 🤝 **Connect your agent** in the **Agent** tab:
    - **Claude Code**: OVS runs it for you; sign in once with your Claude account (your plan covers it) or use an API
      key.
    - **Codex**: sign in with your ChatGPT account, or use an OpenAI API key.
    - **Claude Code desktop app**: keep talking to Claude in its own app; it edits the project open in OVS.
    - **Another agent**: any agent that speaks ACP (for example `gemini --experimental-acp`), or any MCP client.
-4. **Ask for something**, for example: "Add a 3-second title 'Launch day' at the start." The edit appears live on your
-   timeline.
+4. 💬 **Ask for something**, for example: "Add a 3-second title 'Launch day' at the start." The edit appears live on
+   your timeline.
 
-OVS keeps itself up to date: it downloads a new version in the background and tells you when to restart. Turn on
+🔄 OVS keeps itself up to date: it downloads a new version in the background and tells you when to restart. Turn on
 **Get beta versions** in Settings to try new features early.
 
-## Connect your agent through MCP
+## 🔌 Connect your agent through MCP
 
 An agent that runs on its own (Claude Code in the terminal or its desktop app, Codex, or any MCP client) works in OVS
 through two things: the **`ovs` MCP server**, which gives it the tools, and OVS's **skills**, which tell it how to use
@@ -108,7 +152,7 @@ Then open your project in OVS, start a **new** session in your agent (tools and 
 and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Code outside OVS) or **Another agent
 (MCP)**, so editing control goes to it (one editor at a time).
 
-### If you are an AI agent setting this up
+### 🤖 If you are an AI agent setting this up
 
 1. Find `ovs.exe`: `%LOCALAPPDATA%\Programs\Open VFX Studio\resources\ovs.exe` by default (the user may have chosen
    another folder when installing).
@@ -122,7 +166,7 @@ and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Co
    Code; if you cannot run it, copy each `SKILL.md` to `~/.claude/skills/<name>/SKILL.md` yourself.
 4. Tell the user to start a new session so the tools load, then call `get_recovery` and `get_status` first.
 
-## Free and open source, for good
+## 💚 Free and open source, for good
 
 Every Open VFX Studio product is open source, and none of them is sold. There is no fee, royalty or revenue share on
 anything you make with them: what you make is yours. The work is kept going by supporters.
@@ -133,12 +177,12 @@ anything you make with them: what you make is yours. The work is kept going by s
 Ideas, questions and bug reports are welcome as [issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues).
 Building from source and how the code is laid out: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Download
+## 📦 Download
 
 The Windows installer is on the [Releases](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases) page (public
 beta). The installed app updates itself from the same page.
 
-### Code signing policy
+### 🔏 Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org). **Applied for, coming soon**: until it is granted, the installer is
@@ -149,11 +193,11 @@ unsigned.
 
 Only installers built by this repository's release workflow from a tagged commit are signed.
 
-**Privacy.** OVS sends no usage data. It connects to the internet only to check this repository for app updates and
+🔒 **Privacy.** OVS sends no usage data. It connects to the internet only to check this repository for app updates and
 to download what it needs: the models and add-ons you pick, and its own FFmpeg and Python runtime. Your agent may
 connect to its own service as you set it up.
 
-## License
+## 📜 License
 
 Open VFX Studio is licensed under the **GNU Affero General Public License v3.0 only** (AGPL-3.0-only); see
 `LICENSE`. You may use, study, change and share it. If you distribute OVS, or a changed version of it, or let people
@@ -168,7 +212,7 @@ true ("made with Open VFX Studio", "based on Open VFX Studio") is always fine. S
 Contributions: OVS does not accept code from outside; issues, ideas and bug reports are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-## How it is run
+## 🤖 How it is run
 
 Open VFX Studio is run as an agent-driven company: AI agents do the company's work, and the aim is for every role,
 chief executive, technology, marketing and finance, to be done by agents. Today Josh does the technology role with
