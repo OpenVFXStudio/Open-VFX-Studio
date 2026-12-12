@@ -9,7 +9,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest"><b>Download for Windows</b></a> ·
   <a href="https://openvfxstudio.com">Website</a> ·
   <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
   Public beta (v0.1.0)
@@ -18,6 +17,12 @@
 <p align="center">
   <a href="https://youtu.be/Vl-5X4CAQ8o"><img src="https://img.youtube.com/vi/Vl-5X4CAQ8o/maxresdefault.jpg" alt="Watch the intro video" width="720"></a>
 </p>
+
+<h3 align="center">
+  <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest">⬇ Download for Windows</a>
+</h3>
+
+<p align="center">Windows 10/11 · NVIDIA graphics card for local models · free</p>
 
 Open VFX Studio is a free, open-source video editor you and your coding agent work in together. OVS has no AI of its
 own: it works with the agent you already use (Claude Code, Codex, Gemini or a local LLM, on your own subscription or
