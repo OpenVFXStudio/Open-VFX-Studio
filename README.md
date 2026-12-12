@@ -62,16 +62,16 @@ When something looks wrong, draw on the frame: your comment goes to the agent.
 Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the timeline next to your
 footage. You change them by asking.
 
-<p align="center"><img src=".github/readme/motion-family.jpg" alt="A motion-graphics scene made in OVS" width="860"></p>
+<p align="center"><img src=".github/readme/ui-3d.jpg" alt="The OVS app as 3D glass panels, a scene written as code" width="860"></p>
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/readme/motion-today.jpg" alt="An animated diagram scene"></td>
-    <td width="50%"><img src=".github/readme/motion-cards.jpg" alt="Glass cards scene"></td>
+    <td width="50%"><img src=".github/readme/motion-family.jpg" alt="The OVS family scene"></td>
+    <td width="50%"><img src=".github/readme/motion-today.jpg" alt="The platforms diagram scene"></td>
   </tr>
 </table>
 
-<p align="center"><sub>Every motion graphic in the intro video was written by the agent in OVS.</sub></p>
+<p align="center"><sub>Scenes written as code: the app in 3D from <a href="https://openvfxstudio.com">openvfxstudio.com</a>, and two scenes from the intro video.</sub></p>
 
 ### 🧠 Local AI models
 
