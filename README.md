@@ -71,20 +71,33 @@ OVS keeps itself up to date: it downloads a new version in the background and te
 
 An agent that runs on its own (Claude Code in the terminal or its desktop app, Codex, or any MCP client) works in OVS
 through two things: the **`ovs` MCP server**, which gives it the tools, and OVS's **skills**, which tell it how to use
-them. One command sets up both. With OVS installed in the default place, in PowerShell:
+them.
 
-```powershell
-& "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect claude --yes   # Claude Code
-& "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect codex --yes    # Codex
+**The easy way: let your agent do it.** Install OVS, then send this to Claude Code or Codex:
+
+```text
+Set up Open VFX Studio for me: read https://github.com/OpenVFXStudio/Open-VFX-Studio and follow "If you are an AI agent setting this up".
 ```
 
-- **Claude Code** (CLI and desktop app): registers the `ovs` MCP server for every project and installs the skills
-  `ovs-editor`, `ovs-models` and `ovs-styles` into `~/.claude/skills/`. Run it again after an OVS update to bring the
-  skills up to date.
-- **Codex**: adds an `[mcp_servers.ovs]` block to `~/.codex/config.toml` and writes the guide to
-  `~/.codex/ovs-AGENTS.md`; reference that file from your `AGENTS.md`.
-- **Any other MCP client**: add a stdio server named `ovs` with the command `...\resources\ovs.exe` and the argument
-  `mcp`, and give the agent [`playbooks/AGENTS.md`](playbooks/AGENTS.md) to read.
+**Or run it yourself.** One command sets up both, in PowerShell, with OVS installed in the default place.
+
+For **Claude Code** (the CLI and the desktop app): registers the `ovs` MCP server for every project and installs the
+skills `ovs-editor`, `ovs-models` and `ovs-styles` into `~/.claude/skills/`. Run it again after an OVS update to bring
+the skills up to date.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect claude --yes
+```
+
+For **Codex**: adds an `[mcp_servers.ovs]` block to `~/.codex/config.toml` and writes the guide to
+`~/.codex/ovs-AGENTS.md`; reference that file from your `AGENTS.md`.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect codex --yes
+```
+
+For **any other MCP client**: add a stdio server named `ovs` with the command `...\resources\ovs.exe` and the
+argument `mcp`, and give the agent [`playbooks/AGENTS.md`](playbooks/AGENTS.md) to read.
 
 Then open your project in OVS, start a **new** session in your agent (tools and skills load when a session starts),
 and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Code outside OVS) or **Another agent
