@@ -5,7 +5,7 @@
 <h1 align="center">Open VFX Studio (OVS)</h1>
 
 <p align="center">
-  AI video, VFX and music with <b>open-source AI models</b> on your own GPU, edited by <b>your own agent</b>.
+  Make AI videos for free and edit them with <b>your own agent</b>, using <b>open-source AI models</b> on your own GPU.
 </p>
 
 <p align="center">
@@ -27,8 +27,8 @@
 
 <p align="center">🪟 Windows 10/11 · 🟢 NVIDIA graphics card for local models · 💸 free, forever</p>
 
-Open VFX Studio is a free, open-source video editor built on **open-source AI models**. Image, video, music and
-voice models run on **your own graphics card**: no extra subscription, no credits, no price per picture or per second of
+Open VFX Studio is a free, open-source app to **make AI videos and edit them**. Image, video, music and voice models
+from Hugging Face run on **your own graphics card**, with no nodes: no extra subscription, no credits, no price per picture or per second of
 video, and you can make as much as you like. Your coding agent (Claude Code, Codex, Gemini or a local LLM) picks the
 right model, installs it, runs it and edits the project with you on the same timeline.
 
@@ -41,6 +41,29 @@ right model, installs it, runs it and edits the project with you on the same tim
 </table>
 
 > 🎬 The intro video above was made in OVS itself.
+
+## 🎯 What you can make
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/game.jpg" alt="A game highlight with a title, names blurred"></td>
+    <td width="50%"><img src=".github/readme/use-animation.jpg" alt="Twelve scenes from one animated explainer"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">🎮 <b>Edit game videos</b><br>Cut a highlight, blur names and chat, add captions and a marker that follows your champion.</td>
+    <td align="center" valign="top">🖍️ <b>Make animated videos</b><br>From pictures and clips your local models generate, start to finish.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/readme/motion-today.jpg" alt="A motion graphics scene from the intro video"></td>
+    <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">🎨 <b>Motion graphics videos</b><br>Titles, charts, explainers and intros, made by your agent from a sentence.</td>
+    <td align="center" valign="top">🎵 <b>Music videos</b><br>Bring in a song your AI made; the agent cuts the video to the beat.</td>
+  </tr>
+</table>
+
+<p align="center">Also YouTube videos, Shorts, ads and promos, films and VFX shots, podcasts.</p>
 
 ## ✨ What it does
 
@@ -56,32 +79,7 @@ time, and undo everything it did in one click. No buttons to learn.
 Import footage, cut, move, add captions from the speech, blur names and chat in game clips, and render on your PC.
 When something looks wrong, draw on the frame: your comment goes to the agent.
 
-<table>
-  <tr>
-    <td width="50%"><img src=".github/readme/comment.jpg" alt="A comment drawn on the frame"></td>
-    <td width="50%"><img src=".github/readme/game.jpg" alt="A game highlight with a title, names blurred"></td>
-  </tr>
-  <tr>
-    <td align="center">✏️ Draw on the frame, the agent fixes it</td>
-    <td align="center">🎮 Game highlights: blur, captions, markers</td>
-  </tr>
-</table>
-
-### 🎬 Make something new
-
-Start from nothing. Make an animated video from pictures and clips your local models generate, or bring in a
-song your AI made and have your agent cut a music video to it, with titles and visuals that move to the beat.
-
-<table>
-  <tr>
-    <td width="50%"><img src=".github/readme/use-animation.jpg" alt="Twelve scenes from one animated explainer"></td>
-    <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
-  </tr>
-  <tr>
-    <td align="center">🖍️ Animated videos</td>
-    <td align="center">🎵 Music videos for your AI songs</td>
-  </tr>
-</table>
+<p align="center"><img src=".github/readme/comment.jpg" alt="A comment drawn on the frame" width="640"><br>✏️ Draw on the frame, the agent fixes it</p>
 
 ### 🎨 Motion graphics
 
@@ -90,14 +88,9 @@ footage. You change them by asking.
 
 <p align="center"><img src=".github/readme/ui-3d.webp" alt="The OVS app as 3D glass panels, a scene written as code" width="860"></p>
 
-<table>
-  <tr>
-    <td width="50%"><img src=".github/readme/motion-family.jpg" alt="The OVS family scene"></td>
-    <td width="50%"><img src=".github/readme/motion-today.jpg" alt="The platforms diagram scene"></td>
-  </tr>
-</table>
+<p align="center"><img src=".github/readme/motion-family.jpg" alt="The OVS family scene" width="640"></p>
 
-<p align="center"><sub>Scenes written as code: the app in 3D from <a href="https://openvfxstudio.com">openvfxstudio.com</a>, and two scenes from the intro video.</sub></p>
+<p align="center"><sub>Scenes written as code: the app in 3D from <a href="https://openvfxstudio.com">openvfxstudio.com</a>, and a scene from the intro video.</sub></p>
 
 ### 🧠 Local AI models
 
