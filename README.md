@@ -54,7 +54,7 @@ right model, installs it, runs it and edits the project with you on the same tim
     <td align="center" valign="top">🖍️ <b>Make animated videos</b><br>From pictures and clips your local models generate, start to finish.</td>
   </tr>
   <tr>
-    <td width="50%"><img src=".github/readme/motion-collage.jpg" alt="Four motion graphics scenes from the intro video"></td>
+    <td width="50%"><img src=".github/readme/ui-3d.webp" alt="The OVS app as 3D glass panels, a scene your agent wrote as code"></td>
     <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
   </tr>
   <tr>
