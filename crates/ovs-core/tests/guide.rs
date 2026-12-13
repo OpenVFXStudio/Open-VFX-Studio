@@ -94,6 +94,46 @@ async fn bring_models_in_is_the_ovs_models_skill() {
     assert_eq!(body.trim_start(), format!("{text}\n{pipelines}"));
 }
 
+/// Sound is never "something OVS cannot do": music, voices and sound effects come from a model the agent brings in
+/// with `write_model`, and no guide says otherwise or leaves the agent without the way to do it. (An agent once read
+/// "its own models make no audio", found no sound-effect model and wrote a stand-in script instead.)
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guides_say_how_to_get_sound() {
+    let core = Core::boot().await;
+    let models = core.get("/api/guide/models").await.json()["text"]
+        .as_str()
+        .unwrap()
+        .replace("\r\n", "\n");
+    let flat = models.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(!flat.contains("make no audio"), "{models}");
+    assert!(
+        !models.contains("When none fits,\n"),
+        "a sentence cut off: {models}"
+    );
+    for needed in ["sound effects", "write_model", "find_models"] {
+        assert!(models.contains(needed), "{needed} in the models guide");
+    }
+    assert!(
+        models.contains("never tell the user OVS cannot"),
+        "{models}"
+    );
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("playbooks");
+    for file in [
+        root.join("AGENTS.md"),
+        root.join("claude").join("ovs-editor").join("SKILL.md"),
+    ] {
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("Music, voices, sound effects"),
+            "{} names how to get sound",
+            file.display()
+        );
+    }
+}
+
 /// LoRAs, ControlNets and IP-Adapters: a guide topic naming each tool and the rules (verified first, the licence said
 /// to the user, a ControlNet's image is a control map, strengths, one of each, nothing adult unless the user turned it on).
 #[tokio::test(flavor = "multi_thread")]

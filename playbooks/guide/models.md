@@ -2,9 +2,13 @@
 # Making media with models
 
 Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?)` shows what can run here
-("text-to-image", "text-to-video", "speech-to-text"), installed or not, its size and inputs. Its own models make no
-audio (music, sound effects, voice; generated video has no sound). `install_model(id)` installs
-one (tell the user the download size; free reviewed models need no extra permission). When none fits,
+("text-to-image", "text-to-video", "speech-to-text"), installed or not, its size and inputs.
+`install_model(id)` installs one (tell the user the download size; free reviewed models need no extra permission).
+Music, voices, sound effects and other kinds come from models brought in with `write_model`; the ones already on this
+PC are in `list_models` (kind `audio`). When nothing installed makes what the user asks for (a sound effect, a voice,
+a kind of picture), find a model that does (`find_models`, Hugging Face) and bring it in (`write_model`, or
+`get_guide("bring-models-in")` for an image or video model), or use a file the user has: never tell the user OVS cannot
+do it, and never put a hand-made stand-in (a sound synthesized in a script) in its place unless the user asks for that.
 Before `generate`, read the model's `guide` and `promptNotes` in `list_models` and write the prompt and inputs the way
 they say (both come from the model's official documentation). When a model has no `promptNotes` (or its `guide` is
 empty), read its documentation first (the model card, the maker's prompting guide: prompt structure, length, words
