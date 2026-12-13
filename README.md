@@ -54,7 +54,7 @@ right model, installs it, runs it and edits the project with you on the same tim
     <td align="center" valign="top">🖍️ <b>Make animated videos</b><br>From pictures and clips your local models generate, start to finish.</td>
   </tr>
   <tr>
-    <td width="50%"><img src=".github/readme/motion-today.jpg" alt="A motion graphics scene from the intro video"></td>
+    <td width="50%"><img src=".github/readme/motion-chart.jpg" alt="An animated bar chart: cups served this week"></td>
     <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
   </tr>
   <tr>
@@ -86,11 +86,18 @@ When something looks wrong, draw on the frame: your comment goes to the agent.
 Titles, charts, 3D and Lottie animations, written by your agent as code and placed on the timeline next to your
 footage. You change them by asking.
 
-<p align="center"><img src=".github/readme/ui-3d.webp" alt="The OVS app as 3D glass panels, a scene written as code" width="860"></p>
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/motion-title.jpg" alt="A name title over café footage: Mia, head barista"></td>
+    <td width="50%"><img src=".github/readme/motion-hub.jpg" alt="An animated diagram of the agents that drive OVS"></td>
+  </tr>
+  <tr>
+    <td align="center">🏷️ A name title over your footage</td>
+    <td align="center">✨ An animated diagram</td>
+  </tr>
+</table>
 
-<p align="center"><img src=".github/readme/motion-family.jpg" alt="The OVS family scene" width="640"></p>
-
-<p align="center"><sub>Scenes written as code: the app in 3D from <a href="https://openvfxstudio.com">openvfxstudio.com</a>, and a scene from the intro video.</sub></p>
+<p align="center"><sub>Every motion graphic in the intro video was made this way.</sub></p>
 
 ### 🧠 Local AI models
 
