@@ -54,7 +54,7 @@ right model, installs it, runs it and edits the project with you on the same tim
     <td align="center" valign="top">🖍️ <b>Make animated videos</b><br>From pictures and clips your local models generate, start to finish.</td>
   </tr>
   <tr>
-    <td width="50%"><img src=".github/readme/motion-chart.jpg" alt="An animated bar chart: cups served this week"></td>
+    <td width="50%"><img src=".github/readme/motion-collage.jpg" alt="Four motion graphics scenes from the intro video"></td>
     <td width="50%"><img src=".github/readme/use-musicvideo.jpg" alt="A music video for an AI-made song"></td>
   </tr>
   <tr>
@@ -89,11 +89,11 @@ footage. You change them by asking.
 <table>
   <tr>
     <td width="50%"><img src=".github/readme/motion-title.jpg" alt="A name title over café footage: Mia, head barista"></td>
-    <td width="50%"><img src=".github/readme/motion-hub.jpg" alt="An animated diagram of the agents that drive OVS"></td>
+    <td width="50%"><img src=".github/readme/motion-models.jpg" alt="An animated cloud of open-source models around the Hugging Face logo"></td>
   </tr>
   <tr>
     <td align="center">🏷️ A name title over your footage</td>
-    <td align="center">✨ An animated diagram</td>
+    <td align="center">✨ An animated scene</td>
   </tr>
 </table>
 
