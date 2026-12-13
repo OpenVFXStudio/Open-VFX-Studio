@@ -97,7 +97,7 @@ footage. You change them by asking.
   </tr>
 </table>
 
-<p align="center"><sub>Both made in OVS: a title from the intro video, and a scene from an explainer about AI chips.</sub></p>
+<p align="center"><sub>A title from the intro video, and a scene from an explainer about AI chips.</sub></p>
 
 ### 🧠 Local AI models
 
