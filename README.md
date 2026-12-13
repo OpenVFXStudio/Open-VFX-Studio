@@ -51,7 +51,7 @@ right model, installs it, runs it and edits the project with you on the same tim
   </tr>
   <tr>
     <td align="center" valign="top">🎮 <b>Edit game videos</b><br>Cut a highlight, blur names and chat, add captions and a marker that follows your champion.</td>
-    <td align="center" valign="top">🖍️ <b>Make animated videos</b><br>From pictures and clips your local models generate, start to finish.</td>
+    <td align="center" valign="top">🖍️ <b>Make animated videos</b><br>From pictures and clips your local models generate, or from motion graphics your agent writes, start to finish.</td>
   </tr>
   <tr>
     <td width="50%"><img src=".github/readme/ui-3d.webp" alt="The OVS app as 3D glass panels, a scene your agent wrote as code"></td>
