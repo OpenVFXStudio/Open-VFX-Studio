@@ -89,7 +89,7 @@ footage. You change them by asking.
 <table>
   <tr>
     <td width="50%"><img src=".github/readme/motion-title.jpg" alt="A name title over café footage: Mia, head barista"></td>
-    <td width="50%"><img src=".github/readme/motion-explainer.jpg" alt="An explainer scene: a drawn Jensen Huang in a server hall, with an animated name card"></td>
+    <td width="50%"><img src=".github/readme/motion-explainer.jpg" alt="An explainer scene: a repairman soldering AI chips, with an animated caption"></td>
   </tr>
   <tr>
     <td align="center">🏷️ A name title over your footage</td>
