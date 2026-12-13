@@ -89,15 +89,15 @@ footage. You change them by asking.
 <table>
   <tr>
     <td width="50%"><img src=".github/readme/motion-title.jpg" alt="A name title over café footage: Mia, head barista"></td>
-    <td width="50%"><img src=".github/readme/motion-models.jpg" alt="An animated cloud of open-source models around the Hugging Face logo"></td>
+    <td width="50%"><img src=".github/readme/motion-explainer.jpg" alt="An explainer scene: a GPU drawn as a classroom doing millions of sums at once"></td>
   </tr>
   <tr>
     <td align="center">🏷️ A name title over your footage</td>
-    <td align="center">✨ An animated scene</td>
+    <td align="center">✨ An animated explainer</td>
   </tr>
 </table>
 
-<p align="center"><sub>Every motion graphic in the intro video was made this way.</sub></p>
+<p align="center"><sub>Both made in OVS: a title from the intro video, and a scene from an explainer about AI chips.</sub></p>
 
 ### 🧠 Local AI models
 
