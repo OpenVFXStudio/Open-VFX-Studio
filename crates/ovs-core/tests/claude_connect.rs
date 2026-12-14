@@ -286,3 +286,52 @@ async fn the_route_reports_the_state_and_refuses_agents() {
         .await;
     assert_eq!(r.status, 403, "{}", r.text());
 }
+
+/// An OVS update brings new skill text, but the installed copy stayed old until the user pressed Connect again: an
+/// agent then read a skill with no word of music or sound effects and told the user OVS cannot make them (2026-12-14).
+/// When OVS starts on a PC connected before, it brings every skill up to date by itself (old copies kept as .bak),
+/// without touching Claude Code's config.
+#[test]
+fn starting_ovs_brings_the_installed_skills_up_to_date() {
+    let tmp = Tmp::new("ovs-claude-home-");
+    let launch = setup(tmp.path()).launch;
+    user_config(
+        tmp.path(),
+        Some(json!({ "type": "stdio", "command": launch.command, "args": launch.args })),
+    );
+    let config_before = std::fs::read_to_string(tmp.path().join(".claude.json")).unwrap();
+    let p = skill_path(tmp.path());
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, "an old ovs-editor skill").unwrap();
+    let s = setup(tmp.path());
+    let done = claude_connect::refresh_skills(&s);
+    assert_eq!(
+        done,
+        vec!["ovs-editor".to_string(), "ovs-models".to_string()]
+    );
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), SKILL);
+    assert_eq!(
+        std::fs::read_to_string(p.with_file_name("SKILL.md.bak")).unwrap(),
+        "an old ovs-editor skill"
+    );
+    assert_eq!(
+        std::fs::read_to_string(named_skill(tmp.path(), "ovs-models")).unwrap(),
+        MODELS
+    );
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join(".claude.json")).unwrap(),
+        config_before
+    );
+    assert!(claude_connect::refresh_skills(&s).is_empty());
+}
+
+/// A PC that never connected Claude Code gets nothing: connecting stays the user's choice.
+#[test]
+fn starting_ovs_installs_nothing_where_claude_code_was_never_connected() {
+    let tmp = Tmp::new("ovs-claude-home-");
+    user_config(tmp.path(), None);
+    let s = setup(tmp.path());
+    assert!(claude_connect::refresh_skills(&s).is_empty());
+    assert!(!skill_path(tmp.path()).exists());
+    assert!(!named_skill(tmp.path(), "ovs-models").exists());
+}

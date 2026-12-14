@@ -515,10 +515,18 @@ pub async fn run_core(
     stop: impl Future<Output = ()>,
     listening: impl FnOnce(u16),
 ) -> R<()> {
+    let home = opts.ovs_home.clone().unwrap_or_else(ovs_home);
     let core = start_core(opts)
         .await
         .map_err(|e| CliError::Usage(e.to_string()))?;
     listening(core.port);
+    // Bring the Claude Code skills up to date for this OVS (a PC connected before only). Only the user's own OVS, the
+    // one on ~/.ovs (the desktop app passes it as OVS_HOME): an instance on another home (tests, checks) leaves the
+    // user's Claude Code alone.
+    let default_home = std::env::home_dir().map(|h| h.join(".ovs"));
+    if default_home.is_some_and(|d| same_dir(&d, &home)) {
+        tokio::task::spawn_blocking(ovs_core::claude_connect::refresh_this_pc);
+    }
     // Asked to stop, or the core stopped itself (Restart core): either way shut down and exit.
     tokio::select! {
         _ = stop => {}
@@ -527,6 +535,16 @@ pub async fn run_core(
     core.shutdown()
         .await
         .map_err(|e| CliError::Usage(e.to_string()))
+}
+
+/// The same folder, as Windows compares paths (slashes, case, a trailing separator).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let n = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/");
+        let s = s.trim_end_matches('/').to_string();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    n(a) == n(b)
 }
 
 async fn read_ops_input(file: &Path) -> R<String> {

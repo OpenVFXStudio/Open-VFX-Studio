@@ -240,19 +240,7 @@ pub fn connect(s: &ClaudeSetup, cli: Option<&Path>, exec: &mut Exec) -> Result<S
             how.push_str("added to Claude Code's user config (~/.claude.json)");
         }
     }
-    let mut installed: Vec<&str> = Vec::new();
-    for (name, text) in &s.skills {
-        if skill_state(&s.home, name, text) == "ok" {
-            continue;
-        }
-        let p = skill_path(&s.home, name);
-        if p.is_file() {
-            let _ = std::fs::copy(&p, p.with_file_name("SKILL.md.bak"));
-        }
-        std::fs::create_dir_all(p.parent().unwrap_or(&s.home)).map_err(|e| e.to_string())?;
-        std::fs::write(&p, text).map_err(|e| e.to_string())?;
-        installed.push(name);
-    }
+    let installed = install_skills(s)?;
     if let Some((last, rest)) = installed.split_last() {
         if !how.is_empty() {
             how.push_str("; ");
@@ -264,6 +252,53 @@ pub fn connect(s: &ClaudeSetup, cli: Option<&Path>, exec: &mut Exec) -> Result<S
         });
     }
     Ok(how)
+}
+
+/// Writes each shipped skill that is not up to date (an edited or old copy kept as its `SKILL.md.bak`): their names.
+fn install_skills(s: &ClaudeSetup) -> Result<Vec<String>, String> {
+    let mut installed = Vec::new();
+    for (name, text) in &s.skills {
+        if skill_state(&s.home, name, text) == "ok" {
+            continue;
+        }
+        let p = skill_path(&s.home, name);
+        if p.is_file() {
+            let _ = std::fs::copy(&p, p.with_file_name("SKILL.md.bak"));
+        }
+        std::fs::create_dir_all(p.parent().unwrap_or(&s.home)).map_err(|e| e.to_string())?;
+        std::fs::write(&p, text).map_err(|e| e.to_string())?;
+        installed.push(name.clone());
+    }
+    Ok(installed)
+}
+
+/// At start: on a PC where Claude Code was connected before (OVS's MCP entry or any of its skills is there), brings
+/// every skill up to date, so an agent never reads an older OVS's skill (one that knew nothing of sound models made
+/// agents tell users OVS cannot make music or sound effects). Claude Code's config is left alone; a PC never
+/// connected gets nothing. The names it wrote; a failure writes what it can and is only logged.
+pub fn refresh_skills(s: &ClaudeSetup) -> Vec<String> {
+    let connected = mcp_state(s) != "missing"
+        || s.skills
+            .iter()
+            .any(|(name, _)| skill_path(&s.home, name).is_file());
+    if !connected {
+        return Vec::new();
+    }
+    match install_skills(s) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ovs core: could not bring the Claude Code skills up to date: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// [`refresh_skills`] for this OVS (its home, binary and playbooks).
+pub fn refresh_this_pc() -> Vec<String> {
+    match this_setup() {
+        Ok(s) => refresh_skills(&s),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The `claude` CLI: on PATH, else where its installers put it.
