@@ -33,16 +33,17 @@ light, camera.
 - The user named a model, or a look you use names one: take it.
 - The user already chose one earlier in this conversation: keep it for the rest of this conversation, so the shots
   match, without asking again.
-- Several of that kind are installed: compare what each one's `guide` says it is good at with the job (photo,
-  illustration, lettering, a style a LoRA gives) and take the one that fits.
-- Only the model OVS ships for that kind is installed (Z-Image Turbo for pictures on a new OVS), and nothing above
-  decides: before using it, look for the newest models of that kind on Hugging Face (`find_models`, newest and most
-  downloaded first) and judge two or three with `inspect_model` (release date, licence, how good it is by its card or a
-  public leaderboard, the version that fits this GPU and its size). Then ask the user in your chat reply, one short
-  message: the shipped model and the candidates, each in a line, which one you suggest and why. For example: "Only
-  Z-Image Turbo is installed. Newer: Qwen-Image 2512 (better at lettering, 18 GB in the version that fits your GPU)
-  and FLUX 3 Klein (12 GB). I suggest Qwen-Image 2512. Use Z-Image Turbo as it is, or install Qwen-Image?" Nothing
-  downloads before the user answers.
+- Otherwise ask, every new conversation. OVS has no default model: never take one only because it is installed,
+  verified or listed first. Look at what is installed for that kind (`list_models`) and at what is new and in use on
+  Hugging Face: `find_models(capability, sort: "trending")` first (new models people use now), then
+  `find_models(capability, sort: "newest")` (the latest, only ones people have started to like). Judge by
+  `createdAt`, `likes` and `downloads` (a new model has few downloads yet; a re-upload or a finetune of an older
+  model is not a newer model), and judge two or three with `inspect_model`: how new it is, its licence, how good it is (its card, a
+  public leaderboard), what it is good at (photo, illustration, lettering, a style), and the version that fits this
+  GPU with its size. Then ask the user in your chat reply, one short message: the installed ones and the newer
+  candidates, each in a line, which one you suggest and why. For example: "Installed: Z-Image Turbo (fast photos).
+  Newer: Qwen-Image 2512 (better at lettering, 18 GB in the version that fits your GPU) and FLUX 3 Klein (12 GB). I
+  suggest Qwen-Image 2512 for this poster. Which one?" Nothing downloads before the user answers.
 - Say which model you use in your chat reply when you start, in a few words ("Making it with FLUX 3 Klein: it draws
   lettering better").
 

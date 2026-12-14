@@ -31,6 +31,7 @@ fn model(id: &str, tag: Option<&str>, license: &str, gated: bool, base: &[&str])
         downloads: 1000,
         likes: 0,
         last_modified: None,
+        created_at: None,
         base_model: base.iter().map(|s| s.to_string()).collect(),
         tags: vec![],
     }

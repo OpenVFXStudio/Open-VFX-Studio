@@ -3045,8 +3045,9 @@ async fn an_install_from_before_families_counts_as_bf16() {
             .iter()
             .any(|(_, a, _)| a.contains(&"fetch".to_string()))
     );
-    // nvidia-smi says no usage here, so the run plans with the 24 GB card less the 1 GB margin: everything bf16
-    // (8.0 + 12.5 + 0.4 = 20.9 GB) fits on the GPU.
+    // nvidia-smi says no usage here, so the run plans with the 24 GB card less the 1 GB margin (23 GB): everything bf16
+    // (8.0 + 12.5 + 0.4 = 20.9 GB) would leave 2.1 GB, less than the 2.3 GB kept free to compute in, so the transformer
+    // takes its fp8 variant (cast from the same files, installed) and everything is on the GPU.
     let run: Value = calls
         .iter()
         .filter(|(_, a, _)| a.last().map(String::as_str) == Some("engine"))
@@ -3057,7 +3058,7 @@ async fn an_install_from_before_families_counts_as_bf16() {
         run["pick"],
         json!({
             "text_encoder": {"variant": "bf16", "place": "gpu"},
-            "transformer": {"variant": "bf16", "place": "gpu"},
+            "transformer": {"variant": "fp8", "place": "gpu"},
             "vae": {"variant": "bf16", "place": "gpu"}
         }),
         "{run}"

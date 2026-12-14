@@ -151,9 +151,9 @@ async fn the_guides_say_how_to_get_sound() {
     }
 }
 
-/// A new OVS has only the model it ships for pictures, and agents took Z-Image Turbo every time without looking at
-/// newer ones (the user, 2026-12-14). With only the shipped model of a kind and no choice yet in this conversation, the
-/// agent compares it with the newest models on Hugging Face and asks; the answer holds for the rest of the chat; a
+/// Agents took Z-Image Turbo every time without looking at newer models (the user, 2026-12-14: "OVS should have no
+/// default model"). With no choice yet in this conversation, the agent compares the installed models with the newest
+/// on Hugging Face and asks; the answer holds for the rest of the chat; a
 /// project's style decides by its needs, and a saved style records the models picked.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_guides_say_how_to_choose_a_model() {
@@ -166,8 +166,8 @@ async fn the_guides_say_how_to_choose_a_model() {
         .join(" ");
     for needed in [
         "Choosing a model",
-        "Only the model OVS ships",
-        "newest",
+        "OVS has no default model",
+        "sort: \"newest\"",
         "ask the user",
         "rest of this conversation",
         "the style's needs",
@@ -198,6 +198,38 @@ async fn the_guides_say_how_to_choose_a_model() {
         styles.contains("the models the user picked in this conversation"),
         "a saved style records the models picked"
     );
+}
+
+/// "Make an animation" can mean motion graphics written as code or a clip from a video model (the user, 2026-12-14):
+/// the agent takes the one the words or the style say, else asks in its reply with what each is good at, and may mix
+/// them; the choice holds for the rest of the conversation.
+#[test]
+fn the_guides_say_how_to_make_an_animation() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("playbooks");
+    for file in [
+        root.join("AGENTS.md"),
+        root.join("claude").join("ovs-editor").join("SKILL.md"),
+    ] {
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        for needed in [
+            "An animation: code or a video model",
+            "motion graphics",
+            "video model",
+            "the style",
+            "ask the user",
+            "both",
+            "rest of this conversation",
+        ] {
+            assert!(text.contains(needed), "{needed} in {}", file.display());
+        }
+    }
 }
 
 /// LoRAs, ControlNets and IP-Adapters: a guide topic naming each tool and the rules (verified first, the licence said

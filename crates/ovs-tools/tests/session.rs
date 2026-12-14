@@ -193,6 +193,20 @@ impl Core for FakeCore {
                 "cards": [{"id": "hf--a--b", "name": "b", "kind": "lora", "verified": false}],
                 "hfFailed": false
             }),
+            p if p.starts_with("/api/models/store") && p.contains("sort=newest") => {
+                json!({"cards": [
+                    {"id": "verified-old", "source": "verified", "verdict": {"status": "installable"},
+                     "downloads": 900000, "createdAt": "2025-11-26T00:00:00.000Z"},
+                    {"id": "hf--a--newest", "source": "hf", "verdict": {"status": "installable"},
+                     "downloads": 120, "likes": 300, "createdAt": "2026-12-10T00:00:00.000Z"},
+                    {"id": "hf--someone--reupload-today", "source": "hf", "verdict": {"status": "installable"},
+                     "downloads": 0, "likes": 0, "createdAt": "2026-12-14T00:00:00.000Z"},
+                    {"id": "hf--a--newer-too-big", "source": "hf", "verdict": {"status": "tooBig", "reasons": {}},
+                     "downloads": 50, "likes": 40, "createdAt": "2026-12-12T00:00:00.000Z"},
+                    {"id": "hf--a--mid", "source": "hf", "verdict": {"status": "installable"},
+                     "downloads": 4000, "likes": 25, "createdAt": "2026-08-01T00:00:00.000Z"}
+                ]})
+            }
             p if p.starts_with("/api/models/store") => json!({"cards": [
                 {"id": "hissy", "source": "agent", "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
                 {"id": "clean", "source": "agent", "verdict": {"status": "ready"}}
@@ -482,6 +496,27 @@ async fn pending_edits_say_when_the_user_pressed_stop() {
 
 /// An agent-made model that loads its decoder in half precision carries the store's note to the agent, in
 /// list_models and find_models alike; one without a note gets none.
+/// A real agent asked for a picture on a new OVS took the first model list_models showed (Z-Image Turbo, not even
+/// installed) without reading the guide (2026-12-14). OVS has no default model: list_models itself says how to choose,
+/// so an agent sees it at the moment it picks.
+#[tokio::test]
+async fn list_models_says_how_to_choose_a_model() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s.call(&core, "list_models", Map::new()).await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+    let how = v["choosing"].as_str().unwrap_or_else(|| panic!("{v}"));
+    for needed in [
+        "no default model",
+        "sort: \"newest\"",
+        "ask the user",
+        "style",
+    ] {
+        assert!(how.contains(needed), "{needed}: {how}");
+    }
+}
+
 #[tokio::test]
 async fn model_tools_pass_on_a_models_note() {
     let core = FakeCore::default();
@@ -511,6 +546,59 @@ async fn model_tools_pass_on_a_models_note() {
         );
         assert!(model("clean").get("note").is_none(), "{tool}: {v}");
     }
+}
+
+/// "Look for the newest models" (the user, 2026-12-14): find_models with sort "newest" asks the store for Hugging
+/// Face's newest first and keeps that order among the ones that run here (no verified-first, no most-downloaded
+/// first), each with the date it was made and its likes. A repository nobody has liked yet (a re-upload of the day)
+/// is left out: a real agent saw only those and went back to the verified model (2026-12-14).
+#[tokio::test]
+async fn find_models_can_list_the_newest_first() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "find_models",
+            args(json!({"capability": "text-to-image", "sort": "newest"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let sent = core.sent();
+    assert!(
+        sent.iter().any(|(_, p, _)| p.contains("sort=newest")),
+        "{sent:?}"
+    );
+    let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+    let ids: Vec<&str> = v["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        vec![
+            "hf--a--newest",
+            "hf--a--mid",
+            "verified-old",
+            "hf--a--newer-too-big"
+        ]
+    );
+    assert_eq!(v["models"][0]["createdAt"], "2026-12-10T00:00:00.000Z");
+    assert_eq!(v["models"][0]["likes"], 300);
+    // Judged by its full size, a model too big for this GPU may still have a quantized version that fits: a real agent
+    // called two new models slow and left them (2026-12-14).
+    let big = v["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "hf--a--newer-too-big")
+        .unwrap();
+    assert!(
+        big["why"].as_str().unwrap().contains("inspect_model"),
+        "{big}"
+    );
 }
 
 fn text_of(r: &ovs_tools::CallToolResult) -> String {

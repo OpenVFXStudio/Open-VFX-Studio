@@ -86,6 +86,7 @@ async fn store_list(State(app): State<AppState>, uri: axum::http::Uri) -> J {
             .and_then(|p| p.parse().ok())
             .unwrap_or(0)
             .min(50),
+        sort: super::hub::Sort::parse(text("sort")?.as_deref()),
     };
     Ok(Json(super::store::store(&app.models, &query).await))
 }

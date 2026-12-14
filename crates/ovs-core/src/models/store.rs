@@ -42,6 +42,8 @@ pub struct StoreQuery {
     pub no_hf: bool,
     /// Which page of Hugging Face results (0 first): a later page has only Hugging Face's next models.
     pub page: usize,
+    /// The order of Hugging Face's results: most downloaded (default), newest, or trending.
+    pub sort: super::hub::Sort,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,6 +67,12 @@ pub struct Card {
     /// What the licence allows, from OVS's one table ([`crate::licence`]): the studio shows this.
     pub label: crate::licence::Label,
     pub downloads: Option<u64>,
+    /// When a Hugging Face model's repository was made: how new it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    /// A Hugging Face model's likes: how much people think of it (a new one has few downloads yet).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub likes: Option<u64>,
     pub remote_code: bool,
     pub verdict: Verdict,
     /// A family model: the variant of each part this PC would install (part -> variant id).
@@ -613,6 +621,8 @@ pub(crate) fn recipe_card_with(
         commercial: Some(r.commercial),
         label: crate::licence::recipe_label(r),
         downloads: None,
+        created_at: None,
+        likes: None,
         remote_code: r.remote_code,
         verdict: verdict(&c, sys),
         variants: family.map(|f| super::variants::install_plan(&f, sys, prefs).picks),
@@ -719,6 +729,8 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
             p.repo.model.license_name.as_deref(),
         ),
         downloads: Some(p.repo.model.downloads),
+        created_at: p.repo.model.created_at.clone(),
+        likes: Some(p.repo.model.likes),
         remote_code: p.remote_code,
         verdict: verdict(&c, sys),
         variants: None,
@@ -910,6 +922,7 @@ async fn hf_cards(
     capability: Option<&str>,
     sys: &SystemInfo,
     page: usize,
+    sort: hub::Sort,
 ) -> Result<(Vec<Card>, usize, bool), String> {
     // Hugging Face's search has no offset: ask for every page up to this one and keep this one's models.
     let limit = HF_LIMIT * (page + 1);
@@ -922,11 +935,13 @@ async fn hf_cards(
         // A runner with no search (one only OVS's own recipes use, e.g. pose) has nothing on Hugging Face either.
         match runners::for_capability(cap) {
             Some(r) if !r.search.is_empty() => {
-                found = hub::search(m.fetch.clone(), q, Some(r.search), limit).await?;
+                found = hub::search_by(m.fetch.clone(), q, Some(r.search), limit, sort).await?;
                 more = found.len() >= limit;
             }
             None if !q.trim().is_empty() || hf_task_without_runner(cap).is_some() => {
-                found = hub::search(m.fetch.clone(), q, hf_task_without_runner(cap), limit).await?;
+                found =
+                    hub::search_by(m.fetch.clone(), q, hf_task_without_runner(cap), limit, sort)
+                        .await?;
                 more = found.len() >= limit;
             }
             _ => return Ok((Vec::new(), 0, false)),
@@ -934,10 +949,10 @@ async fn hf_cards(
     } else {
         // Words for what a model does ("background") also find that kind of model by its tag, first.
         if let Some(r) = runners::for_words(q).filter(|r| !r.search.is_empty()) {
-            found = hub::search(m.fetch.clone(), "", Some(r.search), limit).await?;
+            found = hub::search_by(m.fetch.clone(), "", Some(r.search), limit, sort).await?;
             more = found.len() >= limit;
         }
-        let words = hub::search(m.fetch.clone(), q, None, limit).await?;
+        let words = hub::search_by(m.fetch.clone(), q, None, limit, sort).await?;
         more |= words.len() >= limit;
         for f in words {
             if !found.iter().any(|x: &hub::HfModel| x.id == f.id) {
@@ -1002,7 +1017,7 @@ pub async fn store(m: &Models, q: &StoreQuery) -> Value {
     let want_hf =
         src == Some("hf") || (src.is_none() && (!q.q.trim().is_empty() || q.capability.is_some()));
     if want_hf && !q.verified_only && !q.no_hf {
-        match hf_cards(m, &q.q, q.capability.as_deref(), &sys, q.page).await {
+        match hf_cards(m, &q.q, q.capability.as_deref(), &sys, q.page, q.sort).await {
             Ok((found, missing, more)) => {
                 hf_missing = missing;
                 hf_more = more;

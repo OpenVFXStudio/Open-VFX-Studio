@@ -220,6 +220,7 @@ fn model_of(id: &str, tags: &[&str]) -> HfModel {
         downloads: 0,
         likes: 0,
         last_modified: None,
+        created_at: None,
         base_model: vec![],
         tags: tags.iter().map(|s| s.to_string()).collect(),
     }

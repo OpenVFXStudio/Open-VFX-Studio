@@ -952,12 +952,27 @@ fn model_card(m: &Value) -> Value {
         "unsupportedHere" => "does not run on this PC".to_string(),
         _ => "OVS cannot run this kind of model yet".to_string(),
     };
+    // A Hugging Face model is judged at its full size here; its quantized versions may fit (a real agent left two new
+    // models as "slow" without looking, 2026-12-14).
+    let why = if m["source"] == "hf" && matches!(status, "slow" | "tooBig") {
+        format!(
+            "{why}; judged at full size: inspect_model(repo) finds smaller (quantized) versions that may fit"
+        )
+    } else {
+        why
+    };
     let mut out = json!({
         "id": m["id"], "name": m["name"], "summary": m["summary"], "source": m["source"], "repo": m["repo"],
         "kind": m["kind"], "capabilities": m["capabilities"], "status": status, "why": why,
         "sizeGb": m["sizeGb"], "vramGb": m["vramGb"], "license": m["license"], "commercial": m["commercial"],
         "downloads": m["downloads"], "remoteCode": m["remoteCode"],
     });
+    if let Some(n) = m["likes"].as_u64() {
+        out["likes"] = json!(n);
+    }
+    if let Some(at) = m["createdAt"].as_str() {
+        out["createdAt"] = json!(at);
+    }
     with_note(&mut out, m);
     out
 }
@@ -978,6 +993,18 @@ pub const WHAT_OVS_MAKES: &str = concat!(
     "For anything else (music, sound effects, voice, other kinds), make a model work on this PC with write_model ",
     "(the user is asked first), or use an audio file or other file the user has (import_media)."
 );
+
+/// The likes a new Hugging Face repository needs to be listed by `find_models(sort: "newest")`.
+const MIN_NEW_LIKES: u64 = 5;
+
+/// How to choose a model, sent with every `list_models`: an agent reads it at the moment it picks one (a real agent
+/// took the first model listed without reading the guide, 2026-12-14). The whole rule: `get_guide("models")`.
+const CHOOSING: &str = "OVS has no default model: do not take one because it is listed, installed or verified. \
+    For the first picture, video or voice of a kind in a conversation: a style the project uses decides (its needs); \
+    else a model the user named or a look's; else one the user chose earlier in this conversation. Otherwise compare \
+    what is installed with what is new and in use for that kind (find_models(capability, sort: \"trending\") \
+    first, then sort: \"newest\"; judge by createdAt, likes and downloads; inspect_model for two or three), then ask the user in your chat reply which one to use, \
+    with your suggestion and why, before anything downloads. get_guide(\"models\"), Choosing a model.";
 
 /// The note `find_models` adds when none of the models it found can run in OVS (or it found none).
 fn find_note(models: &[Value]) -> Option<String> {
@@ -2116,7 +2143,7 @@ impl ToolSession {
                         out
                     })
                     .collect();
-                let mut out = json!({ "gpu": r["gpu"], "models": models });
+                let mut out = json!({ "gpu": r["gpu"], "choosing": CHOOSING, "models": models });
                 if !detectors.is_empty() {
                     out["controlDetectors"] = json!(detectors);
                     out["controlDetectorsNote"] = json!(
@@ -2127,7 +2154,12 @@ impl ToolSession {
             }
             "find_models" => {
                 let mut q = Vec::new();
-                for (arg, key) in [("capability", "capability"), ("query", "q"), ("source", "source")] {
+                for (arg, key) in [
+                    ("capability", "capability"),
+                    ("query", "q"),
+                    ("source", "source"),
+                    ("sort", "sort"),
+                ] {
                     if let Some(v) = arg_str(a, arg).filter(|s| !s.is_empty()) {
                         q.push(format!("{key}={}", enc(&v)));
                     }
@@ -2136,16 +2168,34 @@ impl ToolSession {
                     .request("GET", &format!("/api/models/store?{}", q.join("&")), None)
                     .await?;
                 let mut cards: Vec<Value> = r["cards"].as_array().cloned().unwrap_or_default();
-                cards.sort_by_key(|m| {
-                    let verified = m["source"] != "verified";
-                    let fit = match m["verdict"]["status"].as_str() {
-                        Some("ready") => 0,
-                        Some("installable") => 1,
-                        Some("slow") => 2,
-                        _ => 3,
-                    };
-                    (verified, fit, std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
-                });
+                let fit = |m: &Value| match m["verdict"]["status"].as_str() {
+                    Some("ready") => 0,
+                    Some("installable") => 1,
+                    Some("slow") => 2,
+                    _ => 3,
+                };
+                match arg_str(a, "sort").as_deref() {
+                    // Newest first among the ones that run here; verified ones get no head start. A Hugging Face
+                    // repository nobody has liked yet (a re-upload of the day) is left out: a real agent saw only
+                    // those and went back to the verified model (2026-12-14).
+                    Some("newest") => {
+                        cards.retain(|m| {
+                            m["source"] != "hf" || m["likes"].as_u64().unwrap_or(0) >= MIN_NEW_LIKES
+                        });
+                        cards.sort_by_key(|m| {
+                            (
+                                fit(m),
+                                std::cmp::Reverse(m["createdAt"].as_str().map(str::to_string)),
+                            )
+                        })
+                    }
+                    // Hugging Face's trending order, kept among the ones that run here.
+                    Some("trending") => cards.sort_by_key(|m| fit(m)),
+                    _ => cards.sort_by_key(|m| {
+                        let verified = m["source"] != "verified";
+                        (verified, fit(m), std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
+                    }),
+                }
                 let models: Vec<Value> = cards.iter().map(model_card).collect();
                 let mut out = json!({ "system": r["system"], "models": models });
                 if let Some(n) = find_note(&models) {

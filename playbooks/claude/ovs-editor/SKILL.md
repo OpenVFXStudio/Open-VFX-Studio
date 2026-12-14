@@ -73,7 +73,7 @@ Edit (all accept optional `sequence`, default the main one):
 - `begin_run(description)`, `end_run(runId?)`, `undo_run(runId, force?)`: `begin_run` returns the run id. Several runs can be open at once (subagents in parallel); then pass `runId` to every edit tool and to `end_run` (also to `import_media` and `generate`, whose results belong to the run too).
 
 Making media with local models: `list_models`, `find_models`, `install_model`, `install_hf_model`, `generate`, and
-`write_model` to make a model OVS cannot run yet work. Read `get_guide("models")` before using them. Which model to use (the style's, the user's choice in this conversation, or, when only the one OVS ships is installed, ask the user after comparing it with the newest on Hugging Face): `get_guide("models")`, Choosing a model. Music, voices, sound effects and any other kind come from a model you bring in with `write_model` when none on this PC makes it: never tell the user OVS cannot do it, and never fake it with a hand-made script. Before you write a prompt for a model, read its `guide` and `promptNotes` in `list_models`. When it has no `promptNotes`, read its official documentation first (the model card, the maker's prompting guide) and save what it says about prompting with `set_model_guide(model, notes)`, with the link, so every agent after you has it. To bring a
+`write_model` to make a model OVS cannot run yet work. Read `get_guide("models")` before using them. Which model makes a picture, video or voice: OVS has no default model. A style the project uses decides (its needs); else a model the user named or a look's; else one the user chose earlier in this conversation. Otherwise, before the first one of a kind in a conversation, compare what is installed with what is new and in use for that kind (`find_models(capability, sort: "trending")`, then `sort: "newest"`; `inspect_model`) and ask the user in your chat reply which one to use, with your suggestion; nothing downloads before the answer (`get_guide("models")`, Choosing a model). Music, voices, sound effects and any other kind come from a model you bring in with `write_model` when none on this PC makes it: never tell the user OVS cannot do it, and never fake it with a hand-made script. Before you write a prompt for a model, read its `guide` and `promptNotes` in `list_models`. When it has no `promptNotes`, read its official documentation first (the model card, the maker's prompting guide) and save what it says about prompting with `set_model_guide(model, notes)`, with the link, so every agent after you has it. To bring a
 Hugging Face image or video model in (or to say whether one runs on this PC), read `get_guide("bring-models-in")`
 (the ovs-models skill) first: `inspect_model` judges it for this PC, then `install_hf_model` with a `version` or
 `write_family` wires it. OVS keeps a model loaded after its first generation, so only the first is slow: several in a
@@ -95,6 +95,16 @@ Several steps that need each other (mask → subject on top → render), or anyt
 Edit tools send, as `expect`, the `version` of the item you last saw (from `get_timeline` or from your own previous edit's `touched`), so you do not pass it. If the user changed the item since you last looked, the edit fails with the stale/locked message above instead of overwriting their change: call `get_timeline`, look at what they did, and decide again. An item you never looked at is read fresh. After `undo_run`, call `get_timeline` before editing the same items again.
 
 ## Scenes
+
+**An animation: code or a video model.** "Make an animation" can mean two things: motion graphics written as code
+(a scene: crisp text, logos, charts, shapes, exact timing, changed to the frame, no download, renders at once; it does
+not look like filmed footage) or a clip from a video model (real-looking people, places and movement; minutes per
+clip, a model to download, lettering often comes out garbled, hard to change one detail). Take the one the user's
+words say ("motion graphics", "a title animation", "with code"; "AI video", "realistic", "with a video model"), or the
+one the style the project uses says. Otherwise ask the user in your chat reply before you start, one line for each:
+code, a video model, or both (a video model's clip with text and graphics written as code on top, often the best),
+with the one you suggest for this job and why. The answer holds for the rest of this conversation. Choosing a video
+model then follows Choosing a model (`get_guide("models")`).
 
 A scene is motion graphics as code (a title, lower third, chart, caption style, 3D shot, transition), rendered frame by
 frame and transparent by default, so it sits on a video track above footage. Scenes are HTML pages by default, or React

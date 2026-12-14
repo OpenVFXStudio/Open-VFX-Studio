@@ -1106,7 +1106,7 @@
     },
     {
       "name": "find_models",
-      "description": "Finds models for this PC: the ones OVS verified and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) and its size, licence and whether it runs code from its download. Verified first, then what fits. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
+      "description": "Finds models for this PC: the ones OVS verified and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) and its size, licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -1123,6 +1123,14 @@
               "installed",
               "verified",
               "hf"
+            ]
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "downloads",
+              "newest",
+              "trending"
             ]
           }
         },

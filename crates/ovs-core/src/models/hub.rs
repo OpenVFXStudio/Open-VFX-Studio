@@ -22,6 +22,8 @@ pub struct HfModel {
     pub downloads: u64,
     pub likes: u64,
     pub last_modified: Option<String>,
+    /// When the repository was made (Hugging Face's `createdAt`): how new the model is.
+    pub created_at: Option<String>,
     /// The repositories this one was made from (`cardData.base_model`, one name or a list).
     pub base_model: Vec<String>,
     pub tags: Vec<String>,
@@ -62,6 +64,7 @@ fn model_of(v: &Value) -> Option<HfModel> {
         downloads: v["downloads"].as_u64().unwrap_or(0),
         likes: v["likes"].as_u64().unwrap_or(0),
         last_modified: v["lastModified"].as_str().map(str::to_string),
+        created_at: v["createdAt"].as_str().map(str::to_string),
         base_model: match &v["cardData"]["base_model"] {
             Value::String(s) => vec![s.clone()],
             Value::Array(a) => a
@@ -200,6 +203,48 @@ pub async fn search(
     search_filtered(fetch, q, tag.as_slice(), limit).await
 }
 
+/// The order Hugging Face lists models in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    /// Most downloaded first.
+    #[default]
+    Downloads,
+    /// Newest first (when the repository was made).
+    Newest,
+    /// What people use most right now (Hugging Face's trending).
+    Trending,
+}
+
+impl Sort {
+    /// `newest`, `trending`; anything else (or none) is most downloaded.
+    pub fn parse(s: Option<&str>) -> Sort {
+        match s {
+            Some("newest") => Sort::Newest,
+            Some("trending") => Sort::Trending,
+            _ => Sort::Downloads,
+        }
+    }
+
+    fn param(self) -> &'static str {
+        match self {
+            Sort::Downloads => "downloads",
+            Sort::Newest => "createdAt",
+            Sort::Trending => "trendingScore",
+        }
+    }
+}
+
+/// [`search`] in another order.
+pub async fn search_by(
+    fetch: Arc<dyn Fetch>,
+    q: &str,
+    tag: Option<&str>,
+    limit: usize,
+    sort: Sort,
+) -> Result<Vec<HfModel>, String> {
+    search_sorted(fetch, q, tag.as_slice(), limit, sort).await
+}
+
 /// Models matching `q` and every one of `filters` (each a `filter=` of the Hub API: a tag such as `controlnet`, or
 /// `base_model:adapter:<repo>`), most downloaded first.
 pub async fn search_filtered(
@@ -208,8 +253,19 @@ pub async fn search_filtered(
     filters: &[&str],
     limit: usize,
 ) -> Result<Vec<HfModel>, String> {
+    search_sorted(fetch, q, filters, limit, Sort::Downloads).await
+}
+
+async fn search_sorted(
+    fetch: Arc<dyn Fetch>,
+    q: &str,
+    filters: &[&str],
+    limit: usize,
+    sort: Sort,
+) -> Result<Vec<HfModel>, String> {
     let mut url = format!(
-        "{HF}/api/models?sort=downloads&limit={limit}&expand[]=gated&expand[]=library_name&expand[]=downloads&expand[]=likes&expand[]=lastModified&expand[]=cardData&expand[]=pipeline_tag&expand[]=tags"
+        "{HF}/api/models?sort={}&limit={limit}&expand[]=gated&expand[]=library_name&expand[]=downloads&expand[]=likes&expand[]=lastModified&expand[]=createdAt&expand[]=cardData&expand[]=pipeline_tag&expand[]=tags",
+        sort.param()
     );
     if !q.trim().is_empty() {
         url.push_str(&format!("&search={}", enc(q.trim())));
@@ -550,6 +606,41 @@ mod tests {
         assert_eq!(HUB_TIMEOUT, std::time::Duration::from_secs(10));
         // An account's metadata read waits as long as an anonymous one.
         assert_eq!(crate::agent_install::BEARER_READ_TIMEOUT, HUB_TIMEOUT);
+    }
+
+    /// Newest first asks Hugging Face to sort by when a repository was made, and each model keeps that date;
+    /// trending asks for its trending order.
+    #[tokio::test]
+    async fn newest_and_trending_ask_hugging_face_for_their_order() {
+        let f = Arc::new(Canned(vec![
+            (
+                "sort=createdAt",
+                Ok(
+                    json!([{"id": "a/new", "pipeline_tag": "text-to-image", "downloads": 5,
+                           "createdAt": "2026-12-10T00:00:00.000Z"}]),
+                ),
+            ),
+            (
+                "sort=trendingScore",
+                Ok(json!([{"id": "a/hot", "pipeline_tag": "text-to-image", "downloads": 9}])),
+            ),
+        ]));
+        let got = search_by(f.clone(), "", Some("text-to-image"), 20, Sort::Newest)
+            .await
+            .unwrap();
+        assert_eq!(got[0].id, "a/new");
+        assert_eq!(
+            got[0].created_at.as_deref(),
+            Some("2026-12-10T00:00:00.000Z")
+        );
+        let hot = search_by(f, "", Some("text-to-image"), 20, Sort::Trending)
+            .await
+            .unwrap();
+        assert_eq!(hot[0].id, "a/hot");
+        assert_eq!(Sort::parse(Some("newest")), Sort::Newest);
+        assert_eq!(Sort::parse(Some("trending")), Sort::Trending);
+        assert_eq!(Sort::parse(None), Sort::Downloads);
+        assert_eq!(Sort::parse(Some("anything")), Sort::Downloads);
     }
 
     #[tokio::test]
