@@ -28,6 +28,24 @@ starts a job; `get_job` gives the new asset ids (put them on the timeline with `
 caption items were added under the clip they came from. Write prompts as full sentences: subject, action, setting,
 light, camera.
 
+**Choosing a model.** Before the first picture, video or voice of a kind in a conversation, decide which model makes it:
+- The project uses a style (`get_status`): take the models in the style's needs, without asking.
+- The user named a model, or a look you use names one: take it.
+- The user already chose one earlier in this conversation: keep it for the rest of this conversation, so the shots
+  match, without asking again.
+- Several of that kind are installed: compare what each one's `guide` says it is good at with the job (photo,
+  illustration, lettering, a style a LoRA gives) and take the one that fits.
+- Only the model OVS ships for that kind is installed (Z-Image Turbo for pictures on a new OVS), and nothing above
+  decides: before using it, look for the newest models of that kind on Hugging Face (`find_models`, newest and most
+  downloaded first) and judge two or three with `inspect_model` (release date, licence, how good it is by its card or a
+  public leaderboard, the version that fits this GPU and its size). Then ask the user in your chat reply, one short
+  message: the shipped model and the candidates, each in a line, which one you suggest and why. For example: "Only
+  Z-Image Turbo is installed. Newer: Qwen-Image 2512 (better at lettering, 18 GB in the version that fits your GPU)
+  and FLUX 3 Klein (12 GB). I suggest Qwen-Image 2512. Use Z-Image Turbo as it is, or install Qwen-Image?" Nothing
+  downloads before the user answers.
+- Say which model you use in your chat reply when you start, in a few words ("Making it with FLUX 3 Klein: it draws
+  lettering better").
+
 **How OVS runs models.** Some models (Z-Image Turbo today) run in OVS's model engine, which keeps them loaded:
 - Only the first `generate` after a while is slow (loading, tens of seconds); the next ones start in seconds. Make
   several in a row when that helps (variations with different seeds, every shot of a list) rather than one at a time

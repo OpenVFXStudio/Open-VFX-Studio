@@ -151,6 +151,55 @@ async fn the_guides_say_how_to_get_sound() {
     }
 }
 
+/// A new OVS has only the model it ships for pictures, and agents took Z-Image Turbo every time without looking at
+/// newer ones (the user, 2026-12-14). With only the shipped model of a kind and no choice yet in this conversation, the
+/// agent compares it with the newest models on Hugging Face and asks; the answer holds for the rest of the chat; a
+/// project's style decides by its needs, and a saved style records the models picked.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guides_say_how_to_choose_a_model() {
+    let core = Core::boot().await;
+    let models = core.get("/api/guide/models").await.json()["text"]
+        .as_str()
+        .unwrap()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for needed in [
+        "Choosing a model",
+        "Only the model OVS ships",
+        "newest",
+        "ask the user",
+        "rest of this conversation",
+        "the style's needs",
+    ] {
+        assert!(models.contains(needed), "{needed} in the models guide");
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("playbooks");
+    for file in [
+        root.join("AGENTS.md"),
+        root.join("claude").join("ovs-editor").join("SKILL.md"),
+    ] {
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("Choosing a model"),
+            "{} points to choosing a model",
+            file.display()
+        );
+    }
+    let styles = std::fs::read_to_string(root.join("guide").join("styles.md"))
+        .unwrap()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        styles.contains("the models the user picked in this conversation"),
+        "a saved style records the models picked"
+    );
+}
+
 /// LoRAs, ControlNets and IP-Adapters: a guide topic naming each tool and the rules (verified first, the licence said
 /// to the user, a ControlNet's image is a control map, strengths, one of each, nothing adult unless the user turned it on).
 #[tokio::test(flavor = "multi_thread")]

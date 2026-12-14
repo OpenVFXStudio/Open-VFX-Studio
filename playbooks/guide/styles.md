@@ -82,7 +82,9 @@ document and every word key (with the one changed); `refs` is the whole list, ke
   2. If you are an outside agent (not the studio's own), add what you remember of this session: the user's
      corrections and the reasons they gave are the best part of a style.
   3. Write the draft in the chat: name, description, the six parts, which of the project's pictures become reference
-     pictures and why, the needs. Say what you left out because it belongs to this video only.
+     pictures and why, the needs. The needs name the models the user picked in this conversation and the ones that
+     made the project's pictures, videos and voices (from `get_style_sources`), each with why, so the next video in
+     the style uses the same ones. Say what you left out because it belongs to this video only.
   4. When the user agrees: `create_style` with `fromProject: true`. Saving does not make the project use it: offer
      `use_style`.
 - **"Save as a new style"** from a project that already uses one: the same, but the draft starts from that style's
