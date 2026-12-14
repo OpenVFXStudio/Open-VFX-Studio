@@ -80,6 +80,7 @@ def run(pipe, inputs: dict, out: Path, report) -> dict:
     if inputs.get("drop"):
         report.use(inputs["drop"])
         report.drop(inputs["drop"])
+        report.park(inputs["drop"])  # a family's later "park every other part" may name it again: nothing happens
     if inputs.get("route"):
         for part in pipe["parts"]:
             if report.place(part) == "offload":

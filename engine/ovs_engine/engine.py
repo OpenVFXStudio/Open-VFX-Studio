@@ -637,7 +637,10 @@ class Engine:
         return self.mm.get(key)
 
     def park(self, report: Report, part: str) -> None:
-        self.mm.park([self._key(report, part)], keep=report.keys.values())
+        key = self._key(report, part)
+        if not self.mm.has(key):
+            return  # dropped earlier in this run: nothing to park
+        self.mm.park([key], keep=report.keys.values())
         self._after_moves()
 
     def offload(self, report: Report, part: str) -> Any:
