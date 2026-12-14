@@ -75,6 +75,11 @@ async fn bring_models_in_is_the_ovs_models_skill() {
         "once only",
         // one big variant per part left OVS nothing that fits the GPU (2026-12-14)
         "List every version",
+        // the user, 2026-12-14: say quantized versions exist, warn that a model bigger than the GPU is very slow, and
+        // take the quantized version that fits
+        "quantized versions",
+        "very slow",
+        "the quantized version that fits",
     ] {
         assert!(text.contains(rule), "{rule} in the guide");
     }
@@ -114,7 +119,7 @@ async fn the_guides_say_how_to_get_sound() {
         !models.contains("When none fits,\n"),
         "a sentence cut off: {models}"
     );
-    for needed in ["sound effects", "write_model", "find_models"] {
+    for needed in ["sound effects", "write_model", "find_models", "quantized version that fits"] {
         assert!(models.contains(needed), "{needed} in the models guide");
     }
     assert!(
