@@ -121,7 +121,13 @@ async fn the_guides_say_how_to_get_sound() {
         !models.contains("When none fits,\n"),
         "a sentence cut off: {models}"
     );
-    for needed in ["sound effects", "write_model", "find_models", "quantized version that fits", "in your chat reply"] {
+    for needed in [
+        "sound effects",
+        "write_model",
+        "find_models",
+        "quantized version that fits",
+        "in your chat reply",
+    ] {
         assert!(models.contains(needed), "{needed} in the models guide");
     }
     assert!(
