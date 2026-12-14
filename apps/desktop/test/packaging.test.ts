@@ -48,6 +48,15 @@ describe('releases (in-app updates)', () => {
     expect(v).not.toBe('0.0.0')
   })
 
+  // The README still said v0.1.0 after 0.1.1 and 0.1.2 shipped (the user, 2026-12-14): it names the app's version, and
+  // the workspace's Cargo version is the same one.
+  it("the README and the Rust workspace name the app's version", () => {
+    const v = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8')).version as string
+    const root = path.join(here, '..', '..')
+    expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toContain(`Public beta (v${v})`)
+    expect(readFileSync(path.join(root, 'Cargo.toml'), 'utf8')).toMatch(new RegExp(`\\[workspace\\.package\\]\\s+version = "${v.replace(/\./g, '\\.')}"`))
+  })
+
   it('a pushed v* tag builds and publishes the installer on Windows, with the repository token only', () => {
     const wf = readFileSync(path.join(here, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8')
     expect(wf).toMatch(/tags:\s*\n\s+- 'v\*'/)
