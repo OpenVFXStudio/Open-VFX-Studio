@@ -129,7 +129,12 @@ def load_part(
     spec: FamilySpec, part: str, variant: dict, path: str | None, mover, shared: str | None = None
 ) -> object:
     """Loads one part (on the CPU: the memory manager moves it). The family's own `load_part` when it has one.
-    `shared`: the folder of the recipe's shared files (a GGUF part's config comes from there)."""
+    `shared`: the folder of the recipe's shared files (a GGUF part's config comes from there).
+    A GGUF part is read memory-mapped (`gguf_map`), whether diffusers or the family's own code calls diffusers' loader."""
+    if variant.get("format") == "gguf" or str(variant.get("file") or "").endswith(".gguf"):
+        from ovs_engine import gguf_map
+
+        gguf_map.install()
     own = getattr(spec.module, "load_part", None)
     if callable(own):
         return own(part, variant, path)
