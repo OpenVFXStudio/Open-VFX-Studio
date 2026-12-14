@@ -715,9 +715,10 @@ async fn another_app_holding_vram_shrinks_the_budget() {
     b.generate_done("a red fox").await;
     let first = b.gpu.runs()[0]["pick"].clone();
     assert_eq!(first["transformer"]["variant"], "fp8", "{first}");
+    // Balanced takes the smaller encoder so every part is on the GPU at once, rather than parking the bf16 one in RAM.
     assert_eq!(
         first["text_encoder"],
-        json!({"variant": "bf16", "place": "ramThenGpu"})
+        json!({"variant": "fp8", "place": "gpu"})
     );
     // What the engine itself holds on the GPU counts as free for its next run.
     *b.gpu.holds.lock().unwrap() = json!([
@@ -727,12 +728,17 @@ async fn another_app_holding_vram_shrinks_the_budget() {
         {"family": "z-image-turbo", "part": "other", "variant": "bf16", "place": "ram", "gb": 3.0}
     ]);
     *b.gpu.others_gb.lock().unwrap() = 14.0;
-    // 32 - (14 + 14.7) = 3.3 GB free now, + 14.7 the engine holds, - 1 GB margin = 17 GB: bf16 transformer, encoder
-    // moved in when used.
+    // 32 - (14 + 14.7) = 3.3 GB free now, + 14.7 the engine holds, - 1 GB margin = 17 GB: the bf16 encoder (8.0) and
+    // the fp8 transformer (6.3) fit on the GPU together, so nothing waits in RAM.
     b.generate_done("a blue whale").await;
     let second = b.gpu.runs()[1]["pick"].clone();
     assert_eq!(
         second["transformer"],
+        json!({"variant": "fp8", "place": "gpu"}),
+        "{second}"
+    );
+    assert_eq!(
+        second["text_encoder"],
         json!({"variant": "bf16", "place": "gpu"}),
         "{second}"
     );

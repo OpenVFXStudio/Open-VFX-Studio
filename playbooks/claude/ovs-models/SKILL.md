@@ -76,6 +76,11 @@ downloads. Music, voice and other kinds that are not image or video go through `
   already there at its version (the engine's own and those other families use). Yours may add packages but never
   move one: a version that conflicts with what is installed fails the install, and uv's answer in the job's log
   names the package in the way. Pick versions that work with it, or leave the version open.
+  List every version the repositories offer for the big parts (the transformer, the text encoder): each GGUF
+  quantization (Q8_0, Q6_K, Q5_K_M, Q4_K_M from a quantized repository) as its own variant with its own `file`, not
+  only the biggest or the default one. OVS picks the set that fits this GPU with every part on it at once; with one
+  big variant per part it has no choice but to park parts in system RAM, which is slow and can run the PC out of RAM.
+  In `load_part`, load the variant's own `file`, never the first `*.gguf` a glob finds.
 - The decoder (VAE, vocoder) loads in float32: give its part `"precision": "fp32"`, and never cast it to bfloat16 or
   float16 in `family.py`. In half precision it adds noise (banding in pictures, hiss in audio). The rest may stay in
   half precision.

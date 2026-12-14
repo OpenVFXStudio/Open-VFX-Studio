@@ -73,6 +73,8 @@ async fn bring_models_in_is_the_ovs_models_skill() {
         "Can't run here",
         // build can run again on the same loaded parts: a wrapper put on a part twice broke a family
         "once only",
+        // one big variant per part left OVS nothing that fits the GPU (2026-12-14)
+        "List every version",
     ] {
         assert!(text.contains(rule), "{rule} in the guide");
     }

@@ -93,6 +93,7 @@ pub struct RunPick {
 }
 
 /// One part's allowed variants (best rank first) and where it stands.
+#[derive(Clone)]
 struct Slot<'a> {
     name: &'a str,
     role: Role,
@@ -199,9 +200,30 @@ fn rest_total(s: &[Slot]) -> f64 {
         .sum()
 }
 
+/// The variants with every part on the GPU at once, stepping down from `s`; `None` when no smaller versions get there.
+fn all_on_gpu<'a>(s: &[Slot<'a>], b: Budget) -> Option<Vec<Slot<'a>>> {
+    let mut c = s.to_vec();
+    loop {
+        if fits(c.iter().map(|x| x.vram()).sum(), b.vram_gb) {
+            return Some(c);
+        }
+        if !step(&mut c) {
+            return None;
+        }
+    }
+}
+
 /// The pick for budget `b`; with it, why it cannot run when the parts that wait in or stream from RAM do not fit the RAM
 /// models may use either (the variants are then the smallest the rule steps to).
-fn solve(mut s: Vec<Slot>, b: Budget) -> (RunPick, Option<PickError>) {
+/// Below Best, a set that is all on the GPU wins over a bigger one that parks or offloads parts in RAM: parked parts
+/// fill RAM, and with another model loaded the PC runs out (the user, 2026-12-14: versions that fit this GPU). Only
+/// when no smaller versions fit does it park the encoders, then offload.
+fn solve(mut s: Vec<Slot>, b: Budget, q: Quality) -> (RunPick, Option<PickError>) {
+    if q != Quality::Best
+        && let Some(c) = all_on_gpu(&s, b)
+    {
+        return (finish(&c, |_| Place::Gpu, false), None);
+    }
     loop {
         let total: f64 = s.iter().map(|x| x.vram()).sum();
         if fits(total, b.vram_gb) {
@@ -287,7 +309,7 @@ pub fn pick_install(f: &Family, b: Budget, q: Quality) -> BTreeMap<String, Strin
     let Ok(s) = slots(f, None, q) else {
         return BTreeMap::new();
     };
-    solve(s, b)
+    solve(s, b, q)
         .0
         .parts
         .into_iter()
@@ -303,7 +325,7 @@ pub fn pick_run(
     b: Budget,
     q: Quality,
 ) -> Result<RunPick, PickError> {
-    match solve(slots(f, Some(installed), q)?, b) {
+    match solve(slots(f, Some(installed), q)?, b, q) {
         (pick, None) => Ok(pick),
         (_, Some(e)) => Err(e),
     }
@@ -560,6 +582,45 @@ mod tests {
             ("fp8".to_string(), Place::RamThenGpu)
         );
         assert!(r.slow);
+    }
+
+    /// An image-edit model whose bf16 text encoder (16.5 GB) and Q8 transformer (22 GB) never fit a 32 GB card
+    /// together: parking the encoder in RAM made it fit on paper, but with another model loaded the PC ran out of RAM
+    /// (the user, 2026-12-14: take the versions that fit this GPU). Balanced now steps the transformer down until every
+    /// part is on the GPU at once, and parks only when no smaller version gets there; Best keeps its quality floor.
+    fn big_edit_model() -> Family {
+        let mut f = family();
+        f.parts.get_mut("text_encoder").unwrap().variants =
+            vec![var("bf16", Precision::Bf16, 16.5)];
+        f.parts.get_mut("transformer").unwrap().variants = vec![
+            var("q8", Precision::Q8, 22.0),
+            var("q6", Precision::Q6, 18.0),
+            var("q4", Precision::Q4, 12.8),
+        ];
+        f.parts.get_mut("vae").unwrap().variants = vec![var("bf16", Precision::Bf16, 0.25)];
+        f
+    }
+
+    #[test]
+    fn balanced_steps_down_until_everything_fits_on_the_gpu_before_parking() {
+        let f = big_edit_model();
+        let r = pick_run(&f, &all_installed(&f), b(30.2), Quality::Balanced).unwrap();
+        assert_eq!(at(&r, "transformer"), ("q4".to_string(), Place::Gpu));
+        assert_eq!(at(&r, "text_encoder"), ("bf16".to_string(), Place::Gpu));
+        assert!(!r.slow);
+        let plan = pick_install(&f, b(30.2), Quality::Balanced);
+        assert_eq!(plan["transformer"], "q4");
+    }
+
+    #[test]
+    fn best_keeps_its_quality_and_parks_the_encoder() {
+        let f = big_edit_model();
+        let r = pick_run(&f, &all_installed(&f), b(30.2), Quality::Best).unwrap();
+        assert_eq!(at(&r, "transformer"), ("q8".to_string(), Place::Gpu));
+        assert_eq!(
+            at(&r, "text_encoder"),
+            ("bf16".to_string(), Place::RamThenGpu)
+        );
     }
 
     #[test]
