@@ -175,6 +175,12 @@ const KINDS_WITH_OUTPUT: &[&str] = &[
     "depth-estimation",
 ];
 
+/// Whether a Hugging Face pipeline tag names something OVS makes: the kinds above, and any video one (with sound, or
+/// from a picture and words: `image-text-to-video`, `text-to-audio-video`, ...).
+fn makes_media(tag: &str) -> bool {
+    KINDS_WITH_OUTPUT.contains(&tag) || tag.ends_with("-to-video") || tag.ends_with("-audio-video")
+}
+
 /// File endings of model weights.
 const WEIGHTS: &[&str] = &[
     ".safetensors",
@@ -472,7 +478,7 @@ pub fn no_model_index() -> Why {
 /// How `repo` connects (Decision 3), from its metadata and `model_index.json` (`None`: the repository has none).
 pub fn classify(repo: &HfRepo, index: Option<&Value>) -> Standard {
     if let Some(tag) = repo.model.pipeline_tag.as_deref()
-        && !KINDS_WITH_OUTPUT.contains(&tag)
+        && !makes_media(tag)
     {
         return Standard::CantRun(
             Why::new(
@@ -959,4 +965,27 @@ pub fn write(home: &Path, g: &Generated) -> io::Result<()> {
 
 fn to_json<T: serde::Serialize>(v: &T) -> io::Result<String> {
     serde_json::to_string_pretty(v).map_err(io::Error::other)
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    /// MiniMax-H3 is tagged image-text-to-video and was called "not something OVS makes" (2026-12-14). Video with sound
+    /// and video from a picture and words are video too.
+    #[test]
+    fn video_tags_with_sound_or_several_inputs_count_as_video() {
+        for tag in [
+            "text-to-video",
+            "image-to-video",
+            "image-text-to-video",
+            "text-to-audio-video",
+            "image-to-audio-video",
+        ] {
+            assert!(makes_media(tag), "{tag}");
+        }
+        for tag in ["text-generation", "fill-mask", "image-classification"] {
+            assert!(!makes_media(tag), "{tag}");
+        }
+    }
 }

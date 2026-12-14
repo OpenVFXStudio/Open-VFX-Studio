@@ -714,8 +714,9 @@ async fn another_app_holding_vram_shrinks_the_budget() {
     *b.gpu.others_gb.lock().unwrap() = 20.0;
     b.generate_done("a red fox").await;
     let first = b.gpu.runs()[0]["pick"].clone();
-    assert_eq!(first["transformer"]["variant"], "fp8", "{first}");
-    // Balanced takes the smaller encoder so every part is on the GPU at once, rather than parking the bf16 one in RAM.
+    // 11 GB less the 2 GB kept free to compute in: Balanced steps the encoder and the transformer down so every part is
+    // on the GPU at once (fp8 4.0 + q4 4.2 + 0.4), rather than parking the bf16 encoder in RAM.
+    assert_eq!(first["transformer"]["variant"], "q4", "{first}");
     assert_eq!(
         first["text_encoder"],
         json!({"variant": "fp8", "place": "gpu"})
@@ -804,9 +805,10 @@ async fn without_nvidia_smi_the_card_alone_is_the_budget() {
     *b.gpu.smi_fails.lock().unwrap() = true;
     b.generate_done("a blue whale").await;
     let second = b.gpu.runs()[1]["pick"].clone();
+    // 11 GB less the 2 GB kept free to compute in: the transformer steps below fp8, never up to bf16.
     assert_eq!(
         second["transformer"],
-        json!({"variant": "fp8", "place": "gpu"}),
+        json!({"variant": "q4", "place": "gpu"}),
         "{second}"
     );
 }

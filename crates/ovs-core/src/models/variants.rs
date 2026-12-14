@@ -107,6 +107,17 @@ impl Slot<'_> {
     }
 }
 
+/// GPU memory a run keeps free to compute in (activations, attention, the decoder's tiles) when every part sits on the
+/// GPU: a tenth of the budget, at least 2 GB. A set that leaves less is placed as if it did not fit (parts park).
+pub fn compute_reserve(budget_gb: f64) -> f64 {
+    (budget_gb * 0.1).max(2.0)
+}
+
+/// Every part on the GPU at once with [`compute_reserve`] left over.
+fn all_fit(total: f64, b: Budget) -> bool {
+    fits(total + compute_reserve(b.vram_gb), b.vram_gb)
+}
+
 fn fits(need: f64, have: f64) -> bool {
     need <= have + EPS
 }
@@ -204,7 +215,7 @@ fn rest_total(s: &[Slot]) -> f64 {
 fn all_on_gpu<'a>(s: &[Slot<'a>], b: Budget) -> Option<Vec<Slot<'a>>> {
     let mut c = s.to_vec();
     loop {
-        if fits(c.iter().map(|x| x.vram()).sum(), b.vram_gb) {
+        if all_fit(c.iter().map(|x| x.vram()).sum(), b) {
             return Some(c);
         }
         if !step(&mut c) {
@@ -226,7 +237,7 @@ fn solve(mut s: Vec<Slot>, b: Budget, q: Quality) -> (RunPick, Option<PickError>
     }
     loop {
         let total: f64 = s.iter().map(|x| x.vram()).sum();
-        if fits(total, b.vram_gb) {
+        if all_fit(total, b) {
             return (finish(&s, |_| Place::Gpu, false), None);
         }
         let enc_ram: f64 = s
@@ -603,13 +614,29 @@ mod tests {
 
     #[test]
     fn balanced_steps_down_until_everything_fits_on_the_gpu_before_parking() {
-        let f = big_edit_model();
+        // With a 4-bit text encoder listed too, every part fits on the GPU with room left to compute.
+        let mut f = big_edit_model();
+        f.parts
+            .get_mut("text_encoder")
+            .unwrap()
+            .variants
+            .push(var("q4", Precision::Q4, 5.0));
         let r = pick_run(&f, &all_installed(&f), b(30.2), Quality::Balanced).unwrap();
         assert_eq!(at(&r, "transformer"), ("q4".to_string(), Place::Gpu));
-        assert_eq!(at(&r, "text_encoder"), ("bf16".to_string(), Place::Gpu));
+        assert_eq!(at(&r, "text_encoder"), ("q4".to_string(), Place::Gpu));
         assert!(!r.slow);
         let plan = pick_install(&f, b(30.2), Quality::Balanced);
-        assert_eq!(plan["transformer"], "q4");
+        assert_eq!(plan["text_encoder"], "q4");
+    }
+
+    /// The Q4 transformer and the bf16 encoder (29.55 GB) squeeze into a 30.2 GB budget but leave nothing to compute
+    /// in: a 20-step edit then took 313 s (2026-12-14). A set that fills the card is not "on the GPU".
+    #[test]
+    fn a_set_that_fills_the_card_leaves_no_room_to_compute_so_it_parks() {
+        let f = big_edit_model();
+        let r = pick_run(&f, &all_installed(&f), b(30.2), Quality::Balanced).unwrap();
+        assert_eq!(at(&r, "text_encoder").1, Place::RamThenGpu);
+        assert!(compute_reserve(30.2) >= 2.0);
     }
 
     #[test]
