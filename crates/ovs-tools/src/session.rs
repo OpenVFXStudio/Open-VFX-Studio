@@ -954,7 +954,7 @@ fn model_card(m: &Value) -> Value {
     };
     // A Hugging Face model is judged at its full size here; its quantized versions may fit (a real agent left two new
     // models as "slow" without looking, 2026-12-14).
-    let why = if m["source"] == "hf" && matches!(status, "slow" | "tooBig") {
+    let why = if m["source"] == "huggingface" && matches!(status, "slow" | "tooBig") {
         format!(
             "{why}; judged at full size: inspect_model(repo) finds smaller (quantized) versions that may fit"
         )
@@ -2180,7 +2180,7 @@ impl ToolSession {
                     // those and went back to the verified model (2026-12-14).
                     Some("newest") => {
                         cards.retain(|m| {
-                            m["source"] != "hf" || m["likes"].as_u64().unwrap_or(0) >= MIN_NEW_LIKES
+                            m["source"] != "huggingface" || m["likes"].as_u64().unwrap_or(0) >= MIN_NEW_LIKES
                         });
                         cards.sort_by_key(|m| {
                             (

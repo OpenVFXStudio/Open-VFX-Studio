@@ -197,13 +197,13 @@ impl Core for FakeCore {
                 json!({"cards": [
                     {"id": "verified-old", "source": "verified", "verdict": {"status": "installable"},
                      "downloads": 900000, "createdAt": "2025-11-26T00:00:00.000Z"},
-                    {"id": "hf--a--newest", "source": "hf", "verdict": {"status": "installable"},
+                    {"id": "hf--a--newest", "source": "huggingface", "verdict": {"status": "installable"},
                      "downloads": 120, "likes": 300, "createdAt": "2026-12-10T00:00:00.000Z"},
-                    {"id": "hf--someone--reupload-today", "source": "hf", "verdict": {"status": "installable"},
+                    {"id": "hf--someone--reupload-today", "source": "huggingface", "verdict": {"status": "installable"},
                      "downloads": 0, "likes": 0, "createdAt": "2026-12-14T00:00:00.000Z"},
-                    {"id": "hf--a--newer-too-big", "source": "hf", "verdict": {"status": "tooBig", "reasons": {}},
+                    {"id": "hf--a--newer-too-big", "source": "huggingface", "verdict": {"status": "tooBig", "reasons": {}},
                      "downloads": 50, "likes": 40, "createdAt": "2026-12-12T00:00:00.000Z"},
-                    {"id": "hf--a--mid", "source": "hf", "verdict": {"status": "installable"},
+                    {"id": "hf--a--mid", "source": "huggingface", "verdict": {"status": "installable"},
                      "downloads": 4000, "likes": 25, "createdAt": "2026-08-01T00:00:00.000Z"}
                 ]})
             }
