@@ -1,6 +1,13 @@
 <!-- ovs-guide: {"title":"HTML scenes","about":"Writing a scene as a web page (the default): how OVS seeks it, window.ovs, libraries by name, the internet, folder scenes, data that loads, what cannot be exact."} -->
 # HTML scenes
 
+**Before the first scene of an animation, ask.** When the user asked for an animation, an intro or a clip without
+saying how ("motion graphics", "with code" or "a title animation" say code; "AI video", "realistic" or "with a video
+model" say a video model) and the project's style does not say, stop here: ask the user in your chat reply whether to
+make it as code (a scene), with a video model, or both (the model's clip with text written as code on top), with your
+suggestion and why, and wait for the answer. Words to show on screen do not decide it. Titles, lower thirds, captions
+and charts the user asked for as such, and changes to a scene that exists, need no question.
+
 A scene is a self-contained piece of motion graphics (a title, lower third, chart, caption style, 3D shot, transition)
 that OVS renders frame by frame, transparent by default, so it sits on a video track above footage. Video and audio
 stay on the timeline, not inside scenes. Start from the closest example (`get_scene_example`), then work in the loop:

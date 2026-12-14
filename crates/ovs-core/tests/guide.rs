@@ -229,7 +229,41 @@ fn the_guides_say_how_to_make_an_animation() {
         ] {
             assert!(text.contains(needed), "{needed} in {}", file.display());
         }
+        // A real agent asked for "an animation with the words FRESH BEANS" wrote a scene without asking (2026-12-14):
+        // the rule is among the first rules, and words to show on screen do not decide it.
+        let rules = text.find("## Rules").expect("a Rules section");
+        let tools = text.find("## Tools").expect("a Tools section");
+        let rule = text
+            .find("**Ask how to make an animation.**")
+            .expect("the rule in Rules");
+        assert!(
+            rules < rule && rule < tools,
+            "{} has the rule under Rules",
+            file.display()
+        );
+        assert!(
+            text.contains("Words to show on screen do not decide it"),
+            "{}",
+            file.display()
+        );
+        // The next try wrote the scene first and asked afterwards: nothing is made before the answer.
+        assert!(
+            text.contains("Do not write a scene or a draft first and ask afterwards"),
+            "{}",
+            file.display()
+        );
     }
+    // Agents read the scenes guide right before writing a scene and still went ahead (2026-12-14): it opens with the
+    // question.
+    let scenes = std::fs::read_to_string(root.join("guide").join("scenes-html.md")).unwrap();
+    let first = scenes.find("A scene is").unwrap();
+    let ask = scenes
+        .find("**Before the first scene of an animation, ask.**")
+        .expect("the scenes guide asks first");
+    assert!(
+        ask < first,
+        "the question comes before the rest of the scenes guide"
+    );
 }
 
 /// LoRAs, ControlNets and IP-Adapters: a guide topic naming each tool and the rules (verified first, the licence said
@@ -518,4 +552,37 @@ async fn only_topics_are_readable() {
         let r = core.get(&format!("/api/guide/{name}")).await;
         assert_eq!(r.status, 404, "{name}: {}", r.text());
     }
+}
+
+/// OVS's own instructions to an agent (the MCP server's, given at connect, and the in-app agent's) sent every
+/// animation to code ("for motion graphics or any animation, write a scene"), so a real agent asked for "a 5-second
+/// animation" wrote a scene without asking (2026-12-14). They name both ways and point to the rule.
+#[test]
+fn the_instructions_do_not_send_every_animation_to_code() {
+    for (name, text) in [
+        ("in-app agent", ovs_core::chat::acp::IN_APP_GUIDE),
+        ("mcp", ovs_mcp_instructions()),
+    ] {
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(!flat.contains("or any animation"), "{name}: {flat}");
+        assert!(flat.contains("video model"), "{name}: {flat}");
+        assert!(
+            flat.contains("An animation: code or a video model"),
+            "{name}: {flat}"
+        );
+    }
+}
+
+/// The MCP server's instructions, read from its source (ovs-core does not depend on ovs-mcp).
+fn ovs_mcp_instructions() -> &'static str {
+    let src = include_str!("../../ovs-mcp/src/tools.rs");
+    let start = src.find("pub const INSTRUCTIONS: &str = \"").unwrap();
+    let rest = &src[start..];
+    let end = rest.find("\";\r\n").or_else(|| rest.find("\";\n")).unwrap();
+    Box::leak(
+        rest[..end]
+            .replace("\\\r\n", "")
+            .replace("\\\n", "")
+            .into_boxed_str(),
+    )
 }

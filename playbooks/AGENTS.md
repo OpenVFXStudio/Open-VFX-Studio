@@ -35,6 +35,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 ## Rules
 
+- **Ask how to make an animation.** A request for an animation, an intro, a clip or "something moving" does not say how. Unless the user's words say it ("motion graphics", "with code", "a title animation"; "AI video", "realistic", "with a video model") or the project's style does, ask the user and wait for the answer before you make anything: code (a scene), a video model, or both. Do not write a scene or a draft first and ask afterwards, even when you think code fits best: say which you suggest and why in the question. Words to show on screen do not decide it: a video model's clip can carry text written as code on top. No video model installed does not decide it either: say what one would need. See "An animation: code or a video model" below.
 - **Never render unless asked.** Rendering is slow and only needed for a final file; `get_frame` is how you look at the result.
 - **Look before and after.** For a visual change call `get_frame` at a time inside the affected item, change it, call `get_frame` again, and compare. Check the first and last second of a new scene too.
 - **Stale or locked items.** If a tool answers "The user changed or is holding this item; call get_timeline and try again.", the user touched that item (the error is `StaleVersion` or `Locked`). Call `get_timeline`, re-read the item, and retry once with the fresh state. If it fails again, leave the item alone, finish the rest, and tell the user.
@@ -98,7 +99,7 @@ clip, a model to download, lettering often comes out garbled, hard to change one
 words say ("motion graphics", "a title animation", "with code"; "AI video", "realistic", "with a video model"), or the
 one the style the project uses says. Otherwise ask the user in your chat reply before you start, one line for each:
 code, a video model, or both (a video model's clip with text and graphics written as code on top, often the best),
-with the one you suggest for this job and why. The answer holds for the rest of this conversation. Choosing a video
+with the one you suggest for this job and why. Words to show on screen do not decide it (text can go on top of a video model's clip as code), and neither does having no video model installed (say what one would need: its download, its time per clip). The answer holds for the rest of this conversation. Choosing a video
 model then follows Choosing a model (`get_guide("models")`).
 
 A scene is motion graphics as code (a title, lower third, chart, caption style, 3D shot, transition), rendered frame by

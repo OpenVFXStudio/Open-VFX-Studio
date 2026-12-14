@@ -29,9 +29,10 @@ pub const CHANNEL_NOTIFICATION: &str = "notifications/claude/channel";
 /// Given to the client at connect (Claude Code shows it to the model).
 pub const INSTRUCTIONS: &str = "Open VFX Studio (OVS): edit the user's open video project with these tools. \
 Whatever the user asks you to make or change for their video (motion graphics, titles, animations, captions, \
-cuts, effects) goes into that project with these tools, so it shows on their timeline: for motion graphics or any \
-animation, write a scene with write_scene, place it with add_scene, and look with get_frame. Do not make it as a web \
-page, an artifact or a file elsewhere unless the user asks for exactly that. \
+cuts, effects) goes into that project with these tools, so it shows on their timeline. An animation can be code (a \
+scene: write_scene, add_scene, then get_frame) or a clip from a video model (generate), or both: take the one the \
+user's words or the project's style say, else ask the user which (ovs-editor skill, An animation: code or a video \
+model). Do not make it as a web page, an artifact or a file elsewhere unless the user asks for exactly that. \
 The user leaves review comments on frames in the OVS studio; they are your edit requests. When a channel event \
 from this server says there are new edit requests, or the user asks you to do their OVS comments, call \
 get_pending_edits, call begin_run with a one-line description, make the edits, call resolve_pending_edit for each \
