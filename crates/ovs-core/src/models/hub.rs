@@ -646,6 +646,7 @@ mod tests {
     async fn newest_is_the_latest_models_people_noticed_and_trending_is_hugging_faces() {
         let day = std::time::Duration::from_secs(86_400);
         let ago = |n: u32| ovs_project::history::iso_of(std::time::SystemTime::now() - day * n);
+        let five = ago(5); // once: two readings of the clock can differ by a millisecond
         let f = Arc::new(Canned(vec![
             (
                 "sort=likes30d",
@@ -653,7 +654,7 @@ mod tests {
                     {"id": "a/older-favourite", "likes": 900, "createdAt": ago(200)},
                     {"id": "a/liked-last-month", "likes": 40, "createdAt": ago(30)},
                     {"id": "a/empty-today", "likes": 0, "createdAt": ago(0)},
-                    {"id": "a/liked-this-week", "likes": 12, "createdAt": ago(5)},
+                    {"id": "a/liked-this-week", "likes": 12, "createdAt": five},
                     {"id": "a/no-date", "likes": 50}
                 ])),
             ),
@@ -669,7 +670,7 @@ mod tests {
             got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
             vec!["a/liked-this-week", "a/liked-last-month"]
         );
-        assert_eq!(got[0].created_at.as_deref(), Some(ago(5).as_str()));
+        assert_eq!(got[0].created_at.as_deref(), Some(five.as_str()));
         let hot = search_by(f, "", Some("text-to-image"), 20, Sort::Trending)
             .await
             .unwrap();

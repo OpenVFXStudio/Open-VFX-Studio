@@ -611,11 +611,22 @@ async fn update_moves_the_pin_and_undo_restores() {
         json!({"version": 2, "models": {"fam-test": {"familyVersion": fv,
             "variants": picked(&req, "fam-test")}}})
     );
-    // Nothing newer: an Update changes nothing.
-    let before = b.core.get("/api/history?summary=1").await.json()["entries"]
-        .as_array()
-        .unwrap()
-        .len();
+    // Nothing newer: an Update changes nothing. The run's own entries may still be landing: count once they settle.
+    let count = || async {
+        b.core.get("/api/history?summary=1").await.json()["entries"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let mut before = count().await;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let now = count().await;
+        if now == before {
+            break;
+        }
+        before = now;
+    }
     let r = b
         .core
         .post("/api/techniques/anime/update", json!({"actor": human()}))
