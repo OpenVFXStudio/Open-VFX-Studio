@@ -465,6 +465,15 @@ class GenericFamilyTest(unittest.TestCase):
             ],
         )
 
+    def test_a_gpu_part_still_waiting_in_ram_does_not_count_as_on_the_gpu(self) -> None:
+        # The engine leaves "gpu" parts in RAM when a waiting encoder computes first and cannot sit beside them: a part
+        # must still be on the GPU before the call, or diffusers computes on the CPU.
+        pipe, run = self.built()
+        report = FakeReport({"text_encoder": "ramThenGpu", "transformer": "gpu", "vae": "gpu"})
+        report.on_gpu = lambda part: False
+        run(pipe, {"prompt": "x", "steps": 2}, self.out, report)
+        self.assertEqual(report.calls[0], ("use", "vae"))
+
     def test_with_every_part_offloaded_none_is_brought_up(self) -> None:
         pipe, run = self.built()
         report = FakeReport({"text_encoder": "offload", "transformer": "offload", "vae": "offload"})

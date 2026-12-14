@@ -204,6 +204,11 @@ class Report:
         self.check()
         return self._engine.offload(self, part)
 
+    def on_gpu(self, part: str) -> bool:
+        """Whether this run's `part` is on the GPU now. A part placed "gpu" waits in RAM until it is used when an encoder
+        that waits in RAM computes first and cannot sit beside it."""
+        return self._engine.on_gpu(self, part)
+
     def drop(self, part: str) -> None:
         """Frees this run's `part` from the GPU and from RAM (a part used once per run, such as a big text encoder after
         it has read the prompt), so the parts still to compute have the memory. The next run that needs it loads it
@@ -505,6 +510,15 @@ class Engine:
         self.mm.vram_gb = self._budget()
         on_gpu = [keys[p] for p in pick if places[p] == "gpu"]
         keep = [*keys.values(), *net_keys]
+        # An encoder that waits in RAM computes first. When the GPU cannot hold it beside the "gpu" parts, moving those
+        # in now would only park them again when it is used (a full copy of each in RAM): they wait for their turn and
+        # the family's `use` brings each in right before it computes.
+        waiting = [infos[p] for p in pick if places[p] == "ramThenGpu"]
+        if waiting:
+            gpu_gb = sum(families.size_gb(infos[p], variants[p]) for p in pick if places[p] == "gpu")
+            biggest = max(families.size_gb(infos[p], variants[p]) for p in pick if places[p] == "ramThenGpu")
+            if gpu_gb + biggest > self.mm.vram_gb:
+                on_gpu = []
         if net_keys and denoiser_offloaded:
             for key in net_keys:  # beside a block-offloaded denoiser a ControlNet streams the same way
                 self.mm.offload(key, keep=keep)
@@ -635,6 +649,9 @@ class Engine:
         self.mm.need([key], keep=report.keys.values())
         self._after_moves()
         return self.mm.get(key)
+
+    def on_gpu(self, report: Report, part: str) -> bool:
+        return self.mm.on_gpu(self._key(report, part))
 
     def park(self, report: Report, part: str) -> None:
         key = self._key(report, part)

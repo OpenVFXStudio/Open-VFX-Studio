@@ -426,11 +426,10 @@ class EngineTest(unittest.TestCase):
 
     def test_use_parks_other_parts_to_make_room_and_drops_none(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "8.5", "OVS_ENGINE_RAM_GB": "64"})
-        pick = {
-            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
-            "transformer": {"variant": "bf16", "place": "gpu"},
-            "vae": {"variant": "bf16", "place": "gpu"},
-        }
+        on_gpu = {"transformer": {"variant": "bf16", "place": "gpu"}, "vae": {"variant": "bf16", "place": "gpu"}}
+        e.send(**self.run_msg("r0", **on_gpu))  # an earlier run left them on the GPU
+        self.assertIn("result", e.until(ends("r0"))[-1])
+        pick = {"text_encoder": {"variant": "bf16", "place": "ramThenGpu"}, **on_gpu}
         e.send(**self.run_msg("r1", {"use": "text_encoder"}, **pick))
         result = e.until(ends("r1"))[-1]["result"]
         self.assertEqual(result["used"], "text_encoder")
@@ -551,6 +550,31 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(te, ["to_gpu", "to_ram"])
         places = {p["part"]: p["place"] for p in self.status(e)["parts"]}
         self.assertEqual(places, {"text_encoder": "ram", "transformer": "gpu", "vae": "gpu"})
+
+    def test_gpu_parts_wait_for_their_turn_when_a_waiting_encoder_would_push_them_back(self) -> None:
+        # The encoder computes first and the GPU cannot hold it beside the denoiser: moving the denoiser in before the
+        # run only to park it again (a full copy in RAM) is what ran MiniMax H3 out of memory.
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
+        pick = {
+            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
+            "transformer": {"variant": "bf16", "place": "gpu"},
+            "vae": {"variant": "bf16", "place": "gpu"},
+        }
+        e.send(**self.run_msg("r1", {"route": True}, **pick))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        moves = [c[0] for c in e.mover.calls if c[1] == "transformer"]
+        self.assertEqual(moves, ["to_gpu"])
+
+    def test_gpu_parts_go_to_the_gpu_before_the_run_when_the_waiting_encoder_fits_beside_them(self) -> None:
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "24", "OVS_ENGINE_RAM_GB": "64"})
+        pick = {
+            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
+            "transformer": {"variant": "bf16", "place": "gpu"},
+            "vae": {"variant": "bf16", "place": "gpu"},
+        }
+        e.send(**self.run_msg("r1", {"places": True}, **pick))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        self.assertEqual([c[0] for c in e.mover.calls if c[1] == "transformer"], ["to_gpu"])
 
     def test_drop_frees_a_part_used_once_per_run_and_the_next_run_loads_it_again(self) -> None:
         # A big text encoder reads the prompt once: dropped, it holds neither the GPU nor RAM while the denoiser runs.

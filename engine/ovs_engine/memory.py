@@ -68,6 +68,11 @@ class MemoryManager:
         with self._lock:
             return key in self._parts
 
+    def on_gpu(self, key: Hashable) -> bool:
+        with self._lock:
+            p = self._parts.get(key)
+            return p is not None and p.place == "gpu"
+
     def offloaded(self, key: Hashable) -> bool:
         with self._lock:
             p = self._parts.get(key)

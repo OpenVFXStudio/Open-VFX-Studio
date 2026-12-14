@@ -221,7 +221,8 @@ class _Parts:
             for part in self.parts:
                 if self.places[part] == "offload":
                     self.report.offload(part)
-            if not any(self.places[p] == "gpu" for p in self.parts):
+            on_gpu = getattr(self.report, "on_gpu", None)  # where it is now; a "gpu" part may still wait in RAM
+            if not any(self.places[p] == "gpu" and (on_gpu is None or on_gpu(p)) for p in self.parts):
                 # No part is on the GPU: diffusers would compute on the CPU (an accelerate-offloaded transformers part
                 # does not count), so one part comes up first. With every part offloaded their hooks set the device.
                 up = [p for p in self.parts if self.places[p] != "offload"]
