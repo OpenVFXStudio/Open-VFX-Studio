@@ -209,7 +209,9 @@ pub enum Sort {
     /// Most downloaded first.
     #[default]
     Downloads,
-    /// Newest first (when the repository was made).
+    /// The latest models people noticed: the most liked of the last 30 days, made in the last [`NEWEST_DAYS`] days
+    /// with at least [`NEWEST_MIN_LIKES`] likes, newest first (Hugging Face's own newest-first is mostly the hour's
+    /// empty uploads).
     Newest,
     /// What people use most right now (Hugging Face's trending).
     Trending,
@@ -228,10 +230,32 @@ impl Sort {
     fn param(self) -> &'static str {
         match self {
             Sort::Downloads => "downloads",
-            Sort::Newest => "createdAt",
+            Sort::Newest => "likes30d",
             Sort::Trending => "trendingScore",
         }
     }
+}
+
+/// How old a model [`Sort::Newest`] still lists, in days.
+pub const NEWEST_DAYS: u64 = 90;
+/// The likes a model needs to be listed by [`Sort::Newest`].
+pub const NEWEST_MIN_LIKES: u64 = 5;
+
+/// [`Sort::Newest`]'s models: made in the last [`NEWEST_DAYS`] days, with at least [`NEWEST_MIN_LIKES`] likes,
+/// newest first.
+fn newest(mut found: Vec<HfModel>) -> Vec<HfModel> {
+    let since = ovs_project::history::iso_of(
+        std::time::SystemTime::now() - std::time::Duration::from_secs(NEWEST_DAYS * 86_400),
+    );
+    // Both are ISO times in UTC (`2026-12-14T09:30:00.000Z`): they sort as text.
+    found.retain(|m| {
+        m.likes >= NEWEST_MIN_LIKES
+            && m.created_at
+                .as_deref()
+                .is_some_and(|at| at >= since.as_str())
+    });
+    found.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    found
 }
 
 /// [`search`] in another order.
@@ -275,11 +299,17 @@ async fn search_sorted(
         url.push_str(&format!("&filter={}", enc(t)));
     }
     let v = get_json(fetch, url).await?;
-    Ok(v.as_array()
+    let found: Vec<HfModel> = v
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(model_of)
-        .collect())
+        .collect();
+    Ok(if sort == Sort::Newest {
+        newest(found)
+    } else {
+        found
+    })
 }
 
 /// One repository: metadata, current commit and its files with sizes.
@@ -608,17 +638,24 @@ mod tests {
         assert_eq!(crate::agent_install::BEARER_READ_TIMEOUT, HUB_TIMEOUT);
     }
 
-    /// Newest first asks Hugging Face to sort by when a repository was made, and each model keeps that date;
-    /// trending asks for its trending order.
+    /// Hugging Face's own newest-first is mostly the hour's empty uploads (of its 1,000 newest image models, 16 had
+    /// five likes; the studio showed a page of 0-like repositories, 2026-12-14). Newest asks for the most liked of the
+    /// last 30 days, keeps the ones made in the last 90 days with at least five likes, newest first. Trending asks for
+    /// Hugging Face's trending order.
     #[tokio::test]
-    async fn newest_and_trending_ask_hugging_face_for_their_order() {
+    async fn newest_is_the_latest_models_people_noticed_and_trending_is_hugging_faces() {
+        let day = std::time::Duration::from_secs(86_400);
+        let ago = |n: u32| ovs_project::history::iso_of(std::time::SystemTime::now() - day * n);
         let f = Arc::new(Canned(vec![
             (
-                "sort=createdAt",
-                Ok(
-                    json!([{"id": "a/new", "pipeline_tag": "text-to-image", "downloads": 5,
-                           "createdAt": "2026-12-10T00:00:00.000Z"}]),
-                ),
+                "sort=likes30d",
+                Ok(json!([
+                    {"id": "a/older-favourite", "likes": 900, "createdAt": ago(200)},
+                    {"id": "a/liked-last-month", "likes": 40, "createdAt": ago(30)},
+                    {"id": "a/empty-today", "likes": 0, "createdAt": ago(0)},
+                    {"id": "a/liked-this-week", "likes": 12, "createdAt": ago(5)},
+                    {"id": "a/no-date", "likes": 50}
+                ])),
             ),
             (
                 "sort=trendingScore",
@@ -628,11 +665,11 @@ mod tests {
         let got = search_by(f.clone(), "", Some("text-to-image"), 20, Sort::Newest)
             .await
             .unwrap();
-        assert_eq!(got[0].id, "a/new");
         assert_eq!(
-            got[0].created_at.as_deref(),
-            Some("2026-12-10T00:00:00.000Z")
+            got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec!["a/liked-this-week", "a/liked-last-month"]
         );
+        assert_eq!(got[0].created_at.as_deref(), Some(ago(5).as_str()));
         let hot = search_by(f, "", Some("text-to-image"), 20, Sort::Trending)
             .await
             .unwrap();

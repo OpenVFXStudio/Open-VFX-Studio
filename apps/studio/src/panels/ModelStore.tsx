@@ -54,6 +54,10 @@ export type StoreCard = {
   /** What the licence allows, as the core reads it (older cores send none: it is read from `license` and `commercial`). */
   label?: Label
   downloads: number | null
+  /** When a Hugging Face model's repository was made (ISO time). */
+  createdAt?: string | null
+  /** A Hugging Face model's likes. */
+  likes?: number | null
   remoteCode: boolean
   verdict: { status: Status; reasons: Reasons }
   /** The error of OVS's one try right after installing an unverified model. */
@@ -67,6 +71,12 @@ export type StoreCard = {
   /** An agent-made model that loads its decoder in half precision (the core's advice; shown in the studio's words). */
   note?: string | null
 }
+/** The orders the store lists Hugging Face's results in (`sort` of `GET /api/models/store`). */
+type Sort = 'downloads' | 'trending' | 'newest'
+const SORTS: Sort[] = ['downloads', 'trending', 'newest']
+/** Whole days from an ISO time to now. */
+const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000))
+
 type StoreReply = { cards: StoreCard[]; hfError?: string; hfMissing?: number; hfMore?: boolean }
 
 /** How a Hugging Face repository connects (`GET /api/models/hf/inspect`, crates/ovs-core/src/models/inspect.rs). */
@@ -482,6 +492,8 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
       <p className="store-meta">
         {!i && c.sizeGb > 0 && <span>{m.modelStore.size(c.sizeGb)}</span>}
         {c.downloads != null && <span>{m.modelStore.downloads(c.downloads)}</span>}
+        {c.likes != null && <span>{m.modelStore.likes(c.likes)}</span>}
+        {c.createdAt && <span>{m.modelStore.published(daysSince(c.createdAt))}</span>}
         {!i && c.remoteCode && <span className="store-code">{m.modelStore.remoteCode}</span>}
       </p>
       <Grow open={!!i && i.versions.length > 0 && showVersions}>
@@ -575,6 +587,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   const [runsHere, setRunsHere] = useState(false)
   const [commercial, setCommercial] = useState(false)
   const [verifiedOnly, setVerifiedOnly] = useState(false)
+  // The order of Hugging Face's results (the core asks Hugging Face in that order; installed and verified come first).
+  const [sort, setSort] = useState<Sort>('downloads')
   const [data, setData] = useState<StoreReply | null>(null)
   // False from a request's start until its first answer: the cards on screen are the last answer's (dimmed).
   const [fresh, setFresh] = useState(true)
@@ -627,6 +641,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     if (runsHere) p.set('runsHere', '1')
     if (commercial) p.set('commercial', '1')
     if (verifiedOnly) p.set('verifiedOnly', '1')
+    if (sort !== 'downloads') p.set('sort', sort)
     const qs = p.toString()
     lastQs.current = qs
     setPage(0)
@@ -668,7 +683,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     return () => {
       live = false
     }
-  }, [section, q, runsHere, commercial, verifiedOnly, ended, tick])
+  }, [section, q, runsHere, commercial, verifiedOnly, sort, ended, tick])
 
   // The next page of Hugging Face's models joins the end of the list (the same section and search).
   const loadMore = () => {
@@ -822,6 +837,16 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                 <label>
                   <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
                   {m.modelStore.verifiedOnly}
+                </label>
+                <label>
+                  {m.modelStore.sort}
+                  <select aria-label={m.modelStore.sort} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                    {SORTS.map((s) => (
+                      <option key={s} value={s}>
+                        {m.modelStore.sortBy[s]}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
               {section.source === 'hf' && <HfExplainer connected={connected} onConnect={connectAgent} />}

@@ -633,6 +633,19 @@ export const en = {
     runsHere: 'Runs on this PC',
     commercial: 'Commercial use',
     verifiedOnly: 'Verified only',
+    sort: 'Sort',
+    sortBy: { downloads: 'Most downloaded', trending: 'Trending', newest: 'Newest' },
+    published: (days: number) =>
+      days < 1
+        ? 'Published today'
+        : days < 2
+          ? 'Published yesterday'
+          : days < 60
+            ? `Published ${days} days ago`
+            : days < 730
+              ? `Published ${Math.floor(days / 30)} months ago`
+              : `Published ${Math.floor(days / 365)} years ago`,
+    likes: (n: number) => (n === 1 ? '1 like' : `${n.toLocaleString('en')} likes`),
     status: {
       ready: 'Ready',
       installable: 'Installable',

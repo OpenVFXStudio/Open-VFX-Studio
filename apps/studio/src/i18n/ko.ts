@@ -609,6 +609,19 @@ export const ko: Messages = {
     runsHere: '이 PC에서 실행 가능',
     commercial: '상업 사용 가능',
     verifiedOnly: '검증된 것만',
+    sort: '정렬',
+    sortBy: { downloads: '다운로드 많은 순', trending: '요즘 인기', newest: '최신' },
+    published: (days: number) =>
+      days < 1
+        ? '오늘 공개'
+        : days < 2
+          ? '어제 공개'
+          : days < 60
+            ? `${days}일 전 공개`
+            : days < 730
+              ? `${Math.floor(days / 30)}개월 전 공개`
+              : `${Math.floor(days / 365)}년 전 공개`,
+    likes: (n: number) => `좋아요 ${n.toLocaleString('ko')}개`,
     status: {
       ready: '바로 사용 가능',
       installable: '설치 가능',

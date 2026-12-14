@@ -905,6 +905,8 @@ pub async fn hub_repo(m: &Models, id: &str) -> Result<HfRepo, String> {
 /// interpolation has no Hugging Face task) searches the words alone.
 fn hf_task_without_runner(capability: &str) -> Option<&'static str> {
     match capability {
+        // Video models come in as families (inspect_model, install_hf_model): listed by their task too.
+        "text-to-video" => Some("text-to-video"),
         "text-to-speech" => Some("text-to-speech"),
         "text-to-audio" | "sound" => Some("text-to-audio"),
         "speech-to-text" => Some("automatic-speech-recognition"),

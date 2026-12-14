@@ -118,6 +118,36 @@ describe('Model library', () => {
     expect(within(small).getByText('Download: 4.5 GB, with 3.5 GB to set up Python the first time (4 GB free)')).toBeTruthy()
   })
 
+  // "Look at what is new on Hugging Face, not only the most downloaded" (the user, 2026-12-14): the store lists its
+  // Hugging Face results most downloaded first, trending, or newest, and a card says when the model was published and
+  // how many people liked it.
+  it('sorts Hugging Face results by downloads, trending or newest, and shows when a model was published and its likes', async () => {
+    const day = 86_400_000
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'hf--a--fresh', name: 'Fresh', source: 'huggingface', repo: 'a/fresh', downloads: 40, likes: 120, createdAt: new Date(Date.now() - 3 * day).toISOString() }),
+        card({ id: 'hf--a--old', name: 'Old', source: 'huggingface', repo: 'a/old', downloads: 9000, likes: 1, createdAt: new Date(Date.now() - 400 * day).toISOString() }),
+      ],
+    })
+    render(<ModelStore onClose={() => {}} />)
+    const fresh = (await screen.findByText('Fresh')).closest('[data-testid=store-card]') as HTMLElement
+    expect(within(fresh).getByText('Published 3 days ago')).toBeTruthy()
+    expect(within(fresh).getByText('120 likes')).toBeTruthy()
+    const old = screen.getByText('Old').closest('[data-testid=store-card]') as HTMLElement
+    expect(within(old).getByText('Published 13 months ago')).toBeTruthy()
+    expect(within(old).getByText('1 like')).toBeTruthy()
+
+    const sort = screen.getByRole('combobox', { name: 'Sort' }) as HTMLSelectElement
+    expect(sort.value).toBe('downloads')
+    expect(storeUrls().at(-1)).not.toContain('sort=')
+    fireEvent.change(sort, { target: { value: 'newest' } })
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('sort=newest'))
+    fireEvent.change(sort, { target: { value: 'trending' } })
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('sort=trending'))
+    expect([...sort.options].map((o) => o.textContent)).toEqual(['Most downloaded', 'Trending', 'Newest'])
+  })
+
   it('filters ask the core: runs on this PC, commercial use, verified only; sections pick the source', async () => {
     render(<ModelStore onClose={() => {}} />)
     await screen.findByText('Huge video')

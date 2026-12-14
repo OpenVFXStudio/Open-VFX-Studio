@@ -2060,6 +2060,10 @@ button.primary:disabled {
 .store-tools input[type='checkbox'] {
   accent-color: var(--tally);
 }
+.store-tools select {
+  font-size: var(--fs-small);
+  padding: 3px 6px;
+}
 .store-error {
   color: var(--cue-ink);
   font-size: var(--fs-small);

@@ -4794,13 +4794,15 @@ async fn a_result_made_while_another_project_is_open_lands_in_its_own_project_la
     assert_eq!(generated(&again), 1, "{again}");
 }
 
-/// A category no runner covers (Sound, Voice, Music, Speech to text, Upscale) lists Hugging Face's models for its task
-/// even with nothing typed, most downloaded first; frame interpolation has no task, so it still waits for words.
+/// A category no runner covers (Video, Sound, Voice, Music, Speech to text, Upscale) lists Hugging Face's models for
+/// its task even with nothing typed, most downloaded first; frame interpolation has no task, so it still waits for
+/// words. Video listed only what was installed (the user, 2026-12-14).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_category_without_a_runner_lists_its_hugging_face_models_without_a_query() {
     let fetch = Arc::new(Searches(Mutex::new(Vec::new())));
     let s = setup_with(fetch.clone()).await;
     for (cap, tag) in [
+        ("text-to-video", Some("text-to-video")),
         ("text-to-audio", Some("text-to-audio")),
         ("text-to-speech", Some("text-to-speech")),
         ("music", Some("text-to-audio")),
