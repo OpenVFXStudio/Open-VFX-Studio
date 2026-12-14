@@ -32,12 +32,14 @@ downloads. Music, voice and other kinds that are not image or video go through `
    - Say it as the user would: "As it is, it runs slowly here (part of it waits in RAM). The FP8 version is a 34 GB
      download and runs fully on your GPU: I suggest that one." Never ask about precision in the abstract: suggest a
      version and say why; the user may pick another.
-   - Every time, say it up front: many models have quantized versions (FP8, GGUF Q8 to Q4) that are smaller and run
+   - Every time you pick or install a model, say this in your chat reply to the user (not only in a job log or the
+     store): many models have quantized versions (FP8, GGUF Q8 to Q4) that are smaller and run
      fully on the GPU with little loss. When the full model (or the version the user asked for) needs more GPU memory
      than this PC has, say plainly that it will be very slow, minutes per result instead of seconds, because parts
      wait in system RAM, and that with another model loaded it can run the PC out of memory.
      Then take the quantized version that fits (`best`: every part on the GPU with room left to compute), by default. Take a bigger one only
-     when the user asks for it after hearing that. Today's case: Qwen-Image-Edit 2511 as Q8 with a bf16 text encoder
+     when the user asks for it after hearing that. For example: "This model is 39 GB and your GPU has 32 GB, so it would run
+     very slowly. I'm using the quantized Q4 version (22 GB), which fits." Today's case: Qwen-Image-Edit 2511 as Q8 with a bf16 text encoder
      was 39.5 GB on a 32 GB card, took minutes per picture and crashed OVS; the Q4_K_M version fit.
    - Add the licence (below) and, for a gated model, what the user must do first.
 4. **Wire it**, by `connect`:

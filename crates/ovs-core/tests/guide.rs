@@ -80,6 +80,8 @@ async fn bring_models_in_is_the_ovs_models_skill() {
         "quantized versions",
         "very slow",
         "the quantized version that fits",
+        // ...and says so in its own chat reply, every time it picks or installs a model (the user, 2026-12-14)
+        "in your chat reply",
     ] {
         assert!(text.contains(rule), "{rule} in the guide");
     }
@@ -119,7 +121,7 @@ async fn the_guides_say_how_to_get_sound() {
         !models.contains("When none fits,\n"),
         "a sentence cut off: {models}"
     );
-    for needed in ["sound effects", "write_model", "find_models", "quantized version that fits"] {
+    for needed in ["sound effects", "write_model", "find_models", "quantized version that fits", "in your chat reply"] {
         assert!(models.contains(needed), "{needed} in the models guide");
     }
     assert!(
