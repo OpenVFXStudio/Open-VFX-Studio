@@ -93,6 +93,9 @@ downloads. Music, voice and other kinds that are not image or video go through `
   one and only the loading differs (an FP8 single-file checkpoint, say), reuse OVS's generic module:
   `from ovs_engine import generic` and `build, run = generic.family("diffusers:<Pipeline>", "image")` (or
   `"video"`), plus your `load_part`.
+  `build` can run again on parts that are already loaded (after the engine restarts, or when a part is reloaded):
+  anything it does to a part (a forward hook, a wrapped `vae.encode`) must happen once only. Mark the part
+  (`vae._ovs_wrapped = True`) and skip it the next time; a wrapper around its own wrapper breaks every later run.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,

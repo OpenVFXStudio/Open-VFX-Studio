@@ -71,6 +71,8 @@ async fn bring_models_in_is_the_ovs_models_skill() {
         "commercial",
         "float32",
         "Can't run here",
+        // build can run again on the same loaded parts: a wrapper put on a part twice broke a family
+        "once only",
     ] {
         assert!(text.contains(rule), "{rule} in the guide");
     }
