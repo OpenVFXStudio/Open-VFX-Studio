@@ -17,6 +17,8 @@ cancelled, place(part) -> "gpu" | "ramThenGpu" | "offload" (the run's pick), and
     park(part)               the part back to RAM ("ramThenGpu" parts after their use).
     offload(part) -> object  block offloading for a part placed "offload": it stays in RAM and streams its blocks to the
                              GPU while it computes (slow). Never `use` such a part.
+    drop(part)               frees the part from the GPU and RAM for the rest of the run (a part used once per run,
+                             e.g. a big text encoder after the prompt); the next run loads it again.
 Moving a part in place (torch's Module.to, offloading hooks) keeps the pipeline's reference valid; use the returned
 object if in doubt.
 

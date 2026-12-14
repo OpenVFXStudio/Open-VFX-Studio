@@ -552,6 +552,23 @@ class EngineTest(unittest.TestCase):
         places = {p["part"]: p["place"] for p in self.status(e)["parts"]}
         self.assertEqual(places, {"text_encoder": "ram", "transformer": "gpu", "vae": "gpu"})
 
+    def test_drop_frees_a_part_used_once_per_run_and_the_next_run_loads_it_again(self) -> None:
+        # A big text encoder reads the prompt once: dropped, it holds neither the GPU nor RAM while the denoiser runs.
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "24", "OVS_ENGINE_RAM_GB": "64"})
+        pick = {
+            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
+            "transformer": {"variant": "bf16", "place": "gpu"},
+        }
+        e.send(**self.run_msg("r1", {"drop": "text_encoder"}, **pick))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        self.assertIn(("drop", "text_encoder"), e.mover.calls)
+        parts = {p["part"] for p in self.status(e)["parts"]}
+        self.assertEqual(parts, {"transformer"})
+        e.send(**self.run_msg("r2", {"drop": "text_encoder"}, **pick))
+        result = e.until(ends("r2"))[-1]["result"]
+        self.assertEqual(result["loads"]["text_encoder"], 2)
+        self.assertEqual(result["loads"]["transformer"], 1)
+
     def test_an_offloaded_part_picked_for_the_gpu_later_is_loaded_again(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "24", "OVS_ENGINE_RAM_GB": "64"})
         offload = {"transformer": {"variant": "bf16", "place": "offload"}}

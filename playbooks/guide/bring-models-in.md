@@ -99,13 +99,21 @@ downloads. Music, voice and other kinds that are not image or video go through `
   ```
 
   `report` gives `progress(0..1)`, `message(text)`, `check()` (stops a cancelled run), `place(part)`, `use(part)`
-  (the part on the GPU, right before it computes), `park(part)` and `offload(part)`. When the pipeline is a diffusers
+  (the part on the GPU, right before it computes), `park(part)`, `offload(part)` and `drop(part)`. When the pipeline is a diffusers
   one and only the loading differs (an FP8 single-file checkpoint, say), reuse OVS's generic module:
   `from ovs_engine import generic` and `build, run = generic.family("diffusers:<Pipeline>", "image")` (or
   `"video"`), plus your `load_part`.
   `build` can run again on parts that are already loaded (after the engine restarts, or when a part is reloaded):
   anything it does to a part (a forward hook, a wrapped `vae.encode`) must happen once only. Mark the part
   (`vae._ovs_wrapped = True`) and skip it the next time; a wrapper around its own wrapper breaks every later run.
+  Memory while a run works: the parts take turns on the GPU, and system RAM is the limit to watch (a PC has 32-64 GB
+  and the engine parks parts there). A part used once per run, such as a big text encoder that only reads the prompt,
+  is freed with `report.drop(part)` right after its use, not parked: parked, an 18 GB encoder sits in RAM beside the
+  denoiser for the whole run and can run the PC out of memory. The next run loads it again (seconds from the disk).
+  After a drop the engine builds the pipeline again on the next run, so a hook added once (by the `_ovs_wrapped` rule)
+  must read the run's pipeline, never the one it saw when added: keep it in a module variable that `run` sets first
+  (`_ACTIVE["pipe"] = pipe`). While loading, never hold two copies of the weights (`del` the raw state dict once
+  converted).
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,

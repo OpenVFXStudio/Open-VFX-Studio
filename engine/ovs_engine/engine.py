@@ -204,6 +204,13 @@ class Report:
         self.check()
         return self._engine.offload(self, part)
 
+    def drop(self, part: str) -> None:
+        """Frees this run's `part` from the GPU and from RAM (a part used once per run, such as a big text encoder after
+        it has read the prompt), so the parts still to compute have the memory. The next run that needs it loads it
+        again. The family must not use the dropped object afterwards in this run."""
+        self.check()
+        self._engine.forget({self._engine._key(self, part)})
+
 
 @dataclass
 class _Run:
