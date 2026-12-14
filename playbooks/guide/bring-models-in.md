@@ -113,7 +113,10 @@ downloads. Music, voice and other kinds that are not image or video go through `
   After a drop the engine builds the pipeline again on the next run, so a hook added once (by the `_ovs_wrapped` rule)
   must read the run's pipeline, never the one it saw when added: keep it in a module variable that `run` sets first
   (`_ACTIVE["pipe"] = pipe`). While loading, never hold two copies of the weights (`del` the raw state dict once
-  converted).
+  converted). Read a GGUF file memory-mapped: diffusers' `load_gguf_checkpoint` copies every tensor into RAM
+  (`tensor.data.copy()`), which took an 18 GB text encoder to 35 GB of RAM while loading; build the state dict from
+  `gguf.GGUFReader(file).tensors` with `torch.from_numpy(t.data)` (wrapped in `GGUFParameter` for quantized types)
+  instead, so the weights stay in the file until they move to the GPU.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,
