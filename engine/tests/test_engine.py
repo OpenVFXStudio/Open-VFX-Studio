@@ -601,6 +601,28 @@ class EngineTest(unittest.TestCase):
         self.assertIn(("drop", "transformer"), e.mover.calls)
         self.assertNotIn(("to_ram", "transformer"), e.mover.calls)
 
+    def test_switching_to_another_model_frees_the_previous_models_parts_and_says_so(self) -> None:
+        # A model's declared sizes miss what it really holds (LTX-2.5: 41 GB private), so room by sizes did not fire and
+        # FLUX loaded on top of it to 92% commit. Another model: every part of the previous one goes first.
+        other = self.tmp / "other_family"
+        shutil.copytree(FAKE, other)
+        spec = json.loads((other / "family.json").read_text(encoding="utf-8"))
+        spec["id"] = "other"
+        (other / "family.json").write_text(json.dumps(spec), encoding="utf-8")
+        e = self.start({"OVS_ENGINE_RAM_GB": "64"})
+        e.send(**self.run_msg("r1", transformer={"variant": "bf16", "place": "gpu"}))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        e.mover.calls.clear()
+        msg = self.run_msg("r2", vae={"variant": "bf16", "place": "gpu"})
+        msg["family"] = str(other)
+        e.send(**msg)
+        lines = e.until(ends("r2"))
+        self.assertIn("result", lines[-1])
+        self.assertIn(("drop", "transformer"), e.mover.calls)
+        self.assertNotIn(("to_ram", "transformer"), e.mover.calls)
+        said = [l["message"] for l in lines if "message" in l]
+        self.assertTrue(any(m.startswith("Freed the previous model") for m in said), said)
+
     def test_a_dropped_encoder_leaves_the_waiting_parts_to_the_family(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
         pick = {

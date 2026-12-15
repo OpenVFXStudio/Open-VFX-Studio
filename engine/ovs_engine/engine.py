@@ -518,6 +518,19 @@ class Engine:
             )
         )
 
+        # Another model than the last: every part of the previous ones goes first, dropped. A model's declared sizes miss
+        # what it really holds (LTX-2.5 held 41 GB), so room by sizes alone let FLUX load on top of it to 92% commit.
+        previous = [
+            p["key"]
+            for p in self.mm.status()
+            if isinstance(p["key"], tuple) and p["key"][0] not in (spec.id, "addon")
+        ]
+        if previous:
+            for key in previous:
+                self.mm.drop(key)
+            self._after_moves()
+            names = sorted({str(k[0]) for k in previous})
+            report.message(f"Freed the previous model ({', '.join(names)}): {len(previous)} parts")
         # Room first: other models' parts go (dropped, never parked into RAM) before this run loads its own on top of them.
         sizes = {part: families.size_gb(infos[part], variants[part]) for part in pick}
         missing = [p for p in pick if not self.mm.has(keys[p])]
