@@ -56,7 +56,8 @@ them around its pipeline call. A ControlNet's module is loaded here, kept in the
 a part (on the GPU beside the denoiser, block-offloaded beside an offloaded one), and given to the run as
 `report.controlnets`; its status entry has family "addon", part = its id.
 
-Torch may take no more GPU memory than was free when the engine started (`TorchMover._limit`), so a run that needs
+Torch may take no more GPU memory than is free plus what the engine holds, measured before each run
+(`TorchMover._limit`), so a run that needs
 more fails with an out-of-memory error instead of spilling into system RAM.
 
 Env: OVS_ENGINE_VRAM_CAP_GB caps the GPU budget (for testing low-VRAM PCs; also applied to torch with
@@ -106,18 +107,24 @@ class TorchMover:
         return self._torch
 
     def _limit(self, torch: Any) -> None:
-        """Caps what torch may take on the GPU: the cap when one is set, and never more than was free when the engine
-        started (less GPU_LIMIT_MARGIN_GB). Past the card, the NVIDIA driver on Windows spills into system RAM instead
+        """Caps what torch may take on the GPU: the cap when one is set, and never more than is free now plus what the engine
+        already holds (less GPU_LIMIT_MARGIN_GB), measured at first use and again before each run ([`refresh`]): a game
+        open when the engine started does not keep it small after it closes. Past the card, the NVIDIA driver on Windows spills into system RAM instead
         of failing, so a run that needs too much would fill the RAM and crawl, and the out-of-memory fallbacks (park
         the other parts, decode in tiles) would never run. With the limit it fails with torch's out-of-memory error."""
         if not torch.cuda.is_available():
             return
         free_b, total_b = torch.cuda.mem_get_info()
         total = total_b / GB
-        limit = free_b / GB - GPU_LIMIT_MARGIN_GB
+        limit = (free_b + torch.cuda.memory_reserved()) / GB - GPU_LIMIT_MARGIN_GB
         if self._cap:
             limit = min(limit, self._cap)
         torch.cuda.set_per_process_memory_fraction(max(0.01, min(1.0, limit / total)))
+
+    def refresh(self) -> None:
+        """The GPU limit measured again (before each run); nothing before torch is loaded."""
+        if self._torch is not None:
+            self._limit(self._torch)
 
     def to_gpu(self, obj: Any) -> Any:
         t = self._t()
@@ -528,6 +535,9 @@ class Engine:
         net_keys = self._load_controlnets(run, report, controlnets, denoiser_offloaded)
 
         report.check()
+        refresh = getattr(self.mover, "refresh", None)  # the GPU limit measured again: other apps come and go
+        if callable(refresh):
+            refresh()
         self.mm.vram_gb = self._budget()
         on_gpu = [keys[p] for p in pick if places[p] == "gpu"]
         keep = [*keys.values(), *net_keys]

@@ -58,9 +58,13 @@ class TorchMoverTest(unittest.TestCase):
 class _Limits:
     """torch.cuda as the limit set at first use sees it: 32 GB card, `free` GB free."""
 
-    def __init__(self, free: float) -> None:
+    def __init__(self, free: float, reserved: float = 0.0) -> None:
         self.free = free
+        self.reserved = reserved  # what torch already holds (its cache included)
         self.fraction: float | None = None
+
+    def memory_reserved(self) -> int:
+        return int(self.reserved * engine.GB)
 
     def is_available(self) -> bool:
         return True
@@ -84,6 +88,19 @@ class GpuLimitTest(unittest.TestCase):
         # Past the card, the NVIDIA driver on Windows spills into system RAM instead of failing: MiniMax H3 took
         # 65-75 GB of RAM that way and the decode's own out-of-memory fallbacks never ran.
         self.assertAlmostEqual(self.limit(None, 30.0), (30.0 - engine.GPU_LIMIT_MARGIN_GB) / 32)
+
+    def test_each_run_measures_again_counting_what_the_engine_holds(self) -> None:
+        # A game open when the engine started held 12 GB: closed later, the next run may use that memory too.
+        cuda = _Limits(18.0)
+        torch = _Torch()
+        torch.cuda = cuda
+        mover = engine.TorchMover()
+        mover._torch = torch
+        mover._limit(torch)
+        self.assertAlmostEqual(cuda.fraction, (18.0 - engine.GPU_LIMIT_MARGIN_GB) / 32)
+        cuda.free, cuda.reserved = 24.0, 6.0  # the game is gone; the engine holds 6 GB of parts
+        mover.refresh()
+        self.assertAlmostEqual(cuda.fraction, (30.0 - engine.GPU_LIMIT_MARGIN_GB) / 32)
 
     def test_a_cap_wins_when_it_is_lower(self) -> None:
         self.assertAlmostEqual(self.limit(8.0, 30.0), 8.0 / 32)
