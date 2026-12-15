@@ -83,7 +83,7 @@ from ovs_engine.runners import engine_versions
 
 GB = 1024**3  # GB as the rest of OVS shows memory (usage.rs)
 # GPU memory left to other apps (the desktop, a browser) under the engine's limit: their use grows while it runs.
-GPU_LIMIT_MARGIN_GB = 0.7  # ComfyUI keeps 0.6-0.7 GB on Windows for the same reason
+GPU_LIMIT_MARGIN_GB = 0.5
 QUIT_WAIT_S = 5.0
 
 
