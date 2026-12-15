@@ -34,6 +34,25 @@ def places(mm: MemoryManager) -> dict:
 
 
 class MemoryManagerTest(unittest.TestCase):
+    def test_room_for_a_new_model_drops_other_models_first_and_never_parks_them(self) -> None:
+        # LTX-2.5 left 13 GB on the GPU and 10 GB parked; FLUX then loaded 30 GB into RAM on top and the PC hit 91% commit.
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=30, ram_gb=16, device=mover)
+        mm.add("ltx-te", "TE", 10, "ram")
+        mm.add("ltx-tr", "TR", 13, "ram")
+        mm.need(["ltx-tr"])
+        mm.add("sam", "SAM", 1, "ram")  # small and recent: it may stay
+        mover.calls.clear()
+        mm.room(ram_gb=12, gpu_gb=25, protect=[])
+        self.assertEqual(places(mm), {"sam": "ram"})
+        self.assertEqual(sorted(mover.calls), [("drop", "TE"), ("drop", "TR")])
+
+    def test_room_leaves_the_runs_own_parts_alone(self) -> None:
+        mm = MemoryManager(vram_gb=30, ram_gb=16, device=RecordingMover())
+        mm.add("mine", "M", 14, "ram")
+        mm.room(ram_gb=12, gpu_gb=0, protect=["mine"])
+        self.assertEqual(places(mm), {"mine": "ram"})
+
     def test_need_parks_least_recently_used(self) -> None:
         mover = RecordingMover()
         mm = MemoryManager(vram_gb=10, ram_gb=64, device=mover)

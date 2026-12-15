@@ -518,6 +518,17 @@ class Engine:
             )
         )
 
+        # Room first: other models' parts go (dropped, never parked into RAM) before this run loads its own on top of them.
+        sizes = {part: families.size_gb(infos[part], variants[part]) for part in pick}
+        missing = [p for p in pick if not self.mm.has(keys[p])]
+        if missing:
+            gpu_need = max(
+                sum(sizes[p] for p in pick if places[p] == "gpu"),
+                max((sizes[p] for p in pick if places[p] == "ramThenGpu"), default=0.0),
+            )
+            self.mm.vram_gb = self._budget()
+            self.mm.room(sum(sizes[p] for p in missing), gpu_need, protect=keys.values())
+            self._after_moves()
         for part in pick:
             report.check()
             if self.mm.offloaded(keys[part]) and places[part] != "offload":

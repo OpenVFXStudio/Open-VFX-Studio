@@ -157,6 +157,28 @@ class MemoryManager:
             park = [k for k, p in self._parts.items() if p.place == "gpu" and k not in protected]
             self._settle(gpu=[], park=park, protect=protected)
 
+    def room(self, ram_gb: float, gpu_gb: float, protect: Iterable[Hashable] = ()) -> None:
+        """Room for a run about to load `ram_gb` of parts that will want `gpu_gb` on the GPU: other parts (not in
+        `protect`) are dropped, oldest first, while the RAM ceiling would be passed, then while those on the GPU would
+        not leave it room. Dropped, never parked: parking a part from the GPU first makes a copy of it in RAM."""
+        with self._lock:
+            protected = set(protect)
+
+            def oldest(place: str) -> list:
+                return sorted(
+                    (k for k, p in self._parts.items() if p.place == place and k not in protected),
+                    key=lambda k: self._parts[k].used,
+                )
+
+            for k in oldest("ram"):
+                if sum(p.gb for p in self._parts.values() if p.place == "ram") + ram_gb <= self.ram_gb:
+                    break
+                self._drop(k)
+            for k in oldest("gpu"):
+                if self.gpu_gb() + gpu_gb <= self.vram_gb:
+                    break
+                self._drop(k)
+
     def drop_all(self, protect: Iterable[Hashable] = ()) -> None:
         with self._lock:
             protected = set(protect)

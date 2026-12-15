@@ -590,6 +590,17 @@ class EngineTest(unittest.TestCase):
         self.assertIn("result", e.until(ends("r1"))[-1])
         self.assertNotIn(("to_gpu", "transformer"), e.mover.calls)
 
+    def test_another_models_parts_are_dropped_not_parked_to_make_room_for_the_next_run(self) -> None:
+        # FLUX after LTX-2.5 in one engine: LTX's parts stayed and FLUX loaded on top, to 91% commit.
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "8", "OVS_ENGINE_RAM_GB": "64"})
+        e.send(**self.run_msg("r1", transformer={"variant": "bf16", "place": "gpu"}))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        e.mover.calls.clear()
+        e.send(**self.run_msg("r2", transformer={"variant": "q4", "place": "gpu"}))
+        self.assertIn("result", e.until(ends("r2"))[-1])
+        self.assertIn(("drop", "transformer"), e.mover.calls)
+        self.assertNotIn(("to_ram", "transformer"), e.mover.calls)
+
     def test_a_dropped_encoder_leaves_the_waiting_parts_to_the_family(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
         pick = {
