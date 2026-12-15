@@ -565,6 +565,29 @@ class EngineTest(unittest.TestCase):
         moves = [c[0] for c in e.mover.calls if c[1] == "transformer"]
         self.assertEqual(moves, ["to_gpu"])
 
+    def test_a_waiting_gpu_part_comes_in_once_the_encoder_is_parked_for_families_that_never_use_it(self) -> None:
+        # LTX-2.5's family (written before the rules said to use every part) parks its encoder and then computes with
+        # the transformer it expects on the GPU: held back for the encoder, it must come in right after.
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
+        pick = {
+            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
+            "transformer": {"variant": "bf16", "place": "gpu"},
+        }
+        e.send(**self.run_msg("r1", {"encode_then_park": True}, **pick))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        calls = [c for c in e.mover.calls if c[1] in ("text_encoder", "transformer")]
+        self.assertEqual(calls, [("to_gpu", "text_encoder"), ("to_ram", "text_encoder"), ("to_gpu", "transformer")])
+
+    def test_a_dropped_encoder_leaves_the_waiting_parts_to_the_family(self) -> None:
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
+        pick = {
+            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
+            "transformer": {"variant": "bf16", "place": "gpu"},
+        }
+        e.send(**self.run_msg("r1", {"drop": "text_encoder"}, **pick))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        self.assertNotIn(("to_gpu", "transformer"), e.mover.calls)
+
     def test_gpu_parts_go_to_the_gpu_before_the_run_when_the_waiting_encoder_fits_beside_them(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "24", "OVS_ENGINE_RAM_GB": "64"})
         pick = {

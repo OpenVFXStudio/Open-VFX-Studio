@@ -175,6 +175,7 @@ class Report:
         self._last = -1.0
         self.keys: dict[str, tuple] = {}  # the run's parts: part → memory key (set when the run starts)
         self.places: dict[str, str] = {}  # the run's parts: part → its place in the pick
+        self.waiting: set = set()  # "gpu" parts held back for an encoder that computes first (their memory keys)
         self.controlnets: dict[str, Any] = {}  # the run's ControlNet modules: add-on id → module (addons.applied)
 
     @property
@@ -233,7 +234,7 @@ class Report:
         it has read the prompt), so the parts still to compute have the memory. The next run that needs it loads it
         again. The family must not use the dropped object afterwards in this run."""
         self.check()
-        self._engine.forget({self._engine._key(self, part)})
+        self._engine.drop(self, part)
 
 
 @dataclass
@@ -538,6 +539,7 @@ class Engine:
             gpu_gb = sum(families.size_gb(infos[p], variants[p]) for p in pick if places[p] == "gpu")
             biggest = max(families.size_gb(infos[p], variants[p]) for p in pick if places[p] == "ramThenGpu")
             if gpu_gb + biggest > self.mm.vram_gb:
+                report.waiting = set(on_gpu)
                 on_gpu = []
         if net_keys and denoiser_offloaded:
             for key in net_keys:  # beside a block-offloaded denoiser a ControlNet streams the same way
@@ -665,6 +667,7 @@ class Engine:
 
     def use(self, report: Report, part: str) -> Any:
         key = self._key(report, part)
+        report.waiting.discard(key)
         self.mm.vram_gb = self._budget()
         self.mm.need([key], keep=report.keys.values())
         self._after_moves()
@@ -679,6 +682,22 @@ class Engine:
             return  # dropped earlier in this run: nothing to park
         self.mm.park([key], keep=report.keys.values())
         self._after_moves()
+        self._bring_waiting(report)
+
+    def drop(self, report: Report, part: str) -> None:
+        # No waiting parts come in here: a family that drops follows the newer rules and `use`s each part itself (MiniMax
+        # H3 drops its encoder before the keyframes' VAE encode, which would only park the transformer again).
+        self.forget({self._key(report, part)})
+
+    def _bring_waiting(self, report: Report) -> None:
+        """The "gpu" parts held back for the encoder, onto the GPU once it is parked: a family written before
+        the rules said to `use` every part computes with them where it expects them."""
+        waiting = [k for k in report.waiting if self.mm.has(k)]
+        report.waiting = set()
+        if waiting:
+            self.mm.vram_gb = self._budget()
+            self.mm.need(waiting, keep=report.keys.values())
+            self._after_moves()
 
     def offload(self, report: Report, part: str) -> Any:
         key = self._key(report, part)

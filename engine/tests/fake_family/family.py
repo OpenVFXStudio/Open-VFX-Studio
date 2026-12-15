@@ -5,7 +5,7 @@ run is cancelled or the release file appears, so tests about a working run do no
 
 `use` (a part name) calls `report.use(part)` and reports the part it got back. `places` reports `report.place(part)`
 for each part. `route` readies each part as a real family does: offloaded when placed "offload", else `use`d, and a
-"ramThenGpu" part parked again after its use. `drop` (a part name) uses that part, then `report.drop`s it. `import` (a module name) imports it during the run, as a real family
+"ramThenGpu" part parked again after its use. `drop` (a part name) uses that part, then `report.drop`s it. `encode_then_park` uses and parks the text encoder only. `import` (a module name) imports it during the run, as a real family
 imports torch.
 
 `make` (a colour name) draws an 8 × 8 picture of that colour as `image.png` and answers it as `{"kind": "image",
@@ -77,6 +77,9 @@ def run(pipe, inputs: dict, out: Path, report) -> dict:
             time.sleep(0.05)
             report.progress((i + 1) / 5)
     used = report.use(inputs["use"]).part if inputs.get("use") else None
+    if inputs.get("encode_then_park"):  # an older family: it never uses its "gpu" parts, only parks the encoder
+        report.use("text_encoder")
+        report.park("text_encoder")
     if inputs.get("drop"):
         report.use(inputs["drop"])
         report.drop(inputs["drop"])
