@@ -814,6 +814,7 @@ pub fn build_with(
             ..addon_support_for(p.class, id_repo)
         }),
         generated: true,
+        rules: None,
         dir: Default::default(),
     };
 

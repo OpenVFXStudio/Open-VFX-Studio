@@ -30,6 +30,10 @@ pub struct Family {
     /// Made by OVS from a standard diffusers repository ([`super::generated`]), kept in the OVS home.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub generated: bool,
+    /// An agent-made family: the version of the model guide's rules it was written by, stamped by `write_family`
+    /// ([`super::family_rules`]; none means 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<u32>,
     /// The folder the family was read from (not in the file).
     #[serde(skip)]
     pub dir: PathBuf,

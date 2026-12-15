@@ -2068,6 +2068,19 @@ button.primary:disabled {
   color: var(--cue-ink);
   font-size: var(--fs-small);
 }
+/* A model written by older model rules: the notice, what it misses, and the button that asks the agent. */
+.store-rules {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.store-rules-lines {
+  margin: 0;
+  padding-left: 16px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
 .store-cards {
   list-style: none;
   margin: 0;

@@ -15,6 +15,7 @@ pub mod agent;
 pub mod agent_family;
 pub mod engine;
 pub mod family;
+pub mod family_rules;
 pub mod generate;
 pub mod generated;
 pub mod gpu;
@@ -181,6 +182,9 @@ pub struct ModelStatus {
     /// How to prompt it, from its official documentation, as an agent saved it (`set_model_guide`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_notes: Option<String>,
+    /// An agent-made family written by older model rules: what each newer version added ([`family_rules::behind`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules_behind: Vec<&'static str>,
 }
 
 pub struct Models {
@@ -377,6 +381,19 @@ impl Models {
 
     pub fn recipe(&self, id: &str) -> Option<Recipe> {
         self.recipes().into_iter().find(|r| r.id == id)
+    }
+
+    /// What the rules added since agent-made model `r`'s family was written ([`family_rules::behind`]); empty for
+    /// shipped and generated families, which OVS updates itself.
+    pub(crate) fn rules_behind(&self, r: &Recipe) -> Vec<&'static str> {
+        if !agent_family::made_by_agent(r) {
+            return Vec::new();
+        }
+        r.family
+            .as_deref()
+            .and_then(|id| self.family(id))
+            .map(|f| family_rules::behind(f.rules))
+            .unwrap_or_default()
     }
 
     /// The prompting notes an agent saved for model `id` (`set_model_guide`), if any.
@@ -651,6 +668,7 @@ impl Models {
                     control_detector: crate::controls::is_detector(&r.id),
                     label: crate::licence::recipe_label(&r),
                     prompt_notes: self.prompt_notes(&r.id),
+                    rules_behind: self.rules_behind(&r),
                     recipe: r,
                 }
             })
@@ -672,6 +690,7 @@ impl Models {
                         control_detector: false,
                         label: crate::licence::recipe_label(&r),
                         prompt_notes: self.prompt_notes(&r.id),
+                        rules_behind: Vec::new(), // not working yet: its next try is written by today's rules
                         recipe: r,
                     });
                 }

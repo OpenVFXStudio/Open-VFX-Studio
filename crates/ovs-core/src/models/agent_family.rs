@@ -414,7 +414,11 @@ pub fn save_next(
         std::fs::remove_dir_all(&next)?;
     }
     std::fs::create_dir_all(&next)?;
-    std::fs::write(next.join("family.json"), pretty(f)?)?;
+    let f = Family {
+        rules: Some(super::family_rules::FAMILY_RULES),
+        ..f.clone()
+    };
+    std::fs::write(next.join("family.json"), pretty(&f)?)?;
     std::fs::write(next.join("family.py"), family_py)?;
     std::fs::write(next.join("recipe.json"), pretty(r)?)?;
     std::fs::write(next.join("example.json"), pretty(example)?)?;

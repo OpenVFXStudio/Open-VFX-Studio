@@ -92,6 +92,9 @@ pub struct Card {
     /// An agent-made model whose adapter loads a decoder in half precision: what to change ([`super::agent::note_of`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// An agent-made family written by older model rules: what each newer version added ([`super::family_rules::behind`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules_behind: Vec<&'static str>,
 }
 
 /// An agent's request to install a model OVS has not verified. Only the user answers it (in the studio).
@@ -636,6 +639,7 @@ pub(crate) fn recipe_card_with(
             })
             .flatten(),
         note: super::agent::note_of(r),
+        rules_behind: m.rules_behind(r),
     }
 }
 
@@ -739,6 +743,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         agent_state: None,
         agent_error: None,
         note: None,
+        rules_behind: Vec::new(),
         id,
     }
 }

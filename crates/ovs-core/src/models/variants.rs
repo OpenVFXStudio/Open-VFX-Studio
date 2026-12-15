@@ -525,6 +525,7 @@ mod tests {
             task: None,
             addons: None,
             generated: false,
+            rules: None,
             dir: Default::default(),
         }
     }

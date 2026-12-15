@@ -127,6 +127,16 @@ downloads. Music, voice and other kinds that are not image or video go through `
   `torch.OutOfMemoryError`: it parks the other parts, empties the cache and tries again, then in tiles (as OVS's
   generic family does). Check every input path in the trial (text only, and with each picture or video input), not
   only the first.
+  Rules history: `write_family` stamps the current number into the family. A family written by older rules keeps its
+  old code when OVS updates, and `list_models` shows it with `rulesBehind` (the lines below it has not had). Before
+  such a model is used for the user's work, or when the user asks, update its `family.py` for those lines and
+  `write_family` it again (the trial runs again and the new number is stamped); tell the user in one line that you
+  updated the model and why.
+  - 1: everything before OVS 0.1.3.
+  - 2: Free a part used once per run (a big text encoder) with report.drop after its use; read GGUF files
+    memory-mapped; hooks follow the run's current pipeline.
+  - 3: Free such a part at the first step after its use on every input path; encoders and decoders retry on
+    out-of-memory (park the rest, then tiles); try every input path.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,

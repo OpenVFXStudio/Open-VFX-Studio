@@ -295,6 +295,33 @@ describe('Model library', () => {
     expect(ko.textContent).toContain('반정밀도')
   })
 
+  it('marks an agent-made model written by older model rules and asks the agent to update it, in both languages', async () => {
+    const line = 'Free a part used once per run with report.drop after its use.'
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'old-video', name: 'Old video model', kind: 'video', source: 'agent', agentState: 'working', rulesBehind: [line], verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+        card({ id: 'new-video', name: 'New video model', kind: 'video', source: 'agent', agentState: 'working', verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+      ],
+    })
+    useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] })
+    render(<ModelStore onClose={() => undefined} />)
+    const cards = await screen.findAllByTestId('store-card')
+    const old = cards.find((c) => c.textContent?.includes('Old video model'))!
+    const fresh = cards.find((c) => c.textContent?.includes('New video model'))!
+    expect(old.textContent).toContain('Made with older model rules')
+    expect(old.textContent).toContain(line)
+    expect(fresh.textContent).not.toContain('older model rules')
+    fireEvent.click(within(old).getByRole('button', { name: 'Update with the agent' }))
+    expect(useStudio.getState().agentDraft).toContain('Old video model')
+    expect(useStudio.getState().agentOpen).toBe(true)
+    cleanup()
+    act(() => useStudio.setState({ lang: 'ko' }))
+    render(<ModelStore onClose={() => undefined} />)
+    const ko = (await screen.findAllByTestId('store-card')).find((c) => c.textContent?.includes('Old video model'))!
+    expect(ko.textContent).toContain('예전 모델 규칙')
+  })
+
   it('groups what models do as designed, audio, voice, music, upscale and interpolate included', async () => {
     render(<ModelStore onClose={() => undefined} />)
     await screen.findAllByTestId('store-card')

@@ -70,6 +70,8 @@ export type StoreCard = {
   agentError?: string | null
   /** An agent-made model that loads its decoder in half precision (the core's advice; shown in the studio's words). */
   note?: string | null
+  /** An agent-made model written by older model rules: what each newer version of the rules added (the core's lines). */
+  rulesBehind?: string[]
 }
 /** The orders the store lists Hugging Face's results in (`sort` of `GET /api/models/store`). */
 type Sort = 'downloads' | 'trending' | 'newest'
@@ -390,9 +392,11 @@ type CardProps = {
   onInstall: (c: StoreCard, version?: string) => void
   onRemove: (c: StoreCard) => void
   onAskAgent: (c: StoreCard) => void
+  /** Asks the agent to update an agent-made model written by older model rules. */
+  onUpdateRules: (c: StoreCard) => void
 }
 
-function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onAskAgent }: CardProps) {
+function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onAskAgent, onUpdateRules }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = (lang === 'ko' && c.summaryKo) || c.summary
@@ -484,6 +488,19 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
       {c.smokeError && <p className="store-error">{m.modelStore.smokeFailed(c.smokeError)}</p>}
       {c.trialError && <p className="store-error">{m.modelStore.trialFailed(c.trialError)}</p>}
       {c.note && <p className="store-error">{m.modelStore.decoderHalf}</p>}
+      {!!c.rulesBehind?.length && (
+        <div className="store-rules">
+          <p className="store-error">{m.modelStore.olderRules}</p>
+          <ul className="store-rules-lines">
+            {c.rulesBehind.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => onUpdateRules(c)}>
+            {connected ? m.modelStore.updateWithAgent : m.modelStore.connectAgent}
+          </button>
+        </div>
+      )}
       {refusal && !job && (
         <p className="store-error store-refusal">
           <Refusal code={refusal.code} message={refusal.message} url={refusal.url} name={c.name} />
@@ -754,6 +771,11 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     useStudio.getState().askAgent(m.modelStore.askAgentText(c.repo ?? c.name))
     onClose()
   }
+  // A model written by older model rules: the agent updates its family for the newer rules.
+  const updateRules = (c: StoreCard) => {
+    useStudio.getState().askAgent(m.modelStore.updateRulesText(c.name))
+    onClose()
+  }
   // An empty section: the agent is asked to find a model that does it and make it work here.
   const askAgentFor = (what: string) => {
     useStudio.getState().askAgent(m.modelStore.askAgentFor(what))
@@ -884,6 +906,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                     onInstall={install}
                     onRemove={remove}
                     onAskAgent={askAgent}
+                    onUpdateRules={updateRules}
                   />
                 ))}
               </ul>

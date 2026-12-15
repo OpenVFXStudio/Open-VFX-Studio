@@ -510,9 +510,46 @@ async fn a_family_the_agent_writes_is_tried_and_kept() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|m| m["id"] == ID && m["installed"] == true),
+            .any(|m| m["id"] == ID && m["installed"] == true && m.get("rulesBehind").is_none()),
         "{all}"
     );
+    // Stamped with the rules it was written by (spec 2026-12-15-family-rules-version-design.md).
+    let kept = s.models.paths.home_families().join(ID).join("family.json");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(kept).unwrap()).unwrap();
+    assert_eq!(
+        kept["rules"],
+        ovs_core::models::family_rules::FAMILY_RULES,
+        "{kept}"
+    );
+}
+
+/// A family written by older rules (a family.json without a number counts as 1) is listed with what changed since.
+#[tokio::test]
+async fn a_family_written_by_older_rules_says_what_changed_since() {
+    let s = setup().await;
+    let r = s.core.post(ROUTE, body(family_json(), FAMILY_PY)).await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    let j = approve_first(&s.core).await;
+    assert_eq!(j["result"]["works"], true, "{j}");
+    let path = s.models.paths.home_families().join(ID).join("family.json");
+    let mut f: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    f.as_object_mut().unwrap().remove("rules");
+    std::fs::write(&path, serde_json::to_string_pretty(&f).unwrap()).unwrap();
+
+    let all = s.core.get("/api/models").await.json();
+    let m = all["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == ID)
+        .cloned()
+        .expect("listed");
+    let want: Vec<Value> = ovs_core::models::family_rules::behind(None)
+        .into_iter()
+        .map(Value::from)
+        .collect();
+    assert!(!want.is_empty());
+    assert_eq!(m["rulesBehind"], Value::Array(want), "{m}");
 }
 
 /// The user is asked first; once the family works, any change asks again.
