@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "ovs"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "clap",
  "fastrand",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "agent-client-protocol",
  "axum",
@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-mcp"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
@@ -2051,7 +2051,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-media"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "fastrand",
  "serde",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-project"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "fastrand",
  "indexmap 2.14.2",
@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-render"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "base64 0.22.1",
  "chromiumoxide",
@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-tools"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "base64 0.22.1",
  "form_urlencoded",

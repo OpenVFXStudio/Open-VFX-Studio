@@ -12,7 +12,7 @@
   🌐 <a href="https://openvfxstudio.com">Website</a> ·
   ▶️ <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
   💚 <a href="https://www.patreon.com/c/openvfxstudio">Support</a> ·
-  🧪 Public beta (v0.1.3)
+  🧪 Public beta (v0.1.4)
 </p>
 
 <p align="center">
