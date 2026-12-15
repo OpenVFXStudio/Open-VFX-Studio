@@ -117,6 +117,12 @@ downloads. Music, voice and other kinds that are not image or video go through `
   (`tensor.data.copy()`), which took an 18 GB text encoder to 35 GB of RAM while loading; build the state dict from
   `gguf.GGUFReader(file).tensors` with `torch.from_numpy(t.data)` (wrapped in `GGUFParameter` for quantized types)
   instead, so the weights stay in the file until they move to the GPU.
+  Free such a part at the first step after its use, whichever that is: when a picture input adds a step (the
+  keyframes' VAE encode between the prompt and the denoiser), a hook that parks "every other part" there must free
+  the encoder instead, or it becomes a full copy in RAM on that path only. A decoder or encoder hook catches
+  `torch.OutOfMemoryError`: it parks the other parts, empties the cache and tries again, then in tiles (as OVS's
+  generic family does). Check every input path in the trial (text only, and with each picture or video input), not
+  only the first.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,
