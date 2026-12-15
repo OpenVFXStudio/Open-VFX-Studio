@@ -77,6 +77,9 @@ def run(pipe, inputs: dict, out: Path, report) -> dict:
             time.sleep(0.05)
             report.progress((i + 1) / 5)
     used = report.use(inputs["use"]).part if inputs.get("use") else None
+    if inputs.get("park_others_first"):  # MiniMax H3's old prompt hook: parks the other parts, then the encoder
+        report.park("transformer")
+        report.use("text_encoder")
     if inputs.get("encode_then_park"):  # an older family: it never uses its "gpu" parts, only parks the encoder
         report.use("text_encoder")
         report.park("text_encoder")

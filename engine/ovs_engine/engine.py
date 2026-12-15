@@ -692,7 +692,8 @@ class Engine:
             return  # dropped earlier in this run: nothing to park
         self.mm.park([key], keep=report.keys.values())
         self._after_moves()
-        self._bring_waiting(report)
+        if report.places.get(part) == "ramThenGpu":  # the encoder done; a park of anything else frees nothing for them
+            self._bring_waiting(report)
 
     def drop(self, report: Report, part: str) -> None:
         # No waiting parts come in here: a family that drops follows the newer rules and `use`s each part itself (MiniMax
@@ -700,7 +701,7 @@ class Engine:
         self.forget({self._key(report, part)})
 
     def _bring_waiting(self, report: Report) -> None:
-        """The "gpu" parts held back for the encoder, onto the GPU once it is parked: a family written before
+        """The "gpu" parts held back for the encoder, onto the GPU once the encoder (a "ramThenGpu" part) is parked: a family written before
         the rules said to `use` every part computes with them where it expects them."""
         waiting = [k for k in report.waiting if self.mm.has(k)]
         report.waiting = set()

@@ -578,6 +578,18 @@ class EngineTest(unittest.TestCase):
         calls = [c for c in e.mover.calls if c[1] in ("text_encoder", "transformer")]
         self.assertEqual(calls, [("to_gpu", "text_encoder"), ("to_ram", "text_encoder"), ("to_gpu", "transformer")])
 
+    def test_parking_another_part_does_not_bring_the_waiting_ones_in(self) -> None:
+        # Only the encoder's park means the GPU is free for them: a park of anything else before the prompt pulled the
+        # transformer in beside an 18 GB encoder (MiniMax H3 at 93% commit).
+        e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
+        pick = {
+            "text_encoder": {"variant": "bf16", "place": "ramThenGpu"},
+            "transformer": {"variant": "bf16", "place": "gpu"},
+        }
+        e.send(**self.run_msg("r1", {"park_others_first": True}, **pick))
+        self.assertIn("result", e.until(ends("r1"))[-1])
+        self.assertNotIn(("to_gpu", "transformer"), e.mover.calls)
+
     def test_a_dropped_encoder_leaves_the_waiting_parts_to_the_family(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "7", "OVS_ENGINE_RAM_GB": "64"})
         pick = {
