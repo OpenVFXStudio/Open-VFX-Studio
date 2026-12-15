@@ -783,6 +783,9 @@ def main(
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     env = os.environ if env is None else env
+    # Which engine runs (the build's, or the one OVS_ENGINE names): a check on the wrong one looks like a failed fix.
+    stderr.write(f"engine source: {Path(__file__).resolve().parent.parent}\n")
+    stderr.flush()
     cap = _env_gb(env, "OVS_ENGINE_VRAM_CAP_GB", stderr)
     ram = _env_gb(env, "OVS_ENGINE_RAM_GB", stderr)
     if ram is None:

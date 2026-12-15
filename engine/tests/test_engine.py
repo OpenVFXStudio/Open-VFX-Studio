@@ -664,5 +664,15 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(e.quit(), 0)
 
 
+
+class EngineSourceTest(unittest.TestCase):
+    def test_the_engine_names_the_folder_it_runs_from_at_start(self) -> None:
+        # A test run on the wrong engine (an old build's, not the one OVS_ENGINE names) looked like a failed fix: the
+        # job log now says which one ran.
+        err = io.StringIO()
+        engine.main(io.StringIO(""), io.StringIO(), stderr=err, mover=object(), env={})
+        here = str(Path(engine.__file__).resolve().parent.parent)
+        self.assertIn(f"engine source: {here}", err.getvalue())
+
 if __name__ == "__main__":
     unittest.main()
