@@ -56,6 +56,9 @@ them around its pipeline call. A ControlNet's module is loaded here, kept in the
 a part (on the GPU beside the denoiser, block-offloaded beside an offloaded one), and given to the run as
 `report.controlnets`; its status entry has family "addon", part = its id.
 
+Torch may take no more GPU memory than was free when the engine started (`TorchMover._limit`), so a run that needs
+more fails with an out-of-memory error instead of spilling into system RAM.
+
 Env: OVS_ENGINE_VRAM_CAP_GB caps the GPU budget (for testing low-VRAM PCs; also applied to torch with
 `set_per_process_memory_fraction`); OVS_ENGINE_RAM_GB is the ceiling for parked parts (default: half the system RAM).
 """
@@ -79,6 +82,8 @@ from ovs_engine.memory import MemoryManager
 from ovs_engine.runners import engine_versions
 
 GB = 1024**3  # GB as the rest of OVS shows memory (usage.rs)
+# GPU memory left to other apps (the desktop, a browser) under the engine's limit: their use grows while it runs.
+GPU_LIMIT_MARGIN_GB = 0.5
 QUIT_WAIT_S = 5.0
 
 
@@ -94,11 +99,23 @@ class TorchMover:
         if self._torch is None:
             import torch
 
-            if self._cap and torch.cuda.is_available():
-                total = torch.cuda.get_device_properties(0).total_memory / GB
-                torch.cuda.set_per_process_memory_fraction(max(0.01, min(1.0, self._cap / total)))
+            self._limit(torch)
             self._torch = torch
         return self._torch
+
+    def _limit(self, torch: Any) -> None:
+        """Caps what torch may take on the GPU: the cap when one is set, and never more than was free when the engine
+        started (less GPU_LIMIT_MARGIN_GB). Past the card, the NVIDIA driver on Windows spills into system RAM instead
+        of failing, so a run that needs too much would fill the RAM and crawl, and the out-of-memory fallbacks (park
+        the other parts, decode in tiles) would never run. With the limit it fails with torch's out-of-memory error."""
+        if not torch.cuda.is_available():
+            return
+        free_b, total_b = torch.cuda.mem_get_info()
+        total = total_b / GB
+        limit = free_b / GB - GPU_LIMIT_MARGIN_GB
+        if self._cap:
+            limit = min(limit, self._cap)
+        torch.cuda.set_per_process_memory_fraction(max(0.01, min(1.0, limit / total)))
 
     def to_gpu(self, obj: Any) -> Any:
         t = self._t()
