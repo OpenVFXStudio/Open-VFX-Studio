@@ -605,6 +605,14 @@ class EngineTest(unittest.TestCase):
         self.assertIn(("drop", "transformer"), e.mover.calls)
         self.assertEqual(e.mover.calls[-1], ("to_gpu", "transformer"))
 
+    def test_each_runs_log_names_the_engine_it_ran_on(self) -> None:
+        # Its first log line comes before any job, so a job's log never had it: each run says it itself.
+        e = self.start()
+        e.send(**self.run_msg("r1", transformer={"variant": "bf16", "place": "gpu"}))
+        messages = [line["message"] for line in e.until(ends("r1")) if "message" in line]
+        here = str(Path(engine.__file__).resolve().parent.parent)
+        self.assertIn(f"Engine source: {here}", messages)
+
     def test_the_job_log_names_each_parts_variant_dtype_and_place(self) -> None:
         e = self.start({"OVS_ENGINE_VRAM_CAP_GB": "24"})
         pick = {

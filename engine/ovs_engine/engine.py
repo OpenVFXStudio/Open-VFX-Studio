@@ -84,6 +84,8 @@ from ovs_engine.runners import engine_versions
 GB = 1024**3  # GB as the rest of OVS shows memory (usage.rs)
 # GPU memory left to other apps (the desktop, a browser) under the engine's limit: their use grows while it runs.
 GPU_LIMIT_MARGIN_GB = 0.5
+# The folder this engine runs from (the build's, or the one OVS_ENGINE names), said at start and in every run's log.
+ENGINE_SOURCE = Path(__file__).resolve().parent.parent
 QUIT_WAIT_S = 5.0
 
 
@@ -499,6 +501,7 @@ class Engine:
             run.keys = set(keys.values())
         report.keys = dict(keys)
         report.places = dict(places)
+        report.message(f"Engine source: {ENGINE_SOURCE}")  # which engine ran: the build's, or OVS_ENGINE's
         report.message(
             "Parts: "
             + ", ".join(
@@ -784,7 +787,7 @@ def main(
     stderr = stderr or sys.stderr
     env = os.environ if env is None else env
     # Which engine runs (the build's, or the one OVS_ENGINE names): a check on the wrong one looks like a failed fix.
-    stderr.write(f"engine source: {Path(__file__).resolve().parent.parent}\n")
+    stderr.write(f"engine source: {ENGINE_SOURCE}\n")
     stderr.flush()
     cap = _env_gb(env, "OVS_ENGINE_VRAM_CAP_GB", stderr)
     ram = _env_gb(env, "OVS_ENGINE_RAM_GB", stderr)
