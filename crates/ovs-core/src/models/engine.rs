@@ -168,6 +168,8 @@ struct Inner {
     starter: std::sync::Mutex<Option<Starter>>,
     /// The last `{family, pick, files}` sent per family id: what a warm loads again.
     sent: std::sync::Mutex<BTreeMap<String, Value>>,
+    /// The family ids the last run readied the engine for: a run of another model gets a fresh engine.
+    last_families: std::sync::Mutex<Vec<String>>,
 }
 
 /// A running engine process.
@@ -852,6 +854,7 @@ impl Engines {
                 interrupt: std::sync::Mutex::new(None),
                 starter: std::sync::Mutex::new(None),
                 sent: std::sync::Mutex::new(BTreeMap::new()),
+                last_families: std::sync::Mutex::new(Vec::new()),
             }),
         }
     }
@@ -1110,6 +1113,25 @@ impl Engines {
         // The memory share changed since the engine started: its ceiling is fixed at start, so a fresh one takes over.
         if let Some(live) = slot.take_if(|l| (l.ceiling_gb - ram_gb).abs() > 1e-6) {
             ctx.log("The memory setting changed; restarting the engine…".to_string());
+            live.stop().await;
+        }
+        // Another model than the engine last ran: a fresh engine. Dropping the previous model's parts inside the engine
+        // leaves whatever its own code still references (LTX-2.5 kept 34 GB of RAM alive after its parts were dropped),
+        // and the next model then loads on top of it. The same model keeps its engine and its loaded parts.
+        let ids: Vec<String> = families.iter().map(|(_, f)| f.id.clone()).collect();
+        let last = std::mem::replace(
+            &mut *self
+                .inner
+                .last_families
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            ids.clone(),
+        );
+        if !last.is_empty()
+            && !ids.iter().all(|id| last.contains(id))
+            && let Some(live) = slot.take()
+        {
+            ctx.log("Restarting the engine for another model, so the last model's memory is all given back…".to_string());
             live.stop().await;
         }
         // The family's code changed: the engine keeps a family.py once read (per folder), so a fresh one reads it.

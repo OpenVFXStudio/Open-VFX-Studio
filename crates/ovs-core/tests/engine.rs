@@ -562,6 +562,44 @@ async fn api_generate(core: &Core, model: &str, inputs: Value) -> Value {
     job_done(core, r.json()["id"].as_str().unwrap()).await
 }
 
+/// Another model than the engine last ran: a fresh engine takes over. Dropping the previous model's parts in the engine
+/// left what its own code still referenced (LTX-2.5 kept 34 GB of RAM alive), and FLUX loaded on top to 92% commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_model_starts_a_fresh_engine_and_the_same_model_keeps_it() {
+    let root = family_root();
+    let other = |p: &str| p.replace("z-image-turbo", "z-image-other");
+    for (dir, file) in [("recipes", "recipe.json"), ("families", "family.json")] {
+        let from = root.path().join(dir).join("z-image-turbo").join(file);
+        let to = root.path().join(dir).join("z-image-other");
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(
+            to.join(file),
+            other(&std::fs::read_to_string(from).unwrap()),
+        )
+        .unwrap();
+    }
+    let home = Tmp::new("ovs-home-");
+    let gpu = FakeGpu::new(32.0);
+    let m = new_models(&root, &home, &gpu, 64.0);
+    install(&m, every_variant(), &FAMILY_PACKAGES);
+    let marker = m.paths.marker("z-image-other");
+    std::fs::write(
+        &marker,
+        other(&std::fs::read_to_string(m.paths.marker("z-image-turbo")).unwrap()),
+    )
+    .unwrap();
+    let core = core_with(home, m.clone()).await;
+    let mut logs = Vec::new();
+    for model in ["z-image-turbo", "z-image-other", "z-image-other"] {
+        let done = api_generate(&core, model, json!({"prompt": "a fox"})).await;
+        assert_eq!(done["state"], "done", "{done}");
+        logs.push(done["log"].to_string());
+    }
+    assert_eq!(gpu.engine_spawns(), 2, "{:?}", gpu.events());
+    assert!(logs[1].contains("another model"), "{}", logs[1]);
+    assert!(!logs[2].contains("another model"), "{}", logs[2]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn one_engine_serves_two_generations() {
     let root = family_root();
