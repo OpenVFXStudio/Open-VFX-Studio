@@ -12,7 +12,7 @@
   🌐 <a href="https://openvfxstudio.com">Website</a> ·
   ▶️ <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
   💚 <a href="https://www.patreon.com/c/openvfxstudio">Support</a> ·
-  🧪 Public beta (v0.1.4)
+  🧪 Public beta (v0.1.5)
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="https://www.patreon.com/c/openvfxstudio"><img src=".github/readme/btn-support.png" alt="Support on Patreon" height="64"></a>
 </p>
 
-<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA graphics card for local models · 💸 free, forever</p>
+<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA for every local model · 💻 no GPU: light models on the CPU · 💸 free, forever</p>
 
 <br>
 
@@ -146,7 +146,7 @@ in front of your titles.
 |  | ✅ Today | 🔜 Coming soon |
 | --- | --- | --- |
 | **Operating system** | 🪟 Windows 10 / 11 | 🍎 macOS · 🐧 Linux |
-| **Graphics (local models)** | 🟢 NVIDIA | Apple silicon · AMD Radeon · Intel Arc · PCs with no graphics card |
+| **Graphics (local models)** | 🟢 NVIDIA: every model<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
 | **Agents** | Claude Code · Codex · Claude Code desktop app · any ACP agent (Gemini, …) · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
