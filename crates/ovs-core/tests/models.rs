@@ -1277,6 +1277,41 @@ async fn store_hf_search_with_verdicts() {
     assert_eq!(sam["sizeGb"], 0.9);
     assert_eq!(sam["commercial"], true);
     assert_eq!(sam["verdict"]["reasons"]["verified"], false);
+
+    // A PC with no GPU OVS can use: a model of a runner that runs on the CPU (masks here) can be installed, slower,
+    // and says this model was not tried on the CPU.
+    s.models
+        .set_system_for_tests(Some(ovs_core::models::sysinfo::SystemInfo {
+            gpu: ovs_core::models::gpu::Gpu::none(),
+            ..system(0.0, 32.0, 300.0)
+        }));
+    let r = s
+        .core
+        .api("GET", "/api/models/store?source=hf&q=sam", None)
+        .await
+        .json();
+    let sam = &r["cards"][0];
+    assert_eq!(sam["id"], "hf--facebook--sam2.1-hiera-large");
+    assert_eq!(sam["verdict"]["status"], "slow", "{sam}");
+    assert_eq!(sam["verdict"]["reasons"]["gpu"]["fit"], "cpu");
+    assert_eq!(sam["verdict"]["reasons"]["platformStatus"], "untested");
+}
+
+/// Hugging Face models get a CPU entry only for runners that run on the CPU: never image generation.
+#[test]
+fn only_runners_that_run_on_the_cpu_get_a_cpu_entry() {
+    use ovs_core::models::{runners, store};
+    for r in runners::RUNNERS {
+        let p = store::platforms_of_runner(Some(r));
+        let cpu = p.get("windows-none").map(String::as_str);
+        if r.kind == "image" || r.kind == "video" {
+            assert_eq!(cpu, None, "{}", r.id);
+        } else {
+            assert_eq!(cpu, Some("untested"), "{}", r.id);
+        }
+        assert_eq!(p.get("windows-nvidia").map(String::as_str), Some("works"));
+    }
+    assert_eq!(store::platforms_of_runner(None).get("windows-none"), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

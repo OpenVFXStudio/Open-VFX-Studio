@@ -740,6 +740,11 @@ describe('A PC with no GPU OVS can use', () => {
     const onCpu = (status: string, fit: string, name = '') =>
       card({ verdict: { status, reasons: reasons({ gpu: { needGb: 6, haveGb: 0, name, fit }, platform: 'windows-none', platformStatus: fit === 'cpu' ? 'slower' : 'unknown' }) } }) as never
     expect(mainReason(onCpu('slow', 'cpu'), en)).toBe(en.modelStore.because.cpu)
+    // A Hugging Face model of a runner that runs on the CPU, never tried there: it says so.
+    const untested = card({ verdict: { status: 'slow', reasons: reasons({ gpu: { needGb: 1, haveGb: 0, name: '', fit: 'cpu' }, platform: 'windows-none', platformStatus: 'untested' }) } }) as never
+    expect(mainReason(untested, en)).toBe(en.modelStore.because.cpuUntested)
+    expect(en.modelStore.because.cpuUntested).toMatch(/not tried on the CPU/i)
+    expect(ko.modelStore.because.cpuUntested).toMatch(/CPU/)
     expect(mainReason(onCpu('unsupportedHere', 'none'), en)).toBe(en.modelStore.because.noGpu)
     expect(mainReason(onCpu('unsupportedHere', 'none', 'AMD Radeon RX 7900 XTX'), en)).toBe(en.modelStore.because.gpuNotYet('AMD Radeon RX 7900 XTX'))
     expect(en.modelStore.because.cpu).toMatch(/CPU/)

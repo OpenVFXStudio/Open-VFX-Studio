@@ -334,7 +334,7 @@ export function mainReason(c: StoreCard, m: Messages): string {
     case 'installable':
       return b.fits(r.gpu.needGb, r.gpu.haveGb)
     case 'slow':
-      if (r.gpu.fit === 'cpu') return b.cpu
+      if (r.gpu.fit === 'cpu') return r.platformStatus === 'untested' ? b.cpuUntested : b.cpu
       return r.gpu.fit === 'tight' ? b.slow(r.gpu.needGb, r.gpu.haveGb) : b.slower
     case 'needsAccount':
       return b.gated

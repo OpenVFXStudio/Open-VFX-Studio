@@ -135,10 +135,11 @@ pub fn platform_key(os: &str, gpu: &Gpu) -> String {
     }
 }
 
-/// Whether a CPU-only platform's entry lets the recipe run there (`works` or `slower`). A missing entry does not:
-/// image and video generation, and recipes from before CPU entries existed, never land on the CPU by accident.
+/// Whether a CPU-only platform's entry lets the recipe run there: `works`, `slower`, or `untested` (a Hugging Face
+/// model of a runner that runs on the CPU, not tried there yet). A missing entry does not: image and video generation,
+/// and recipes from before CPU entries existed, never land on the CPU by accident.
 pub fn runs_on_cpu(status: Option<&String>) -> bool {
-    status.is_some_and(|s| s == "works" || s == "slower")
+    status.is_some_and(|s| s == "works" || s == "slower" || s == "untested")
 }
 
 /// Whether the recipe runs here: `fits`, `tight` (runs with weights moved to system memory: slower), `tooBig`,
@@ -286,6 +287,10 @@ HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bf
             vram_gb: 24.0,
         };
         assert_eq!(fit(&cpu, "windows", &Gpu::none()), "cpu");
+        // Not tried on the CPU yet (a Hugging Face model of a runner that runs there): it may, so it is offered.
+        assert!(runs_on_cpu(Some(&"untested".to_string())));
+        assert!(!runs_on_cpu(Some(&"unsupported".to_string())));
+        assert!(!runs_on_cpu(None));
         assert_eq!(fit(&cpu, "windows", &amd), "cpu");
         assert_eq!(fit(&cpu, "linux", &Gpu::none()), "unsupported");
         // No entry for the CPU (image and video generation, older recipes): never on the CPU.

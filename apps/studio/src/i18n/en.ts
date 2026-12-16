@@ -663,6 +663,7 @@ export const en = {
       slow: (need: number, have: number) => `Needs ${need} GB GPU memory, this PC has ${have} GB: part of it runs from system memory.`,
       slower: 'Its makers say it runs slower on this kind of PC.',
       cpu: 'Runs on the CPU here (no GPU OVS can use): slower, but it works.',
+      cpuUntested: 'Not tried on the CPU yet: models like it run there, slower. OVS tries it once after installing.',
       gated: 'Hugging Face asks for an account and approval before it can be downloaded.',
       disk: (need: number, free: number, env = 0) =>
         env > 0

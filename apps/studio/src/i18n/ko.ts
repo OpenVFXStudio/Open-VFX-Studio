@@ -639,6 +639,7 @@ export const ko: Messages = {
       slow: (need: number, have: number) => `GPU 메모리가 ${need} GB 필요한데 이 PC는 ${have} GB라서, 일부를 시스템 메모리로 돌려요.`,
       slower: '만든 곳에서 이런 PC에서는 느리다고 해요.',
       cpu: 'OVS가 쓸 수 있는 GPU가 없어서 CPU에서 돌려요. 느리지만 돼요.',
+      cpuUntested: '아직 CPU에서 돌려본 적은 없어요. 같은 종류의 모델은 CPU에서 느리게 돌아가요. 설치하면 OVS가 한 번 돌려봐요.',
       gated: 'Hugging Face 계정과 승인이 있어야 내려받을 수 있어요.',
       disk: (need: number, free: number, env = 0) =>
         env > 0

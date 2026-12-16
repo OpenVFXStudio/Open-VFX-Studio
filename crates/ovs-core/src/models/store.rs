@@ -546,6 +546,17 @@ pub(crate) fn runner_platforms() -> BTreeMap<String, String> {
     .collect()
 }
 
+/// The platforms of a Hugging Face model OVS runs with `runner`: [`runner_platforms`], and on Windows without a GPU
+/// OVS can use, `untested` for runners whose verified models ran on the CPU (all but image and video generation): it
+/// can be installed there, slower, and says it was not tried on the CPU.
+pub fn platforms_of_runner(runner: Option<&super::runners::Runner>) -> BTreeMap<String, String> {
+    let mut p = runner_platforms();
+    if runner.is_some_and(|r| r.kind != "image" && r.kind != "video") {
+        p.insert("windows-none".into(), "untested".into());
+    }
+    p
+}
+
 fn source_of(r: &Recipe) -> Source {
     match r.source.as_deref() {
         Some("huggingface") => Source::HuggingFace,
@@ -692,7 +703,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         runner: p.runner.map(|r| r.id.to_string()),
         vram_gb: p.vram_gb,
         disk_gb: gb(p.size_bytes),
-        platforms: runner_platforms(),
+        platforms: platforms_of_runner(p.runner),
         gated: p.repo.model.gated,
         account: p.repo.model.gated && m.account_connected(),
         license: p.repo.model.license.clone(),
@@ -1106,7 +1117,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
         reviewed: false,
         vram_gb: p.vram_gb,
         disk_gb: gb(p.size_bytes),
-        platforms: runner_platforms(),
+        platforms: platforms_of_runner(Some(r)),
         python: PythonNeeds {
             packages: r.packages.iter().map(|s| s.to_string()).collect(),
             torch: true,
