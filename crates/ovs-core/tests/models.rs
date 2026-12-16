@@ -1,7 +1,7 @@
 //! The generator over HTTP (Open-VFX-Studio-dev specs/2026-12-07-generator-design.md): the model list with status, a
 //! one-click install (uv, Python env, PyTorch for the GPU, packages, model files) and a generation, all with a fake
 //! engine: no Python, GPU or download is used.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

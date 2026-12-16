@@ -1,5 +1,5 @@
 //! `GET /api/status`: what OVS is doing and for how long (spec: agent chains).
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

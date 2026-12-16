@@ -1,7 +1,7 @@
 //! Port of `packages/core/test/agents.test.ts` (settings, command splitting, the agent registry, the job log, comments
 //! and Send to agent over HTTP and WS), plus Review Focus 3: a fake `claude.cmd` in a folder whose path has a space
 //! receives arguments with spaces, `"` and `&` intact.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

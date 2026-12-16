@@ -1,7 +1,7 @@
 //! Which add-on serves each guide kind for a model (stage 2d, Decision 6; Task 5 review M1):
 //! `GET /api/controls/guides?model=<id>` answers it from `controls::guide_addon` / `mode_for`, so the studio holds no
 //! copy of the rule. Kinds with no installed add-on name the verified one to install, when there is one.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -1,0 +1,4 @@
+# LLVM's linker (shipped with the Rust toolchain) links much faster than MSVC's link.exe, above all the large debug
+# test binaries. It links the release build too.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"

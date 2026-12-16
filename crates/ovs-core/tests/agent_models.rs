@@ -1,6 +1,6 @@
 //! Agent-made models (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-made-models-design.md): the user's agent makes a
 //! model OVS cannot run yet work on that PC.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

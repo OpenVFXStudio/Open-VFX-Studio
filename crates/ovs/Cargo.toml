@@ -2,6 +2,7 @@
 name = "ovs"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 publish.workspace = true
 
@@ -32,3 +33,7 @@ filedescriptor = "=0.8.3"
 
 [dev-dependencies]
 fastrand = "2.5.0"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

@@ -1,7 +1,7 @@
 //! The in-app agent chat: the core starts the chosen ACP agent in the open project with the OVS MCP server attached,
 //! streams its turn into a transcript, approves OVS tool calls (others wait for the user), handles sign-in, queues
 //! prompts, and recovers from a dying agent or a project switch. The agent is [`FakeAgent`] over real pipes.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;

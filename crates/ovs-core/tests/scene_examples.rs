@@ -1,5 +1,5 @@
 //! get_scene_example (motion graphics 2, goal 6): the agent reads OVS's tested example scenes (playbooks/scenes).
-mod common;
+use crate::common;
 
 use common::*;
 

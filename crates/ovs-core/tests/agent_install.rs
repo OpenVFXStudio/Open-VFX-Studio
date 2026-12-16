@@ -1,6 +1,6 @@
 //! First use of an in-app agent: the core gets its own pinned Node (downloaded from nodejs.org, SHA-256 checked) and
 //! installs the agent's ACP adapter into `<OVS home>/agents` with that Node's npm. Nothing is shipped with the app.
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::io::Write;

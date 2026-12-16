@@ -1,7 +1,7 @@
 //! How the core starts the chosen ACP agent (the adapter installed in `<OVS home>/agents`, run by the agent Node, or
 //! a custom ACP command), the keys it hands the agent from the keychain, the agent settings, and piped stdin for the
 //! ACP connection.
-mod common;
+use crate::common;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

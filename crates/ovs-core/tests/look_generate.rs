@@ -4,7 +4,7 @@
 //! the asset; later ones run the pinned version and variants; `POST /api/looks/{id}/update` moves the pin. A fake
 //! spawner plays the engine and keeps every request it got; no Python or GPU is used. The home, the projects and the
 //! models sit in folders named with spaces and Korean.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

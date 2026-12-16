@@ -1,6 +1,6 @@
 //! Agent conversations kept as files (spec: 2026-12-08-agent-conversations-design.md): one file per conversation and
 //! an index per project (or the welcome screen's desk), in OVS's home. Pure file functions, no core.
-mod common;
+use crate::common;
 
 use common::Tmp;
 use ovs_core::chat::conversations::{self, Kept, Scope, UNTITLED};

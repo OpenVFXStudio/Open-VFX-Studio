@@ -1,7 +1,7 @@
 //! Agent-made families (stage 2b plan, Task 6): for a model OVS cannot wire by itself, the user's agent writes the
 //! family (family.json + family.py + recipe) with `write_family`; the user allows it; OVS installs it, tries it once
 //! in the engine and keeps it only when the trial passes. No Python, GPU or download is used.
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

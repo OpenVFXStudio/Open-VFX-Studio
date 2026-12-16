@@ -1,5 +1,5 @@
 //! get_guide: the agent guide's topics (playbooks/guide), the same text for Claude Code, Codex and the in-app agent.
-mod common;
+use crate::common;
 
 use common::*;
 

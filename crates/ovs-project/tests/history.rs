@@ -1,5 +1,5 @@
 //! Port of packages/project/test/history.test.ts (17 cases).
-mod common;
+use crate::common;
 
 use common::to_wire;
 use ovs_project::{

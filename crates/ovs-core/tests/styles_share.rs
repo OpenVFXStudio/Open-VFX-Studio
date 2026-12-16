@@ -4,7 +4,7 @@
 //! name when the style's is taken. A broken or hostile file changes nothing under `<home>/styles`.
 //!
 //! The homes are temporary; the shared files live under `내 영상 프로젝트\공유 폴더`.
-mod common;
+use crate::common;
 
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};

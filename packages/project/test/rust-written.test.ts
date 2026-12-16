@@ -14,9 +14,9 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const dir = path.join(repo, 'target', 'golden-out')
 
 beforeAll(() => {
-  const r = spawnSync('cargo', ['test', '-p', 'ovs-project', '--test', 'golden_folder'], { cwd: repo, encoding: 'utf8', windowsHide: true })
-  if (r.error) throw new Error(`cargo test -p ovs-project --test golden_folder: ${r.error.message}`)
-  if (r.status !== 0) throw new Error(`cargo test -p ovs-project --test golden_folder failed (exit ${r.status}):\n${r.stdout}\n${r.stderr}`)
+  const r = spawnSync('cargo', ['test', '-p', 'ovs-project', '--test', 'all', 'golden_folder::'], { cwd: repo, encoding: 'utf8', windowsHide: true })
+  if (r.error) throw new Error(`cargo test -p ovs-project --test all golden_folder::: ${r.error.message}`)
+  if (r.status !== 0) throw new Error(`cargo test -p ovs-project --test all golden_folder:: failed (exit ${r.status}):\n${r.stdout}\n${r.stderr}`)
   if (!existsSync(path.join(dir, 'project.json'))) throw new Error(`the Rust golden test left no project.json in ${dir}`)
 }, 600_000)
 

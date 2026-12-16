@@ -1,5 +1,5 @@
 //! Imports belong to the run they were made in, so undoing that run takes them back (chains, spec: agent chains).
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

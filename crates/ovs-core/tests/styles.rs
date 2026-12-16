@@ -5,7 +5,7 @@
 //! made it; `GET /api/status` carries the pinned style.
 //!
 //! The home is a temporary one; the project, the pictures and the names carry spaces and Korean.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

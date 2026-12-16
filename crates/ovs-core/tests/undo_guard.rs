@@ -1,6 +1,6 @@
 //! Port of `packages/core/test/undoGuard.test.ts`. R35 (I1): undo of non-item effects (comments, tracks, sequences) is
 //! guarded like items.
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -1,5 +1,5 @@
 //! Ports of the `resolveTimeline` cases of packages/render/test/graph.test.ts.
-mod common;
+use crate::common;
 
 use common::*;
 use ovs_project::{Item, SequenceItem, TrackKind};

@@ -1,6 +1,6 @@
 //! What a project offers for "save as style" (`GET /api/styles/sources`) and reading a past conversation
 //! (`GET /api/chat/conversations/{id}`). The home is a temporary one; the project's folder carries spaces and Korean.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

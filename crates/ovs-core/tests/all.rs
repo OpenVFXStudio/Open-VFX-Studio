@@ -1,0 +1,66 @@
+//! Every integration test of this crate in one binary: linking one test binary against the crate, not one per
+//! file, is most of the time a full test run takes. Each file is a module; the helpers they share are declared
+//! here once.
+
+mod common;
+mod pipeline_bench;
+
+mod accounts;
+mod acp_launch;
+mod addon_install;
+mod addon_store;
+mod addons;
+mod again;
+mod agent_family;
+mod agent_install;
+mod agent_models;
+mod agent_work;
+mod agents;
+mod asset_meta;
+mod chains;
+mod chat;
+mod chat_api;
+mod chat_conversations;
+mod claude_connect;
+mod controls;
+mod controls_guides;
+mod controls_routes;
+mod crash_hook;
+mod dev;
+mod engine;
+mod export_otio;
+mod ffmpeg_install;
+mod fresh_engine;
+mod generate_addons;
+mod generated_family;
+mod guide;
+mod import_run;
+mod inspect;
+mod jobs;
+mod launch;
+mod licence_notes;
+mod look_generate;
+mod looks;
+mod media_ffmpeg;
+mod models;
+mod pipelines;
+mod project_close;
+mod recent;
+mod recipe_card;
+mod recording;
+mod recovery;
+mod scene_examples;
+mod scene_packages;
+mod scene_page;
+mod server;
+mod status;
+mod styles;
+mod styles_share;
+mod styles_sources;
+mod styles_store;
+mod styles_tools_e2e;
+mod techniques;
+mod undo_guard;
+mod units;
+mod vfx;
+mod wire;

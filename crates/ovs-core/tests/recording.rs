@@ -3,7 +3,7 @@
 //! the commands sent to the recorder, and the guards (one recording at a time, no project switch while recording).
 //! Then saving (remux, import, the timeline, one run) and recovering interrupted recordings: those tests write the
 //! files the way the shell does (streamed WebM from ffmpeg writing to a pipe) and need ffmpeg (P24: fail loudly).
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};

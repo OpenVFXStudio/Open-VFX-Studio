@@ -2,8 +2,8 @@
 //! wait"): when a pipeline's answer says `changed`, the core restarts the engine once it is idle and sends `warm` so the
 //! parts the old engine held load again into RAM; a job that needs the engine during the warm cancels it and runs at
 //! once. A fake spawner plays the engine (its `pipeline`, `run`, `warm`, `status`, `cancel`); no Python or GPU is used.
-mod common;
-mod pipeline_bench;
+use crate::common;
+use crate::pipeline_bench;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

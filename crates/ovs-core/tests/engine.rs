@@ -2,7 +2,7 @@
 //! family generation, gets each run's pick for the GPU memory free now, fails a job cleanly when it dies, is killed
 //! when it ignores a cancel, parks its parts before other GPU work and stops when idle. A fake spawner plays the
 //! engine, nvidia-smi and uv: no Python, GPU or download is used.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

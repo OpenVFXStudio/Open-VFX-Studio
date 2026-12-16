@@ -3,7 +3,7 @@
 //! style, references, defaults}`), listed (`GET /api/looks`) and deleted by the user only (`DELETE /api/looks/{id}`).
 //! Pictures are copied into the look's folder, so a look outlives the project it came from; saving a name again needs
 //! `overwrite: true` and keeps the old version. The home, the project and the names carry spaces and Korean.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

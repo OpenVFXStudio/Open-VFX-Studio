@@ -1,6 +1,6 @@
 //! Hugging Face add-on search and cards (stage 2c, Decisions 1, 6, 7, 8, 9, 10), against recorded Hub answers
 //! (`tests/fixtures/hf-addons`). Nothing here reaches the network.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

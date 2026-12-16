@@ -1,5 +1,5 @@
 //! Port of `packages/mcp/test/tools.test.ts` (19 cases) plus the R34 ranged re-read fix and tool-list parity.
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;

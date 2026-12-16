@@ -1,6 +1,6 @@
 //! Port of `packages/core/test/server.test.ts` (runs and undo go through `POST /api/runs`, `/api/runs/:id/end` and
 //! `/api/undo`). The ffmpeg/Chrome cases live in `media_ffmpeg.rs`.
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

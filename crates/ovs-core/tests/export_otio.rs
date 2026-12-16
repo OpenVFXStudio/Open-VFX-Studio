@@ -1,6 +1,6 @@
 //! Port of `packages/core/test/exportOtio.test.ts`. The scene cases need Chrome (the bundled shell in `.cache`), the
 //! built scene runtime and ffmpeg (`OVS_FFMPEG`): P24, they fail loudly instead of skipping.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;

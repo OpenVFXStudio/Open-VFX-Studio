@@ -1,7 +1,7 @@
 //! Port of `packages/core/test/scenePage.test.ts` (C2: the studio preview's scene page must mount .tsx scenes by
 //! itself). The TS test mounts the page in jsdom; here the page is loaded from the core into headless Chrome (the
 //! bundled shell), with the core's real CSP, and driven over CDP.
-mod common;
+use crate::common;
 
 use std::process::Stdio;
 use std::time::Duration;

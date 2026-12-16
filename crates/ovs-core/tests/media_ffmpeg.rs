@@ -4,7 +4,7 @@
 //!
 //! Prerequisites (P24: fail loudly, never skip): `OVS_FFMPEG`/`OVS_FFPROBE` (or ffmpeg/ffprobe on PATH), a usable
 //! H.264 encoder, the built scene runtime and Chrome (bundled shell in `.cache`).
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

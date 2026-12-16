@@ -1,7 +1,7 @@
 //! P34: request-body and empty-path edge cases answer exactly what the TS (Fastify) core answers. Every expected
 //! status and body below was recorded from `node packages/cli/bin/ovs.mjs core --headless` (see task-12-report.md,
 //! "Pre-review fixes").
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

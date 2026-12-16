@@ -1,6 +1,6 @@
 //! Chains (spec: agent chains): several tool calls handed to the core at once, run in order as one run. The VFX
 //! cases (a step that waits for a job) are in `vfx.rs`, next to its fake engine.
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

@@ -1,5 +1,5 @@
 //! Ports of packages/render/test/preflight.test.ts.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};

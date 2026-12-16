@@ -1,6 +1,6 @@
 //! Generated families (stage 2b, Decisions 1–4): a standard diffusers repository becomes a family with no code written
 //! by hand, kept in the OVS home beside the shipped ones.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;

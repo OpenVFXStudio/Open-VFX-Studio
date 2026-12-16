@@ -1,7 +1,7 @@
 //! Inspecting a Hugging Face repository for this PC (stage 2b, Decision 5): from metadata only, how it connects (Ready
 //! to install / Needs the agent / Can't run here), its versions (the denoiser's precisions) each with the stage-1
 //! verdict and whole download, and the one this PC would take.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

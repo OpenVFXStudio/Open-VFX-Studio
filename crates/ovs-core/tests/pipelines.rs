@@ -6,8 +6,8 @@
 //!
 //! A fake spawner plays the engine (the `pipeline` op, asks and answers) and the one-shot runner processes; no Python
 //! or GPU is used.
-mod common;
-mod pipeline_bench;
+use crate::common;
+use crate::pipeline_bench;
 
 use std::path::PathBuf;
 use std::time::Duration;

@@ -2,7 +2,7 @@
 //! from what the engine reports it ran (the variant of each part, the seed, its package versions) and what the request
 //! asked for (inputs with assets by id, add-ons by id with revision and sha256). A card never holds a token, a home
 //! path or an absolute file path (Review Focus 2). A fake spawner plays the engine; no Python or GPU is used.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

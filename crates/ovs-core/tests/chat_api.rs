@@ -1,5 +1,5 @@
 //! The chat, settings and key routes, and Send to agent through the in-app chat (the agent is [`FakeAgent`]).
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;

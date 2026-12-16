@@ -1,7 +1,7 @@
 //! install_scene_package (motion graphics 2, goal 4): an agent installs npm packages for the project's scenes with the
 //! Node OVS manages. The checked libraries install at once; anything else waits for the user's yes (like models with
 //! code). npm never runs install scripts, and only registry packages by name are accepted.
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

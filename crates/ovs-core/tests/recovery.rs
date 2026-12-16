@@ -1,6 +1,6 @@
 //! Crash recovery: crash reports (local only, `<OVS home>/crashes`), renders a crash interrupted, and agent runs a
 //! crash interrupted, all listed by `GET /api/recovery` so the studio and the agent know where to start again.
-mod common;
+use crate::common;
 
 use common::*;
 use ovs_core::crash::{self, CrashReport};

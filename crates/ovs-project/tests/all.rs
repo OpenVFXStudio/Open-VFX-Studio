@@ -1,0 +1,16 @@
+//! Every integration test of this crate in one binary: linking one test binary against the crate, not one per
+//! file, is most of the time a full test run takes. Each file is a module; the helpers they share are declared
+//! here once.
+
+mod common;
+
+mod conformance_history;
+mod conformance_ops;
+mod golden_folder;
+mod history;
+mod ops;
+mod otio;
+mod schema;
+mod smoke;
+mod store;
+mod style_pin;

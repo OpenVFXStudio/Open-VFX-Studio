@@ -5,7 +5,7 @@
 //
 // 1. `cargo build --release -p ovs`; OVS_BIN = the absolute release binary.
 // 2. The golden folder in both directions: packages/project/test/rust-written.test.ts runs `cargo test -p ovs-project
-//    --test golden_folder` (writes target/golden-out) and opens the result with the TS store.
+//    --test all golden_folder::` (writes target/golden-out) and opens the result with the TS store.
 // 3. `vitest run --project contract --project e2e` with CONTRACT_REQUIRE_MEDIA=1 (any media / Chrome / encoder skip
 //    is a failure).
 // 4. The same again with every temp folder (OVS homes, projects, media) under a folder named `내 영상 프로젝트`

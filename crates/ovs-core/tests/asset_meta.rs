@@ -1,5 +1,5 @@
 //! Media jobs finishing at the same time (thumbnails and waveform of one video) must both land in the asset's meta.
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -6,8 +6,8 @@
 //!
 //! The fake engine of `pipeline_bench` plays the engine; no Python or GPU is used. The home, the project and the names
 //! carry spaces and Korean.
-mod common;
-mod pipeline_bench;
+use crate::common;
+use crate::pipeline_bench;
 
 use std::path::PathBuf;
 

@@ -2,6 +2,7 @@
 name = "ovs-mcp"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 publish.workspace = true
 
@@ -28,3 +29,7 @@ tokio-util = "0.7.20"
 [dev-dependencies]
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "client", "transport-io"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "io-util"] }
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

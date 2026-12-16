@@ -1,6 +1,6 @@
 //! Developer mode (spec: Open-VFX-Studio-dev specs/2026-12-07-developer-mode-design.md): a setting that tells agents the
 //! user is developing OVS itself, plus developer tools.
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

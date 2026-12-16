@@ -1,5 +1,5 @@
 //! Port of `packages/mcp/test/client.test.ts` (4 cases).
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

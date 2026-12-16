@@ -1,6 +1,6 @@
 //! The Hugging Face account: a pasted token is checked with `whoami-v2`, kept in the keychain, never answered back.
 //! The Hub is a fake `Fetch`; the keychain is `MemorySecrets` (or a `Secrets` that refuses).
-mod common;
+use crate::common;
 
 use std::io;
 use std::sync::{Arc, Mutex};

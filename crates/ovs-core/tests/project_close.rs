@@ -1,6 +1,6 @@
 //! `POST /api/project/close`: back to the welcome screen (no project open), the project's work saved first; refused
 //! while the project's own jobs run (app-wide ones, like model installs, do not hold it).
-mod common;
+use crate::common;
 
 use common::*;
 use ovs_core::jobs::{JobError, JobSpec};

@@ -1,6 +1,6 @@
 //! Add-ons (stage 2c, Decisions 2, 3 and 5): the records on disk, the verified and blocked lists, and which families
 //! take which kinds.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

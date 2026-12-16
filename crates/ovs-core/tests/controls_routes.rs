@@ -1,7 +1,7 @@
 //! Control maps as project assets (stage 2d, Task 3, Decisions 3, 4, 5, 7 and 8): a clip's source frame as a
 //! reference, maps made by the detectors and OVS's own runner, pose edits and remakes as one undoable change, and the
 //! routes agents use. The engine is faked: it writes real PNGs with OVS's ffmpeg, so the core probes real files.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

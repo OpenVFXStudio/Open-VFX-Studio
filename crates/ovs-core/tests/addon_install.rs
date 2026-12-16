@@ -2,7 +2,7 @@
 //! consent rules), what is downloaded (exactly the chosen files at the pinned commit), and that nothing unchecked is
 //! ever kept (headers, SHA-256s, the blocked list). No Python, GPU or download is used: the engine's fetch is faked and
 //! writes the test's small safetensors files.
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

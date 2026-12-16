@@ -1,5 +1,5 @@
 //! The panic hook (its own test binary: a panic hook is process-wide).
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

@@ -2,7 +2,7 @@
 //! picture on disk. Create a style with a `{path}` picture, read it back with its picture as an image (made small by
 //! ffmpeg, so this needs `OVS_FFMPEG`), edit it keeping the picture as `{file}`, use it and stop using it; the open
 //! project's pin is checked after each step. Paths and names carry spaces and Korean.
-mod common;
+use crate::common;
 
 use base64::Engine;
 use common::*;

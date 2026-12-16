@@ -865,10 +865,15 @@ fn ovs_chrome_pointing_at_a_missing_file_fails_render_scene_with_missing_tool() 
         return;
     }
     let t0 = Instant::now();
+    // The test's full name in this binary: its module path without the crate's root (`all::`).
+    let name = format!(
+        "{}::ovs_chrome_pointing_at_a_missing_file_fails_render_scene_with_missing_tool",
+        module_path!().split_once("::").map_or("", |(_, m)| m)
+    );
     let out = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "ovs_chrome_pointing_at_a_missing_file_fails_render_scene_with_missing_tool",
+            name.trim_start_matches("::"),
             "--nocapture",
             "--test-threads=1",
         ])

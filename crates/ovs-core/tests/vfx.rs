@@ -1,7 +1,7 @@
 //! VFX (Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): masks made by jobs, find by words, targets,
 //! the apply rules, and the three effects. The engine is faked; its frames are real PNGs made with OVS's ffmpeg, so
 //! the core's own encoding runs.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

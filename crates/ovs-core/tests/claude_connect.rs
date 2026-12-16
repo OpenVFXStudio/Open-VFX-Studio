@@ -1,7 +1,7 @@
 //! Picking the Claude Code desktop app connects it (spec: Open-VFX-Studio-dev specs/2026-12-08-desktop-app-connect-design.md):
 //! OVS registers itself with Claude Code (the `claude` CLI when there is one, else only `mcpServers.ovs` in
 //! `~/.claude.json`) and installs its skills (ovs-editor, ovs-models, ovs-styles). Always on a temporary home, never the real one.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

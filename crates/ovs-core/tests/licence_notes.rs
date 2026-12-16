@@ -1,5 +1,5 @@
 //! The licence notes for a render: what the timeline's generated media was made with (Decisions 1, 15, 16).
-mod common;
+use crate::common;
 
 use ovs_core::licence::{Label, Use};
 use ovs_core::licence_notes::licence_notes;

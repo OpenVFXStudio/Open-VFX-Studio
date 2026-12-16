@@ -1,6 +1,6 @@
 //! Control kinds (stage 2d, Task 1, Decisions 1, 2 and 6): the shipped detector recipes, and which add-on serves
 //! which kind of control picture.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

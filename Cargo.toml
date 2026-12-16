@@ -10,3 +10,11 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Debug builds (and tests) keep line numbers for our own code, for backtraces, and no debug info for dependencies:
+# full debug info made each test binary hundreds of MB to write and link.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

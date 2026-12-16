@@ -17,7 +17,10 @@ How the maintainer works on the code (and what developer mode points to).
 - **Tests first.** Write the failing test, watch it fail, then make it pass. Rust: `cargo test --workspace`;
   TypeScript: `pnpm test` (Vitest projects), `pnpm typecheck`; lint: `pnpm lint:rust` (fmt + clippy `-D warnings`).
   Contract tests (`--project contract`) run against the built `ovs`; keep `tests/contract/mcp.test.ts`'s tool list
-  and `crates/ovs-mcp/tests/ts-tools-list.json` in step with `crates/ovs-tools/src/tools.json`.
+  and `crates/ovs-mcp/tests/ts-tools-list.json` in step with `crates/ovs-tools/src/tools.json`. Each crate's
+  integration tests build as one binary: a new `tests/<name>.rs` goes into that crate's `tests/all.rs` as
+  `mod <name>;` (shared helpers are `use crate::common;`), or Cargo never builds it (`scripts/rust-tests.test.ts`
+  checks).
 - **Check it in the running app** before calling a UI or end-to-end change done: `cargo build --release -p ovs`,
   `pnpm --filter studio build`, `node apps/desktop/build.mjs`, then start Electron from `apps/desktop` with
   `--remote-debugging-port` and drive it over CDP (the API token is `sessionStorage['ovs.token']` in the page). Use a

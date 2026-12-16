@@ -1,6 +1,6 @@
 //! Pure pieces: resource lookup (P6/P21), the auth helpers, range parsing, path helpers, P8 error mapping, session
 //! and settings files.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

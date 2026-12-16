@@ -1,0 +1,7 @@
+//! Every integration test of this crate in one binary: linking one test binary against the crate, not one per
+//! file, is most of the time a full test run takes. Each file is a module; the helpers they share are declared
+//! here once. `missing_tool.rs` changes process-wide state, so it stays a binary of its own.
+
+mod loudness;
+mod media;
+mod smoke;

@@ -1,5 +1,5 @@
 //! Recent projects (`GET /api/recent`): the studio's welcome screen lists them so a project is one click away.
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

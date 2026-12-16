@@ -1,5 +1,5 @@
 //! While an agent works the user waits or presses Stop; Stop is a state agents can read (spec: agent chains).
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

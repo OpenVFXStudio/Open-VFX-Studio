@@ -7,6 +7,8 @@ use ovs_core::{Job, JobSpec, JobState, Jobs};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::common::until;
+
 async fn tick(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
@@ -281,7 +283,11 @@ async fn a_panicking_job_fails_and_frees_its_lane_for_the_next_job() {
     let next = q.add(JobSpec::new("render", "next", true, |_| async {
         Ok(json!(7))
     }));
-    tick(100).await;
+    // Waits for the ends, not a fixed time: the whole suite runs in one process and may keep the runtime busy.
+    until("both jobs to end", || {
+        state(&q, &bad) == Some(JobState::Failed) && state(&q, &next) == Some(JobState::Done)
+    })
+    .await;
     let b = q.get(&bad.id).unwrap();
     assert_eq!(b.state, JobState::Failed);
     assert_eq!(
@@ -306,7 +312,10 @@ async fn a_job_that_panics_after_cancel_ends_cancelled_and_frees_its_lane() {
     }));
     tick(20).await;
     q.cancel(&j.id);
-    tick(100).await;
+    until("both jobs to end", || {
+        state(&q, &j) == Some(JobState::Cancelled) && state(&q, &next) == Some(JobState::Done)
+    })
+    .await;
     let got = q.get(&j.id).unwrap();
     assert_eq!(got.state, JobState::Cancelled);
     assert_eq!(got.error, None);

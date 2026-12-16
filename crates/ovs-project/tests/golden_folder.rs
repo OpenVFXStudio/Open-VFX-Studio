@@ -2,7 +2,7 @@
 //! tests/fixtures/ts-made-project) opens in Rust, its history lists, its old agent run undoes cleanly, and the
 //! result saves into `<workspace>/target/golden-out/` and re-opens. packages/project/test/rust-written.test.ts
 //! then opens that folder with the TS store (the other direction).
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

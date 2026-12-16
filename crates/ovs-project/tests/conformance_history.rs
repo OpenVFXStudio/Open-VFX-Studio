@@ -1,7 +1,7 @@
 //! Runs every case of conformance/history/*.json (see conformance/README.md, "undo-plan cases") against
 //! `History::undo_plan` + `apply_json`, mirroring `runHistoryCase` in packages/project/test/conformance-runner.ts.
 //! `ops` and `conflicts` are compared in order (P11); JSON otherwise semantically.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

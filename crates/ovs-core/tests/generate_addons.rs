@@ -1,7 +1,7 @@
 //! Generating with add-ons (stage 2c, Decisions 13 to 15): what a request may ask for (each refusal has its code),
 //! what the engine is told (resolved paths and defaults), that the add-ons' bytes count in the GPU memory a run
 //! plans, and that a generated asset keeps what made it. A fake spawner plays the engine; no Python or GPU is used.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

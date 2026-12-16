@@ -4,7 +4,7 @@
 //! R33 in Rust: `ovs` is one native binary, so the MCP launch command is the absolute path of the running binary plus
 //! `mcp` (no PATH lookup, no node + `bin/ovs.mjs`, no `ELECTRON_RUN_AS_NODE`). Each TS case keeps its intent against
 //! that rule; the mapping is in the task report.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

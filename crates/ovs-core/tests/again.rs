@@ -4,7 +4,7 @@
 //! `change` overlays the inputs. Missing pieces are refused by name (VariantMissing, AddonMissing, GuideMissing,
 //! ModelNotInstalled, NoRecipe); a result card says where it came from and how close it is. A fake spawner plays the
 //! engine and keeps every request it got; no Python or GPU is used.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

@@ -1,6 +1,6 @@
 //! OVS's own ffmpeg: a pinned LGPL build (FFmpeg-Builds), SHA-256 checked, unpacked into `<OVS home>/runtime/ffmpeg`,
 //! where the media code finds it before anything on PATH. Nothing is installed on the system.
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::io::Write;
