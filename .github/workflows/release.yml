@@ -50,12 +50,16 @@ jobs:
 
       # One release per tag: electron-builder uploads its files in parallel and, with no release yet, each upload may
       # create its own (v0.1.0 came out as two). So the draft is made first, the files go into it, then it is published.
+      # Its notes are release-notes/<version>.md: what changed, in a few lines (English, then Korean). They show in the
+      # repository's feed and in the app's What's new after the update. With none the release stops here, before the build.
       - name: Create the draft release
         shell: bash
         run: |
+          notes="release-notes/${GITHUB_REF_NAME#v}.md"
+          if [ ! -s "$notes" ]; then echo "::error::$notes is missing: write what changed before tagging"; exit 1; fi
           flags=()
           if [ "$RELEASE_TYPE" = prerelease ]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes "Open VFX Studio ${GITHUB_REF_NAME#v}" "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file "$notes" "${flags[@]}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

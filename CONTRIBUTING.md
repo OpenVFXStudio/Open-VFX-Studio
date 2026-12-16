@@ -127,7 +127,8 @@ video model in on this PC).
 OVS updates itself from this repository's GitHub Releases (in-app updates). To release:
 
 1. Set the same version in `apps/desktop/package.json` and in `Cargo.toml` (`[workspace.package]`), e.g. `0.2.0`
-   (a beta: `0.2.0-beta.1`), and commit.
+   (a beta: `0.2.0-beta.1`). Write `release-notes/<version>.md`: what changed, in a few lines, in English then Korean
+   (it is the release's description, in the feed and in the app's What's new; the release stops without it). Commit.
 2. Push the tag: `git tag v0.2.0` then `git push origin v0.2.0`.
 3. The Release workflow (`.github/workflows/release.yml`) builds the installer on Windows and publishes it; installed
    copies of OVS find it within 6 hours (or at once with Help › Check for updates). A beta is a pre-release, seen only
