@@ -1,6 +1,6 @@
 // An agent asked to install a model OVS has not verified (spec: 2026-12-07-model-store-design.md), or an npm package
 // outside OVS's checked set for the project's scenes (spec: 2026-12-08-motion-graphics-2-design.md). Agents cannot
-// install those themselves: the request waits here, a card in the notices at the top right, for the user's
+// install those themselves: the request waits here, a card in the notices at the top left, for the user's
 // yes or no. Approving also allows a model's own code, so the notice says when it has some.
 import { api, ApiError } from '../api'
 import { useT } from '../i18n'

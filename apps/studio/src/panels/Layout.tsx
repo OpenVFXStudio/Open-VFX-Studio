@@ -182,12 +182,11 @@ export function Toast() {
 }
 
 /** What waits for the user's answer and is not tied to a panel (work a crash left, a new version, an agent asking to
- *  install a model or to record): cards stacked at the top right, over the editor, so nothing moves when one comes or
+ *  install a model or to record): cards stacked at the top left, one under another, over the editor, so nothing moves when one comes or
  *  goes (DESIGN.md §5). */
-function Notices({ belowTabs = false }: { belowTabs?: boolean }) {
+function Notices() {
   return (
-    // In the editor they start under the side panel's tabs, so the tabs stay in sight.
-    <div className={belowTabs ? 'notices below-tabs' : 'notices'}>
+    <div className="notices">
       <RecoveryNotice />
       <UpdateNotice />
       <ModelApprovals />
@@ -217,7 +216,7 @@ export function Layout() {
     <div className="studio">
       <GlassLens />
       <ProjectBar />
-      <Notices belowTabs />
+      <Notices />
       <main className="grid">
         <section data-testid="preview-panel" className={`panel preview${working ? ' agent-working' : ''}`}>
           <Preview />

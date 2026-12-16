@@ -1644,30 +1644,25 @@ button.primary:disabled {
   white-space: nowrap;
 }
 /* What waits for the user's answer and is not tied to a panel (a crash's leftovers, a new version, an agent asking to
- * install a model or to record): cards stacked at the top right, under the title bar (DESIGN.md §5; the user's call,
+ * install a model or to record): cards stacked at the top left, under the title bar (DESIGN.md §5; the user's call,
  * 2026-12-16). They float over the editor, so nothing moves when one comes or goes; over the agent's orb, under dialogs
  * and menus. Each is as wide as its words, up to a limit. */
 .notices {
   position: fixed;
-  top: 41px;
-  right: 12px;
+  top: 49px;
+  left: 16px;
   z-index: 1600;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 8px;
   max-width: min(600px, calc(100vw - 24px));
-  max-height: calc(100vh - 56px);
+  max-height: calc(100vh - 64px);
   overflow-y: auto;
   pointer-events: none;
 }
 .notices > * {
   pointer-events: auto;
-}
-/* In the editor: under the side panel's tab bar (its top 41 px + the bar), which stays in sight. */
-.notices.below-tabs {
-  top: 92px;
-  max-height: calc(100vh - 108px);
 }
 /* One notice (NoticeCard.tsx): every card the same width, one line (the words cut with …, then the answers); Show
  * more (the chevron) opens what did not fit and any detail under it. The glass, the edge (red for a crash, amber for a
@@ -1719,7 +1714,7 @@ button.primary:disabled {
 .notice-group {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 8px;
 }
 .approval-addon-detail {
@@ -4298,7 +4293,7 @@ input[type='range'] {
 .settings-choice:hover {
   background: var(--lg-fill-hi);
 }
-/* Notices (stacked at the top right: .notices) and agents at work (over the timeline) float as glass cards. */
+/* Notices (stacked at the top left: .notices) and agents at work (over the timeline) float as glass cards. */
 .recovery,
 .agent-bar {
   margin: 8px 8px 0;

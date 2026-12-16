@@ -68,7 +68,5 @@ describe('NoticeCard', () => {
     expect(text).toMatch(/white-space:\s*nowrap/)
     expect(text).toMatch(/text-overflow:\s*ellipsis/)
     expect(rule('.notice.open .notice-text')).toMatch(/white-space:\s*normal/)
-    // In the editor they start under the side panel's tabs, which stay in sight.
-    expect(rule('.notices.below-tabs')).toMatch(/top:/)
   })
 })

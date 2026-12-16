@@ -48,7 +48,7 @@ afterEach(() => {
 })
 
 describe('the update strip', () => {
-  it('floats at the top right with the other notices, stacked, so nothing moves when they come or go', async () => {
+  it('floats at the top left with the other notices, stacked one under another, so nothing moves when they come or go', async () => {
     bridge()
     const base = globalThis.fetch
     const crash = { id: 'c1', kind: 'unclean-exit', message: 'core closed', at: '2026-12-07T10:00:00Z', file: 'C:\\c1.json' }
@@ -68,7 +68,9 @@ describe('the update strip', () => {
     const rule = (sel: string) => [...css.matchAll(/(^|\n|\})\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].filter((m) => m[2]!.trim() === sel).map((m) => m[3]).join(';')
     expect(rule('.notices')).toMatch(/position:\s*fixed/)
     expect(rule('.notices')).toMatch(/top:/)
-    expect(rule('.notices')).toMatch(/right:/)
+    expect(rule('.notices')).toMatch(/left:/)
+    expect(rule('.notices')).not.toMatch(/right:/)
+    expect(rule('.notices')).toMatch(/align-items:\s*flex-start/)
     expect(rule('.notices')).toMatch(/z-index:/)
     expect(rule('.notices')).toMatch(/flex-direction:\s*column/)
   })
