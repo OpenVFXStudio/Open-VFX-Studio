@@ -1146,9 +1146,8 @@ export const ko: Messages = {
   notices: { more: '펼치기', less: '접기' },
   recovery: {
     region: '복구',
-    crashed: 'Open VFX Studio가 예기치 않게 종료됐어요. 편집 내용은 저장돼 있어요.',
-    unfinished: '지난번에 끝나지 않은 작업이 있어요. 편집 내용은 저장돼 있어요.',
-    reportKept: '오류 보고서를 이 컴퓨터에 저장했어요.',
+    crashed: 'OVS가 갑자기 꺼졌어요. 편집은 저장돼 있어요.',
+    unfinished: '지난번에 멈춘 작업이 있어요. 편집은 저장돼 있어요.',
     showReport: '오류 보고서 보기',
     dismiss: '닫기',
     renderStopped: (file: string, percent: number) => `${file} 렌더가 ${percent}%에서 멈췄어요. 이어서 하면 끝난 부분은 다시 쓰여요.`,

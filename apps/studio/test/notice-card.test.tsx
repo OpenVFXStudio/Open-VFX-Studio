@@ -39,6 +39,13 @@ describe('NoticeCard', () => {
     expect(screen.queryByText('My video.mp4 stopped at 60%')).toBeNull()
   })
 
+  it('can start open (work to pick up shows at once)', () => {
+    useStudio.setState({ lang: 'en' })
+    render(<NoticeCard label="Recovery" tone="error" text="x" actions={null} defaultOpen><p>y</p></NoticeCard>)
+    expect(screen.getByText('y')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy()
+  })
+
   it('has no Show more when the line holds everything', () => {
     useStudio.setState({ lang: 'en' })
     render(<NoticeCard label="Update" tone="ask" text="OVS 0.2.0 is ready." actions={<button type="button">Later</button>} />)
@@ -61,5 +68,7 @@ describe('NoticeCard', () => {
     expect(text).toMatch(/white-space:\s*nowrap/)
     expect(text).toMatch(/text-overflow:\s*ellipsis/)
     expect(rule('.notice.open .notice-text')).toMatch(/white-space:\s*normal/)
+    // In the editor they start under the side panel's tabs, which stay in sight.
+    expect(rule('.notices.below-tabs')).toMatch(/top:/)
   })
 })

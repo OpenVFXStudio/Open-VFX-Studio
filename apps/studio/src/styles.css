@@ -1664,6 +1664,11 @@ button.primary:disabled {
 .notices > * {
   pointer-events: auto;
 }
+/* In the editor: under the side panel's tab bar (its top 41 px + the bar), which stays in sight. */
+.notices.below-tabs {
+  top: 92px;
+  max-height: calc(100vh - 108px);
+}
 /* One notice (NoticeCard.tsx): every card the same width, one line (the words cut with …, then the answers); Show
  * more (the chevron) opens what did not fit and any detail under it. The glass, the edge (red for a crash, amber for a
  * question) and the depth are the strips' own (.recovery, below); the stack's gap spaces them. */

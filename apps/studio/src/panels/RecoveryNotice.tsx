@@ -85,12 +85,8 @@ export function RecoveryNotice() {
       <NoticeCard
         label={m.recovery.region}
         tone="error"
-        text={
-          <>
-            <strong>{report ? m.recovery.crashed : m.recovery.unfinished}</strong>
-            {report && ` ${m.recovery.reportKept}`}
-          </>
-        }
+        text={<strong>{report ? m.recovery.crashed : m.recovery.unfinished}</strong>}
+        defaultOpen={r.renders.length > 0 || r.runs.length > 0 || r.recordings.length > 0}
         actions={
           <>
             {report && canReveal() && (

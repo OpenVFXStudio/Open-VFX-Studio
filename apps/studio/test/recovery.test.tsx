@@ -44,6 +44,19 @@ const opened = async () => {
 }
 
 describe('RecoveryNotice', () => {
+  it('starts open when work stopped, so what to pick up shows at once; with nothing to pick up it is one line', async () => {
+    recovery = { crashes: [crash], renders: [renderEntry], runs: [] }
+    const v = render(<RecoveryNotice />)
+    expect(await screen.findByRole('button', { name: 'Resume render' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
+    v.unmount()
+    recovery = { crashes: [crash], renders: [], runs: [] }
+    render(<RecoveryNotice />)
+    const n = await screen.findByRole('region', { name: 'Recovery' })
+    expect(n.querySelector('.notice-text')?.textContent).toBe('OVS closed unexpectedly. Your edits are saved.')
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+  })
+
   it('shows nothing when a crash left nothing', async () => {
     render(<RecoveryNotice />)
     await waitFor(() => expect(calls.some((c) => c.url === '/api/recovery')).toBe(true))
@@ -54,7 +67,7 @@ describe('RecoveryNotice', () => {
     recovery = { crashes: [crash], renders: [renderEntry], runs: [run] }
     render(<RecoveryNotice />)
     const n = await opened()
-    expect(n.textContent).toContain('Open VFX Studio closed unexpectedly. Your edits are saved.')
+    expect(n.querySelector('.notice-text')?.textContent).toBe('OVS closed unexpectedly. Your edits are saved.')
     expect(n.textContent).toContain('My video.mp4 stopped at 60%')
     expect(n.textContent).toContain('“Tighten the intro” was interrupted after 2 steps')
   })

@@ -11,6 +11,7 @@ export function NoticeCard({
   actions,
   children,
   className,
+  defaultOpen = false,
 }: {
   /** The region's name, for screen readers. */
   label: string
@@ -23,9 +24,11 @@ export function NoticeCard({
   /** What Show more opens under the line. */
   children?: ReactNode
   className?: string
+  /** Start open (work to pick up shows at once). */
+  defaultOpen?: boolean
 }) {
   const m = useT()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const line = useRef<HTMLParagraphElement>(null)
   // Whether the line was cut (only knowable once laid out, and only while closed).
   const [cut, setCut] = useState(false)

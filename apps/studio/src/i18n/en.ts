@@ -1212,9 +1212,8 @@ export const en = {
   notices: { more: 'Show more', less: 'Show less' },
   recovery: {
     region: 'Recovery',
-    crashed: 'Open VFX Studio closed unexpectedly. Your edits are saved.',
-    unfinished: 'Some work was left unfinished last time. Your edits are saved.',
-    reportKept: 'A crash report was kept on this computer.',
+    crashed: 'OVS closed unexpectedly. Your edits are saved.',
+    unfinished: 'Some work stopped last time. Your edits are saved.',
     showReport: 'Show crash report',
     dismiss: 'Dismiss',
     renderStopped: (file: string, percent: number) => `Render to ${file} stopped at ${percent}%. Resuming reuses the finished parts.`,
