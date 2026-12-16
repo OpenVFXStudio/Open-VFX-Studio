@@ -22,6 +22,9 @@ def _load(model: dict):
     net.to(device()).eval()
     if device() == "cuda":
         net.half()
+    else:
+        # Its weights may load in half precision; elsewhere the input is float32, and so must they be.
+        net.float()
     return net, torch
 
 

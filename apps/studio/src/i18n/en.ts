@@ -375,11 +375,12 @@ export const en = {
   generate: {
     models: 'Models',
     gpu: (name: string, gb: number) => `${name} · ${gb} GB`,
-    noGpu: 'No supported GPU found. Local models need an NVIDIA GPU for now.',
+    noGpu: 'No GPU OVS can use here, so models that run on the CPU work, slower.',
+    gpuNotYet: (name: string) => `${name} is not supported yet, so models that run on the CPU work, slower.`,
     kind: { image: 'Image', video: 'Video', captions: 'Captions', audio: 'Audio' },
     installed: 'Installed',
     notInstalled: (gb: number) => `Not installed · ${gb} GB`,
-    fit: { fits: 'Fits this GPU', tight: 'Runs slower on this GPU', tooBig: 'Too big for this GPU', unsupported: 'Not supported on this PC' },
+    fit: { fits: 'Fits this GPU', tight: 'Runs slower on this GPU', tooBig: 'Too big for this GPU', cpu: 'Runs on the CPU (slower)', unsupported: 'Not supported on this PC' },
     install: (gb: number) => `Install (${gb} GB)`,
     installNote: (license: string, commercial: boolean) =>
       `Downloads once into OVS's own folder; nothing else is installed on your computer. ${license}${commercial ? ', free for commercial use' : ''}.`,
@@ -661,13 +662,15 @@ export const en = {
       fits: (need: number, have: number) => `Needs about ${need} GB GPU memory; this PC has ${have} GB.`,
       slow: (need: number, have: number) => `Needs ${need} GB GPU memory, this PC has ${have} GB: part of it runs from system memory.`,
       slower: 'Its makers say it runs slower on this kind of PC.',
+      cpu: 'Runs on the CPU here (no GPU OVS can use): slower, but it works.',
       gated: 'Hugging Face asks for an account and approval before it can be downloaded.',
       disk: (need: number, free: number, env = 0) =>
         env > 0
           ? `Needs ${need} GB of disk space (${env} GB of it sets up Python the first time); ${free} GB is free.`
           : `Needs ${need} GB of disk space; ${free} GB is free.`,
       tooBig: (need: number, have: number) => `Needs ${need} GB GPU memory, this PC has ${have} GB`,
-      noGpu: 'No supported GPU found. Local models need an NVIDIA GPU for now.',
+      noGpu: 'It needs a GPU, and this PC has none OVS can use.',
+      gpuNotYet: (name: string) => `It needs a GPU, and ${name} is not supported yet.`,
       platform: (p: string) => `Not supported on ${p} yet.`,
       noRunner: 'OVS cannot run this kind of model yet.',
     },
@@ -772,7 +775,7 @@ export const en = {
       noWeights: () => 'The repository has no model weights.',
       tooBig: (p: WhyParams) =>
         `Even the smallest version (${p.label}) needs ${p.needGb} GB of GPU memory, or ${p.slowGb} GB with ${p.needGb} GB of system memory to run slowly. This PC has ${p.haveGb} GB of GPU memory and ${p.ramGb} GB of system memory.`,
-      noGpu: () => 'OVS runs it on an NVIDIA GPU, and this PC has none it can use.',
+      noGpu: () => 'It needs a GPU, and this PC has none OVS can use.',
       platform: (p: WhyParams) => `OVS does not run it on this PC's GPU yet (${p.platform}).`,
       notStandard: () => 'It is not a standard diffusers repository.',
     },

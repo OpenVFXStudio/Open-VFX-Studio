@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ovs_engine.runners import loading_args
-from ovs_engine.util import device, read_audio_16k
+from ovs_engine.util import device, dtype, read_audio_16k
 
 MAX_CHARS = 42
 MAX_SECONDS = 6.0
@@ -39,10 +39,9 @@ def lines(words: list[dict]) -> list[dict]:
 
 
 def _load(model: dict):
-    import torch
     from transformers import pipeline
 
-    return pipeline("automatic-speech-recognition", model=model["repo"], dtype=torch.float16, device=device(), ignore_warning=True, **loading_args(model))
+    return pipeline("automatic-speech-recognition", model=model["repo"], dtype=dtype(), device=device(), ignore_warning=True, **loading_args(model))
 
 
 def transcribe(asr, audio, language: str = "auto") -> list[dict]:

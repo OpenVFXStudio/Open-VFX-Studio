@@ -255,6 +255,17 @@ pub fn save_next(
     Ok(next)
 }
 
+/// Sets `platforms[platform] = "works"` in the recipe of `version` (a model folder's `next/`), after it ran here.
+fn mark_works_on(version: &Path, platform: &str) -> io::Result<()> {
+    let path = version.join("recipe.json");
+    let mut recipe: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    if !recipe["platforms"].is_object() {
+        recipe["platforms"] = json!({});
+    }
+    recipe["platforms"][platform] = json!("works");
+    std::fs::write(&path, serde_json::to_vec_pretty(&recipe)?)
+}
+
 /// The version being made worked: it becomes `working/` (the old working version goes).
 pub fn promote(paths: &Paths, id: &str) -> io::Result<()> {
     let f = folder(paths, id);
@@ -804,6 +815,10 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
             .await;
             match tried {
                 Ok(mut output) => {
+                    // It ran here: it works on this PC's platform (other platforms keep what the recipe says).
+                    let here = super::gpu::platform_key(std::env::consts::OS, &m.gpu().await);
+                    mark_works_on(&folder(&m.paths, &id).join("next"), &here)
+                        .map_err(JobError::failed)?;
                     promote(&m.paths, &id).map_err(JobError::failed)?;
                     // The files moved with the version: name them where they are now.
                     let (next, working) = (

@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 
 from ovs_engine.runners import loading_args
-from ovs_engine.util import device, step_callback
+from ovs_engine.util import device, dtype, step_callback
 
 SIZES = {"16:9": (1344, 768), "9:16": (768, 1344), "1:1": (1024, 1024)}
 
@@ -15,11 +15,11 @@ def _pipe(model: dict, report):
     from diffusers import AutoPipelineForText2Image, DiffusionPipeline
 
     args = loading_args(model)
-    dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
+    torch_dtype = dtype()
     try:
-        pipe = AutoPipelineForText2Image.from_pretrained(model["repo"], torch_dtype=dtype, **args)
+        pipe = AutoPipelineForText2Image.from_pretrained(model["repo"], torch_dtype=torch_dtype, **args)
     except (ValueError, KeyError):
-        pipe = DiffusionPipeline.from_pretrained(model["repo"], torch_dtype=dtype, **args)
+        pipe = DiffusionPipeline.from_pretrained(model["repo"], torch_dtype=torch_dtype, **args)
     dev = device()
     free = torch.cuda.mem_get_info()[0] / 2**30 if dev == "cuda" else 0
     size = sum(p.numel() * p.element_size() for c in pipe.components.values() if hasattr(c, "parameters") for p in c.parameters()) / 2**30

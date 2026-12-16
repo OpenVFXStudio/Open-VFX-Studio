@@ -126,7 +126,18 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
         .get(&platform)
         .cloned()
         .unwrap_or_else(|| "unknown".into());
-    let fit = if s.gpu.vendor == "none" {
+    // No GPU OVS can use (none, AMD, Intel): the model runs on the CPU where its recipe says it does (`works` or
+    // `slower`), from RAM; else it does not run here.
+    let on_cpu = s.gpu.backend() == "cpu" && s.os != "macos";
+    let fit = if on_cpu {
+        if !super::gpu::runs_on_cpu(c.platforms.get(&platform)) {
+            "none"
+        } else if s.ram_gb >= c.vram_gb {
+            "cpu"
+        } else {
+            "tooBig"
+        }
+    } else if s.gpu.vendor == "none" {
         "none"
     } else if s.gpu.vram_gb >= c.vram_gb {
         "fits"
@@ -151,7 +162,7 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
         Status::TooBig
     } else if !disk_ok {
         Status::NotEnoughDisk
-    } else if fit == "tight" || platform_status == "slower" {
+    } else if fit == "tight" || fit == "cpu" || platform_status == "slower" {
         Status::Slow
     } else {
         Status::Installable
@@ -218,6 +229,54 @@ mod tests {
             remote_code: false,
             env_gb: 0.0,
         }
+    }
+
+    #[test]
+    fn on_a_pc_without_a_usable_gpu_a_model_runs_on_the_cpu_only_where_its_recipe_says_so() {
+        let on_cpu = |vendor: &str, ram: f64| SystemInfo {
+            gpu: Gpu {
+                vendor: vendor.into(),
+                name: if vendor == "none" {
+                    ""
+                } else {
+                    "AMD Radeon RX 7900 XTX"
+                }
+                .into(),
+                vram_gb: if vendor == "none" { 0.0 } else { 24.0 },
+            },
+            ..sys(0.0, ram, 300.0)
+        };
+        let with = |status: &str| Candidate {
+            platforms: BTreeMap::from([("windows-none".to_string(), status.to_string())]),
+            ..cand(4.0, 1.0)
+        };
+        for vendor in ["none", "amd", "intel"] {
+            let v = verdict(&with("slower"), &on_cpu(vendor, 32.0));
+            assert_eq!(v.status, Status::Slow, "{vendor}");
+            assert_eq!(v.reasons.gpu.fit, "cpu");
+            assert_eq!(v.reasons.platform, "windows-none");
+            assert_eq!(
+                verdict(&with("works"), &on_cpu(vendor, 32.0)).status,
+                Status::Slow
+            );
+            assert_eq!(
+                verdict(&with("unsupported"), &on_cpu(vendor, 32.0)).status,
+                Status::UnsupportedHere
+            );
+            // No CPU entry (image and video generation, Hugging Face installs): never on the CPU.
+            let v = verdict(&cand(4.0, 1.0), &on_cpu(vendor, 32.0));
+            assert_eq!(v.status, Status::UnsupportedHere);
+            assert_eq!(v.reasons.gpu.fit, "none");
+        }
+        // The weights sit in RAM: a model that needs more than the PC has is too big.
+        let v = verdict(&with("slower"), &on_cpu("none", 3.0));
+        assert_eq!(v.status, Status::TooBig);
+        // An installed one is ready whatever the platform.
+        let ready = Candidate {
+            installed: true,
+            ..cand(4.0, 1.0)
+        };
+        assert_eq!(verdict(&ready, &on_cpu("none", 32.0)).status, Status::Ready);
     }
 
     #[test]

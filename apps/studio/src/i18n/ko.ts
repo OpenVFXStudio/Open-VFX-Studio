@@ -366,11 +366,12 @@ export const ko: Messages = {
   generate: {
     models: '모델',
     gpu: (name: string, gb: number) => `${name} · ${gb} GB`,
-    noGpu: '쓸 수 있는 GPU가 없어요. 지금은 NVIDIA GPU에서만 로컬 모델을 쓸 수 있어요.',
+    noGpu: 'OVS가 쓸 수 있는 GPU가 없어서, CPU에서 돌아가는 모델만 느리게 써요.',
+    gpuNotYet: (name: string) => `이 GPU(${name})는 아직 지원하지 않아서, CPU에서 돌아가는 모델만 느리게 써요.`,
     kind: { image: '이미지', video: '영상', captions: '자막', audio: '오디오' },
     installed: '설치됨',
     notInstalled: (gb: number) => `설치 안 됨 · ${gb} GB`,
-    fit: { fits: '이 GPU에 맞아요', tight: '이 GPU에서는 느려요', tooBig: '이 GPU에는 너무 커요', unsupported: '이 PC에서는 쓸 수 없어요' },
+    fit: { fits: '이 GPU에 맞아요', tight: '이 GPU에서는 느려요', tooBig: '이 GPU에는 너무 커요', cpu: 'CPU에서 돌아가요(느려요)', unsupported: '이 PC에서는 쓸 수 없어요' },
     install: (gb: number) => `설치 (${gb} GB)`,
     installNote: (license: string, commercial: boolean) =>
       `한 번만 OVS 전용 폴더에 내려받아요. 컴퓨터의 다른 곳에는 아무것도 설치하지 않아요. ${license}${commercial ? ', 상업적으로 써도 돼요' : ''}.`,
@@ -637,13 +638,15 @@ export const ko: Messages = {
       fits: (need: number, have: number) => `GPU 메모리가 약 ${need} GB 필요해요. 이 PC는 ${have} GB예요.`,
       slow: (need: number, have: number) => `GPU 메모리가 ${need} GB 필요한데 이 PC는 ${have} GB라서, 일부를 시스템 메모리로 돌려요.`,
       slower: '만든 곳에서 이런 PC에서는 느리다고 해요.',
+      cpu: 'OVS가 쓸 수 있는 GPU가 없어서 CPU에서 돌려요. 느리지만 돼요.',
       gated: 'Hugging Face 계정과 승인이 있어야 내려받을 수 있어요.',
       disk: (need: number, free: number, env = 0) =>
         env > 0
           ? `저장 공간이 ${need} GB 필요한데(처음 한 번 Python 설치 ${env} GB 포함) ${free} GB 남아 있어요.`
           : `저장 공간이 ${need} GB 필요한데 ${free} GB 남아 있어요.`,
       tooBig: (need: number, have: number) => `GPU 메모리가 ${need} GB 필요한데 이 PC는 ${have} GB예요`,
-      noGpu: '쓸 수 있는 GPU가 없어요. 지금은 NVIDIA GPU에서만 로컬 모델을 쓸 수 있어요.',
+      noGpu: 'GPU가 있어야 하는데, 이 PC에는 OVS가 쓸 수 있는 GPU가 없어요.',
+      gpuNotYet: (name: string) => `GPU가 있어야 하는데, 이 GPU(${name})는 아직 지원하지 않아요.`,
       platform: (p: string) => `${p}에서는 아직 지원하지 않아요.`,
       noRunner: 'OVS가 아직 이런 종류의 모델을 실행하지 못해요.',
     },
@@ -746,7 +749,7 @@ export const ko: Messages = {
       noWeights: () => '저장소에 모델 가중치가 없어요.',
       tooBig: (p: WhyParams) =>
         `가장 작은 버전(${p.label})도 GPU 메모리가 ${p.needGb} GB 필요해요. 시스템 메모리 ${p.needGb} GB와 함께라면 ${p.slowGb} GB로 느리게 돌릴 수 있어요. 이 PC는 GPU 메모리 ${p.haveGb} GB, 시스템 메모리 ${p.ramGb} GB예요.`,
-      noGpu: () => 'OVS는 NVIDIA GPU에서 돌리는데, 이 PC에는 쓸 수 있는 GPU가 없어요.',
+      noGpu: () => 'GPU가 있어야 하는데, 이 PC에는 OVS가 쓸 수 있는 GPU가 없어요.',
       platform: (p: WhyParams) => `OVS가 아직 이 PC의 GPU에서 돌리지 못해요(${p.platform}).`,
       notStandard: () => '표준 diffusers 저장소가 아니에요.',
     },

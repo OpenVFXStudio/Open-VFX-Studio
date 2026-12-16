@@ -745,6 +745,14 @@ async fn a_new_agent_model_waits_for_the_user_then_installs_and_tries() {
     assert!(models.installed("musicgen-small"));
     // Its runs use the files at the commit the user allowed.
     assert_eq!(listed.files[0].revision.as_deref(), Some(SHA));
+    // It worked here, so it is known to work on this PC's platform (an NVIDIA GPU in this test).
+    let here = format!("{}-nvidia", std::env::consts::OS);
+    assert_eq!(
+        listed.platforms.get(&here).map(String::as_str),
+        Some("works"),
+        "{:?}",
+        listed.platforms
+    );
     let all = core.get("/api/models").await.json();
     assert!(
         all["models"]

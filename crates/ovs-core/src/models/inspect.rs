@@ -263,7 +263,19 @@ pub fn judge(m: &Models, meta: &Metadata, sys: &SystemInfo, prefs: Prefs) -> Ins
             }
         }
     }
+    // Images and video need a GPU: on a PC with none OVS can use they never run on the CPU, whatever the agent would
+    // write, so nothing is asked of it.
+    let on_cpu = sys.gpu.backend() == "cpu" && sys.os != "macos";
+    if on_cpu && matches!(out.task, Some(Task::Image | Task::Video)) {
+        out.connect = Connect::CantRun;
+        out.set_why(no_gpu());
+    }
     out
+}
+
+/// The reason a model that needs a GPU does not run on this PC (none OVS can use).
+fn no_gpu() -> Why {
+    Why::new("noGpu", "it needs a GPU, and this PC has none OVS can use")
 }
 
 /// Why nothing runs here when no version does (each too big, or no GPU OVS can use): the smallest version's need and
@@ -307,10 +319,7 @@ fn none_runs(versions: &[Version], sys: &SystemInfo) -> Option<Why> {
     }
     let r = &versions[0].verdict.reasons;
     Some(if r.gpu.fit == "none" {
-        Why::new(
-            "noGpu",
-            "OVS runs it on an NVIDIA GPU, and this PC has none it can use",
-        )
+        no_gpu()
     } else {
         Why::new(
             "platform",

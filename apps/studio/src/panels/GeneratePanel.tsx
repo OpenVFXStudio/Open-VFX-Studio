@@ -42,7 +42,7 @@ export type ModelInfo = {
   vramGb: number
   diskGb: number
   installed: boolean
-  fit: 'fits' | 'tight' | 'tooBig' | 'unsupported'
+  fit: 'fits' | 'tight' | 'tooBig' | 'cpu' | 'unsupported'
   inputs: ModelInput[]
   /** A family model: its family, what add-ons it takes, and its licence label. */
   family?: string
@@ -50,6 +50,14 @@ export type ModelInfo = {
   label?: Label
 }
 export type Gpu = { vendor: string; name: string; vramGb: number }
+
+/** The line about this PC's GPU: its name and memory where models run on it; an AMD or Intel GPU is not supported
+ *  yet, and with none OVS can use, the models that run on the CPU still work. */
+export function gpuLine(gpu: Gpu, m: Messages): string {
+  if (gpu.vendor === 'nvidia' || gpu.vendor === 'apple') return m.generate.gpu(gpu.name, Math.round(gpu.vramGb * 10) / 10)
+  if (gpu.vendor === 'amd' || gpu.vendor === 'intel') return m.generate.gpuNotYet(gpu.name)
+  return m.generate.noGpu
+}
 
 /** The models and this GPU, read again whenever a model job ends (an install changes them). */
 export function useModels(): { gpu: Gpu | null; models: ModelInfo[] | null; dir: string; reload: () => void } {
@@ -376,7 +384,7 @@ export function GeneratePanel() {
     <div className="generate">
       {makeWith}
       <div className="gen-top">
-        <p className="gen-gpu muted">{gpu && gpu.vendor !== 'none' ? m.generate.gpu(gpu.name, Math.round(gpu.vramGb * 10) / 10) : m.generate.noGpu}</p>
+        <p className="gen-gpu muted">{gpu ? gpuLine(gpu, m) : m.generate.noGpu}</p>
         {browse}
       </div>
       <div role="radiogroup" aria-label={m.generate.models} className="gen-models">

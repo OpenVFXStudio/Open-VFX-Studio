@@ -730,3 +730,26 @@ describe('Model library: more from Hugging Face', () => {
     expect(screen.queryByRole('button', { name: 'More from Hugging Face' })).toBeNull()
   })
 })
+
+describe('A PC with no GPU OVS can use', () => {
+  it('says a model runs on the CPU, slower, and why one does not run here, in both languages', async () => {
+    const { mainReason } = await import('../src/panels/ModelStore')
+    const { gpuLine } = await import('../src/panels/GeneratePanel')
+    const { en } = await import('../src/i18n/en')
+    const { ko } = await import('../src/i18n/ko')
+    const onCpu = (status: string, fit: string, name = '') =>
+      card({ verdict: { status, reasons: reasons({ gpu: { needGb: 6, haveGb: 0, name, fit }, platform: 'windows-none', platformStatus: fit === 'cpu' ? 'slower' : 'unknown' }) } }) as never
+    expect(mainReason(onCpu('slow', 'cpu'), en)).toBe(en.modelStore.because.cpu)
+    expect(mainReason(onCpu('unsupportedHere', 'none'), en)).toBe(en.modelStore.because.noGpu)
+    expect(mainReason(onCpu('unsupportedHere', 'none', 'AMD Radeon RX 7900 XTX'), en)).toBe(en.modelStore.because.gpuNotYet('AMD Radeon RX 7900 XTX'))
+    expect(en.modelStore.because.cpu).toMatch(/CPU/)
+    expect(ko.modelStore.because.cpu).toMatch(/CPU/)
+    // The Generate tab's line about this PC's GPU.
+    expect(gpuLine({ vendor: 'nvidia', name: 'RTX', vramGb: 31.8 }, en)).toBe(en.generate.gpu('RTX', 31.8))
+    expect(gpuLine({ vendor: 'amd', name: 'AMD Radeon RX 7900 XTX', vramGb: 24 }, en)).toBe(en.generate.gpuNotYet('AMD Radeon RX 7900 XTX'))
+    expect(gpuLine({ vendor: 'none', name: '', vramGb: 0 }, en)).toBe(en.generate.noGpu)
+    expect(en.generate.noGpu).not.toMatch(/NVIDIA GPU for now/)
+    expect(en.generate.fit.cpu).toMatch(/CPU/)
+    expect(ko.generate.fit.cpu).toMatch(/CPU/)
+  })
+})

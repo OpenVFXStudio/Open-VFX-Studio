@@ -334,6 +334,7 @@ export function mainReason(c: StoreCard, m: Messages): string {
     case 'installable':
       return b.fits(r.gpu.needGb, r.gpu.haveGb)
     case 'slow':
+      if (r.gpu.fit === 'cpu') return b.cpu
       return r.gpu.fit === 'tight' ? b.slow(r.gpu.needGb, r.gpu.haveGb) : b.slower
     case 'needsAccount':
       return b.gated
@@ -342,7 +343,8 @@ export function mainReason(c: StoreCard, m: Messages): string {
     case 'tooBig':
       return b.tooBig(r.gpu.needGb, r.gpu.haveGb)
     case 'unsupportedHere':
-      return r.gpu.fit === 'none' ? b.noGpu : b.platform(r.platform)
+      if (r.gpu.fit === 'none') return r.gpu.name ? b.gpuNotYet(r.gpu.name) : b.noGpu
+      return b.platform(r.platform)
     case 'unsupportedModel':
       return b.noRunner
   }

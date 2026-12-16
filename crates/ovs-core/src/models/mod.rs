@@ -161,7 +161,7 @@ pub struct ModelStatus {
     #[serde(flatten)]
     pub recipe: Recipe,
     pub installed: bool,
-    /// `fits`, `tight`, `tooBig` or `unsupported` (see [`gpu::fit`]).
+    /// `fits`, `tight`, `tooBig`, `cpu` or `unsupported` (see [`gpu::fit`]).
     pub fit: &'static str,
     /// An agent-made model: `working`, or `notWorkingYet` (with the last try's error).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -545,6 +545,9 @@ impl Models {
 
     /// This PC's GPU (asked once).
     pub async fn gpu(&self) -> Gpu {
+        if let Some(s) = self.system_override.lock().unwrap().as_ref() {
+            return s.gpu.clone();
+        }
         let spawner = self.spawner.clone();
         self.gpu
             .get_or_init(|| async move { detect_gpu(spawner).await.unwrap_or_else(Gpu::none) })
@@ -700,12 +703,34 @@ impl Models {
     }
 }
 
-/// Reads the GPU from `nvidia-smi` (shipped with the NVIDIA driver). `None` when there is none or it says nothing.
+/// This PC's GPU: none when `OVS_GPU=none` hides it; else NVIDIA from `nvidia-smi` (shipped with the driver); else,
+/// on Windows, a discrete AMD or Intel GPU from the registry's display adapters (their models run on the CPU for
+/// now, but the PC says which GPU it has). `None` when there is none it can name.
 async fn detect_gpu(spawner: Arc<dyn Spawner>) -> Option<Gpu> {
-    let spec = SpawnSpec::new("nvidia-smi").args([
+    if gpu::hidden() {
+        return None;
+    }
+    let smi = SpawnSpec::new("nvidia-smi").args([
         "--query-gpu=name,memory.total",
         "--format=csv,noheader,nounits",
     ]);
+    if let Some(g) = read_stdout(spawner.clone(), smi)
+        .await
+        .and_then(|out| gpu::parse_nvidia_smi(&out))
+    {
+        return Some(g);
+    }
+    if cfg!(windows) {
+        let reg = SpawnSpec::new("reg").args(["query", gpu::WINDOWS_ADAPTERS_KEY, "/s"]);
+        return read_stdout(spawner, reg)
+            .await
+            .and_then(|out| gpu::parse_windows_adapters(&out));
+    }
+    None
+}
+
+/// What `spec` writes to stdout, when it starts and ends within 10 s.
+async fn read_stdout(spawner: Arc<dyn Spawner>, spec: SpawnSpec) -> Option<String> {
     let sp = spawn_with(spawner, spec).await.ok()?;
     let mut out = String::new();
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -719,7 +744,7 @@ async fn detect_gpu(spawner: Arc<dyn Spawner>) -> Option<Gpu> {
         .await
         .ok()?
         .ok()?;
-    gpu::parse_nvidia_smi(&out)
+    Some(out)
 }
 
 /// The recipe JSON a client sends back as is (the folder path is local).

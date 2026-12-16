@@ -15,6 +15,7 @@
   "diskGb": 0.7,
   "platforms": {
     "windows-nvidia": "works",
+    "windows-none": "slower",
     "linux-nvidia": "works",
     "windows-amd": "unsupported",
     "linux-amd": "untested",

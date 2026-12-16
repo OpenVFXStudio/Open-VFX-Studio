@@ -10,13 +10,28 @@ from pathlib import Path
 
 
 def device() -> str:
+    """`cuda`, `mps`, else `cpu`: OVS offers a model on a PC with no GPU it can use only where its recipe says it runs
+    on the CPU, so reaching the CPU here is meant."""
     import torch
 
     if torch.cuda.is_available():
         return "cuda"
     if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return "mps"
-    raise RuntimeError("No supported GPU found (this model needs an NVIDIA GPU).")
+    return "cpu"
+
+
+def dtype():
+    """The number format models compute in on this backend: bfloat16 on a CUDA card that has it (else float16),
+    float16 on MPS, float32 on the CPU (half precision is slow or missing there)."""
+    import torch
+
+    dev = device()
+    if dev == "cuda":
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    if dev == "mps":
+        return torch.float16
+    return torch.float32
 
 
 def step_callback(report, steps: int, lo: float = 0.1, hi: float = 0.95):

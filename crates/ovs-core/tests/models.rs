@@ -2246,6 +2246,86 @@ async fn install_follows_the_verdict() {
     assert_eq!(r.status, 200, "{}", r.text());
 }
 
+/// A PC with no GPU OVS can use (here an AMD card, which has no backend yet): a model whose recipe runs on the CPU
+/// says so, and its install gets PyTorch's CPU build, not the CUDA one. Back on an NVIDIA GPU, the CUDA build replaces
+/// it.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_usable_gpu_a_cpu_model_installs_pytorchs_cpu_build() {
+    let s = setup().await;
+    let recipe = s.recipes.path().join("whisper-test").join("recipe.json");
+    let mut r: Value = serde_json::from_str(&std::fs::read_to_string(&recipe).unwrap()).unwrap();
+    r["platforms"]["windows-none"] = json!("slower");
+    r["platforms"]["linux-none"] = json!("slower");
+    std::fs::write(&recipe, r.to_string()).unwrap();
+    let amd = ovs_core::models::sysinfo::SystemInfo {
+        gpu: ovs_core::models::gpu::Gpu {
+            vendor: "amd".into(),
+            name: "AMD Radeon RX 7900 XTX".into(),
+            vram_gb: 24.0,
+        },
+        ..system(0.0, 32.0, 300.0)
+    };
+    s.models.set_system_for_tests(Some(amd));
+    let list = s.core.api("GET", "/api/models", None).await.json();
+    let card = list["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "whisper-test")
+        .unwrap()
+        .clone();
+    assert_eq!(card["fit"], "cpu", "{card}");
+
+    let torch_call = |s: &Setup| {
+        s.engine
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, a, _)| a.contains(&"torch".to_string()))
+            .map(|(_, a, _)| a.clone())
+    };
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    assert_eq!(
+        job_done(&s.core, job["id"].as_str().unwrap()).await["state"],
+        "done"
+    );
+    let args = torch_call(&s).expect("PyTorch installed");
+    assert!(
+        args.contains(&ovs_core::models::install::TORCH_INDEX_CPU.to_string()),
+        "{args:?}"
+    );
+    assert!(!args.contains(&ovs_core::models::install::TORCH_INDEX_CUDA.to_string()));
+
+    // The same environment on an NVIDIA GPU: the CUDA build replaces the CPU one.
+    s.engine.calls.lock().unwrap().clear();
+    s.models
+        .set_system_for_tests(Some(system(24.0, 64.0, 300.0)));
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    assert_eq!(
+        job_done(&s.core, job["id"].as_str().unwrap()).await["state"],
+        "done"
+    );
+    let args = torch_call(&s).expect("PyTorch installed again");
+    assert!(
+        args.contains(&ovs_core::models::install::TORCH_INDEX_CUDA.to_string()),
+        "{args:?}"
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--reinstall-package" && w[1] == "torch"),
+        "{args:?}"
+    );
+}
+
 /// An environment set up before torchvision was part of it gets torchvision on the next install.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_older_env_gets_torchvision() {

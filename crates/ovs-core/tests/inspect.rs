@@ -487,6 +487,27 @@ async fn odd_repo_says_needs_the_agent_with_why() {
         "{:?}",
         hub.asked()
     );
+    // With no GPU OVS can use (none, or an AMD card), images and video do not run on the CPU, whatever the agent
+    // writes: no point asking it.
+    for gpu in [
+        ovs_core::models::gpu::Gpu::none(),
+        ovs_core::models::gpu::Gpu {
+            vendor: "amd".into(),
+            name: "AMD Radeon RX 7900 XTX".into(),
+            vram_gb: 24.0,
+        },
+    ] {
+        s.models.set_system_for_tests(Some(SystemInfo {
+            gpu,
+            ..system(0.0, 64.0)
+        }));
+        for repo in [custom, unknown] {
+            let v = inspect(&s, repo).await.json();
+            assert_eq!(v["connect"], "cantRun", "{v}");
+            assert_eq!(v["whyCode"], "noGpu", "{v}");
+            assert_eq!(v["why"], "it needs a GPU, and this PC has none OVS can use");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -657,10 +678,7 @@ async fn a_pc_too_small_for_every_version_cant_run_here() {
     }));
     let v = inspect(&s, FLUX).await.json();
     assert_eq!(v["connect"], "cantRun");
-    assert_eq!(
-        v["why"],
-        "OVS runs it on an NVIDIA GPU, and this PC has none it can use"
-    );
+    assert_eq!(v["why"], "it needs a GPU, and this PC has none OVS can use");
     assert_eq!(v["whyCode"], "noGpu", "{v}");
     // A PC where one version runs, however slowly, is not "can't run".
     s.models.set_system_for_tests(Some(system(8.0, 32.0)));

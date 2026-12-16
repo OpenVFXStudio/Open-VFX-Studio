@@ -19,6 +19,25 @@ use crate::process::{Ended, SpawnSpec, Stream, run_to_end, spawn_with};
 pub const UV_VERSION: &str = "0.13.5";
 /// PyTorch's wheels for CUDA 12.8 (the first with RTX 50 / Blackwell support).
 pub const TORCH_INDEX_CUDA: &str = "https://download.pytorch.org/whl/cu128";
+/// PyTorch's CPU-only wheels (a few hundred MB, not the CUDA build's gigabytes): PCs with no GPU OVS can use.
+pub const TORCH_INDEX_CPU: &str = "https://download.pytorch.org/whl/cpu";
+/// PyPI's standard build, which has MPS on Apple Silicon.
+pub const TORCH_INDEX_PYPI: &str = "https://pypi.org/simple";
+
+/// Where PyTorch comes from for `backend` (`cuda`, `mps` or `cpu`, from [`super::gpu::Gpu::backend`]).
+pub fn torch_index(backend: &str) -> &'static str {
+    match backend {
+        "cuda" => TORCH_INDEX_CUDA,
+        "mps" => TORCH_INDEX_PYPI,
+        _ => TORCH_INDEX_CPU,
+    }
+}
+
+/// Whether an environment's PyTorch marker (`have`: the packages, then the index they came from) already holds
+/// `want` from `index`. Another index means another backend's build: it is installed again.
+fn torch_installed(have: &str, want: &str, index: &str) -> bool {
+    have.contains(want) && have.lines().any(|l| l.trim() == index)
+}
 /// What the env's PyTorch step installs (both from the GPU index, so their versions match).
 const TORCH_PACKAGES: &str = "torch torchvision";
 pub const PYTHON_VERSION: &str = "3.12";
@@ -616,11 +635,11 @@ pub fn python_for(m: &Models, r: &Recipe) -> std::path::PathBuf {
     super::Paths::python_in(&env_for(m, r))
 }
 
-/// Python and the environment `env` with the PyTorch `torch` asks for this GPU (once).
+/// Python and the environment `env` with the PyTorch `torch` asks for, built for `backend` (once per backend).
 async fn ensure_env_at(
     m: &Models,
     ctx: &JobCtx,
-    gpu_vendor: &str,
+    backend: &str,
     env: &Path,
     torch: &Torch,
 ) -> Result<(), JobError> {
@@ -646,16 +665,13 @@ async fn ensure_env_at(
     let torch_marker = env.join(".ovs-torch");
     let have = std::fs::read_to_string(&torch_marker).unwrap_or_default();
     let want = packages.join(" ");
-    if !have.contains(&want) {
-        let index = match gpu_vendor {
-            "nvidia" => TORCH_INDEX_CUDA,
-            other => {
-                return Err(JobError::failed(format!(
-                    "Local models need an NVIDIA GPU for now (found: {other})."
-                )));
-            }
-        };
-        ctx.log("Installing PyTorch for your GPU (about 3 GB)…".to_string());
+    let index = torch_index(backend);
+    if !torch_installed(&have, &want, index) {
+        ctx.log(if backend == "cpu" {
+            "Installing PyTorch for the CPU (about 300 MB)…".to_string()
+        } else {
+            "Installing PyTorch for your GPU (about 3 GB)…".to_string()
+        });
         let mut args = vec![
             "pip".to_string(),
             "install".into(),
@@ -664,6 +680,12 @@ async fn ensure_env_at(
         ];
         args.extend(packages);
         args.extend(["--index-url".to_string(), index.into()]);
+        // Built for another backend before (the same version, another build): replace it, not keep it.
+        if !have.trim().is_empty() && !have.lines().any(|l| l.trim() == index) {
+            for p in ["torch", "torchvision"] {
+                args.extend(["--reinstall-package".to_string(), p.into()]);
+            }
+        }
         run_step(m, ctx, SpawnSpec::new(&uv).args(args), None, (0.08, 0.35)).await?;
         std::fs::write(
             &torch_marker,
@@ -904,7 +926,7 @@ pub async fn install_with(
     } else {
         None
     };
-    ensure_env_at(&m, &ctx, &gpu.vendor, &env, &torch_of(&r)).await?;
+    ensure_env_at(&m, &ctx, gpu.backend(), &env, &torch_of(&r)).await?;
     // A family recipe also gets its family's packages (a GGUF part needs `gguf`).
     let mut packages = r.python.packages.clone();
     for p in family.iter().flat_map(|f| &f.packages) {
@@ -1157,6 +1179,31 @@ fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pytorch_comes_from_the_index_of_the_backend_and_a_new_backend_reinstalls_it() {
+        assert_eq!(torch_index("cuda"), TORCH_INDEX_CUDA);
+        assert_eq!(torch_index("cpu"), TORCH_INDEX_CPU);
+        assert_eq!(torch_index("mps"), TORCH_INDEX_PYPI);
+        let cuda_env = format!("torch torchvision\n{TORCH_INDEX_CUDA}");
+        assert!(torch_installed(
+            &cuda_env,
+            "torch torchvision",
+            TORCH_INDEX_CUDA
+        ));
+        // The same packages for another backend: the CUDA build is no use on the CPU (and the other way round).
+        assert!(!torch_installed(
+            &cuda_env,
+            "torch torchvision",
+            TORCH_INDEX_CPU
+        ));
+        assert!(!torch_installed(
+            &cuda_env,
+            "torch==2.8.0 torchvision",
+            TORCH_INDEX_CUDA
+        ));
+        assert!(!torch_installed("", "torch torchvision", TORCH_INDEX_CPU));
+    }
 
     #[test]
     fn an_add_on_file_name_matches_only_itself() {
