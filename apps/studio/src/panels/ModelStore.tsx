@@ -343,7 +343,7 @@ export function mainReason(c: StoreCard, m: Messages): string {
     case 'tooBig':
       return b.tooBig(r.gpu.needGb, r.gpu.haveGb)
     case 'unsupportedHere':
-      if (r.gpu.fit === 'none') return r.gpu.name ? b.gpuNotYet(r.gpu.name) : b.noGpu
+      if (r.gpu.fit === 'none') return b.noGpu
       return b.platform(r.platform)
     case 'unsupportedModel':
       return b.noRunner

@@ -746,12 +746,15 @@ describe('A PC with no GPU OVS can use', () => {
     expect(en.modelStore.because.cpuUntested).toMatch(/not tried on the CPU/i)
     expect(ko.modelStore.because.cpuUntested).toMatch(/CPU/)
     expect(mainReason(onCpu('unsupportedHere', 'none'), en)).toBe(en.modelStore.because.noGpu)
-    expect(mainReason(onCpu('unsupportedHere', 'none', 'AMD Radeon RX 7900 XTX'), en)).toBe(en.modelStore.because.gpuNotYet('AMD Radeon RX 7900 XTX'))
+    // Only NVIDIA is supported for now: an AMD or Intel GPU reads the same as none.
+    expect(mainReason(onCpu('unsupportedHere', 'none', 'AMD Radeon RX 7900 XTX'), en)).toBe(en.modelStore.because.noGpu)
     expect(en.modelStore.because.cpu).toMatch(/CPU/)
     expect(ko.modelStore.because.cpu).toMatch(/CPU/)
     // The Generate tab's line about this PC's GPU.
     expect(gpuLine({ vendor: 'nvidia', name: 'RTX', vramGb: 31.8 }, en)).toBe(en.generate.gpu('RTX', 31.8))
-    expect(gpuLine({ vendor: 'amd', name: 'AMD Radeon RX 7900 XTX', vramGb: 24 }, en)).toBe(en.generate.gpuNotYet('AMD Radeon RX 7900 XTX'))
+    expect(gpuLine({ vendor: 'amd', name: 'AMD Radeon RX 7900 XTX', vramGb: 24 }, en)).toBe(en.generate.noGpu)
+    expect(gpuLine({ vendor: 'intel', name: 'Intel(R) Arc(TM) A770 Graphics', vramGb: 16 }, en)).toBe(en.generate.noGpu)
+    expect('gpuNotYet' in en.generate || 'gpuNotYet' in en.modelStore.because).toBe(false)
     expect(gpuLine({ vendor: 'none', name: '', vramGb: 0 }, en)).toBe(en.generate.noGpu)
     expect(en.generate.noGpu).not.toMatch(/NVIDIA GPU for now/)
     expect(en.generate.fit.cpu).toMatch(/CPU/)

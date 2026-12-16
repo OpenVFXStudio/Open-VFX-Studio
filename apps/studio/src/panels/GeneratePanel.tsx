@@ -51,11 +51,10 @@ export type ModelInfo = {
 }
 export type Gpu = { vendor: string; name: string; vramGb: number }
 
-/** The line about this PC's GPU: its name and memory where models run on it; an AMD or Intel GPU is not supported
- *  yet, and with none OVS can use, the models that run on the CPU still work. */
+/** The line about this PC's GPU: its name and memory where models run on it (NVIDIA, Apple Silicon); with none OVS
+ *  can use (AMD and Intel GPUs included, for now), the models that run on the CPU still work. */
 export function gpuLine(gpu: Gpu, m: Messages): string {
   if (gpu.vendor === 'nvidia' || gpu.vendor === 'apple') return m.generate.gpu(gpu.name, Math.round(gpu.vramGb * 10) / 10)
-  if (gpu.vendor === 'amd' || gpu.vendor === 'intel') return m.generate.gpuNotYet(gpu.name)
   return m.generate.noGpu
 }
 
