@@ -1526,9 +1526,9 @@ export const ko: Messages = {
   },
   updates: {
     region: '업데이트',
-    ready: (v: string) => `OVS ${v} 준비됐어요.`,
-    readyToast: (v: string) => `OVS ${v} 준비됐어요. 다시 시작하면 업데이트돼요.`,
-    restart: '다시 시작해서 업데이트',
+    ready: (v: string) => `새 버전(${v})이 준비됐어요.`,
+    readyToast: (v: string) => `새 버전(${v})이 준비됐어요. 다시 시작하면 업데이트돼요.`,
+    restart: '지금 업데이트',
     later: '나중에',
     busyAsk: '아직 진행 중인 작업이 있어요 (렌더, 설치 또는 에이전트). 지금 업데이트하고 멈출까요?',
     updateNow: '지금 업데이트',

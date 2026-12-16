@@ -60,9 +60,9 @@ describe('NoticeCard', () => {
     expect(screen.getByRole('button', { name: '접기' })).toBeTruthy()
   })
 
-  it('every card has the same width, and its line ends with … until it is opened', () => {
+  it('every card is the full width, and its line ends with … until it is opened', () => {
     const card = rule('.notices .notice')
-    expect(card).toMatch(/width:\s*min\(/)
+    expect(card).toMatch(/width:\s*100%/)
     expect(card).not.toMatch(/max-content/)
     const text = rule('.notice-text')
     expect(text).toMatch(/white-space:\s*nowrap/)

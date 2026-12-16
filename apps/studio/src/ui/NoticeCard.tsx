@@ -1,4 +1,4 @@
-// A notice (DESIGN.md §5): one of the cards stacked at the top left (Layout.tsx, .notices), all of one width. One
+// A notice (DESIGN.md §5): one of the full-width cards stacked at the top (Layout.tsx, .notices). One
 // line: the words (cut with … when they do not fit), then the answers. What does not fit on the line, and any detail
 // (rows to pick up, files, code), opens with the chevron (Show more) and closes again (Show less).
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'

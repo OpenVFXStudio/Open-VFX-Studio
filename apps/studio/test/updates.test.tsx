@@ -48,7 +48,17 @@ afterEach(() => {
 })
 
 describe('the update strip', () => {
-  it('floats at the top left with the other notices, stacked one under another, so nothing moves when they come or go', async () => {
+  it('says it plainly in Korean: a new version is ready, Update now', () => {
+    useStudio.setState({ lang: 'ko' })
+    bridge()
+    render(<Layout />)
+    emit({ kind: 'ready', version: '0.2.0' })
+    expect(screen.getByText('새 버전(0.2.0)이 준비됐어요.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '지금 업데이트' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '나중에' })).toBeTruthy()
+  })
+
+  it('floats at the top, the full width, with the other notices stacked one under another, so nothing moves', async () => {
     bridge()
     const base = globalThis.fetch
     const crash = { id: 'c1', kind: 'unclean-exit', message: 'core closed', at: '2026-12-07T10:00:00Z', file: 'C:\\c1.json' }
@@ -69,8 +79,8 @@ describe('the update strip', () => {
     expect(rule('.notices')).toMatch(/position:\s*fixed/)
     expect(rule('.notices')).toMatch(/top:/)
     expect(rule('.notices')).toMatch(/left:/)
-    expect(rule('.notices')).not.toMatch(/right:/)
-    expect(rule('.notices')).toMatch(/align-items:\s*flex-start/)
+    expect(rule('.notices')).toMatch(/right:/)
+    expect(rule('.notices')).toMatch(/align-items:\s*stretch/)
     expect(rule('.notices')).toMatch(/z-index:/)
     expect(rule('.notices')).toMatch(/flex-direction:\s*column/)
   })

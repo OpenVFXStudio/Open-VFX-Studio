@@ -182,7 +182,7 @@ export function Toast() {
 }
 
 /** What waits for the user's answer and is not tied to a panel (work a crash left, a new version, an agent asking to
- *  install a model or to record): cards stacked at the top left, one under another, over the editor, so nothing moves when one comes or
+ *  install a model or to record): full-width cards stacked at the top, one under another, over the editor, so nothing moves when one comes or
  *  goes (DESIGN.md §5). */
 function Notices() {
   return (
