@@ -27,12 +27,16 @@
 
 <p align="center">🪟 Windows 10/11 · 🟢 NVIDIA graphics card for local models · 💸 free, forever</p>
 
-**🤖 Or let your agent install it.** Copy this to Claude Code, Codex or Antigravity; it installs OVS and connects
-itself:
+<br>
+
+<p align="center"><b>🤖 Or let your agent install it</b><br>
+Copy this to Claude Code, Codex or Antigravity. It installs OVS and connects itself.</p>
 
 ```text
-Install and set up Open VFX Studio for me: read https://github.com/OpenVFXStudio/Open-VFX-Studio and follow "If you are an AI agent setting this up".
+Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open-VFX-Studio
 ```
+
+<br>
 
 Open VFX Studio is a free, open-source app to **make AI videos and edit them**. Image, video, music and voice models
 from Hugging Face run on **your own graphics card**, with no nodes: no extra subscription, no credits, no price per picture or per second of
@@ -179,7 +183,7 @@ them.
 **The easy way: let your agent do it.** Send this to Claude Code or Codex; it installs OVS too if you have not yet:
 
 ```text
-Install and set up Open VFX Studio for me: read https://github.com/OpenVFXStudio/Open-VFX-Studio and follow "If you are an AI agent setting this up".
+Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open-VFX-Studio
 ```
 
 **Or run it yourself.** One command sets up both, in PowerShell, with OVS installed in the default place.
