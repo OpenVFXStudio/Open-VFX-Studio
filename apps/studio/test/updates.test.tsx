@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Layout } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
 import { EMPTY_CHAT } from '../src/chat'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 type State = { kind: string; version?: string; percent?: number; message?: string }
 let emit: (s: State) => void = () => {}
@@ -46,6 +48,22 @@ afterEach(() => {
 })
 
 describe('the update strip', () => {
+  it('floats over the window at the bottom right, so nothing moves when it comes or goes', () => {
+    bridge()
+    render(<Layout />)
+    emit({ kind: 'ready', version: '0.2.0' })
+    const notice = screen.getByRole('region', { name: /update/i })
+    expect(notice.classList.contains('update-notice')).toBe(true)
+    let dir = process.cwd()
+    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+    const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = [...css.matchAll(/(^|\n|\})\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].filter((m) => m[2]!.trim() === '.update-notice').map((m) => m[3]).join(';')
+    expect(rule).toMatch(/position:\s*fixed/)
+    expect(rule).toMatch(/bottom:/)
+    expect(rule).toMatch(/right:/)
+    expect(rule).toMatch(/z-index:/)
+  })
+
   it('appears when a version is ready; Later hides it', () => {
     bridge()
     render(<Layout />)

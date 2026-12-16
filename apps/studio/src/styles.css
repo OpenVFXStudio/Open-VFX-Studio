@@ -1643,6 +1643,21 @@ button.primary:disabled {
   flex: none;
   white-space: nowrap;
 }
+/* A new version is ready: a card floating at the bottom right, above the agent's orb (DESIGN.md §5). It never pushes
+ * the editor down, so nothing moves when it comes or goes, and it hides no tabs or picture; over the editor, under the
+ * agent's chat window (1500), dialogs and menus. */
+.update-notice {
+  position: fixed;
+  bottom: 88px;
+  right: 16px;
+  z-index: 1400;
+  width: min(360px, calc(100vw - 32px));
+  box-shadow: 0 12px 32px var(--shadow);
+}
+.update-notice .recovery-head {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
 
 /* File > Settings…: sections on the left, the chosen one on the right. The selected option carries tally amber
  * (the one chosen item in a set: DESIGN.md §2). Settings never runs past the window: the chosen section scrolls. */
