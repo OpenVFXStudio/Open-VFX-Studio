@@ -50,7 +50,7 @@ jobs:
 
       # One release per tag: electron-builder uploads its files in parallel and, with no release yet, each upload may
       # create its own (v0.1.0 came out as two). So the draft is made first, the files go into it, then it is published.
-      # Its notes are release-notes/<version>.md: what changed, in a few lines (English, then Korean). They show in the
+      # Its notes are release-notes/<version>.md: what changed, in a few lines, in English. They show in the
       # repository's feed and in the app's What's new after the update. With none the release stops here, before the build.
       - name: Create the draft release
         shell: bash
