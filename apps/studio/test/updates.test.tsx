@@ -48,7 +48,7 @@ afterEach(() => {
 })
 
 describe('the update strip', () => {
-  it('floats over the window at the bottom right, so nothing moves when it comes or goes', () => {
+  it('floats over the window at the top right, so nothing moves when it comes or goes', () => {
     bridge()
     render(<Layout />)
     emit({ kind: 'ready', version: '0.2.0' })
@@ -59,7 +59,7 @@ describe('the update strip', () => {
     const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const rule = [...css.matchAll(/(^|\n|\})\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].filter((m) => m[2]!.trim() === '.update-notice').map((m) => m[3]).join(';')
     expect(rule).toMatch(/position:\s*fixed/)
-    expect(rule).toMatch(/bottom:/)
+    expect(rule).toMatch(/top:/)
     expect(rule).toMatch(/right:/)
     expect(rule).toMatch(/z-index:/)
   })

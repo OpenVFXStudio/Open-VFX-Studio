@@ -1643,15 +1643,16 @@ button.primary:disabled {
   flex: none;
   white-space: nowrap;
 }
-/* A new version is ready: a card floating at the bottom right, above the agent's orb (DESIGN.md §5). It never pushes
- * the editor down, so nothing moves when it comes or goes, and it hides no tabs or picture; over the editor, under the
- * agent's chat window (1500), dialogs and menus. */
+/* A new version is ready: a card floating at the top right, under the title bar (DESIGN.md §5; the user's call,
+ * 2026-12-16). It never pushes the editor down, so nothing moves when it comes or goes; over the editor and the agent's
+ * orb, under dialogs and menus. */
 .update-notice {
   position: fixed;
-  bottom: 88px;
-  right: 16px;
-  z-index: 1400;
-  width: min(360px, calc(100vw - 32px));
+  top: 41px;
+  right: 12px;
+  z-index: 1600;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   box-shadow: 0 12px 32px var(--shadow);
 }
 .update-notice .recovery-head {
