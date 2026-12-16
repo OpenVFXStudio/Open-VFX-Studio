@@ -166,10 +166,10 @@ An agent that runs on its own (Claude Code in the terminal or its desktop app, C
 through two things: the **`ovs` MCP server**, which gives it the tools, and OVS's **skills**, which tell it how to use
 them.
 
-**The easy way: let your agent do it.** Install OVS, then send this to Claude Code or Codex:
+**The easy way: let your agent do it.** Send this to Claude Code or Codex; it installs OVS too if you have not yet:
 
 ```text
-Set up Open VFX Studio for me: read https://github.com/OpenVFXStudio/Open-VFX-Studio and follow "If you are an AI agent setting this up".
+Install and set up Open VFX Studio for me: read https://github.com/OpenVFXStudio/Open-VFX-Studio and follow "If you are an AI agent setting this up".
 ```
 
 **Or run it yourself.** One command sets up both, in PowerShell, with OVS installed in the default place.
@@ -199,7 +199,10 @@ and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Co
 ### 🤖 If you are an AI agent setting this up
 
 1. Find `ovs.exe`: `%LOCALAPPDATA%\Programs\Open VFX Studio\resources\ovs.exe` by default (the user may have chosen
-   another folder when installing).
+   another folder when installing). If OVS is not installed, install it: download
+   `Open-VFX-Studio-Setup-<version>.exe` from the
+   [latest release](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest) and run it with `/S` (a silent
+   install for this user; no administrator needed), then wait until that `ovs.exe` exists. Do not build from source.
 2. Run `ovs.exe connect claude --yes` (you are Claude Code) or `ovs.exe connect codex --yes` (you are Codex). For
    another client, register `ovs.exe mcp` as a stdio MCP server named `ovs`.
 3. Read the skills before you edit: [`playbooks/claude/ovs-editor/SKILL.md`](playbooks/claude/ovs-editor/SKILL.md)
