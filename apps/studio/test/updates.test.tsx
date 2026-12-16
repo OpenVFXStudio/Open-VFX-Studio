@@ -48,20 +48,29 @@ afterEach(() => {
 })
 
 describe('the update strip', () => {
-  it('floats over the window at the top right, so nothing moves when it comes or goes', () => {
+  it('floats at the top right with the other notices, stacked, so nothing moves when they come or go', async () => {
     bridge()
+    const base = globalThis.fetch
+    const crash = { id: 'c1', kind: 'unclean-exit', message: 'core closed', at: '2026-12-07T10:00:00Z', file: 'C:\\c1.json' }
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      String(url) === '/api/recovery' ? new Response(JSON.stringify({ crashes: [crash], renders: [], runs: [] }), { status: 200 }) : base(url, init),
+    )
     render(<Layout />)
     emit({ kind: 'ready', version: '0.2.0' })
-    const notice = screen.getByRole('region', { name: /update/i })
-    expect(notice.classList.contains('update-notice')).toBe(true)
+    const recovery = await screen.findByRole('region', { name: 'Recovery' })
+    const update = screen.getByRole('region', { name: /update/i })
+    const stack = update.closest('.notices')
+    expect(stack).toBeTruthy()
+    expect(recovery.closest('.notices')).toBe(stack)
     let dir = process.cwd()
     while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
     const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const rule = [...css.matchAll(/(^|\n|\})\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].filter((m) => m[2]!.trim() === '.update-notice').map((m) => m[3]).join(';')
-    expect(rule).toMatch(/position:\s*fixed/)
-    expect(rule).toMatch(/top:/)
-    expect(rule).toMatch(/right:/)
-    expect(rule).toMatch(/z-index:/)
+    const rule = (sel: string) => [...css.matchAll(/(^|\n|\})\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].filter((m) => m[2]!.trim() === sel).map((m) => m[3]).join(';')
+    expect(rule('.notices')).toMatch(/position:\s*fixed/)
+    expect(rule('.notices')).toMatch(/top:/)
+    expect(rule('.notices')).toMatch(/right:/)
+    expect(rule('.notices')).toMatch(/z-index:/)
+    expect(rule('.notices')).toMatch(/flex-direction:\s*column/)
   })
 
   it('appears when a version is ready; Later hides it', () => {

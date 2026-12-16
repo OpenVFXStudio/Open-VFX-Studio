@@ -1643,21 +1643,38 @@ button.primary:disabled {
   flex: none;
   white-space: nowrap;
 }
-/* A new version is ready: a card floating at the top right, under the title bar (DESIGN.md §5; the user's call,
- * 2026-12-16). It never pushes the editor down, so nothing moves when it comes or goes; over the editor and the agent's
- * orb, under dialogs and menus. */
-.update-notice {
+/* What waits for the user's answer and is not tied to a panel (a crash's leftovers, a new version, an agent asking to
+ * install a model or to record): cards stacked at the top right, under the title bar (DESIGN.md §5; the user's call,
+ * 2026-12-16). They float over the editor, so nothing moves when one comes or goes; over the agent's orb, under dialogs
+ * and menus. Each is as wide as its words, up to a limit. */
+.notices {
   position: fixed;
   top: 41px;
   right: 12px;
   z-index: 1600;
-  width: max-content;
-  max-width: calc(100vw - 24px);
-  box-shadow: 0 12px 32px var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(600px, calc(100vw - 24px));
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+  pointer-events: none;
 }
-.update-notice .recovery-head {
-  flex-wrap: wrap;
-  row-gap: 8px;
+.notices > * {
+  pointer-events: auto;
+}
+/* The glass, the edge (red for a crash, amber for a question) and the depth are the strips' own (below); the stack's gap
+ * spaces them. */
+.notices .recovery {
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+}
+/* The words wrap; the answers stay beside them. */
+.notices .recovery-head p {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* File > Settings…: sections on the left, the chosen one on the right. The selected option carries tally amber
@@ -4230,7 +4247,7 @@ input[type='range'] {
 .settings-choice:hover {
   background: var(--lg-fill-hi);
 }
-/* Strips: crash recovery (under the title bar) and agents at work (over the timeline) float as glass bars. */
+/* Notices (stacked at the top right: .notices) and agents at work (over the timeline) float as glass cards. */
 .recovery,
 .agent-bar {
   margin: 8px 8px 0;

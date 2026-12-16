@@ -181,6 +181,20 @@ export function Toast() {
   )
 }
 
+/** What waits for the user's answer and is not tied to a panel (work a crash left, a new version, an agent asking to
+ *  install a model or to record): cards stacked at the top right, over the editor, so nothing moves when one comes or
+ *  goes (DESIGN.md §5). */
+function Notices() {
+  return (
+    <div className="notices">
+      <RecoveryNotice />
+      <UpdateNotice />
+      <ModelApprovals />
+      <RecordingAsk />
+    </div>
+  )
+}
+
 export function Layout() {
   // While the agent works, the picture frame shows its tally (see .agent-working in styles.css).
   const working = useStudio((s) => s.chat.status.state === 'working')
@@ -190,10 +204,7 @@ export function Layout() {
       <div className="studio">
         <GlassLens />
         <ProjectBar />
-        <RecoveryNotice />
-        <UpdateNotice />
-        <ModelApprovals />
-        <RecordingAsk />
+        <Notices />
         <Welcome />
         <AgentDock />
         <ConfirmDialog />
@@ -205,10 +216,7 @@ export function Layout() {
     <div className="studio">
       <GlassLens />
       <ProjectBar />
-      <RecoveryNotice />
-        <UpdateNotice />
-      <ModelApprovals />
-      <RecordingAsk />
+      <Notices />
       <main className="grid">
         <section data-testid="preview-panel" className={`panel preview${working ? ' agent-working' : ''}`}>
           <Preview />
