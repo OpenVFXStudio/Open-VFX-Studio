@@ -25,6 +25,9 @@ pub struct Probe {
     pub vfr: bool,
     /// The picture carries transparency (an alpha pixel format, or VP9 with an alpha side channel).
     pub alpha: bool,
+    /// The picture is stored turned and plays rotated (a display matrix, or the `rotate` tag phones write).
+    #[serde(skip)]
+    pub rotated: bool,
 }
 
 const IMAGE_CODECS: [&str; 8] = [
@@ -95,6 +98,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             has_audio,
             vfr: false,
             alpha: false,
+            rotated: false,
         });
     };
     let format_name = fmt["format_name"].as_str().unwrap_or("");
@@ -127,7 +131,24 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         has_audio,
         vfr,
         alpha: has_alpha(v),
+        rotated: is_rotated(v),
     })
+}
+
+/// A non-zero rotation in the stream's display matrix (ffprobe's `side_data_list`) or in its `rotate` tag.
+fn is_rotated(v: &Value) -> bool {
+    let side = v["side_data_list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| num_str(d.get("rotation")));
+    let tag = v["tags"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("rotate"))
+        .filter_map(|(_, t)| num_str(Some(t)));
+    side.chain(tag).any(|deg| deg.rem_euclid(360.0) != 0.0)
 }
 
 /// FFmpeg reports VP9 alpha as a tag (its decoder gives yuv420p); other codecs show it in the pixel format.
@@ -176,6 +197,17 @@ mod tests {
         let png = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"png","pix_fmt":"rgba","width":4,"height":4}],"format":{"format_name":"png_pipe"}}"#).unwrap();
         let mp4 = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2}],"format":{"duration":"1"}}"#).unwrap();
         assert_eq!((vp9.alpha, png.alpha, mp4.alpha), (true, true, false));
+    }
+
+    #[test]
+    fn reads_rotation_from_the_display_matrix_or_the_rotate_tag() {
+        let side = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"h264","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2,"side_data_list":[{"side_data_type":"Display Matrix","rotation":-90}]}],"format":{"duration":"1"}}"#).unwrap();
+        let tag = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"h264","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2,"tags":{"rotate":"180"}}],"format":{"duration":"1"}}"#).unwrap();
+        let upright = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"h264","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2,"side_data_list":[{"side_data_type":"Display Matrix","rotation":0}]}],"format":{"duration":"1"}}"#).unwrap();
+        assert_eq!(
+            (side.rotated, tag.rotated, upright.rotated),
+            (true, true, false)
+        );
     }
 
     #[test]

@@ -272,6 +272,49 @@ async fn makes_a_540p_cfr_proxy_from_a_korean_space_path() {
     assert!(!fracs.lock().unwrap().is_empty());
 }
 
+/// A phone clip stores its picture on its side with a rotation flag; the proxy must stand upright like the source
+/// plays (ffmpeg does not rotate frames that stay on the GPU, so such a clip takes the CPU path).
+#[tokio::test]
+async fn a_rotated_clip_keeps_its_rotation_in_the_proxy() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let src = fx.dir.join("세로 rotated.mp4");
+    let (bars, s) = (
+        fx.bars().to_str().unwrap().to_owned(),
+        src.to_str().unwrap().to_owned(),
+    );
+    ff(&["-display_rotation", "90", "-i", &bars, "-c", "copy", &s]).await;
+    let dest = out_dir("rotated").join("p.mp4");
+    make_proxy(&src, &dest, ProxyOpts::new(30.0)).await.unwrap();
+    let p = probe(&dest).await.unwrap();
+    assert_eq!((p.width, p.height), (Some(304), Some(540)));
+}
+
+/// ProRes has no NVDEC decoder: on an NVIDIA machine the GPU attempt fails and the proxy is made on the CPU.
+#[tokio::test]
+async fn a_codec_the_gpu_cannot_decode_still_gets_a_proxy() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let src = fx.dir.join("프로레스 prores.mov");
+    let s = src.to_str().unwrap().to_owned();
+    ff(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x240:rate=30:duration=1",
+        "-c:v",
+        "prores_ks",
+        &s,
+    ])
+    .await;
+    let dest = out_dir("prores").join("p.mp4");
+    let mut opts = ProxyOpts::new(30.0);
+    opts.height = Some(240);
+    make_proxy(&src, &dest, opts).await.unwrap();
+    let p = probe(&dest).await.unwrap();
+    assert_eq!((p.height, p.fps), (Some(240), Some(30.0)));
+}
+
 #[tokio::test]
 async fn leaves_no_dest_file_when_a_proxy_run_is_aborted() {
     require_ffmpeg!();

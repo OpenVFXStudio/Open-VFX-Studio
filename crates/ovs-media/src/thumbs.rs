@@ -1,4 +1,5 @@
 use crate::bin::{ffmpeg_path, os, run};
+use crate::hwdecode::{Decode, nvidia_decode, with_cpu_fallback};
 use crate::probe::{MediaKind, probe};
 use crate::{Result, RunOpts, js_num, with_temp_output};
 use serde::{Serialize, Serializer};
@@ -81,6 +82,25 @@ pub struct ThumbOpts {
     pub width: Option<u32>,
 }
 
+/// The filter of one sheet: a frame every `every` seconds, scaled to a tile, tiled `cols`×`rows`. On CUDA the scale
+/// runs on the GPU and only the small tiles come back to memory for `tile`.
+fn sheet_filter(
+    every: f64,
+    width: u32,
+    tile_height: u32,
+    cols: u32,
+    rows: u32,
+    decode: Decode,
+) -> String {
+    let every = js_num(every);
+    match decode {
+        Decode::Cpu => format!("fps=1/{every},scale={width}:{tile_height},tile={cols}x{rows}"),
+        Decode::Cuda => format!(
+            "fps=1/{every},scale_cuda={width}:{tile_height}:format=nv12,hwdownload,format=nv12,tile={cols}x{rows}"
+        ),
+    }
+}
+
 /// JPEG sprite sheets of tiles every `every_sec`. Sheet 0 is `dest`, later ones `<name>-<n>.jpg`; `<name>.json` describes them.
 pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()> {
     let every = opts.every_sec.unwrap_or(1.0);
@@ -114,47 +134,54 @@ pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()>
     let ffmpeg = &ffmpeg_path()?;
     // A picture is one frame with no time to sample: one tile, its first (only) frame scaled.
     let picture = info.kind == MediaKind::Image;
+    // A sheet decodes every frame of its span: on an NVIDIA card NVDEC does it (see hwdecode).
+    let mut decode = if picture {
+        Decode::Cpu
+    } else {
+        nvidia_decode(&info).await
+    };
     for s in &plan.sheets {
-        let vf = if picture {
-            format!("scale={width}:{tile_height}")
-        } else {
-            format!(
-                "fps=1/{},scale={width}:{tile_height},tile={}x{}",
-                js_num(every),
-                plan.cols,
-                s.rows
-            )
-        };
-        let src_os = src.as_os_str().to_owned();
         let (ss, t) = (
             js_num(f64::from(s.first_tile) * every),
             js_num(f64::from(s.tiles) * every),
         );
-        with_temp_output(&files[s.index as usize], |tmp| async move {
-            let mut args: Vec<OsString> = ["-y", "-hide_banner"].map(os).into();
-            if !picture {
-                args.extend(["-ss", &ss, "-t", &t].map(os));
-            }
-            args.push(os("-i"));
-            args.push(src_os);
-            args.extend(
-                [
-                    "-an",
-                    "-vf",
-                    &vf,
-                    "-frames:v",
-                    "1",
-                    "-q:v",
-                    "5",
-                    "-update",
-                    "1",
-                ]
-                .map(os),
-            );
-            args.push(tmp.into_os_string());
-            run(ffmpeg, &args, RunOpts::default()).await.map(|_| ())
-        })
-        .await?;
+        let file = &files[s.index as usize];
+        let attempt = |d: Decode| {
+            let vf = if picture {
+                format!("scale={width}:{tile_height}")
+            } else {
+                sheet_filter(every, width, tile_height, plan.cols, s.rows, d)
+            };
+            let src_os = src.as_os_str().to_owned();
+            let (ss, t) = (ss.clone(), t.clone());
+            with_temp_output(file, move |tmp| async move {
+                let mut args: Vec<OsString> = ["-y", "-hide_banner"].map(os).into();
+                args.extend(d.input_args().iter().copied().map(os));
+                if !picture {
+                    args.extend(["-ss", &ss, "-t", &t].map(os));
+                }
+                args.push(os("-i"));
+                args.push(src_os);
+                args.extend(
+                    [
+                        "-an",
+                        "-vf",
+                        &vf,
+                        "-frames:v",
+                        "1",
+                        "-q:v",
+                        "5",
+                        "-update",
+                        "1",
+                    ]
+                    .map(os),
+                );
+                args.push(tmp.into_os_string());
+                run(ffmpeg, &args, RunOpts::default()).await.map(|_| ())
+            })
+        };
+        // After one failed GPU sheet the rest go straight to the CPU.
+        decode = with_cpu_fallback(decode, attempt).await?;
     }
     let sheet = ThumbSheet {
         count: plan.count,
@@ -181,4 +208,21 @@ pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()>
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sheet_samples_and_scales_on_the_gpu_then_tiles_in_memory() {
+        assert_eq!(
+            sheet_filter(1.0, 160, 90, 10, 37, Decode::Cuda),
+            "fps=1/1,scale_cuda=160:90:format=nv12,hwdownload,format=nv12,tile=10x37"
+        );
+        assert_eq!(
+            sheet_filter(2.0, 160, 90, 10, 3, Decode::Cpu),
+            "fps=1/2,scale=160:90,tile=10x3"
+        );
+    }
 }

@@ -4,6 +4,7 @@
 mod atomic;
 mod bin;
 mod encoders;
+mod hwdecode;
 pub mod js;
 mod loudness;
 pub mod platform;
