@@ -1664,17 +1664,63 @@ button.primary:disabled {
 .notices > * {
   pointer-events: auto;
 }
-/* The glass, the edge (red for a crash, amber for a question) and the depth are the strips' own (below); the stack's gap
- * spaces them. */
-.notices .recovery {
-  width: max-content;
-  max-width: 100%;
+/* One notice (NoticeCard.tsx): every card the same width, one line (the words cut with …, then the answers); Show
+ * more (the chevron) opens what did not fit and any detail under it. The glass, the edge (red for a crash, amber for a
+ * question) and the depth are the strips' own (.recovery, below); the stack's gap spaces them. */
+.notices .notice {
+  width: min(460px, calc(100vw - 24px));
   margin: 0;
 }
-/* The words wrap; the answers stay beside them. */
-.notices .recovery-head p {
+.notice .recovery-head {
+  flex-wrap: nowrap;
+}
+.notice-text {
   flex: 1 1 auto;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notice.open .notice-text {
+  white-space: normal;
+  overflow: visible;
+}
+.notice-more {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.notice-more svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.notice-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.notice-detail {
+  margin-top: 6px;
+}
+/* Several requests at once (ModelApprovals): a card each, spaced as the stack spaces its cards. */
+.notice-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.approval-addon-detail {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
 }
 
 /* File > Settings…: sections on the left, the chosen one on the right. The selected option carries tally amber

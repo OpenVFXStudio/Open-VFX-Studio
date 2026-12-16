@@ -1,6 +1,6 @@
 // An agent asked to install a model OVS has not verified (spec: 2026-12-07-model-store-design.md), or an npm package
 // outside OVS's checked set for the project's scenes (spec: 2026-12-08-motion-graphics-2-design.md). Agents cannot
-// install those themselves: the request waits here, under the title bar like the recovery notice, for the user's
+// install those themselves: the request waits here, a card in the notices at the top right, for the user's
 // yes or no. Approving also allows a model's own code, so the notice says when it has some.
 import { api, ApiError } from '../api'
 import { useT } from '../i18n'
@@ -10,6 +10,7 @@ import { LicenceBadge } from '../ui/LicenceBadge'
 import { AddonPreview } from './AddonStore'
 import { storeRefusal } from './ModelStore'
 import { Leave } from '../ui/Leave'
+import { NoticeCard } from '../ui/NoticeCard'
 
 const size = (gb: number) => (gb < 10 ? gb.toFixed(1) : Math.round(gb).toString())
 
@@ -31,60 +32,81 @@ export function ModelApprovals() {
     }
   }
 
+  const buttons = (a: ModelApproval, yes: string, no: string) => (
+    <>
+      <button type="button" className="primary" onClick={() => void answer(a, true)}>
+        {yes}
+      </button>
+      <button type="button" onClick={() => void answer(a, false)}>
+        {no}
+      </button>
+    </>
+  )
+
+  // Each request is a card of its own in the stack (one line; what it downloads, its licence and its code under Show
+  // more).
   return (
     <Leave>
-      <section role="region" aria-label={m.approvals.region} className="recovery ask">
-        <ul>
-          {list.map((a) => {
-            const who = actorName({ kind: 'agent', name: a.client }, m)
-            const req = a.kind === 'agentModel' || a.kind === 'agentFamily' ? a.agent : undefined
-            if (req) {
-              // A model or family the agent made: everything it downloads, its licence and the code, before anything
-              // runs. A family's code runs inside the OVS engine (not in an environment of its own): the notice says so.
-              return (
-                <li key={a.id} className="approval-agent">
-                  <div className="approval-agent-text">
-                    <span>
-                      {m.approvals.made(who, req.name, size(req.totalGb))}{' '}
-                      {a.kind === 'agentFamily' ? m.approvals.familyCode : m.approvals.agentCode(who)}
-                    </span>
-                    <span className="muted">{m.approvals.licence(req.license, req.commercial)}</span>
-                    <details>
-                      <summary>{m.approvals.downloads(req.files.length, size(req.totalGb))}</summary>
-                      <ul>
-                        {req.files.map((f) => (
-                          <li key={`${f.repo}/${f.path}`}>
-                            {f.repo}/{f.path} · {m.approvals.fileSize(f.gb)}
-                          </li>
-                        ))}
-                        {(req.envGb ?? 0) > 0 && <li>{m.approvals.pytorch(m.approvals.fileSize(req.envGb ?? 0))}</li>}
-                      </ul>
-                      {req.packages.length > 0 && <p>{m.approvals.packages(req.packages.join(', '))}</p>}
-                    </details>
-                    <details>
-                      <summary>{m.approvals.showCode}</summary>
-                      <pre className="scroll-area">{req.adapter}</pre>
-                    </details>
-                  </div>
-                  <button type="button" className="primary" onClick={() => void answer(a, true)}>
-                    {m.approvals.allow}
-                  </button>
-                  <button type="button" onClick={() => void answer(a, false)}>
-                    {m.approvals.dontAllow}
-                  </button>
-                </li>
-              )
-            }
-            const ask = a.kind === 'addon' ? a.addon : undefined
-            if (ask) {
-              // An add-on the agent found: what it is, its picture and licence, how big and where from, before anything
-              // downloads. The yes is the user's.
-              const kind = m.addons.kinds[ask.kind] ?? ask.kind
-              return (
-                <li key={a.id} className="approval-addon">
+      <div className="notice-group">
+        {list.map((a) => {
+          const who = actorName({ kind: 'agent', name: a.client }, m)
+          const req = a.kind === 'agentModel' || a.kind === 'agentFamily' ? a.agent : undefined
+          if (req) {
+            // A model or family the agent made: everything it downloads, its licence and the code, before anything
+            // runs. A family's code runs inside the OVS engine (not in an environment of its own): the notice says so.
+            return (
+              <NoticeCard
+                key={a.id}
+                label={m.approvals.region}
+                tone="ask"
+                className="approval-agent"
+                text={
+                  <>
+                    {m.approvals.made(who, req.name, size(req.totalGb))}{' '}
+                    {a.kind === 'agentFamily' ? m.approvals.familyCode : m.approvals.agentCode(who)}
+                  </>
+                }
+                actions={buttons(a, m.approvals.allow, m.approvals.dontAllow)}
+              >
+                <div className="approval-agent-text">
+                  <span className="muted">{m.approvals.licence(req.license, req.commercial)}</span>
+                  <details>
+                    <summary>{m.approvals.downloads(req.files.length, size(req.totalGb))}</summary>
+                    <ul>
+                      {req.files.map((f) => (
+                        <li key={`${f.repo}/${f.path}`}>
+                          {f.repo}/{f.path} · {m.approvals.fileSize(f.gb)}
+                        </li>
+                      ))}
+                      {(req.envGb ?? 0) > 0 && <li>{m.approvals.pytorch(m.approvals.fileSize(req.envGb ?? 0))}</li>}
+                    </ul>
+                    {req.packages.length > 0 && <p>{m.approvals.packages(req.packages.join(', '))}</p>}
+                  </details>
+                  <details>
+                    <summary>{m.approvals.showCode}</summary>
+                    <pre className="scroll-area">{req.adapter}</pre>
+                  </details>
+                </div>
+              </NoticeCard>
+            )
+          }
+          const ask = a.kind === 'addon' ? a.addon : undefined
+          if (ask) {
+            // An add-on the agent found: what it is, its picture and licence, how big and where from, before anything
+            // downloads. The yes is the user's.
+            const kind = m.addons.kinds[ask.kind] ?? ask.kind
+            return (
+              <NoticeCard
+                key={a.id}
+                label={m.approvals.region}
+                tone="ask"
+                className="approval-addon"
+                text={m.addons.asks(who, kind, ask.name, m.addons.size(ask.bytes))}
+                actions={buttons(a, m.approvals.install, m.approvals.decline)}
+              >
+                <div className="approval-addon-detail">
                   <AddonPreview route={ask.preview} name={ask.name} />
                   <div className="approval-agent-text">
-                    <span>{m.addons.asks(who, kind, ask.name, m.addons.size(ask.bytes))}</span>
                     <span className="approval-addon-facts">
                       <LicenceBadge label={ask.label} />
                       <span className="muted">{ask.licenceName || ask.licence}</span>
@@ -99,48 +121,38 @@ export function ModelApprovals() {
                     </span>
                     {ask.files.length > 0 && <span className="muted approval-addon-files">{m.addons.files(ask.files)}</span>}
                   </div>
-                  <button type="button" className="primary" onClick={() => void answer(a, true)}>
-                    {m.approvals.install}
-                  </button>
-                  <button type="button" onClick={() => void answer(a, false)}>
-                    {m.approvals.decline}
-                  </button>
-                </li>
-              )
-            }
-            if (a.kind === 'scenePackage') {
-              return (
-                <li key={a.id}>
-                  <span>
-                    {m.approvals.scenePackage(who, a.name)} {m.approvals.packageCode}
-                  </span>
-                  <button type="button" className="primary" onClick={() => void answer(a, true)}>
-                    {m.approvals.install}
-                  </button>
-                  <button type="button" onClick={() => void answer(a, false)}>
-                    {m.approvals.decline}
-                  </button>
-                </li>
-              )
-            }
+                </div>
+              </NoticeCard>
+            )
+          }
+          if (a.kind === 'scenePackage') {
             return (
-              <li key={a.id}>
-                <span>
+              <NoticeCard
+                key={a.id}
+                label={m.approvals.region}
+                tone="ask"
+                text={`${m.approvals.scenePackage(who, a.name)} ${m.approvals.packageCode}`}
+                actions={buttons(a, m.approvals.install, m.approvals.decline)}
+              />
+            )
+          }
+          return (
+            <NoticeCard
+              key={a.id}
+              label={m.approvals.region}
+              tone="ask"
+              text={
+                <>
                   {m.approvals.asks(who, a.name, size(a.sizeGb))}
                   {a.version && ` ${m.approvals.version(a.version.toUpperCase())}`}
                   {a.remoteCode && ` ${m.approvals.runsCode}`}
-                </span>
-                <button type="button" className="primary" onClick={() => void answer(a, true)}>
-                  {m.approvals.install}
-                </button>
-                <button type="button" onClick={() => void answer(a, false)}>
-                  {m.approvals.decline}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+                </>
+              }
+              actions={buttons(a, m.approvals.install, m.approvals.decline)}
+            />
+          )
+        })}
+      </div>
     </Leave>
   )
 }

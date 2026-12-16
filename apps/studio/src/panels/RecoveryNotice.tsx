@@ -8,6 +8,7 @@ import { t, useT } from '../i18n'
 import { HUMAN, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { Leave } from '../ui/Leave'
+import { NoticeCard } from '../ui/NoticeCard'
 
 type Crash = { id: string; kind: string; message: string; at: string; file: string }
 type Render = { jobId: string; outFile: string; progress: number }
@@ -81,23 +82,29 @@ export function RecoveryNotice() {
 
   return (
     <Leave>
-      <section role="region" aria-label={m.recovery.region} className="recovery">
-        <div className="recovery-head">
-          <p>
+      <NoticeCard
+        label={m.recovery.region}
+        tone="error"
+        text={
+          <>
             <strong>{report ? m.recovery.crashed : m.recovery.unfinished}</strong>
             {report && ` ${m.recovery.reportKept}`}
-          </p>
-          <span className="spacer" />
-          {report && canReveal() && (
-            <button type="button" onClick={() => void reveal(report.file)}>
-              {m.recovery.showReport}
+          </>
+        }
+        actions={
+          <>
+            {report && canReveal() && (
+              <button type="button" onClick={() => void reveal(report.file)}>
+                {m.recovery.showReport}
+              </button>
+            )}
+            <button type="button" onClick={() => void dismiss()}>
+              {m.recovery.dismiss}
             </button>
-          )}
-          <button type="button" onClick={() => void dismiss()}>
-            {m.recovery.dismiss}
-          </button>
-        </div>
-        {(r.renders.length > 0 || r.runs.length > 0 || r.recordings.length > 0) && (
+          </>
+        }
+      >
+        {(r.renders.length > 0 || r.runs.length > 0 || r.recordings.length > 0) ? (
           <ul>
             {r.renders.map((x) => (
               <li key={x.jobId}>
@@ -167,8 +174,8 @@ export function RecoveryNotice() {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        ) : undefined}
+      </NoticeCard>
     </Leave>
   )
 }

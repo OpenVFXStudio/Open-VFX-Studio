@@ -35,6 +35,14 @@ const crash = { id: 'c1', kind: 'unclean-exit', message: 'core closed', at: '202
 const renderEntry = { jobId: 'old1', sequence: 'q', preset: 'youtube', outFile: 'C:\\out\\My video.mp4', startedAt: '', progress: 0.6 }
 const run = { id: 'r1', description: 'Tighten the intro', actor: { kind: 'agent', name: 'claude-code' }, startedAt: '', steps: ['Trim', 'Move'] }
 
+/** The notice, opened: its rows (what to pick up) are under Show more. */
+const opened = async () => {
+  const n = await screen.findByRole('region', { name: 'Recovery' })
+  const more = within(n).queryByRole('button', { name: 'Show more' })
+  if (more?.getAttribute('aria-expanded') === 'false') fireEvent.click(more)
+  return n
+}
+
 describe('RecoveryNotice', () => {
   it('shows nothing when a crash left nothing', async () => {
     render(<RecoveryNotice />)
@@ -45,7 +53,7 @@ describe('RecoveryNotice', () => {
   it('says the app closed unexpectedly and the work is saved, and lists what to pick up', async () => {
     recovery = { crashes: [crash], renders: [renderEntry], runs: [run] }
     render(<RecoveryNotice />)
-    const n = await screen.findByRole('region', { name: 'Recovery' })
+    const n = await opened()
     expect(n.textContent).toContain('Open VFX Studio closed unexpectedly. Your edits are saved.')
     expect(n.textContent).toContain('My video.mp4 stopped at 60%')
     expect(n.textContent).toContain('“Tighten the intro” was interrupted after 2 steps')
@@ -54,6 +62,7 @@ describe('RecoveryNotice', () => {
   it('resumes a render and shows Jobs', async () => {
     recovery = { crashes: [], renders: [renderEntry], runs: [] }
     render(<RecoveryNotice />)
+    await opened()
     fireEvent.click(await screen.findByRole('button', { name: 'Resume render' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/renders/old1/resume'))
     await waitFor(() => expect(useStudio.getState().tab).toBe('jobs'))
@@ -62,7 +71,7 @@ describe('RecoveryNotice', () => {
   it('keeps or undoes an interrupted agent run', async () => {
     recovery = { crashes: [], renders: [], runs: [run, { ...run, id: 'r2', description: 'Add captions' }] }
     render(<RecoveryNotice />)
-    const n = await screen.findByRole('region', { name: 'Recovery' })
+    const n = await opened()
     const rows = within(n).getAllByRole('listitem')
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Keep its changes' }))
     await waitFor(() => expect(posts()).toContain('/api/runs/r1/end'))
@@ -73,7 +82,7 @@ describe('RecoveryNotice', () => {
   it('a run interrupted before it changed anything says so, and only offers to dismiss it', async () => {
     recovery = { crashes: [], renders: [], runs: [{ ...run, steps: [] }] }
     render(<RecoveryNotice />)
-    const n = await screen.findByRole('region', { name: 'Recovery' })
+    const n = await opened()
     expect(n.textContent).toContain('“Tighten the intro” was interrupted before it changed anything')
     expect(n.textContent).not.toContain('0 steps')
     expect(within(n).queryByRole('button', { name: 'Keep its changes' })).toBeNull()
@@ -90,6 +99,7 @@ describe('RecoveryNotice', () => {
       return new Response(JSON.stringify(body), { status: 200 })
     })
     render(<RecoveryNotice />)
+    await opened()
     fireEvent.click(await screen.findByRole('button', { name: 'Undo its changes' }))
     await waitFor(() => expect(useStudio.getState().toast).toContain('History'))
     expect(posts()).not.toContain('/api/runs/r1/end')
@@ -118,13 +128,14 @@ describe('RecoveryNotice: interrupted recordings', () => {
   it('lists each one with when it started', async () => {
     recovery = { crashes: [], renders: [], runs: [], recordings: [rec] }
     render(<RecoveryNotice />)
-    const n = await screen.findByRole('region', { name: 'Recovery' })
+    const n = await opened()
     expect(n.textContent).toContain(`A recording from ${when} was not finished.`)
   })
 
   it('Put it on the timeline places it', async () => {
     recovery = { crashes: [], renders: [], runs: [], recordings: [rec] }
     render(<RecoveryNotice />)
+    await opened()
     fireEvent.click(await screen.findByRole('button', { name: 'Put it on the timeline' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/recordings/2026-12-09_14-30-00/place'))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Recovery' })).toBeNull())
@@ -136,6 +147,7 @@ describe('RecoveryNotice: interrupted recordings', () => {
     useStudio.setState({ currentSequence: 'seq 2' })
     try {
       render(<RecoveryNotice />)
+      await opened()
       fireEvent.click(await screen.findByRole('button', { name: 'Put it on the timeline' }))
       await waitFor(() => expect(calls.find((c) => c.url.endsWith('/place'))?.body).toEqual({ sequence: 'seq 2' }))
     } finally {
@@ -151,6 +163,7 @@ describe('RecoveryNotice: interrupted recordings', () => {
         <ConfirmDialog />
       </>,
     )
+    await opened()
     fireEvent.click(await screen.findByRole('button', { name: 'Delete it' }))
     const ask = await screen.findByRole('dialog')
     expect(ask.textContent).toContain('Delete this recording? This cannot be undone.')
@@ -170,7 +183,7 @@ describe('RecoveryNotice: interrupted recordings', () => {
     recovery = { crashes: [], renders: [], runs: [], recordings: [rec] }
     const view = { id: 'r1', phase: 'failed', error: { code: 'RecorderCrashed', message: 'The recording window stopped.' } }
     act(() => useStudio.setState({ recording: view as never }))
-    const n = await screen.findByRole('region', { name: 'Recovery' })
+    const n = await opened()
     expect(n.textContent).toContain(`A recording from ${when} was not finished.`)
     // The same failed view again (another event) does not read it again.
     act(() => useStudio.setState({ recording: { ...view } as never }))

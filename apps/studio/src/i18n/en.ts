@@ -1209,6 +1209,7 @@ export const en = {
     micFallback: 'The chosen mic was not found, so OVS records the default mic.',
   },
 
+  notices: { more: 'Show more', less: 'Show less' },
   recovery: {
     region: 'Recovery',
     crashed: 'Open VFX Studio closed unexpectedly. Your edits are saved.',

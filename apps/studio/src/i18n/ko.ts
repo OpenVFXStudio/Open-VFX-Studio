@@ -1143,6 +1143,7 @@ export const ko: Messages = {
     micFallback: '고른 마이크를 찾지 못해서 기본 마이크로 녹화해요.',
   },
 
+  notices: { more: '펼치기', less: '접기' },
   recovery: {
     region: '복구',
     crashed: 'Open VFX Studio가 예기치 않게 종료됐어요. 편집 내용은 저장돼 있어요.',

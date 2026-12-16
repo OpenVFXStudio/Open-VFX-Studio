@@ -5,6 +5,7 @@ import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { closeWhatsNew, installUpdate, watchUpdates } from '../updates'
 import { Leave, useFocusBack } from '../ui/Leave'
+import { NoticeCard } from '../ui/NoticeCard'
 
 export function UpdateNotice() {
   const m = useT()
@@ -16,18 +17,22 @@ export function UpdateNotice() {
     <>
       <Leave>
         {update.kind === 'ready' && !later && (
-          <section role="region" aria-label={m.updates.region} className="recovery ask update-notice">
-            <div className="recovery-head">
-              <p>{m.updates.ready(update.version)}</p>
-              <span className="spacer" />
-              <button type="button" className="primary" onClick={() => void installUpdate()}>
-                {m.updates.restart}
-              </button>
-              <button type="button" onClick={() => useStudio.setState({ updateLater: true })}>
-                {m.updates.later}
-              </button>
-            </div>
-          </section>
+          <NoticeCard
+            label={m.updates.region}
+            tone="ask"
+            className="update-notice"
+            text={m.updates.ready(update.version)}
+            actions={
+              <>
+                <button type="button" className="primary" onClick={() => void installUpdate()}>
+                  {m.updates.restart}
+                </button>
+                <button type="button" onClick={() => useStudio.setState({ updateLater: true })}>
+                  {m.updates.later}
+                </button>
+              </>
+            }
+          />
         )}
       </Leave>
       <Leave>{news && <WhatsNew version={news.version} notes={news.notes} />}</Leave>

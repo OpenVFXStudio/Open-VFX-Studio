@@ -10,6 +10,7 @@ import { what } from '../recorder/RecorderBar'
 import { useStudio } from '../store'
 import { actorName } from './HistoryPanel'
 import { Leave } from '../ui/Leave'
+import { NoticeCard } from '../ui/NoticeCard'
 
 export function RecordingAsk() {
   const v = useStudio((s) => s.recording)
@@ -32,23 +33,26 @@ export function RecordingAsk() {
 
   return (
     <Leave>
-      <section role="region" aria-label={m.recording.bar} className="recovery ask">
-        <ul>
-          <li>
-            <span className="rec-dot rec-dot-agent" aria-hidden="true" />
-            <span>
-              {line}
-              {v.note ? ` ${v.note}` : ''}
-            </span>
+      <NoticeCard
+        label={m.recording.bar}
+        tone="ask"
+        text={
+          <>
+            <span className="rec-dot rec-dot-agent" aria-hidden="true" /> {line}
+            {v.note ? ` ${v.note}` : ''}
+          </>
+        }
+        actions={
+          <>
             <button type="button" disabled={busy} onClick={() => void answer(false)}>
               {m.recording.dontAllow}
             </button>
             <button type="button" className="primary" disabled={busy} onClick={() => void answer(true)}>
               {m.recording.allow}
             </button>
-          </li>
-        </ul>
-      </section>
+          </>
+        }
+      />
     </Leave>
   )
 }
