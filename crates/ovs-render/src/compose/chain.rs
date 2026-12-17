@@ -204,6 +204,15 @@ fn wash_color(w: &Wash) -> String {
     format!("{}@{}", hex(&w.color), sec(w.amount.clamp(0.0, 1.0)))
 }
 
+/// An overlay position as the overlay draws it: ffmpeg reads the six-place number, truncates it towards zero to a
+/// whole pixel and, on a yuv420p picture, clears the last bit (`(int)x & ~1`, so −3 draws at −4). Sending positions
+/// as drawn means frames that land on the same pixel send nothing. `even` for an overlay straight onto the yuv420p
+/// picture; a moving layer on its own canvas (or a blend's) is drawn in RGB, whole pixels.
+pub fn drawn(n: f64, even: bool) -> String {
+    let px = (js_round(n * 1e6) / 1e6).trunc() as i64;
+    js_num((if even { px & !1 } else { px }) as f64)
+}
+
 /// The fit box (`FW×FH`) of a chunk: the output frame × the chunk's supersampling, even.
 pub(crate) fn fit_box(frame: (f64, f64), ss: f64) -> (f64, f64) {
     (even(frame.0 * ss), even(frame.1 * ss))
@@ -225,6 +234,7 @@ fn targets(
     kx: f64,
     ss: f64,
     used: ColorUse,
+    even: bool,
 ) -> Vec<Target> {
     let mut t: Vec<Target> = vec![];
     for (side, f) in crops(v).into_iter().enumerate() {
@@ -243,8 +253,8 @@ fn targets(
     t.push((s.clone(), "w", js_num(p.out_w)));
     t.push((s, "h", js_num(p.out_h)));
     let o = format!("overlay@v{idx}");
-    t.push((o.clone(), "x", sec(p.x)));
-    t.push((o, "y", sec(p.y)));
+    t.push((o.clone(), "x", drawn(p.x, even)));
+    t.push((o, "y", drawn(p.y, even)));
     t
 }
 
@@ -256,7 +266,7 @@ pub(crate) struct Animation {
     pub moving: HashSet<String>,
 }
 
-/// See [`commands`].
+/// See [`commands`]; `even` sends overlay positions for an overlay straight onto the yuv420p picture ([`drawn`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn animate(
     per_frame: &[(i64, FrameValues)],
@@ -268,12 +278,13 @@ pub(crate) fn animate(
     kx: f64,
     ss: f64,
     used: ColorUse,
+    even: bool,
 ) -> Animation {
     let mut intervals: Vec<String> = vec![];
     let mut moving = HashSet::new();
     let mut prev: Option<Vec<Target>> = None;
     for (n, v) in per_frame {
-        let cur = targets(v, idx, canvas, rotates, out, kx, ss, used);
+        let cur = targets(v, idx, canvas, rotates, out, kx, ss, used, even);
         if let Some(prev) = &prev {
             let changed: Vec<String> = cur
                 .iter()
@@ -316,7 +327,10 @@ pub fn commands(
     ss: f64,
     used: ColorUse,
 ) -> String {
-    animate(per_frame, idx, fps, canvas, rotates, out, kx, ss, used).text
+    animate(
+        per_frame, idx, fps, canvas, rotates, out, kx, ss, used, false,
+    )
+    .text
 }
 
 /// The filters after the source's fps/setpts/format and mask, up to the scale to the drawn size, with the values `v`

@@ -159,6 +159,11 @@ pub fn color_filters(v: &FrameValues, idx: usize, used: ColorUse) -> Vec<String>
         if f.starts_with("colortemperature@") {
             f.push_str(":pl=0");
         }
+        // At full strength the saturation acts evenly: −1 is grey for every colour, linear in between. At the
+        // default strength it is weighted by how colourful a pixel already is (−1 only halfway, like vibrance).
+        if f.starts_with("huesaturation@") {
+            f.push_str(":strength=100");
+        }
     }
     out
 }

@@ -784,7 +784,7 @@ fn warm_is_3500k_and_cool_is_12000k() {
         color_filters(&v, 3, used),
         [
             "colortemperature@t3=temperature=12000:mix=0.5:pl=0",
-            "huesaturation@h3=saturation=0.3",
+            "huesaturation@h3=saturation=0.3:strength=100",
             "vibrance@b3=intensity=-0.2",
         ]
     );
@@ -1079,8 +1079,74 @@ fn held_stretches_emit_no_commands() {
     let f = build_graph(&[l], &opts()).unwrap().filter;
     assert_eq!(sendcmd_of(&f, 0).as_deref(), Some(text.as_str()), "{f}");
     // Nothing else is animated: the scale stays static, the overlay evaluates per frame.
-    assert!(f.contains("[v0][l0]overlay@v0=x=0:y=0:eval=frame:"), "{f}");
     assert!(!f.contains("scale@s0=w=1920:h=1080:eval=frame"), "{f}");
+    assert!(f.contains("overlay@v0=x=0:y=0:eval=frame:"), "{f}");
+}
+
+#[test]
+fn a_moving_layer_is_drawn_on_its_own_canvas() {
+    // Over another clip, the overlay that takes the commands waits on a generated canvas, never on the picture so
+    // far (which may lag behind the layer's branch); the canvas then goes on the picture statically.
+    let mut under = layer(LayerKind::Video, vsrc("under.mp4", None));
+    under.end = 90;
+    let mut l = keyed_x(vec![key(0, 0.0, None), key(30, 10.5, None)]);
+    l.z = 1;
+    let f = build_graph(&[under.clone(), l.clone()], &opts())
+        .unwrap()
+        .filter;
+    let parts = split_unescaped(&f, ';');
+    for p in [
+        "color=c=black@0:s=1920x1080:r=30:d=3,format=rgba[c1]",
+        "[c1][l1]overlay@v1=x=0:y=0:eval=frame:format=rgb:eof_action=pass:enable='between(n,0,89)'[p1]",
+        "[v1][p1]overlay=x=0:y=0:eof_action=pass:enable='between(n,0,89)'[v2]",
+    ] {
+        assert!(parts.contains(&p.to_string()), "{p}: {f}");
+    }
+    // In RGB, whole pixels: x = 0.35·n sends a command only when the pixel changes: ten in 30 frames, 1 to 10.
+    let xs = |f: &str, idx: usize| -> Vec<i64> {
+        intervals(&sendcmd_of(f, idx).unwrap())
+            .iter()
+            .map(|(_, c)| c[0].2.parse().unwrap())
+            .collect()
+    };
+    assert_eq!(xs(&f, 1), (1..=10).collect::<Vec<i64>>(), "{f}");
+    // Alone on the black base (a generator: it never lags), the layer goes straight on, on even pixels as a
+    // yuv420p overlay draws them: five commands.
+    l.z = 0;
+    let f = build_graph(&[l], &opts()).unwrap().filter;
+    assert!(!f.contains("[c0]"), "{f}");
+    assert!(
+        f.contains(
+            "[v0][l0]overlay@v0=x=0:y=0:eval=frame:eof_action=pass:enable='between(n,0,89)'[v1]"
+        ),
+        "{f}"
+    );
+    assert_eq!(xs(&f, 0), [2, 4, 6, 8, 10], "{f}");
+    // A layer that does not move keeps the plain overlay on the picture.
+    let mut still = keyed_x(vec![key(0, 40.0, None)]);
+    still.z = 1;
+    let f = build_graph(&[under, still], &opts()).unwrap().filter;
+    assert!(
+        !f.contains("[c1]") && f.contains("[v1][l1]overlay@v1=x=40:y=0:eof_action=pass"),
+        "{f}"
+    );
+    // Negative positions draw where ffmpeg puts them: −3.4 → −3 in RGB, −4 on yuv420p.
+    assert_eq!(chain::drawn(-3.4, false), "-3");
+    assert_eq!(chain::drawn(-3.4, true), "-4");
+    assert_eq!(chain::drawn(5.9999999, true), "6");
+}
+
+#[test]
+fn a_masked_layer_takes_its_commands_after_alphamerge() {
+    let mut l = masked(0.0, 0.0, false, 0.0, 0.0);
+    l.key_from = Some(0);
+    l.transform.x = keys(vec![key(0, 0.0, None), key(30, 60.0, None)]);
+    let f = build_graph(&[l], &opts()).unwrap().filter;
+    let parts = split_unescaped(&f, ';');
+    let source = parts.iter().find(|p| p.ends_with("[s0]")).unwrap();
+    assert!(!source.contains("sendcmd"), "{source}");
+    let own = parts.iter().find(|p| p.ends_with("[l0]")).unwrap();
+    assert!(own.starts_with("[am0]sendcmd=c="), "{own}");
 }
 
 #[test]

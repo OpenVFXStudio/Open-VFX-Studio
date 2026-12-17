@@ -1870,12 +1870,15 @@ async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
         "before the flash {before:?}"
     );
     assert!(close(after, [255, 0, 0], 12), "after the flash {after:?}");
-    // Saturation −1 takes colour out (huesaturation at −1 leaves about half of it: 0xc04040 becomes ~[149, 85, 85]).
+    // Saturation −1 takes all the colour out: grey.
     let before = pixel_at(&out, at(3, 5), 160, 90).await;
     let after = pixel_at(&out, at(3, 15), 160, 90).await;
     let spread = |c: [u8; 3]| c[0] as i32 - c[2] as i32;
     assert!(spread(before) > 120, "before grey-out {before:?}");
-    assert!(spread(after) < 75, "after grey-out {after:?}");
+    assert!(
+        spread(after).abs() <= 4 && (after[0] as i32 - after[1] as i32).abs() <= 4,
+        "after grey-out {after:?}"
+    );
     // Warm: red rises over blue.
     let before = pixel_at(&out, at(4, 5), 160, 90).await;
     let after = pixel_at(&out, at(4, 15), 160, 90).await;
@@ -1887,4 +1890,96 @@ async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
         after[0] as i32 - after[2] as i32 > 20,
         "after warming {after:?}"
     );
+}
+
+/// The grey levels of every frame of a 320×180 `file`.
+async fn grey_frames(file: &Path) -> Vec<Vec<u8>> {
+    let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(file)
+        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .unwrap();
+    out.stdout.chunks(320 * 180).map(<[u8]>::to_vec).collect()
+}
+
+/// The first column of row 90 brighter than 200, per frame.
+fn left_edges(frames: &[Vec<u8>]) -> Vec<Option<usize>> {
+    frames
+        .iter()
+        .map(|f| (0..320).find(|&x| f[90 * 320 + x] > 200))
+        .collect()
+}
+
+/// A 4K picture that is slow to decode (noise): white with a noisy bottom strip, or dark noise all over.
+async fn slow_png(tmp: &TempDir, name: &str, mask: bool) -> String {
+    let g = if mask {
+        "color=c=white:s=3840x2160,format=rgb24,noise=alls=100:allf=u,drawbox=x=0:y=0:w=iw:h=ih*0.6:color=white:t=fill"
+    } else {
+        "color=c=0x202020:s=3840x2160,format=rgb24,noise=alls=40:allf=u"
+    };
+    png(tmp, name, g).await
+}
+
+/// A square whose x moves 4 px a frame over a lower clip that is slow to draw: on every frame its left edge is where
+/// the keys put it (an overlay waiting on the slow picture took later frames' commands early).
+#[tokio::test(flavor = "multi_thread")]
+async fn keyed_position_over_a_lower_clip_is_frame_exact() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let sq = square_png(&tmp).await;
+    let slow = slow_png(&tmp, "slow 느림.png", false).await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("q".into(), image_asset("q", &sq));
+    project.assets.insert("s".into(), image_asset("s", &slow));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("under", 0, "s", 30, |_| {}));
+    let top = image_clip("move", 0, "q", 30, |c| {
+        c.transform.x = linear(0.0, 116.0, 29)
+    });
+    sequence.tracks.insert(1, video_track("tv2", vec![top]));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 30).await;
+    let edges = left_edges(&grey_frames(&out).await);
+    let want: Vec<Option<usize>> = (0..30).map(|n| Some(144 + 4 * n)).collect();
+    assert_eq!(edges, want);
+}
+
+/// A masked square (a mask slow to decode) whose left crop and x both move each frame: crop commands reach the box
+/// after alphamerge and the overlay on the frame they belong to. The left edge moves 1 px (crop) + 2 px (x) a frame.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_masked_keyed_clip_is_frame_exact() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let sq = square_png(&tmp).await;
+    let mask = slow_png(&tmp, "mask 마스크.png", true).await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("q".into(), image_asset("q", &sq));
+    let mut k = image_asset("k", &mask);
+    k.role = Some("mask".into());
+    k.of = Some("q".into());
+    k.mask_from_sec = Some(0.0);
+    k.mask_to_sec = Some(10.0);
+    project.assets.insert("k".into(), k);
+    sequence.tracks[0]
+        .items
+        .push(image_clip("masked", 0, "q", 30, |c| {
+            c.mask = Some(ovs_project::Mask {
+                asset: "k".into(),
+                invert: false,
+                feather: 0.0,
+                grow: 0.0,
+            });
+            // The crop's box ends just before column 144 + n of the picture; x moves 2 px a frame.
+            c.transform.crop_left = Some(linear(144.0 / 320.0, 173.0 / 320.0, 29));
+            c.transform.x = linear(0.0, 58.0, 29);
+        }));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 30).await;
+    let edges = left_edges(&grey_frames(&out).await);
+    let want: Vec<Option<usize>> = (0..30).map(|n| Some(144 + 3 * n)).collect();
+    assert_eq!(edges, want);
 }
