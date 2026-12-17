@@ -10,6 +10,7 @@ pub mod otio;
 pub mod presets;
 pub mod schema;
 pub mod store;
+pub mod timemap;
 
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
@@ -33,3 +34,4 @@ pub use schema::{
     Transform, create_project, parse_json, schema_version,
 };
 pub use store::{LoadedProject, Store, StoreError};
+pub use timemap::{SpeedMap, TimeMap};

@@ -1,0 +1,226 @@
+//! The time map of a clip with speed: from a timeline frame of the clip to the source time it shows.
+//!
+//! A contract in both languages: this repeats `packages/project/src/timemap.ts` operation for operation (same doubles,
+//! same order, no `pow`, `sin` or `exp`; a ramp is a per-frame sum, never an integral), and both are pinned by
+//! `conformance/keys/timemap.json`. See "Clip speed" in the stage 2 spec and plan, in Open-VFX-Studio-dev
+//! (2026-12-17-effects-keyframes-speed-design, 2026-12-17-clip-speed).
+use serde::{Deserialize, Serialize};
+
+use crate::keys::Keyed;
+use crate::schema::num;
+
+pub const SPEED_MIN: f64 = 0.1;
+pub const SPEED_MAX: f64 = 16.0;
+
+/// The longest ramp (first key to last) the table is built for: four hours at 240 fps.
+pub const MAX_RAMP_SPAN: i64 = 4 * 3600 * 240;
+
+/// `speed` is in speed frames; `from` is the source frame where speed frame 0 starts (reverse: the exclusive end of the
+/// range); `cut` is the speed frames before the clip's first frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedMap {
+    pub speed: Keyed,
+    #[serde(deserialize_with = "num::de_int")]
+    pub from: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub cut: i64,
+}
+
+/// A plain speed below 0, or keys whose first value is below 0 (a ramp never crosses 0).
+pub fn is_reverse(speed: &Keyed) -> bool {
+    match speed {
+        Keyed::Num(v) => *v < 0.0,
+        Keyed::Keys { keys } => keys.first().is_some_and(|k| k.v < 0.0),
+    }
+}
+
+fn rate(speed: &Keyed, i: f64) -> f64 {
+    speed.at(i).abs()
+}
+
+/// P over a..=b: `P(a) = 0`, `P(i + 1) = P(i) + r(i)`.
+#[derive(Clone, Debug)]
+struct Table {
+    a: i64,
+    b: i64,
+    p: Vec<f64>,
+}
+
+/// A [`SpeedMap`] with its ramp table built once.
+#[derive(Clone, Debug)]
+pub struct TimeMap {
+    map: SpeedMap,
+    reverse: bool,
+    table: Option<Table>,
+}
+
+impl SpeedMap {
+    /// Builds the table. Panics when a ramp spans more than [`MAX_RAMP_SPAN`] frames; use [`SpeedMap::try_prepare`]
+    /// for a map that came from outside.
+    pub fn prepare(&self) -> TimeMap {
+        self.try_prepare().unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Builds the table, or says why it cannot (the TypeScript map throws the same sentence).
+    pub fn try_prepare(&self) -> Result<TimeMap, String> {
+        let table = match &self.speed {
+            Keyed::Keys { keys } if !keys.is_empty() => {
+                let (a, b) = (keys[0].f, keys[keys.len() - 1].f);
+                if b - a > MAX_RAMP_SPAN {
+                    return Err(format!(
+                        "A speed ramp can span at most {MAX_RAMP_SPAN} frames (four hours at 240 fps), but this one spans {}.",
+                        b - a
+                    ));
+                }
+                let n = (b - a + 1) as usize;
+                let mut p = vec![0.0; n];
+                for j in 0..n - 1 {
+                    p[j + 1] = p[j] + rate(&self.speed, (a + j as i64) as f64);
+                }
+                Some(Table { a, b, p })
+            }
+            _ => None,
+        };
+        Ok(TimeMap {
+            reverse: is_reverse(&self.speed),
+            map: self.clone(),
+            table,
+        })
+    }
+}
+
+impl TimeMap {
+    pub fn reverse(&self) -> bool {
+        self.reverse
+    }
+
+    /// D(m): the source frames passed in `m` speed frames from speed frame 0 of the table's origin.
+    fn dist0(&self, m: f64) -> f64 {
+        let speed = &self.map.speed;
+        let Some(t) = &self.table else {
+            return match speed {
+                Keyed::Num(v) => m * v.abs(),
+                Keyed::Keys { .. } => 0.0,
+            };
+        };
+        let (a, b) = (t.a as f64, t.b as f64);
+        let whole = |x: f64| -> f64 {
+            if x <= a {
+                (x - a) * rate(speed, a)
+            } else if x >= b {
+                t.p[(t.b - t.a) as usize] + (x - b) * rate(speed, b)
+            } else {
+                t.p[(x - a) as usize]
+            }
+        };
+        if m.fract() == 0.0 {
+            return whole(m);
+        }
+        let fl = m.floor();
+        whole(fl) + (m - fl) * rate(speed, fl)
+    }
+
+    /// Source frames passed between speed frame 0 and speed frame `m` (fractional and negative allowed).
+    pub fn dist(&self, m: f64) -> f64 {
+        self.dist0(m) - self.dist0(0.0)
+    }
+
+    /// The source key time shown at timeline frame `t` of the clip (fractional allowed).
+    pub fn key_time(&self, t: f64) -> f64 {
+        let d = self.dist(self.map.cut as f64 + t);
+        if self.reverse {
+            self.map.from as f64 - d - 1.0
+        } else {
+            self.map.from as f64 + d
+        }
+    }
+
+    /// The source frame shown at timeline frame `t`. The guard keeps a sum like ten 0.1s on frame 1.
+    pub fn shown_frame(&self, t: f64) -> i64 {
+        shown_of(self.reverse, self.key_time(t))
+    }
+
+    /// The frame a source-time key at timeline frame `t` is stored on: the key time rounded half up.
+    pub fn key_frame_at(&self, t: f64) -> i64 {
+        (self.key_time(t) + 0.5).floor() as i64
+    }
+
+    /// The smallest length (>= 1) that passes `frames` source frames.
+    pub fn length(&self, frames: i64) -> i64 {
+        let cut = self.map.cut as f64;
+        let base = self.dist(cut);
+        let frames = frames as f64;
+        let ok = |len: i64| self.dist(cut + len as f64) - base >= frames - 1e-9;
+        if ok(1) {
+            return 1;
+        }
+        let mut hi: i64 = 2;
+        while !ok(hi) && hi < 1 << 31 {
+            hi *= 2;
+        }
+        let mut lo = hi / 2; // not ok
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if ok(mid) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        hi
+    }
+
+    /// The source range a clip of `len` frames shows: its first and last shown frame, `out` exclusive.
+    pub fn shown_range(&self, len: i64) -> (i64, i64) {
+        let n = len.max(1);
+        let first = self.shown_frame(0.0);
+        let last = self.shown_frame((n - 1) as f64);
+        if self.reverse {
+            (last, first + 1)
+        } else {
+            (first, last + 1)
+        }
+    }
+
+    /// The timeline frame (from the clip's start) of a source-time key stored on source frame `f`: the first frame
+    /// whose rounded key time reaches it (forward `>= f`, reverse `<= f`), or `None` when `f` is outside what the
+    /// clip shows.
+    pub fn timeline_of_key(&self, len: i64, f: i64) -> Option<i64> {
+        if len < 1 {
+            return None;
+        }
+        let k0 = self.key_frame_at(0.0);
+        let k1 = self.key_frame_at((len - 1) as f64);
+        let outside = if self.reverse {
+            f > k0 || f < k1
+        } else {
+            f < k0 || f > k1
+        };
+        if outside {
+            return None;
+        }
+        let reaches = |t: i64| {
+            let k = self.key_frame_at(t as f64);
+            if self.reverse { k <= f } else { k >= f }
+        };
+        let (mut lo, mut hi) = (0, len - 1); // reaches(hi) is true
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if reaches(mid) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        Some(lo)
+    }
+}
+
+fn shown_of(reverse: bool, kt: f64) -> i64 {
+    if reverse {
+        (kt - 1e-9).ceil() as i64
+    } else {
+        (kt + 1e-9).floor() as i64
+    }
+}
