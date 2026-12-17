@@ -100,10 +100,11 @@ describe('the Properties section', () => {
     // A double click gives back the first size.
     fireEvent.doubleClick(sep)
     expect(sep.getAttribute('aria-valuenow')).toBe('50')
-    fireEvent.keyDown(sep, { key: 'ArrowDown' })
+    fireEvent.keyDown(sep, { key: 'ArrowUp' })
     cleanup()
     render(<Layout />)
-    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('45')
+    // The user's own split wins over the first one.
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('55')
   })
 
   it('lays out as a column: the tabs card fills what the Properties card leaves, which grows and shrinks in place', async () => {
@@ -120,5 +121,15 @@ describe('the Properties section', () => {
     expect(rule('.panel.props.shut')).toMatch(/flex-basis:\s*var\(--props-head\)/)
     // Only its body scrolls, never the card (its header stays).
     expect(rule('.panel.props')).toMatch(/overflow:\s*clip/)
+    // The body fills the card to its bottom edge: no room kept for the agent orb (the user moves it), no band.
+    expect(rule('.props-body')).toMatch(/--scroll-end:\s*0px/)
+    expect(rule('.panel.props')).not.toMatch(/padding-bottom/)
+    // An effect card's rows are on the section's grid: its inset comes off the label and key columns.
+    expect(rule('.fx-item')).toMatch(/--prop-inset:\s*var\(--sp-2\)/)
+    expect(rule('.prop-row')).toMatch(/grid-template-columns:\s*calc\(var\(--prop-label\) - var\(--prop-inset, 0px\)\)/)
+    expect(rule('.prop-keys-none')).toMatch(/width:\s*calc\(var\(--prop-keys\) - var\(--prop-inset, 0px\)\)/)
+    // A card never runs past the section: its start line wraps rather than pushing it wider.
+    expect(rule('.fx-at')).toMatch(/flex-wrap:\s*wrap/)
+    expect(rule('.fx-item')).toMatch(/min-width:\s*0/)
   })
 })

@@ -524,10 +524,11 @@ textarea {
   padding-inline: 12px calc(12px - var(--scrollbar));
   scrollbar-gutter: stable;
 }
-/* The orb sits over the column's end: over the Properties card, or over the tabs card's end when that card is folded
- * to its header (the room left is what stands above the header and the gap). */
+/* The Properties card's body fills the card to its bottom edge (the owner, 2026-12-17): it keeps no room for the agent
+ * orb, which the user moves where it suits them. The tabs card keeps the orb's room at its end only when Properties is
+ * folded and the orb sits at the column's end (the room left is what stands above the header and the gap). */
 .props-body {
-  --scroll-end: max(0px, calc(var(--orb-top, 0px) - 8px));
+  --scroll-end: 0px;
 }
 .side-column.props-shut .tab-body {
   --scroll-end: max(0px, calc(var(--orb-top, 0px) - 16px - var(--props-head)));
@@ -2742,6 +2743,7 @@ button.primary:disabled {
   --prop-label: 84px;
   --prop-field: 84px;
   --prop-unit: 20px;
+  --prop-keys: 54px;
   display: flex;
   flex-direction: column;
   gap: var(--sp-5);
@@ -2761,7 +2763,9 @@ button.primary:disabled {
 }
 .prop-row {
   display: grid;
-  grid-template-columns: var(--prop-label) minmax(0, 1fr) var(--prop-field) auto;
+  /* Inside an effect's card (--prop-inset: its padding) the label and key columns give up that inset, so the slider and
+   * the field sit where the section's own rows have them. */
+  grid-template-columns: calc(var(--prop-label) - var(--prop-inset, 0px)) minmax(0, 1fr) var(--prop-field) calc(var(--prop-keys) - var(--prop-inset, 0px));
   align-items: center;
   gap: var(--sp-2);
   min-height: 28px;
@@ -2804,6 +2808,7 @@ button.primary:disabled {
 .prop-keys {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
 }
 .prop-keys button {
   min-width: 0;
@@ -2843,7 +2848,7 @@ button.primary:disabled {
 }
 /* A setting that takes no keys keeps the room of ‹ ◇ › so its field lines up with the rows above. */
 .prop-keys-none {
-  width: 54px;
+  width: calc(var(--prop-keys) - var(--prop-inset, 0px));
 }
 
 /* The Effects section: one card per effect in order (handle, name, on switch, remove), its settings under it. */
@@ -2856,10 +2861,12 @@ button.primary:disabled {
   list-style: none;
 }
 .fx-item {
+  --prop-inset: var(--sp-2);
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: var(--sp-1);
-  padding: var(--sp-2);
+  padding: var(--prop-inset);
   border-radius: var(--r-inner);
   background: var(--glass);
   box-shadow: inset 0 0 0 1px var(--glass-line);
@@ -2920,9 +2927,10 @@ button.primary:disabled {
 }
 .fx-at {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-2);
+  gap: var(--sp-1) var(--sp-2);
 }
 /* Where the effect starts: quiet words, a click takes the playhead there. */
 .fx-start {
