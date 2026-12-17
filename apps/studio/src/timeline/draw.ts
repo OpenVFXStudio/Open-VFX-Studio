@@ -1,6 +1,7 @@
 // Pure canvas drawing: takes a 2D context, the view and the tracks; no DOM, no state. Only items that intersect the
 // visible window are touched (binary search per track), so a 5,000-item track costs the same as a 20-item one.
-import { itemEnd, type ClipItem, type Item, type Track } from '@ovs/project'
+import { isKeyed, itemEnd, keyFrames, type ClipItem, type Item, type Keyed, type Track } from '@ovs/project'
+import { itemTimelineFrame } from '@ovs/project/resolve'
 import { RULER_H, TRACK_H, visibleRange, xOf, type View } from './hitTest'
 
 export interface ThumbMeta {
@@ -57,10 +58,37 @@ export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', str
   }
 }
 
-/** A clip's label: its file name, marked ◐ when it has a mask and ⧉ when it is a linked copy (VFX). */
+/** A clip's label: its file name, marked ◐ when it has a mask, ⧉ when it is a linked copy (VFX) and fx when an effect is on. */
 export function clipLabel(item: ClipItem, assetName?: (assetId: string) => string): string {
   const name = assetName?.(item.asset) ?? item.asset
-  return `${item.mask ? '◐ ' : ''}${item.linkedTo ? '⧉ ' : ''}${name}`
+  const fx = (item.effects ?? []).some((e) => e.on)
+  return `${item.mask ? '◐ ' : ''}${item.linkedTo ? '⧉ ' : ''}${fx ? 'fx ' : ''}${name}`
+}
+
+const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
+
+/**
+ * The item's own keys (transform, colour block, volume) as timeline frames: unique, sorted, only those inside the
+ * item's visible range. Keys are in the item's key time; `itemTimelineFrame` is the one mapping to the timeline.
+ * Effects' channels are not the user's keys and are left out.
+ */
+export function itemKeyTimes(item: Item): number[] {
+  const values: Keyed[] = []
+  if (item.type === 'clip' || item.type === 'scene') values.push(...keyedIn(item.transform))
+  if (item.type === 'clip') {
+    if (isKeyed(item.volumeDb)) values.push(item.volumeDb)
+    values.push(...keyedIn(item.color ?? {}))
+  }
+  if (values.length === 0) return []
+  const end = itemEnd(item)
+  const out = new Set<number>()
+  for (const k of values) {
+    for (const f of keyFrames(k)) {
+      const t = itemTimelineFrame(item, f)
+      if (t >= item.start && t < end) out.add(t)
+    }
+  }
+  return [...out].sort((a, b) => a - b)
 }
 
 /** The timeline's theme colors. Clips keep their own colors (and white labels and waveforms) in both themes. */
@@ -83,6 +111,8 @@ export interface Palette {
   caption: string
   sequence: string
   blur: string
+  /** A key diamond on the selected item: the accent, as in the Properties tab. */
+  key: string
 }
 export const DARK_PALETTE: Palette = {
   bg: '#161617',
@@ -102,6 +132,7 @@ export const DARK_PALETTE: Palette = {
   caption: '#3f8770',
   sequence: '#9a7444',
   blur: '#5f6b78',
+  key: '#35e0a1', // emerald: a key
 }
 /** Which CSS token (styles.css) each palette color reads. */
 const TOKENS: Record<keyof Palette, string> = {
@@ -122,6 +153,7 @@ const TOKENS: Record<keyof Palette, string> = {
   caption: '--tl-caption',
   sequence: '--tl-sequence',
   blur: '--tl-blur',
+  key: '--brand',
 }
 /** The palette from the page's tokens (`get` = a computed-style lookup); a missing token keeps the dark default. */
 export function paletteFrom(get: (token: string) => string): Palette {
@@ -269,6 +301,7 @@ function drawItem(ctx: CanvasRenderingContext2D, view: View, item: Item, y: numb
     ctx.fillText(itemLabel(item, opts.blurKind, opts.assetName), Math.max(l, 0) + 4, y + 3, Math.max(0, w - 8))
   }
   if (selected.has(item.id)) {
+    drawKeys(ctx, view, item, y + h, pal.key)
     ctx.strokeStyle = pal.selection
     ctx.lineWidth = 2
     rounded(ctx, l + 1, y + 1, w - 2, h - 2, radius)
@@ -279,6 +312,28 @@ function drawItem(ctx: CanvasRenderingContext2D, view: View, item: Item, y: numb
     ctx.setLineDash?.([4, 3])
     ctx.strokeRect(l + 0.5, y + 0.5, w - 1, h - 1)
     ctx.setLineDash?.([])
+  }
+}
+
+/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
+function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, color: string): void {
+  const times = itemKeyTimes(item)
+  if (times.length === 0) return
+  const r = 4
+  const cy = bottom - r - 1
+  ctx.fillStyle = color
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)'
+  ctx.lineWidth = 1
+  for (const t of times) {
+    const x = Math.round(xOf(view, t))
+    ctx.beginPath()
+    ctx.moveTo(x, cy - r)
+    ctx.lineTo(x + r, cy)
+    ctx.lineTo(x, cy + r)
+    ctx.lineTo(x - r, cy)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
   }
 }
 

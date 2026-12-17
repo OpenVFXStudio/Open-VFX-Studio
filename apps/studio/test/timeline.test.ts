@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Actor, ClipItem, Item, Track } from '@ovs/project'
-import { DARK_PALETTE, draw, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
+import { DARK_PALETTE, draw, itemKeyTimes, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
 import { hitTest, visibleRange, TRACK_H, RULER_H, type View } from '../src/timeline/hitTest'
 import { DragSession, conflictSummary, deleteOps, planDrag, redoLast, splitOps, undoLast, volumeOps, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
 import { ImageCache, imageKey } from '../src/timeline/imageCache'
@@ -403,5 +403,45 @@ describe('clip labels', () => {
     expect(clipLabel(c, () => 'clip.mp4')).toBe('clip.mp4')
     expect(clipLabel({ ...c, mask: { asset: 'k', invert: false, feather: 2, grow: 0 } }, () => 'clip.mp4')).toBe('◐ clip.mp4')
     expect(clipLabel({ ...c, mask: { asset: 'k', invert: false, feather: 2, grow: 0 }, linkedTo: 'x' }, () => 'clip.mp4')).toBe('◐ ⧉ clip.mp4')
+  })
+})
+
+describe('key diamonds and fx', () => {
+  const keyedClip = (): ClipItem =>
+    ({
+      ...clip('k', 100, 60),
+      in: 20,
+      out: 80,
+      transform: { ...T, x: { keys: [{ f: 20, v: 0 }, { f: 50, v: 10 }, { f: 500, v: 3 }] }, rotation: { keys: [{ f: 50, v: 0 }, { f: 70, v: 5 }] } },
+      volumeDb: { keys: [{ f: 5, v: -6 }, { f: 30, v: 0 }] },
+      color: { exposure: { keys: [{ f: 30, v: 0 }, { f: 79, v: 1 }] }, contrast: 0.2 },
+    }) as ClipItem
+
+  it('itemKeyTimes merges keys from every property inside the visible range', () => {
+    // Clip starts at 100 with in 20: source frame f is timeline frame 80 + f. Visible: 100..160 (f 20..79).
+    expect(itemKeyTimes(keyedClip())).toEqual([100, 110, 130, 150, 159])
+    expect(itemKeyTimes(clip('p', 0))).toEqual([])
+    const scene = { id: 's', type: 'scene', start: 10, version: 1, src: 'x', props: {}, in: 5, duration: 40, transform: { ...T, scale: { keys: [{ f: 5, v: 1 }, { f: 25, v: 2 }] } } } as unknown as Item
+    expect(itemKeyTimes(scene)).toEqual([10, 30])
+  })
+
+  it('a clip with an effect is labelled fx', async () => {
+    const { clipLabel } = await import('../src/timeline/draw')
+    const fx = (on: boolean) => [{ id: 'e1', effect: 'shake', on, settings: {}, channels: {} }] as unknown as ClipItem['effects']
+    expect(clipLabel({ ...clip('c', 0), effects: fx(true) }, () => 'a.mp4')).toBe('fx a.mp4')
+    expect(clipLabel({ ...clip('c', 0), effects: fx(false) }, () => 'a.mp4')).toBe('a.mp4')
+    expect(clipLabel({ ...clip('c', 0), mask: { asset: 'k', invert: false, feather: 2, grow: 0 }, linkedTo: 'x', effects: fx(true) }, () => 'a.mp4')).toBe('◐ ⧉ fx a.mp4')
+  })
+
+  it('diamonds draw only for the selected item', () => {
+    const tracks = [track('t1', [keyedClip()])]
+    const count = (selection: string[]) => {
+      const { ctx, calls } = spyCtx()
+      draw(ctx, view(), tracks, { width: 400, height: 200, fps: 30, selection })
+      return calls.closePath ?? 0
+    }
+    const base = count([])
+    expect(count(['k']) - base).toBe(5)
+    expect(count(['other'])).toBe(base)
   })
 })
