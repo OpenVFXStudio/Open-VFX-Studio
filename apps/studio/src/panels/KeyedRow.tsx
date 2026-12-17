@@ -2,7 +2,7 @@
 // next key (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md). The row shows the
 // value at the playhead; a change there is one undoable edit: a plain number stays plain, a keyed one gets or moves its
 // key at the playhead. Frames here are the item's own key time (itemKeyFrame), never timeline frames.
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { isKeyed, keyFrames, valueAt, type Keyed } from '@ovs/project/keys'
 import { useT } from '../i18n'
 import { editKeyed, toggleKey } from '../keyed'
@@ -43,12 +43,26 @@ const format = (v: number, step: number) => {
 
 export function KeyedRow(p: KeyedRowProps) {
   const m = useT()
+  const hintId = useId()
   const factor = p.factor ?? 1
   const keyed = isKeyed(p.keyed)
-  const onItem = p.keyFrame >= p.range.from && p.keyFrame <= p.range.to
-  const value = valueAt(p.keyed, p.keyFrame)
-  const shown = value * factor
-  const frames = keyFrames(p.keyed).filter((f) => f >= p.range.from && f <= p.range.to)
+  const within = (f: number) => f >= p.range.from && f <= p.range.to
+
+  // The key time an edit lands on: the playhead's when the edit began (the first keystroke or slider move), so a value
+  // typed during playback goes where editing started and is not lost when the playhead runs off the item.
+  const [editAt, setEditAtState] = useState<number | null>(null)
+  const editAtRef = useRef<number | null>(null)
+  const setEditAt = (f: number | null) => {
+    editAtRef.current = f
+    setEditAtState(f)
+  }
+  const begin = () => {
+    if (editAtRef.current === null) setEditAt(p.keyFrame)
+  }
+  const at = editAt ?? p.keyFrame
+  const onItem = within(at)
+  const shown = valueAt(p.keyed, at) * factor
+  const frames = keyFrames(p.keyed).filter(within)
   const keyHere = keyed && keyFrames(p.keyed).includes(p.keyFrame)
   const previous = frames.filter((f) => f < p.keyFrame).at(-1)
   const next = frames.find((f) => f > p.keyFrame)
@@ -70,13 +84,23 @@ export function KeyedRow(p: KeyedRowProps) {
     setTextState(t)
   }
 
+  // An agent starting (or anything else locking the row) drops the half-made change.
+  useEffect(() => {
+    if (!locked) return
+    setDraft(null)
+    setText(null)
+    setEditAt(null)
+  }, [locked])
+
   const commit = (shownNext: number) => {
-    if (!Number.isFinite(shownNext) || locked) return
+    const f = editAtRef.current ?? p.keyFrame
+    setEditAt(null)
+    if (!Number.isFinite(shownNext) || p.held || (keyed && !within(f))) return
     const lo = p.lo ?? p.min
     const hi = p.hi ?? p.max
     const v = Math.min(hi, Math.max(lo, shownNext)) / factor
-    if (v === value && (!keyed || keyHere)) return
-    p.onChange(editKeyed(p.keyed, p.keyFrame, v))
+    if (v === valueAt(p.keyed, f) && (!keyed || keyFrames(p.keyed).includes(f))) return
+    p.onChange(editKeyed(p.keyed, f, v))
   }
   // Only a slider that was moved commits: a value past the slider's ends (X typed as 2500) is not pulled in by a click
   // or a Tab onto it.
@@ -84,16 +108,19 @@ export function KeyedRow(p: KeyedRowProps) {
     const d = draftRef.current
     setDraft(null)
     if (d !== null) commit(d)
+    else setEditAt(null)
   }
   const commitText = () => {
     const t = textRef.current
     setText(null)
     if (t !== null && t.trim() !== '') commit(Number(t))
+    else setEditAt(null)
   }
 
-  const offClip = keyed && !onItem && !p.held ? m.properties.keysOffClip : undefined
+  const offItem = keyed && !onItem && !p.held
+  const described = offItem ? { 'aria-describedby': hintId } : {}
   return (
-    <div className="prop-row" role="group" aria-label={p.label} title={offClip}>
+    <div className="prop-row" role="group" aria-label={p.label}>
       <span className="prop-label">{p.label}</span>
       <input
         type="range"
@@ -104,7 +131,12 @@ export function KeyedRow(p: KeyedRowProps) {
         step={p.step}
         value={Math.min(p.max, Math.max(p.min, draft ?? shown))}
         disabled={locked}
-        onChange={(e) => setDraft(Number(e.target.value))}
+        {...described}
+        onPointerDown={begin}
+        onChange={(e) => {
+          begin()
+          setDraft(Number(e.target.value))
+        }}
         onPointerUp={commitDraft}
         onKeyUp={commitDraft}
       />
@@ -116,12 +148,17 @@ export function KeyedRow(p: KeyedRowProps) {
           aria-label={p.label}
           value={text ?? format(draft ?? shown, p.step)}
           disabled={locked}
-          onChange={(e) => setText(e.target.value)}
+          {...described}
+          onChange={(e) => {
+            begin()
+            setText(e.target.value)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commitText()
             else if (e.key === 'Escape') {
               // Back to the value; leaving the field afterwards keeps nothing.
               setText(null)
+              setEditAt(null)
               e.stopPropagation()
             }
           }}
@@ -148,7 +185,7 @@ export function KeyedRow(p: KeyedRowProps) {
           aria-pressed={keyHere}
           aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
           title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
-          disabled={p.held || !onItem}
+          disabled={p.held || !within(p.keyFrame)}
           onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrame))}
         >
           <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -167,6 +204,11 @@ export function KeyedRow(p: KeyedRowProps) {
           ›
         </button>
       </span>
+      {offItem && (
+        <p id={hintId} className="prop-hint">
+          {m.properties.keysOffClip}
+        </p>
+      )}
     </div>
   )
 }

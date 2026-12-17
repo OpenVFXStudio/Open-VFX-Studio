@@ -377,12 +377,24 @@ export function Timeline() {
   const first = selectedClips[0]
   const volume = first?.type === 'clip' ? valueAt(first.volumeDb, itemKeyFrame(first, playhead - first.start)) : 0
   const volumeLocked = selectedClips.every((c) => c.type === 'clip' && isKeyed(c.volumeDb) && (playhead < c.start || playhead >= itemEnd(c)))
-  const [draftVolume, setDraftVolume] = useState<number | null>(null)
+  // The slider's value while it is moved. Only a moved slider commits: the input snaps to 0.5 dB and to -60..12, so a
+  // click or a Tab onto it would otherwise write a snapped key into a fade (a ref, so release reads the latest move).
+  const [draftVolume, setDraftState] = useState<number | null>(null)
+  const draftRef = useRef<number | null>(null)
+  const setDraftVolume = (d: number | null) => {
+    draftRef.current = d
+    setDraftState(d)
+  }
   // While an agent works, the slider waits with the other edits.
   const held = useStudio(agentBusy)
-  const commitVolume = (db: number) => {
+  // An agent starting mid-drag drops the half-made change.
+  useEffect(() => {
+    if (held) setDraftVolume(null)
+  }, [held])
+  const commitVolume = () => {
+    const db = draftRef.current
     setDraftVolume(null)
-    if (volumeLocked || db === volume) return
+    if (db === null || volumeLocked || db === volume) return
     const ops = volumeOps(sequence?.id ?? '', tracks, selection, db, playhead)
     if (ops.length) void useStudio.getState().applyLocal(ops)
   }
@@ -468,8 +480,8 @@ export function Timeline() {
                 data-testid="volume-slider"
                 disabled={held || volumeLocked}
                 onChange={(e) => setDraftVolume(Number(e.target.value))}
-                onPointerUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
-                onKeyUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
+                onPointerUp={commitVolume}
+                onKeyUp={commitVolume}
               />
             </label>
           </div>

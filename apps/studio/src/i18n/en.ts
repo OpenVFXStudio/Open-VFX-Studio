@@ -549,7 +549,7 @@ export const en = {
     removeKey: (name: string) => `Remove the key: ${name}`,
     previousKey: (name: string) => `Previous key: ${name}`,
     nextKey: (name: string) => `Next key: ${name}`,
-    keysOffClip: 'This value has keys. Move the playhead onto the clip to change it.',
+    keysOffClip: 'Move the playhead onto it to change it.',
   },
 
   vfx: {

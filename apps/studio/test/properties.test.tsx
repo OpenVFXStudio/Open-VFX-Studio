@@ -179,6 +179,10 @@ describe('Properties tab', () => {
     expect(field('x').disabled).toBe(true)
     expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(true)
     expect(field('x').value).toBe('0')
+    // Said under the row, and tied to its controls for screen readers.
+    const hint = screen.getByText('Move the playhead onto it to change it.')
+    expect(field('x').getAttribute('aria-describedby')).toBe(hint.id)
+    expect(field('y').getAttribute('aria-describedby')).toBeNull()
     expect(field('y').disabled).toBe(false)
     expect((screen.getByTestId('prop-y-key') as HTMLButtonElement).disabled).toBe(true)
     // The next key is still a jump away.
@@ -230,6 +234,47 @@ describe('Properties tab', () => {
     expect(field('x').disabled).toBe(true)
     expect((screen.getByTestId('prop-x-slider') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(true)
+    const flip = screen.getByRole('region', { name: 'Flip' })
+    for (const b of within(flip).getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true)
+    for (const r of screen.getAllByRole('radio')) expect((r as HTMLInputElement).disabled).toBe(true)
+  })
+
+  it('an agent starting mid-drag drops the half-made change', () => {
+    render(<PropertiesPanel />)
+    const slider = screen.getByTestId('prop-scale-slider')
+    fireEvent.change(slider, { target: { value: '75' } })
+    expect(field('scale').value).toBe('75')
+    act(() => useStudio.setState({ agentWork: { editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut', sinceSec: 1 }], stopped: null } }))
+    expect(field('scale').value).toBe('50')
+    act(() => useStudio.setState({ agentWork: { editing: [], stopped: null } }))
+    fireEvent.pointerUp(slider)
+    expect(applied).toEqual([])
+  })
+
+  it('a value typed during playback lands on the frame where editing began', () => {
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 30, v: 0 }, { f: 130, v: 100 }] } } })
+    render(<PropertiesPanel />)
+    fireEvent.change(field('x'), { target: { value: '7' } })
+    // Playback runs on, then off the clip (it ends at 400).
+    act(() => useStudio.setState({ playhead: 420 }))
+    expect(field('x').disabled).toBe(false)
+    fireEvent.keyDown(field('x'), { key: 'Enter' })
+    expect(lastPatch()).toEqual({ transform: { x: { keys: [{ f: 30, v: 0 }, { f: 80, v: 7 }, { f: 130, v: 100 }] } } })
+    // The edit is over: the row follows the playhead again, off the clip.
+    expect(field('x').disabled).toBe(true)
+    expect(screen.getAllByText('Move the playhead onto it to change it.').length).toBeGreaterThan(0)
+  })
+
+  it('a scene that starts into itself keys in scene frames', () => {
+    // scene1: start 50, in 10. Playhead 150 is scene frame 110; scene frame 20 is timeline frame 60.
+    patchItem('scene1', { in: 10, transform: { x: { keys: [{ f: 20, v: 0 }, { f: 210, v: 190 }] }, y: 0, scale: 1, rotation: 0, opacity: 1 } })
+    useStudio.setState({ selection: ['scene1'] })
+    render(<PropertiesPanel />)
+    expect(field('x').value).toBe('90')
+    fireEvent.click(screen.getByTestId('prop-x-key'))
+    expect(lastPatch()).toEqual({ transform: { x: { keys: [{ f: 20, v: 0 }, { f: 110, v: 90 }, { f: 210, v: 190 }] } } })
+    fireEvent.click(screen.getByTestId('prop-x-prev'))
+    expect(useStudio.getState().playhead).toBe(60)
   })
 
   it('shows in Korean', () => {

@@ -90,6 +90,25 @@ describe('Timeline component keyboard edits', () => {
     expect(posts.at(-1)!.body.ops).toEqual([{ op: 'setItem', sequence: seqId, item: 'c1', patch: { volumeDb: { keys: [{ f: 0, v: -12 }, { f: 20, v: -3 }, { f: 40, v: 0 }] } }, expect: 3 }])
   })
 
+  it('touching the volume slider without moving it sends nothing, even where it cannot show the value exactly', async () => {
+    await useStudio.getState().load()
+    const st = useStudio.getState()
+    const seq = st.sequences.get(seqId)!
+    // At frame 20: -80 dB (below the slider's end), then -5.7 dB (between its 0.5 dB steps).
+    for (const keys of [[{ f: 0, v: -80 }, { f: 40, v: -80 }], [{ f: 0, v: -11.4 }, { f: 40, v: 0 }]]) {
+      cleanup()
+      posts.length = 0
+      const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === 'c1' ? { ...i, volumeDb: { keys } } : i)) }))
+      useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks }]]), selection: ['c1'], playhead: 20 })
+      render(<Timeline />)
+      const slider = screen.getByTestId('volume-slider')
+      fireEvent.pointerUp(slider)
+      fireEvent.keyUp(slider, { key: 'Tab' })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(posts.filter((p) => p.url === '/api/ops')).toEqual([])
+    }
+  })
+
   it('while an agent works, the playhead still moves and clips can still be selected, but not dragged', async () => {
     // jsdom has no PointerEvent: a MouseEvent carries the coordinates.
     if (!('PointerEvent' in globalThis)) (globalThis as any).PointerEvent = class extends MouseEvent {}

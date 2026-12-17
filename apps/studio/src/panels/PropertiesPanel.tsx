@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
+import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { EmptyState } from './EmptyState'
@@ -21,10 +22,6 @@ const PCT: Spec = { min: 0, max: 100, step: 1, factor: 100, unit: 'percent' }
 const SIZE: Spec = { min: 0, max: 400, step: 1, factor: 100, hi: Infinity, unit: 'percent' }
 const CROP: Spec = { min: 0, max: 100, step: 1, factor: 100, unit: 'percent' }
 const GRADE: Spec = { min: -1, max: 1, step: 0.01 }
-
-const TRANSFORM_DEFAULT: Record<TransformKey, number> = {
-  x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, anchorX: 0, anchorY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0,
-}
 
 export function PropertiesPanel() {
   const m = useT()
@@ -71,9 +68,9 @@ export function PropertiesPanel() {
     />
   )
   const t = item.transform
-  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? TRANSFORM_DEFAULT[k], spec, (next) => send({ transform: { [k]: next } }))
+  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? NEUTRAL[k], spec, (next) => send({ transform: { [k]: next } }))
   const color = item.type === 'clip' ? item.color : undefined
-  const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? 0, spec, (next) => send({ color: { [k]: next } }))
+  const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? NEUTRAL[k], spec, (next) => send({ color: { [k]: next } }))
   const px = (n: number): Spec => ({ min: -n, max: n, step: 1, lo: -Infinity, hi: Infinity, unit: 'px' })
   const blend: Blend = t.blend ?? 'normal'
   const flip = (k: 'flipX' | 'flipY') => (
