@@ -20,7 +20,7 @@ fn timemap_corpus_matches_exactly() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/keys/timemap.json");
     let text = std::fs::read_to_string(&path).expect("read timemap.json");
     let cases: Vec<Value> = serde_json::from_str(&text).expect("parse timemap.json");
-    assert!(cases.len() >= 20);
+    assert_eq!(cases.len(), 30);
     for case in &cases {
         let name = case["name"].as_str().unwrap();
         let map: SpeedMap =
@@ -100,4 +100,25 @@ fn a_ramp_span_has_a_cap() {
     assert!(ramp(MAX_RAMP_SPAN).try_prepare().is_ok());
     let err = ramp(MAX_RAMP_SPAN + 1).try_prepare().unwrap_err();
     assert!(err.contains("can span at most"), "{err}");
+}
+
+#[test]
+fn keys_out_of_order_are_refused_not_a_panic() {
+    for frames in [vec![5, 2], vec![5, 5], vec![0, 4, 3]] {
+        let keys = frames
+            .iter()
+            .map(|&f| Key {
+                f,
+                v: 1.0,
+                ease: None,
+            })
+            .collect();
+        let map = SpeedMap {
+            speed: Keyed::Keys { keys },
+            from: 0,
+            cut: 0,
+        };
+        let err = map.try_prepare().unwrap_err();
+        assert!(err.contains("must be in order"), "{err}");
+    }
 }

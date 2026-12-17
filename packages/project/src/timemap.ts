@@ -29,6 +29,16 @@ export const MAX_RAMP_SPAN = 4 * 3600 * 240
 // Keyed values are copy-on-write everywhere (a key array is never edited in place), so a table cached per array stays right.
 const tables = new WeakMap<Key[], Float64Array>()
 
+const checked = new WeakSet<Key[]>()
+
+/** Keys must have strictly increasing frames (a ramp is read left to right); checked once per keys array. */
+function checkKeys(keys: Key[]): void {
+  if (checked.has(keys)) return
+  for (let i = 1; i < keys.length; i++)
+    if (!((keys[i] as Key).f > (keys[i - 1] as Key).f)) throw new Error(`The keys of a speed ramp must be in order, each on a later frame than the one before, but frame ${(keys[i] as Key).f} comes after frame ${(keys[i - 1] as Key).f}.`)
+  checked.add(keys)
+}
+
 /** P over a..=b: P(a) = 0, P(i + 1) = P(i) + r(i). Cached per keys array. */
 function tableOf(speed: { keys: Key[] }, a: number, b: number): Float64Array {
   const hit = tables.get(speed.keys)
@@ -44,6 +54,7 @@ function tableOf(speed: { keys: Key[] }, a: number, b: number): Float64Array {
 /** D(m): the source frames passed in `m` speed frames from speed frame 0 of the table's origin. */
 function dist0(speed: Keyed, m: number): number {
   if (!isKeyed(speed)) return m * Math.abs(speed)
+  checkKeys(speed.keys)
   const first = speed.keys[0]
   const last = speed.keys[speed.keys.length - 1]
   if (first === undefined || last === undefined) return 0

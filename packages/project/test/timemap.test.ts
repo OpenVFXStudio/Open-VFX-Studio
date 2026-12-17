@@ -60,6 +60,10 @@ describe('time map', () => {
     expect(speedDist(ramp, 0)).toBe(0)
     expect(speedDist(ramp, 2)).toBe(4)
   })
+  it('refuses keys that are not in order', () => {
+    for (const keys of [[{ f: 5, v: 1 }, { f: 2, v: 2 }], [{ f: 5, v: 1 }, { f: 5, v: 2 }], [{ f: 0, v: 1 }, { f: 4, v: 2 }, { f: 3, v: 1 }]])
+      expect(() => keyTime(m({ keys }), 5)).toThrow(/must be in order/)
+  })
   it('refuses a ramp longer than the cap instead of building a huge table', () => {
     const long: Keyed = { keys: [{ f: 0, v: 1 }, { f: MAX_RAMP_SPAN + 1, v: 2 }] }
     expect(() => keyTime(m(long), 5)).toThrow(/at most .* frames/)

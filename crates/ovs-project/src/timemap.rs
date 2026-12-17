@@ -56,8 +56,8 @@ pub struct TimeMap {
 }
 
 impl SpeedMap {
-    /// Builds the table. Panics when a ramp spans more than [`MAX_RAMP_SPAN`] frames; use [`SpeedMap::try_prepare`]
-    /// for a map that came from outside.
+    /// Builds the table. Panics when the keys are out of order or a ramp spans more than [`MAX_RAMP_SPAN`] frames;
+    /// use [`SpeedMap::try_prepare`] for a map that came from outside.
     pub fn prepare(&self) -> TimeMap {
         self.try_prepare().unwrap_or_else(|e| panic!("{e}"))
     }
@@ -66,6 +66,12 @@ impl SpeedMap {
     pub fn try_prepare(&self) -> Result<TimeMap, String> {
         let table = match &self.speed {
             Keyed::Keys { keys } if !keys.is_empty() => {
+                if let Some(w) = keys.windows(2).find(|w| w[1].f <= w[0].f) {
+                    return Err(format!(
+                        "The keys of a speed ramp must be in order, each on a later frame than the one before, but frame {} comes after frame {}.",
+                        w[1].f, w[0].f
+                    ));
+                }
                 let (a, b) = (keys[0].f, keys[keys.len() - 1].f);
                 if b - a > MAX_RAMP_SPAN {
                     return Err(format!(
