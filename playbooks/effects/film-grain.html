@@ -1,0 +1,39 @@
+<!-- ovs-effect: {"title":"Film grain","about":"Adds fine noise that changes on every frame, like grain on old film.","settings":[{"name":"amount","kind":"number","min":0,"max":1,"default":0.25,"step":0.01,"label":"Amount"},{"name":"size","kind":"number","min":0.5,"max":4,"default":1,"step":0.1,"label":"Grain size"},{"name":"mono","kind":"toggle","default":true,"label":"Black and white grain"}],"ko":{"title":"필름 그레인","about":"오래된 필름처럼 프레임마다 달라지는 고운 노이즈를 입혀요.","labels":{"amount":"양","size":"입자 크기","mono":"흑백 입자"}}} -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+// A shader effect: the GLSL below runs on every pixel of the clip's picture (ovs_input).
+// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_size`, `ovs_frame`, `ovs_color` and one uniform per
+// setting in the header (amount, size, mono: a toggle arrives as a bool), so none of them is declared here.
+ovs.shader({glsl: `
+// A number from 0 to 1 that depends only on its inputs, so a frame draws the same grain every time it is rendered.
+float rand(uvec2 p, uint seed) {
+  uint h = (p.x * 1597334673u) ^ (p.y * 3812015801u) ^ (seed * 2654435761u) ^ 0x9e3779b9u;
+  h ^= h >> 16; h *= 0x7feb352du;
+  h ^= h >> 15; h *= 0x846ca68bu;
+  h ^= h >> 16;
+  return float(h >> 8) * (1.0 / 16777216.0);
+}
+
+void main() {
+  vec4 c = texture(ovs_input, ovs_uv);
+
+  // The grain is a grid of cells 'size' pixels wide; every cell gets its own noise, new on every frame.
+  uvec2 cell = uvec2(floor((ovs_uv * ovs_size + 0.25) / size));
+  uint frame = uint(ovs_frame);
+
+  // One noise value for the three colours (black and white grain) or one for each (coloured grain).
+  vec3 n = vec3(rand(cell, frame));
+  if (!mono) {
+    n = vec3(n.x, rand(cell, frame + 100003u), rand(cell, frame + 200003u));
+  }
+
+  // The noise moves the colour up and down around the picture's own (amount 0 changes nothing).
+  ovs_color = vec4(clamp(c.rgb + (n - 0.5) * amount * 0.5, 0.0, 1.0), c.a);
+}
+`})
+</script>
+</body>
+</html>

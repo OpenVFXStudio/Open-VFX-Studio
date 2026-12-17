@@ -8,6 +8,7 @@ mod color_parity;
 mod conformance_graph;
 mod conformance_resolve;
 mod conformance_values;
+mod effect_builtins;
 mod effect_probe;
 mod effect_worker;
 mod graph;

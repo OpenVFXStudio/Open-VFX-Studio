@@ -1,0 +1,27 @@
+<!-- ovs-effect: {"title":"Vignette","about":"Darkens, or tints, the corners of the picture so the eye stays in the middle.","settings":[{"name":"amount","kind":"number","min":0,"max":1,"default":0.4,"step":0.01,"label":"Amount"},{"name":"softness","kind":"number","min":0,"max":1,"default":0.5,"step":0.01,"label":"Softness"},{"name":"color","kind":"color","default":"#000000","label":"Color"}],"ko":{"title":"비네트","about":"화면 모서리를 어둡게 하거나 색을 입혀서 시선이 가운데로 모이게 해요.","labels":{"amount":"양","softness":"부드러움","color":"색"}}} -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+// A shader effect: the GLSL below runs on every pixel of the clip's picture (ovs_input).
+// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_color` and one uniform per setting in the header
+// (amount, softness, color: a color arrives as a vec3 from 0 to 1), so none of them is declared here.
+ovs.shader({glsl: `
+void main() {
+  vec4 c = texture(ovs_input, ovs_uv);
+
+  // How far this pixel is from the middle of the frame: 0 in the middle, 1 in a corner.
+  float d = length((ovs_uv - 0.5) * 2.0) / sqrt(2.0);
+
+  // The shading starts closer to the middle the softer it is, and reaches full strength at the corner.
+  float start = 0.85 - 0.8 * softness;
+  float k = smoothstep(start, 1.0, d) * amount;
+
+  // Only the colour changes: the picture's transparency stays as it is (amount 0 changes nothing).
+  ovs_color = vec4(mix(c.rgb, color, k), c.a);
+}
+`})
+</script>
+</body>
+</html>

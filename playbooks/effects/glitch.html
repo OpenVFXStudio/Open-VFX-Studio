@@ -1,0 +1,44 @@
+<!-- ovs-effect: {"title":"Glitch","about":"Slices the picture into bands and shoves some of them sideways with a colour split, like a broken signal.","settings":[{"name":"strength","kind":"number","min":0,"max":1,"default":0.5,"step":0.01,"label":"Strength"},{"name":"blocks","kind":"number","min":2,"max":64,"default":16,"step":1,"label":"Bands"},{"name":"speed","kind":"number","min":0,"max":30,"default":8,"step":0.5,"label":"Changes per second"}],"ko":{"title":"글리치","about":"화면을 띠로 잘라 일부를 옆으로 밀고 색을 어긋나게 해요. 신호가 깨진 것처럼 보여요.","labels":{"strength":"세기","blocks":"띠 개수","speed":"초당 변화 횟수"}}} -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+// A shader effect: the GLSL below runs on every pixel of the clip's picture (ovs_input).
+// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_color`, `ovs_time`, `ovs_frame` and one uniform per
+// setting in the header (strength, blocks, speed), so none of them is declared here.
+ovs.shader({glsl: `
+// A number from 0 to 1 that depends only on its inputs (the same band at the same tick always gets the same one),
+// so a frame draws the same picture every time it is rendered.
+float rand(uvec2 p, uint seed) {
+  uint h = (p.x * 1597334673u) ^ (p.y * 3812015801u) ^ (seed * 2654435761u) ^ 0x9e3779b9u;
+  h ^= h >> 16; h *= 0x7feb352du;
+  h ^= h >> 15; h *= 0x846ca68bu;
+  h ^= h >> 16;
+  return float(h >> 8) * (1.0 / 16777216.0);
+}
+
+void main() {
+  // The bands are drawn again 'speed' times a second (0 = they never change).
+  uint tick = uint(floor(ovs_time * speed));
+  uint band = uint(floor(ovs_uv.y * blocks));
+
+  // About 'strength' of the bands are hit; the rest show the picture as it is (strength 0 changes nothing).
+  if (rand(uvec2(band, 1u), tick) >= strength) {
+    ovs_color = texture(ovs_input, ovs_uv);
+    return;
+  }
+
+  // A hit band moves sideways (wrapping round) and splits red and blue apart.
+  float shift = (rand(uvec2(band, 2u), tick) - 0.5) * 0.4 * strength;
+  float split = rand(uvec2(band, 3u), tick) * 0.03 * strength;
+  float x = fract(ovs_uv.x + shift);
+  vec4 mid = texture(ovs_input, vec2(x, ovs_uv.y));
+  float r = texture(ovs_input, vec2(fract(x + split), ovs_uv.y)).r;
+  float b = texture(ovs_input, vec2(fract(x - split), ovs_uv.y)).b;
+  ovs_color = vec4(r, mid.g, b, mid.a);
+}
+`})
+</script>
+</body>
+</html>

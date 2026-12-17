@@ -96,13 +96,13 @@ const RED_ONLY: &str =
 const DRAW_INPUT: &str =
     "ctx.clearRect(0, 0, ovs.output.width, ovs.output.height); ctx.drawImage(ovs.input, 0, 0)";
 
-struct Rig {
+pub(crate) struct Rig {
     _permit: SemaphorePermit<'static>,
     transport: Transport,
-    browser: SceneBrowser,
+    pub(crate) browser: SceneBrowser,
 }
 
-async fn rig(gpu: bool) -> Rig {
+pub(crate) async fn rig(gpu: bool) -> Rig {
     prerequisites();
     let permit = CHROMES.acquire().await.unwrap();
     let transport = Transport::bind().await.unwrap();
@@ -133,7 +133,7 @@ fn chain(dir: &Path, pages: &[&str]) -> EffectChain {
     }
 }
 
-async fn open(
+pub(crate) async fn open(
     rig: &Rig,
     dir: &Path,
     pages: &[&str],
@@ -154,11 +154,11 @@ async fn open(
     .await
 }
 
-fn default_hold() -> Duration {
+pub(crate) fn default_hold() -> Duration {
     Duration::from_millis(HOLD_TIMEOUT_MS)
 }
 
-fn meta(frame: i64, props: Vec<Map<String, Value>>) -> FrameMeta {
+pub(crate) fn meta(frame: i64, props: Vec<Map<String, Value>>) -> FrameMeta {
     FrameMeta {
         frame,
         time: frame as f64 / 30.0,
@@ -188,7 +188,7 @@ fn opaque(seed: u64, w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The first pixel where `a` and `b` differ, for messages.
-fn first_diff(a: &[u8], b: &[u8], w: u32) -> String {
+pub(crate) fn first_diff(a: &[u8], b: &[u8], w: u32) -> String {
     match a.iter().zip(b).position(|(x, y)| x != y) {
         None => "none".into(),
         Some(i) => {
