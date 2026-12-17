@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Preview } from '../src/preview/Preview'
+import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 import { withSpeed } from '@ovs/project/timemap'
@@ -30,6 +30,7 @@ describe('Preview', () => {
     })
     HTMLMediaElement.prototype.pause = () => undefined
     HTMLMediaElement.prototype.play = async () => undefined
+    resetSpeedMedia()
   })
 
   it('stacks two proxy/original videos and a sandboxed scene iframe with the media token', async () => {
@@ -454,6 +455,7 @@ describe('Preview', () => {
   })
   describe('speed (clip speed, stage 2)', () => {
     // clipB: asset b (with sound), from timeline frame 100, source 30..330; the playhead is at 150.
+    /** `answers`: by route, an answer, or one made from the request. */
     function withClipB(speed: Keyed, answers: Record<string, unknown> = {}) {
       const fx = buildFixture()
       const seqs = structuredClone(fx.sequences)
@@ -469,7 +471,8 @@ describe('Preview', () => {
         const route = u.split('?')[0]!
         if (route.startsWith('/api/speed/')) {
           asked.push(u)
-          return ok(answers[route] ?? { state: 'making', job: 'j', path: 'cache/x' })
+          const a = answers[route]
+          return ok(typeof a === 'function' ? a(u) : (a ?? { state: 'making', job: 'j', path: 'cache/x' }))
         }
         return ok({ jobs: [], comments: [], history: { entries: [], runs: [] }, agents: [] })
       })
@@ -582,8 +585,122 @@ describe('Preview', () => {
       const a = container.querySelector('audio')!
       expect(a.getAttribute('src')).toBe('/media/cache/speed/w.wav?mt=tok%20en')
       await waitFor(() => expect(a.currentTime).toBeCloseTo(50 / 30, 6))
-      expect(asked).toContain(`/api/speed/sound?sequence=${encodeURIComponent(useStudio.getState().currentSequence!)}&item=clipB`)
+      expect(asked.some((u) => u.startsWith(`/api/speed/sound?sequence=${encodeURIComponent(useStudio.getState().currentSequence!)}&item=clipB&speed=`))).toBe(true)
       await waitFor(() => expect(videoB(container)!.muted).toBe(true))
+    })
+    // Not inside act(): timers set from a fetch's answer did not run inside it.
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+    const noClock = () => {
+      vi.stubGlobal('requestAnimationFrame', () => 1)
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    }
+    /** Puts a new speed on clipB in the store, as an edit does. */
+    const editClipB = (speed: Keyed) =>
+      act(() => {
+        const seqs = structuredClone(useStudio.getState().sequences)
+        const track = seqs.get(useStudio.getState().currentSequence!)!.tracks.find((t) => t.items.some((i) => i.id === 'clipB'))!
+        const at = track.items.findIndex((i) => i.id === 'clipB')
+        track.items[at] = withSpeed(track.items[at] as ClipItem, speed, null)
+        useStudio.setState({ sequences: seqs })
+      })
+
+    it('asking stops when the clip leaves the screen', async () => {
+      const asked = withClipB(-1)
+      const { unmount } = render(<Preview />)
+      await waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(2), { timeout: 2500 })
+      unmount()
+      const n = asked.length
+      await sleep(1300)
+      expect(asked).toHaveLength(n)
+    })
+
+    it('an edit stops asking for the old map and asks for the new one', async () => {
+      const ramp = { keys: [{ f: 0, v: 0.5 }, { f: 60, v: 2 }] }
+      const asked = withClipB(ramp)
+      render(<Preview />)
+      await waitFor(() => expect(asked.some((u) => u.startsWith('/api/speed/sound'))).toBe(true))
+      const old = asked.find((u) => u.startsWith('/api/speed/sound'))!
+      editClipB({ keys: [{ f: 0, v: 0.5 }, { f: 60, v: 3 }] })
+      const n = asked.filter((u) => u === old).length
+      await sleep(1300)
+      expect(asked.filter((u) => u === old)).toHaveLength(n)
+      expect(asked.some((u) => u.startsWith('/api/speed/sound') && u !== old)).toBe(true)
+    })
+
+    it('a job put in place of the one being made means it failed: unavailable, asking stops', async () => {
+      let n = 0
+      const asked = withClipB(-1, { '/api/speed/reversed': () => ({ state: 'making', job: `j${++n}`, path: 'cache/reversed/r.mp4' }) })
+      const { container } = render(<Preview />)
+      await sleep(2600)
+      expect(asked.filter((u) => u.startsWith('/api/speed/reversed'))).toHaveLength(2)
+      expect(videoB(container)!.getAttribute('src')).toBe('/media/asset/b?variant=original&mt=tok%20en')
+    })
+
+    it('a speed file that no longer loads (pruned since) is asked for again', async () => {
+      const asked = withClipB({ keys: [{ f: 0, v: 0.5 }, { f: 60, v: 2 }] }, { '/api/speed/sound': { state: 'ready', path: 'cache/speed/w.wav' } })
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(container.querySelector('audio')).toBeTruthy())
+      const sounds = () => asked.filter((u) => u.startsWith('/api/speed/sound')).length
+      expect(sounds()).toBe(1)
+      fireEvent.error(container.querySelector('audio')!)
+      await waitFor(() => expect(sounds()).toBe(2))
+      await waitFor(() => expect(container.querySelector('audio')).toBeTruthy())
+    })
+
+    it('a linked copy of a reversed clip follows it in source time, each through its own reversed proxy', async () => {
+      withClipB(-1, { '/api/speed/reversed': (u: string) => {
+        const q = new URL(u, 'http://s').searchParams
+        return { state: 'ready', path: `cache/reversed/${q.get('in')}-${q.get('out')}.mp4` }
+      } })
+      // The copy starts 10 frames later with its original's map: it shows the same source frame on every frame.
+      act(() => {
+        const seqs = structuredClone(useStudio.getState().sequences)
+        const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+        const copy = { id: 'copyB', type: 'clip', start: 110, version: 1, asset: 'b', in: 30, out: 320, volumeDb: 0, transform: T, speed: -1, speedFrom: 330, speedCut: 10, duration: 290, linkedTo: 'clipB', audio: false }
+        seqs.get(useStudio.getState().currentSequence!)!.tracks.push({ id: 't5', kind: 'video', name: 't5', muted: false, items: [copy] } as never)
+        useStudio.setState({ sequences: seqs })
+      })
+      noClock()
+      const { container } = render(<Preview />)
+      const vid = (name: string) => container.querySelector(`video[src^="/media/cache/reversed/${name}.mp4"]`) as HTMLVideoElement | null
+      await waitFor(() => expect(vid('30-330') && vid('30-320')).toBeTruthy())
+      const orig = vid('30-330')!
+      const copy = vid('30-320')!
+      // Source 279 is frame 50 of the original's reversed file and frame 40 of the copy's.
+      await waitFor(() => expect(orig.currentTime).toBeCloseTo(50 / 30, 6))
+      await waitFor(() => expect(copy.currentTime).toBeCloseTo(40 / 30, 6))
+      fireEvent.click(screen.getByTestId('btn-play'))
+      orig.currentTime = 52 / 30 // the original runs two frames ahead: source 277
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+      await waitFor(() => expect(copy.currentTime).toBeCloseTo(42 / 30, 6))
+    })
+
+    it('a muted video whose sound is its WAV is kept within a frame of the playhead in timeline time', async () => {
+      withClipB(-0.5, { '/api/speed/reversed': { state: 'ready', path: 'cache/reversed/h.mp4' } })
+      noClock()
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)?.getAttribute('src')).toBe('/media/cache/reversed/h.mp4?mt=tok%20en'))
+      const v = videoB(container)!
+      // 50 frames in at half speed: source 330 - 25 - 1 = 304, frame 25 of the reversed file.
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 6))
+      fireEvent.click(screen.getByTestId('btn-play'))
+      // 0.1 s of a half-speed clip is 0.2 s of timeline: re-seeked.
+      v.currentTime = 25 / 30 + 0.1
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 6))
+    })
+
+    it('a slowed clip playing its own sound is not re-seeked for a lag under 0.15 s of its media', async () => {
+      withClipB(0.5)
+      noClock()
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(55 / 30, 6))
+      const v = videoB(container)!
+      fireEvent.click(screen.getByTestId('btn-play'))
+      v.currentTime = 55 / 30 + 0.1
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+      await sleep(30)
+      expect(v.currentTime).toBeCloseTo(55 / 30 + 0.1, 6)
     })
   })
 })

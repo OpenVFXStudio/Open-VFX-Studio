@@ -330,7 +330,14 @@ describe('speed in the preview (clip speed, stage 2)', () => {
     const [a] = of(at(130), 'audio')
     // The WAV is timed to the clip on the timeline: 30 frames in.
     expect(a).toMatchObject({ type: 'audio', speedSound: { sequence: s.currentSequence, item: 'clipB' }, mediaSec: 1, rate: 1 })
-    expect(speedRequest(a!)).toBe(`/api/speed/sound?sequence=${encodeURIComponent(s.currentSequence!)}&item=clipB`)
+    // The request names the clip and the map the studio plays, so the core answers for exactly that clip.
+    const clip = s.sequences.get(s.currentSequence!)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as ClipItem
+    const q = new URL(speedRequest(a!)!, 'http://studio')
+    expect(q.pathname).toBe('/api/speed/sound')
+    expect(Object.fromEntries(q.searchParams)).toEqual({
+      sequence: s.currentSequence, item: 'clipB', speed: JSON.stringify(clip.speed), from: String(clip.speedFrom), cut: '0',
+      duration: String(clip.duration), in: String(clip.in), out: String(clip.out),
+    })
   })
 
   it('a reversed clip asks for its reversed proxy and counts its media time in that file', () => {

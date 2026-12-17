@@ -55,16 +55,20 @@ export type LayerSpeed = {
   wav: boolean
   /** The shown source frame in seconds of the source: what the preview seeks to while it has no reversed proxy. */
   sourceSec: number
+  /** What the clip's media is made from besides its request (project fps, the asset's file): a new one is new media. */
+  version: string
 }
-/** The rate a clip's media plays at: `|speed|` at the frame, 1 without speed (times the transport's rate). */
-type Rated = { rate: number; speed?: LayerSpeed }
+/** The rate a clip's media plays at: `|speed|` at the frame, 1 without speed (times the transport's rate).
+ *  `playSec`: `mediaSec` before it is rounded to a shown frame (the map's key time), which playing media is kept to. */
+type Rated = { rate: number; playSec: number; speed?: LayerSpeed }
+/** A speed clip's map as the studio has it, sent with the sound request: the core answers for exactly this clip. */
+type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number }
 export type PlayerLayer =
   | (Common & AssetRef & Masked & Graded & Rated & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
   | (Common & AssetRef & Masked & Graded & { type: 'image'; path: string })
-  /** `speedSound`: the clip's speed WAV (sequence and item of the clip) plays instead of `path`, timed to the clip on
-   *  the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). `version` names the clip's map: a new
-   *  map is a new WAV. */
-  | (Common & AssetRef & Rated & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; version: string } })
+  /** `speedSound`: the clip's speed WAV (sequence and item of the clip, its map) plays instead of `path`, timed to the
+   *  clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). */
+  | (Common & AssetRef & Rated & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; map: SoundMap; version: string } })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
   | (Common & { type: 'caption'; text: string; style: string })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
@@ -120,15 +124,15 @@ function findClip(sequences: Map<string, Sequence>, current: string, itemId: str
   return null
 }
 
-/** What a clip's speed WAV is made from (the render's cache key: source, range, map, length), per clip object. */
-const soundVersions = new WeakMap<ClipItem, string>()
-function soundVersion(c: ClipItem): string {
-  let v = soundVersions.get(c)
-  if (v === undefined) {
-    v = JSON.stringify([c.asset, c.in, c.out, c.speed, c.speedFrom, c.speedCut ?? 0, c.duration])
-    soundVersions.set(c, v)
+/** A speed clip's map, with `speed` as JSON, per clip object. */
+const soundMaps = new WeakMap<ClipItem, SoundMap>()
+function soundMap(c: ClipItem): SoundMap {
+  let m = soundMaps.get(c)
+  if (m === undefined) {
+    m = { speed: JSON.stringify(c.speed), from: c.speedFrom ?? 0, cut: c.speedCut ?? 0, duration: c.duration ?? c.out - c.in, in: c.in, out: c.out }
+    soundMaps.set(c, m)
   }
-  return v
+  return m
 }
 
 /**
@@ -136,7 +140,10 @@ function soundVersion(c: ClipItem): string {
  * (`/api/speed/*`, Task 11). Null for anything else.
  */
 export function speedRequest(l: PlayerLayer): string | null {
-  if (l.type === 'audio' && l.speedSound) return `/api/speed/sound?sequence=${encodeURIComponent(l.speedSound.sequence)}&item=${encodeURIComponent(l.speedSound.item)}`
+  if (l.type === 'audio' && l.speedSound) {
+    const { sequence, item, map: m } = l.speedSound
+    return `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}&from=${m.from}&cut=${m.cut}&duration=${m.duration}&in=${m.in}&out=${m.out}`
+  }
   if (l.type === 'video' && l.speed?.reverse) return `/api/speed/reversed?asset=${encodeURIComponent(l.speed.asset)}&in=${l.speed.in}&out=${l.speed.out}`
   return null
 }
@@ -313,17 +320,21 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const found = map ? findClip(sequences, currentSequence, l.itemId) : null
       let sourceSec = s.inSec + (frame - l.start) / fps
       let mediaSec = sourceSec
-      const rated: Rated = { rate: 1 }
+      const rated: Rated = { rate: 1, playSec: mediaSec }
       if (map && found) {
         const t = frame - l.start
         const reverse = isReverse(map.speed)
-        const shown = shownFrame(reverse, keyTime(map, t))
+        const kt = keyTime(map, t)
+        const shown = shownFrame(reverse, kt)
         const { clip } = found
         const ramp = isKeyed(map.speed)
+        const media = project.assets[s.assetId]
         sourceSec = shown / fps
         mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
+        rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
         rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
-        rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec }
+        const version = JSON.stringify([fps, media?.path ?? '', media?.durationFrames ?? 0])
+        rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
       }
       // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
       const volume = dbToVolume(base.values.volumeDb)
@@ -331,7 +342,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
         if (map && found && rated.speed?.wav) {
           // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
           const intoClip = map.cut - (found.clip.speedCut ?? 0) + (frame - l.start)
-          out.push({ ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, version: soundVersion(found.clip) } })
+          out.push({ ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version: rated.speed.version } })
           continue
         }
         if (videoItems.has(l.itemId)) continue // the <video> element carries its own audio

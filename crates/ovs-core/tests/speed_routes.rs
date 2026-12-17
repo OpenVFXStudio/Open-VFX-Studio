@@ -450,3 +450,98 @@ async fn a_cache_hit_marks_the_file_used() {
         .unwrap();
     assert!(age_now < Duration::from_secs(60), "{age_now:?}");
 }
+
+/// Overwrites the imported source with bytes that are no media, so a job reading it fails.
+fn spoil_source(s: &Speed) {
+    std::fs::write(
+        s.dir.join("generated").join("v").join("코드 coded.mp4"),
+        b"not a video at all",
+    )
+    .unwrap();
+}
+
+/// A failed job is not started again on every poll: the next ask answers `unavailable` with why, and starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_sound_is_unavailable_not_made_again() {
+    let s = setup().await;
+    spoil_source(&s);
+    let url = format!("/api/speed/sound?sequence={}&item=half", s.seq);
+    let r = s.core.get(&url).await.json();
+    assert_eq!(r["state"], "making", "{r}");
+    let j = job_done(&s, r["job"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "failed", "{j}");
+    for _ in 0..3 {
+        let again = s.core.get(&url).await.json();
+        assert_eq!(again["state"], "unavailable", "{again}");
+        assert!(
+            again["message"].as_str().is_some_and(|m| !m.is_empty()),
+            "{again}"
+        );
+    }
+    assert_eq!(speed_jobs(&s).await, 1, "no second job");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_reversed_proxy_is_unavailable_not_made_again() {
+    let s = setup().await;
+    spoil_source(&s);
+    let url = reversed_url(&s.asset, "0", "32");
+    let r = s.core.get(&url).await.json();
+    if r["state"] == "unavailable" {
+        return; // no H.264 encoder on this machine: nothing is made at all
+    }
+    assert_eq!(r["state"], "making", "{r}");
+    let j = job_done(&s, r["job"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "failed", "{j}");
+    let again = s.core.get(&url).await.json();
+    assert_eq!(again["state"], "unavailable", "{again}");
+    assert_eq!(speed_jobs(&s).await, 1, "no second job");
+}
+
+/// The studio sends the clip's map it plays; until the core's clip is that map (an edit on its way), it answers
+/// `making` and starts nothing, so the studio never keeps an older clip's WAV under the newer map.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sound_asked_for_another_map_waits_for_the_clip() {
+    let s = setup().await;
+    let base = format!("/api/speed/sound?sequence={}&item=half", s.seq);
+    let other = format!("{base}&speed=0.25&from=0&cut=0&duration=128&in=0&out=32");
+    let r = s.core.get(&other).await.json();
+    assert_eq!(r["state"], "making", "{r}");
+    assert!(r.get("job").is_none(), "{r}");
+    assert!(r.get("path").is_none(), "{r}");
+    assert_eq!(speed_jobs(&s).await, 0);
+    // The clip's own map is made as usual (speed as JSON, keys too).
+    let same = format!("{base}&speed=0.5&from=0&cut=0&duration=64&in=0&out=32");
+    let r = s.core.get(&same).await.json();
+    assert_eq!(r["state"], "making", "{r}");
+    assert!(r["job"].is_string(), "{r}");
+    job_done(&s, r["job"].as_str().unwrap()).await;
+    let keys = format!(
+        "{base}&speed={}&from=0&cut=0&duration=64&in=0&out=32",
+        urlencode(r#"{"keys":[{"f":0,"v":0.5}]}"#)
+    );
+    let r = s.core.get(&keys).await.json();
+    assert_eq!(r["state"], "making", "{r}");
+    assert!(
+        r.get("job").is_none(),
+        "a ramp is not the clip's plain 0.5: {r}"
+    );
+    // A bad map field is refused by name.
+    let bad = s.core.get(&format!("{base}&speed=fast")).await;
+    assert_eq!(bad.status, 400, "{}", bad.text());
+    assert!(
+        bad.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("speed")
+    );
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}

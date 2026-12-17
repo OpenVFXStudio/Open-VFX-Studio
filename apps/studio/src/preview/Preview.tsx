@@ -1,7 +1,7 @@
 // Live preview: stacks DOM layers for the frame under the playhead (proxy <video>s, scene iframes, captions),
 // plays/pauses with the store playhead as the clock, and hosts the draw-and-comment overlay.
 // It is a preview, not the render: the final export may differ (spec).
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
@@ -29,9 +29,11 @@ function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = 
   return { box: { ...box, zIndex: l.z, pointerEvents: 'none' }, inner }
 }
 
-/** Playing video elements by item id, so a linked copy can follow its original's clock. `sourceClock`: the element's
- *  time plus `shift` is source time (not a reversed proxy's), so a copy may follow it. */
-const videoEls = new Map<string, { el: HTMLVideoElement; shift: number; sourceClock: boolean }>()
+/** How an element's time is source time: `base + sign * currentTime` (a masked proxy is shifted; a reversed proxy runs
+ *  backwards from the range's last frame). */
+type Clock = { base: number; sign: 1 | -1 }
+/** Playing video elements by item id, so a linked copy can follow its original's clock. */
+const videoEls = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
 
 /** Masked preview proxies already made, by request. */
 const maskedReady = new Map<string, string>()
@@ -71,17 +73,23 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
   return { path, making: !!q && !path }
 }
 
-/** Speed media already made, by request (and, for a WAV, the clip's map): its path. */
+/** Speed media already made, by request and version: its path. */
 const speedReady = new Map<string, string>()
+
+/** Forgets the speed media made (tests: each starts with none). */
+export function resetSpeedMedia(): void {
+  speedReady.clear()
+}
 
 type SpeedMedia = { path: string | null; state: 'none' | 'making' | 'ready' | 'unavailable' }
 
 /**
  * A clip's speed media (`/api/speed/*`, Task 11): a reversed clip's reversed proxy or a clip's speed WAV. Asks the
- * core, then again each second while it is being made. `unavailable` (no H.264 encoder, a picture with transparency,
- * or a refused request): the preview does without it.
+ * core, then again each second while it is being made; stops when the clip leaves the screen or is edited (a new
+ * request). `unavailable` (no H.264 encoder, a picture with transparency, a failed job, a refused request): the
+ * preview does without it. `retry`: the file did not load (pruned since): forget it and ask again.
  */
-function useSpeedMedia(request: string | null, version = ''): SpeedMedia {
+function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
   const key = request ? `${request}\n${version}` : ''
   const known = (): SpeedMedia => {
     if (!key) return { path: null, state: 'none' }
@@ -89,23 +97,30 @@ function useSpeedMedia(request: string | null, version = ''): SpeedMedia {
     return path ? { path, state: 'ready' } : { path: null, state: 'making' }
   }
   const [media, setMedia] = useState<SpeedMedia>(known)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    setMedia(known())
+    const now = known()
+    setMedia((m) => (m.path === now.path && m.state === now.state ? m : now))
     if (!request || speedReady.has(key)) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    // The job seen making it: another one in its place means that one failed (the core cannot make it).
+    let job: string | undefined
     // Unavailable is asked again only when the clip comes back on screen (or is edited): it is not kept.
     const without = () => live && setMedia({ path: null, state: 'unavailable' })
     const ask = () =>
       api
-        .get<{ state: string; path: string }>(request)
+        .get<{ state: string; path?: string; job?: string }>(request)
         .then((r) => {
           if (!live) return
-          if (r.state === 'ready') {
+          if (r.state === 'ready' && r.path) {
             speedReady.set(key, r.path)
             setMedia({ path: r.path, state: 'ready' })
-          } else if (r.state === 'making') timer = setTimeout(ask, 1000)
-          else without()
+          } else if (r.state === 'making') {
+            if (job && r.job && r.job !== job) return without()
+            job = r.job ?? job
+            timer = setTimeout(ask, 1000)
+          } else without()
         })
         .catch(without)
     void ask()
@@ -114,31 +129,35 @@ function useSpeedMedia(request: string | null, version = ''): SpeedMedia {
       if (timer) clearTimeout(timer)
     }
     // `key` holds the request and the version.
+  }, [key, attempt])
+  const retry = useCallback(() => {
+    speedReady.delete(key)
+    setAttempt((a) => a + 1)
   }, [key])
-  return media
+  return { ...media, retry }
 }
 
 /** A loaded picture's own size (a video's after autorotation), or null when it has none yet. */
 const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, h } : null)
 
 /**
- * One <video>/<audio>. `at`: the second of its file to show at the playhead (the layer's `mediaSec`, less `shift`
- * for a masked proxy, or a reversed clip's source second). `shift`: the file's time plus it is source time, unless
- * `sourceClock` is false (a reversed proxy). `stepped`: it never plays, it is seeked to the frame under the playhead
- * on every frame (a reversed clip with no reversed proxy).
+ * One <video>/<audio>. `at`: the second of its file to show at the playhead (the layer's `mediaSec`, less a masked
+ * proxy's shift, or a reversed clip's source second); `play`: the same before it is rounded to a frame, which playing
+ * media is kept to. `clock`: how its time is source time (a linked copy follows its original's). `stepped`: it never
+ * plays, it is seeked to the frame under the playhead on every frame (a reversed clip with no reversed proxy).
  */
-function Media({ layer, url, at, fps, rate, shift = 0, sourceClock = true, stepped = false, onSize }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; fps: number; rate: number; shift?: number; sourceClock?: boolean; stepped?: boolean; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void }) {
+function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, onError, onSize }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   const previewVolume = usePreviewPrefs((s) => s.volume)
   const previewMuted = usePreviewPrefs((s) => s.muted)
   useEffect(() => {
     const el = ref.current
     if (!el || layer.type !== 'video') return
-    videoEls.set(layer.itemId, { el, shift, sourceClock })
+    videoEls.set(layer.itemId, { el, clock: { base: clock.base, sign: clock.sign } })
     return () => {
       if (videoEls.get(layer.itemId)?.el === el) videoEls.delete(layer.itemId)
     }
-  }, [layer.itemId, layer.type, shift, sourceClock])
+  }, [layer.itemId, layer.type, clock.base, clock.sign])
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -148,16 +167,18 @@ function Media({ layer, url, at, fps, rate, shift = 0, sourceClock = true, stepp
     // or a reversed clip plays muted too: its sound is its speed WAV.
     el.muted = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
     const playing = rate > 0 && !stepped
-    // While playing, only fix drift larger than a frame (of the clip's media: a fast clip runs that many frames per
-    // frame of the playhead); when paused, scrubbing or stepping, land on the exact frame.
-    const k = Math.max(1, layer.rate)
-    if (playing ? needsResync(el.currentTime / k, at / k, fps) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = at
+    // While playing, only fix drift larger than a frame of the playhead; when paused, scrubbing or stepping, land on
+    // the exact frame. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
+    // its speed WAV can be re-seeked without a click, so it is kept that close at any speed; media playing its own
+    // sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag).
+    const k = layer.type === 'video' && layer.speed?.wav ? layer.rate : Math.max(1, layer.rate)
+    if (playing ? needsResync(el.currentTime / k, play / k, fps) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = playing ? play : at
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
-    // the same source time (a copy has its original's time map).
-    const orig = playing && sourceClock && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
-    if (orig?.sourceClock) {
-      const t = followLinked(el.currentTime + shift, orig.el.currentTime + orig.shift, fps)
-      if (t !== null) el.currentTime = t - shift
+    // the same source time (a copy has its original's time map), each through its own clock.
+    const orig = playing && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
+    if (orig) {
+      const t = followLinked(clock.base + clock.sign * el.currentTime, orig.clock.base + orig.clock.sign * orig.el.currentTime, fps)
+      if (t !== null) el.currentTime = clock.sign * (t - clock.base)
     }
     // Speed changes the tempo, never the pitch.
     el.preservesPitch = true
@@ -165,8 +186,8 @@ function Media({ layer, url, at, fps, rate, shift = 0, sourceClock = true, stepp
     if (playing && el.paused) void Promise.resolve(el.play?.()).catch(() => undefined)
     else if (!playing && !el.paused) el.pause?.()
   })
-  if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" />
-  return <video ref={ref} src={url} preload="auto" playsInline onLoadedMetadata={(e) => onSize?.(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+  if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" onError={onError} />
+  return <video ref={ref} src={url} preload="auto" playsInline onError={onError} onLoadedMetadata={(e) => onSize?.(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
 }
 
 /** How long the playhead must rest after going back before a forward-only scene page is opened again. */
@@ -280,12 +301,17 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
   const m = useT()
   const { path, making } = useMaskedPath(layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
-  const reversed = useSpeedMedia(reverse && !layer.mask ? speedRequest(layer) : null).path
+  const proxy = useSpeedMedia(reverse && !layer.mask ? speedRequest(layer) : null, reverse?.version)
+  const reversed = proxy.path
   const file = reversed ?? path
   const url = file ? mediaUrl(file, mt) : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
   const shift = !reversed && path && layer.mask ? layer.mask.fromSec : 0
   // The reversed proxy counts its own time (mediaSec); without it a reversed clip seeks to its source frame.
   const at = reversed ? layer.mediaSec : (reverse ? reverse.sourceSec : layer.mediaSec) - shift
+  const play = reversed ? layer.playSec : layer.playSec - shift
+  // Source time is the reversed proxy's time counted back from the range's last frame.
+  const base = reversed && reverse ? (reverse.out - 1) / fps : shift
+  const sign = reversed ? -1 : 1
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
@@ -293,7 +319,7 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
     <div style={box}>
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). */}
       <GradedMedia style={inner} enabled={!!layer.graded} values={layer.values} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} at={at} fps={fps} rate={rate} shift={shift} sourceClock={!reversed} stepped={!!reverse && !reversed} onSize={setMedia} />
+        <Media layer={layer} url={url} at={at} play={play} fps={fps} rate={rate} clock={{ base, sign }} stepped={!!reverse && !reversed} onError={reversed ? proxy.retry : undefined} onSize={setMedia} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
@@ -302,9 +328,10 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
 
 /** A sound layer: the clip's own file, or its speed WAV once the core has made it (nothing until then). */
 function AudioLayer({ layer, mt, fps, rate }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; fps: number; rate: number }) {
-  const wav = useSpeedMedia(speedRequest(layer), layer.speedSound?.version).path
+  const sound = useSpeedMedia(speedRequest(layer), layer.speedSound?.version)
+  const wav = sound.path
   if (layer.speedSound && !wav) return null
-  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} fps={fps} rate={rate} />
+  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} fps={fps} rate={rate} onError={wav ? sound.retry : undefined} />
 }
 
 /**
