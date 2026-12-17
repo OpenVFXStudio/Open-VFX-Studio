@@ -635,11 +635,11 @@ fn crop_flip_and_colour_go_before_the_fit() {
     );
     let f = &g.filter;
     assert!(
-        f.contains("drawbox=x=0:y=0:w=iw*0.25:h=ih:t=fill:color=black@0:replace=1"),
+        f.contains("drawbox=x=iw*0.25-iw:y=0:w=iw:h=ih:t=fill:color=black@0:replace=1"),
         "{f}"
     );
     assert!(
-        f.contains("drawbox=x=0:y=ih-ih*0.1:w=iw:h=ih*0.1:t=fill:color=black@0:replace=1"),
+        f.contains("drawbox=x=0:y=ih-ih*0.1:w=iw:h=ih:t=fill:color=black@0:replace=1"),
         "{f}"
     );
     assert!(
@@ -809,6 +809,11 @@ fn blend_screen_uses_a_black_canvas_and_gbrp() {
     let f = &g.filter;
     assert!(f.contains("color=c=black:s=1920x1080:r=30:d=3[k1]"), "{f}");
     assert!(f.contains("[k1][l1]overlay@v1=x="), "{f}");
+    // The layer goes onto its canvas in planar RGB: its edges are not chroma-subsampled before the blend.
+    assert!(
+        f.contains(":eof_action=pass:format=gbrp:enable='between(n,30,59)',format=gbrp[kb1]"),
+        "{f}"
+    );
     assert!(f.contains("[v1]format=gbrp[vb1]"), "{f}");
     assert!(f.contains(",format=gbrp[kb1]"), "{f}");
     assert!(
@@ -841,7 +846,14 @@ fn a_scene_layer_takes_the_chain_without_colour_or_washes() {
         },
     );
     sc.item_id = "s1".into();
+    sc.key_from = Some(0);
     sc.transform.flip_y = Some(true);
+    // Even when a layer of a scene carries a colour block and a flash (resolve gives scenes neither), the chain
+    // leaves them out.
+    sc.color = Some(color(-1.0));
+    sc.effects = vec![flash(0.5)];
+    assert_eq!(values_at(&sc, 0.0).washes.len(), 1);
+    assert_ne!(values_at(&sc, 0.0).exposure, 0.0);
     let mut o = opts();
     o.scene_files.insert("s1".into(), "out.mov".into());
     let f = build_graph(&[sc], &o).unwrap().filter;
@@ -853,9 +865,64 @@ fn a_scene_layer_takes_the_chain_without_colour_or_washes() {
         ],
         "{f}"
     );
-    // values_at is what the chain reads.
+    assert!(
+        !f.contains("colorlevels") && !f.contains("drawbox@w"),
+        "{f}"
+    );
+}
+
+#[test]
+fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
+    let plain = build_graph(&[layer(LayerKind::Video, vsrc("a.mp4", None))], &opts())
+        .unwrap()
+        .filter;
     let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
-    l.effects = vec![flash(0.5)];
+    let t = &mut l.transform;
+    t.flip_x = Some(false);
+    t.flip_y = Some(false);
+    t.blend = Some(Blend::Normal);
+    for c in [
+        &mut t.crop_left,
+        &mut t.crop_right,
+        &mut t.crop_top,
+        &mut t.crop_bottom,
+        &mut t.anchor_x,
+        &mut t.anchor_y,
+    ] {
+        *c = Some(Keyed::Num(0.0));
+    }
+    t.scale_x = Some(Keyed::Num(1.0));
+    t.scale_y = Some(Keyed::Num(1.0));
+    let mut c = color(0.0);
+    c.vibrance = Some(Keyed::Num(0.0));
+    l.color = Some(c);
+    let mut off = flash(1.0);
+    off.on = false;
+    l.effects = vec![off];
+    l.volume_db = Keyed::Keys {
+        keys: vec![
+            Key {
+                f: 0,
+                v: -6.0,
+                ease: None,
+            },
+            Key {
+                f: 30,
+                v: 0.0,
+                ease: None,
+            },
+        ],
+    };
     l.key_from = Some(0);
-    assert_eq!(values_at(&l, 0.0).washes.len(), 1);
+    assert!(chain::is_legacy(&l));
+    assert_eq!(build_graph(&[l.clone()], &opts()).unwrap().filter, plain);
+    // A keyed field, even one whose keys hold a neutral value, leaves the legacy path.
+    l.transform.crop_left = Some(Keyed::Keys {
+        keys: vec![Key {
+            f: 0,
+            v: 0.0,
+            ease: None,
+        }],
+    });
+    assert!(!chain::is_legacy(&l));
 }

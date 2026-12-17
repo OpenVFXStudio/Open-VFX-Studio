@@ -1609,3 +1609,42 @@ async fn wash_and_crop_keep_transparency() {
         "outside the picture {outside:?}"
     );
 }
+
+/// Crops at part-pixel sizes on a white picture the size of the frame (drawn 1:1 over black): a right crop of 32.99
+/// px and a bottom crop of 18.56 px take the last column and row too, and a left crop of a third of a pixel takes
+/// column 0 and nothing else (a box `iw*f` wide truncated to 0 used to blank the whole picture).
+#[tokio::test(flavor = "multi_thread")]
+async fn part_pixel_crops_reach_the_edge_and_a_tiny_one_keeps_the_picture() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let white = png(&tmp, "white.png", "color=c=white:s=320x180").await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("w".into(), image_asset("w", &white));
+    let n = |v: f64| Some(Keyed::Num(v));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("crop", 0, "w", 10, |c| {
+            c.transform.crop_right = n(32.99 / 320.0);
+            c.transform.crop_bottom = n(18.56 / 180.0);
+            c.transform.crop_left = n(0.32 / 320.0);
+        }));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 10).await;
+    let t = 5.0 / 30.0;
+    let (black, white) = ([0, 0, 0], [255, 255, 255]);
+    for (x, y, want, what) in [
+        (319, 90, black, "last column (right crop)"),
+        (287, 90, black, "first cropped column on the right"),
+        (286, 90, white, "last kept column on the right"),
+        (160, 179, black, "last row (bottom crop)"),
+        (160, 161, black, "first cropped row at the bottom"),
+        (160, 160, white, "last kept row at the bottom"),
+        (0, 90, black, "column 0 (a third of a pixel cropped)"),
+        (1, 90, white, "column 1"),
+        (160, 90, white, "the middle"),
+    ] {
+        let c = pixel_at(&out, t, x, y).await;
+        assert!(close(c, want, 8), "{what} ({x}, {y}): {c:?}");
+    }
+}

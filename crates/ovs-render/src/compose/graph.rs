@@ -428,11 +428,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 let (more, p) = chain::layer_filters(l, &frames[0], &u, idx, (w, h), kx, scene);
                 chain.extend(more);
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
-                let place = format!(
-                    "overlay@v{idx}=x={}:y={}:eof_action=pass:{enable}",
-                    sec(p.x),
-                    sec(p.y)
-                );
+                let (px, py) = (sec(p.x), sec(p.y));
+                let place = format!("overlay@v{idx}=x={px}:y={py}:eof_action=pass:{enable}");
                 let blend = match l.transform.blend {
                     Some(ovs_project::Blend::Add) => Some(("black", "addition")),
                     Some(ovs_project::Blend::Screen) => Some(("black", "screen")),
@@ -450,7 +447,10 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                             js_num(h),
                             sec(len_sec)
                         ));
-                        parts.push(format!("[k{idx}][l{idx}]{place},format=gbrp[kb{idx}]"));
+                        // Overlaid in planar RGB, so the layer's edges are not chroma-subsampled before the blend.
+                        parts.push(format!(
+                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{idx}]"
+                        ));
                         parts.push(format!("[v{vi}]format=gbrp[vb{idx}]"));
                         parts.push(format!(
                             "[vb{idx}][kb{idx}]blend=all_mode={mode}:{enable},format=yuv420p[v{}]",

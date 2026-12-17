@@ -13,26 +13,46 @@ use super::graph::sec;
 use super::resolve::Layer;
 use super::values::FrameValues;
 use crate::js::{js_num, js_round};
+use ovs_project::{Blend, Keyed};
 
-/// True when the layer uses none of the stage 1 fields: no keyed number, no new transform field, no colour block,
-/// no effect. Such a layer is built by today's code, unchanged.
+/// True when the layer's picture uses none of the stage 1 fields: no keyed transform number, and every new
+/// transform field, colour value and effect absent or neutral (flip false, blend normal, crop and anchor 0, width
+/// and height scale 1, colour 0, effects off). A keyed volume alone changes only the sound. Such a layer is built by
+/// today's code, unchanged, and pays nothing.
 pub fn is_legacy(l: &Layer) -> bool {
     let t = &l.transform;
-    let keyed = [&t.x, &t.y, &t.scale, &t.rotation, &t.opacity, &l.volume_db]
+    let keyed = [&t.x, &t.y, &t.scale, &t.rotation, &t.opacity]
         .iter()
         .any(|k| k.is_keyed());
-    let set = t.scale_x.is_some()
-        || t.scale_y.is_some()
-        || t.crop_left.is_some()
-        || t.crop_right.is_some()
-        || t.crop_top.is_some()
-        || t.crop_bottom.is_some()
-        || t.anchor_x.is_some()
-        || t.anchor_y.is_some()
-        || t.flip_x.is_some()
-        || t.flip_y.is_some()
-        || t.blend.is_some();
-    !keyed && !set && l.color.is_none() && l.effects.is_empty()
+    // Absent, or a plain number equal to the neutral value.
+    let plain = |k: &Option<Keyed>, n: f64| match k {
+        None => true,
+        Some(Keyed::Num(v)) => *v == n,
+        Some(Keyed::Keys { .. }) => false,
+    };
+    let neutral_transform = plain(&t.scale_x, 1.0)
+        && plain(&t.scale_y, 1.0)
+        && plain(&t.crop_left, 0.0)
+        && plain(&t.crop_right, 0.0)
+        && plain(&t.crop_top, 0.0)
+        && plain(&t.crop_bottom, 0.0)
+        && plain(&t.anchor_x, 0.0)
+        && plain(&t.anchor_y, 0.0)
+        && t.flip_x != Some(true)
+        && t.flip_y != Some(true)
+        && matches!(t.blend, None | Some(Blend::Normal));
+    let neutral_color = l.color.as_ref().is_none_or(|c| {
+        [
+            &c.exposure,
+            &c.contrast,
+            &c.saturation,
+            &c.temperature,
+            &c.vibrance,
+        ]
+        .iter()
+        .all(|k| plain(k, 0.0))
+    });
+    !keyed && neutral_transform && neutral_color && l.effects.iter().all(|e| !e.on)
 }
 
 /// Where a layer is drawn: the rotate angle (radians, clockwise), the size it is scaled to and the overlay's
@@ -169,19 +189,20 @@ pub(crate) fn layer_filters(
         crop(v.crop_top),
         crop(v.crop_bottom),
     );
+    // Each side is a full-size box slid in from its edge: drawbox truncates its numbers and reads a size of 0 as the
+    // whole picture, so a size of `iw*f` blanked everything under one pixel and left the last column of a right
+    // crop. Truncating a position (towards zero) covers a part pixel instead, and only x or y moves.
     if cl > 0.0 {
-        f.push(boxed("0", "0", &format!("iw*{}", sec(cl)), "ih"));
+        f.push(boxed(&format!("iw*{}-iw", sec(cl)), "0", "iw", "ih"));
     }
     if cr > 0.0 {
-        let w = format!("iw*{}", sec(cr));
-        f.push(boxed(&format!("iw-{w}"), "0", &w, "ih"));
+        f.push(boxed(&format!("iw-iw*{}", sec(cr)), "0", "iw", "ih"));
     }
     if ct > 0.0 {
-        f.push(boxed("0", "0", "iw", &format!("ih*{}", sec(ct))));
+        f.push(boxed("0", &format!("ih*{}-ih", sec(ct)), "iw", "ih"));
     }
     if cb > 0.0 {
-        let h = format!("ih*{}", sec(cb));
-        f.push(boxed("0", &format!("ih-{h}"), "iw", &h));
+        f.push(boxed("0", &format!("ih-ih*{}", sec(cb)), "iw", "ih"));
     }
     if !scene {
         f.extend(color_filters(v, idx, u.color));
