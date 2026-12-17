@@ -93,7 +93,13 @@ pub fn escape_filter_text(s: &str) -> String {
     l2
 }
 
-/// `(Math.round(n * 1e6) / 1e6).toString()`
+/// The overlay of the layer drawn onto picture `vi` goes straight onto it only when that is the black base (it never
+/// lags; see the overlay below) and the layer does not blend: then it is yuv420p and positions are drawn on even
+/// pixels.
+fn goes_direct(vi: usize, l: &Layer) -> bool {
+    vi == 0 && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal))
+}
+
 /// A layer's transform as plain numbers (the first key of a keyed one).
 struct PlainTransform {
     x: f64,
@@ -115,6 +121,7 @@ impl PlainTransform {
     }
 }
 
+/// `(Math.round(n * 1e6) / 1e6).toString()`
 pub(crate) fn sec(n: f64) -> String {
     js_num(js_round(n * 1e6) / 1e6)
 }
@@ -442,10 +449,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     .collect();
                 let u = ChunkUse::of(per_frame.iter().map(|(_, v)| v));
                 let fit = chain::fit_box((w, h), u.ss);
-                // The overlay goes straight onto the picture only when that is the black base (it never lags; see
-                // below) and the layer does not blend: then it is yuv420p and positions are drawn on even pixels.
-                let direct =
-                    vi == 0 && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal));
+                let direct = goes_direct(vi, l);
                 let anim = chain::animate(
                     &per_frame,
                     idx,
@@ -544,8 +548,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 chain.extend(more);
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
                 let moves = anim.moving.contains(&format!("overlay@v{idx}"));
-                let direct =
-                    vi == 0 && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal));
+                let direct = goes_direct(vi, l);
                 // A moving overlay takes positions as it draws them (as the commands send them).
                 let (px, py, eval) = if moves {
                     (
