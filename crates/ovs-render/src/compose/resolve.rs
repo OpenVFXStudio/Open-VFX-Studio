@@ -1,6 +1,8 @@
 //! Flattens a sequence (recursing into nested sequence items) into positioned layers. Port of
 //! `packages/project/src/resolve.ts`.
-use ovs_project::{AssetKind, BlurKind, BlurRegion, Item, State, TrackKind, Transform};
+use ovs_project::{
+    AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Item, Keyed, State, TrackKind, Transform,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -76,7 +78,7 @@ pub struct Layer {
     pub item_id: String,
     pub source: LayerSource,
     pub transform: Transform,
-    pub volume_db: f64,
+    pub volume_db: Keyed,
     /// A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<LayerMask>,
@@ -106,13 +108,7 @@ impl ResolveError {
 }
 
 const MAX_DEPTH: usize = 8;
-const IDENTITY: Transform = Transform {
-    x: 0.0,
-    y: 0.0,
-    scale: 1.0,
-    rotation: 0.0,
-    opacity: 1.0,
-};
+const IDENTITY: Transform = DEFAULT_TRANSFORM;
 
 fn is_abs(p: &str) -> bool {
     let b = p.as_bytes();
@@ -274,13 +270,22 @@ impl Walker<'_> {
                         if track.kind == TrackKind::Audio || asset.kind == AssetKind::Audio {
                             if sound {
                                 self.out.push(Raw {
-                                    layer: mk(LayerKind::Audio, source, c.transform, c.volume_db),
+                                    layer: mk(
+                                        LayerKind::Audio,
+                                        source,
+                                        c.transform.clone(),
+                                        c.volume_db.clone(),
+                                    ),
                                     key,
                                 });
                             }
                         } else {
-                            let mut video =
-                                mk(LayerKind::Video, source.clone(), c.transform, c.volume_db);
+                            let mut video = mk(
+                                LayerKind::Video,
+                                source.clone(),
+                                c.transform.clone(),
+                                c.volume_db.clone(),
+                            );
                             video.mask = mask;
                             self.out.push(Raw {
                                 layer: video,
@@ -288,7 +293,12 @@ impl Walker<'_> {
                             });
                             if sound && asset.kind == AssetKind::Video && asset.has_audio {
                                 self.out.push(Raw {
-                                    layer: mk(LayerKind::Audio, source, c.transform, c.volume_db),
+                                    layer: mk(
+                                        LayerKind::Audio,
+                                        source,
+                                        c.transform.clone(),
+                                        c.volume_db.clone(),
+                                    ),
                                     key,
                                 });
                             }
@@ -303,7 +313,12 @@ impl Walker<'_> {
                             duration_frames: Some(sc.r#in + sc.duration),
                         };
                         self.out.push(Raw {
-                            layer: mk(LayerKind::Video, source, sc.transform, 0.0),
+                            layer: mk(
+                                LayerKind::Video,
+                                source,
+                                sc.transform.clone(),
+                                Keyed::Num(0.0),
+                            ),
                             key,
                         });
                     }
@@ -313,7 +328,7 @@ impl Walker<'_> {
                             style: c.style.clone(),
                         };
                         self.out.push(Raw {
-                            layer: mk(LayerKind::Caption, source, IDENTITY, 0.0),
+                            layer: mk(LayerKind::Caption, source, IDENTITY, Keyed::Num(0.0)),
                             key,
                         });
                     }
@@ -324,7 +339,7 @@ impl Walker<'_> {
                             strength: b.strength,
                         };
                         self.out.push(Raw {
-                            layer: mk(LayerKind::Blur, source, IDENTITY, 0.0),
+                            layer: mk(LayerKind::Blur, source, IDENTITY, Keyed::Num(0.0)),
                             key,
                         });
                     }

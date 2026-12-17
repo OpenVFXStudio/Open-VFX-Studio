@@ -356,3 +356,96 @@ fn technique_pins_round_trip_and_keep_their_order() {
         .remove("models");
     assert!(parse_json::<Project>(bad).is_err());
 }
+
+// --- keyed transform and volume, colour, preset effects (mirror of Task 3) ------------------------------
+
+fn keyed_clip() -> Value {
+    json!({"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,
+        "volumeDb":{"keys":[{"f":0,"v":-6},{"f":15,"v":0,"ease":"out"}]},
+        "transform":{"x":{"keys":[{"f":0,"v":0},{"f":10,"v":50.5,"ease":"inOut"}]},"y":0,"scale":1,"rotation":0,
+            "opacity":{"keys":[{"f":0,"v":0},{"f":5,"v":1}]},
+            "scaleX":1.5,"scaleY":{"keys":[{"f":0,"v":1}]},
+            "cropLeft":0.1,"cropRight":0,"cropTop":0.25,"cropBottom":1,
+            "anchorX":-20,"anchorY":{"keys":[{"f":2,"v":4}]},
+            "flipX":true,"flipY":false,"blend":"screen"},
+        "color":{"exposure":{"keys":[{"f":3,"v":1}]},"contrast":0.5,"saturation":-1,"temperature":0.25,"vibrance":1},
+        "effects":[
+            {"id":"e1","effect":"shake","on":true,"settings":{"at":0,"length":10,"strength":5,"speed":2,"seed":7},
+             "channels":{"x":[{"f":0,"v":0},{"f":5,"v":3,"ease":"hold"}],"y":[{"f":0,"v":1}]}},
+            {"id":"e2","effect":"flash","on":false,"settings":{"at":4,"length":3,"strength":1,"color":"#FFaa00"},
+             "channels":{"wash":[{"f":4,"v":1},{"f":7,"v":0}]}},
+            {"id":"e3","effect":"zoomPunch","on":true,"settings":{"at":0,"length":1,"strength":0.1},"channels":{}},
+            {"id":"e4","effect":"pushIn","on":true,"settings":{"at":0,"length":9,"strength":0.2},
+             "channels":{"scale":[]}}]})
+}
+
+fn sequence_with(clip: Value) -> Value {
+    let mut s = ts_sequence();
+    s["tracks"][0]["items"] = json!([clip]);
+    s
+}
+
+#[test]
+fn keyed_and_new_fields_round_trip_exactly() {
+    let v = sequence_with(keyed_clip());
+    let text = serde_json::to_string(&parse_json::<Sequence>(v.clone()).unwrap()).unwrap();
+    let back: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, v);
+    // Key order of the written object is the order the TS schema writes (struct order).
+    assert!(text.contains(r#""volumeDb":{"keys":[{"f":0,"v":-6},{"f":15,"v":0,"ease":"out"}]}"#));
+}
+
+#[test]
+fn a_plain_clip_writes_exactly_as_before() {
+    let v = ts_sequence();
+    let text = serde_json::to_string(&parse_json::<Sequence>(v.clone()).unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), v);
+    for k in [
+        "scaleX", "crop", "anchor", "flip", "blend", "color", "effects",
+    ] {
+        assert!(!text.contains(k), "{k} leaked into {text}");
+    }
+}
+
+#[test]
+fn rejects_unsorted_keys() {
+    let bad = |keys: Value| {
+        let mut c = keyed_clip();
+        c["volumeDb"] = json!({ "keys": keys });
+        parse_json::<Sequence>(sequence_with(c)).is_err()
+    };
+    assert!(bad(json!([{"f":5,"v":0},{"f":2,"v":0}])));
+    assert!(bad(json!([{"f":2,"v":0},{"f":2,"v":1}])));
+    assert!(bad(json!([])));
+    assert!(!bad(json!([{"f":2,"v":0},{"f":3,"v":1}])));
+    let mut c = keyed_clip();
+    c["effects"][0]["channels"]["x"] = json!([{"f":3,"v":0},{"f":1,"v":0}]);
+    assert!(parse_json::<Sequence>(sequence_with(c)).is_err());
+}
+
+#[test]
+fn rejects_opacity_key_above_one() {
+    let mut c = keyed_clip();
+    c["transform"]["opacity"] = json!({"keys":[{"f":0,"v":1.5}]});
+    assert!(parse_json::<Sequence>(sequence_with(c)).is_err());
+}
+
+#[test]
+fn rejects_out_of_range_new_fields() {
+    let bad = |edit: &dyn Fn(&mut Value)| {
+        let mut c = keyed_clip();
+        edit(&mut c);
+        parse_json::<Sequence>(sequence_with(c)).is_err()
+    };
+    assert!(bad(&|c| c["transform"]["cropLeft"] = json!(1.1)));
+    assert!(bad(&|c| c["transform"]["cropBottom"] = json!(-0.1)));
+    assert!(bad(&|c| c["transform"]["blend"] = json!("overlay")));
+    assert!(bad(&|c| c["color"]["exposure"] = json!(3.5)));
+    assert!(bad(
+        &|c| c["color"]["vibrance"] = json!({"keys":[{"f":0,"v":-2}]})
+    ));
+    assert!(bad(&|c| c["effects"][1]["settings"]["color"] = json!("red")));
+    assert!(bad(&|c| c["effects"][0]["settings"]["length"] = json!(0)));
+    assert!(bad(&|c| c["effects"][0]["effect"] = json!("blur")));
+    assert!(bad(&|c| c["effects"][1]["id"] = json!("e1")));
+}

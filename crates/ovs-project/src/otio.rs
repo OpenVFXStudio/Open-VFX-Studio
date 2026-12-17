@@ -190,7 +190,7 @@ impl Ctx<'_> {
                 } else {
                     Value::Null
                 };
-                json!({ "OTIO_SCHEMA": "Clip.1", "name": last_segment(&asset.path), "source_range": tr(c.r#in, c.out - c.r#in, rate), "media_reference": reference(&p, avail), "effects": [], "markers": [], "enabled": true, "metadata": { "ovs": { "item": c.id, "volumeDb": num(c.volume_db) } } })
+                json!({ "OTIO_SCHEMA": "Clip.1", "name": last_segment(&asset.path), "source_range": tr(c.r#in, c.out - c.r#in, rate), "media_reference": reference(&p, avail), "effects": [], "markers": [], "enabled": true, "metadata": { "ovs": { "item": c.id, "volumeDb": num(c.volume_db.value()) } } })
             }
             Item::Scene(s) => {
                 let Some(file) = self

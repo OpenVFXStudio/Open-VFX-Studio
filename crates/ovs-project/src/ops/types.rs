@@ -5,9 +5,10 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::keys::Keyed;
 use crate::schema::{
-    Asset, BlurKind, BlurRegion, Comment, CommentStatus, Item, LookPin, Marker, MarkerKind,
-    Project, Region, Sequence, TechniquePin, TrackKind, num,
+    Asset, Blend, BlurKind, BlurRegion, Color, Comment, CommentStatus, Item, LookPin, Marker,
+    MarkerKind, PresetEffect, Project, Region, Sequence, TechniquePin, TrackKind, num,
 };
 
 // --- public types --------------------------------------------------------------------------------------
@@ -50,53 +51,69 @@ impl State {
 /// An item to add: an item without `version`, `id` optional (generated when absent or null).
 pub type NewItem = Map<String, Value>;
 
-/// Partial transform, merged into the current one.
+/// Partial transform, merged into the current one. Numbers may be keyed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransformPatch {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "num::ser_opt"
-    )]
-    pub x: Option<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "num::ser_opt"
-    )]
-    pub y: Option<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "num::ser_opt"
-    )]
-    pub scale: Option<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "num::ser_opt"
-    )]
-    pub rotation: Option<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "num::ser_opt"
-    )]
-    pub opacity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_x: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_y: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_left: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_right: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_top: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_bottom: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_x: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_y: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_x: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_y: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<Blend>,
+}
+
+/// A present field is `Some`, JSON null inside it `None`: absent, null and a value stay three different things.
+fn some_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 /// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`, scene `transform`/`props`, caption `text`/`style`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_db: Option<Keyed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<TransformPatch>,
+    /// Merged into a clip's colour block; `Some(None)` (JSON null) removes the block.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "num::ser_opt"
+        deserialize_with = "some_or_null"
     )]
-    pub volume_db: Option<f64>,
+    pub color: Option<Option<Color>>,
+    /// Replaces a clip's preset effects list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transform: Option<TransformPatch>,
+    pub effects: Option<Vec<PresetEffect>>,
     /// Replaces the scene's props.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub props: Option<Map<String, Value>>,
@@ -283,7 +300,7 @@ pub enum Op {
     SetItem {
         sequence: String,
         item: String,
-        patch: ItemPatch,
+        patch: Box<ItemPatch>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expect: Option<i64>,
     },

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 use ovs_project::{
-    Asset, AssetKind, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Project, Sequence,
-    State, Track, TrackKind, create_project,
+    Asset, AssetKind, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed, Project,
+    Sequence, State, Track, TrackKind, create_project,
 };
 use serde_json::Map;
 
@@ -13,8 +13,10 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         asset: asset.into(),
         r#in: 0,
         out: len,
-        volume_db: 0.0,
+        volume_db: Keyed::Num(0.0),
         transform: DEFAULT_TRANSFORM,
+        color: None,
+        effects: None,
         mask: None,
         audio: None,
         linked_to: None,

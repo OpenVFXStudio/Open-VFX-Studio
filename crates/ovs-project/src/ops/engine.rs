@@ -222,7 +222,7 @@ enum Undo {
         seq: String,
         track: usize,
         at: usize,
-        item: Item,
+        item: Box<Item>,
     },
     TrackInserted {
         seq: String,
@@ -357,7 +357,7 @@ impl Ctx<'_> {
                     track,
                     at,
                     item,
-                } => st.sequences[&seq].tracks[track].items.insert(at, item),
+                } => st.sequences[&seq].tracks[track].items.insert(at, *item),
                 Undo::TrackInserted { seq, at } => {
                     st.sequences[&seq].tracks.remove(at);
                 }
@@ -505,7 +505,7 @@ impl Ctx<'_> {
             seq: seq.to_string(),
             track,
             at,
-            item: item.clone(),
+            item: Box::new(item.clone()),
         });
         item_index(&mut self.index, self.st, seq).remove(id);
         self.mark_dirty(seq);

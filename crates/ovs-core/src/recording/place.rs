@@ -47,13 +47,13 @@ pub fn pip_transform(frame_w: f64, frame_h: f64, src_w: f64, src_h: f64) -> Tran
         let s = frame_w / (4.0 * frame_h * aspect);
         (s, frame_h * s)
     };
-    Transform {
-        x: frame_w / 2.0 - PIP_MARGIN - w_out / 2.0,
-        y: frame_h / 2.0 - PIP_MARGIN - h_out / 2.0,
+    Transform::plain(
+        frame_w / 2.0 - PIP_MARGIN - w_out / 2.0,
+        frame_h / 2.0 - PIP_MARGIN - h_out / 2.0,
         scale,
-        rotation: 0.0,
-        opacity: 1.0,
-    }
+        0.0,
+        1.0,
+    )
 }
 
 fn track_name(kind: SourceKind) -> &'static str {
@@ -308,13 +308,16 @@ mod tests {
     #[test]
     fn pip_is_a_quarter_wide_bottom_right_with_24px() {
         let t = pip_transform(1920.0, 1080.0, 1280.0, 720.0);
-        assert_eq!((t.scale, t.x, t.y), (0.25, 696.0, 381.0));
-        assert_eq!((t.rotation, t.opacity), (0.0, 1.0));
+        assert_eq!(
+            (t.scale.value(), t.x.value(), t.y.value()),
+            (0.25, 696.0, 381.0)
+        );
+        assert_eq!((t.rotation.value(), t.opacity.value()), (0.0, 1.0));
         let t = pip_transform(1920.0, 1080.0, 640.0, 480.0);
-        assert!((t.scale - 1.0 / 3.0).abs() < 1e-12);
-        assert!((t.x - 696.0).abs() < 1e-9 && (t.y - 336.0).abs() < 1e-9);
+        assert!((t.scale.value() - 1.0 / 3.0).abs() < 1e-12);
+        assert!((t.x.value() - 696.0).abs() < 1e-9 && (t.y.value() - 336.0).abs() < 1e-9);
         // No size known: 16:9.
-        assert_eq!(pip_transform(1920.0, 1080.0, 0.0, 0.0).y, 381.0);
+        assert_eq!(pip_transform(1920.0, 1080.0, 0.0, 0.0).y.value(), 381.0);
     }
 
     #[test]
@@ -343,8 +346,11 @@ mod tests {
         let Item::Clip(c) = &seq(&st, &id).tracks[1].items[0] else {
             panic!("clip")
         };
-        assert_eq!((c.transform.scale, c.transform.x), (0.25, 696.0));
-        assert_eq!((c.r#in, c.out, c.volume_db), (0, 300, 0.0));
+        assert_eq!(
+            (c.transform.scale.value(), c.transform.x.value()),
+            (0.25, 696.0)
+        );
+        assert_eq!((c.r#in, c.out, c.volume_db.value()), (0, 300, 0.0));
         assert!(place_ops(&st, "nope", &ps).is_err());
     }
 }

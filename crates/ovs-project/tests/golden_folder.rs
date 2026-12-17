@@ -47,7 +47,7 @@ fn item<'a>(st: &'a ovs_project::State, seq: &str, id: &str) -> Option<&'a Item>
 
 fn clip_out_volume(st: &ovs_project::State, id: &str) -> (i64, i64, f64) {
     match item(st, MAIN, id) {
-        Some(Item::Clip(c)) => (c.start, c.out, c.volume_db),
+        Some(Item::Clip(c)) => (c.start, c.out, c.volume_db.value()),
         other => panic!("{id}: {other:?}"),
     }
 }

@@ -83,7 +83,7 @@ async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<
                 path: crate::import::resolve(&dir, &a.path),
                 from: c.r#in as f64 / fps,
                 len: (c.out - c.r#in) as f64 / fps,
-                volume_db: c.volume_db,
+                volume_db: c.volume_db.value(),
             });
         }
     }

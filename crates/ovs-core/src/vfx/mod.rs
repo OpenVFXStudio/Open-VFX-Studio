@@ -136,8 +136,18 @@ impl Found {
         (from, to)
     }
 
-    fn transform(&self) -> Transform {
-        self.clip.transform
+    /// The clip's placement at a timeline time (none = its middle), as plain numbers: a keyed number is read at the
+    /// clip's own key frame of that moment (source frames), so a point picked on a moving picture lands on it.
+    fn transform_at(&self, at_sec: Option<f64>) -> Transform {
+        let key_frame = (self.source_sec(at_sec) * self.fps).round();
+        let t = &self.clip.transform;
+        Transform::plain(
+            t.x.at(key_frame),
+            t.y.at(key_frame),
+            t.scale.at(key_frame),
+            t.rotation.at(key_frame),
+            t.opacity.at(key_frame),
+        )
     }
 }
 
@@ -207,7 +217,7 @@ pub fn resolve_target(
     target: Option<&Target>,
     at_sec: Option<f64>,
 ) -> ApiResult<Hint> {
-    let (t, out, src) = (f.transform(), f.out_size, f.src_size);
+    let (t, out, src) = (f.transform_at(at_sec), f.out_size, f.src_size);
     let mut h = Hint {
         at_sec: f.source_sec(at_sec),
         ..Default::default()
@@ -714,7 +724,7 @@ pub async fn find(
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => (w, h),
         _ => f.src_size,
     };
-    let (t, out) = (f.transform(), f.out_size);
+    let (t, out) = (f.transform_at(at_sec), f.out_size);
     let objects: Vec<Value> = r["objects"]
         .as_array()
         .into_iter()

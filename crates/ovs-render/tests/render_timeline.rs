@@ -7,8 +7,8 @@
 //! `tests/fixtures/{bars-5s.mp4,tone-3s.wav}`, the caption font (`OVS_FONT` or malgun.ttf), and for the scene
 //! cases the prebuilt scene runtime and chrome-headless-shell.
 use ovs_project::{
-    Asset, AssetKind, CaptionItem, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, SceneItem,
-    State, Track, TrackKind, create_project,
+    Asset, AssetKind, CaptionItem, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed,
+    SceneItem, State, Track, TrackKind, create_project,
 };
 use ovs_render::scene::{
     CancellationToken, SceneRenderReq, bundle_scene, prepare_scene, render_prepared, render_scene,
@@ -96,8 +96,10 @@ fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         asset: asset.into(),
         r#in: 0,
         out,
-        volume_db: 0.0,
+        volume_db: Keyed::Num(0.0),
         transform: DEFAULT_TRANSFORM,
+        color: None,
+        effects: None,
         mask: None,
         audio: None,
         linked_to: None,
@@ -500,7 +502,7 @@ async fn i7_an_edit_in_the_last_chunk_re_renders_only_that_chunk() {
             && c.id == "c3"
         {
             c.version = 2;
-            c.transform.scale = 0.5;
+            c.transform.scale = Keyed::Num(0.5);
         }
     }
     let r2 = render(&b, &out_file, 5.0).await.unwrap();
@@ -813,14 +815,14 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
         .insert("a".into(), asset("a", &tone, AssetKind::Audio, 90));
     let mut c1 = clip("c1", 0, "v", 90);
     if let Item::Clip(c) = &mut c1 {
-        c.transform.scale = 0.8;
-        c.transform.rotation = 5.0;
-        c.transform.opacity = 0.9;
+        c.transform.scale = Keyed::Num(0.8);
+        c.transform.rotation = Keyed::Num(5.0);
+        c.transform.opacity = Keyed::Num(0.9);
     }
     sequence.tracks[0].items.push(c1);
     let mut m1 = clip("m1", 0, "a", 90);
     if let Item::Clip(c) = &mut m1 {
-        c.volume_db = -6.0;
+        c.volume_db = Keyed::Num(-6.0);
     }
     sequence.tracks[1].items.push(m1);
     for (id, start, text) in [

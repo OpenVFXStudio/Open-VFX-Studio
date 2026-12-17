@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::error::SchemaError;
 use crate::ids::{ID_MESSAGE, new_id, validate_id};
+use crate::keys::{Key, Keyed};
 
 /// Number (de)serializers shared by the schema and op types.
 pub(crate) mod num {
@@ -123,41 +124,335 @@ pub fn parse_json<T: Schema>(value: Value) -> Result<T, SchemaError> {
 
 // --- Transform -----------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// How a layer is mixed over what is below it: only modes that are exact with transparency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Blend {
+    Normal,
+    Add,
+    Screen,
+    Multiply,
+}
+
+/// A transform. Every number may be keyframed (a plain number or `{ "keys": [...] }`); the optional fields are
+/// absent unless set, so a project that uses none is written as before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Transform {
-    #[serde(serialize_with = "num::ser")]
-    pub x: f64,
-    #[serde(serialize_with = "num::ser")]
-    pub y: f64,
-    #[serde(serialize_with = "num::ser")]
-    pub scale: f64,
-    #[serde(serialize_with = "num::ser")]
-    pub rotation: f64,
+    pub x: Keyed,
+    pub y: Keyed,
+    pub scale: Keyed,
+    pub rotation: Keyed,
     /// 0..=1
-    #[serde(serialize_with = "num::ser")]
-    pub opacity: f64,
+    pub opacity: Keyed,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub scale_x: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub scale_y: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub crop_left: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub crop_right: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub crop_top: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub crop_bottom: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub anchor_x: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub anchor_y: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub flip_x: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub flip_y: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub blend: Option<Blend>,
+}
+
+impl Transform {
+    /// A transform of plain numbers and none of the optional fields.
+    pub fn plain(x: f64, y: f64, scale: f64, rotation: f64, opacity: f64) -> Self {
+        Transform {
+            x: Keyed::Num(x),
+            y: Keyed::Num(y),
+            scale: Keyed::Num(scale),
+            rotation: Keyed::Num(rotation),
+            opacity: Keyed::Num(opacity),
+            scale_x: None,
+            scale_y: None,
+            crop_left: None,
+            crop_right: None,
+            crop_top: None,
+            crop_bottom: None,
+            anchor_x: None,
+            anchor_y: None,
+            flip_x: None,
+            flip_y: None,
+            blend: None,
+        }
+    }
 }
 
 pub const DEFAULT_TRANSFORM: Transform = Transform {
-    x: 0.0,
-    y: 0.0,
-    scale: 1.0,
-    rotation: 0.0,
-    opacity: 1.0,
+    x: Keyed::Num(0.0),
+    y: Keyed::Num(0.0),
+    scale: Keyed::Num(1.0),
+    rotation: Keyed::Num(0.0),
+    opacity: Keyed::Num(1.0),
+    scale_x: None,
+    scale_y: None,
+    crop_left: None,
+    crop_right: None,
+    crop_top: None,
+    crop_bottom: None,
+    anchor_x: None,
+    anchor_y: None,
+    flip_x: None,
+    flip_y: None,
+    blend: None,
 };
 
 impl Schema for Transform {
     fn check(&self, is: &mut Issues, path: &str) {
-        is.check(
-            self.opacity >= 0.0,
-            &join(path, "opacity"),
-            "Number must be greater than or equal to 0",
-        );
-        is.check(
-            self.opacity <= 1.0,
-            &join(path, "opacity"),
-            "Number must be less than or equal to 1",
-        );
+        self.x.check(is, &join(path, "x"), None, None);
+        self.y.check(is, &join(path, "y"), None, None);
+        self.scale.check(is, &join(path, "scale"), None, None);
+        self.rotation.check(is, &join(path, "rotation"), None, None);
+        self.opacity
+            .check(is, &join(path, "opacity"), Some(0.0), Some(1.0));
+        let free = [
+            ("scaleX", &self.scale_x),
+            ("scaleY", &self.scale_y),
+            ("anchorX", &self.anchor_x),
+            ("anchorY", &self.anchor_y),
+        ];
+        for (name, k) in free {
+            if let Some(k) = k {
+                k.check(is, &join(path, name), None, None);
+            }
+        }
+        let crops = [
+            ("cropLeft", &self.crop_left),
+            ("cropRight", &self.crop_right),
+            ("cropTop", &self.crop_top),
+            ("cropBottom", &self.crop_bottom),
+        ];
+        for (name, k) in crops {
+            if let Some(k) = k {
+                k.check(is, &join(path, name), Some(0.0), Some(1.0));
+            }
+        }
+    }
+}
+
+/// A clip's colour grade: exposure in stops (-3..=3), the others -1..=1 with 0 neutral.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Color {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub exposure: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub contrast: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub saturation: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub temperature: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub vibrance: Option<Keyed>,
+}
+
+impl Schema for Color {
+    fn check(&self, is: &mut Issues, path: &str) {
+        if let Some(k) = &self.exposure {
+            k.check(is, &join(path, "exposure"), Some(-3.0), Some(3.0));
+        }
+        let unit = [
+            ("contrast", &self.contrast),
+            ("saturation", &self.saturation),
+            ("temperature", &self.temperature),
+            ("vibrance", &self.vibrance),
+        ];
+        for (name, k) in unit {
+            if let Some(k) = k {
+                k.check(is, &join(path, name), Some(-1.0), Some(1.0));
+            }
+        }
+    }
+}
+
+/// The built-in transform presets of a clip's effects list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PresetKind {
+    Shake,
+    ZoomPunch,
+    PushIn,
+    Flash,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PresetSettings {
+    #[serde(deserialize_with = "num::de_int")]
+    pub at: i64,
+    /// At least 1.
+    #[serde(deserialize_with = "num::de_int")]
+    pub length: i64,
+    #[serde(serialize_with = "num::ser")]
+    pub strength: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub speed: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub seed: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub color: Option<String>,
+}
+
+/// `wash` is a colour fade over the picture (the flash). Empty key lists are accepted, as the TS schema accepts
+/// them (`keyedSchema` wants one key, a channel's plain key array does not).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Channels {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub x: Option<Vec<Key>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub y: Option<Vec<Key>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub scale: Option<Vec<Key>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub wash: Option<Vec<Key>>,
+}
+
+/// A preset in a clip's effects list; it writes its keys into its own channels, never into the clip's own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PresetEffect {
+    pub id: String,
+    pub effect: PresetKind,
+    pub on: bool,
+    pub settings: PresetSettings,
+    pub channels: Channels,
+}
+
+impl Schema for PresetEffect {
+    fn check(&self, is: &mut Issues, path: &str) {
+        is.id(&self.id, &join(path, "id"));
+        let st = join(path, "settings");
+        is.min(self.settings.length, 1, &join(&st, "length"));
+        if let Some(c) = &self.settings.color {
+            let ok = c.len() == 7
+                && c.starts_with('#')
+                && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+            is.check(ok, &join(&st, "color"), "Invalid");
+        }
+        let ch = join(path, "channels");
+        let lists = [
+            ("x", &self.channels.x),
+            ("y", &self.channels.y),
+            ("scale", &self.channels.scale),
+            ("wash", &self.channels.wash),
+        ];
+        for (name, keys) in lists {
+            let Some(keys) = keys else { continue };
+            let p = join(&ch, name);
+            for (i, k) in keys.iter().enumerate().skip(1) {
+                is.check(
+                    k.f > keys[i - 1].f,
+                    &join(&p, &i.to_string()),
+                    "keys must have strictly increasing frames",
+                );
+            }
+        }
     }
 }
 
@@ -177,9 +472,22 @@ pub struct ClipItem {
     pub r#in: i64,
     #[serde(deserialize_with = "num::de_int")]
     pub out: i64,
-    #[serde(serialize_with = "num::ser")]
-    pub volume_db: f64,
+    pub volume_db: Keyed,
     pub transform: Transform,
+    /// The clip's colour grade.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub color: Option<Color>,
+    /// Transform presets (shake, zoom punch, push in, flash), in order.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub effects: Option<Vec<PresetEffect>>,
     /// A mask asset applied to the picture (VFX spec).
     #[serde(
         default,
@@ -249,6 +557,11 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
+}
+
+/// `z.number().int().optional()`.
+fn present_int<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    num::de_int(d).map(Some)
 }
 
 fn default_style() -> String {
@@ -428,7 +741,21 @@ impl Schema for Item {
         is.min(self.version(), 1, &join(path, "version"));
         match self {
             Item::Clip(c) => {
+                c.volume_db.check(is, &join(path, "volumeDb"), None, None);
                 c.transform.check(is, &join(path, "transform"));
+                if let Some(col) = &c.color {
+                    col.check(is, &join(path, "color"));
+                }
+                if let Some(es) = &c.effects {
+                    let p = join(path, "effects");
+                    for (i, e) in es.iter().enumerate() {
+                        e.check(is, &join(&p, &i.to_string()));
+                    }
+                    let mut ids: Vec<&str> = es.iter().map(|e| e.id.as_str()).collect();
+                    ids.sort_unstable();
+                    ids.dedup();
+                    is.check(ids.len() == es.len(), &p, "effect ids must be unique");
+                }
                 if let Some(m) = &c.mask {
                     let p = join(path, "mask");
                     is.check(

@@ -1,7 +1,7 @@
 //! Ports of the `buildGraph`, presets and loudness cases of packages/render/test/graph.test.ts.
 use std::collections::HashMap;
 
-use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Transform};
+use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
 use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
 use ovs_render::compose::presets::{LoudnessMeasured, PRESETS, loudness_args, preset};
 use ovs_render::compose::resolve::{Layer, LayerKind, LayerSource, Range};
@@ -32,7 +32,7 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         item_id: "x".into(),
         source,
         transform: DEFAULT_TRANSFORM,
-        volume_db: 0.0,
+        volume_db: Keyed::Num(0.0),
         mask: None,
     }
 }
@@ -99,7 +99,7 @@ fn a_layer_shows_on_its_first_and_last_frame() {
 #[test]
 fn applies_volume_delay_and_amix_without_normalisation() {
     let mut l = layer(LayerKind::Audio, vsrc("t.wav", None));
-    l.volume_db = -6.0;
+    l.volume_db = Keyed::Num(-6.0);
     l.start = 15;
     let g = build_graph(&[l], &opts()).unwrap();
     assert!(g.filter.contains("volume=-6dB"));
@@ -156,13 +156,7 @@ fn uses_proxies_only_when_asked_and_scene_files_by_item_id() {
 #[test]
 fn applies_transform_filters() {
     let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
-    l.transform = Transform {
-        x: 10.0,
-        y: -5.0,
-        scale: 0.5,
-        rotation: 90.0,
-        opacity: 0.5,
-    };
+    l.transform = Transform::plain(10.0, -5.0, 0.5, 90.0, 0.5);
     let f = build_graph(&[l], &opts()).unwrap().filter;
     assert!(f.contains("scale=w=960:h=540"));
     assert!(f.contains("rotate=a=1.570796"));

@@ -82,6 +82,27 @@ pub fn escape_filter_text(s: &str) -> String {
 }
 
 /// `(Math.round(n * 1e6) / 1e6).toString()`
+/// A layer's transform as plain numbers (the first key of a keyed one).
+struct PlainTransform {
+    x: f64,
+    y: f64,
+    scale: f64,
+    rotation: f64,
+    opacity: f64,
+}
+
+impl PlainTransform {
+    fn of(t: &ovs_project::Transform) -> Self {
+        PlainTransform {
+            x: t.x.value(),
+            y: t.y.value(),
+            scale: t.scale.value(),
+            rotation: t.rotation.value(),
+            opacity: t.opacity.value(),
+        }
+    }
+}
+
 fn sec(n: f64) -> String {
     js_num(js_round(n * 1e6) / 1e6)
 }
@@ -340,7 +361,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     .to_vec()
             });
             inputs.push(args);
-            let t = l.transform;
+            // Plain values for now: the first key of a keyed number (per-frame values come with the full chain).
+            let t = PlainTransform::of(&l.transform);
             // Scene movies are rendered at the project fps already; the fps filter would also swallow a
             // one-frame file (R37 single-frame path).
             let mut chain: Vec<String> = vec![];
@@ -448,8 +470,9 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             format!("atrim=start=0:end={dur}"),
             "asetpts=PTS-STARTPTS".to_string(),
         ];
-        if l.volume_db != 0.0 {
-            chain.push(format!("volume={}dB", sec(l.volume_db)));
+        let volume_db = l.volume_db.value();
+        if volume_db != 0.0 {
+            chain.push(format!("volume={}dB", sec(volume_db)));
         }
         let ms = js_round(start_f / fps * 1000.0);
         if ms > 0.0 {

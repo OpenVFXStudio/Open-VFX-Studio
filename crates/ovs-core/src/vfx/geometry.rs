@@ -3,17 +3,20 @@
 //! and turned clockwise by its rotation, as the render graph and the preview place it.
 use ovs_project::Transform;
 
+// The transform given here holds plain numbers (`Found::transform_at` read the keys at the moment asked about).
+
 /// The picture's size on the frame (pixels) and its centre.
 fn placed(t: &Transform, out: (f64, f64), src: (f64, f64)) -> (f64, f64, f64, f64) {
-    let f = (out.0 * t.scale / src.0).min(out.1 * t.scale / src.1);
-    (src.0 * f, src.1 * f, out.0 / 2.0 + t.x, out.1 / 2.0 + t.y)
+    let (scale, x, y) = (t.scale.value(), t.x.value(), t.y.value());
+    let f = (out.0 * scale / src.0).min(out.1 * scale / src.1);
+    (src.0 * f, src.1 * f, out.0 / 2.0 + x, out.1 / 2.0 + y)
 }
 
 /// The source position (0..1, may be outside) of an output point (0..1).
 fn to_unit(pt: (f64, f64), t: &Transform, out: (f64, f64), src: (f64, f64)) -> (f64, f64) {
     let (dw, dh, cx, cy) = placed(t, out, src);
     let (px, py) = (pt.0 * out.0 - cx, pt.1 * out.1 - cy);
-    let a = t.rotation.to_radians();
+    let a = t.rotation.value().to_radians();
     // Undo a clockwise turn (y points down).
     let (x, y) = (px * a.cos() + py * a.sin(), -px * a.sin() + py * a.cos());
     (x / dw + 0.5, y / dh + 0.5)
@@ -64,7 +67,7 @@ pub fn box_to_source(
 pub fn to_output(p: (f64, f64), t: &Transform, out: (f64, f64), src: (f64, f64)) -> (f64, f64) {
     let (dw, dh, cx, cy) = placed(t, out, src);
     let (x, y) = ((p.0 / src.0 - 0.5) * dw, (p.1 / src.1 - 0.5) * dh);
-    let a = t.rotation.to_radians();
+    let a = t.rotation.value().to_radians();
     let (px, py) = (x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos());
     ((px + cx) / out.0, (py + cy) / out.1)
 }
@@ -94,13 +97,7 @@ mod tests {
     const OUT: (f64, f64) = (1920.0, 1080.0);
     const SRC: (f64, f64) = (640.0, 360.0);
     fn t(x: f64, y: f64, scale: f64, rotation: f64) -> Transform {
-        Transform {
-            x,
-            y,
-            scale,
-            rotation,
-            opacity: 1.0,
-        }
+        Transform::plain(x, y, scale, rotation, 1.0)
     }
     fn close(a: (f64, f64), b: (f64, f64)) -> bool {
         (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6

@@ -25,9 +25,10 @@ pub use ops::{
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
-    Asset, AssetKind, BlurItem, BlurKind, BlurRegion, CaptionItem, ClipItem, Comment,
-    CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin, Marker, MarkerKind, Mask,
-    Project, Region, SceneItem, Schema, Sequence, SequenceItem, Settings, StylePin,
-    TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
+    Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels, ClipItem,
+    Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin, Marker,
+    MarkerKind, Mask, PresetEffect, PresetKind, PresetSettings, Project, Region, SceneItem, Schema,
+    Sequence, SequenceItem, Settings, StylePin, TechniqueModelPin, TechniquePin, Track, TrackKind,
+    Transform, create_project, parse_json,
 };
 pub use store::{LoadedProject, Store, StoreError};
