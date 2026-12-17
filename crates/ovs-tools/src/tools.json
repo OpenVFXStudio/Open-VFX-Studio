@@ -361,7 +361,7 @@
   },
   {
     "name": "get_guide",
-    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, the colour grade and the built-in shake, zoom punch, push-in and flash), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -739,7 +739,7 @@
   },
   {
     "name": "set_keys",
-    "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral) or volumeDb (clips only). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused. The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral) volumeDb or speed (clips only). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: its keys are in timeline time and are values such as 0.5 or -1 (see set_speed, which takes the same keys and says what happens to the clip's length). Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -768,7 +768,8 @@
             "color.saturation",
             "color.temperature",
             "color.vibrance",
-            "volumeDb"
+            "volumeDb",
+            "speed"
           ],
           "description": "What changes over time."
         },
@@ -829,6 +830,80 @@
         "item",
         "property",
         "keys"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_speed",
+    "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames; the clip's sound follows with its pitch kept. The clip keeps the stretch of footage it showed, so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Answers {touched, rev, entryId, created} and lengthSec, the clip's new length in seconds, with shortened: true when it ran into the next item. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "type": "number",
+              "description": "A ratio: 0.5 is half speed, 2 is double, -1 plays backwards. 0.1 to 16 in size."
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "atSec": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Where on the timeline, in seconds."
+                  },
+                  "value": {
+                    "type": "number",
+                    "description": "The speed then (a ratio, as above)."
+                  },
+                  "ease": {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "hold",
+                      "in",
+                      "out",
+                      "inOut"
+                    ],
+                    "description": "How the speed moves from this key to the next (default linear)."
+                  }
+                },
+                "required": [
+                  "atSec",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          ],
+          "description": "A ratio, or a list of keys {atSec, value, ease?} for a speed ramp."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "speed"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"

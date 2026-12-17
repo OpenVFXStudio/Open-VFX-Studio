@@ -3406,3 +3406,256 @@ async fn remove_effect_takes_it_off() {
         .await;
     assert_eq!(r.is_error, Some(true));
 }
+
+// --- clip speed (stage 2) ---
+
+fn video_clip(id: &str, start: i64, r#in: i64, out: i64) -> Value {
+    json!({"type": "clip", "id": id, "start": start, "version": 4, "asset": "v1", "in": r#in, "out": out,
+        "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}})
+}
+
+fn with_fields(mut clip: Value, fields: Value) -> Value {
+    for (k, v) in fields.as_object().unwrap() {
+        clip[k] = v.clone();
+    }
+    clip
+}
+
+/// A sequence with one video track holding `items`, and `items[0]` as the item the tools read.
+fn speed_world(items: Vec<Value>) -> FakeCore {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(items[0].clone());
+    *core.sequence.lock().unwrap() = Some(json!({"id": "s1", "name": "Main", "tracks": [
+        {"id": "tv1", "kind": "video", "name": "V1", "muted": false, "items": items}],
+        "markers": [], "comments": []}));
+    core
+}
+
+fn answer(r: &ovs_tools::CallToolResult) -> Value {
+    serde_json::from_str(&text_of(r)).unwrap_or_else(|e| panic!("{e}: {r:?}"))
+}
+
+#[tokio::test]
+async fn set_speed_half_doubles_the_length() {
+    let core = speed_world(vec![video_clip("c1", 0, 0, 30)]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_speed",
+            args(json!({"item": "c1", "speed": 0.5})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core),
+        json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {
+            "speed": 0.5, "speedFrom": 0, "speedCut": null, "duration": 60}})
+    );
+    let a = answer(&r);
+    assert_eq!(a["lengthSec"], json!(2.0));
+    assert!(a.get("shortened").is_none(), "{a}");
+    assert!(a.get("rev").is_some());
+}
+
+#[tokio::test]
+async fn set_speed_into_a_neighbour_stops_at_it() {
+    let core = speed_world(vec![
+        video_clip("c1", 0, 0, 30),
+        video_clip("c2", 45, 0, 30),
+    ]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_speed",
+            args(json!({"item": "c1", "speed": 0.5})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    // 60 frames would run into c2 at 45: the clip ends there, nothing else moves.
+    assert_eq!(patch_of(&core)["patch"]["duration"], json!(45));
+    assert_eq!(
+        core.ops_bodies().last().unwrap()["ops"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let a = answer(&r);
+    assert_eq!(a["lengthSec"], json!(1.5));
+    assert_eq!(a["shortened"], json!(true));
+}
+
+#[tokio::test]
+async fn set_speed_keys_land_on_speed_frames() {
+    let s = ToolSession::new("external");
+    // A clip with no speed: the map starts at the clip, so seconds are frames from its start.
+    let core = speed_world(vec![video_clip("c1", 30, 0, 60)]);
+    let r = s
+        .call(
+            &core,
+            "set_speed",
+            args(json!({"item": "c1", "speed": [{"atSec": 2, "value": 3}, {"atSec": 1, "value": 1, "ease": "in"}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"]["speed"],
+        json!({"keys": [{"f": 0, "v": 1, "ease": "in"}, {"f": 30, "v": 3}]})
+    );
+    // A ramp that already skipped 10 speed frames (speedCut) and is edited into another ramp keeps its map:
+    // 0 s is speedCut + 0, 1 s is speedCut + 30.
+    let ramp = with_fields(
+        video_clip("c1", 0, 10, 40),
+        json!({"speed": {"keys": [{"f": 0, "v": 1}, {"f": 60, "v": 2}]}, "speedFrom": 0, "speedCut": 10, "duration": 30}),
+    );
+    let core = speed_world(vec![ramp]);
+    let r = s
+        .call(
+            &core,
+            "set_speed",
+            args(json!({"item": "c1", "speed": [{"atSec": 0, "value": 1}, {"atSec": 1, "value": 2}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let p = patch_of(&core);
+    assert_eq!(
+        p["patch"]["speed"],
+        json!({"keys": [{"f": 10, "v": 1}, {"f": 40, "v": 2}]})
+    );
+    assert_eq!(p["patch"]["speedCut"], json!(10));
+}
+
+#[tokio::test]
+async fn set_keys_speed_is_set_speed() {
+    let keys = json!([{"atSec": 0, "value": 1}, {"atSec": 1, "value": 0.5, "ease": "out"}]);
+    let s = ToolSession::new("external");
+    let core = speed_world(vec![video_clip("c1", 0, 0, 60)]);
+    s.call(
+        &core,
+        "set_speed",
+        args(json!({"item": "c1", "speed": keys})),
+    )
+    .await;
+    let a = core.ops_bodies();
+    let core2 = speed_world(vec![video_clip("c1", 0, 0, 60)]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core2,
+            "set_keys",
+            args(json!({"item": "c1", "property": "speed", "keys": keys})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(a, core2.ops_bodies());
+    assert!(answer(&r).get("lengthSec").is_some());
+    // A plain number is a constant speed.
+    let core3 = speed_world(vec![video_clip("c1", 0, 0, 60)]);
+    let s = ToolSession::new("external");
+    s.call(
+        &core3,
+        "set_keys",
+        args(json!({"item": "c1", "property": "speed", "keys": -1})),
+    )
+    .await;
+    assert_eq!(patch_of(&core3)["patch"]["speed"], json!(-1));
+    assert_eq!(patch_of(&core3)["patch"]["speedFrom"], json!(60));
+}
+
+#[tokio::test]
+async fn set_speed_refuses_what_has_no_speed_or_a_bad_size() {
+    let s = ToolSession::new("external");
+    let scene = speed_world(vec![scene_json(0, 0)]);
+    let still = {
+        let mut c = video_clip("c1", 0, 0, 30);
+        c["asset"] = json!("a1"); // an image in the fake project
+        speed_world(vec![c])
+    };
+    let clip = speed_world(vec![video_clip("c1", 0, 0, 30)]);
+    let cases: Vec<(&FakeCore, Value, &str)> = vec![
+        (&scene, json!(2), "not a clip"),
+        (&still, json!(2), "still image"),
+        (&clip, json!(20), "0.1 to 16"),
+        (&clip, json!(0.05), "0.1 to 16"),
+        (&clip, json!(0), "0.1 to 16"),
+        (
+            &clip,
+            json!([{"atSec": 0, "value": 1}, {"atSec": 1, "value": -1}]),
+            "cross 0",
+        ),
+        (
+            &clip,
+            json!([{"atSec": 1, "value": 1}, {"atSec": 1, "value": 2}]),
+            "same frame",
+        ),
+    ];
+    for (core, speed, want) in cases {
+        let r = s
+            .call(
+                core,
+                "set_speed",
+                args(json!({"item": "c1", "speed": speed})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{speed}: {r:?}");
+        assert!(text_of(&r).contains(want), "{speed}: {}", text_of(&r));
+        assert!(core.ops_bodies().is_empty(), "{speed}");
+    }
+}
+
+#[tokio::test]
+async fn set_speed_back_to_one_removes_speed_and_cuts_at_the_neighbour() {
+    let s = ToolSession::new("external");
+    let fast = with_fields(
+        video_clip("c1", 0, 0, 30),
+        json!({"speed": 2, "speedFrom": 0, "duration": 15}),
+    );
+    let core = speed_world(vec![fast.clone()]);
+    let r = s
+        .call(&core, "set_speed", args(json!({"item": "c1", "speed": 1})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
+    assert_eq!(ops.as_array().unwrap().len(), 1);
+    assert_eq!(ops[0]["patch"], json!({"speed": null}));
+    assert_eq!(answer(&r)["lengthSec"], json!(1.0));
+    // Its 30 frames of footage would run into the next item at 20: cut there, in the same edit.
+    let core = speed_world(vec![fast, video_clip("c2", 20, 0, 30)]);
+    let r = s
+        .call(&core, "set_speed", args(json!({"item": "c1", "speed": 1})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
+    assert_eq!(ops[0]["patch"], json!({"speed": null}));
+    assert_eq!(
+        ops[1],
+        json!({"op": "trimItem", "sequence": "s1", "item": "c1", "edge": "end", "to": 20})
+    );
+    assert_eq!(answer(&r)["shortened"], json!(true));
+}
+
+#[tokio::test]
+async fn set_keys_in_one_source_frame_of_slow_motion_names_slow_motion() {
+    let slow = with_fields(
+        video_clip("c1", 0, 0, 30),
+        json!({"speed": 0.25, "speedFrom": 0, "duration": 120}),
+    );
+    let core = speed_world(vec![slow]);
+    let s = ToolSession::new("external");
+    // At 0.25x, timeline frames 0 and 1 (0 s and 1/30 s) both show source frame 0.
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(
+                json!({"item": "c1", "property": "transform.opacity", "keys": [
+                {"atSec": 0, "value": 1}, {"atSec": 0.0334, "value": 0.5}]}),
+            ),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true), "{r:?}");
+    assert!(text_of(&r).contains("slow motion"), "{}", text_of(&r));
+    assert!(core.ops_bodies().is_empty());
+}

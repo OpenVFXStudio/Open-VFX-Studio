@@ -79,8 +79,9 @@ pub fn tool_list() -> Vec<Tool> {
         .collect()
 }
 
-/// What `set_keys` can key: the transform's numbers, the colour block and the volume (its schema's enum, in order).
-const KEYABLE: [&str; 19] = [
+/// What `set_keys` can key: the transform's numbers, the colour block, the volume and a clip's speed (its schema's
+/// enum, in order).
+const KEYABLE: [&str; 20] = [
     "transform.x",
     "transform.y",
     "transform.scale",
@@ -100,6 +101,7 @@ const KEYABLE: [&str; 19] = [
     "color.temperature",
     "color.vibrance",
     "volumeDb",
+    "speed",
 ];
 
 fn schema_of(name: &str) -> Option<&'static Value> {
@@ -1578,6 +1580,17 @@ impl ToolSession {
         a: &Map<String, Value>,
         ops: Vec<Value>,
     ) -> Result<CallToolResult, ClientError> {
+        self.apply_with(c, a, ops, Map::new()).await
+    }
+
+    /// [`Self::apply`], with `extra` fields added to the answer after the usual `{touched, rev, entryId, created}`.
+    async fn apply_with<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        ops: Vec<Value>,
+        extra: Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
         let run = match self.pick_run(a) {
             Ok(r) => r,
             Err(e) => return Ok(fail(e)),
@@ -1633,7 +1646,11 @@ impl ToolSession {
                 }
             }
         }
-        Ok(json_result(&changed(&r)))
+        let mut out = changed(&r);
+        for (k, v) in extra {
+            out[k.as_str()] = v;
+        }
+        Ok(json_result(&out))
     }
 
     /// Runs one tool call: unknown names and arguments that do not fit the schema are tool errors, as in the TS SDK.
@@ -1728,6 +1745,30 @@ impl ToolSession {
                 "Invalid: {id} is not a clip or a scene; only those have keys."
             )));
         }
+        // Speed is the clip's own timing, so it goes through the same code as set_speed.
+        if property == "speed" {
+            return self
+                .speed_edit(
+                    c,
+                    a,
+                    &seq,
+                    &id,
+                    &item,
+                    version,
+                    a.get("keys").unwrap_or(&Value::Null),
+                )
+                .await;
+        }
+        // One time map for the whole call: `item_key_frame` would build it again for every key.
+        let tm = match &item {
+            ovs_project::Item::Clip(clip) => clip.speed_map().and_then(|m| m.try_prepare().ok()),
+            _ => None,
+        };
+        let key_of = |cut: i64| match &tm {
+            Some(t) => t.key_frame_at(cut as f64),
+            None => ovs_project::item_key_frame(&item, cut),
+        };
+        let slow = matches!(&item, ovs_project::Item::Clip(clip) if clip.speed.is_some());
         let (group, field) = match property.split_once('.') {
             Some((g, f)) => (g.to_string(), f.to_string()),
             None => (String::new(), property.clone()),
@@ -1745,7 +1786,7 @@ impl ToolSession {
                     let (Some(at), Some(v)) = (k["atSec"].as_f64(), k["value"].as_f64()) else {
                         return Ok(fail("Invalid: every key needs atSec and value (numbers)."));
                     };
-                    let f = ovs_project::item_key_frame(&item, frames(at, fps) - item.start());
+                    let f = key_of(frames(at, fps) - item.start());
                     let mut key = json!({"f": f, "v": v});
                     if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
                         key["ease"] = e.clone();
@@ -1754,16 +1795,15 @@ impl ToolSession {
                         let other = list
                             .iter()
                             .filter_map(|o| o["atSec"].as_f64())
-                            .find(|o| {
-                                *o != at
-                                    && ovs_project::item_key_frame(
-                                        &item,
-                                        frames(*o, fps) - item.start(),
-                                    ) == f
-                            })
+                            .find(|o| *o != at && key_of(frames(*o, fps) - item.start()) == f)
                             .unwrap_or(at);
+                        let slow_motion = if slow {
+                            " This clip has a speed; in slow motion one frame of the footage lasts several timeline frames, so keys closer together than that land on the same footage frame."
+                        } else {
+                            ""
+                        };
                         return Ok(fail(format!(
-                            "Invalid: keys at {other} s and {at} s are on the same picture frame; give each key its own frame (at {fps} fps a frame lasts {:.4} s).",
+                            "Invalid: keys at {other} s and {at} s are on the same picture frame; give each key its own frame (at {fps} fps a frame lasts {:.4} s).{slow_motion}",
                             1.0 / fps
                         )));
                     }
@@ -1787,6 +1827,143 @@ impl ToolSession {
         };
         let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": patch, "expect": version});
         self.apply(c, a, vec![op]).await
+    }
+
+    /// `set_speed`: a clip's speed as a ratio (`0.5`, `-1` plays backwards) or keys over timeline seconds.
+    async fn set_speed<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (_, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        self.speed_edit(
+            c,
+            a,
+            &seq,
+            &id,
+            &item,
+            version,
+            a.get("speed").unwrap_or(&Value::Null),
+        )
+        .await
+    }
+
+    /// The one speed edit behind `set_speed` and `set_keys speed`. `given` is a number or `[{atSec, value, ease?}]`.
+    /// The clip's new length, its source range and the start of its map come from `ClipItem::try_with_speed`; the
+    /// room before the next item on its track from `room_after` (no ripple: a longer clip stops at the next one).
+    /// Speed keys are in speed frames: `speedCut + frame - start`. The core copies the timing onto linked copies.
+    #[allow(clippy::too_many_arguments)]
+    async fn speed_edit<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        seq: &str,
+        id: &str,
+        item: &ovs_project::Item,
+        version: Value,
+        given: &Value,
+    ) -> Result<CallToolResult, ClientError> {
+        use ovs_project::Keyed;
+        let (fps, _) = self.fps_info(c).await?;
+        let ovs_project::Item::Clip(clip) = item else {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip. Only clips of video or audio have a speed; scenes, captions, blurs and sequence items do not."
+            )));
+        };
+        let project = self.project(c).await?;
+        if project["assets"][clip.asset.as_str()]["kind"] == "image" {
+            return Ok(fail(format!(
+                "Invalid: {id} shows a still image, which looks the same at any speed. Speed is for video and audio clips."
+            )));
+        }
+        let speed = match given {
+            Value::Number(n) => Keyed::Num(n.as_f64().unwrap_or(f64::NAN)),
+            Value::Array(list) => {
+                let cut = clip.speed_cut.unwrap_or(0);
+                let mut keys: Vec<(i64, Value)> = Vec::new();
+                for k in list {
+                    let (Some(at), Some(v)) = (k["atSec"].as_f64(), k["value"].as_f64()) else {
+                        return Ok(fail("Invalid: every key needs atSec and value (numbers)."));
+                    };
+                    let f = cut + frames(at, fps) - clip.start;
+                    if keys.iter().any(|(g, _)| *g == f) {
+                        return Ok(fail(format!(
+                            "Invalid: two speed keys are on the same frame (around {at} s); give each key its own frame (at {fps} fps a frame lasts {:.4} s).",
+                            1.0 / fps
+                        )));
+                    }
+                    let mut key = json!({"f": f, "v": v});
+                    if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
+                        key["ease"] = e.clone();
+                    }
+                    keys.push((f, key));
+                }
+                if keys.is_empty() {
+                    return Ok(fail(
+                        "Invalid: give at least one key, or a plain number such as 0.5 or -1.",
+                    ));
+                }
+                keys.sort_by_key(|(f, _)| *f);
+                let keys: Vec<Value> = keys.into_iter().map(|(_, k)| k).collect();
+                match serde_json::from_value::<Keyed>(json!({ "keys": keys })) {
+                    Ok(k) => k,
+                    Err(e) => return Ok(fail(format!("Invalid: speed keys: {e}"))),
+                }
+            }
+            _ => {
+                return Ok(fail(
+                    "Invalid: speed is a number (0.5 is half speed, 2 is double, -1 plays backwards) or a list of {atSec, value, ease?}.",
+                ));
+            }
+        };
+        let sq = c
+            .request("GET", &format!("/api/sequence/{}", enc(seq)), None)
+            .await?;
+        let sequence: ovs_project::Sequence = match serde_json::from_value(sq) {
+            Ok(s) => s,
+            Err(e) => {
+                return Ok(fail(format!(
+                    "Invalid: sequence {seq} could not be read: {e}"
+                )));
+            }
+        };
+        let room = ovs_project::room_after(&sequence, id);
+        let new = match clip.try_with_speed(speed.clone(), room) {
+            Ok(n) => n,
+            Err(e) => return Ok(fail(format!("Invalid: {e}."))),
+        };
+        // Without the room it would have been longer: the clip ran into the next one and ends there.
+        let shortened = match clip.try_with_speed(speed, None) {
+            Ok(n) => room.is_some_and(|r| n.len() > r),
+            Err(_) => false,
+        };
+        let patch = if new.speed.is_some() {
+            json!({"speed": new.speed, "speedFrom": new.speed_from, "speedCut": new.speed_cut, "duration": new.duration})
+        } else {
+            json!({"speed": null})
+        };
+        let mut ops = vec![
+            json!({"op": "setItem", "sequence": seq, "item": id, "patch": patch, "expect": version}),
+        ];
+        // Back to plain speed keeps the range the clip showed; when the next item is closer than that, cut it there.
+        if new.speed.is_none() && new.len() < clip.out - clip.r#in {
+            ops.push(json!({"op": "trimItem", "sequence": seq, "item": id, "edge": "end", "to": clip.start + new.len()}));
+        }
+        let mut extra = Map::new();
+        extra.insert(
+            "lengthSec".into(),
+            json!((new.len() as f64 / fps * 10000.0).round() / 10000.0),
+        );
+        if shortened {
+            extra.insert("shortened".into(), json!(true));
+        }
+        self.apply_with(c, a, ops, extra).await
     }
 
     /// `add_effect`, `set_effect` and `remove_effect`: the four built-in presets in a clip's effects list. The
@@ -2298,6 +2475,7 @@ impl ToolSession {
                 .await
             }
             "set_keys" => self.set_keys(c, a).await,
+            "set_speed" => self.set_speed(c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
             "set_track" => {
                 // `hidden` (video, caption) and `muted` (audio) are the same switch: the track's `muted`.

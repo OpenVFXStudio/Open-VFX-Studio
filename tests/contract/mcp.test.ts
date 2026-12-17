@@ -10,7 +10,7 @@ const STALE_TEXT = 'The user changed or is holding this item; call get_timeline 
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
   'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'add_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'add_effect', 'set_effect', 'remove_effect', 'set_track', 'add_blur', 'set_blur',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'set_track', 'add_blur', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -203,6 +203,37 @@ describe('mcp: keys and built-in looks', () => {
     expect((await humanItem(id!)).effects[0]).toMatchObject({ id: fx, on: false, settings: { strength: 0.5 } })
     await ok('remove_effect', { item: id, id: fx })
     expect((await humanItem(id!)).effects ?? []).toEqual([])
+  })
+})
+
+describe('mcp: clip speed', () => {
+  it('set_speed and set_keys speed write what the core accepts and never push the next clip', async () => {
+    // 30 fps. A 2 s clip (frames 0..60 of the footage) with another clip 3 s after its start on the same track.
+    const a = (await ok('add_clip', { asset: 'av', track: v1, startSec: 300, inSec: 0, outSec: 2 })).json()
+    const [id] = Object.keys(a.touched)
+    const b = (await ok('add_clip', { asset: 'av', track: v1, startSec: 303, inSec: 0, outSec: 2 })).json()
+    const [next] = Object.keys(b.touched)
+    const half = (await ok('set_speed', { item: id, speed: 0.5 })).json()
+    expect(half).toMatchObject({ lengthSec: 3.0, shortened: true })
+    expect(await humanItem(id!)).toMatchObject({ start: 9000, speed: 0.5, speedFrom: 0, duration: 90, in: 0, out: 45 })
+    expect((await humanItem(next!)).start).toBe(9090)
+    // The same keys through set_keys.
+    const keys = [{ atSec: 300, value: 1 }, { atSec: 301, value: 2 }]
+    await ok('set_speed', { item: id, speed: keys })
+    const viaSpeed = await humanItem(id!)
+    expect(viaSpeed.speed).toEqual({ keys: [{ f: 0, v: 1 }, { f: 30, v: 2 }] })
+    await ok('set_speed', { item: id, speed: 1 })
+    await ok('set_keys', { item: id, property: 'speed', keys })
+    const viaKeys = await humanItem(id!)
+    expect({ ...viaKeys, version: 0 }).toEqual({ ...viaSpeed, version: 0 })
+    // A sentence for what has no speed or a bad size.
+    const bad = await call('set_speed', { item: id, speed: 40 })
+    expect(bad.r.isError).toBe(true)
+    expect(bad.text).toMatch(/^Invalid: .*0.1 to 16/)
+    const crossing = await call('set_speed', { item: id, speed: [{ atSec: 300, value: 1 }, { atSec: 301, value: -1 }] })
+    expect(crossing.r.isError).toBe(true)
+    await ok('set_speed', { item: id, speed: 1 })
+    expect((await humanItem(id!)).speed).toBeUndefined()
   })
 })
 
