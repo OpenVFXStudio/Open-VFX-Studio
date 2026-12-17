@@ -1,7 +1,8 @@
 //! Flattens a sequence (recursing into nested sequence items) into positioned layers. Port of
 //! `packages/project/src/resolve.ts`.
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Item, Keyed, State, TrackKind, Transform,
+    AssetKind, BlurKind, BlurRegion, Color, DEFAULT_TRANSFORM, Item, Keyed, PresetEffect, State,
+    TrackKind, Transform, item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -58,7 +59,7 @@ pub enum LayerSource {
 }
 
 /// Integral numbers print as integers (`20`, not `20.0`), as in the TS layers.
-fn js_f64<S: serde::Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn js_f64<S: serde::Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
     if v.is_finite() && v.fract() == 0.0 && v.abs() < 9e15 {
         s.serialize_i64(*v as i64)
     } else {
@@ -82,6 +83,16 @@ pub struct Layer {
     /// A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<LayerMask>,
+    /// The item's own key time at the layer's first frame (a clip's source frames, a scene's scene frames); present
+    /// when the item has keys, a colour block or an effect that is on. Keys are read at `key_from + (frame - start)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_from: Option<i64>,
+    /// A clip's colour grade (video layers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    /// A clip's preset effects that are on (video layers only); absent when none are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<PresetEffect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -212,6 +223,7 @@ impl Walker<'_> {
                     continue;
                 }
                 let cut = lo - s;
+                let key_from = item_uses_keys(item).then(|| item_key_frame(item, cut));
                 let mut key = prefix.to_vec();
                 key.extend([ti, ii]);
                 let mk = |kind, source, transform, volume_db| Layer {
@@ -224,6 +236,9 @@ impl Walker<'_> {
                     transform,
                     volume_db,
                     mask: None,
+                    key_from,
+                    color: None,
+                    effects: vec![],
                 };
                 match item {
                     Item::Clip(c) => {
@@ -287,6 +302,14 @@ impl Walker<'_> {
                                 c.volume_db.clone(),
                             );
                             video.mask = mask;
+                            video.color = c.color.clone();
+                            video.effects = c
+                                .effects
+                                .iter()
+                                .flatten()
+                                .filter(|e| e.on)
+                                .cloned()
+                                .collect();
                             self.out.push(Raw {
                                 layer: video,
                                 key: key.clone(),

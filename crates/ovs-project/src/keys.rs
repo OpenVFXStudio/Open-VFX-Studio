@@ -6,7 +6,7 @@
 //! using only + - * / (no `pow`).
 use serde::{Deserialize, Serialize};
 
-use crate::schema::{Issues, num};
+use crate::schema::{Issues, Item, num};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,30 +59,75 @@ pub fn ease_at(e: Ease, t: f64) -> f64 {
     }
 }
 
+/// The value of a key list at frame `f` (may be fractional): the end value holds outside the keys; no keys gives 0.
+pub fn keys_at(keys: &[Key], f: f64) -> f64 {
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return 0.0;
+    };
+    if f < first.f as f64 {
+        return first.v;
+    }
+    if f >= last.f as f64 {
+        return last.v;
+    }
+    let mut i = 0;
+    while i + 1 < keys.len() && keys[i + 1].f as f64 <= f {
+        i += 1;
+    }
+    let (k0, k1) = (&keys[i], &keys[i + 1]);
+    let t = (f - k0.f as f64) / (k1.f as f64 - k0.f as f64);
+    k0.v + (k1.v - k0.v) * ease_at(k0.ease.unwrap_or(Ease::Linear), t)
+}
+
+/// The item's own key time `cut` frames after its start on the timeline: a clip's source frames, a scene's scene
+/// frames. The one place this mapping lives in Rust (`itemKeyFrame` in `packages/project/src/resolve.ts`).
+pub fn item_key_frame(item: &Item, cut: i64) -> i64 {
+    match item {
+        Item::Clip(c) => c.r#in + cut,
+        Item::Scene(s) => s.r#in + cut,
+        _ => cut,
+    }
+}
+
+/// True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on.
+pub fn item_uses_keys(item: &Item) -> bool {
+    use crate::schema::Transform;
+    fn transform_keyed(t: &Transform) -> bool {
+        let opt = |k: &Option<Keyed>| k.as_ref().is_some_and(Keyed::is_keyed);
+        t.x.is_keyed()
+            || t.y.is_keyed()
+            || t.scale.is_keyed()
+            || t.rotation.is_keyed()
+            || t.opacity.is_keyed()
+            || opt(&t.scale_x)
+            || opt(&t.scale_y)
+            || opt(&t.crop_left)
+            || opt(&t.crop_right)
+            || opt(&t.crop_top)
+            || opt(&t.crop_bottom)
+            || opt(&t.anchor_x)
+            || opt(&t.anchor_y)
+    }
+    match item {
+        Item::Clip(c) => {
+            transform_keyed(&c.transform)
+                || c.volume_db.is_keyed()
+                || c.color.is_some()
+                || c.effects.as_ref().is_some_and(|e| e.iter().any(|e| e.on))
+        }
+        Item::Scene(s) => transform_keyed(&s.transform),
+        _ => false,
+    }
+}
+
 impl Keyed {
     /// The value at frame `f` (may be fractional). Keys are sorted with distinct frames; outside them the end value
     /// holds; no keys gives 0, as the TypeScript evaluator does.
     pub fn at(&self, f: f64) -> f64 {
-        let keys = match self {
-            Keyed::Num(v) => return *v,
-            Keyed::Keys { keys } => keys,
-        };
-        let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
-            return 0.0;
-        };
-        if f < first.f as f64 {
-            return first.v;
+        match self {
+            Keyed::Num(v) => *v,
+            Keyed::Keys { keys } => keys_at(keys, f),
         }
-        if f >= last.f as f64 {
-            return last.v;
-        }
-        let mut i = 0;
-        while i + 1 < keys.len() && keys[i + 1].f as f64 <= f {
-            i += 1;
-        }
-        let (k0, k1) = (&keys[i], &keys[i + 1]);
-        let t = (f - k0.f as f64) / (k1.f as f64 - k0.f as f64);
-        k0.v + (k1.v - k0.v) * ease_at(k0.ease.unwrap_or(Ease::Linear), t)
     }
 
     /// The number, or the first key's value: for places that have no frame.

@@ -6,6 +6,7 @@ mod common;
 
 mod conformance_graph;
 mod conformance_resolve;
+mod conformance_values;
 mod graph;
 mod js_num;
 mod preflight;

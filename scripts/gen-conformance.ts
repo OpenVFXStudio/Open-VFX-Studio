@@ -1263,6 +1263,23 @@ function keyScenarios(): KeyScenario[] {
     frames: [5, 10, 15, 20, 25, 30, 40, 50, 69, 80],
   })
   out.push({
+    name: 'an empty preset channel list contributes nothing',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 0, 60, {
+      in: 0,
+      out: 60,
+      transform: { ...TR, x: 5, scale: 2 },
+      effects: [
+        preset('e1', 'shake', { channels: { x: [], y: [], scale: [] } }),
+        preset('e2', 'flash', { settings: { at: 0, length: 5, strength: 1 }, channels: { wash: [] } }),
+        preset('e3', 'pushIn', { channels: { scale: [{ f: 0, v: 1 }, { f: 40, v: 1.5 }] } }),
+      ],
+    })])])],
+    range: { start: 0, end: 100 },
+    pick: (l) => l[0]!,
+    frames: [0, 20, 40],
+  })
+  out.push({
     name: 'a keyed clip inside a nested sequence',
     project,
     sequences: [

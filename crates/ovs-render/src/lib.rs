@@ -16,6 +16,7 @@ pub use compose::presets::{
 pub use compose::resolve::{
     Layer, LayerKind, LayerSource, Range, ResolveError, join_path, resolve_timeline,
 };
+pub use compose::values::{FrameValues, NEUTRAL, Wash, values_at};
 pub use js::{js_num, js_round};
 pub use preflight::{
     PreflightError, PreflightResult, PreflightWarning, preflight, sequence_length,

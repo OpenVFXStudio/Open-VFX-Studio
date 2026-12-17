@@ -34,6 +34,9 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         transform: DEFAULT_TRANSFORM,
         volume_db: Keyed::Num(0.0),
         mask: None,
+        key_from: None,
+        color: None,
+        effects: vec![],
     }
 }
 

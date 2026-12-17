@@ -16,7 +16,7 @@ pub use history::{
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,
 };
 pub use ids::{ID_PATTERN, new_id, validate_id};
-pub use keys::{Ease, Key, Keyed};
+pub use keys::{Ease, Key, Keyed, item_key_frame, item_uses_keys, keys_at};
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, NewComment, NewItem, NewMarker, Op, RestoreEntry, RestorePut,

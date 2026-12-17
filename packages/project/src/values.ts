@@ -82,10 +82,11 @@ export function layerValuesAt(layer: Layer, frame: number): FrameValues {
   }
   for (const e of layer.effects ?? []) {
     const ch = e.channels
-    if (ch.x) out.x = out.x + valueAt({ keys: ch.x }, k)
-    if (ch.y) out.y = out.y + valueAt({ keys: ch.y }, k)
-    if (ch.scale) out.scale = out.scale * valueAt({ keys: ch.scale }, k)
-    if (e.effect === 'flash' && ch.wash) out.washes.push({ color: e.settings.color ?? '#ffffff', amount: valueAt({ keys: ch.wash }, k) })
+    // An empty key list contributes nothing (it is skipped, not read as 0).
+    if (ch.x && ch.x.length > 0) out.x = out.x + valueAt({ keys: ch.x }, k)
+    if (ch.y && ch.y.length > 0) out.y = out.y + valueAt({ keys: ch.y }, k)
+    if (ch.scale && ch.scale.length > 0) out.scale = out.scale * valueAt({ keys: ch.scale }, k)
+    if (e.effect === 'flash' && ch.wash && ch.wash.length > 0) out.washes.push({ color: e.settings.color ?? '#ffffff', amount: valueAt({ keys: ch.wash }, k) })
   }
   return out
 }

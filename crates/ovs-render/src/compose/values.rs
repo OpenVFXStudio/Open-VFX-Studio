@@ -1,0 +1,146 @@
+//! Plain numbers per frame for a resolved layer: its own keyed values, plus what its preset effects add.
+//!
+//! Pure. This repeats `layerValuesAt` in `packages/project/src/values.ts` operation for operation (same order, same
+//! doubles) and both are pinned by `conformance/keys/values.json`. Spec: stage 1 in Open-VFX-Studio-dev
+//! (2026-12-17-effects-keyframes-speed-design). Numbers serialise with the JS number writer, so the JSON equals the
+//! TypeScript one.
+use ovs_project::{Key, Keyed, PresetKind, keys_at};
+use serde::Serialize;
+
+use super::resolve::{Layer, js_f64};
+
+/// A colour fade over the picture (a flash): `color` is `#rrggbb`, `amount` 0..1 of how much of it shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Wash {
+    pub color: String,
+    #[serde(serialize_with = "js_f64")]
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameValues {
+    #[serde(serialize_with = "js_f64")]
+    pub x: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub y: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub scale: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub scale_x: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub scale_y: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub rotation: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub opacity: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub anchor_x: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub anchor_y: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub crop_left: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub crop_right: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub crop_top: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub crop_bottom: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub exposure: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub contrast: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub saturation: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub temperature: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub vibrance: f64,
+    #[serde(serialize_with = "js_f64")]
+    pub volume_db: f64,
+    pub washes: Vec<Wash>,
+}
+
+/// What a layer with none of this resolves to at every frame.
+pub const NEUTRAL: FrameValues = FrameValues {
+    x: 0.0,
+    y: 0.0,
+    scale: 1.0,
+    scale_x: 1.0,
+    scale_y: 1.0,
+    rotation: 0.0,
+    opacity: 1.0,
+    anchor_x: 0.0,
+    anchor_y: 0.0,
+    crop_left: 0.0,
+    crop_right: 0.0,
+    crop_top: 0.0,
+    crop_bottom: 0.0,
+    exposure: 0.0,
+    contrast: 0.0,
+    saturation: 0.0,
+    temperature: 0.0,
+    vibrance: 0.0,
+    volume_db: 0.0,
+    washes: Vec::new(),
+};
+
+/// The layer's values at timeline `frame` (may be fractional, for audio): keys are read at
+/// `key_from + (frame - start)`.
+pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
+    let k = layer.key_from.unwrap_or(0) as f64 + (frame - layer.start as f64);
+    let t = &layer.transform;
+    let c = layer.color.as_ref();
+    let at = |v: Option<&Keyed>, d: f64| v.map_or(d, |v| v.at(k));
+    let mut out = FrameValues {
+        x: t.x.at(k),
+        y: t.y.at(k),
+        scale: t.scale.at(k),
+        scale_x: at(t.scale_x.as_ref(), 1.0),
+        scale_y: at(t.scale_y.as_ref(), 1.0),
+        rotation: t.rotation.at(k),
+        opacity: t.opacity.at(k),
+        anchor_x: at(t.anchor_x.as_ref(), 0.0),
+        anchor_y: at(t.anchor_y.as_ref(), 0.0),
+        crop_left: at(t.crop_left.as_ref(), 0.0),
+        crop_right: at(t.crop_right.as_ref(), 0.0),
+        crop_top: at(t.crop_top.as_ref(), 0.0),
+        crop_bottom: at(t.crop_bottom.as_ref(), 0.0),
+        exposure: at(c.and_then(|c| c.exposure.as_ref()), 0.0),
+        contrast: at(c.and_then(|c| c.contrast.as_ref()), 0.0),
+        saturation: at(c.and_then(|c| c.saturation.as_ref()), 0.0),
+        temperature: at(c.and_then(|c| c.temperature.as_ref()), 0.0),
+        vibrance: at(c.and_then(|c| c.vibrance.as_ref()), 0.0),
+        volume_db: layer.volume_db.at(k),
+        washes: Vec::new(),
+    };
+    for e in &layer.effects {
+        let ch = &e.channels;
+        // An empty key list contributes nothing (it is skipped, not read as 0).
+        fn keys(l: &Option<Vec<Key>>) -> Option<&[Key]> {
+            l.as_deref().filter(|l| !l.is_empty())
+        }
+        if let Some(l) = keys(&ch.x) {
+            out.x += keys_at(l, k);
+        }
+        if let Some(l) = keys(&ch.y) {
+            out.y += keys_at(l, k);
+        }
+        if let Some(l) = keys(&ch.scale) {
+            out.scale *= keys_at(l, k);
+        }
+        if e.effect == PresetKind::Flash
+            && let Some(l) = keys(&ch.wash)
+        {
+            out.washes.push(Wash {
+                color: e
+                    .settings
+                    .color
+                    .clone()
+                    .unwrap_or_else(|| "#ffffff".to_string()),
+                amount: keys_at(l, k),
+            });
+        }
+    }
+    out
+}
