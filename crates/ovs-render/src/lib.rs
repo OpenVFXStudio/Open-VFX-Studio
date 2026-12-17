@@ -25,5 +25,5 @@ pub use preflight::{
 };
 pub use render_timeline::{
     Progress, RenderOutput, RenderStage, TimelineRenderReq, chunk_ranges, parse_loudness,
-    render_timeline, unique_out_file,
+    render_timeline, speed_media_in_use, unique_out_file,
 };

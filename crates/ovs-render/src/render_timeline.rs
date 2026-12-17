@@ -1255,6 +1255,92 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     })
 }
 
+/// Every speed file (reversed intermediates and sound WAVs under `<project>/cache/speed`) that a clip with speed on
+/// any sequence of `state` would use in a render now: what cache pruning must leave alone. Worked out from the same
+/// requests the render makes (same paths, ranges and cache keys), over every speed clip whether or not a given render
+/// reads it (a superset is safe).
+pub async fn speed_media_in_use(
+    state: &State,
+    project_dir: &Path,
+) -> Result<std::collections::HashSet<PathBuf>, RenderError> {
+    let dir_str = project_dir.to_string_lossy().into_owned();
+    let fps = state.project.fps;
+    let mut used = std::collections::HashSet::new();
+    let clips = state
+        .sequences
+        .values()
+        .flat_map(|q| &q.tracks)
+        .flat_map(|t| &t.items)
+        .filter_map(|i| match i {
+            ovs_project::Item::Clip(c) => Some(c),
+            _ => None,
+        });
+    for c in clips {
+        let Some(map) = c.speed_map() else { continue };
+        let Some(a) = state.project.assets.get(&c.asset) else {
+            continue;
+        };
+        let src = crate::compose::resolve::join_path(&dir_str, &a.path);
+        if a.has_audio {
+            let req = SoundReq {
+                src: PathBuf::from(&src),
+                map: map.clone(),
+                len: c.len(),
+                fps,
+                sample_rate: crate::compose::graph::SAMPLE_RATE,
+                range: (c.r#in, c.out),
+            };
+            if let Ok(p) = crate::speed_sound::speed_sound_path(&req, project_dir) {
+                used.insert(p);
+            }
+        }
+        if !map.try_prepare().is_ok_and(|tm| tm.reverse()) || c.out <= c.r#in {
+            continue;
+        }
+        let alpha = a.alpha == Some(true);
+        if let Ok(p) = crate::speed_media::reversed_path(
+            Path::new(&src),
+            (c.r#in, c.out),
+            fps,
+            alpha,
+            project_dir,
+        )
+        .await
+        {
+            used.insert(p);
+        }
+        // Its mask's intermediate: the part of the mask the clip's range covers, reversed with it.
+        if let Some(ma) = c
+            .mask
+            .as_ref()
+            .and_then(|m| state.project.assets.get(&m.asset))
+        {
+            let (from_sec, to_sec) = (
+                ma.mask_from_sec.unwrap_or(0.0),
+                ma.mask_to_sec.unwrap_or(0.0),
+            );
+            let from = js_round(from_sec * fps) as i64;
+            let to = (to_sec > from_sec).then(|| js_round(to_sec * fps) as i64);
+            let (lo, hi) = (c.r#in.max(from), to.map_or(c.out, |t| c.out.min(t)));
+            if lo < hi {
+                let file = crate::compose::resolve::join_path(&dir_str, &ma.path);
+                if let Ok(p) = crate::speed_media::reversed_path(
+                    Path::new(&file),
+                    (lo - from, hi - from),
+                    fps,
+                    false,
+                    project_dir,
+                )
+                .await
+                {
+                    used.insert(p);
+                }
+            }
+        }
+    }
+    Ok(used)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -274,7 +274,8 @@ async fn speed_sound_has_the_clip_length() {
     // Cached: the same request gives the same file without making it again.
     let before = std::fs::metadata(&wav).unwrap().modified().unwrap();
     assert_eq!(speed_sound(&r, &project).await.unwrap(), wav);
-    assert_eq!(std::fs::metadata(&wav).unwrap().modified().unwrap(), before);
+    // A hit counts as a use: its time moves up, never back.
+    assert!(std::fs::metadata(&wav).unwrap().modified().unwrap() >= before);
     // Another map is another file.
     let other = speed_sound(&req(&src, 0.5, 15, 50, (15, 40)), &project)
         .await

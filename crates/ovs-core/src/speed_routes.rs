@@ -5,9 +5,12 @@
 //!
 //! - `GET /api/speed/reversed?asset=&in=&out=`: the source's frames `[in, out)` backwards, at project fps and 540 p,
 //!   without sound, H.264 (`cache/reversed/<hash>.mp4`). A reversed clip is then a forward map over it. No H.264
-//!   encoder on this machine: `{state: "unavailable"}`, and the preview shows the frame under the playhead.
+//!   encoder on this machine, or a source with transparency: `{state: "unavailable"}`, and the preview shows the frame
+//!   under the playhead.
 //! - `GET /api/speed/sound?sequence=&item=`: the clip's sound through its time map, the very WAV the render uses
 //!   (`cache/speed/<hash>.wav`, [`ovs_render::speed_sound`]), so preview and render sound the same.
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -17,6 +20,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use ovs_media::{MediaError, ReverseOpts, proxy_encoder_args, reverse_range};
 use ovs_project::{AssetKind, Item};
+use ovs_render::speed_media::touch;
 use ovs_render::speed_sound::{SoundReq, speed_sound_path, speed_sound_run};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -31,9 +35,9 @@ type J = ApiResult<Json<Value>>;
 
 /// The reversed proxy's height, as normal proxies.
 const HEIGHT: u32 = 540;
-/// Files of each kind kept in the cache folder (the newest; older ones are made again when asked for).
+/// Files of each kind kept in a cache folder (the newest; older ones are made again when asked for).
 const KEEP: usize = 24;
-/// A file this young is never pruned: a render may be reading it (renders share `cache/speed`).
+/// A file in `cache/speed` this young is never pruned (a render that just made it has not read it yet).
 const MIN_AGE: Duration = Duration::from_secs(600);
 /// The preview job kind (the studio and the tests find them by it).
 pub const KIND: &str = "speed-preview";
@@ -44,9 +48,15 @@ pub fn router() -> Router<AppState> {
         .route("/api/speed/sound", get(sound))
 }
 
-/// Deletes all but the `keep` newest finished `.ext` files in `dir` (a file being written, or younger than `min_age`,
-/// is left alone).
-pub(crate) fn prune(dir: &Path, ext: &str, keep: usize, min_age: Duration) {
+/// Deletes all but the `keep` newest finished `.ext` files in `dir` that are not in `in_use` (by file name). A file
+/// being written, or younger than `min_age`, is left alone too.
+pub(crate) fn prune(
+    dir: &Path,
+    ext: &str,
+    keep: usize,
+    min_age: Duration,
+    in_use: &HashSet<OsString>,
+) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -56,12 +66,10 @@ pub(crate) fn prune(dir: &Path, ext: &str, keep: usize, min_age: Duration) {
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
-            let n = p
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
+            let n = file_name(p);
             n.ends_with(&suffix) && !n.contains(".part")
         })
+        .filter(|p| p.file_name().is_some_and(|n| !in_use.contains(n)))
         .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
         .collect();
     done.sort_by_key(|d| std::cmp::Reverse(d.0));
@@ -70,6 +78,61 @@ pub(crate) fn prune(dir: &Path, ext: &str, keep: usize, min_age: Duration) {
             let _ = std::fs::remove_file(p);
         }
     }
+}
+
+/// Prunes the preview's and the render's speed caches: the newest [`KEEP`] of each kind stay, and so does everything a
+/// clip with speed in the project would use now. Nothing is deleted while a render is live (it makes or reads these
+/// files for as long as it runs).
+pub async fn prune_caches(svc: &ProjectService) {
+    if svc
+        .jobs()
+        .list()
+        .iter()
+        .any(|j| j.kind == "render" && j.state.is_live())
+    {
+        return;
+    }
+    let Ok((dir, state)) = svc.require() else {
+        return;
+    };
+    let mut used = ovs_render::speed_media_in_use(&state, &dir)
+        .await
+        .unwrap_or_default();
+    // A reversed proxy a reversed clip of the project would ask for.
+    for c in state
+        .sequences
+        .values()
+        .flat_map(|q| &q.tracks)
+        .flat_map(|t| &t.items)
+        .filter_map(|i| match i {
+            Item::Clip(c) => Some(c),
+            _ => None,
+        })
+    {
+        if c.speed_map()
+            .and_then(|m| m.try_prepare().ok())
+            .is_some_and(|tm| tm.reverse())
+            && let Some(a) = state.project.assets.get(&c.asset)
+        {
+            let src = source_of(&dir, &a.path);
+            used.insert(dir.join(proxy_rel(&c.asset, &src, c.r#in, c.out, state.project.fps)));
+        }
+    }
+    let names: HashSet<OsString> = used
+        .iter()
+        .filter_map(|p| p.file_name().map(OsString::from))
+        .collect();
+    let (speed, reversed) = (
+        dir.join("cache").join("speed"),
+        dir.join("cache").join("reversed"),
+    );
+    tokio::task::spawn_blocking(move || {
+        prune(&reversed, "mp4", KEEP, Duration::ZERO, &names);
+        prune(&speed, "wav", KEEP, MIN_AGE, &names);
+        prune(&speed, "mkv", KEEP, MIN_AGE, &names);
+    })
+    .await
+    .ok();
 }
 
 fn key_of(parts: &[&str]) -> String {
@@ -90,13 +153,23 @@ fn stamp(p: &Path) -> String {
     format!("{}|{t}", m.len())
 }
 
-/// The live job with this label (one job per file), if any.
-fn live_job(svc: &ProjectService, label: &str) -> Option<String> {
-    svc.jobs()
-        .list()
-        .into_iter()
-        .find(|j| j.kind == KIND && j.label == label && j.state.is_live())
-        .map(|j| j.id)
+/// The media file of an asset as the render names it (`<project>/<path>` with forward slashes), so a cache key made
+/// here is the one the render makes.
+fn source_of(dir: &Path, asset_path: &str) -> PathBuf {
+    PathBuf::from(ovs_render::join_path(&dir.to_string_lossy(), asset_path))
+}
+
+/// Project-relative path of the reversed proxy of `src`'s frames `[from, to)`.
+fn proxy_rel(asset: &str, src: &Path, from: i64, to: i64, fps: f64) -> String {
+    let key = key_of(&[
+        "speed-reversed-proxy-1",
+        asset,
+        &stamp(src),
+        &format!("{from}-{to}"),
+        &fps.to_string(),
+        &HEIGHT.to_string(),
+    ]);
+    format!("cache/reversed/{key}.mp4")
 }
 
 fn file_name(p: &Path) -> String {
@@ -105,17 +178,31 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// An encoder's proxy arguments without their leading `-c:v <encoder>` pair (the reverse routine adds its own).
+fn without_codec(args: Vec<String>) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        if a == "-c:v" {
+            it.next();
+        } else {
+            out.push(a);
+        }
+    }
+    out
+}
+
 /// `?asset=&in=&out=` → the reversed proxy of source frames `[in, out)`.
 async fn reversed(State(app): State<AppState>, uri: axum::http::Uri) -> J {
     let q = Query::of(&uri);
     let asset = q
         .opt_str("asset")?
-        .ok_or_else(|| ApiError::invalid("asset: Required"))?;
+        .ok_or_else(|| ApiError::invalid("asset: the video asset to reverse is required."))?;
     let from = q.int("in", 0, true)?.unwrap_or(0);
     let to = q.int("out", 0, true)?.unwrap_or(0);
     if to <= from {
         return Err(ApiError::invalid(format!(
-            "out: must be above in ({from}), not {to}"
+            "out: the range must end after it starts at frame {from}, but out is {to}."
         )));
     }
     Ok(Json(ask_reversed(&app.svc, &asset, from, to).await?))
@@ -129,55 +216,53 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
         .get(id)
         .ok_or_else(|| ApiError::not_found(format!("asset {id} not found")))?;
     if a.kind != AssetKind::Video {
-        return Err(ApiError::invalid(format!("asset: {id} is not a video")));
+        return Err(ApiError::invalid(format!(
+            "asset: {id} is not a video, so it has no reversed preview."
+        )));
     }
     if to > a.duration_frames {
         return Err(ApiError::invalid(format!(
-            "out: {to} is past the end of {id} ({} frames)",
+            "out: frame {to} is past the end of {id}, which has {} frames.",
             a.duration_frames
         )));
     }
     let fps = state.project.fps;
-    let src = crate::import::resolve(&dir, &a.path);
-    let key = key_of(&[
-        "speed-reversed-proxy-1",
-        id,
-        &stamp(&src),
-        &format!("{from}-{to}"),
-        &fps.to_string(),
-        &HEIGHT.to_string(),
-    ]);
-    let rel = format!("cache/reversed/{key}.mp4");
+    let src = source_of(&dir, &a.path);
+    let rel = proxy_rel(id, &src, from, to, fps);
     let dest = dir.join(&rel);
     if dest.is_file() {
+        touch(&dest);
         return Ok(json!({ "state": "ready", "path": rel }));
     }
-    let label = format!("Reversed preview {key}");
-    if let Some(job) = live_job(svc, &label) {
-        return Ok(json!({ "state": "making", "job": job, "path": rel }));
-    }
-    // Never libx264 (not in OVS's ffmpeg): the machine's H.264 encoder, or no proxy.
+    // Never libx264 (not in OVS's ffmpeg): the machine's H.264 encoder, or no proxy. Found before the job check, so
+    // two requests at once reach the unique add the same way.
     let encoder = ovs_media::detect_encoders()
         .await
-        .map_err(|e| ApiError::invalid(e.to_string()))?
+        .map_err(|e| {
+            ApiError::internal(format!(
+                "OVS could not look up this computer's video encoders: {e}"
+            ))
+        })?
         .h264;
     // A source with transparency has no H.264 form (the preview shows the frame under the playhead too).
     if encoder.is_empty() || a.alpha == Some(true) {
         let why = if a.alpha == Some(true) {
-            "a clip with transparency has no reversed preview"
+            "A clip with transparency has no reversed preview."
         } else {
-            "this computer has no H.264 encoder for a reversed preview"
+            "This computer has no H.264 encoder for a reversed preview."
         };
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let quality: Vec<String> = proxy_encoder_args(&encoder)
-        .map_err(|e| ApiError::invalid(e.to_string()))?
-        .into_iter()
-        .skip(2)
-        .chain(["-g".to_string(), "15".to_string()])
-        .collect();
+    let quality: Vec<String> = without_codec(proxy_encoder_args(&encoder).map_err(|e| {
+        ApiError::internal(format!("OVS has no preview settings for {encoder}: {e}"))
+    })?)
+    .into_iter()
+    .chain(["-g".to_string(), "15".to_string()])
+    .collect();
+    let label = format!("Reversed preview {}", file_name(&dest));
+    let weak = Arc::downgrade(svc);
     let subject = file_name(&src);
-    let job = svc.jobs().add(
+    let (job, _) = svc.jobs().add_unique(
         JobSpec::new(KIND, label, true, move |ctx| async move {
             let mut opts = ReverseOpts::new(fps);
             opts.height = Some(HEIGHT);
@@ -193,8 +278,8 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
                 Err(_) if dest.is_file() => {}
                 Err(e) => return Err(JobError::failed(e)),
             }
-            if let Some(d) = dest.parent() {
-                prune(d, "mp4", KEEP, Duration::ZERO);
+            if let Some(s) = weak.upgrade() {
+                prune_caches(&s).await;
             }
             Ok(json!({ "path": dest.to_string_lossy() }))
         })
@@ -209,10 +294,10 @@ async fn sound(State(app): State<AppState>, uri: axum::http::Uri) -> J {
     let q = Query::of(&uri);
     let sequence = q
         .opt_str("sequence")?
-        .ok_or_else(|| ApiError::invalid("sequence: Required"))?;
+        .ok_or_else(|| ApiError::invalid("sequence: the sequence of the clip is required."))?;
     let item = q
         .opt_str("item")?
-        .ok_or_else(|| ApiError::invalid("item: Required"))?;
+        .ok_or_else(|| ApiError::invalid("item: the clip to make the sound of is required."))?;
     Ok(Json(ask_sound(&app.svc, &sequence, &item)?))
 }
 
@@ -220,12 +305,12 @@ fn ask_sound(svc: &Arc<ProjectService>, sequence: &str, item: &str) -> ApiResult
     let found = svc.find_item(sequence, item)?;
     let Item::Clip(c) = found.item else {
         return Err(ApiError::invalid(format!(
-            "item: {item} is not a video or sound clip"
+            "item: {item} is not a video or sound clip."
         )));
     };
     let map = c
         .speed_map()
-        .ok_or_else(|| ApiError::invalid(format!("item: {item} has no speed")))?;
+        .ok_or_else(|| ApiError::invalid(format!("item: {item} has no speed.")))?;
     let (dir, state) = svc.require()?;
     let a = state
         .project
@@ -234,10 +319,10 @@ fn ask_sound(svc: &Arc<ProjectService>, sequence: &str, item: &str) -> ApiResult
         .ok_or_else(|| ApiError::not_found(format!("asset {} not found", c.asset)))?;
     if !a.has_audio {
         return Err(ApiError::invalid(format!(
-            "item: {item} has no sound to play at its speed"
+            "item: {item} has no sound to play at its speed."
         )));
     }
-    let src = crate::import::resolve(&dir, &a.path);
+    let src = source_of(&dir, &a.path);
     let req = SoundReq {
         src: src.clone(),
         map,
@@ -247,21 +332,22 @@ fn ask_sound(svc: &Arc<ProjectService>, sequence: &str, item: &str) -> ApiResult
         range: (c.r#in, c.out),
     };
     // The render's file: the same request, the same cache key.
-    let dest = speed_sound_path(&req, &dir).map_err(|e| ApiError::invalid(format!("item: {e}")))?;
+    let dest = speed_sound_path(&req, &dir).map_err(|e| {
+        ApiError::invalid(format!("item: {item} cannot be played at its speed: {e}"))
+    })?;
     let rel = dest
         .strip_prefix(&dir)
         .map(|r| r.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|_| dest.to_string_lossy().into_owned());
     if dest.is_file() {
+        touch(&dest);
         return Ok(json!({ "state": "ready", "path": rel }));
     }
     let label = format!("Speed sound {}", file_name(&dest));
-    if let Some(job) = live_job(svc, &label) {
-        return Ok(json!({ "state": "making", "job": job, "path": rel }));
-    }
     let len = req.len;
     let project_dir = dir.clone();
-    let job = svc.jobs().add(
+    let weak = Arc::downgrade(svc);
+    let (job, _) = svc.jobs().add_unique(
         JobSpec::new(KIND, label, false, move |ctx| async move {
             let cancel = ctx.cancel_token();
             let c = ctx.clone();
@@ -275,8 +361,8 @@ fn ask_sound(svc: &Arc<ProjectService>, sequence: &str, item: &str) -> ApiResult
                 Err(_) if dest.is_file() => dest.clone(),
                 Err(e) => return Err(JobError::failed(e)),
             };
-            if let Some(d) = file.parent() {
-                prune(d, "wav", KEEP, MIN_AGE);
+            if let Some(s) = weak.upgrade() {
+                prune_caches(&s).await;
             }
             Ok(json!({ "path": file.to_string_lossy() }))
         })
@@ -291,31 +377,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prune_keeps_the_newest_finished_files_of_its_kind() {
+    fn prune_keeps_the_newest_finished_files_of_its_kind_and_whatever_is_in_use() {
         let d = std::env::temp_dir().join(format!("ovs-prune-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let t0 = SystemTime::now() - Duration::from_secs(1000);
-        for (i, n) in ["a.wav", "b.wav", "c.wav", "d.mkv", "e.part-1.wav"]
+        for (i, n) in ["a.wav", "b.wav", "c.wav", "d.mkv", "e.part-1.wav", "f.wav"]
             .iter()
             .enumerate()
         {
             let f = std::fs::File::create(d.join(n)).unwrap();
             f.set_modified(t0 + Duration::from_secs(i as u64)).unwrap();
         }
-        // The two newest (b, c) stay; the part file and the other kind are not touched.
-        prune(&d, "wav", 2, Duration::from_secs(10));
+        let used: HashSet<OsString> = ["a.wav".into()].into();
+        // a is the oldest but in use; of the rest the two newest (c, f) stay.
+        prune(&d, "wav", 2, Duration::from_secs(10), &used);
         let mut left: Vec<String> = std::fs::read_dir(&d)
             .unwrap()
             .flatten()
             .map(|e| file_name(&e.path()))
             .collect();
         left.sort();
-        assert_eq!(left, ["b.wav", "c.wav", "d.mkv", "e.part-1.wav"]);
-        // Nothing older than the limit is deleted when all are younger than the minimum age.
-        prune(&d, "wav", 0, Duration::from_secs(100_000));
-        assert!(d.join("b.wav").is_file());
-        prune(&d, "wav", 0, Duration::ZERO);
-        assert!(!d.join("b.wav").is_file() && d.join("d.mkv").is_file());
+        assert_eq!(left, ["a.wav", "c.wav", "d.mkv", "e.part-1.wav", "f.wav"]);
+        // Nothing is deleted while every file is younger than the minimum age.
+        prune(&d, "wav", 0, Duration::from_secs(100_000), &used);
+        assert!(d.join("c.wav").is_file());
+        prune(&d, "wav", 0, Duration::ZERO, &used);
+        assert!(d.join("a.wav").is_file());
+        assert!(!d.join("c.wav").is_file() && d.join("d.mkv").is_file());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_codec_pair_is_taken_out_by_name() {
+        let a = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "28"].map(String::from);
+        assert_eq!(
+            without_codec(a.to_vec()),
+            ["-preset", "p4", "-cq", "28"].map(String::from)
+        );
+        // Not by position.
+        let b = ["-preset", "x", "-c:v", "libopenh264"].map(String::from);
+        assert_eq!(
+            without_codec(b.to_vec()),
+            ["-preset", "x"].map(String::from)
+        );
     }
 }

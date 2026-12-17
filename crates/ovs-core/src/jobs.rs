@@ -412,6 +412,17 @@ impl Jobs {
     /// Queues a job (it starts at once when its lane has room) and returns its queued snapshot. Must be called
     /// inside a tokio runtime.
     pub fn add(&self, spec: JobSpec) -> Job {
+        self.add_with(spec, false).0
+    }
+
+    /// [`add`](Self::add), unless a live (queued or running) job of the same kind and label exists: that job comes
+    /// back with `false`. The check and the add happen under one lock, so two requests for the same file at once start
+    /// one job.
+    pub fn add_unique(&self, spec: JobSpec) -> (Job, bool) {
+        self.add_with(spec, true)
+    }
+
+    fn add_with(&self, spec: JobSpec, unique: bool) -> (Job, bool) {
         let lane = spec.lane.clone().unwrap_or_else(|| {
             if spec.gpu {
                 LANE_GPU.to_string()
@@ -441,6 +452,15 @@ impl Jobs {
         };
         let snapshot = job.clone();
         let mut g = self.lock();
+        if unique
+            && let Some(e) = g.entries.values().find(|e| {
+                e.job.kind == snapshot.kind
+                    && e.job.label == snapshot.label
+                    && e.job.state.is_live()
+            })
+        {
+            return (e.job.clone(), false);
+        }
         let known = g.lanes.contains_key(&lane);
         g.entries.insert(
             job.id.clone(),
@@ -461,7 +481,7 @@ impl Jobs {
             e.job.error = Some(format!("unknown job lane {lane}"));
             self.finish(&mut g, &snapshot.id, JobState::Failed);
         }
-        snapshot
+        (snapshot, true)
     }
 
     /// A queued job ends `cancelled` without running; a running one gets its token cancelled.

@@ -77,5 +77,6 @@ async fn reversed_file_is_the_range_backwards_and_cached() {
             .unwrap(),
         rev
     );
-    assert_eq!(std::fs::metadata(&rev).unwrap().modified().unwrap(), before);
+    // A hit is not made again (the same bytes) but counts as a use: its time moves up, never back.
+    assert!(std::fs::metadata(&rev).unwrap().modified().unwrap() >= before);
 }

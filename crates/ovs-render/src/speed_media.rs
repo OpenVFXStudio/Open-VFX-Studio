@@ -136,6 +136,7 @@ pub async fn reversed_file_run(
         quality,
     } = reversed_dest(src, range, fps, alpha, project_dir).await?;
     if tokio::fs::try_exists(&dest).await? {
+        touch(&dest);
         return Ok(dest);
     }
     let mut opts = ReverseOpts::new(fps);
@@ -170,6 +171,27 @@ pub fn frame_pts(shown: &[i64], first: i64) -> Vec<i64> {
         out.push(t as i64);
     }
     out
+}
+
+/// Where [`reversed_file`] keeps (or would keep) the intermediate for these arguments.
+pub async fn reversed_path(
+    src: &Path,
+    range: (i64, i64),
+    fps: f64,
+    alpha: bool,
+    project_dir: &Path,
+) -> Result<PathBuf, RenderError> {
+    Ok(reversed_dest(src, range, fps, alpha, project_dir)
+        .await?
+        .dest)
+}
+
+/// Marks a cached file as used now (its modification time), so pruning the least recently used is real. A file that
+/// cannot be touched (read-only, gone) is left as it is.
+pub fn touch(path: &Path) {
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = f.set_modified(std::time::SystemTime::now());
+    }
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use common::*;
+use ovs_core::JobSpec;
 use serde_json::{Value, json};
 
 struct Speed {
@@ -76,12 +77,21 @@ async fn setup() -> Speed {
     };
     let mut plain = item("plain", false);
     plain["start"] = json!(100);
+    // Backwards over source 0..32 (speed frame 0 shows source frame 31).
+    let mut back = item("back", false);
+    back["start"] = json!(200);
+    back["speed"] = json!(-1);
+    back["speedFrom"] = json!(32);
+    back["duration"] = json!(32);
     let add = core
         .post(
             "/api/ops",
             json!({ "actor": human(), "ops": [
                 { "op": "addItem", "sequence": seq, "track": v1, "item": item("half", true) },
                 { "op": "addItem", "sequence": seq, "track": v1, "item": plain },
+                { "op": "addItem", "sequence": seq, "track": v1, "item": back },
+                { "op": "addAsset", "asset": { "id": "alpha1", "path": "generated/v/코드 coded.mp4", "kind": "video", "durationFrames": 64,
+                    "srcFps": 30, "width": 320, "height": 180, "hasAudio": false, "alpha": true, "vfr": false, "proxy": null, "meta": {} } },
             ] }),
         )
         .await;
@@ -223,8 +233,8 @@ async fn the_preview_sound_is_the_renders_cached_file() {
     let r = s.core.get(&url).await.json();
     let path = r["path"].as_str().unwrap().to_string();
     let p = s.core.get("/api/project").await.json();
-    let src = ovs_core::import::resolve(
-        &s.dir,
+    let src = asset_src(
+        &s,
         p["project"]["assets"][&s.asset]["path"].as_str().unwrap(),
     );
     let req = ovs_render::speed_sound::SoundReq {
@@ -280,4 +290,163 @@ async fn a_bad_sound_request_names_its_field() {
     .await;
     assert_eq!(speed_jobs(&s).await, 0);
     let _ = &s.v1;
+}
+
+/// The media file as the render names it (forward slashes), which its cache keys are made from.
+fn asset_src(s: &Speed, asset_path: &str) -> PathBuf {
+    PathBuf::from(ovs_render::join_path(&s.dir.to_string_lossy(), asset_path))
+}
+
+fn age(path: &std::path::Path, secs: u64) {
+    let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(secs))
+        .unwrap();
+}
+
+/// `n` old fake files `<name><i>.<ext>` in `dir`, all older than the pruning grace.
+fn fakes(dir: &std::path::Path, ext: &str, n: usize) -> Vec<PathBuf> {
+    std::fs::create_dir_all(dir).unwrap();
+    (0..n)
+        .map(|i| {
+            let p = dir.join(format!("fake{i:02}.{ext}"));
+            std::fs::write(&p, b"x").unwrap();
+            age(&p, 5000 + i as u64);
+            p
+        })
+        .collect()
+}
+
+fn count(dir: &std::path::Path, ext: &str) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == ext))
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_requests_at_once_start_one_job() {
+    let s = setup().await;
+    let ru = reversed_url(&s.asset, "2", "30");
+    let (a, b) = tokio::join!(s.core.get(&ru), s.core.get(&ru),);
+    let (a, b) = (a.json(), b.json());
+    assert_eq!(
+        (a["state"].as_str(), b["state"].as_str()),
+        (Some("making"), Some("making"))
+    );
+    assert_eq!(a["job"], b["job"]);
+    let url = format!("/api/speed/sound?sequence={}&item=half", s.seq);
+    let (c, d) = tokio::join!(s.core.get(&url), s.core.get(&url));
+    assert_eq!(c.json()["job"], d.json()["job"]);
+    assert_eq!(speed_jobs(&s).await, 2);
+}
+
+/// No H.264 encoder cannot be made up here, so the transparent source branch of `unavailable` is the one tried.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_with_transparency_has_no_reversed_preview() {
+    let s = setup().await;
+    let r = s.core.get(&reversed_url("alpha1", "0", "30")).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = r.json();
+    assert_eq!(r["state"], "unavailable", "{r}");
+    assert!(r["message"].as_str().unwrap().ends_with('.'));
+    assert_eq!(speed_jobs(&s).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pruning_leaves_what_a_speed_clip_of_the_project_uses() {
+    let s = setup().await;
+    let svc = s.core.handle().service().clone();
+    let (speed, rev) = (s.dir.join("cache/speed"), s.dir.join("cache/reversed"));
+    // The sound of clip `half`, the reversed proxy and the render's reversed intermediate of clip `back`.
+    let sound = s
+        .core
+        .get(&format!("/api/speed/sound?sequence={}&item=half", s.seq))
+        .await
+        .json();
+    job_done(&s, sound["job"].as_str().unwrap()).await;
+    let proxy = s.core.get(&reversed_url(&s.asset, "0", "32")).await.json();
+    job_done(&s, proxy["job"].as_str().unwrap()).await;
+    let p = s.core.get("/api/project").await.json();
+    let src = asset_src(
+        &s,
+        p["project"]["assets"][&s.asset]["path"].as_str().unwrap(),
+    );
+    let mkv = ovs_render::speed_media::reversed_path(&src, (0, 32), 30.0, false, &s.dir)
+        .await
+        .unwrap();
+    std::fs::write(&mkv, b"x").unwrap();
+    let wav = s.dir.join(sound["path"].as_str().unwrap());
+    let mp4 = s.dir.join(proxy["path"].as_str().unwrap());
+    // Each of them the oldest of 30 others of its kind.
+    fakes(&speed, "wav", 30);
+    fakes(&speed, "mkv", 30);
+    fakes(&rev, "mp4", 30);
+    for f in [&wav, &mkv, &mp4] {
+        age(f, 100_000);
+    }
+    // While a render runs nothing is pruned.
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let render = svc.jobs().add(JobSpec::new(
+        "render",
+        "Render",
+        true,
+        move |_| async move {
+            let _ = rx.await;
+            Ok(json!({}))
+        },
+    ));
+    ovs_core::speed_routes::prune_caches(&svc).await;
+    assert_eq!(
+        (
+            count(&speed, "wav"),
+            count(&speed, "mkv"),
+            count(&rev, "mp4")
+        ),
+        (31, 31, 31)
+    );
+    tx.send(()).unwrap();
+    job_done(&s, &render.id).await;
+    // Afterwards: the newest 24 others of each kind, and what the project's clips use.
+    ovs_core::speed_routes::prune_caches(&svc).await;
+    assert_eq!(
+        (
+            count(&speed, "wav"),
+            count(&speed, "mkv"),
+            count(&rev, "mp4")
+        ),
+        (25, 25, 25)
+    );
+    assert!(wav.is_file() && mkv.is_file() && mp4.is_file());
+    // A clip that no longer has speed no longer protects its sound.
+    let del = s
+        .core
+        .post(
+            "/api/ops",
+            json!({ "actor": human(), "ops": [{ "op": "deleteItem", "sequence": s.seq, "item": "half" }] }),
+        )
+        .await;
+    assert_eq!(del.status, 200, "{}", del.text());
+    ovs_core::speed_routes::prune_caches(&svc).await;
+    assert!(!wav.is_file(), "an unused old file goes");
+    assert!(mkv.is_file() && mp4.is_file());
+}
+
+/// Asking for a file that is cached counts as using it: its modification time moves up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cache_hit_marks_the_file_used() {
+    let s = setup().await;
+    let url = format!("/api/speed/sound?sequence={}&item=half", s.seq);
+    let r = s.core.get(&url).await.json();
+    job_done(&s, r["job"].as_str().unwrap()).await;
+    let wav = s.dir.join(r["path"].as_str().unwrap());
+    age(&wav, 100_000);
+    assert_eq!(s.core.get(&url).await.json()["state"], "ready");
+    let age_now = std::fs::metadata(&wav)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .elapsed()
+        .unwrap();
+    assert!(age_now < Duration::from_secs(60), "{age_now:?}");
 }

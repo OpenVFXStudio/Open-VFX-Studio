@@ -680,6 +680,7 @@ pub async fn speed_sound_run(
 ) -> Result<PathBuf, RenderError> {
     let (dest, tm) = sound_dest(req, project_dir)?;
     if tokio::fs::try_exists(&dest).await? {
+        crate::speed_media::touch(&dest);
         return Ok(dest);
     }
     let report = Report(on_progress.map(|f| Arc::new(Mutex::new(f))));
