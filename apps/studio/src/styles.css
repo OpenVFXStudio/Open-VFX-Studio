@@ -487,8 +487,19 @@ textarea {
 .panel.preview {
   grid-area: preview;
 }
-.panel.side {
+/* The right column (Layout.tsx SideColumn, DESIGN.md §4): the tabs card over the Properties card, the gap between them
+ * resizes them. The tabs card takes what the Properties card leaves; neither ever moves the preview or the timeline. */
+.side-column {
   grid-area: side;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  --props-head: 44px;
+  --props-min: 120px;
+}
+.panel.side {
+  flex: 1 1 0;
+  min-height: 160px;
   overflow: clip;
 }
 .panel.timeline {
@@ -504,23 +515,31 @@ textarea {
 /* A scroll area (DESIGN.md §4): 12 px at both ends, plus room at the end for the agent orb while it sits over the end
  * of the side panel (AgentDock sets --orb-top: how high the orb's top stands over the window's bottom; the panel ends
  * 8 px above it), so the last row ends 12 px above the orb. The gutter keeps rows still when a scrollbar comes. */
-.tab-body {
+.tab-body,
+.props-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
   /* The scrollbar's kept room counts toward the right side's 12 px, so content sits as far from both sides. */
   padding-inline: 12px calc(12px - var(--scrollbar));
-  --scroll-end: max(0px, calc(var(--orb-top, 0px) - 8px));
   scrollbar-gutter: stable;
+}
+/* The orb sits over the column's end: over the Properties card, or over the tabs card's end when that card is folded
+ * to its header (the room left is what stands above the header and the gap). */
+.props-body {
+  --scroll-end: max(0px, calc(var(--orb-top, 0px) - 8px));
+}
+.side-column.props-shut .tab-body {
+  --scroll-end: max(0px, calc(var(--orb-top, 0px) - 16px - var(--props-head)));
 }
 .tabs {
   display: flex;
-  /* Seven tabs: names stay on one line; a narrow panel scrolls them sideways. */
+  /* Names stay on one line; a narrow panel would scroll them sideways. */
   overflow-x: auto;
   scrollbar-width: none;
 }
 .tabs button {
-  /* Seven names fit the 380 px panel in English and Korean; extra room spreads between them. */
+  /* Six names fit the 380 px panel in English and Korean; extra room spreads between them. */
   white-space: nowrap;
   flex: 1 0 auto;
   color: var(--ink-2);
@@ -2583,12 +2602,149 @@ button.primary:disabled {
   flex-basis: 100%;
 }
 
-/* The Properties tab: a row per value (label, slider, number field in the mono face, ‹ key diamond ›). */
+/* The Properties section (PropertiesCard.tsx): its own card under the tabs, its header always there, its body the only
+ * part that scrolls. It grows and shrinks in place (the fold, the split); the tabs card above takes the rest. */
+.panel.props {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 calc(var(--props-share) * (100% - 8px));
+  min-height: var(--props-min);
+  overflow: clip;
+  transition: flex-basis var(--dur-base) var(--ease-out), min-height var(--dur-base) var(--ease-out);
+}
+.panel.props.shut {
+  flex-basis: var(--props-head);
+  min-height: var(--props-head);
+}
+.side-column.resizing .panel.props {
+  transition: none;
+}
+/* The gap between the two cards: drag it (or the arrow keys on it) to share the column; a small grabber shows on hover. */
+.side-split {
+  position: relative;
+  flex: none;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+.side-split::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--glass-line);
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+.side-split:hover::after,
+.side-split:focus-visible::after,
+.side-column.resizing .side-split::after {
+  opacity: 1;
+}
+.side-split:focus-visible::after {
+  background: var(--brand);
+}
+.side-split[aria-disabled='true'] {
+  cursor: default;
+}
+.side-split[aria-disabled='true']::after {
+  opacity: 0;
+}
+.props-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--props-head);
+  padding-inline: var(--sp-1) var(--sp-3);
+}
+.panel.props:not(.shut) .props-head {
+  box-shadow: inset 0 -1px 0 var(--glass-line);
+}
+/* The header is the fold's button: chevron, the section's name, what it shows. */
+.props-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: var(--r-pill);
+  background: none;
+  box-shadow: none;
+  text-align: start;
+}
+.props-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.panel.props.shut .props-chevron {
+  transform: rotate(-90deg);
+}
+.props-title {
+  flex: none;
+  font-size: var(--fs-title);
+  font-weight: 600;
+  color: var(--ink);
+}
+.props-what {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The playhead is not on the item: its keyed rows are greyed; said once here, never as a line under each row. */
+.props-off {
+  flex: none;
+  padding: 1px var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  font-size: var(--fs-tiny);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.props-body:has(.empty-state) {
+  display: flex;
+  flex-direction: column;
+}
+.props-body .empty-state {
+  margin-block: auto;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+.props-body .empty-icon {
+  width: 44px;
+  height: 44px;
+}
+.props-body .empty-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* A row per value: label, slider, number field in the mono face with its unit, ‹ key diamond ›. Every row has the
+ * same columns, so labels, sliders, fields and keys line up down the section (and in the effects' cards). */
 .props-panel {
+  --prop-label: 84px;
+  --prop-field: 84px;
+  --prop-unit: 20px;
   display: flex;
   flex-direction: column;
   gap: var(--sp-5);
-  padding: var(--sp-3);
 }
 .props-panel section {
   display: flex;
@@ -2597,6 +2753,7 @@ button.primary:disabled {
 }
 .props-panel h3 {
   margin: 0 0 var(--sp-1);
+  font-weight: 600;
   font-size: var(--fs-small);
   color: var(--ink-2);
   text-transform: uppercase;
@@ -2604,9 +2761,10 @@ button.primary:disabled {
 }
 .prop-row {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) 76px auto;
+  grid-template-columns: var(--prop-label) minmax(0, 1fr) var(--prop-field) auto;
   align-items: center;
   gap: var(--sp-2);
+  min-height: 28px;
 }
 .prop-label {
   overflow: hidden;
@@ -2635,8 +2793,10 @@ button.primary:disabled {
   text-align: right;
 }
 .prop-unit {
-  /* The number field gives way, never the unit ("px", "dB", "/s" on one line in Korean too). */
+  /* The number field gives way, never the unit ("px", "dB", "/s" on one line in Korean too); its room is the same in
+   * every row, unit or none, so the fields end at one line. */
   flex: none;
+  width: var(--prop-unit);
   white-space: nowrap;
   font-size: var(--fs-tiny);
   color: var(--ink-3);
@@ -2657,13 +2817,6 @@ button.primary:disabled {
 }
 .prop-keys button:disabled {
   opacity: 0.35;
-}
-/* Why a keyed value is greyed out: under its row, across it. */
-.prop-hint {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: var(--fs-small);
-  color: var(--ink-3);
 }
 /* Hollow: no key at the playhead. Filled emerald: a key there. */
 .key-diamond svg {

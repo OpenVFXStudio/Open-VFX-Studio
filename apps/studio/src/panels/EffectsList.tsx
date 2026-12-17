@@ -1,4 +1,4 @@
-// The Effects section of the Properties tab (stage 1 of Open-VFX-Studio-dev
+// The Effects section of the Properties section (stage 1 of Open-VFX-Studio-dev
 // specs/2026-12-17-effects-keyframes-speed-design.md): a clip's built-in effects (shake, zoom punch, push-in, flash)
 // in one list, in order: drag the handle (or use the arrow keys on it) to reorder, switch on and off, remove; each
 // effect's settings under it; Add effect at the end. An effect's defaults and keys always come from the core's one

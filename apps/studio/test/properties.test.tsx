@@ -1,4 +1,4 @@
-// The Properties tab (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
+// The Properties section (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
 // clip's or scene's transform, colour and sound, each keyframable value with a key diamond at the playhead.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -58,7 +58,7 @@ describe('editKeyed and toggleKey', () => {
   })
 })
 
-describe('Properties tab', () => {
+describe('Properties section', () => {
   it('asks for a selection when nothing it can show is selected', () => {
     useStudio.setState({ selection: [] })
     render(<PropertiesPanel />)
@@ -179,15 +179,25 @@ describe('Properties tab', () => {
     expect(field('x').disabled).toBe(true)
     expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(true)
     expect(field('x').value).toBe('0')
-    // Said under the row, and tied to its controls for screen readers.
+    // Tied to its controls for screen readers; not a line under the row, so rows never grow while the playhead runs
+    // off the clip (the section's header says it once).
     const hint = screen.getByText('Move the playhead onto it to change it.')
     expect(field('x').getAttribute('aria-describedby')).toBe(hint.id)
+    expect(hint.classList.contains('sr-only')).toBe(true)
     expect(field('y').getAttribute('aria-describedby')).toBeNull()
     expect(field('y').disabled).toBe(false)
     expect((screen.getByTestId('prop-y-key') as HTMLButtonElement).disabled).toBe(true)
     // The next key is still a jump away.
     fireEvent.click(screen.getByTestId('prop-x-next'))
     expect(useStudio.getState().playhead).toBe(110)
+  })
+
+  it('every row keeps the room of a unit, so all number fields line up, with or without one', () => {
+    render(<PropertiesPanel />)
+    const rows = [...document.querySelectorAll('.prop-row')]
+    expect(rows.length).toBeGreaterThan(10)
+    for (const r of rows) expect(r.querySelectorAll('.prop-number > .prop-unit').length).toBe(1)
+    expect(within(screen.getByRole('group', { name: 'Exposure' })).queryByText('%')).toBeNull()
   })
 
   it('colour rows only for clips with a picture; sound only for clips with sound', () => {

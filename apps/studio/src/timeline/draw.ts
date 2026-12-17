@@ -111,7 +111,7 @@ export interface Palette {
   caption: string
   sequence: string
   blur: string
-  /** A key diamond on the selected item: the accent, as in the Properties tab. */
+  /** A key diamond on the selected item: the accent, as in the Properties section. */
   key: string
 }
 export const DARK_PALETTE: Palette = {

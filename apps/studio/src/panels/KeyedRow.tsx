@@ -1,4 +1,4 @@
-// One keyframable value in the Properties tab: label, slider, number field, the key diamond and ‹ › to the previous /
+// One keyframable value in the Properties section: label, slider, number field, the key diamond and ‹ › to the previous /
 // next key (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md). The row shows the
 // value at the playhead; a change there is one undoable edit: a plain number stays plain, a keyed one gets or moves its
 // key at the playhead. Frames here are the item's own key time (itemKeyFrame), never timeline frames.
@@ -166,7 +166,8 @@ export function KeyedRow(p: KeyedRowProps) {
           }}
           onBlur={commitText}
         />
-        {p.unit && <span className="prop-unit">{p.unit}</span>}
+        {/* Always there, empty without a unit, so every row's field ends at the same place. */}
+        <span className="prop-unit">{p.unit ?? ''}</span>
       </span>
       {p.keys === false ? (
         <span className="prop-keys prop-keys-none" aria-hidden="true" />
@@ -210,10 +211,12 @@ export function KeyedRow(p: KeyedRowProps) {
           </button>
         </span>
       )}
+      {/* For screen readers only: a line under the row would make rows grow and shrink while the playhead runs on and
+          off the item. The section's header says it once (PropertiesCard). */}
       {offItem && (
-        <p id={hintId} className="prop-hint">
+        <span id={hintId} className="sr-only">
           {m.properties.keysOffClip}
-        </p>
+        </span>
       )}
     </div>
   )

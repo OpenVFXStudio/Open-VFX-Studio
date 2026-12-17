@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useReducer, useRef } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 // Studio layout (stable test ids):
-//   preview-panel (top-left), side-panel (the right side, full height: Media / Properties / Generate / VFX / Comments / History / Jobs),
-//   timeline-panel (under the preview only).
+//   preview-panel (top-left), side-column (the right side, full height): side-panel (Media / Generate / VFX / Comments /
+//   History / Jobs) over properties-panel (the Properties section, its own card), timeline-panel (under the preview only).
 //   With no project open: the welcome screen instead.
 import { perform, startAction } from '../actions'
 import { useT } from '../i18n'
+import { readKept, writeKept } from '../kept'
 import { useStudio, type SideTab } from '../store'
 import { openStyle } from '../styles'
 import { Preview } from '../preview/Preview'
@@ -19,7 +20,7 @@ import { HistoryPanel } from './HistoryPanel'
 import { JobsPanel } from './JobsPanel'
 import { MediaPanel } from './MediaPanel'
 import { MenuBar } from './MenuBar'
-import { PropertiesPanel } from './PropertiesPanel'
+import { PROPERTIES_ID, PropertiesCard } from './PropertiesCard'
 import { PathPrompt } from './PathPrompt'
 import { ModelApprovals } from './ModelApprovals'
 import { RecoveryNotice } from './RecoveryNotice'
@@ -105,7 +106,6 @@ function RecordingTimer() {
 
 const TABS: { id: SideTab; label: keyof ReturnType<typeof useT>['tabs'] }[] = [
   { id: 'media', label: 'media' },
-  { id: 'properties', label: 'properties' },
   { id: 'generate', label: 'generate' },
   { id: 'vfx', label: 'vfx' },
   { id: 'edits', label: 'comments' },
@@ -148,9 +148,95 @@ function SidePanel() {
         ))}
       </div>
       <div key={tab} role="tabpanel" data-testid={`tab-panel-${tab}`} className="tab-body scroll-area">
-        {tab === 'media' ? <MediaPanel /> : tab === 'properties' ? <PropertiesPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
+        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
       </div>
     </aside>
+  )
+}
+
+const SHARE_KEY = 'ovs.properties.share'
+const OPEN_KEY = 'ovs.properties.open'
+/** The Properties card's share of the right column: its first size, its limits, one arrow key's step. */
+const SHARE = { first: 0.5, min: 0.2, max: 0.8, step: 0.05 }
+const clampShare = (v: number) => Math.round(Math.min(SHARE.max, Math.max(SHARE.min, v)) * 100) / 100
+const keptShare = () => {
+  const v = Number(readKept(SHARE_KEY) || NaN)
+  return Number.isFinite(v) ? clampShare(v) : SHARE.first
+}
+
+/** The right column (DESIGN.md §4): the side panel's tabs over the Properties section, two cards with a gap between
+ *  that resizes them (drag it, or the arrow keys on it; a double click gives back the first size). The Properties card
+ *  folds to its header. Nothing here moves the preview or the timeline; the split and the fold are kept. */
+function SideColumn() {
+  const m = useT()
+  const [share, setShare] = useState(keptShare)
+  const [open, setOpen] = useState(() => readKept(OPEN_KEY) !== '0')
+  const [resizing, setResizing] = useState(false)
+  const column = useRef<HTMLDivElement>(null)
+  const drag = useRef(false)
+  const put = (v: number) => {
+    const next = clampShare(v)
+    setShare(next)
+    writeKept(SHARE_KEY, String(next))
+  }
+  const fromPointer = (y: number) => {
+    const r = column.current?.getBoundingClientRect()
+    // The card's top follows the pointer, which holds the middle of the 8 px gap.
+    if (r && r.height > 8) put((r.bottom - y - 4) / (r.height - 8))
+  }
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!open || e.button !== 0) return
+    drag.current = true
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    setResizing(true)
+  }
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current) fromPointer(e.clientY)
+  }
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return
+    fromPointer(e.clientY)
+    drag.current = false
+    setResizing(false)
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return
+    const d = e.key === 'ArrowUp' ? SHARE.step : e.key === 'ArrowDown' ? -SHARE.step : null
+    if (d === null) return
+    e.preventDefault()
+    put(share + d)
+  }
+  const toggle = () => {
+    writeKept(OPEN_KEY, open ? '0' : '1')
+    setOpen(!open)
+  }
+  const cls = ['side-column', open ? '' : 'props-shut', resizing ? 'resizing' : ''].filter(Boolean).join(' ')
+  return (
+    <div data-testid="side-column" className={cls} ref={column} style={{ '--props-share': String(share) } as CSSProperties}>
+      <SidePanel />
+      <div
+        role="separator"
+        className="side-split"
+        aria-orientation="horizontal"
+        aria-label={m.properties.resize}
+        aria-controls={PROPERTIES_ID}
+        aria-valuemin={SHARE.min * 100}
+        aria-valuemax={SHARE.max * 100}
+        aria-valuenow={Math.round(share * 100)}
+        aria-disabled={!open}
+        tabIndex={open ? 0 : -1}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          drag.current = false
+          setResizing(false)
+        }}
+        onKeyDown={onKeyDown}
+        onDoubleClick={() => open && put(SHARE.first)}
+      />
+      <PropertiesCard open={open} onToggle={toggle} />
+    </div>
   )
 }
 
@@ -223,7 +309,7 @@ export function Layout() {
         <section data-testid="preview-panel" className={`panel preview${working ? ' agent-working' : ''}`}>
           <Preview />
         </section>
-        <SidePanel />
+        <SideColumn />
         <section data-testid="timeline-panel" className="panel timeline">
           <AgentWorkBar />
           <Timeline />

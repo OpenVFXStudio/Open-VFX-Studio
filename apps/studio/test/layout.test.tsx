@@ -13,9 +13,9 @@ describe('studio layout', () => {
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     render(<Layout />)
     for (const id of ['preview-panel', 'side-panel', 'timeline-panel', 'project-bar']) expect(screen.getByTestId(id)).toBeTruthy()
-    for (const t of ['media', 'properties', 'edits', 'history', 'jobs']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
-    // Properties comes right after Media.
-    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-properties', 'tab-generate', 'tab-vfx', 'tab-edits', 'tab-history', 'tab-jobs'])
+    for (const t of ['media', 'edits', 'history', 'jobs']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
+    // Six tabs: Properties has its own card under them (properties-card.test.tsx).
+    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-generate', 'tab-vfx', 'tab-edits', 'tab-history', 'tab-jobs'])
     expect(screen.getByTestId('btn-render')).toBeTruthy()
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Help'])
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
@@ -36,7 +36,7 @@ describe('studio layout', () => {
     expect(rule('.grid')).toMatch(/grid-template-areas:\s*'preview side'\s*'timeline side'/)
     expect(rule('.grid')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) 260px/)
     expect(rule('.panel.preview')).toMatch(/grid-area:\s*preview/)
-    expect(rule('.panel.side')).toMatch(/grid-area:\s*side/)
+    expect(rule('.side-column')).toMatch(/grid-area:\s*side/)
     expect(rule('.panel.timeline')).toMatch(/grid-area:\s*timeline/)
     // Nothing else puts the timeline across both columns.
     expect(css).not.toMatch(/\.timeline\s*\{[^}]*grid-column/)
@@ -48,7 +48,7 @@ describe('studio layout', () => {
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     render(<Layout />)
     const grid = document.querySelector('main.grid')!
-    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-panel', 'timeline-panel'])
+    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-column', 'timeline-panel'])
     expect(screen.getByTestId('side-panel').classList.contains('side')).toBe(true)
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
   })

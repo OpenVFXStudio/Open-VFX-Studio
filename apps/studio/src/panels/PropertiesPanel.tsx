@@ -1,4 +1,4 @@
-// The Properties tab (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
+// The Properties section (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
 // clip's or scene's transform, a clip's colour, effects (EffectsList) and sound, each keyframable value a KeyedRow at
 // the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.

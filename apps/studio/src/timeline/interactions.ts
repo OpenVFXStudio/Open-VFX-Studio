@@ -74,7 +74,7 @@ export function deleteOps(sequence: string, tracks: readonly Track[], selection:
 }
 
 /**
- * Volume slider: only clips carry volumeDb. As in the Properties tab, a keyed volume gets its key at the playhead (never
+ * Volume slider: only clips carry volumeDb. As in the Properties section, a keyed volume gets its key at the playhead (never
  * flattened); with the playhead off that clip there is no frame to key, so it is left alone.
  */
 export function volumeOps(sequence: string, tracks: readonly Track[], selection: readonly string[], volumeDb: number, playhead: number): Op[] {

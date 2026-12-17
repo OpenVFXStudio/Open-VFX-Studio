@@ -378,7 +378,7 @@ export function Timeline() {
     const want = new Set(selection)
     return tracks.flatMap((t) => t.items).filter((i) => want.has(i.id) && i.type === 'clip')
   }, [tracks, selection])
-  // The first selected clip's volume at the playhead. A keyed volume is keyed there (as in the Properties tab); off
+  // The first selected clip's volume at the playhead. A keyed volume is keyed there (as in the Properties section); off
   // its clip there is no frame to key, so when no selected clip can take the change the slider waits.
   const first = selectedClips[0]
   const volume = first?.type === 'clip' ? valueAt(first.volumeDb, itemKeyFrame(first, playhead - first.start)) : 0

@@ -82,7 +82,7 @@ describe('side panel tabs', () => {
       expect(thumb.style.getPropertyValue('--x')).toBe('4px')
       expect(thumb.style.getPropertyValue('--w')).toBe('80px')
       fireEvent.click(screen.getByTestId('tab-vfx'))
-      expect(thumb.style.getPropertyValue('--x')).toBe(`${3 * 80 + 4}px`) // Media, Properties, Generate, VFX
+      expect(thumb.style.getPropertyValue('--x')).toBe(`${2 * 80 + 4}px`) // Media, Generate, VFX
     } finally {
       if (left) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', left)
       if (width) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width)

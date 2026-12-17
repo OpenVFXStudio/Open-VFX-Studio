@@ -310,7 +310,7 @@ export const en = {
 
   bar: { renderVideo: 'Render video' },
 
-  tabs: { media: 'Media', properties: 'Properties', generate: 'Generate', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
+  tabs: { media: 'Media', generate: 'Generate', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
   actions: {
     label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Render video' },
@@ -514,7 +514,13 @@ export const en = {
     keepEditing: 'Keep editing',
   },
 
+  /** The Properties section: its own card under the side panel's tabs. */
   properties: {
+    title: 'Properties',
+    resize: 'Resize the Properties section',
+    /** In the section's header while the playhead is not on the item shown. */
+    offItem: 'Playhead not on it',
+    offItemWhy: 'Keyed values change only with the playhead on the item.',
     empty: 'Select a clip or scene to see its properties.',
     position: 'Position and size',
     x: 'X',
@@ -552,7 +558,7 @@ export const en = {
     keysOffClip: 'Move the playhead onto it to change it.',
   },
 
-  /** The Effects section of the Properties tab: the built-in effects of a clip, in order. */
+  /** The Effects part of the Properties section: the built-in effects of a clip, in order. */
   effects: {
     title: 'Effects',
     add: 'Add effect',

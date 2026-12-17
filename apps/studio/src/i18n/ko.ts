@@ -301,7 +301,7 @@ export const ko: Messages = {
 
   bar: { renderVideo: '영상 렌더' },
 
-  tabs: { media: '미디어', properties: '속성', generate: '생성', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
+  tabs: { media: '미디어', generate: '생성', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
   actions: {
     label: { new: '새 프로젝트', open: '프로젝트 열기', import: '미디어 가져오기', render: '영상 렌더' },
@@ -491,6 +491,10 @@ export const ko: Messages = {
   },
 
   properties: {
+    title: '속성',
+    resize: '속성 칸 크기 조절',
+    offItem: '재생 헤드 밖',
+    offItemWhy: '키프레임 값은 재생 헤드가 항목 위에 있을 때만 바뀌어요.',
     empty: '클립이나 장면을 선택하면 속성이 보여요.',
     position: '위치와 크기',
     x: 'X',

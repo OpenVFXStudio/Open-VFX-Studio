@@ -1,4 +1,4 @@
-// The Effects section of the Properties tab (stage 1 of Open-VFX-Studio-dev
+// The Effects section of the Properties section (stage 1 of Open-VFX-Studio-dev
 // specs/2026-12-17-effects-keyframes-speed-design.md): the built-in presets in one list, their settings as controls,
 // and Add effect. Channels always come from the core (POST /api/presets/channels); each gesture is one setItem.
 import { readFileSync } from 'node:fs'
