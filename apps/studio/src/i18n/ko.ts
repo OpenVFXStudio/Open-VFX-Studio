@@ -1505,6 +1505,7 @@ export const ko: Messages = {
     state: { queued: '대기', running: '진행 중', done: '완료', failed: '실패', cancelled: '취소됨' },
     cancel: '취소',
     showInFolder: '폴더에서 보기',
+    showInFolderFailed: '폴더를 열 수 없어요. 파일이 옮겨졌거나 지워졌을 수 있어요.',
     prepared: (n: number) => `재생 준비 완료: 파일 ${n}개`,
   },
 

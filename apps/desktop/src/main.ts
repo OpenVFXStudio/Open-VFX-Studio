@@ -1,13 +1,13 @@
 // Electron main process: a thin shell in front of the Rust core. Reuses a running core or starts `ovs core` as a child
 // process, then shows the studio the core serves. No business logic lives here: the menus call the core's HTTP API.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session as sessions, shell } from 'electron'
 import { appMenuTemplate } from './appMenu.js'
 import { chooseCore, ovsHome, pidAlive, sessionFile, type CoreSession } from './chooseCore.js'
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
-import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL } from './pickers.js'
+import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
 import { materialFor, parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
 import { prepareCore, startUpdates } from './updater.js'
 import { startRecorder, type Recorder } from './recorder.js'
@@ -189,6 +189,15 @@ function handlePickers(): void {
     }
     const r = await dialog.showOpenDialog(owner, plan.options)
     return r.canceled ? [] : r.filePaths
+  })
+  // Show a finished render (or the project file, a crash report) in Explorer / Finder; true when something opened.
+  ipcMain.handle(REVEAL_CHANNEL, async (e, p: unknown): Promise<boolean> => {
+    if (BrowserWindow.fromWebContents(e.sender) !== win) return false
+    const target = revealTarget(p, existsSync)
+    if (!target) return false
+    if (statSync(target).isDirectory()) return (await shell.openPath(target)) === ''
+    shell.showItemInFolder(target)
+    return true
   })
 }
 

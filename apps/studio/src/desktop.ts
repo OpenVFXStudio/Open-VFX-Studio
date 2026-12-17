@@ -7,7 +7,7 @@ type Bridge = {
   /** What the window is made of (Acrylic, vibrancy), when it is see-through. */
   material?: string | null
   pick?: (req: PickRequest) => Promise<string[]>
-  reveal?: (path: string) => Promise<void>
+  reveal?: (path: string) => Promise<boolean | void>
   /** In-app updates (the shell's updater); absent outside the desktop app. */
   updates?: UpdatesBridge
   /** The window's buttons, where the studio draws them (Windows, Linux); null on macOS (traffic lights). */
@@ -91,6 +91,11 @@ export const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).
 /** Whether the desktop app can show a file in its folder (Explorer / Finder). */
 export const canReveal = (): boolean => typeof bridge()?.reveal === 'function'
 
-export async function reveal(path: string): Promise<void> {
-  await bridge()?.reveal?.(path)
+/** Shows the file in its folder; false when the shell could not (no such place, or the call failed). */
+export async function reveal(path: string): Promise<boolean> {
+  try {
+    return (await bridge()?.reveal?.(path)) !== false
+  } catch {
+    return false
+  }
 }

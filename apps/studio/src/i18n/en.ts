@@ -1582,6 +1582,7 @@ export const en = {
     state: { queued: 'queued', running: 'running', done: 'done', failed: 'failed', cancelled: 'cancelled' },
     cancel: 'Cancel',
     showInFolder: 'Show in folder',
+    showInFolderFailed: "Could not open the folder. The file may have been moved or deleted.",
     /** Finished playback preparation (proxies, thumbnails, waveforms), folded into one row. */
     prepared: (n: number) => (n === 1 ? 'Prepared 1 file for playback' : `Prepared ${n} files for playback`),
   },

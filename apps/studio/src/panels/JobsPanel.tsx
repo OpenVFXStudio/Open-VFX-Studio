@@ -88,7 +88,7 @@ export function JobsPanel() {
               <span className="muted" title={renderedFile(j)!}>
                 {renderedFile(j)}
               </span>
-              {canReveal() && <button onClick={() => void reveal(renderedFile(j)!)}>{m.jobs.showInFolder}</button>}
+              {canReveal() && <button onClick={() => void reveal(renderedFile(j)!).then((ok) => ok || useStudio.getState().showToast(m.jobs.showInFolderFailed))}>{m.jobs.showInFolder}</button>}
             </span>
           )}
           {chainOf(j)?.steps && (

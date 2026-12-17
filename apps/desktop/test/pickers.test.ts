@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dialogPlan } from '../src/pickers.js'
+import { dialogPlan, revealTarget } from '../src/pickers.js'
 
 describe('dialogPlan', () => {
   it('opens folder pickers for projects and a multi-file picker for media', () => {
@@ -39,5 +39,24 @@ describe('dialogPlan', () => {
   it('refuses anything else', () => {
     expect(dialogPlan({ kind: 'readFile', path: 'C:/secret' })).toBeNull()
     expect(dialogPlan(null)).toBeNull()
+  })
+})
+describe('revealTarget', () => {
+  const has = (...files: string[]) => (p: string) => files.includes(p)
+  it('shows an existing absolute file, spaces and Korean included', () => {
+    const f = 'C:\\Users\\내 폴더\\My Videos\\결과 final.mp4'
+    expect(revealTarget(f, has(f))).toBe(f)
+  })
+  it('falls back to the nearest existing folder when the file is gone', () => {
+    const dir = 'C:\\Users\\내 폴더\\My Videos'
+    expect(revealTarget(dir + '\\gone.mp4', has(dir))).toBe(dir)
+    expect(revealTarget('/home/a/b/gone.mp4', has('/home/a'))).toBe('/home/a')
+  })
+  it('refuses anything that is not an absolute path string', () => {
+    const any = () => true
+    for (const bad of [undefined, null, 42, {}, ['C:\\a.mp4'], '', 'a.mp4', '..\\a.mp4', 'file:///C:/a.mp4', 'https://x.test/a.mp4']) expect(revealTarget(bad, any)).toBeNull()
+  })
+  it('returns null when nothing along the path exists', () => {
+    expect(revealTarget('C:\\nope\\a.mp4', () => false)).toBeNull()
   })
 })

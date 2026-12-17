@@ -1,6 +1,7 @@
 // The studio's file pickers: the page asks over IPC (through the preload), the main process shows the system dialog.
 // Pure here (no electron import) so the options are testable; main.ts wires them to `dialog`. Titles are in the
 // language the studio asked in (`lang`, English when unknown).
+import path from 'node:path'
 import { shellText } from './language.js'
 export const PICK_CHANNEL = 'ovs:pick'
 /** Shows a file in Explorer / Finder (a finished render). */
@@ -50,5 +51,23 @@ export function dialogPlan(req: unknown): DialogPlan | null {
     }
     default:
       return null
+  }
+}
+
+/**
+ * What to show in Explorer / Finder for a reveal request from the page: the file itself when it exists, else the nearest
+ * existing folder above it (a render the user moved or deleted still opens where it was). Null for anything that is not
+ * an absolute path string (relative paths, URLs, other types) or when nothing along the path exists.
+ */
+export function revealTarget(p: unknown, exists: (p: string) => boolean): string | null {
+  if (typeof p !== 'string' || !p || p.includes('\0') || /^[a-z][a-z0-9+.-]+:\/\//i.test(p)) return null
+  if (!path.win32.isAbsolute(p) && !path.posix.isAbsolute(p)) return null
+  const api = path.win32.isAbsolute(p) ? path.win32 : path.posix
+  let cur = p
+  for (;;) {
+    if (exists(cur)) return cur
+    const up = api.dirname(cur)
+    if (up === cur) return null
+    cur = up
   }
 }
