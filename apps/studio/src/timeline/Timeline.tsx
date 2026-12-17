@@ -5,7 +5,7 @@ import { itemKeyFrame } from '@ovs/project/resolve'
 import { api, assetUrl, getMediaToken, mediaUrl } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
-import { DARK_PALETTE, draw, paletteFrom, smallPicture, type AssetImages, type ThumbMeta } from './draw'
+import { DARK_PALETTE, draw, paletteFrom, smallPicture, speedTag, type AssetImages, type ThumbMeta } from './draw'
 import { frameAt, hitTest, RULER_H, TRACK_H, trackIndexAt, trackTop, xOf, type Hit, type View } from './hitTest'
 import { ImageCache, imageKey } from './imageCache'
 import { horizontalRange, verticalRange } from './scrollbars'
@@ -64,8 +64,9 @@ export function Timeline() {
   const drag = useRef<Drag | null>(null)
   const raf = useRef(0)
   const blurKind = m.timeline.blurKind
-  const latest = useRef({ view, tracks, size, fps, selection, playhead, palette, sequence: sequence?.id ?? '', blurKind })
-  latest.current = { view, tracks, size, fps, selection, playhead, palette, sequence: sequence?.id ?? '', blurKind }
+  const speedRamp = m.timeline.speedRamp
+  const latest = useRef({ view, tracks, size, fps, selection, playhead, palette, sequence: sequence?.id ?? '', blurKind, speedRamp })
+  latest.current = { view, tracks, size, fps, selection, playhead, palette, sequence: sequence?.id ?? '', blurKind, speedRamp }
 
   const cache = useRef(new ImageCache())
   const loadImages = useCallback((assetId: string): AssetImages | undefined => {
@@ -135,7 +136,7 @@ export function Timeline() {
         el.height = Math.round(size.h * dpr)
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      draw(ctx, view, tracks, { width: size.w, height: size.h, fps, selection, playhead, images: loadImages, assetName: nameOf, palette, blurKind: latest.current.blurKind })
+      draw(ctx, view, tracks, { width: size.w, height: size.h, fps, selection, playhead, images: loadImages, assetName: nameOf, palette, blurKind: latest.current.blurKind, speedRamp: latest.current.speedRamp })
       const d = drag.current
       if (d?.active) {
         const item = d.hit.item
@@ -161,7 +162,7 @@ export function Timeline() {
       }
     })
     return () => cancelAnimationFrame(raf.current)
-  }, [view, tracks, size, fps, selection, playhead, palette, redrawTick, loadImages, blurKind])
+  }, [view, tracks, size, fps, selection, playhead, palette, redrawTick, loadImages, blurKind, speedRamp])
 
   // Size follows the panel.
   useEffect(() => {
@@ -293,7 +294,10 @@ export function Timeline() {
       const t = tracks[trackIndexAt(view, y)]
       if (t && t.id !== d.hit.track.id && canDropOn(d.hit.item, t.kind)) targetTrack = t.id
     }
-    const op = planDrag({ sequence: sequence?.id ?? '', item: d.hit.item, zone: d.hit.zone, dxPx: d.dx, framesPerPx: view.framesPerPx, ...(targetTrack ? { targetTrack } : {}) })
+    // A reversed speed clip's start is held at its source's end, so the drag needs the source's length.
+    const source = d.hit.item.type === 'clip' ? st.project?.assets[d.hit.item.asset] : undefined
+    const sourceFrames = source && source.kind !== 'image' ? { sourceFrames: source.durationFrames } : {}
+    const op = planDrag({ sequence: sequence?.id ?? '', item: d.hit.item, zone: d.hit.zone, dxPx: d.dx, framesPerPx: view.framesPerPx, ...(targetTrack ? { targetTrack } : {}), ...sourceFrames })
     try {
       if (op) await st.applyLocal([op])
     } finally {
@@ -381,6 +385,15 @@ export function Timeline() {
   // The first selected clip's volume at the playhead. A keyed volume is keyed there (as in the Properties section); off
   // its clip there is no frame to key, so when no selected clip can take the change the slider waits.
   const first = selectedClips[0]
+  // The canvas's speed labels for screen readers: the selected clips' speeds in words ("200% reversed").
+  const speedNote = selectedClips
+    .map((c) => (c.type === 'clip' ? speedTag(c) : null))
+    .flatMap((tag) => {
+      if (!tag) return []
+      const what = tag.pct ?? m.timeline.speedRamp
+      return [tag.reversed ? m.timeline.speedReversed(what) : what]
+    })
+    .join(', ')
   const volume = first?.type === 'clip' ? valueAt(first.volumeDb, itemKeyFrame(first, playhead - first.start)) : 0
   const volumeLocked = selectedClips.every((c) => c.type === 'clip' && isKeyed(c.volumeDb) && (playhead < c.start || playhead >= itemEnd(c)))
   // The slider's value while it is moved. Only a moved slider commits: the input snaps to 0.5 dB and to -60..12, so a
@@ -413,6 +426,7 @@ export function Timeline() {
         data-testid="timeline"
         data-start-frame={Math.round(view.startFrame)}
         tabIndex={0}
+        {...(speedNote ? { 'aria-describedby': 'timeline-speed-note' } : {})}
         onKeyDown={onKeyDown}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) && !hasFiles(e.dataTransfer)) return
@@ -473,6 +487,11 @@ export function Timeline() {
             )
           })}
         </div>
+        {speedNote && (
+          <span id="timeline-speed-note" className="sr-only">
+            {speedNote}
+          </span>
+        )}
         {selectedClips.length > 0 && (
           <div className="selection-popover" data-testid="selection-popover">
             <label>

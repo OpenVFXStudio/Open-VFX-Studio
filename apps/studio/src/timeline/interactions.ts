@@ -1,6 +1,7 @@
 // Hand-edit logic for the timeline: pure op builders, drag locking and undo/redo. No DOM here.
 import { isKeyed, itemEnd, type Actor, type Item, type Op, type Track } from '@ovs/project'
 import { itemKeyFrame } from '@ovs/project/resolve'
+import { clipSpeedMap, isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { editKeyed } from '../keyed'
 import type { Api } from '../api'
 import { ApiError } from '../api'
@@ -19,6 +20,39 @@ export interface DragPlan {
   framesPerPx: number
   /** Set only when the pointer ended over a different (compatible) track. */
   targetTrack?: string
+  /** The frames of a clip's source (its asset's `durationFrames`): a reversed speed clip's start is held at its end. */
+  sourceFrames?: number
+}
+
+/** The earliest frame a clip's start may be trimmed back out to: where the source begins. A clip with speed goes through
+ *  its map: the start moves back `k` frames as its `speedCut` does, and is held at the last `k` whose first shown
+ *  frame is still in the source (forward: >= 0; reversed: below `sourceFrames`, when known). */
+function startTrimLower(item: Item, sourceFrames?: number): number {
+  if (item.type === 'clip') {
+    const map = clipSpeedMap(item)
+    if (map) {
+      const rev = isReverse(map.speed)
+      const ok = (k: number): boolean => {
+        try {
+          const f = shownFrame(rev, keyTime({ ...map, cut: map.cut - k }, 0))
+          return rev ? sourceFrames === undefined || f <= sourceFrames - 1 : f >= 0
+        } catch {
+          return false
+        }
+      }
+      // The first shown frame moves monotonically with k: the largest k (up to the timeline's start) that keeps it in.
+      let lo = 0
+      let hi = item.start
+      if (ok(hi)) return 0
+      while (hi - lo > 1) {
+        const mid = lo + Math.floor((hi - lo) / 2)
+        if (ok(mid)) lo = mid
+        else hi = mid
+      }
+      return item.start - lo
+    }
+  }
+  return item.type === 'clip' || item.type === 'sequence' ? Math.max(0, item.start - item.in) : 0
 }
 
 /** The op a finished drag produces, or null when nothing changed. `expect` is the version the user saw. */
@@ -32,7 +66,7 @@ export function planDrag(p: DragPlan): Op | null {
     return { op: 'moveItem', sequence, item: item.id, start, ...(p.targetTrack ? { track: p.targetTrack } : {}), expect: item.version }
   }
   if (p.zone === 'startEdge') {
-    const lower = item.type === 'clip' || item.type === 'sequence' ? Math.max(0, item.start - item.in) : 0
+    const lower = startTrimLower(item, p.sourceFrames)
     const to = Math.min(end - 1, Math.max(lower, Math.round(item.start + df)))
     return to === item.start ? null : { op: 'trimItem', sequence, item: item.id, edge: 'start', to, expect: item.version }
   }

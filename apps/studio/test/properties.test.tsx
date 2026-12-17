@@ -205,6 +205,31 @@ describe('Properties section', () => {
     expect((screen.getByTestId('prop-x-next') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('on a reversed clip the arrows go by the timeline: previous is the key later in source time', () => {
+    // clipB reversed: source f is timeline frame 429 - f; the playhead (150) is on source 279.
+    patchItem('clipB', { speed: -1, speedFrom: 330, duration: 300, transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 300, v: 10 }] } } })
+    render(<PropertiesPanel />)
+    fireEvent.click(screen.getByTestId('prop-x-prev'))
+    expect(useStudio.getState().playhead).toBe(129)
+    expect((screen.getByTestId('prop-x-prev') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('prop-x-next'))
+    expect(useStudio.getState().playhead).toBe(389)
+    expect((screen.getByTestId('prop-x-next') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('on a fast clip the arrows skip keys that fall on the frame the playhead is on', () => {
+    // clipB at 4x: timeline 100..174 shows source 30, 34, …; keys 40 and 41 are both first reached at frame 103 (42).
+    patchItem('clipB', { speed: 4, speedFrom: 30, duration: 75, transform: { ...T, x: { keys: [{ f: 34, v: 0 }, { f: 40, v: 1 }, { f: 41, v: 2 }, { f: 50, v: 3 }] } } })
+    useStudio.setState({ playhead: 103 })
+    render(<PropertiesPanel />)
+    fireEvent.click(screen.getByTestId('prop-x-prev'))
+    expect(useStudio.getState().playhead).toBe(101)
+    fireEvent.click(screen.getByTestId('prop-x-next'))
+    expect(useStudio.getState().playhead).toBe(103)
+    fireEvent.click(screen.getByTestId('prop-x-next'))
+    expect(useStudio.getState().playhead).toBe(105)
+  })
+
   it('a reversed clip keeps its keyed rows open all along it', () => {
     // clipB reversed: start 100, source 329 down to 30; source f is timeline frame 429 - f.
     patchItem('clipB', { speed: -1, speedFrom: 330, duration: 300, transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 300, v: 10 }] } } })

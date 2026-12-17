@@ -1,7 +1,8 @@
 // One keyframable value in the Properties section: label, slider, number field, the key diamond and ‹ › to the previous /
 // next key (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md). The row shows the
 // value at the playhead; a change there is one undoable edit: a plain number stays plain, a keyed one gets or moves its
-// key at the playhead. Frames here are the item's own key time (itemKeyFrame), never timeline frames.
+// key at the playhead. Frames here are the item's own key time (itemKeyFrame; the Speed row's speed frames), never
+// timeline frames; `timelineOf` places them on the timeline for the arrows.
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { isKeyed, keyFrames, valueAt, type Keyed } from '@ovs/project/keys'
 import { useT } from '../i18n'
@@ -19,6 +20,12 @@ export type KeyedRowProps = {
   keyFrame: number
   /** The key times the item shows on the timeline (inclusive, lowest first): the keys the arrows step to. */
   range: { from: number; to: number }
+  /** The timeline frame of key time `f` (null: the item never shows it). With `playhead`, ‹ › go to the nearest key
+   *  before / after the playhead in timeline order (a reversed clip's run against its key times; keys that land on the
+   *  playhead's own frame are skipped, so a jump always moves). Without them, by key time. */
+  timelineOf?: (f: number) => number | null
+  /** The playhead's frame on the timeline (with `timelineOf`). */
+  playhead?: number
   /** The playhead is on the item, decided in timeline frames: with speed, frames just off a slowed clip round to its
    *  end key times, so `keyFrame` inside `range` does not say it. */
   onItem: boolean
@@ -54,7 +61,7 @@ export function keyedRowPropsEqual(a: KeyedRowProps, b: KeyedRowProps): boolean 
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof KeyedRowProps)[])
   const token = a.edits !== undefined && b.edits !== undefined
   for (const k of keys) {
-    if (k === 'keyFrame') continue
+    if (k === 'keyFrame' || k === 'playhead') continue
     if (k === 'range') {
       if (!sameRange(a.range, b.range)) return false
       continue
@@ -63,7 +70,23 @@ export function keyedRowPropsEqual(a: KeyedRowProps, b: KeyedRowProps): boolean 
     if (a[k] !== b[k]) return false
   }
   // A plain row with keyFrameNow re-renders only when `onItem` changes (compared above).
-  return isKeyed(b.keyed) || !b.keyFrameNow ? a.keyFrame === b.keyFrame : true
+  return isKeyed(b.keyed) || !b.keyFrameNow ? a.keyFrame === b.keyFrame && a.playhead === b.playhead : true
+}
+
+/** The keys ‹ and › go to: by timeline frame when the row has `timelineOf` and `playhead` (a key at the playhead's
+ *  frame, or one never shown, is neither), else by key time. `frames` are sorted by key time. */
+function neighbours(frames: number[], p: KeyedRowProps): { previous: number | undefined; next: number | undefined } {
+  const { timelineOf, playhead } = p
+  if (!timelineOf || playhead === undefined) return { previous: frames.filter((f) => f < p.keyFrame).at(-1), next: frames.find((f) => f > p.keyFrame) }
+  let previous: { f: number; t: number } | undefined
+  let next: { f: number; t: number } | undefined
+  for (const f of frames) {
+    const t = timelineOf(f)
+    if (t === null) continue
+    if (t < playhead && (previous === undefined || t > previous.t)) previous = { f, t }
+    if (t > playhead && (next === undefined || t < next.t)) next = { f, t }
+  }
+  return { previous: previous?.f, next: next?.f }
 }
 
 const decimals = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2)
@@ -100,8 +123,7 @@ function KeyedRowView(p: KeyedRowProps) {
   const shown = valueAt(p.keyed, at) * factor
   const frames = keyFrames(p.keyed).filter(within)
   const keyHere = keyed && keyFrames(p.keyed).includes(p.keyFrame)
-  const previous = frames.filter((f) => f < p.keyFrame).at(-1)
-  const next = frames.find((f) => f > p.keyFrame)
+  const { previous, next } = neighbours(frames, p)
   // A keyed value can only change at a frame of the item (there is no key time to put it at otherwise).
   const locked = p.held || (keyed && !onItem)
 

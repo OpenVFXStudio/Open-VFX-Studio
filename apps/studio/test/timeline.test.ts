@@ -33,6 +33,27 @@ function spyCtx() {
   return { ctx, calls }
 }
 
+/** A context that records every call with its arguments. */
+function recCtx() {
+  const log: { k: string; a: unknown[] }[] = []
+  const target: Record<string, unknown> = {}
+  const ctx = new Proxy(target, {
+    get(t, k: string) {
+      if (k in t) return t[k]
+      return (...a: unknown[]) => {
+        log.push({ k, a })
+        return k === 'measureText' ? { width: 10 * String(a[0]).length } : undefined
+      }
+    },
+    set(t, k: string, v) {
+      t[k] = v
+      return true
+    },
+  }) as unknown as CanvasRenderingContext2D
+  return { ctx, log }
+}
+const sheetsOf = () => ({ meta: { count: 3, cols: 3, tileWidth: 160, tileHeight: 90, everySec: 1, tilesPerSheet: 30, sheets: ['a.jpg'] }, sheets: [{} as CanvasImageSource] })
+
 describe('hitTest', () => {
   const tracks = [track('t1', [clip('c1', 100, 100)])]
   it('returns endEdge 3 px left of a clip right edge', () => {
@@ -88,6 +109,19 @@ describe('planDrag', () => {
     expect(planDrag({ sequence: SEQ, item: c, zone: 'endEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 101 })
     expect(planDrag({ sequence: SEQ, item: c, zone: 'startEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 80 })
     expect(planDrag({ sequence: SEQ, item: c, zone: 'startEdge', dxPx: 500, framesPerPx: 1 })).toMatchObject({ to: 149 })
+  })
+  it('a speed clip’s start is held where its map reaches the source’s start (reversed: its end)', () => {
+    // 0.5x from source 10 at timeline 100: 20 frames earlier its map is at source 0.
+    const slow = { ...clip('c1', 100, 60), in: 10, out: 40, speed: 0.5, speedFrom: 10, duration: 60 } as ClipItem
+    expect(planDrag({ sequence: SEQ, item: slow, zone: 'startEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 80 })
+    expect(planDrag({ sequence: SEQ, item: slow, zone: 'startEdge', dxPx: -15, framesPerPx: 1 })).toMatchObject({ to: 85 })
+    // Trimmed in already (speedCut 8): 4 source frames further in, so 8 more timeline frames.
+    expect(planDrag({ sequence: SEQ, item: { ...slow, speedCut: 8, in: 14 }, zone: 'startEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 72 })
+    // Reversed, 2x, its source 0..90 with the map starting at its end 60: 15 frames more reach source 89.
+    const rev = { ...clip('c1', 100, 30), in: 0, out: 60, speed: -2, speedFrom: 60, duration: 30 } as ClipItem
+    expect(planDrag({ sequence: SEQ, item: rev, zone: 'startEdge', dxPx: -500, framesPerPx: 1, sourceFrames: 90 })).toMatchObject({ to: 85 })
+    // Never before the timeline's start.
+    expect(planDrag({ sequence: SEQ, item: { ...slow, start: 5 }, zone: 'startEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 0 })
   })
 })
 
@@ -201,6 +235,39 @@ describe('draw', () => {
     })
     expect(calls.drawImage).toBeGreaterThan(0)
     expect(calls.stroke).toBeGreaterThan(0)
+  })
+  it('a reversed clip draws its thumbnails through its time map (last second first)', () => {
+    const tile = (c: ClipItem) => {
+      const { ctx, log } = recCtx()
+      draw(ctx, view({ framesPerPx: 0.25 }), [track('t1', [c])], { width: 400, height: 120, fps: 30, images: () => ({ thumbs: sheetsOf() }) })
+      // drawImage(sheet, sx, …): the first tile drawn, by its x in the sheet.
+      return log.filter((c) => c.k === 'drawImage').map((c) => c.a[1])
+    }
+    const fwd = clip('c1', 0, 90)
+    expect(tile(fwd)[0]).toBe(0)
+    expect(tile(fwd).at(-1)).toBe(320)
+    // Source 89 at timeline frame 0: the third second's tile.
+    const rev = { ...fwd, speed: -1, speedFrom: 90, duration: 90 } as ClipItem
+    expect(tile(rev)[0]).toBe(320)
+    expect(tile(rev).at(-1)).toBe(0)
+  })
+  it('a fast clip draws its waveform through its time map', () => {
+    // Sound only just after source 0.6 s until just before 0.7 s (peaks 61..68).
+    const peaks = Array.from({ length: 300 }, (_, i) => (i > 60 && i < 69 ? 1 : 0))
+    const loud = (c: ClipItem) => {
+      const { ctx, log } = recCtx()
+      draw(ctx, view(), [track('t1', [c])], { width: 400, height: 120, fps: 30, images: () => ({ peaks }) })
+      // The wave's strokes, not the ruler's ticks (which stop at the ruler).
+      const lines = log.filter((c) => (c.k === 'moveTo' || c.k === 'lineTo') && (c.a[1] as number) > RULER_H)
+      // Pixels where the wave's line is taller than nothing.
+      const out: number[] = []
+      for (let i = 0; i + 1 < lines.length; i += 2) if (lines[i]!.a[0] === lines[i + 1]!.a[0] && lines[i]!.a[1] !== lines[i + 1]!.a[1]) out.push(Math.floor(lines[i]!.a[0] as number))
+      return out
+    }
+    // 1x: source frames 18..20 (0.6 s .. 0.7 s) at pixels 18..20.
+    expect(loud(clip('c1', 0, 90))).toEqual([18, 19, 20])
+    // 2x: the same sound twice as early.
+    expect(loud({ ...clip('c1', 0, 90), speed: 2, speedFrom: 0, duration: 45, out: 89 } as ClipItem)).toEqual([9, 10])
   })
   it('draws a picture clip’s own picture along it (DESIGN.md §1: clips keep their own pictures)', () => {
     const { ctx, calls } = spyCtx()
@@ -428,6 +495,29 @@ describe('clip labels', () => {
     expect(clipLabel(c, () => 'clip.mp4')).toBe('clip.mp4')
     expect(clipLabel({ ...c, mask: { asset: 'k', invert: false, feather: 2, grow: 0 } }, () => 'clip.mp4')).toBe('◐ clip.mp4')
     expect(clipLabel({ ...c, mask: { asset: 'k', invert: false, feather: 2, grow: 0 }, linkedTo: 'x' }, () => 'clip.mp4')).toBe('◐ ⧉ clip.mp4')
+  })
+  it("a clip's speed: a percentage, ◂ when reversed, the ramp's word for keys; nothing at a plain 100 %", async () => {
+    const { speedLabel, speedTag } = await import('../src/timeline/draw')
+    const c = clip('c', 0)
+    const at = (speed: ClipItem['speed']) => ({ ...c, speed, speedFrom: 0, duration: 30 }) as ClipItem
+    expect(speedLabel(c, 'Ramp')).toBeNull()
+    expect(speedLabel(at(0.5), 'Ramp')).toBe('50%')
+    expect(speedLabel(at(-2), 'Ramp')).toBe('200% ◂')
+    expect(speedLabel(at(-1), 'Ramp')).toBe('100% ◂')
+    expect(speedLabel(at(1 / 3), 'Ramp')).toBe('33%')
+    expect(speedLabel(at({ keys: [{ f: 0, v: 0.5 }, { f: 20, v: 2 }] }), 'Ramp')).toBe('Ramp')
+    expect(speedLabel(at({ keys: [{ f: 0, v: -0.5 }, { f: 20, v: -2 }] }), '속도 변화')).toBe('속도 변화 ◂')
+    expect(speedTag(at(-2))).toEqual({ pct: '200%', reversed: true })
+    expect(speedTag(at({ keys: [{ f: 0, v: 2 }] }))).toEqual({ pct: null, reversed: false })
+  })
+  it('draws the speed label after the name, in the words it is given', () => {
+    const { ctx, log } = recCtx()
+    const c = { ...clip('c', 0, 200), speed: { keys: [{ f: 0, v: 0.5 }, { f: 20, v: 2 }] }, speedFrom: 0, duration: 200 } as ClipItem
+    draw(ctx, view(), [track('t1', [c])], { width: 400, height: 120, fps: 30, assetName: () => 'a.mp4', speedRamp: '속도 변화' })
+    const texts = log.filter((l) => l.k === 'fillText').map((l) => [l.a[0], l.a[1]])
+    const name = texts.find((t) => t[0] === 'a.mp4')!
+    const tag = texts.find((t) => t[0] === '속도 변화')!
+    expect(tag[1] as number).toBeGreaterThan(name[1] as number)
   })
 })
 

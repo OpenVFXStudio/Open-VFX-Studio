@@ -550,6 +550,10 @@ export const en = {
     vibrance: 'Vibrance',
     sound: 'Sound',
     volume: 'Volume',
+    /** Clip speed (stage 2): its section, its row (a percentage, keyframable) and the toggle under it. */
+    speedSection: 'Speed',
+    speed: 'Speed',
+    reverse: 'Reverse',
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name: string) => `Add a key: ${name}`,
     removeKey: (name: string) => `Remove the key: ${name}`,
@@ -1359,6 +1363,7 @@ export const en = {
       level_audio: 'Even out the sound',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
+      set_speed: 'Change speed',
       add_effect: 'Add an effect',
       set_effect: 'Change an effect',
       remove_effect: 'Remove an effect',
@@ -1590,6 +1595,8 @@ export const en = {
   preview: {
     noProject: 'Open a project to see the preview.',
     preparingMask: 'Preparing mask…',
+    /** A reversed clip while its reversed preview is made (until then it shows the frame under the playhead). */
+    preparingReverse: 'Preparing reverse…',
     play: 'Play',
     pause: 'Pause',
     playback: 'Playback',
@@ -1628,6 +1635,9 @@ export const en = {
     unmuteTrack: (name: string) => `Unmute track ${name}`,
     /** A blur item's label on the timeline. */
     blurKind: { blur: 'Blur', pixelate: 'Pixelate' } as Record<'blur' | 'pixelate', string>,
+    /** A clip's speed label: a ramp (keys) reads this; ◂ marks a reversed one, spoken as `speedReversed`. */
+    speedRamp: 'Ramp',
+    speedReversed: (speed: string) => `${speed} reversed`,
     lockFailed: (why: string) => `Could not lock the item: ${why}`,
     lockLost: 'Lost the lock on this item.',
     nothingToUndo: 'Nothing to undo.',

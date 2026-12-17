@@ -2,6 +2,7 @@
 // visible window are touched (binary search per track), so a 5,000-item track costs the same as a 20-item one.
 import { isKeyed, itemEnd, keyFrames, type ClipItem, type Item, type Keyed, type Track } from '@ovs/project'
 import { itemTimelineFrame } from '@ovs/project/resolve'
+import { clipSpeedMap, isReverse, keyTime } from '@ovs/project/timemap'
 import { RULER_H, TRACK_H, visibleRange, xOf, type View } from './hitTest'
 
 export interface ThumbMeta {
@@ -37,6 +38,8 @@ export interface DrawOptions {
   assetName?: (assetId: string) => string
   /** A blur item's label by its kind ("Blur", "Pixelate"); defaults to the kind. */
   blurKind?: Record<'blur' | 'pixelate', string>
+  /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
+  speedRamp?: string
 }
 
 /** Room at the left of a track's name pill for its on/off switch (a DOM button over the canvas, Timeline.tsx). */
@@ -63,6 +66,34 @@ export function clipLabel(item: ClipItem, assetName?: (assetId: string) => strin
   const name = assetName?.(item.asset) ?? item.asset
   const fx = (item.effects ?? []).some((e) => e.on)
   return `${item.mask ? '◐ ' : ''}${item.linkedTo ? '⧉ ' : ''}${fx ? 'fx ' : ''}${name}`
+}
+
+/** A clip's speed as its label shows it: the percentage (null for a ramp) and whether it plays backwards; null at a
+ *  plain 100 % (no speed). */
+export function speedTag(item: ClipItem): { pct: string | null; reversed: boolean } | null {
+  const s = item.speed
+  if (s === undefined || s === 1) return null
+  return { pct: isKeyed(s) ? null : `${Math.round(Math.abs(s) * 100)}%`, reversed: isReverse(s) }
+}
+
+/** The small label after a clip's name: `50%`, `200% ◂` (◂: reversed), `ramp` for keys; null at a plain 100 %. */
+export function speedLabel(item: ClipItem, ramp: string): string | null {
+  const tag = speedTag(item)
+  if (!tag) return null
+  return `${tag.pct ?? ramp}${tag.reversed ? ' ◂' : ''}`
+}
+
+/** The source frame (fractional) a clip shows `t` frames after its start: through its time map when it has speed. */
+function sourceAt(item: ClipItem): (t: number) => number {
+  const map = clipSpeedMap(item)
+  if (!map) return (t) => item.in + t
+  return (t) => {
+    try {
+      return keyTime(map, t)
+    } catch {
+      return item.in + t // a map the schema refuses: drawn as 1x
+    }
+  }
 }
 
 const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
@@ -287,9 +318,10 @@ function drawItem(ctx: CanvasRenderingContext2D, view: View, item: Item, y: numb
     ctx.save()
     rounded(ctx, l, y, w, h, radius)
     ctx.clip()
-    if (item.type === 'clip' && imgs.thumbs) drawThumbs(ctx, view, item.start, item.in, fps, l, w, y, h, imgs.thumbs)
+    const src = item.type === 'clip' ? sourceAt(item) : (t: number) => t
+    if (item.type === 'clip' && imgs.thumbs) drawThumbs(ctx, view, src, fps, l, w, y, h, imgs.thumbs)
     if (item.type === 'clip' && imgs.picture) drawPicture(ctx, l, w, y, h, imgs.picture)
-    if (item.type === 'clip' && imgs.peaks) drawWave(ctx, view, item.start, item.in, fps, l, w, y, h, imgs.peaks)
+    if (item.type === 'clip' && imgs.peaks) drawWave(ctx, view, src, fps, l, w, y, h, imgs.peaks)
     ctx.restore()
   }
 
@@ -307,8 +339,22 @@ function drawItem(ctx: CanvasRenderingContext2D, view: View, item: Item, y: numb
   ctx.stroke()
 
   if (w > 30) {
+    const x = Math.max(l, 0) + 4
+    const room = Math.max(0, w - 8)
+    const name = itemLabel(item, opts.blurKind, opts.assetName)
+    const speed = item.type === 'clip' ? speedLabel(item, opts.speedRamp ?? 'Ramp') : null
     ctx.fillStyle = '#fff'
-    ctx.fillText(itemLabel(item, opts.blurKind, opts.assetName), Math.max(l, 0) + 4, y + 3, Math.max(0, w - 8))
+    if (!speed) ctx.fillText(name, x, y + 3, room)
+    else {
+      // The speed after the name, a little quieter; a long name gives way to it.
+      const gap = 6
+      const sw = ctx.measureText(speed).width
+      const nameRoom = Math.max(0, room - sw - gap)
+      const nw = Math.min(ctx.measureText(name).width, nameRoom)
+      ctx.fillText(name, x, y + 3, nameRoom)
+      ctx.fillStyle = 'rgba(255,255,255,0.72)'
+      ctx.fillText(speed, x + nw + gap, y + 3, Math.max(0, room - nw - gap))
+    }
   }
   if (selected.has(item.id)) {
     drawKeys(ctx, view, item, y + h, pal.key)
@@ -347,14 +393,13 @@ function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom:
   }
 }
 
-function drawThumbs(ctx: CanvasRenderingContext2D, view: View, start: number, inFrame: number, fps: number, l: number, w: number, y: number, h: number, t: NonNullable<AssetImages['thumbs']>): void {
+function drawThumbs(ctx: CanvasRenderingContext2D, view: View, src: (t: number) => number, fps: number, l: number, w: number, y: number, h: number, t: NonNullable<AssetImages['thumbs']>): void {
   const { meta, sheets } = t
   const dw = Math.max(1, (meta.tileWidth * h) / meta.tileHeight)
   const x0 = Math.max(l, 0)
   const x1 = Math.min(l + w, x0 + 4000)
   for (let x = x0 - ((x0 - l) % dw); x < x1; x += dw) {
-    const frame = start + (x - l) * view.framesPerPx
-    const sec = (inFrame + (frame - start)) / fps
+    const sec = src((x - l) * view.framesPerPx) / fps
     const tile = Math.min(meta.count - 1, Math.max(0, Math.floor(sec / meta.everySec)))
     const sheet = sheets[Math.floor(tile / meta.tilesPerSheet)]
     if (!sheet) continue
@@ -401,7 +446,7 @@ function drawPicture(ctx: CanvasRenderingContext2D, l: number, w: number, y: num
   }
 }
 
-function drawWave(ctx: CanvasRenderingContext2D, view: View, start: number, inFrame: number, fps: number, l: number, w: number, y: number, h: number, peaks: number[]): void {
+function drawWave(ctx: CanvasRenderingContext2D, view: View, src: (t: number) => number, fps: number, l: number, w: number, y: number, h: number, peaks: number[]): void {
   const mid = y + h - h / 4
   const amp = h / 4
   const x0 = Math.max(Math.floor(l), 0)
@@ -409,8 +454,11 @@ function drawWave(ctx: CanvasRenderingContext2D, view: View, start: number, inFr
   ctx.strokeStyle = 'rgba(255,255,255,0.75)'
   ctx.beginPath()
   for (let x = x0; x < x1; x++) {
-    const a = (inFrame + (x - l) * view.framesPerPx) / fps
-    const b = (inFrame + (x + 1 - l) * view.framesPerPx) / fps
+    // The source this pixel covers (a reversed clip's runs backwards).
+    const s0 = src((x - l) * view.framesPerPx) / fps
+    const s1 = src((x + 1 - l) * view.framesPerPx) / fps
+    const a = Math.min(s0, s1)
+    const b = Math.max(s0, s1)
     const i0 = Math.max(0, Math.floor(a * PEAKS_PER_SEC))
     const i1 = Math.min(peaks.length, Math.max(i0 + 1, Math.ceil(b * PEAKS_PER_SEC)))
     let m = 0

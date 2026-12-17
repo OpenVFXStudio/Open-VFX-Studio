@@ -50,6 +50,22 @@ describe('Timeline component keyboard edits', () => {
     expect(posts.find((p) => p.url === '/api/undo')!.body.entryId).toBe('h1')
   })
 
+  it("a selected clip's speed label is said in words to screen readers", async () => {
+    await useStudio.getState().load()
+    const st = useStudio.getState()
+    const seq = st.sequences.get(seqId)!
+    const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => ({ ...i, speed: -2, speedFrom: 100, duration: 50 })) }))
+    useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks } as typeof seq]]), lang: 'en' })
+    render(<Timeline />)
+    const tl = screen.getByTestId('timeline')
+    expect(tl.getAttribute('aria-describedby')).toBeNull()
+    useStudio.getState().setSelection(['c1'])
+    await waitFor(() => expect(tl.getAttribute('aria-describedby')).toBe('timeline-speed-note'))
+    expect(document.getElementById('timeline-speed-note')!.textContent).toBe('200% reversed')
+    useStudio.setState({ lang: 'ko' })
+    await waitFor(() => expect(document.getElementById('timeline-speed-note')!.textContent).toBe('200% 역재생'))
+  })
+
   it('while an agent works, edit keys wait and Ctrl+Z does not undo', async () => {
     await useStudio.getState().load()
     useStudio.setState({ agentWork: { editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut', sinceSec: 1 }], stopped: null } })

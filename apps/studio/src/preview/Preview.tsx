@@ -322,6 +322,8 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
         <Media layer={layer} url={url} at={at} play={play} fps={fps} rate={rate} clock={{ base, sign }} stepped={!!reverse && !reversed} onError={reversed ? proxy.retry : undefined} onSize={setMedia} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
+      {/* A reversed clip shows the frame under the playhead until its reversed proxy is made: say so meanwhile. */}
+      {proxy.state === 'making' && <span className="mask-badge sweep">{m.preview.preparingReverse}</span>}
     </div>
   )
 }

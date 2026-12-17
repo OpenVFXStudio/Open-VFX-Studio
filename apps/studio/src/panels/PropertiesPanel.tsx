@@ -1,6 +1,6 @@
 // The Properties section (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
-// clip's or scene's transform, a clip's colour, effects (EffectsList) and sound, each keyframable value a KeyedRow at
-// the playhead. Every
+// clip's or scene's transform, a clip's speed (SpeedSection, stage 2), colour, effects (EffectsList) and sound, each
+// keyframable value a KeyedRow at the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
 import type { ReactNode } from 'react'
 import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
@@ -11,6 +11,7 @@ import { agentBusy, useStudio } from '../store'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
+import { SpeedRows } from './SpeedSection'
 
 type Item = ClipItem | SceneItem
 type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
@@ -39,6 +40,8 @@ export function PropertiesPanel() {
   const picture = item.type === 'scene' || (asset !== undefined && asset.kind !== 'audio')
   const sound = item.type === 'clip' && asset !== undefined && asset.kind !== 'image' && asset.hasAudio
   if (!picture && !sound) return <EmptyState icon="sliders" text={m.properties.empty} />
+  // Speed is for footage and sound; a still looks the same at any speed.
+  const speed = item.type === 'clip' && (asset?.kind === 'video' || asset?.kind === 'audio')
 
   // Key times: at the playhead, and the ones the item shows on the timeline.
   const keyFrame = itemKeyFrame(item, playhead - item.start)
@@ -76,6 +79,8 @@ export function PropertiesPanel() {
       held={held}
       onChange={onChange}
       onJump={jump}
+      timelineOf={(f) => itemTimelineFrame(item, f)}
+      playhead={playhead}
       edits={edits}
       keyFrameNow={keyFrameNow}
       {...(spec.factor !== undefined ? { factor: spec.factor } : {})}
@@ -111,6 +116,15 @@ export function PropertiesPanel() {
             {tRow('anchorX', px(W))}
             {tRow('anchorY', px(H))}
           </Section>
+        </>
+      )}
+      {speed && item.type === 'clip' && (
+        <Section title={m.properties.speedSection}>
+          <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
+        </Section>
+      )}
+      {picture && (
+        <>
           <Section title={m.properties.crop}>
             {tRow('cropLeft', CROP)}
             {tRow('cropRight', CROP)}

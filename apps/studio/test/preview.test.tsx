@@ -524,6 +524,26 @@ describe('Preview', () => {
       expect(asked.filter((u) => u.startsWith('/api/speed/reversed'))).toHaveLength(1)
     })
 
+    it('a reversed clip says so while its reversed proxy is being made, and not when it cannot be or is ready', async () => {
+      vi.stubGlobal('requestAnimationFrame', () => 1)
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      withClipB(-1)
+      render(<Preview />)
+      expect(await screen.findByText('Preparing reverse…')).toBeTruthy()
+      cleanup()
+      resetSpeedMedia()
+      withClipB(-1, { '/api/speed/reversed': { state: 'unavailable', message: 'no encoder' } })
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 6))
+      expect(screen.queryByText('Preparing reverse…')).toBeNull()
+      cleanup()
+      resetSpeedMedia()
+      withClipB(-1, { '/api/speed/reversed': { state: 'ready', path: 'cache/reversed/r.mp4' } })
+      const ready = render(<Preview />)
+      await waitFor(() => expect(videoB(ready.container)?.getAttribute('src')).toContain('cache/reversed/r.mp4'))
+      expect(screen.queryByText('Preparing reverse…')).toBeNull()
+    })
+
     it('a reversed clip plays its reversed proxy once it is made, counted in that file', async () => {
       withClipB(-1, { '/api/speed/reversed': { state: 'ready', path: 'cache/reversed/r 1.mp4' } })
       const played = playSpy()
