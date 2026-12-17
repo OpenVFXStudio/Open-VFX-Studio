@@ -170,3 +170,58 @@ async fn reverse_range_refuses_gpl_encoders_and_empty_ranges() {
         Err(MediaError::Invalid(_))
     ));
 }
+
+/// Cancelled while ffmpeg is writing a piece: the call says so, and the pieces' folder and the half-made file go
+/// (a killed ffmpeg can hold its file a moment on Windows; the folder is removed once it lets go).
+#[tokio::test]
+async fn a_cancelled_reverse_leaves_nothing_behind() {
+    if ffmpeg_path().is_err() {
+        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
+        return;
+    }
+    let dir = tmp("cancel");
+    let src = dir.join("긴 클립.mkv");
+    let mut a = os(&[
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=1280x720:rate=30:duration=8",
+        "-c:v",
+        "ffv1",
+    ]);
+    a.push(src.clone().into_os_string());
+    run(&ffmpeg_path().unwrap(), &a, RunOpts::default())
+        .await
+        .unwrap();
+    let dest = dir.join("뒤로 재생.mkv");
+    let token = CancellationToken::new();
+    let mut opts = ReverseOpts::new(30.0);
+    opts.cancel = Some(token.clone());
+    // After the first piece, cancel a moment into the second one's ffmpeg run.
+    opts.on_progress = Some(Box::new(move |_| {
+        let t = token.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            t.cancel();
+        });
+    }));
+    let r = reverse_range(&src, 0, 240, &dest, opts).await;
+    assert!(matches!(r, Err(MediaError::Cancelled)), "{r:?}");
+    let mut left = vec![];
+    for _ in 0..100 {
+        left = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "긴 클립.mkv")
+            .collect();
+        if left.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(left.is_empty(), "left behind: {left:?}");
+}

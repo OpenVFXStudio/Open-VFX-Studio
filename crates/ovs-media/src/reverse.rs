@@ -6,9 +6,11 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::encoders::H264_CANDIDATES;
 use crate::proxy::alpha_decoder_args;
-use crate::{CancellationToken, MediaError, ProgressFn, Result, RunOpts, js_num, with_temp_output};
+use crate::{
+    CancellationToken, MediaError, ProgressFn, Result, RunOpts, TempDir, js_num, with_temp_output,
+};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// How [`reverse_range`] reads and writes.
 pub struct ReverseOpts {
@@ -46,15 +48,6 @@ impl ReverseOpts {
 }
 
 const LOSSLESS: [&str; 2] = ["utvideo", "ffv1"];
-
-/// Removes the pieces' folder however [`reverse_range`] ends (done, failed or dropped).
-struct DirGuard(PathBuf);
-
-impl Drop for DirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// A path for the concat demuxer's list: single-quoted, a `'` inside written `'\''`.
 fn concat_quote(p: &str) -> String {
@@ -99,13 +92,9 @@ pub async fn reverse_range(
         .max(1);
     let parent = dest.parent().unwrap_or(Path::new("."));
     tokio::fs::create_dir_all(parent).await?;
-    let work = parent.join(format!(
-        ".reverse-{}-{:08x}",
-        std::process::id(),
-        fastrand::u32(..)
-    ));
-    tokio::fs::create_dir_all(&work).await?;
-    let _guard = DirGuard(work.clone());
+    // Removed however this ends (done, failed, cancelled or dropped).
+    let tmp = TempDir::new_in(parent, "reverse").await?;
+    let work = tmp.path();
     let ext = dest
         .extension()
         .map(|e| e.to_string_lossy().into_owned())

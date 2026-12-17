@@ -7,6 +7,7 @@ pub mod render_timeline;
 pub mod render_work;
 pub mod scene;
 pub mod speed_media;
+pub mod speed_sound;
 
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 

@@ -19,3 +19,4 @@ mod scene_examples;
 mod scene_net;
 mod smoke;
 mod speed_media;
+mod speed_sound;

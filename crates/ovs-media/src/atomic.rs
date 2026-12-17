@@ -13,20 +13,51 @@ impl Drop for TempGuard {
         if !self.armed {
             return;
         }
-        if std::fs::remove_file(&self.path).is_ok() || !self.path.exists() {
-            return;
-        }
-        // On Windows a just-killed ffmpeg (TerminateProcess is asynchronous) may still hold the file.
-        // Retry off-thread so Drop never blocks a tokio worker.
-        let path = self.path.clone();
-        std::thread::spawn(move || {
-            for _ in 0..100 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                if std::fs::remove_file(&path).is_ok() || !path.exists() {
-                    return;
-                }
+        remove_soon(self.path.clone(), |p| std::fs::remove_file(p));
+    }
+}
+
+/// Removes `path` now, or, when that fails, keeps trying off-thread for five seconds: on Windows a just-killed ffmpeg
+/// (TerminateProcess is asynchronous) may still hold a file. Off-thread so a Drop never blocks a tokio worker.
+fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>) {
+    if remove(&path).is_ok() || !path.exists() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if remove(&path).is_ok() || !path.exists() {
+                return;
             }
-        });
+        }
+    });
+}
+
+/// A work folder removed with everything in it when dropped (done, failed, or the future dropped or cancelled
+/// mid-run), retrying while a killed ffmpeg still holds a file in it.
+#[derive(Debug)]
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    /// Makes a fresh folder `<parent>/.<prefix>-<pid>-<random>` (and `parent` if needed).
+    pub async fn new_in(parent: &Path, prefix: &str) -> std::io::Result<TempDir> {
+        let p = parent.join(format!(
+            ".{prefix}-{}-{:08x}",
+            std::process::id(),
+            fastrand::u32(..)
+        ));
+        tokio::fs::create_dir_all(&p).await?;
+        Ok(TempDir(p))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        remove_soon(self.0.clone(), |p| std::fs::remove_dir_all(p));
     }
 }
 
@@ -80,5 +111,42 @@ mod tests {
             "{n}"
         );
         assert_eq!(t.parent(), Some(Path::new("a/b")));
+    }
+
+    /// A file in the folder is still held when the folder is dropped (as a killed ffmpeg holds its output for a
+    /// moment on Windows): the folder goes once the file is let go.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_temp_dir_goes_once_a_held_file_is_let_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let parent = std::env::temp_dir().join(format!("ovs-tempdir-{}", std::process::id()));
+        let d = TempDir::new_in(&parent, "작업 폴더").await.unwrap();
+        let path = d.path().to_path_buf();
+        assert!(
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".작업 폴더-")
+        );
+        // No sharing at all: nothing can delete it while this handle is open.
+        let held = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .share_mode(0)
+            .open(path.join("piece.mkv"))
+            .unwrap();
+        drop(d);
+        assert!(path.exists(), "the held file keeps the folder for now");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        drop(held);
+        for _ in 0..100 {
+            if !path.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!path.exists(), "the folder is still there");
+        let _ = std::fs::remove_dir_all(&parent);
     }
 }

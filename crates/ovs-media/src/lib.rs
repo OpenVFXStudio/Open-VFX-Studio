@@ -15,7 +15,7 @@ mod reverse;
 mod thumbs;
 mod waveform;
 
-pub use atomic::with_temp_output;
+pub use atomic::{TempDir, with_temp_output};
 pub use bin::{
     ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
 };
