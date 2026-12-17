@@ -4,12 +4,13 @@
 //!
 //! Errors name the effect (its project path) and the frame. The host has its own timeouts (a page that does not load
 //! or answer a frame within the hold timeout and min(5 s, hold) more has failed); the worker waits a little longer for
-//! each answer. When even that passes, the host itself has stopped: an effect page that never yields (a loop that
-//! does not end) shares the host's thread (measured: the sandboxed pages run in the host's process). Then the worker
-//! pauses that thread with the debugger (on from the start: it cannot be turned on while the thread is held) to see
-//! which page's script holds it, stops that script (`Runtime.terminateExecution`) and closes the page: a render never
-//! hangs on an effect, and the error names the page that held it, not the pages the held thread kept from answering.
-//! After any error a worker draws nothing more.
+//! each answer, and checks every second that the host still runs: an effect page that never yields (a loop that does
+//! not end) holds the host's own thread (the sandboxed pages run in the host's process), so the host's timers never
+//! fire. Once the host has answered nothing for its own page wait, the worker finds the page holding it with the
+//! debugger, stops it and closes the host (`recover.rs`): a render never hangs on an effect, and the error names the
+//! page that held it, not the pages the held thread kept from answering. Opening stops early too when the host's page
+//! fails to navigate or crashes. After any error a worker draws nothing more.
+use super::recover::{Scripts, Served, alive, held_for, page_of, unfreeze};
 use super::serve::{EFFECT_HOST_URL, effect_page_html, effect_page_url, host_html, page_config};
 use super::transport::{MAX_FRAME_BYTES, Socket, Transport};
 use super::{EffectChain, FrameMeta};
@@ -18,14 +19,16 @@ use crate::scene::{
     CancellationToken, RenderError, SceneBrowser, project_file_for, scene_runtime_path,
 };
 use chromiumoxide::Page;
+use chromiumoxide::cdp::browser_protocol::inspector::{
+    EnableParams as InspectorEnable, EventTargetCrashed,
+};
 use chromiumoxide::cdp::browser_protocol::page::NavigateParams;
 use chromiumoxide::cdp::js_protocol::debugger::{
-    EnableParams as DebuggerEnable, EventPaused, EventScriptParsed, PauseParams, ResumeParams,
-    SetBreakpointsActiveParams,
+    EnableParams as DebuggerEnable, EventScriptParsed, SetBreakpointsActiveParams,
 };
 use chromiumoxide::cdp::js_protocol::runtime::{
-    ConsoleApiCalledType, EnableParams as RuntimeEnable, EvaluateParams, EventConsoleApiCalled,
-    EventExceptionThrown, TerminateExecutionParams,
+    ConsoleApiCalledType, EnableParams as RuntimeEnable, EventConsoleApiCalled,
+    EventExceptionThrown,
 };
 use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -40,10 +43,6 @@ use tokio_tungstenite::tungstenite::{Bytes, Message};
 const START_GRACE: Duration = Duration::from_secs(5);
 /// How long the worker gives the host's own (overdue) timer to name a page once the host runs again.
 const NAME_WAIT: Duration = Duration::from_secs(3);
-/// How long the host may take to answer a plain evaluation before it counts as stopped.
-const ALIVE_WAIT: Duration = Duration::from_secs(1);
-/// How long the debugger commands that find and stop a page holding the thread may take.
-const COMMAND_WAIT: Duration = Duration::from_secs(3);
 
 /// The host's own wait for a page: the hold timeout and min(5 s, hold) more (effect-host.ts, `waitMs`).
 fn host_wait(hold: Duration) -> Duration {
@@ -81,7 +80,8 @@ impl Broken {
 pub struct EffectWorker {
     page: Option<Page>,
     socket: Option<Socket>,
-    tasks: Vec<AbortHandle>,
+    /// Kept for its drop: the worker's listener, request handler and navigation stop with it.
+    _tasks: Tasks,
     paths: Vec<String>,
     scripts: Scripts,
     frame_bytes: usize,
@@ -299,29 +299,31 @@ impl EffectWorker {
     ) -> Result<EffectWorker, RenderError> {
         let page = cancellable(cancel, browser.new_page()).await??;
         let mut guard = PageGuard(Some(page.clone()));
+        // Every task started here stops with the worker, or at once when opening fails.
+        let mut tasks = Tasks::default();
         let cdp = |what: &'static str| {
             move |e: chromiumoxide::error::CdpError| browser.err(format!("{what}: {e}"))
         };
+        let setup = "cannot set up the effect host";
         // What the host (and a page in its process) says on the console or throws: an explanation when it never
         // connects.
         let console: Arc<Mutex<Vec<String>>> = Arc::default();
-        let mut said = page
-            .event_listener::<EventConsoleApiCalled>()
-            .await
-            .map_err(cdp("cannot listen to the effect host"))?;
-        let mut thrown = page
-            .event_listener::<EventExceptionThrown>()
-            .await
-            .map_err(cdp("cannot listen to the effect host"))?;
-        // Every script there is (the debugger tells), to say which page holds the host's thread.
-        let mut parsed = page
-            .event_listener::<EventScriptParsed>()
-            .await
-            .map_err(cdp("cannot listen to the effect host"))?;
+        let mut said = cancellable(cancel, page.event_listener::<EventConsoleApiCalled>())
+            .await?
+            .map_err(cdp(setup))?;
+        let mut thrown = cancellable(cancel, page.event_listener::<EventExceptionThrown>())
+            .await?
+            .map_err(cdp(setup))?;
+        // The pages' scripts (the debugger tells), to say which page holds the host's thread (`recover.rs`).
+        let mut parsed = cancellable(cancel, page.event_listener::<EventScriptParsed>())
+            .await?
+            .map_err(cdp(setup))?;
+        let mut crashed = cancellable(cancel, page.event_listener::<EventTargetCrashed>())
+            .await?
+            .map_err(cdp(setup))?;
         let scripts: Scripts = Arc::default();
         let log = console.clone();
         let known = scripts.clone();
-        let pages_at = served;
         let listen = tokio::spawn(async move {
             let keep = |m: String| {
                 if let Ok(mut l) = log.lock()
@@ -342,30 +344,35 @@ impl EffectWorker {
                         keep(d.exception.as_ref().and_then(|e| e.description.clone()).unwrap_or_else(|| d.text.clone()));
                     }
                     Some(ev) = parsed.next() => {
-                        if let Ok(mut k) = known.lock() {
-                            k.insert(ev.script_id.inner().clone(), page_of(&pages_at, &ev.url));
+                        if let Some(i) = page_of(&served, &ev.url)
+                            && let Ok(mut k) = known.lock()
+                        {
+                            k.insert(ev.script_id.inner().clone(), i);
                         }
                     }
                     else => break,
                 }
             }
         });
-        let mut tasks = vec![listen.abort_handle()];
-        page.execute(RuntimeEnable::default())
-            .await
-            .map_err(cdp("cannot enable the runtime"))?;
+        tasks.0.push(listen.abort_handle());
+        cancellable(cancel, page.execute(RuntimeEnable::default()))
+            .await?
+            .map_err(cdp(setup))?;
+        cancellable(cancel, page.execute(InspectorEnable::default()))
+            .await?
+            .map_err(cdp(setup))?;
         // The debugger is on from the start (it cannot be turned on while a page holds the thread), with breakpoints
-        // off (a page's `debugger;` statement goes on): only `unfreeze` pauses it.
-        // Scripts that are gone are not kept for the debugger (a page making code per frame would grow without end).
+        // off (a page's `debugger;` statement goes on), not keeping scripts that are gone (a page making code per
+        // frame would grow without end): only `unfreeze` pauses it.
         let debugger = DebuggerEnable {
             max_scripts_cache_size: Some(0.0),
         };
-        page.execute(debugger)
-            .await
-            .map_err(cdp("cannot enable the debugger"))?;
-        page.execute(SetBreakpointsActiveParams::new(false))
-            .await
-            .map_err(cdp("cannot enable the debugger"))?;
+        cancellable(cancel, page.execute(debugger))
+            .await?
+            .map_err(cdp(setup))?;
+        cancellable(cancel, page.execute(SetBreakpointsActiveParams::new(false)))
+            .await?
+            .map_err(cdp(setup))?;
         let loads = Loads::default();
         let serve = Serve {
             page_url: Arc::new(EFFECT_HOST_URL.to_string()),
@@ -373,36 +380,37 @@ impl EffectWorker {
             loads: loads.clone(),
             pages: Arc::new(pages),
         };
-        tasks.push(
-            sandbox_page(&page, project_dir, html, serve)
-                .await?
-                .abort_handle(),
-        );
+        let sandbox = cancellable(cancel, sandbox_page(&page, project_dir, html, serve)).await??;
+        tasks.0.push(sandbox.abort_handle());
 
         let accept = transport.accept_for(token);
         tokio::pin!(accept);
-        // Not waited for: the navigation ends with the host's load event, which waits for its effect pages, and one
-        // that never yields never lets it come. The host's connection is what counts.
-        let nav = {
+        // Not waited for by itself: the navigation ends with the host's load event, which waits for its effect pages,
+        // and one that never yields never lets it come. The host's connection is what counts; a failed navigation or
+        // a crash ends the wait at once.
+        let mut nav = {
             let page = page.clone();
             tokio::spawn(async move {
-                page.execute(NavigateParams::new(EFFECT_HOST_URL))
-                    .await
-                    .err()
-                    .map(|e| e.to_string())
+                // chromiumoxide gives up on a navigation whose load event has not come in its request time: not
+                // a failure here (the host may still be waiting for its pages).
+                match page.execute(NavigateParams::new(EFFECT_HOST_URL)).await {
+                    Err(chromiumoxide::error::CdpError::Timeout) | Ok(_) => None,
+                    Err(e) => Some(e.to_string()),
+                }
             })
         };
+        tasks.0.push(nav.abort_handle());
         let paths_len = paths.len().max(1);
         let mut worker = EffectWorker {
             page: None,
             socket: None,
-            tasks,
+            _tasks: tasks,
             paths,
             scripts,
             frame_bytes,
             hold,
             // The host fails a frame at its first page that does not answer in time; the pages before it may each
-            // have taken almost that long.
+            // have taken almost that long. A host that stops answering is found sooner (`held_for`).
             reply_timeout: host_wait(hold) * paths_len as u32 + hold.min(Duration::from_secs(5)),
             cancel: cancel.cloned(),
             broken: None,
@@ -411,14 +419,48 @@ impl EffectWorker {
         };
         // The host connects once every page has answered or failed (it fails a page that does not answer in time).
         let wait = host_wait(hold) + START_GRACE;
-        let first = cancellable(cancel, tokio::time::timeout(wait, &mut accept)).await?;
-        let socket = match first {
-            Ok(s) => s,
-            Err(_) => {
+        let until = tokio::time::Instant::now() + wait;
+        let mut nav_done = false;
+        let started = cancellable(cancel, async {
+            loop {
+                tokio::select! {
+                    s = &mut accept => break Start::Connected(s),
+                    r = &mut nav, if !nav_done => {
+                        nav_done = true;
+                        if let Ok(Some(e)) = r {
+                            let e = browser.err(format!("cannot open the effect host: {e}"));
+                            break Start::Failed(Box::new(e));
+                        }
+                    }
+                    Some(_) = crashed.next() => break Start::Crashed,
+                    () = tokio::time::sleep_until(until) => break Start::Late,
+                }
+            }
+        })
+        .await?;
+        let socket = match started {
+            Start::Connected(s) => s,
+            Start::Failed(e) => return Err(*e),
+            Start::Crashed => {
+                return Err(RenderError::Effect {
+                    path: worker.everyone(),
+                    frame: None,
+                    message: format!(
+                        "the effect host's page crashed while it loaded{}",
+                        worker.said()
+                    ),
+                });
+            }
+            Start::Late => {
                 // The host's thread may be held by a page that never yields: name it, stop it, close the host.
-                if !alive(&page).await
-                    && let Some(i) = unfreeze(&page, &worker.scripts).await
-                {
+                let held = cancellable(cancel, async {
+                    match alive(&page).await {
+                        true => None,
+                        false => unfreeze(&page, &worker.scripts).await,
+                    }
+                })
+                .await?;
+                if let Some(i) = held {
                     return Err(RenderError::Effect {
                         path: worker.paths[i].clone(),
                         frame: None,
@@ -436,27 +478,16 @@ impl EffectWorker {
             }
         };
         let Some(socket) = socket else {
-            let nav = match nav.is_finished() {
-                true => nav.await.ok().flatten(),
-                false => {
-                    nav.abort();
-                    None
-                }
-            };
-            if let Some(e) = nav {
-                return Err(browser.err(format!("cannot open the effect host: {e}")));
-            }
-            let said = worker.said();
             return Err(RenderError::Effect {
                 path: worker.everyone(),
                 frame: None,
                 message: format!(
-                    "the effect host did not start within {:.1} s{said}",
-                    wait.as_secs_f64()
+                    "the effect host did not start within {:.1} s{}",
+                    wait.as_secs_f64(),
+                    worker.said()
                 ),
             });
         };
-        worker.tasks.push(nav.abort_handle());
         worker.socket = Some(socket);
         worker.page = guard.0.take();
         Ok(worker)
@@ -497,8 +528,9 @@ impl EffectWorker {
         let header =
             json!({"f": meta.frame, "t": meta.time, "sf": meta.source_frame, "props": meta.props});
         let pixels = Bytes::copy_from_slice(rgba);
+        let frame = Some(meta.frame);
         let Some(socket) = self.socket.as_mut() else {
-            return Err(self.fail(None, Some(meta.frame), "the effect host is closed".into()));
+            return Err(self.fail(None, frame, "the effect host is closed".into()));
         };
         let exchange = async {
             socket
@@ -511,29 +543,30 @@ impl EffectWorker {
                 .map_err(|e| e.to_string())?;
             next_reply(socket).await
         };
+        // A host that stops answering altogether (a page that never yields holds its thread) is found as soon as it
+        // has not answered for the host's own page wait, whatever the chain's length.
+        let held = held_for(self.page.clone(), host_wait(self.hold));
+        let reply_timeout = self.reply_timeout;
+        let started = std::time::Instant::now();
         let cancel = self.cancel.clone();
-        let r = cancellable(
-            cancel.as_ref(),
-            tokio::time::timeout(self.reply_timeout, exchange),
-        )
-        .await;
-        let frame = Some(meta.frame);
-        match r {
-            Err(c) => {
-                self.broken = Some(Broken {
-                    path: self.everyone(),
-                    frame,
-                    message: "cancelled".into(),
-                });
-                self.close_page();
-                Err(c)
+        let r = cancellable(cancel.as_ref(), async {
+            tokio::select! {
+                r = tokio::time::timeout(reply_timeout, exchange) => Wait::Answered(r.ok()),
+                () = held => Wait::Held,
             }
-            Ok(Err(_)) => Err(self.stuck(meta.frame).await),
-            Ok(Ok(Err(e))) => {
+        })
+        .await;
+        match r {
+            Err(c) => Err(self.cancelled(frame, c)),
+            Ok(Wait::Held) => Err(self.stuck(meta.frame, true, started.elapsed()).await),
+            Ok(Wait::Answered(None)) => Err(self.stuck(meta.frame, false, started.elapsed()).await),
+            Ok(Wait::Answered(Some(Err(e)))) => {
                 Err(self.fail(None, frame, format!("the effect host's socket failed: {e}")))
             }
-            Ok(Ok(Ok(Reply::Failed { effect, message }))) => Err(self.fail(effect, frame, message)),
-            Ok(Ok(Ok(Reply::Pixels(b)))) => {
+            Ok(Wait::Answered(Some(Ok(Reply::Failed { effect, message })))) => {
+                Err(self.fail(effect, frame, message))
+            }
+            Ok(Wait::Answered(Some(Ok(Reply::Pixels(b))))) => {
                 if b.len() != self.frame_bytes {
                     return Err(self.fail(
                         None,
@@ -559,45 +592,62 @@ impl EffectWorker {
         }
     }
 
-    /// The host did not answer in time: it may be held by a page that never yields. Name that page (the debugger
-    /// says where the thread stands) and stop it; failing that, give the host's own (overdue) timer a moment to name
-    /// the page. The host page is closed either way.
-    async fn stuck(&mut self, frame: i64) -> RenderError {
-        let waited = self.reply_timeout;
-        let mut held_by = None;
-        if let Some(p) = self.page.clone()
-            && !alive(&p).await
-        {
-            held_by = unfreeze(&p, &self.scripts).await;
-        }
-        if let Some(i) = held_by {
-            let message = format!(
-                "the effect page never yielded at frame {frame} (stopped after {:.1} s)",
-                waited.as_secs_f64()
-            );
-            return self.fail(Some(i), Some(frame), message);
-        }
-        let named = match self.socket.as_mut() {
-            Some(s) => {
-                tokio::time::timeout(NAME_WAIT.min(self.hold.max(ALIVE_WAIT)), next_reply(s))
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
+    /// The host did not answer: `held` when it has stopped altogether (it answers nothing), else when it may only be
+    /// slow. Name the page that holds its thread (the debugger says where it stands: `recover.rs`) and stop it;
+    /// failing that, give the host's own (overdue) timer a moment to name the page. The host page is closed either
+    /// way.
+    async fn stuck(&mut self, frame: i64, held: bool, waited: Duration) -> RenderError {
+        let page = self.page.clone();
+        let scripts = self.scripts.clone();
+        let name_wait = NAME_WAIT.min(self.hold.max(Duration::from_secs(1)));
+        let cancel = self.cancel.clone();
+        let socket = self.socket.as_mut();
+        let found = cancellable(cancel.as_ref(), async move {
+            if let Some(p) = &page
+                && (held || !alive(p).await)
+                && let Some(i) = unfreeze(p, &scripts).await
+            {
+                return Found::Page(i);
             }
-            None => None,
-        };
-        match named {
-            Some(Reply::Failed { effect, message }) => self.fail(effect, Some(frame), message),
-            _ => self.fail(
-                None,
+            let Some(s) = socket else {
+                return Found::Nothing;
+            };
+            match tokio::time::timeout(name_wait, next_reply(s)).await {
+                Ok(Ok(Reply::Failed { effect, message })) => Found::Named(effect, message),
+                _ => Found::Nothing,
+            }
+        })
+        .await;
+        let secs = waited.as_secs_f64();
+        match found {
+            Err(c) => self.cancelled(Some(frame), c),
+            Ok(Found::Page(i)) => self.fail(
+                Some(i),
                 Some(frame),
                 format!(
-                    "the effect host stopped answering for {:.1} s (an effect page may never yield){}",
-                    waited.as_secs_f64(),
-                    self.said()
+                    "the effect page never yielded at frame {frame} (stopped after {secs:.1} s)"
                 ),
             ),
+            Ok(Found::Named(effect, message)) => self.fail(effect, Some(frame), message),
+            Ok(Found::Nothing) => {
+                let message = format!(
+                    "the effect host stopped answering for {secs:.1} s (an effect page may never yield){}",
+                    self.said()
+                );
+                self.fail(None, Some(frame), message)
+            }
         }
+    }
+
+    /// Breaks the worker on a cancel (the page closed; the lock-step is lost) and gives the cancel back.
+    fn cancelled(&mut self, frame: Option<i64>, c: RenderError) -> RenderError {
+        self.broken = Some(Broken {
+            path: self.everyone(),
+            frame,
+            message: "cancelled".into(),
+        });
+        self.close_page();
+        c
     }
 
     /// Breaks the worker with an error naming `effect` (its chain index; `None` the host: every page, or the one page),
@@ -642,92 +692,41 @@ impl EffectWorker {
 
 impl Drop for EffectWorker {
     fn drop(&mut self) {
-        for t in &self.tasks {
-            t.abort();
-        }
         self.close_page();
     }
 }
 
-/// Where a page of the chain is served: its decoded path under the scene origin, and a folder effect's folder
-/// (`/effects/glow/`), whose scripts are the page's too.
-#[derive(Clone)]
-struct Served {
-    page: String,
-    folder: Option<String>,
+/// How opening a host ended.
+#[allow(clippy::large_enum_variant)] // one, briefly, on the stack
+enum Start {
+    Connected(Option<Socket>),
+    Failed(Box<RenderError>),
+    Crashed,
+    Late,
 }
 
-/// The chain index of the page a script URL belongs to.
-fn page_of(served: &[Served], url: &str) -> Option<usize> {
-    let path = scene_path_of(url)?;
-    served
-        .iter()
-        .position(|s| s.page == path || s.folder.as_deref().is_some_and(|f| path.starts_with(f)))
+/// How waiting for a frame's answer ended (`Answered(None)`: the reply timeout passed).
+enum Wait {
+    Answered(Option<Result<Reply, String>>),
+    Held,
 }
 
-/// Each script id the debugger told of, and the page of the chain it belongs to (`None`: the host's, OVS's, made
-/// at run time).
-type Scripts = Arc<Mutex<HashMap<String, Option<usize>>>>;
-
-/// The host's thread is held (it answers nothing): which page holds it (the debugger pauses the thread and reads the
-/// scripts on its stack), then that script is stopped and the thread let go. The page's chain index when found.
-async fn unfreeze(page: &Page, scripts: &Scripts) -> Option<usize> {
-    let found = held_by(page, scripts).await;
-    let _ = tokio::time::timeout(
-        COMMAND_WAIT,
-        page.execute(TerminateExecutionParams::default()),
-    )
-    .await;
-    let _ = tokio::time::timeout(COMMAND_WAIT, page.execute(ResumeParams::default())).await;
-    found
+/// Who a host that stopped answering was held by.
+enum Found {
+    Page(usize),
+    Named(Option<usize>, String),
+    Nothing,
 }
 
-async fn held_by(page: &Page, scripts: &Scripts) -> Option<usize> {
-    let mut paused = page.event_listener::<EventPaused>().await.ok()?;
-    tokio::time::timeout(COMMAND_WAIT, page.execute(PauseParams::default()))
-        .await
-        .ok()?
-        .ok()?;
-    let stop = tokio::time::timeout(COMMAND_WAIT, paused.next())
-        .await
-        .ok()??;
-    // The script that holds the thread may have just started: its `scriptParsed` can still be on its way to the
-    // listener that notes it.
-    for _ in 0..100 {
-        let found = {
-            let urls = scripts.lock().ok()?;
-            let known = stop
-                .call_frames
-                .iter()
-                .all(|f| urls.contains_key(f.location.script_id.inner()));
-            let page = stop
-                .call_frames
-                .iter()
-                .find_map(|f| urls.get(f.location.script_id.inner()).copied().flatten());
-            (page, known)
-        };
-        match found {
-            (Some(i), _) => return Some(i),
-            (None, true) => return None,
-            (None, false) => tokio::time::sleep(Duration::from_millis(10)).await,
+/// Tasks that stop when dropped.
+#[derive(Default)]
+struct Tasks(Vec<AbortHandle>);
+impl Drop for Tasks {
+    fn drop(&mut self) {
+        for t in &self.0 {
+            t.abort();
         }
     }
-    None
-}
-
-/// Whether the page's main thread answers a plain evaluation soon.
-async fn alive(page: &Page) -> bool {
-    let Ok(params) = EvaluateParams::builder()
-        .expression("1")
-        .return_by_value(true)
-        .build()
-    else {
-        return false;
-    };
-    matches!(
-        tokio::time::timeout(ALIVE_WAIT, page.execute(params)).await,
-        Ok(Ok(_))
-    )
 }
 
 /// The host's answer to the frame just sent.
@@ -763,8 +762,8 @@ async fn next_reply(socket: &mut Socket) -> Result<Reply, String> {
 
 /// How many effect host pages render at once on this PC (one browser): the fewest of what each limit allows.
 /// - Cores: a third of the logical cores (each page draws, and the pump decodes and encodes beside it).
-/// - Frame size: 6 pages up to 1080p, 4 above (measured, one browser on the GPU: 1080p 15/28/40/46 frames a second
-///   with 1/2/4/6 pages; 4K 3.9/6.9/9.8/11.3).
+/// - Frame size: 6 pages up to 1080p, 4 above (measured through these workers, identity shader, one browser on the
+///   GPU, release: 1080p 13.0/25.0/39.2/44.0 frames a second with 1/2/4/6 pages; 4K 3.6/6.6/9.4/10.8).
 /// - Free memory: half of what is free now, less ~400 MB for the browser, at ~250 MB a 1080p page and ~600 MB a 4K
 ///   one.
 ///

@@ -10,6 +10,7 @@
 //!   naming the effect and the frame) out. Frames go through the scene proxy, never straight to loopback (Chrome's
 //!   Local Network Access blocks that).
 //! - `serve`: the host page and the effect pages with the effect runtime put first, under the scene origin.
+mod recover;
 mod serve;
 mod transport;
 mod worker;

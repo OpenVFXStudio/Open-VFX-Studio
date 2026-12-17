@@ -629,6 +629,138 @@ async fn a_broken_page_names_effect_and_frame() {
     rig.browser.close().await;
 }
 
+/// A host held by a page that never yields is found by its silence, not by the chain's summed timeouts: named within
+/// a few seconds of the host's own page wait however long the chain is. A cancel is prompt while the host is held,
+/// drawing or opening.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_host_is_named_soon_and_cancel_is_prompt() {
+    let rig = rig(false).await;
+    let (_t, dir) = project("held");
+    write(
+        &dir,
+        "effects/identity.html",
+        &shader_page("Identity", json!([]), IDENTITY),
+    );
+    write(
+        &dir,
+        "effects/spin.html",
+        &free_page(
+            "Spin",
+            &format!("ovs.onFrame((f) => {{ if (f === 1) {{ for (;;) {{}} }} {DRAW_INPUT} }})"),
+        ),
+    );
+    write(
+        &dir,
+        "effects/spin-load.html",
+        &free_page("Spin while loading", "for (;;) {}"),
+    );
+    let (w, h) = (16, 8);
+    let px = opaque(4, w, h);
+    let mut out = Vec::new();
+
+    // Four effects at a 2 s hold: the reply timeout is 4 × 4 s + 2 s = 18 s; the host's silence is noticed after
+    // its own page wait (4 s).
+    let hold = Duration::from_secs(2);
+    let chain4 = [
+        "effects/identity.html",
+        "effects/identity.html",
+        "effects/identity.html",
+        "effects/spin.html",
+    ];
+    let mut worker = open(&rig, &dir, &chain4, (w, h), hold).await.unwrap();
+    worker
+        .draw(&meta(0, vec![Map::new(); 4]), &px, &mut out)
+        .await
+        .unwrap();
+    let t = Instant::now();
+    let e = worker
+        .draw(&meta(1, vec![Map::new(); 4]), &px, &mut out)
+        .await
+        .unwrap_err();
+    let took = t.elapsed();
+    let (path, frame, message) = effect_error(e);
+    assert_eq!(
+        (path.as_str(), frame),
+        ("effects/spin.html", Some(1)),
+        "{message}"
+    );
+    assert!(took < Duration::from_secs(10), "took {took:?}: {message}");
+    drop(worker);
+
+    // Cancelled while the host is held (the default 30 s hold: nothing else would end the wait soon).
+    let cancel = ovs_render::scene::CancellationToken::new();
+    let mut worker = EffectWorker::open(
+        &rig.browser,
+        &rig.transport,
+        &dir,
+        &chain(&dir, &["effects/spin.html"]),
+        w,
+        h,
+        30.0,
+        default_hold(),
+        Some(&cancel),
+    )
+    .await
+    .unwrap();
+    worker
+        .draw(&meta(0, vec![Map::new()]), &px, &mut out)
+        .await
+        .unwrap();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        c.cancel();
+    });
+    let t = Instant::now();
+    let e = worker
+        .draw(&meta(1, vec![Map::new()]), &px, &mut out)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, RenderError::Cancelled), "{e:?}");
+    assert!(
+        t.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        t.elapsed()
+    );
+    assert!(
+        worker
+            .draw(&meta(2, vec![Map::new()]), &px, &mut out)
+            .await
+            .is_err()
+    );
+    drop(worker);
+
+    // Cancelled while opening a host a page holds as it loads.
+    let cancel = ovs_render::scene::CancellationToken::new();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        c.cancel();
+    });
+    let t = Instant::now();
+    let e = EffectWorker::open(
+        &rig.browser,
+        &rig.transport,
+        &dir,
+        &chain(&dir, &["effects/spin-load.html"]),
+        w,
+        h,
+        30.0,
+        default_hold(),
+        Some(&cancel),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(matches!(e, RenderError::Cancelled), "{e:?}");
+    assert!(
+        t.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        t.elapsed()
+    );
+    rig.browser.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn korean_paths_serve_the_page() {
     let rig = rig(false).await;
@@ -762,6 +894,11 @@ async fn a_token_opens_one_connection() {
             .await
             .is_err()
     );
+    // The server counts a refusal once its side of the handshake is over, which may be after the client's.
+    let t = Instant::now();
+    while transport.refused() < 4 && t.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert_eq!(transport.refused(), 4);
     // A big frame (above tungstenite's 16 MiB default) goes through whole.
     let big = vec![7u8; 3840 * 2160 * 4];

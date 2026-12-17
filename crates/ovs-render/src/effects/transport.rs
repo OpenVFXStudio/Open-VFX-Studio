@@ -84,7 +84,11 @@ impl Transport {
             loop {
                 tokio::select! {
                     accepted = listener.accept() => {
-                        let Ok((tcp, _)) = accepted else { continue };
+                        let Ok((tcp, _)) = accepted else {
+                            // Out of sockets or handles, say: a moment's rest rather than a busy loop.
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            continue;
+                        };
                         let _ = tcp.set_nodelay(true);
                         open.spawn(handshake(tcp, s.clone(), r.clone()));
                     }
