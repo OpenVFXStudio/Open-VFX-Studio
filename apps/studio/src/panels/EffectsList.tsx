@@ -109,7 +109,7 @@ export function EffectsList(p: EffectsListProps) {
       return
     }
     const now = latest()
-    if (now) write(now, [...(now.effects ?? []), { id: newId('e'), effect: kind, on: true, settings: answer.settings, channels: answer.channels }])
+    if (now) write(now, [...(now.effects ?? []), { id: newId('fx'), effect: kind, on: true, settings: answer.settings, channels: answer.channels }])
   }
 
   const change = async (fx: PresetEffect, settings: Settings) => {

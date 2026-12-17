@@ -96,7 +96,8 @@ describe('Effects list', () => {
     expect(op).toMatchObject({ op: 'setItem', item: 'clipB', expect: 1 })
     expect(op.patch.effects).toHaveLength(1)
     const fx = op.patch.effects[0]!
-    expect(fx.id).toMatch(/^e[0-9a-z]{8}$/)
+    // One prefix with the agent's add_effect (ovs-tools): fx.
+    expect(fx.id).toMatch(/^fx[0-9a-z]{8}$/)
     expect(fx).toEqual({ id: fx.id, effect: 'shake', on: true, settings: { at: 80, length: 15, strength: 20, speed: 12, seed: 1 }, channels: { x: [{ f: 80, v: 0 }], y: [{ f: 80, v: 0 }] } })
   })
 
