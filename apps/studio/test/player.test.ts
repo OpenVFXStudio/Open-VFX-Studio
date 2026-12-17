@@ -48,6 +48,21 @@ describe('player.layersAt', () => {
     expect(b).toMatchObject({ type: 'video', variant: 'original', version: '' })
   })
 
+  it('a keyed volume follows the playhead', () => {
+    // clipB (in 30, from frame 100) fades from -30 dB at source frame 30 to 0 dB at source frame 90 (timeline 100..160).
+    const sequences = structuredClone(fx.sequences)
+    const clip = sequences.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as any
+    clip.volumeDb = { keys: [{ f: 30, v: -30 }, { f: 90, v: 0 }] }
+    const volumeAt = (frame: number) => {
+      const b = layersAt(frame, { ...src, sequences }).find((l) => l.itemId === 'clipB')!
+      return b.type === 'video' ? b.volume : NaN
+    }
+    expect(volumeAt(100)).toBeCloseTo(dbToVolume(-30))
+    expect(volumeAt(130)).toBeCloseTo(dbToVolume(-15))
+    expect(volumeAt(160)).toBeCloseTo(1)
+    expect(volumeAt(250)).toBeCloseTo(1)
+  })
+
   it('is empty without a project', () => {
     expect(layersAt(0, { project: null, sequences: new Map(), currentSequence: null })).toEqual([])
   })

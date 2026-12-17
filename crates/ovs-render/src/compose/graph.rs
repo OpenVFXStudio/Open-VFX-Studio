@@ -194,9 +194,61 @@ pub fn mask_filters(invert: bool, feather: f64, grow: f64) -> Vec<String> {
     mc
 }
 
+/// A sound layer's gain. A volume that does not change over the layer's part of the chunk keeps today's
+/// `volume=<dB>dB` (nothing at 0 dB). One that changes is cut into blocks of 10 ms (`asetnsamples`); each block gets
+/// the gain `values_at` gives at the fractional frame of its first sample (Rust works out the eases; ffmpeg evaluates
+/// nothing), and `asendcmd` sends it to `volume@g{idx}` when it differs from the block before. Steps of 10 ms, not of
+/// a video frame, so a fade has none a listener can hear. The three filters sit in a row after the layer's timestamps
+/// start at 0: nothing between them waits on another input (a mix's input queue would let the commands run ahead of
+/// the samples they are for). `first` is the timeline frame of the layer's first sample, `frames` its length here.
+fn volume_filters(
+    l: &Layer,
+    idx: usize,
+    first: i64,
+    frames: i64,
+    fps: f64,
+    sr: f64,
+) -> Vec<String> {
+    let plain = |db: f64| {
+        if db == 0.0 {
+            vec![]
+        } else {
+            vec![format!("volume={}dB", sec(db))]
+        }
+    };
+    if !l.volume_db.is_keyed() {
+        return plain(l.volume_db.value());
+    }
+    let n = js_round(sr / 100.0).max(1.0);
+    let blocks = (frames as f64 / fps * sr / n).ceil().max(1.0) as usize;
+    let gains: Vec<String> = (0..blocks)
+        .map(|b| {
+            let frame = first as f64 + b as f64 * n / sr * fps;
+            sec(10f64.powf(values_at(l, frame).volume_db / 20.0))
+        })
+        .collect();
+    let commands: Vec<String> = (1..blocks)
+        .filter(|&b| gains[b] != gains[b - 1])
+        .map(|b| {
+            // Half a block before the block's first sample, so a time rounded to six places never misses it.
+            let at = (b as f64 - 0.5) * n / sr;
+            format!("{} [enter] volume@g{idx} volume {}", sec(at), gains[b])
+        })
+        .collect();
+    if commands.is_empty() {
+        return plain(values_at(l, first as f64).volume_db);
+    }
+    vec![
+        format!("asetnsamples=n={}:p=0", js_num(n)),
+        format!("asendcmd=c={}", escape_filter_text(&commands.join(";"))),
+        format!("volume@g{idx}=volume={}:eval=frame", gains[0]),
+    ]
+}
+
 pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphError> {
     let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
-    let sr = js_num(o.sample_rate.unwrap_or(48000.0));
+    let sr_n = o.sample_rate.unwrap_or(48000.0);
+    let sr = js_num(sr_n);
     let kx = w / o.project_width.unwrap_or(w);
     let len_sec = (range.end - range.start) as f64 / fps;
     let mut inputs: Vec<Vec<String>> = vec![];
@@ -606,10 +658,14 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             format!("atrim=start=0:end={dur}"),
             "asetpts=PTS-STARTPTS".to_string(),
         ];
-        let volume_db = l.volume_db.value();
-        if volume_db != 0.0 {
-            chain.push(format!("volume={}dB", sec(volume_db)));
-        }
+        chain.extend(volume_filters(
+            l,
+            idx,
+            range.start + start,
+            end - start,
+            fps,
+            sr_n,
+        ));
         let ms = js_round(start_f / fps * 1000.0);
         if ms > 0.0 {
             chain.push(format!("adelay={0}|{0}", js_num(ms)));

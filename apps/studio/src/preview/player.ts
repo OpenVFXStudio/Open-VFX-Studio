@@ -2,6 +2,7 @@
 // with project-relative media paths (the component maps them to /media URLs with the media token, R25).
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
+import { layerValuesAt } from '@ovs/project/values'
 import { plainValue, type Project, type Sequence } from '@ovs/project'
 import { useStudio } from '../store'
 
@@ -143,9 +144,11 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const made = s.proxy ? project.assets[s.assetId]?.meta?.proxyHeight : undefined
       const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
       const mediaSec = s.inSec + (frame - l.start) / fps
+      // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
+      const volume = dbToVolume(layerValuesAt(l, frame).volumeDb)
       if (l.kind === 'audio') {
         if (videoItems.has(l.itemId)) continue // the <video> element carries its own audio
-        out.push({ ...base, ...ref, type: 'audio', bounds: null, path, mediaSec, volume: dbToVolume(plainValue(l.volumeDb)) })
+        out.push({ ...base, ...ref, type: 'audio', bounds: null, path, mediaSec, volume })
         continue
       }
       const asset = project.assets[s.assetId]
@@ -157,7 +160,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       if (info?.linkedTo) extra.linkedTo = info.linkedTo
       if (info?.silent) extra.silent = true
       if (s.assetKind === 'image') out.push({ ...base, ...extra, assetId: s.assetId, variant: 'original', version: '', type: 'image', bounds, path: s.file })
-      else out.push({ ...base, ...ref, ...extra, type: 'video', bounds, path, mediaSec, volume: dbToVolume(plainValue(l.volumeDb)), hasAudio: s.hasAudio })
+      else out.push({ ...base, ...ref, ...extra, type: 'video', bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
     } else if ('scene' in s) {
       out.push({ ...base, type: 'scene', bounds: boundsOf(l.transform, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {

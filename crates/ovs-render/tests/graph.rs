@@ -1273,3 +1273,118 @@ fn commands_target_unique_names_per_layer() {
         assert!(tb.contains(t), "{t}: {tb:?}");
     }
 }
+
+// --- Keyframes and native looks (stage 1, Task 12): keyed volume through asendcmd --------------------------------
+
+/// The filters of the audio chain from `[{idx}:a]` to `[a{idx}]`, whole.
+fn audio_filters(filter: &str, idx: usize) -> Vec<String> {
+    let (from, end) = (format!("[{idx}:a]"), format!("[a{idx}]"));
+    let part = split_unescaped(filter, ';')
+        .into_iter()
+        .find(|p| p.starts_with(&from) && p.ends_with(&end))
+        .unwrap_or_else(|| panic!("no {from}…{end} in {filter}"));
+    split_unescaped(&part[from.len()..part.len() - end.len()], ',')
+}
+
+/// An audio layer of 3 s (90 frames) whose volume goes from `a` to `b` dB over its first `frames` frames.
+fn volume_fade(a: f64, b: f64, frames: i64) -> Layer {
+    let mut l = layer(LayerKind::Audio, vsrc("tone.wav", None));
+    l.end = 90;
+    l.key_from = Some(0);
+    l.volume_db = keys(vec![key(0, a, None), key(frames, b, None)]);
+    l
+}
+
+#[test]
+fn volume_keys_ramp_in_10_ms_steps() {
+    // A 1 s fade −30 → 0 dB at 48 kHz: blocks of 480 samples, one command per block while the gain changes.
+    let l = volume_fade(-30.0, 0.0, 30);
+    let mut o = opts();
+    o.sample_rate = Some(48000.0);
+    let f = build_graph(std::slice::from_ref(&l), &o).unwrap().filter;
+    let chain = audio_filters(&f, 0);
+    // In a straight line after the layer's own timestamps start at 0, before its delay into the mix: nothing that
+    // waits on another input lies between the commands and the gain they reach.
+    let at = chain
+        .iter()
+        .position(|c| c == "asetnsamples=n=480:p=0")
+        .unwrap_or_else(|| panic!("{chain:?}"));
+    assert_eq!(chain[at - 1], "asetpts=PTS-STARTPTS");
+    assert!(chain[at + 1].starts_with("asendcmd=c="), "{chain:?}");
+    assert_eq!(chain[at + 2], "volume@g0=volume=0.031623:eval=frame");
+    assert_eq!(chain.len(), at + 3, "{chain:?}");
+    let text = unescape(&unescape(
+        chain[at + 1].strip_prefix("asendcmd=c=").unwrap(),
+    ));
+    let iv = intervals(&text);
+    assert!((99..=100).contains(&iv.len()), "{} commands", iv.len());
+    let mut prev = 10f64.powf(-30.0 / 20.0);
+    for (i, (t, cmds)) in iv.iter().enumerate() {
+        let block = i + 1;
+        assert_eq!(cmds.len(), 1, "{t}");
+        let (target, option, value) = &cmds[0];
+        assert_eq!((target.as_str(), option.as_str()), ("volume@g0", "volume"));
+        // Half a block before the block's first sample, so a time rounded to six places never misses it.
+        let t: f64 = t.parse().unwrap();
+        assert!(
+            (t - (block as f64 - 0.5) / 100.0).abs() < 1e-6,
+            "block {block} at {t}"
+        );
+        // The gain at the block's frame position, worked out by Rust (no ease in ffmpeg).
+        let g: f64 = value.parse().unwrap();
+        let frame = (block * 480) as f64 / 48000.0 * 30.0;
+        let want = 10f64.powf(values_at(&l, frame).volume_db / 20.0);
+        assert!((g - want).abs() < 1e-6, "block {block}: {g} want {want}");
+        assert!(g > prev, "block {block}: {g} after {prev}");
+        prev = g;
+    }
+    assert_eq!(prev, 1.0);
+    // Blocks are a hundredth of a second at any rate.
+    o.sample_rate = Some(44100.0);
+    let f = build_graph(std::slice::from_ref(&l), &o).unwrap().filter;
+    assert!(f.contains("asetnsamples=n=441:p=0"), "{f}");
+}
+
+#[test]
+fn a_volume_held_over_the_chunk_keeps_todays_text() {
+    let mut o = opts();
+    o.range = Range { start: 45, end: 90 };
+    // After the fade ends the gain holds at 0 dB: the chain of a plain 0 dB layer.
+    let after = build_graph(&[volume_fade(-30.0, 0.0, 30)], &o)
+        .unwrap()
+        .filter;
+    let mut plain = layer(LayerKind::Audio, vsrc("tone.wav", None));
+    plain.end = 90;
+    assert_eq!(after, build_graph(&[plain.clone()], &o).unwrap().filter);
+    // Keys that hold −6 dB give today's `volume=-6dB`.
+    let held = build_graph(&[volume_fade(-6.0, -6.0, 30)], &o)
+        .unwrap()
+        .filter;
+    plain.volume_db = Keyed::Num(-6.0);
+    assert_eq!(held, build_graph(&[plain], &o).unwrap().filter);
+    assert!(
+        !held.contains("asendcmd") && held.contains("volume=-6dB"),
+        "{held}"
+    );
+}
+
+#[test]
+fn a_clips_keyed_volume_reaches_its_sound_while_its_picture_stays_legacy() {
+    // A clip's two layers: the picture (keyed volume alone keeps it on the legacy path) and its sound.
+    let mut v = volume_fade(-30.0, 0.0, 30);
+    v.kind = LayerKind::Video;
+    let mut a = volume_fade(-30.0, 0.0, 30);
+    a.z = 1;
+    assert!(chain::is_legacy(&v));
+    let f = build_graph(&[v, a], &opts()).unwrap().filter;
+    assert_eq!(sendcmd_of(&f, 0), None, "{f}");
+    let chain = audio_filters(&f, 1);
+    assert!(
+        chain.iter().any(|c| c.starts_with("asendcmd=c=")),
+        "{chain:?}"
+    );
+    assert!(
+        chain.iter().any(|c| c.starts_with("volume@g1=")),
+        "{chain:?}"
+    );
+}

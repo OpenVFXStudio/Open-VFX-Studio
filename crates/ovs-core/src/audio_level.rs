@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use futures::stream::{self, StreamExt};
-use ovs_project::{AssetKind, Item};
+use ovs_project::{AssetKind, Item, Key, Keyed};
 use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
@@ -25,7 +25,10 @@ struct Span {
     path: PathBuf,
     from: f64,
     len: f64,
+    /// The clip's volume; for a keyed one its loudest key (the level it plays at when fully up).
     volume_db: f64,
+    /// A keyed volume's keys: `level_audio` moves them all by one dB difference, keeping the fade.
+    keys: Option<Vec<Key>>,
 }
 
 async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
@@ -83,7 +86,16 @@ async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<
                 path: crate::import::resolve(&dir, &a.path),
                 from: c.r#in as f64 / fps,
                 len: (c.out - c.r#in) as f64 / fps,
-                volume_db: c.volume_db.value(),
+                volume_db: match &c.volume_db {
+                    Keyed::Keys { keys } if !keys.is_empty() => {
+                        keys.iter().map(|k| k.v).fold(f64::NEG_INFINITY, f64::max)
+                    }
+                    v => v.value(),
+                },
+                keys: match &c.volume_db {
+                    Keyed::Keys { keys } if !keys.is_empty() => Some(keys.clone()),
+                    _ => None,
+                },
             });
         }
     }
@@ -95,9 +107,15 @@ async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<
     let measured: Vec<Value> = stream::iter(spans)
         .map(|s| async move {
             match ovs_media::measure_loudness_span(&s.path, Some((s.from, s.len))).await {
-                Ok(l) => Ok(json!({
-                    "item": s.item, "lufs": l.integrated, "truePeak": l.true_peak, "volumeDb": s.volume_db,
-                })),
+                Ok(l) => {
+                    let mut m = json!({
+                        "item": s.item, "lufs": l.integrated, "truePeak": l.true_peak, "volumeDb": s.volume_db,
+                    });
+                    if let Some(k) = &s.keys {
+                        m["keys"] = json!(k);
+                    }
+                    Ok(m)
+                }
                 Err(e) => Err(json!({ "item": s.item, "why": e.to_string() })),
             }
         })

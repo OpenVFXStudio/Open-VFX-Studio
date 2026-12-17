@@ -2110,3 +2110,78 @@ async fn level_audio_sets_clip_volumes_to_one_loudness() {
     assert!(none.text.contains("nope"), "{}", none.text);
     s.close().await;
 }
+
+/// A clip whose volume is keyed (a fade) is levelled by moving every key by the same dB: the fade stays, and its
+/// loudest key lands where a plain clip of the same sound goes (keyframes and native looks, stage 1).
+#[tokio::test(flavor = "multi_thread")]
+async fn level_audio_moves_a_keyed_volume_keeping_its_fade() {
+    let Some(ff) = std::env::var_os("OVS_FFMPEG") else {
+        eprintln!("SKIP: set OVS_FFMPEG");
+        return;
+    };
+    let s = setup("claude-test").await;
+    let p = s.dir.join("quiet.wav");
+    let st = std::process::Command::new(&ff)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+        ])
+        .arg("aevalsrc='0.0316*sin(2*PI*440*t)':s=48000:d=3")
+        .args(["-c:a", "pcm_s16le"])
+        .arg(&p)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let (_, imp) = s
+        .api("POST", "/api/import", Some(json!({"paths": [p]})))
+        .await;
+    let asset = imp["assets"][0]["id"].as_str().unwrap().to_string();
+    let (_, seq) = s
+        .api("GET", &format!("/api/sequence/{}", s.seq), None)
+        .await;
+    let a1 = seq["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "audio")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let add = |id: &str, start: i64, volume: Value| {
+        json!({"op": "addItem", "sequence": s.seq, "track": a1, "item": {"id": id, "type": "clip", "start": start,
+            "asset": asset, "in": 0, "out": 60, "volumeDb": volume, "transform": transform()}})
+    };
+    let fade = json!({"keys": [{"f": 0, "v": -24}, {"f": 30, "v": -4, "ease": "out"}]});
+    s.api(
+        "POST",
+        "/api/ops",
+        Some(json!({"actor": human(), "ops": [add("plain", 0, json!(0)), add("fade", 60, fade)]})),
+    )
+    .await;
+    let r = s.tool("level_audio", json!({"track": a1})).await;
+    assert!(!r.is_error, "{}", r.text);
+    let items = s.items(&a1).await;
+    let get = |id: &str| items.iter().find(|i| i["id"] == id).unwrap()["volumeDb"].clone();
+    let plain = get("plain").as_f64().unwrap();
+    assert!(plain > 5.0, "{items:?}");
+    let keys = get("fade")["keys"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("{items:?}"));
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    let v = |i: usize| keys[i]["v"].as_f64().unwrap();
+    assert!((v(1) - plain).abs() < 1e-6, "{keys:?} against {plain}");
+    assert!((v(1) - v(0) - 20.0).abs() < 1e-6, "{keys:?}");
+    assert_eq!(keys[1]["ease"], "out");
+    assert_eq!(
+        (keys[0]["f"].as_i64(), keys[1]["f"].as_i64()),
+        (Some(0), Some(30))
+    );
+    s.close().await;
+}

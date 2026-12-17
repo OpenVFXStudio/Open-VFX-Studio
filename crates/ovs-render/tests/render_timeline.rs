@@ -1983,3 +1983,240 @@ async fn a_masked_keyed_clip_is_frame_exact() {
     let want: Vec<Option<usize>> = (0..30).map(|n| Some(144 + 3 * n)).collect();
     assert_eq!(edges, want);
 }
+
+// --- Keyframes and native looks (stage 1, Task 12): keyed volume in the real render ------------------------------
+
+/// A `seconds`-long stereo sine at `hz`, 48 kHz.
+async fn tone(tmp: &TempDir, name: &str, hz: u32, seconds: u32) -> String {
+    let out = tmp.0.join(name);
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("sine=frequency={hz}:sample_rate=48000:duration={seconds}"),
+            "-ac",
+            "2",
+            "-c:a",
+            "pcm_f32le",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+fn audio_track(id: &str, items: Vec<Item>) -> Track {
+    Track {
+        id: id.into(),
+        kind: TrackKind::Audio,
+        name: id.into(),
+        muted: false,
+        items,
+    }
+}
+
+/// A clip of an audio asset whose volume goes from `a` to `b` dB over its source frames `from`..`to`.
+fn faded_clip(
+    id: &str,
+    start: i64,
+    asset: &str,
+    len: i64,
+    (from, a): (i64, f64),
+    (to, b): (i64, f64),
+) -> Item {
+    let Item::Clip(mut c) = clip(id, start, asset, len) else {
+        unreachable!()
+    };
+    c.volume_db = Keyed::Keys {
+        keys: vec![
+            ovs_project::Key {
+                f: from,
+                v: a,
+                ease: None,
+            },
+            ovs_project::Key {
+                f: to,
+                v: b,
+                ease: None,
+            },
+        ],
+    };
+    Item::Clip(c)
+}
+
+/// Renders the sequence's sound over `frames` (30 fps) through the real graph as 48 kHz floats; the left channel.
+async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -> Vec<f32> {
+    let range = Range {
+        start: 0,
+        end: frames,
+    };
+    let layers = resolve_timeline(state, seq_id, range, "").unwrap();
+    let g = build_graph(
+        &layers,
+        &GraphOptions {
+            fps: 30.0,
+            width: 320.0,
+            height: 180.0,
+            range,
+            use_proxies: false,
+            scene_files: Default::default(),
+            project_width: Some(320.0),
+            project_height: Some(180.0),
+            sample_rate: Some(48000.0),
+            font_file: None,
+            only: Some(ovs_render::compose::graph::Only::Audio),
+            alpha_files: Default::default(),
+        },
+    )
+    .unwrap();
+    let script = tmp.0.join("filter.txt");
+    std::fs::write(&script, &g.filter).unwrap();
+    let out = tmp.0.join("소리 sound.f32");
+    let mut args: Vec<OsString> = vec!["-y".into(), "-hide_banner".into()];
+    args.extend(g.inputs.iter().flatten().map(OsString::from));
+    args.extend([
+        "-/filter_complex".into(),
+        script.into_os_string(),
+        "-map".into(),
+        g.audio_out.clone().into(),
+        "-c:a".into(),
+        "pcm_f32le".into(),
+        "-f".into(),
+        "f32le".into(),
+    ]);
+    args.push(out.clone().into_os_string());
+    let _permit = RENDERS.acquire().await.unwrap();
+    let r = ovs_media::run(
+        &ovs_media::ffmpeg_path().unwrap(),
+        &args,
+        Default::default(),
+    )
+    .await;
+    assert!(r.is_ok(), "{r:?}\n{}", g.filter);
+    let bytes = std::fs::read(&out).unwrap();
+    bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|s| f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+        .collect()
+}
+
+/// 10 ms of samples (480 at 48 kHz) from `t` seconds.
+fn window(s: &[f32], t: f64) -> &[f32] {
+    let a = (t * 48000.0).round() as usize;
+    &s[a..a + 480]
+}
+
+fn db(x: f64) -> f64 {
+    20.0 * x.log10()
+}
+
+fn rms(w: &[f32]) -> f64 {
+    (w.iter().map(|&x| x as f64 * x as f64).sum::<f64>() / w.len() as f64).sqrt()
+}
+
+/// The amplitude of the `hz` sine in a window (a whole number of its cycles, so other such sines add nothing).
+fn amplitude(w: &[f32], hz: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (n, &x) in w.iter().enumerate() {
+        let p = 2.0 * std::f64::consts::PI * hz * n as f64 / 48000.0;
+        re += x as f64 * p.cos();
+        im -= x as f64 * p.sin();
+    }
+    2.0 * (re * re + im * im).sqrt() / w.len() as f64
+}
+
+/// A 1 kHz tone faded −30 → 0 dB over 1 s: the level of each 10 ms window rises, never by more than 1.5 dB.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_volume_fade_is_smooth() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let t = tone(&tmp, "tone 1k.wav", 1000, 3).await;
+    let (mut project, mut sequence) = project_320();
+    project
+        .assets
+        .insert("t".into(), asset("t", &t, AssetKind::Audio, 90));
+    sequence.tracks.push(audio_track(
+        "a1",
+        vec![faded_clip("fade", 0, "t", 60, (0, -30.0), (30, 0.0))],
+    ));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let s = render_sound(&tmp, &state, &seq_id, 60).await;
+    let full = db(rms(window(&s, 1.5)));
+    let levels: Vec<f64> = (0..100)
+        .map(|i| db(rms(window(&s, i as f64 / 100.0))) - full)
+        .collect();
+    assert!((levels[0] + 30.0).abs() < 0.5, "starts at {} dB", levels[0]);
+    assert!(levels[99].abs() < 0.5, "ends at {} dB", levels[99]);
+    for i in 1..levels.len() {
+        let step = levels[i] - levels[i - 1];
+        assert!(
+            (0.0..=1.5).contains(&step),
+            "window {i}: {} → {} dB",
+            levels[i - 1],
+            levels[i]
+        );
+    }
+}
+
+/// Two faded tones mixed: each one's gain at exact 10 ms windows is the gain Rust worked out for that block, so the
+/// commands land on their own samples although the two branches meet in the mix.
+#[tokio::test(flavor = "multi_thread")]
+async fn volume_fades_in_a_mix_land_on_their_samples() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let (a, b) = (
+        tone(&tmp, "a 1k.wav", 1000, 3).await,
+        tone(&tmp, "b 2k.wav", 2000, 3).await,
+    );
+    let (mut project, mut sequence) = project_320();
+    project
+        .assets
+        .insert("a".into(), asset("a", &a, AssetKind::Audio, 90));
+    project
+        .assets
+        .insert("b".into(), asset("b", &b, AssetKind::Audio, 90));
+    // A fades in over 0..1 s; B, from 0.5 s, fades out over its first second (0.5..1.5 s of the timeline).
+    sequence.tracks.push(audio_track(
+        "a1",
+        vec![faded_clip("in", 0, "a", 60, (0, -30.0), (30, 0.0))],
+    ));
+    sequence.tracks.push(audio_track(
+        "a2",
+        vec![faded_clip("out", 15, "b", 45, (0, 0.0), (30, -30.0))],
+    ));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let s = render_sound(&tmp, &state, &seq_id, 60).await;
+    let ref_a = amplitude(window(&s, 1.6), 1000.0);
+    let ref_b = amplitude(window(&s, 0.5), 2000.0);
+    for (t, want) in [
+        (0.0, -30.0),
+        (0.25, -22.5),
+        (0.5, -15.0),
+        (0.75, -7.5),
+        (0.99, -0.3),
+    ] {
+        let got = db(amplitude(window(&s, t), 1000.0) / ref_a);
+        assert!(
+            (got - want).abs() < 0.05,
+            "1 kHz at {t} s: {got} dB, want {want}"
+        );
+    }
+    for (t, want) in [
+        (0.51, -0.3),
+        (0.75, -7.5),
+        (1.0, -15.0),
+        (1.25, -22.5),
+        (1.6, -30.0),
+    ] {
+        let got = db(amplitude(window(&s, t), 2000.0) / ref_b);
+        assert!(
+            (got - want).abs() < 0.05,
+            "2 kHz at {t} s: {got} dB, want {want}"
+        );
+    }
+}

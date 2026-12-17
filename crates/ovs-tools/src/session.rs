@@ -1964,8 +1964,22 @@ impl ToolSession {
                         continue;
                     }
                     let v = ((target - lufs).min(-1.5 - peak) * 10.0).round() / 10.0;
-                    if (v - it["volumeDb"].as_f64().unwrap_or(0.0)).abs() >= 0.3 {
-                        ops.push(json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": v } }));
+                    let diff = v - it["volumeDb"].as_f64().unwrap_or(0.0);
+                    if diff.abs() >= 0.3 {
+                        // A keyed volume (a fade) moves every key by the same dB, so its loudest key lands on `v`
+                        // and the fade stays; it is never flattened to one number.
+                        let volume = match it["keys"].as_array() {
+                            Some(keys) => {
+                                let mut keys = keys.clone();
+                                for k in &mut keys {
+                                    let moved = k["v"].as_f64().unwrap_or(0.0) + diff;
+                                    k["v"] = json!((moved * 1e6).round() / 1e6);
+                                }
+                                json!({ "keys": keys })
+                            }
+                            None => json!(v),
+                        };
+                        ops.push(json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": volume } }));
                     }
                     levelled.push(json!({ "item": it["item"], "fromLufs": lufs, "volumeDb": v }));
                 }
