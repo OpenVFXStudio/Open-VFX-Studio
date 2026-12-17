@@ -83,7 +83,8 @@ pub type Resolver =
 pub struct ProxyOptions {
     /// `None`: the system resolver.
     pub resolver: Option<Resolver>,
-    /// Exact addresses allowed even though they are private (tests only; OVS itself never sets this).
+    /// Exact addresses allowed even though they are private: only the effect pump's own loopback listener
+    /// (`SceneBrowser::launch_with_allow`) and tests.
     pub allow: Vec<SocketAddr>,
     pub connect_timeout: Duration,
     /// How long a tunnel may wait for the host's first byte.

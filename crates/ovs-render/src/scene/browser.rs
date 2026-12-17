@@ -236,15 +236,32 @@ impl SceneBrowser {
         let chrome = tokio::task::spawn_blocking(chrome_path)
             .await
             .map_err(|e| RenderError::Browser(format!("chrome lookup failed: {e}")))??;
-        Self::launch_on(&chrome, gpu).await
+        Self::launch_on(&chrome, gpu, Vec::new()).await
     }
 
     /// Launches the given Chrome executable.
     pub async fn launch_with(chrome: &Path) -> Result<Self, RenderError> {
-        Self::launch_on(chrome, scene_gpu()).await
+        Self::launch_on(chrome, scene_gpu(), Vec::new()).await
     }
 
-    async fn launch_on(chrome: &Path, gpu: bool) -> Result<Self, RenderError> {
+    /// Launches Chrome found by `chrome_path()` (`gpu` as in [`Self::launch_gpu`]) whose scene proxy also lets pages
+    /// reach the exact loopback addresses in `allow`, and nothing else local: the effect pump's own WebSocket
+    /// listener.
+    pub async fn launch_with_allow(
+        gpu: bool,
+        allow: Vec<std::net::SocketAddr>,
+    ) -> Result<Self, RenderError> {
+        let chrome = tokio::task::spawn_blocking(chrome_path)
+            .await
+            .map_err(|e| RenderError::Browser(format!("chrome lookup failed: {e}")))??;
+        Self::launch_on(&chrome, gpu, allow).await
+    }
+
+    async fn launch_on(
+        chrome: &Path,
+        gpu: bool,
+        allow: Vec<std::net::SocketAddr>,
+    ) -> Result<Self, RenderError> {
         let profile = std::env::temp_dir().join(format!(
             "ovs-chrome-{}-{:08x}",
             std::process::id(),
@@ -253,7 +270,11 @@ impl SceneBrowser {
         tokio::fs::create_dir_all(&profile).await.map_err(|e| {
             RenderError::Browser(format!("cannot create a Chrome profile folder: {e}"))
         })?;
-        let proxy = match super::net::start_proxy(Default::default()).await {
+        let opts = super::net::ProxyOptions {
+            allow,
+            ..Default::default()
+        };
+        let proxy = match super::net::start_proxy(opts).await {
             Ok(p) => p,
             Err(e) => {
                 remove_profile(profile);
@@ -333,7 +354,8 @@ impl SceneBrowser {
         })
     }
 
-    pub(crate) async fn new_page(&self) -> Result<Page, RenderError> {
+    /// A blank page in this browser.
+    pub async fn new_page(&self) -> Result<Page, RenderError> {
         self.browser
             .new_page("about:blank")
             .await

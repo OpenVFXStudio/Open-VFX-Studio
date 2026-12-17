@@ -8,6 +8,7 @@ mod color_parity;
 mod conformance_graph;
 mod conformance_resolve;
 mod conformance_values;
+mod effect_probe;
 mod graph;
 mod js_num;
 mod preflight;

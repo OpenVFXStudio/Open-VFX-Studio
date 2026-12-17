@@ -28,6 +28,8 @@ base64 = "0.22.1"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["process", "fs", "rt", "rt-multi-thread", "macros"] }
+# The effect transport probe (tests/effect_probe.rs): the pump's raw-RGBA WebSocket, server side only.
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 
 [[test]]
 name = "all"
