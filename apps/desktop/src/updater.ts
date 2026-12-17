@@ -131,8 +131,12 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
   }
 
   /** Before the installer runs (on Restart to update, or on quit): keep the notes, make room for the new core. */
+  // Once per update: Restart to update runs it, then the quit would again (and on another drive than userData the
+  // core renamed in place would be taken for an earlier update's leftover).
+  let installing = false
   const beforeInstall = (reopenDir: string | null) => {
-    if (!downloaded) return
+    if (!downloaded || installing) return
+    installing = true
     save({ ...load(), notes: downloaded, reopen: reopenDir })
     if (app.isPackaged) {
       retireRunningCore(resources, retiredDir(), realFs, retireStamp(new Date()))

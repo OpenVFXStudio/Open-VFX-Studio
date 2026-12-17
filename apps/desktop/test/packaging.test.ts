@@ -43,17 +43,22 @@ describe('installer layout', () => {
     expect(nsh).not.toMatch(/!macro customUnInstallCheck\b[^!]*\bQuit\b/)
   })
 
-  it('closes what runs from the install folder before the old uninstaller moves it (except ovs.exe: agent sessions keep theirs)', () => {
+  it("closes the app's own windows running from the install folder, gently first, before the old uninstaller moves files", () => {
     const nsh = readFileSync(path.join(here, 'installer.nsh'), 'utf8')
     const check = /!macro customCheckAppRunning\b([\s\S]*?)!macroend/.exec(nsh)?.[1] ?? ''
-    // electron-builder's check filters on $_.Path, which Get-CimInstance objects lack in Windows PowerShell 5.1: it
-    // never finds anything. This one goes by ExecutablePath, never kills itself, and never quits the install.
-    expect(check).toMatch(/\$\$_\.ExecutablePath\.StartsWith\('\$INSTDIR\\'/)
-    expect(check).not.toMatch(/\$\$_\.Path\b/)
-    expect(check).toMatch(/\$\$_\.Name -ne 'ovs\.exe'/)
+    // electron-builder's check looks once, and its count is $null for a single match in Windows PowerShell 5.1: a window
+    // an agent reopens mid-update stays open. This one matches the app's exe exactly (agents' ovs.exe,
+    // chrome-headless-shell and esbuild keep running), passes the path in the environment (an apostrophe in it would end
+    // a quoted string), asks windows to close before forcing, and never kills itself or quits the install.
+    expect(check).toMatch(/SetEnvironmentVariable\(t "OVS_APP_EXE", t "\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}"\)/)
+    expect(check).toMatch(/\$\$_\.ExecutablePath -eq \$\$env:OVS_APP_EXE/)
+    expect(check).not.toMatch(/\$INSTDIR'|'\$INSTDIR/)
+    expect(check).not.toMatch(/StartsWith/)
+    expect(check).toMatch(/CloseMainWindow\(\)[\s\S]*?Stop-Process -Id \$\$_\.ProcessId -Force/)
     expect(check).toMatch(/GetCurrentProcessId/)
-    expect(check).toMatch(/Stop-Process/)
     expect(check).toMatch(/\$\{ifNot\} \$\{Silent\}[\s\S]*?\$\(appRunning\)/)
+    // PowerShell missing or blocked: no check, no waiting, no false "OVS is running".
+    expect(check).toMatch(/\$R7 == "error"/)
   })
 
   it('while an update runs, agents do not reopen OVS from the folder being replaced (app.json is set aside, then put back)', () => {
@@ -70,6 +75,19 @@ describe('installer layout', () => {
     expect(nsh).toMatch(/!macro customInit\b[\s\S]*?StrCpy \$0 \$INSTDIR 1 -1[\s\S]*?StrCpy \$INSTDIR \$INSTDIR -1[\s\S]*?!macroend/)
     const updater = readFileSync(path.join(here, 'src', 'updater.ts'), 'utf8')
     expect(updater).toMatch(/installDirectory = path\.dirname\(process\.execPath\)/)
+    // The old uninstaller runs on the folder the registry names: that must be this folder, or another install of OVS
+    // would be removed while this one is updated.
+    expect(nsh).toMatch(/!macro customInit\b[\s\S]*?\$\{if\} \$\{isUpdated\}[\s\S]*?WriteRegStr SHELL_CONTEXT "\$\{INSTALL_REGISTRY_KEY\}" InstallLocation "\$INSTDIR"[\s\S]*?!macroend/)
+  })
+
+  it('updating from 0.1.5 (core renamed in place to ovs.exe.old): the core is copied back first, so an early stop leaves a working OVS', () => {
+    const nsh = readFileSync(path.join(here, 'installer.nsh'), 'utf8')
+    expect(nsh).toMatch(/!macro customInit\b[\s\S]*?\$\{isUpdated\}[\s\S]*?CopyFiles \/SILENT "\$INSTDIR\\resources\\ovs\.exe\.old" "\$INSTDIR\\resources\\ovs\.exe"[\s\S]*?!macroend/)
+  })
+
+  it('makes room for the new core once per update (Restart to update, then the quit, would run it twice)', () => {
+    const updater = readFileSync(path.join(here, 'src', 'updater.ts'), 'utf8')
+    expect(updater).toMatch(/const beforeInstall = [\s\S]*?if \(!downloaded \|\| installing\) return\s*\n\s*installing = true/)
   })
 })
 

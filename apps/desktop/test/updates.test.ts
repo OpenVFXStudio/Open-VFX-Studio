@@ -98,11 +98,24 @@ describe('making room for the new core', () => {
     expect(retireRunningCore(R, U, fakeFs([]), '1')).toBeNull()
   })
 
+  it('run again with ovs.exe already retired (another quit, another drive): the retired core is kept', () => {
+    const fs = fakeFs(['D:/OVS/resources/ovs.exe'])
+    retireRunningCore('D:/OVS/resources', U, fs, '1')
+    expect(retireRunningCore('D:/OVS/resources', U, fs, '2')).toBeNull()
+    expect([...fs.files]).toEqual(['D:/OVS/resources/ovs.exe.old'])
+  })
+
   it('a later start removes retired cores once nothing uses them, quietly leaving the busy ones', () => {
     const fs = fakeFs([`${R}/ovs.exe`, `${R}/ovs.exe.old`, `${U}/ovs-1.exe`, `${U}/ovs-2.exe`, `${U}/notes.txt`], [`${U}/ovs-2.exe`])
     expect(() => cleanupOldCore(R, U, fs)).not.toThrow()
     expect([...fs.files].sort()).toEqual([`${U}/notes.txt`, `${U}/ovs-2.exe`, `${R}/ovs.exe`])
     expect(() => cleanupOldCore(R, U, fakeFs([]))).not.toThrow()
+  })
+
+  it('removes nothing while there is no ovs.exe (a retired core is then the only one left)', () => {
+    const fs = fakeFs([`${R}/ovs.exe.old`, `${U}/ovs-1.exe`])
+    cleanupOldCore(R, U, fs)
+    expect([...fs.files]).toEqual([`${R}/ovs.exe.old`, `${U}/ovs-1.exe`])
   })
 })
 
@@ -116,7 +129,19 @@ describe('an update that did not finish', () => {
     expect(inPlace.files.has(`${R}/ovs.exe`)).toBe(true)
   })
 
-  it('takes the newest: the one retired last', () => {
+  it('ovs.exe.old first: the core retired in place by this update (0.1.5, or another drive), not an older one', () => {
+    const copied: string[] = []
+    const fs = fakeFs([`${R}/ovs.exe.old`, `${U}/ovs-20261217-090000.exe`])
+    const copy = fs.copy
+    fs.copy = (a, b) => {
+      copied.push(a)
+      copy(a, b)
+    }
+    restoreCore(R, U, fs)
+    expect(copied).toEqual([`${R}/ovs.exe.old`])
+  })
+
+  it('else the newest retired core: the one retired last', () => {
     const copied: string[] = []
     const fs = fakeFs([`${U}/ovs-20261217-090000.exe`, `${U}/ovs-20261217-201500.exe`, `${U}/ovs-20261217-201500-old.exe`])
     const copy = fs.copy

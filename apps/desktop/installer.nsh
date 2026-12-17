@@ -6,18 +6,19 @@
 ; and the recent list stay, so a reinstall feels the same. An update (the old version's uninstaller run by the new
 ; installer) removes nothing.
 ;
-; An update (in-app: the updater runs this installer with --updated /S) must never leave OVS without a working core:
-; - customInit: agent sessions reopen OVS from app.json when they find it closed (open_ovs, spawn_core.rs). One that
-;   does mid-update holds files of the folder being replaced, the old uninstaller cannot move them away and the update
-;   used to give up with nothing installed. So app.json is set aside while the update runs (agents then start a
-;   headless core of their own), and put back in customInstall.
-; - customInit also reads the updater's /D=<the running app's folder>: Node quotes a path with spaces and
-;   electron-builder's /D= reader keeps the closing quote, dropped here (no folder ends with a quote).
-; - customCheckAppRunning: closes what runs from the install folder before the old uninstaller moves it.
-;   electron-builder's own check filters processes on $_.Path, which Get-CimInstance objects do not have in Windows
-;   PowerShell 5.1: it never finds anything, so nothing was closed. ovs.exe processes are left running (agent
-;   sessions' `ovs mcp` and the headless cores they start): Windows lets a running exe be moved within its drive, so
-;   they block nothing, and the sessions keep working.
+; An update (in-app: the updater runs this installer with --updated /S /D=<the running app's folder>) must never leave
+; OVS without a working core. It runs the old version's uninstaller first, which moves every file of the folder away
+; and, when one is held by a running program, puts them back and fails; electron-builder then quit with nothing
+; installed. The usual holder: an OVS window that an agent session reopened from app.json (open_ovs, spawn_core.rs)
+; right after OVS closed for the update. electron-builder's own "close the running app" check looks only once, and its
+; `(...).Count -gt 0` is $null for a single match in Windows PowerShell 5.1.
+; - customInit: on an update, app.json is set aside (agents then start a headless core of their own) and put back in
+;   customInstall; the registry's install folder becomes this one, because the old uninstaller is run on the folder
+;   the registry names (another install of OVS would be removed otherwise); a core that 0.1.5 renamed in place is
+;   copied back first, so stopping early still leaves a working OVS.
+; - customCheckAppRunning: closes the app's own windows running from this folder, gently first, looking again until
+;   none is left. Agents' ovs.exe processes (ovs mcp, headless cores) and the tools they run (chrome-headless-shell,
+;   esbuild) keep running: a running exe can be moved within its drive.
 ; - customUnInstallCheck: if the old version's uninstaller still fails, install over it rather than quit.
 
 ; app.json aside (the installer only; the app does the same before it runs the update).
@@ -34,32 +35,55 @@
 !macroend
 
 !macro customInit
+  ; The updater's /D=<folder>: Node quotes an argument with spaces, and electron-builder's /D= reader (GetDParameter)
+  ; takes everything after "/D=" to the end of the command line, closing quote included. So /D= must stay the last
+  ; argument (electron-updater puts it last, followed only by --package-file, which the nsis-web target alone uses), and
+  ; the quote is dropped here (no folder ends with a quote).
   StrCpy $0 $INSTDIR 1 -1
   ${if} $0 == '"'
     StrCpy $INSTDIR $INSTDIR -1
   ${endIf}
   ${if} ${isUpdated}
     !insertmacro ovsAppJsonAside
+    WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
+    ${if} ${FileExists} "$INSTDIR\resources\ovs.exe.old"
+    ${andIfNot} ${FileExists} "$INSTDIR\resources\ovs.exe"
+      CopyFiles /SILENT "$INSTDIR\resources\ovs.exe.old" "$INSTDIR\resources\ovs.exe"
+    ${endIf}
   ${endIf}
 !macroend
 
-; Inserted by electron-builder's CHECK_APP_RUNNING (installer and uninstaller). $PowerShellPath is set there.
+; Inserted by electron-builder's CHECK_APP_RUNNING (installer and uninstaller), which sets $PowerShellPath. nsExec
+; gives "error" (or "timeout") when PowerShell cannot run: then there is no check and no waiting.
 !macro customCheckAppRunning
   Push $9
   Push $R7
   Push $R8
   System::Call 'kernel32::GetCurrentProcessId() i .r9'
+  ; The app's exe goes to PowerShell in the environment: a path with an apostrophe would end a quoted string.
+  System::Call 'kernel32::SetEnvironmentVariable(t "OVS_APP_EXE", t "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i'
   ${ifNot} ${Silent}
   ${andIfNot} ${isUpdated}
-    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "exit @(Get-CimInstance -ClassName Win32_Process | ? { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith('$INSTDIR\', 'OrdinalIgnoreCase') -and $$_.Name -ne 'ovs.exe' -and $$_.ProcessId -ne $9 }).Count"`
+    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "exit @(Get-CimInstance -ClassName Win32_Process | ? { $$_.ExecutablePath -eq $$env:OVS_APP_EXE -and $$_.ProcessId -ne $9 }).Count"`
     Pop $R7
     ${if} $R7 != 0
+    ${andIf} $R7 != "error"
+    ${andIf} $R7 != "timeout"
       MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" IDOK +2
       Quit
     ${endIf}
   ${endIf}
-  ; Close, look again; an OVS window an agent reopened meanwhile is closed too (and app.json set aside again, since
-  ; it writes it back). At most ~15 s, then the install goes on.
+  ; Ask its windows to close (OVS saves and stops its core), then force what is left; look again, since an agent may
+  ; reopen OVS meanwhile (and app.json goes aside again: a reopened OVS writes it back). At most ~15 s, then on.
+  nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "$$p = @(Get-CimInstance -ClassName Win32_Process | ? { $$_.ExecutablePath -eq $$env:OVS_APP_EXE -and $$_.ProcessId -ne $9 }); $$p | % { try { [void](Get-Process -Id $$_.ProcessId -ErrorAction Stop).CloseMainWindow() } catch {} }; exit $$p.Count"`
+  Pop $R7
+  ${if} $R7 == "error"
+  ${orIf} $R7 == "timeout"
+    Goto ovs_check_done
+  ${endIf}
+  ${if} $R7 != 0
+    Sleep 3000
+  ${endIf}
   StrCpy $R8 0
   ovs_close_loop:
     !ifndef BUILD_UNINSTALLER
@@ -67,14 +91,17 @@
         !insertmacro ovsAppJsonAside
       ${endIf}
     !endif
-    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "$$p = @(Get-CimInstance -ClassName Win32_Process | ? { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith('$INSTDIR\', 'OrdinalIgnoreCase') -and $$_.Name -ne 'ovs.exe' -and $$_.ProcessId -ne $9 }); $$p | % { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; exit $$p.Count"`
+    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "$$p = @(Get-CimInstance -ClassName Win32_Process | ? { $$_.ExecutablePath -eq $$env:OVS_APP_EXE -and $$_.ProcessId -ne $9 }); $$p | % { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; exit $$p.Count"`
     Pop $R7
     ${if} $R7 != 0
+    ${andIf} $R7 != "error"
+    ${andIf} $R7 != "timeout"
     ${andIf} $R8 < 15
       IntOp $R8 $R8 + 1
       Sleep 1000
       Goto ovs_close_loop
     ${endIf}
+  ovs_check_done:
   Pop $R8
   Pop $R7
   Pop $9
@@ -107,7 +134,6 @@
     Delete "$INSTDIR\resources\ovs.exe.old"
   ${endIf}
 !macroend
-
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}

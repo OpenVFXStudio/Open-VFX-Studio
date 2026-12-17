@@ -103,6 +103,12 @@ function moveOut(from: string, retiredDir: string, name: string, fs: CoreFs): st
  */
 export function retireRunningCore(dir: string, retiredDir: string, fs: CoreFs, stamp: string): string | null {
   try {
+    // Already retired (run again on another quit): what is left, ovs.exe.old included, is the only core; keep it.
+    if (!fs.exists(core(dir))) return null
+  } catch {
+    return null
+  }
+  try {
     // An earlier update's leftover: gone if free, else moved out of the way too.
     if (fs.exists(old(dir))) {
       try {
@@ -113,11 +119,6 @@ export function retireRunningCore(dir: string, retiredDir: string, fs: CoreFs, s
     }
   } catch {
     /* the installer tries anyway */
-  }
-  try {
-    if (!fs.exists(core(dir))) return null
-  } catch {
-    return null
   }
   const moved = moveOut(core(dir), retiredDir, `ovs-${stamp}.exe`, fs)
   if (moved) return moved
@@ -140,10 +141,11 @@ export function restoreCore(dir: string, retiredDir: string, fs: CoreFs): boolea
   } catch {
     return false
   }
-  // Newest first; an earlier update's leftovers (older still) last.
+  // ovs.exe.old first: only this update leaves one (retiring deletes or moves out older ones); renamed in place by
+  // 0.1.5, or on another drive. Then the retired cores, newest first; an earlier update's leftovers (older still) last.
   const all = retiredCores(retiredDir, fs).reverse()
   const leftover = (p: string) => p.endsWith('-old.exe')
-  for (const from of [...all.filter((p) => !leftover(p)), old(dir), ...all.filter(leftover)]) {
+  for (const from of [old(dir), ...all.filter((p) => !leftover(p)), ...all.filter(leftover)]) {
     try {
       if (!fs.exists(from)) continue
       fs.copy(from, core(dir))
@@ -155,8 +157,17 @@ export function restoreCore(dir: string, retiredDir: string, fs: CoreFs): boolea
   return false
 }
 
-/** On a later start: retired cores go once nothing uses them (an agent session may still run one: then next time). */
+/**
+ * On a later start, after restoreCore: retired cores go once nothing uses them (an agent session may still run one:
+ * then next time).
+ */
 export function cleanupOldCore(dir: string, retiredDir: string, fs: CoreFs): void {
+  // Nothing while there is no ovs.exe: a retired core is then the only one left.
+  try {
+    if (!fs.exists(core(dir))) return
+  } catch {
+    return
+  }
   for (const p of [old(dir), ...retiredCores(retiredDir, fs)]) {
     try {
       if (fs.exists(p)) fs.remove(p)
