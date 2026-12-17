@@ -5,6 +5,7 @@
 mod common;
 
 mod conformance_history;
+mod conformance_keys;
 mod conformance_ops;
 mod golden_folder;
 mod history;

@@ -68,7 +68,11 @@ pub(crate) mod num {
 pub struct Issues(Vec<String>);
 
 impl Issues {
-    fn check(&mut self, ok: bool, path: &str, message: &str) {
+    /// The collected `path: message` lines.
+    pub fn messages(&self) -> &[String] {
+        &self.0
+    }
+    pub(crate) fn check(&mut self, ok: bool, path: &str, message: &str) {
         if !ok {
             let p = if path.is_empty() { "(root)" } else { path };
             self.0.push(format!("{p}: {message}"));

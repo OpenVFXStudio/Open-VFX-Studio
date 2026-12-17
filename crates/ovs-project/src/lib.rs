@@ -4,6 +4,7 @@
 pub mod error;
 pub mod history;
 pub mod ids;
+pub mod keys;
 pub mod ops;
 pub mod otio;
 pub mod schema;
@@ -15,6 +16,7 @@ pub use history::{
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,
 };
 pub use ids::{ID_PATTERN, new_id, validate_id};
+pub use keys::{Ease, Key, Keyed};
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, NewComment, NewItem, NewMarker, Op, RestoreEntry, RestorePut,
