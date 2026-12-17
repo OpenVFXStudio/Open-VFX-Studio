@@ -747,6 +747,67 @@ function scale() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// ops: keyframes, colour, effects and linked copies
+
+function keyOps() {
+  const F = 'keys'
+  const two = twoClips()
+  const set = (item: string, patch: Record<string, unknown>, extra: Record<string, unknown> = {}): Op => ({ op: 'setItem', sequence: SEQ, item, patch, ...extra }) as Op
+  const xKeys = { keys: [{ f: 0, v: 0 }, { f: 20, v: 100, ease: 'inOut' }] }
+  const flash = (id: string) => ({ id, effect: 'flash', on: true, settings: { at: 0, length: 5, strength: 1, color: '#ffffff' }, channels: { wash: [{ f: 0, v: 1, ease: 'out' }, { f: 5, v: 0 }] } })
+  const punch = (id: string) => ({ id, effect: 'zoomPunch', on: true, settings: { at: 4, length: 6, strength: 0.2 }, channels: { scale: [{ f: 4, v: 1 }, { f: 6, v: 1.2, ease: 'out' }, { f: 9, v: 1 }] } })
+
+  const keyed = ops(F, 'setItem sets keyed transform values', two, [set('c1', { transform: { x: xKeys, opacity: { keys: [{ f: 0, v: 0 }, { f: 10, v: 1 }] } } })])
+  ops(F, 'undo of the keyed transform set', after(keyed), inverseOf(keyed))
+  const vol = ops(F, 'setItem sets keyed volume', two, [set('c1', { volumeDb: { keys: [{ f: 0, v: 0 }, { f: 30, v: -60, ease: 'in' }] } })])
+  ops(F, 'a plain number after keyed volume clears the keys', after(vol), [set('c1', { volumeDb: -6 })])
+  ops(F, 'undo of the keyed volume set', after(vol), inverseOf(vol))
+
+  const col = ops(F, 'setItem merges a colour patch into a new colour block', two, [set('c1', { color: { exposure: 1, contrast: { keys: [{ f: 0, v: 0 }, { f: 30, v: 0.5 }] } } })])
+  const col2 = ops(F, 'setItem merges a second colour patch shallowly', after(col), [set('c1', { color: { saturation: -0.5, exposure: 0.5 } })])
+  const colOff = ops(F, 'setItem colour null removes the colour block', after(col2), [set('c1', { color: null })])
+  ops(F, 'undo of the colour merge', after(col2), inverseOf(col2))
+  ops(F, 'undo of the colour removal', after(colOff), inverseOf(colOff))
+
+  const fxSet = ops(F, 'setItem replaces the effects list', two, [set('c1', { effects: [flash('e1'), punch('e2')] })])
+  const fxRep = ops(F, 'setItem replaces an existing effects list wholesale', after(fxSet), [set('c1', { effects: [punch('e3')] })])
+  ops(F, 'undo of the effects replacement', after(fxRep), inverseOf(fxRep))
+
+  // Subject on top: c2 is a copy of c1.
+  const linked = build(two, [set('c2', { linkedTo: 'c1' })])
+  const lt = ops(F, 'linked copy follows a transform edit', linked, [set('c1', { transform: { x: xKeys, rotation: 15 } })])
+  ops(F, 'undo of the linked transform edit restores both clips', after(lt), inverseOf(lt))
+  const lc = ops(F, 'linked copy follows a colour edit', linked, [set('c1', { color: { exposure: 1, vibrance: 0.3 } })])
+  ops(F, 'undo of the linked colour edit restores both clips', after(lc), inverseOf(lc))
+  const le = ops(F, 'linked copy follows an effects edit', linked, [set('c1', { effects: [flash('e1')] })])
+  ops(F, 'undo of the linked effects edit restores both clips', after(le), inverseOf(le))
+  const lr = ops(F, 'linked copy loses a colour block the original lost', build(linked, [set('c1', { color: { exposure: 1 } })]), [set('c1', { color: null })])
+  ops(F, 'undo of the linked colour removal', after(lr), inverseOf(lr))
+  ops(F, 'a linked edit that leaves the linked fields alone leaves the copy', linked, [set('c1', { volumeDb: -3 })])
+  ops(F, 'an edit on the linked copy leaves the original', linked, [set('c2', { transform: { x: 40 }, color: { exposure: 1 } })])
+  ops(F, 'a linked copy held by another run refuses the whole edit', linked, [set('c1', { transform: { x: 40 } })], { actor: agent, locks: { c2: human }, want: 'Locked' })
+  ops(F, 'a linked copy held by the same run is edited with its original', linked, [set('c1', { transform: { x: 40 } })], { actor: agent, locks: { c2: agent } })
+
+  // Keys live in the item's own key time (source frames), so cuts rewrite none.
+  const withKeys = build(two, [set('c1', { transform: { x: xKeys }, color: { exposure: { keys: [{ f: 0, v: 0 }, { f: 25, v: 1 }] } }, effects: [flash('e1')] })])
+  ops(F, 'split keeps keys on both halves', withKeys, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 12, rightId: 'r' }])
+  ops(F, 'trim of a keyed clip start rewrites no keys', withKeys, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'start', to: 8 }])
+  ops(F, 'trim of a keyed clip end rewrites no keys', withKeys, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 20 }])
+  const sceneKeyed = build(mixed(), [set('s1', { transform: { opacity: { keys: [{ f: 0, v: 0 }, { f: 20, v: 1 }] }, x: xKeys } })])
+  ops(F, 'a scene trimmed at its start keeps its keys', sceneKeyed, [{ op: 'trimItem', sequence: SEQ, item: 's1', edge: 'start', to: 115 }])
+  ops(F, 'a scene split keeps its keys on both halves', sceneKeyed, [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 115, rightId: 's2' }])
+
+  ops(F, 'unsorted keys are Invalid', two, [set('c1', { transform: { x: { keys: [{ f: 10, v: 0 }, { f: 5, v: 1 }] } } })], { want: 'Invalid' })
+  ops(F, 'keys on one frame are Invalid', two, [set('c1', { transform: { x: { keys: [{ f: 5, v: 0 }, { f: 5, v: 1 }] } } })], { want: 'Invalid' })
+  ops(F, 'a keyed opacity out of range is Invalid', two, [set('c1', { transform: { opacity: { keys: [{ f: 0, v: 0 }, { f: 5, v: 1.5 }] } } })], { want: 'Invalid' })
+  ops(F, 'two effects with one id are Invalid', two, [set('c1', { effects: [flash('e1'), punch('e1')] })], { want: 'Invalid' })
+  ops(F, 'colour on a scene is Invalid', mixed(), [set('s1', { color: { exposure: 1 } })], { want: 'Invalid' })
+  ops(F, 'effects on a scene are Invalid', mixed(), [set('s1', { effects: [flash('e1')] })], { want: 'Invalid' })
+  ops(F, 'a colour value out of range is Invalid', two, [set('c1', { color: { exposure: 4 } })], { want: 'Invalid' })
+  ops(F, 'a colour patch that is not an object is Invalid', two, [set('c1', { color: 5 })], { want: 'Invalid' })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // history: undo plans
 
 function history() {
@@ -1230,6 +1291,7 @@ function main() {
     errors()
     context()
     inverses()
+    keyOps()
     scale()
     trackSwitch()
     blurs()

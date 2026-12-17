@@ -14,6 +14,7 @@ import {
   type Asset,
   type BlurItem,
   type BlurRegion,
+  type ClipItem,
   type Comment,
   type Item,
   type LookPin,
@@ -400,6 +401,32 @@ function checkKind(item: Item, track: Track) {
   need(TRACK_KINDS[item.type].includes(track.kind), `a ${item.type} item cannot go on ${track.kind} track ${track.id}`, item.id)
 }
 
+/** Clip fields a Subject-on-top copy takes from its original (stage 2 adds `speed`). */
+export const LINKED_FIELDS = ['transform', 'color', 'effects'] as const
+
+/** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields (absent stays absent). */
+function mirrorToCopies(
+  ctx: Ctx,
+  seqId: string,
+  original: ClipItem,
+  replace: (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>) => Item,
+) {
+  const copies: Item[] = []
+  for (const t of ctx.d.seq(seqId).tracks) {
+    for (const it of t.items) if (it.type === 'clip' && it.linkedTo === original.id) copies.push(it)
+  }
+  for (const copy of copies) checkAccess({}, copy, ctx.actor, ctx.locks)
+  for (const copy of copies) {
+    const found = ctx.d.locate(seqId, copy.id)!
+    const next: Record<string, unknown> = { ...found.item }
+    for (const k of LINKED_FIELDS) {
+      if (k in original) next[k] = original[k]
+      else delete next[k]
+    }
+    replace(seqId, found.track, found.item, next)
+  }
+}
+
 /** Pre-batch snapshot of an item the batch touched; `before: null` means the batch created it. */
 type LogEntry = { sequence: string; before: { track: string; item: Item } | null }
 
@@ -592,7 +619,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo'],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo'],
         scene: ['transform', 'props', 'in'],
         caption: ['text', 'style'],
         sequence: [],
@@ -607,12 +634,22 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         if (k === 'transform') {
           need(isObj(v), 'transform patch must be an object', item.id)
           next.transform = { ...(item as { transform: Transform }).transform, ...v }
+        } else if (k === 'color') {
+          // An object merged shallowly into the current colour block; null removes the block.
+          if (v === null) delete next.color
+          else {
+            need(isObj(v), 'color patch must be an object or null', item.id)
+            next.color = { ...(item as ClipItem).color, ...v }
+          }
         } else if (v === null && (k === 'mask' || k === 'linkedTo')) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
       }
-      replace(op.sequence, track, item, next)
+      const changed = replace(op.sequence, track, item, next)
+      // Subject on top: a copy follows its original's look. The mirror is part of this edit, so a copy held by
+      // someone else refuses the whole edit, exactly as editing that copy would.
+      if (item.type === 'clip' && LINKED_FIELDS.some((k) => k in op.patch)) mirrorToCopies(ctx, op.sequence, changed as ClipItem, replace)
       return []
     }
     case 'addMarker': {

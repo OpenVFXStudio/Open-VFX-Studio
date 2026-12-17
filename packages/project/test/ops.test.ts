@@ -924,3 +924,73 @@ describe('technique pins', () => {
     expect(state.project.techniquePins).toBeUndefined()
   })
 })
+
+describe('colour, effects and linked copies (keyframes spec)', () => {
+  const set = (seq: string, item: string, patch: Record<string, unknown>, extra: Record<string, unknown> = {}): Op => ({ op: 'setItem', sequence: seq, item, patch, ...extra }) as Op
+  const fx = (id: string) => ({ id, effect: 'flash', on: true, settings: { at: 0, length: 5, strength: 1 }, channels: { wash: [{ f: 0, v: 1 }, { f: 5, v: 0 }] } })
+  const linked = () => {
+    const b = withTwoClips()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c2', { linkedTo: 'c1' })], human, noLocks))
+    return { ...b, state: r.state }
+  }
+
+  it('setItem merges a colour patch and null removes it', () => {
+    const b = withTwoClips()
+    const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { color: { exposure: 1 } })], human, noLocks))
+    const r2 = ok(applyOps(r1.state, [set(b.seq, 'c1', { color: { saturation: -0.5 } })], human, noLocks))
+    expect((find(r2.state, b.seq, 'c1') as ClipItem).color).toEqual({ exposure: 1, saturation: -0.5 })
+    const r3 = ok(applyOps(r2.state, [set(b.seq, 'c1', { color: null })], human, noLocks))
+    expect('color' in find(r3.state, b.seq, 'c1')!).toBe(false)
+  })
+
+  it('setItem with keyed opacity out of range is Invalid', () => {
+    const b = withTwoClips()
+    const r = applyOps(b.state, [set(b.seq, 'c1', { transform: { opacity: { keys: [{ f: 0, v: 2, ease: 'linear' }] } } })], human, noLocks)
+    expect(!r.ok && r.error.code).toBe('Invalid')
+  })
+
+  it('a transform edit on the original is mirrored to its linked copy and the inverse restores both', () => {
+    const b = linked()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { transform: { x: 40 }, color: { exposure: 1 }, effects: [fx('e1')] })], human, noLocks))
+    for (const id of ['c1', 'c2']) {
+      expect(find(r.state, b.seq, id)).toMatchObject({ transform: { x: 40 }, color: { exposure: 1 }, effects: [{ id: 'e1' }] })
+    }
+    expect(find(r.state, b.seq, 'c2')!.version).toBe(3)
+    expect(Object.keys(r.touched).sort()).toEqual(['c1', 'c2'])
+    const back = ok(applyOps(r.state, r.inverse, human, noLocks))
+    for (const id of ['c1', 'c2']) {
+      const it = find(back.state, b.seq, id) as ClipItem
+      expect(it.transform.x).toBe(0)
+      expect('color' in it).toBe(false)
+      expect('effects' in it).toBe(false)
+    }
+  })
+
+  it('an edit on the linked copy leaves the original', () => {
+    const b = linked()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c2', { transform: { x: 40 } })], human, noLocks))
+    expect((find(r.state, b.seq, 'c1') as ClipItem).transform.x).toBe(0)
+    expect(find(r.state, b.seq, 'c1')!.version).toBe(1)
+    expect((find(r.state, b.seq, 'c2') as ClipItem).transform.x).toBe(40)
+  })
+
+  it('an edit that does not touch the linked fields leaves the copy alone', () => {
+    const b = linked()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { volumeDb: -3 })], human, noLocks))
+    expect(find(r.state, b.seq, 'c2')!.version).toBe(2)
+  })
+
+  it('a copy held by another run refuses the whole edit', () => {
+    const b = linked()
+    const r = applyOps(b.state, [set(b.seq, 'c1', { transform: { x: 40 } })], agent, new Map([['c2', human]]))
+    expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Locked', 'c2'])
+  })
+
+  it('split keeps keys and effects on both halves', () => {
+    const b = withTwoClips()
+    const keys = { keys: [{ f: 0, v: 0, ease: 'linear' }, { f: 20, v: 100, ease: 'linear' }] }
+    const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { transform: { x: keys }, effects: [fx('e1')] })], human, noLocks))
+    const r = ok(applyOps(r1.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 10, rightId: 'r' }], human, noLocks))
+    for (const id of ['c1', 'r']) expect(find(r.state, b.seq, id)).toMatchObject({ transform: { x: keys }, effects: [{ id: 'e1' }] })
+  })
+})
