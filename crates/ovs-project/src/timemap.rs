@@ -63,8 +63,10 @@ pub struct TimeMap {
 }
 
 impl SpeedMap {
-    /// Builds the table. Panics when the keys are out of order or a ramp spans more than [`MAX_RAMP_SPAN`] frames;
-    /// use [`SpeedMap::try_prepare`] for a map that came from outside.
+    /// Builds the table. Panics when the keys are out of order or a ramp spans more than [`MAX_RAMP_SPAN`] frames.
+    /// A test helper (other crates' tests use it too, so it cannot be `cfg(test)`): production code uses
+    /// [`SpeedMap::try_prepare`], which a guard test in `tests/timemap.rs` holds every crate's `src` to.
+    #[doc(hidden)]
     pub fn prepare(&self) -> TimeMap {
         self.try_prepare().unwrap_or_else(|e| panic!("{e}"))
     }
@@ -332,7 +334,9 @@ impl ClipItem {
         self
     }
 
-    /// [`ClipItem::try_with_speed`] for a speed that passed the schema check; panics otherwise.
+    /// [`ClipItem::try_with_speed`] for a speed that passed the schema check; panics otherwise. A test helper, like
+    /// [`SpeedMap::prepare`]: production code uses `try_with_speed` (held to it by a guard test in `tests/timemap.rs`).
+    #[doc(hidden)]
     pub fn with_speed(&self, speed: Keyed, room: Option<i64>) -> ClipItem {
         self.try_with_speed(speed, room)
             .unwrap_or_else(|e| panic!("{e}"))

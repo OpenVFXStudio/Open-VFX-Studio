@@ -237,3 +237,45 @@ fn a_clips_key_frame_is_its_map_key_time_rounded_half_up() {
     // Without speed: the in point plus the cut, as before.
     assert_eq!(clip_key_frame(&clip(json!({"in": 5, "out": 20})), 3), 8);
 }
+
+/// `SpeedMap::prepare` and `ClipItem::with_speed` panic on a map they cannot use: they are test helpers. Production
+/// code of every crate uses `try_prepare` / `try_with_speed` (a bad map from a file or an agent is refused, never a
+/// panic), so neither appears outside a `#[cfg(test)]` module in any crate's `src`.
+#[test]
+fn panicking_speed_helpers_are_used_by_tests_only() {
+    fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    for c in std::fs::read_dir(&crates).unwrap().flatten() {
+        let src = c.path().join("src");
+        if src.is_dir() {
+            rs_files(&src, &mut files);
+        }
+    }
+    assert!(files.len() > 50, "only {} source files found", files.len());
+    let mut found = Vec::new();
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap();
+        // Test modules sit at the end of a file: everything from the first `#[cfg(test)]` on is test code.
+        let live = text.split("#[cfg(test)]").next().unwrap_or("");
+        for (i, line) in live.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains(".prepare()") || code.contains(".with_speed(") {
+                found.push(format!("{}:{}", f.display(), i + 1));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "panicking speed helpers outside tests: {found:?}"
+    );
+}
