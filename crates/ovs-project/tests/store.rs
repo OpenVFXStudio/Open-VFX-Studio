@@ -145,6 +145,43 @@ fn round_trips_init_load_op_save_dirty_load() {
     assert_eq!(again.state.sequences[&seq_id], state.sequences[&seq_id]);
 }
 
+/// As packages/project/test/store.test.ts: schema 2 is written only while a stage 1 field is used.
+#[test]
+fn writes_schema_2_only_while_a_stage_1_field_is_used() {
+    let t = Tmp::new();
+    let store = t.store();
+    store.init("Demo", CreateProjectOpts::default()).unwrap();
+    let file = t.dir.join("project.json");
+    let made = fs::read(&file).unwrap();
+    let mut st = store.load().unwrap().state;
+    let seq_id = st.project.main_sequence.clone();
+    store.save(&st, std::slice::from_ref(&seq_id)).unwrap();
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        made,
+        "a project without stage 1 is byte-identical"
+    );
+    let clip: ovs_project::Item =
+        ovs_project::parse_json(json!({"type": "clip", "id": "c1", "start": 0,
+        "version": 1, "asset": "a1", "in": 0, "out": 30, "volumeDb": 0,
+        "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1, "flipX": true}}))
+        .unwrap();
+    st.sequences.get_mut(&seq_id).unwrap().tracks[0]
+        .items
+        .push(clip);
+    store.save(&st, std::slice::from_ref(&seq_id)).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(written["schema"], json!(2));
+    assert_eq!(store.load().unwrap().state.project.schema, 2);
+    // The field taken away again: back to 1, as made.
+    st.sequences.get_mut(&seq_id).unwrap().tracks[0]
+        .items
+        .clear();
+    st.project.schema = 2;
+    store.save(&st, std::slice::from_ref(&seq_id)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), made);
+}
+
 #[test]
 fn saves_only_dirty_sequence_files() {
     let t = Tmp::new();

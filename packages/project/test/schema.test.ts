@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ProjectSchema, SequenceSchema, createProject, itemEnd, newId } from '../src/index.js'
+import { ProjectSchema, SequenceSchema, createProject, itemEnd, newId, schemaVersion } from '../src/index.js'
 
 describe('createProject', () => {
   it('builds a default project with one sequence and three tracks', () => {
@@ -177,5 +177,49 @@ describe('keyed schema', () => {
     const r = parse(base)
     expect(r.success).toBe(true)
     if (r.success) expect(r.data.tracks[0]!.items[0]).toStrictEqual(base)
+  })
+})
+
+describe('schema version', () => {
+  const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  const clip = (over: Record<string, unknown> = {}, t: Record<string, unknown> = {}) => ({
+    type: 'clip', id: 'c1', start: 0, version: 1, asset: 'a1', in: 0, out: 30, volumeDb: 0, transform: { ...T, ...t }, ...over,
+  })
+  const scene = (t: Record<string, unknown>) => ({ type: 'scene', id: 's1', start: 0, version: 1, src: 'scenes/a.tsx', duration: 30, props: {}, transform: { ...T, ...t } })
+  const seq = (item: unknown) => {
+    const { sequence } = createProject('Demo')
+    return SequenceSchema.parse({ ...sequence, tracks: [{ ...sequence.tracks[0]!, items: [item] }] })
+  }
+  const KEYS = { keys: [{ f: 0, v: 0 }, { f: 10, v: 1 }] }
+
+  it('reads schema 1 and 2, and refuses any other', () => {
+    const { project } = createProject('Demo')
+    expect(ProjectSchema.safeParse({ ...project, schema: 2 }).success).toBe(true)
+    expect(ProjectSchema.safeParse({ ...project, schema: 3 }).success).toBe(false)
+    expect(ProjectSchema.safeParse({ ...project, schema: 0 }).success).toBe(false)
+  })
+
+  it('is 1 for a project that uses none of stage 1, 2 once one field of it is used', () => {
+    expect(schemaVersion([seq(clip())])).toBe(1)
+    expect(schemaVersion([seq(scene({}))])).toBe(1)
+    const uses = [
+      clip({}, { x: KEYS }),
+      clip({}, { opacity: { keys: [{ f: 0, v: 1 }] } }),
+      clip({ volumeDb: { keys: [{ f: 0, v: -6 }] } }),
+      clip({ color: {} }),
+      clip({ effects: [] }),
+      clip({}, { scaleX: 1 }),
+      clip({}, { scaleY: 2 }),
+      clip({}, { cropLeft: 0.1 }),
+      clip({}, { cropBottom: 0 }),
+      clip({}, { anchorX: 5 }),
+      clip({}, { anchorY: 0 }),
+      clip({}, { flipX: false }),
+      clip({}, { flipY: true }),
+      clip({}, { blend: 'normal' }),
+      scene({ rotation: KEYS }),
+      scene({ flipX: true }),
+    ]
+    for (const it of uses) expect(schemaVersion([seq(it)]), JSON.stringify(it)).toBe(2)
   })
 })

@@ -272,8 +272,13 @@ export const StylePinSchema = z.object({
 })
 export type StylePin = z.infer<typeof StylePinSchema>
 
+/** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
+ *  scale, crop, anchor, flip, blend), so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when it does, so
+ *  an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
+export const SCHEMA_VERSIONS = [1, 2] as const
+
 export const ProjectSchema = z.object({
-  schema: z.literal(1),
+  schema: z.union([z.literal(1), z.literal(2)]),
   id: IdSchema,
   name: z.string(),
   fps: z.number().positive(),
@@ -302,6 +307,22 @@ export const ProjectSchema = z.object({
     return p
   })
 export type Project = z.infer<typeof ProjectSchema>
+
+/** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
+export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
+  const usesTransform = (t: Transform) =>
+    [t.x, t.y, t.scale, t.rotation, t.opacity].some((v) => typeof v !== 'number') ||
+    (['scaleX', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'anchorX', 'anchorY', 'flipX', 'flipY', 'blend'] as const).some((k) => t[k] !== undefined)
+  for (const seq of sequences) {
+    for (const track of seq.tracks) {
+      for (const it of track.items) {
+        if (it.type === 'clip' && (usesTransform(it.transform) || typeof it.volumeDb !== 'number' || it.color !== undefined || it.effects !== undefined)) return 2
+        if (it.type === 'scene' && usesTransform(it.transform)) return 2
+      }
+    }
+  }
+  return 1
+}
 
 export function itemEnd(item: Item): number {
   switch (item.type) {

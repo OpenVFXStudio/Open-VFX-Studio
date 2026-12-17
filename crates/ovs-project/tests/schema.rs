@@ -1,7 +1,7 @@
 //! Port of packages/project/test/schema.test.ts plus serde-mirror checks (round-trip of TS-written JSON).
 use ovs_project::{
     CreateProjectOpts, Item, Project, Sequence, TrackKind, create_project, new_id, parse_json,
-    validate_id,
+    schema_version, validate_id,
 };
 use serde_json::{Value, json};
 
@@ -222,9 +222,12 @@ fn schema_constraints_match_zod() {
     assert!(parse_json::<Item>(bad("duration", json!(0))).is_err());
     assert!(parse_json::<Item>(bad("id", json!("a/b"))).is_err());
     assert!(parse_json::<Item>(bad("type", json!("banana"))).is_err());
-    let mut p = ts_project();
-    p["schema"] = json!(2);
-    assert!(parse_json::<Project>(p).is_err());
+    // This OVS reads schema 1 and 2 (see schema_version), nothing else.
+    for (v, ok) in [(1, true), (2, true), (0, false), (3, false)] {
+        let mut p = ts_project();
+        p["schema"] = json!(v);
+        assert_eq!(parse_json::<Project>(p).is_ok(), ok, "schema {v}");
+    }
     let mut p = ts_project();
     p["fps"] = json!(0);
     assert!(parse_json::<Project>(p).is_err());
@@ -448,4 +451,73 @@ fn rejects_out_of_range_new_fields() {
     assert!(bad(&|c| c["effects"][0]["settings"]["length"] = json!(0)));
     assert!(bad(&|c| c["effects"][0]["effect"] = json!("blur")));
     assert!(bad(&|c| c["effects"][1]["id"] = json!("e1")));
+}
+
+// --- schema version -------------------------------------------------------------------------------------
+
+/// A sequence holding one item.
+fn seq_with(item: Value) -> Sequence {
+    let mut s = ts_sequence();
+    s["tracks"][0]["items"] = json!([item]);
+    parse_json(s).unwrap()
+}
+
+fn clip_with(over: Value, t: Value) -> Value {
+    let mut c = json!({"type": "clip", "id": "c1", "start": 0, "version": 1, "asset": "a1", "in": 0, "out": 30,
+        "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}});
+    for (k, v) in over.as_object().unwrap() {
+        c[k] = v.clone();
+    }
+    for (k, v) in t.as_object().unwrap() {
+        c["transform"][k] = v.clone();
+    }
+    c
+}
+
+fn scene_with(t: Value) -> Value {
+    let mut s = json!({"type": "scene", "id": "s1", "start": 0, "version": 1, "src": "scenes/a.tsx", "duration": 30,
+        "props": {}, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}});
+    for (k, v) in t.as_object().unwrap() {
+        s["transform"][k] = v.clone();
+    }
+    s
+}
+
+/// As packages/project/test/schema.test.ts `schema version`.
+#[test]
+fn schema_version_is_2_only_once_a_stage_1_field_is_used() {
+    let keys = json!({"keys": [{"f": 0, "v": 0}, {"f": 10, "v": 1}]});
+    assert_eq!(
+        schema_version([&seq_with(clip_with(json!({}), json!({})))]),
+        1
+    );
+    assert_eq!(schema_version([&seq_with(scene_with(json!({})))]), 1);
+    assert_eq!(
+        schema_version([&parse_json::<Sequence>(ts_sequence()).unwrap()]),
+        1
+    );
+    let uses = [
+        clip_with(json!({}), json!({"x": keys})),
+        clip_with(json!({}), json!({"opacity": {"keys": [{"f": 0, "v": 1}]}})),
+        clip_with(
+            json!({"volumeDb": {"keys": [{"f": 0, "v": -6}]}}),
+            json!({}),
+        ),
+        clip_with(json!({"color": {}}), json!({})),
+        clip_with(json!({"effects": []}), json!({})),
+        clip_with(json!({}), json!({"scaleX": 1})),
+        clip_with(json!({}), json!({"scaleY": 2})),
+        clip_with(json!({}), json!({"cropLeft": 0.1})),
+        clip_with(json!({}), json!({"cropBottom": 0})),
+        clip_with(json!({}), json!({"anchorX": 5})),
+        clip_with(json!({}), json!({"anchorY": 0})),
+        clip_with(json!({}), json!({"flipX": false})),
+        clip_with(json!({}), json!({"flipY": true})),
+        clip_with(json!({}), json!({"blend": "normal"})),
+        scene_with(json!({"rotation": keys})),
+        scene_with(json!({"flipX": true})),
+    ];
+    for it in uses {
+        assert_eq!(schema_version([&seq_with(it.clone())]), 2, "{it}");
+    }
 }

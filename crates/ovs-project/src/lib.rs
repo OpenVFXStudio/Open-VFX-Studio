@@ -30,6 +30,6 @@ pub use schema::{
     Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin, Marker,
     MarkerKind, Mask, PresetEffect, PresetKind, PresetSettings, Project, Region, SceneItem, Schema,
     Sequence, SequenceItem, Settings, StylePin, TechniqueModelPin, TechniquePin, Track, TrackKind,
-    Transform, create_project, parse_json,
+    Transform, create_project, parse_json, schema_version,
 };
 pub use store::{LoadedProject, Store, StoreError};

@@ -1055,7 +1055,7 @@ pub struct Settings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    /// Always 1.
+    /// 1 or 2: written as [`schema_version`] gives it.
     #[serde(deserialize_with = "num::de_int")]
     pub schema: i64,
     pub id: String,
@@ -1173,9 +1173,9 @@ impl Schema for TechniquePin {
 impl Schema for Project {
     fn check(&self, is: &mut Issues, path: &str) {
         is.check(
-            self.schema == 1,
+            SCHEMA_VERSIONS.contains(&self.schema),
             &join(path, "schema"),
-            "Invalid literal value, expected 1",
+            "Invalid input: this OVS reads project schema 1 or 2",
         );
         is.id(&self.id, &join(path, "id"));
         is.check(
@@ -1216,6 +1216,50 @@ pub struct CreateProjectOpts {
 }
 
 /// A new project with one sequence ("Main") holding V1, A1 and CC tracks.
+/// The project file versions this OVS reads: 1 when the project uses nothing of stage 1 (keyed numbers, colour,
+/// effects, width/height scale, crop, anchor, flip, blend), so it stays byte-identical and opens in OVS 0.1.5 and
+/// older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save.
+pub const SCHEMA_VERSIONS: [i64; 2] = [1, 2];
+
+/// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
+pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> i64 {
+    fn uses(t: &Transform) -> bool {
+        [&t.x, &t.y, &t.scale, &t.rotation, &t.opacity]
+            .iter()
+            .any(|v| v.is_keyed())
+            || [
+                &t.scale_x,
+                &t.scale_y,
+                &t.crop_left,
+                &t.crop_right,
+                &t.crop_top,
+                &t.crop_bottom,
+                &t.anchor_x,
+                &t.anchor_y,
+            ]
+            .iter()
+            .any(|v| v.is_some())
+            || t.flip_x.is_some()
+            || t.flip_y.is_some()
+            || t.blend.is_some()
+    }
+    let used = sequences
+        .into_iter()
+        .flat_map(|s| &s.tracks)
+        .flat_map(|t| &t.items)
+        .any(|it| match it {
+            Item::Clip(c) => {
+                uses(&c.transform)
+                    || c.volume_db.is_keyed()
+                    || c.color.is_some()
+                    || c.effects.is_some()
+            }
+            Item::Scene(s) => uses(&s.transform),
+            _ => false,
+        });
+    if used { 2 } else { 1 }
+}
+
 pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence) {
     let track = |kind: TrackKind, name: &str| Track {
         id: new_id("t"),

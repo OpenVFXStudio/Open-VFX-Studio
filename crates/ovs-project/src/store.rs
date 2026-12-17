@@ -284,11 +284,12 @@ impl Store {
                 self.write_json_atomic(&self.seq_file(id), seq)?;
             }
         }
-        // `missing` is derived at load time, never persisted.
+        // `missing` is derived at load time, never persisted; the schema version follows what the sequences use.
         let mut project = state.project.clone();
         for a in project.assets.values_mut() {
             a.missing = None;
         }
+        project.schema = crate::schema::schema_version(state.sequences.values());
         self.write_json_atomic(&self.dir.join("project.json"), &project)?;
         for id in &dirty {
             if !state.sequences.contains_key(*id) {

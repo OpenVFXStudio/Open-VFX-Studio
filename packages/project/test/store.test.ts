@@ -52,6 +52,29 @@ describe('project store', () => {
     expect(again.sequences.get(seqId)).toEqual(r.state.sequences.get(seqId))
   })
 
+  it('writes schema 2 only while a stage 1 field is used; a project without one stays byte-identical', async () => {
+    await initProjectDir(dir, 'Demo')
+    const file = path.join(dir, 'project.json')
+    const made = await readFile(file, 'utf8')
+    const st = await loadProject(dir)
+    const seqId = st.project.mainSequence
+    const sequences = new Map(st.sequences)
+    const project = { ...st.project, assets: {} }
+    await saveProject(dir, { project, sequences }, [seqId])
+    expect(await readFile(file, 'utf8')).toBe(made)
+    const seq = structuredClone(sequences.get(seqId)!)
+    const clip = { type: 'clip' as const, id: 'c1', start: 0, version: 1, asset: 'a1', in: 0, out: 30, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM, flipX: true } }
+    seq.tracks[0]!.items.push(clip)
+    sequences.set(seqId, seq)
+    await saveProject(dir, { project, sequences }, [seqId])
+    expect(JSON.parse(await readFile(file, 'utf8')).schema).toBe(2)
+    expect((await loadProject(dir)).project.schema).toBe(2)
+    // The field taken away again: back to 1, as made.
+    seq.tracks[0]!.items = []
+    await saveProject(dir, { project: { ...project, schema: 2 }, sequences }, [seqId])
+    expect(await readFile(file, 'utf8')).toBe(made)
+  })
+
   it('saves only dirty sequence files', async () => {
     await initProjectDir(dir, 'Demo')
     const st = await loadProject(dir)

@@ -4,7 +4,7 @@
 import { access, appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { History, type HistoryRecord } from './history.js'
-import { createProject, ProjectSchema, SequenceSchema, type Project, type Sequence } from './schema.js'
+import { createProject, ProjectSchema, schemaVersion, SequenceSchema, type Project, type Sequence } from './schema.js'
 
 export type StoreState = { project: Project; sequences: Map<string, Sequence> }
 
@@ -113,9 +113,9 @@ export async function saveProject(dir: string, state: StoreState, dirtySequences
     const seq = state.sequences.get(id)
     if (seq) await writeJsonAtomic(seqFile(dir, id), seq)
   }
-  // `missing` is derived at load time, never persisted.
+  // `missing` is derived at load time, never persisted; the schema version follows what the sequences use.
   const assets = Object.fromEntries(Object.entries(state.project.assets).map(([k, { missing: _m, ...a }]) => [k, a]))
-  await writeJsonAtomic(path.join(dir, 'project.json'), { ...state.project, assets })
+  await writeJsonAtomic(path.join(dir, 'project.json'), { ...state.project, schema: schemaVersion(state.sequences.values()), assets })
   for (const id of dirty) if (!state.sequences.has(id)) await rm(seqFile(dir, id), { force: true })
 }
 
