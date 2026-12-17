@@ -2,6 +2,7 @@
 // plays/pauses with the store playhead as the clock, and hosts the draw-and-comment overlay.
 // It is a preview, not the render: the final export may differ (spec).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { plainValue } from '@ovs/project'
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
@@ -26,7 +27,7 @@ function boxStyle(l: PlayerLayer, W: number, H: number): CSSProperties {
   const t = l.transform
   return {
     ...placeStyle(t, W, H),
-    opacity: t.opacity,
+    opacity: plainValue(t.opacity),
     zIndex: l.z,
     pointerEvents: 'none',
   }
@@ -185,7 +186,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   // At the scene's own path, the media token in the path: a folder scene's relative files resolve inside it.
   const path = layer.src.split('/').map(encodeURIComponent).join('/')
   const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
-  const k = (stageW * layer.transform.scale) / W
+  const k = (stageW * plainValue(layer.transform.scale)) / W
   return (
     <div style={{ ...boxStyle(layer, W, H), ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
       <iframe

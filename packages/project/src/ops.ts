@@ -25,7 +25,10 @@ import {
   type Sequence,
   type Track,
   type Transform,
+  type Color,
+  type PresetEffect,
 } from './schema.js'
+import type { Keyed } from './keys.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -33,9 +36,13 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 export type NewItem = DistributiveOmit<Item, 'id' | 'version'> & { id?: string }
 
 export type ItemPatch = Partial<{
-  volumeDb: number
+  volumeDb: Keyed
   /** Merged into the current transform. */
   transform: Partial<Transform>
+  /** Merged into a clip's colour block; null removes the block. */
+  color: Partial<Color> | null
+  /** Replaces a clip's preset effects list. */
+  effects: PresetEffect[]
   /** Replaces the scene's props. */
   props: Record<string, unknown>
   text: string

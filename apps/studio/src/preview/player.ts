@@ -2,7 +2,7 @@
 // with project-relative media paths (the component maps them to /media URLs with the media token, R25).
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
-import type { Project, Sequence } from '@ovs/project'
+import { plainValue, type Project, type Sequence } from '@ovs/project'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -68,20 +68,23 @@ function windowLayers(project: Project, sequences: Map<string, Sequence>, seq: s
 export function placeStyle(t: Layer['transform'], W: number, H: number): { position: 'absolute'; left: string; top: string; width: string; height: string; transform: string } {
   return {
     position: 'absolute',
-    left: `${50 + (t.x / W) * 100}%`,
-    top: `${50 + (t.y / H) * 100}%`,
-    width: `${t.scale * 100}%`,
-    height: `${t.scale * 100}%`,
-    transform: `translate(-50%, -50%) rotate(${t.rotation}deg)`,
+    left: `${50 + (plainValue(t.x) / W) * 100}%`,
+    top: `${50 + (plainValue(t.y) / H) * 100}%`,
+    width: `${plainValue(t.scale) * 100}%`,
+    height: `${plainValue(t.scale) * 100}%`,
+    transform: `translate(-50%, -50%) rotate(${plainValue(t.rotation)}deg)`,
   }
 }
 
 /** Fit a w x h source inside the frame scaled by `scale`, centred at the frame centre plus (x, y) pixels. */
 function boundsOf(t: Layer['transform'], aw: number, ah: number, W: number, H: number): Bounds {
-  const fit = Math.min((W * t.scale) / aw, (H * t.scale) / ah)
+  const sc = plainValue(t.scale)
+  const tx = plainValue(t.x)
+  const ty = plainValue(t.y)
+  const fit = Math.min((W * sc) / aw, (H * sc) / ah)
   const bw = aw * fit
   const bh = ah * fit
-  return { x: (W / 2 + t.x - bw / 2) / W, y: (H / 2 + t.y - bh / 2) / H, w: bw / W, h: bh / H }
+  return { x: (W / 2 + tx - bw / 2) / W, y: (H / 2 + ty - bh / 2) / H, w: bw / W, h: bh / H }
 }
 
 /** How many scenes off screen are kept loaded around the playhead. */
@@ -142,7 +145,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const mediaSec = s.inSec + (frame - l.start) / fps
       if (l.kind === 'audio') {
         if (videoItems.has(l.itemId)) continue // the <video> element carries its own audio
-        out.push({ ...base, ...ref, type: 'audio', bounds: null, path, mediaSec, volume: dbToVolume(l.volumeDb) })
+        out.push({ ...base, ...ref, type: 'audio', bounds: null, path, mediaSec, volume: dbToVolume(plainValue(l.volumeDb)) })
         continue
       }
       const asset = project.assets[s.assetId]
@@ -154,7 +157,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       if (info?.linkedTo) extra.linkedTo = info.linkedTo
       if (info?.silent) extra.silent = true
       if (s.assetKind === 'image') out.push({ ...base, ...extra, assetId: s.assetId, variant: 'original', version: '', type: 'image', bounds, path: s.file })
-      else out.push({ ...base, ...ref, ...extra, type: 'video', bounds, path, mediaSec, volume: dbToVolume(l.volumeDb), hasAudio: s.hasAudio })
+      else out.push({ ...base, ...ref, ...extra, type: 'video', bounds, path, mediaSec, volume: dbToVolume(plainValue(l.volumeDb)), hasAudio: s.hasAudio })
     } else if ('scene' in s) {
       out.push({ ...base, type: 'scene', bounds: boundsOf(l.transform, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {

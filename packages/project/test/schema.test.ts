@@ -123,3 +123,59 @@ describe('technique pins', () => {
     expect(JSON.stringify(parsed)).toBe(JSON.stringify(project))
   })
 })
+
+describe('keyed schema', () => {
+  const base = {
+    type: 'clip', id: 'c1', start: 0, version: 1, asset: 'a1', in: 0, out: 30, volumeDb: 0,
+    transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
+  }
+  const parse = (clip: unknown) => {
+    const { sequence } = createProject('Demo')
+    return SequenceSchema.safeParse({ ...sequence, tracks: [{ ...sequence.tracks[0]!, items: [clip] }] })
+  }
+  const shake = {
+    id: 'e1', effect: 'shake', on: true,
+    settings: { at: 0, length: 10, strength: 5 },
+    channels: { x: [{ f: 0, v: 0 }, { f: 5, v: 3 }] },
+  }
+
+  it('accepts keyed transform fields and new optional fields', () => {
+    const clip = {
+      ...base,
+      transform: {
+        ...base.transform,
+        x: { keys: [{ f: 0, v: 0 }, { f: 10, v: 50, ease: 'out' }] },
+        cropLeft: 0.1, flipX: true, blend: 'screen',
+      },
+      color: { exposure: { keys: [{ f: 3, v: 1 }] } },
+      effects: [shake],
+    }
+    const r = parse(clip)
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.tracks[0]!.items[0]).toEqual(clip)
+  })
+
+  it('rejects keys out of order or on the same frame', () => {
+    const t = (keys: unknown) => parse({ ...base, volumeDb: { keys } }).success
+    expect(t([{ f: 5, v: 0 }, { f: 2, v: 0 }])).toBe(false)
+    expect(t([{ f: 2, v: 0 }, { f: 2, v: 1 }])).toBe(false)
+    expect(t([])).toBe(false)
+    expect(t([{ f: 2, v: 0 }, { f: 3, v: 1 }])).toBe(true)
+  })
+
+  it('rejects an opacity key above 1', () => {
+    const r = parse({ ...base, transform: { ...base.transform, opacity: { keys: [{ f: 0, v: 1.5 }] } } })
+    expect(r.success).toBe(false)
+  })
+
+  it('rejects two effects with one id', () => {
+    expect(parse({ ...base, effects: [shake, shake] }).success).toBe(false)
+    expect(parse({ ...base, effects: [shake, { ...shake, id: 'e2' }] }).success).toBe(true)
+  })
+
+  it('a clip without new fields parses to exactly its input', () => {
+    const r = parse(base)
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.tracks[0]!.items[0]).toStrictEqual(base)
+  })
+})

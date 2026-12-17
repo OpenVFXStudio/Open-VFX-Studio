@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
+import { plainValue } from '@ovs/project'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
 import { placeStyle } from './player'
 
@@ -70,7 +71,7 @@ export function SubjectPicker() {
     let t: PickTarget
     if (Math.abs(b.x - a.x) < 0.005 && Math.abs(b.y - a.y) < 0.005) {
       // A click off the clip's picture would be refused by the core: say so here, at once.
-      if (placed && !clipPoint(b, placed.transform, W, H, aw, ah)) {
+      if (placed && !clipPoint(b, { x: plainValue(placed.transform.x), y: plainValue(placed.transform.y), scale: plainValue(placed.transform.scale), rotation: plainValue(placed.transform.rotation) }, W, H, aw, ah)) {
         setOff(true)
         return
       }

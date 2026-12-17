@@ -1,4 +1,5 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
+import type { Keyed } from './keys.js'
 import type { BlurRegion, Project, Sequence, Transform } from './schema.js'
 
 export type LayerSource =
@@ -18,7 +19,7 @@ export type Layer = {
   itemId: string
   source: LayerSource
   transform: Transform
-  volumeDb: number
+  volumeDb: Keyed
   /** A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied. */
   mask?: LayerMask
 }

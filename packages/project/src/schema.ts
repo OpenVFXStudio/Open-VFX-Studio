@@ -9,15 +9,88 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 export const IdSchema = z.string().regex(ID_PATTERN, 'ids must be 1-64 characters of A-Z a-z 0-9 _ -')
 const frame = int.min(0)
 
+/** One key of a keyframed number: strictly increasing integer frames, an optional ease into the next key. */
+export const KeySchema = z.object({
+  f: int,
+  v: z.number(),
+  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut']).optional(),
+})
+
+const increasing = (ks: { f: number }[]) => ks.every((k, i) => i === 0 || k.f > (ks[i - 1] as { f: number }).f)
+
+/** A number or `{ keys }` (non-empty, `f` strictly increasing, each `v` within min..max when given). */
+export function keyedSchema(min?: number, max?: number) {
+  let num = z.number()
+  if (min !== undefined) num = num.min(min)
+  if (max !== undefined) num = num.max(max)
+  const keys = z
+    .array(KeySchema.extend({ v: num }))
+    .min(1)
+    .refine(increasing, { message: 'keys must have strictly increasing frames' })
+  return z.union([num, z.object({ keys })])
+}
+
+export const BLEND_MODES = ['normal', 'add', 'screen', 'multiply'] as const
+export type Blend = (typeof BLEND_MODES)[number]
+
 export const TransformSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  scale: z.number(),
-  rotation: z.number(),
-  opacity: z.number().min(0).max(1),
+  x: keyedSchema(),
+  y: keyedSchema(),
+  scale: keyedSchema(),
+  rotation: keyedSchema(),
+  opacity: keyedSchema(0, 1),
+  scaleX: keyedSchema().optional(),
+  scaleY: keyedSchema().optional(),
+  cropLeft: keyedSchema(0, 1).optional(),
+  cropRight: keyedSchema(0, 1).optional(),
+  cropTop: keyedSchema(0, 1).optional(),
+  cropBottom: keyedSchema(0, 1).optional(),
+  anchorX: keyedSchema().optional(),
+  anchorY: keyedSchema().optional(),
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
+  blend: z.enum(BLEND_MODES).optional(),
 })
 export type Transform = z.infer<typeof TransformSchema>
 export const DEFAULT_TRANSFORM: Transform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+
+/** A clip's colour grade: exposure in stops, the others -1..1 with 0 neutral. */
+export const ColorSchema = z.object({
+  exposure: keyedSchema(-3, 3).optional(),
+  contrast: keyedSchema(-1, 1).optional(),
+  saturation: keyedSchema(-1, 1).optional(),
+  temperature: keyedSchema(-1, 1).optional(),
+  vibrance: keyedSchema(-1, 1).optional(),
+})
+export type Color = z.infer<typeof ColorSchema>
+
+export const PresetSettingsSchema = z.object({
+  at: int,
+  length: int.min(1),
+  strength: z.number(),
+  speed: z.number().optional(),
+  seed: int.optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+})
+
+const keyList = z.array(KeySchema).refine(increasing, { message: 'keys must have strictly increasing frames' })
+
+export const PRESET_EFFECTS = ['shake', 'zoomPunch', 'pushIn', 'flash'] as const
+
+/** A transform preset in a clip's effects list; it writes its keys into its own channels. */
+export const PresetEffectSchema = z.object({
+  id: IdSchema,
+  effect: z.enum(PRESET_EFFECTS),
+  on: z.boolean(),
+  settings: PresetSettingsSchema,
+  channels: z.object({
+    x: keyList.optional(),
+    y: keyList.optional(),
+    scale: keyList.optional(),
+    wash: keyList.optional(),
+  }),
+})
+export type PresetEffect = z.infer<typeof PresetEffectSchema>
 
 const itemBase = { id: IdSchema, start: frame, version: int.min(1) }
 
@@ -37,8 +110,13 @@ export const ClipItemSchema = z
     asset: z.string(),
     in: int,
     out: int,
-    volumeDb: z.number(),
+    volumeDb: keyedSchema(),
     transform: TransformSchema,
+    color: ColorSchema.optional(),
+    effects: z
+      .array(PresetEffectSchema)
+      .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
+      .optional(),
     mask: MaskSchema.optional(),
     /** false: the clip's sound is left out (absent = on). */
     audio: z.boolean().optional(),

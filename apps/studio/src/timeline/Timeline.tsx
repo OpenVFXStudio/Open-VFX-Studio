@@ -1,6 +1,6 @@
 // Canvas timeline: draws the visible window, hit-tests pointer input and turns hand edits into ops (applyLocal).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { itemEnd, type Track } from '@ovs/project'
+import { itemEnd, plainValue, type Track } from '@ovs/project'
 import { api, assetUrl, getMediaToken, mediaUrl } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
@@ -371,7 +371,7 @@ export function Timeline() {
     const want = new Set(selection)
     return tracks.flatMap((t) => t.items).filter((i) => want.has(i.id) && i.type === 'clip')
   }, [tracks, selection])
-  const volume = selectedClips[0]?.type === 'clip' ? selectedClips[0].volumeDb : 0
+  const volume = selectedClips[0]?.type === 'clip' ? plainValue(selectedClips[0].volumeDb) : 0
   const [draftVolume, setDraftVolume] = useState<number | null>(null)
   // While an agent works, the slider waits with the other edits.
   const held = useStudio(agentBusy)
