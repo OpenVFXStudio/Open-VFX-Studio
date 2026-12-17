@@ -4,14 +4,21 @@
 //!
 //! Order after the source, its fps/setpts and mask: flip → crop (transparent boxes) → colour → washes → fit into a
 //! frame-shaped box (`FW×FH`, the output size × `ss`) → opacity → rotate (in a `D×D` box) → scale to the drawn size
-//! → overlay. Width/height scale act in frame axes after rotation. The filters that later take per-frame commands
-//! are named after the input index.
+//! → overlay. Width/height scale act in frame axes after rotation. The filters that take per-frame commands are named
+//! after the input index.
+//!
+//! A layer whose values change within a chunk gets them per frame through `sendcmd` ([`commands`]), worked out here
+//! (the render never turns eases into ffmpeg expressions). That order is the only one ffmpeg allows: an animated
+//! `scale=eval=frame` changes the frame size, so nothing but the overlay may follow it. A layer that does not change
+//! within the chunk keeps the static text: an animated scale and rotation cost about half the speed (10 s of 1080p:
+//! 75 fps keyed against 161 static with the same values; the spec measured 86 against 290).
+use std::collections::HashSet;
 use std::f64::consts::PI;
 
-use super::color::{ColorUse, color_filters};
+use super::color::{ColorUse, color_filters, color_options};
 use super::graph::sec;
 use super::resolve::Layer;
-use super::values::FrameValues;
+use super::values::{FrameValues, Wash};
 use crate::js::{js_num, js_round};
 use ovs_project::{Blend, Keyed};
 
@@ -124,24 +131,35 @@ pub(crate) struct ChunkUse {
     pub color: ColorUse,
     /// Per wash of the layer: whether it shows on some frame.
     pub washes: Vec<bool>,
+    /// Per crop side (left, right, top, bottom): whether it crops on some frame.
+    pub crops: [bool; 4],
 }
 
 impl ChunkUse {
-    pub(crate) fn of(frames: &[FrameValues]) -> ChunkUse {
+    pub(crate) fn of<'a, I>(frames: I) -> ChunkUse
+    where
+        I: IntoIterator<Item = &'a FrameValues> + Clone,
+    {
         let mut ss: f64 = 1.0;
         let mut u = ChunkUse {
             ss: 1.0,
             opacity: false,
             rotates: false,
-            color: ColorUse::of(frames),
+            color: ColorUse::of(frames.clone()),
             washes: frames
-                .first()
+                .clone()
+                .into_iter()
+                .next()
                 .map_or(vec![], |v| vec![false; v.washes.len()]),
+            crops: [false; 4],
         };
         for v in frames {
             ss = ss.max(v.scale * v.scale_x.max(v.scale_y));
             u.opacity |= v.opacity < 1.0;
             u.rotates |= v.rotation != 0.0;
+            for (s, c) in u.crops.iter_mut().zip(crops(v)) {
+                *s |= c > 0.0;
+            }
             for (n, w) in v.washes.iter().enumerate() {
                 if let Some(s) = u.washes.get_mut(n) {
                     *s |= w.amount != 0.0;
@@ -159,9 +177,153 @@ fn hex(c: &str) -> String {
     format!("0x{}", if ok { &c[1..] } else { "ffffff" })
 }
 
-/// The filters after the source's fps/setpts/format and mask, up to the scale to the drawn size, with one frame's
-/// values `v` (the chunk's first: constant over the chunk), and where to overlay the result. `frame` is the output
-/// size, `scene` leaves out colour and washes.
+/// The crop sides (left, right, top, bottom), each clamped to 0..1.
+fn crops(v: &FrameValues) -> [f64; 4] {
+    [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom].map(|s| s.clamp(0.0, 1.0))
+}
+
+/// The suffix of a crop side's box (`drawbox@k{idx}_{side}`), in the order of [`crops`].
+const SIDES: [&str; 4] = ["l", "r", "t", "b"];
+
+/// Each crop side is a full-size transparent box slid in from its edge: only its x (left, right) or y (top, bottom)
+/// depends on the amount `f`. drawbox truncates its numbers and reads a size of 0 as the whole picture, so a size of
+/// `iw*f` blanked everything under one pixel and left the last column of a right crop; truncating a position
+/// (towards zero) covers a part pixel instead. At 0 the box lies just outside the picture.
+fn crop_position(side: usize, f: f64) -> (&'static str, String) {
+    let f = sec(f);
+    match side {
+        0 => ("x", format!("iw*{f}-iw")),
+        1 => ("x", format!("iw-iw*{f}")),
+        2 => ("y", format!("ih*{f}-ih")),
+        _ => ("y", format!("ih-ih*{f}")),
+    }
+}
+
+/// A wash's `drawbox` colour: its colour at its amount.
+fn wash_color(w: &Wash) -> String {
+    format!("{}@{}", hex(&w.color), sec(w.amount.clamp(0.0, 1.0)))
+}
+
+/// The fit box (`FW×FH`) of a chunk: the output frame × the chunk's supersampling, even.
+pub(crate) fn fit_box(frame: (f64, f64), ss: f64) -> (f64, f64) {
+    (even(frame.0 * ss), even(frame.1 * ss))
+}
+
+/// One command a filter takes: (filter instance, option, value as printed).
+type Target = (String, &'static str, String);
+
+/// Every value one frame gives the layer's named filters, in chain order, printed as the filters print them. The
+/// list has the same entries for every frame of a chunk; a filter absent from the chain never changes in it (its
+/// value is neutral on every frame), so it never gets a command.
+#[allow(clippy::too_many_arguments)]
+fn targets(
+    v: &FrameValues,
+    idx: usize,
+    canvas: (f64, f64),
+    rotates: bool,
+    out: (f64, f64),
+    kx: f64,
+    ss: f64,
+    used: ColorUse,
+) -> Vec<Target> {
+    let mut t: Vec<Target> = vec![];
+    for (side, f) in crops(v).into_iter().enumerate() {
+        let (o, n) = crop_position(side, f);
+        t.push((format!("drawbox@k{idx}_{}", SIDES[side]), o, n));
+    }
+    t.extend(color_options(v, idx, used));
+    for (n, w) in v.washes.iter().enumerate() {
+        t.push((format!("drawbox@w{idx}_{n}"), "c", wash_color(w)));
+    }
+    let p = place(v, canvas, rotates, out, kx, ss);
+    let opacity = sec(v.opacity.clamp(0.0, 1.0));
+    t.push((format!("colorchannelmixer@o{idx}"), "aa", opacity));
+    t.push((format!("rotate@r{idx}"), "a", sec(p.angle)));
+    let s = format!("scale@s{idx}");
+    t.push((s.clone(), "w", js_num(p.out_w)));
+    t.push((s, "h", js_num(p.out_h)));
+    let o = format!("overlay@v{idx}");
+    t.push((o.clone(), "x", sec(p.x)));
+    t.push((o, "y", sec(p.y)));
+    t
+}
+
+/// A layer's per-frame commands over a chunk and the filters they reach.
+pub(crate) struct Animation {
+    /// The `sendcmd` text; empty when nothing changes (the layer keeps the static chain).
+    pub text: String,
+    /// The filter instances that take a command.
+    pub moving: HashSet<String>,
+}
+
+/// See [`commands`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn animate(
+    per_frame: &[(i64, FrameValues)],
+    idx: usize,
+    fps: f64,
+    canvas: (f64, f64),
+    rotates: bool,
+    out: (f64, f64),
+    kx: f64,
+    ss: f64,
+    used: ColorUse,
+) -> Animation {
+    let mut intervals: Vec<String> = vec![];
+    let mut moving = HashSet::new();
+    let mut prev: Option<Vec<Target>> = None;
+    for (n, v) in per_frame {
+        let cur = targets(v, idx, canvas, rotates, out, kx, ss, used);
+        if let Some(prev) = &prev {
+            let changed: Vec<String> = cur
+                .iter()
+                .zip(prev)
+                .filter(|(a, b)| a != b)
+                .map(|((t, o, val), _)| {
+                    moving.insert(t.clone());
+                    format!("[enter] {t} {o} {val}")
+                })
+                .collect();
+            if !changed.is_empty() {
+                // Half a frame before the frame's own time, so a time rounded to six places never misses it.
+                let at = (*n as f64 - 0.5).max(0.0) / fps;
+                intervals.push(format!("{} {}", sec(at), changed.join(", ")));
+            }
+        }
+        prev = Some(cur);
+    }
+    Animation {
+        text: intervals.join(";"),
+        moving,
+    }
+}
+
+/// The `sendcmd` text for one layer over a chunk. `per_frame` holds the output frame (counted from the chunk's start,
+/// as the layer's timestamps are after its `setpts`) and the values of each frame the layer shows. For each frame
+/// after the first whose printed values differ from the frame before, one interval at `max(0, n − 0.5) / fps`
+/// seconds with `[enter]` and only the changed options: crop box positions, colour filter options, wash colours,
+/// `colorchannelmixer@o aa`, `rotate@r a`, `scale@s w`/`h` and `overlay@v x`/`y`. Held stretches give nothing; a
+/// layer that never changes gives an empty text. The other arguments are [`place`]'s and the colour filters used.
+#[allow(clippy::too_many_arguments)]
+pub fn commands(
+    per_frame: &[(i64, FrameValues)],
+    idx: usize,
+    fps: f64,
+    canvas: (f64, f64),
+    rotates: bool,
+    out: (f64, f64),
+    kx: f64,
+    ss: f64,
+    used: ColorUse,
+) -> String {
+    animate(per_frame, idx, fps, canvas, rotates, out, kx, ss, used).text
+}
+
+/// The filters after the source's fps/setpts/format and mask, up to the scale to the drawn size, with the values `v`
+/// of the layer's first frame in the chunk, and where to overlay the result. `frame` is the output size, `scene`
+/// leaves out colour and washes, and `moving` names the filters that take per-frame commands: crop boxes among them
+/// are named, and an animated scale evaluates per frame.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn layer_filters(
     l: &Layer,
     v: &FrameValues,
@@ -170,6 +332,7 @@ pub(crate) fn layer_filters(
     frame: (f64, f64),
     kx: f64,
     scene: bool,
+    moving: &HashSet<String>,
 ) -> (Vec<String>, Placement) {
     let t = &l.transform;
     let mut f: Vec<String> = vec![];
@@ -179,44 +342,38 @@ pub(crate) fn layer_filters(
     if t.flip_y == Some(true) {
         f.push("vflip".into());
     }
-    let crop = |s: f64| s.clamp(0.0, 1.0);
-    let boxed = |x: &str, y: &str, w: &str, h: &str| {
-        format!("drawbox=x={x}:y={y}:w={w}:h={h}:t=fill:color=black@0:replace=1")
-    };
-    let (cl, cr, ct, cb) = (
-        crop(v.crop_left),
-        crop(v.crop_right),
-        crop(v.crop_top),
-        crop(v.crop_bottom),
-    );
-    // Each side is a full-size box slid in from its edge: drawbox truncates its numbers and reads a size of 0 as the
-    // whole picture, so a size of `iw*f` blanked everything under one pixel and left the last column of a right
-    // crop. Truncating a position (towards zero) covers a part pixel instead, and only x or y moves.
-    if cl > 0.0 {
-        f.push(boxed(&format!("iw*{}-iw", sec(cl)), "0", "iw", "ih"));
-    }
-    if cr > 0.0 {
-        f.push(boxed(&format!("iw-iw*{}", sec(cr)), "0", "iw", "ih"));
-    }
-    if ct > 0.0 {
-        f.push(boxed("0", &format!("ih*{}-ih", sec(ct)), "iw", "ih"));
-    }
-    if cb > 0.0 {
-        f.push(boxed("0", &format!("ih-ih*{}", sec(cb)), "iw", "ih"));
+    for (side, c) in crops(v).into_iter().enumerate() {
+        if !u.crops[side] {
+            continue;
+        }
+        let named = format!("drawbox@k{idx}_{}", SIDES[side]);
+        let name = if moving.contains(&named) {
+            named.as_str()
+        } else {
+            "drawbox"
+        };
+        let (o, n) = crop_position(side, c);
+        let (x, y) = if o == "x" {
+            (n, "0".into())
+        } else {
+            ("0".into(), n)
+        };
+        f.push(format!(
+            "{name}=x={x}:y={y}:w=iw:h=ih:t=fill:color=black@0:replace=1"
+        ));
     }
     if !scene {
         f.extend(color_filters(v, idx, u.color));
         for (n, w) in v.washes.iter().enumerate() {
             if u.washes.get(n) == Some(&true) {
                 f.push(format!(
-                    "drawbox@w{idx}_{n}=x=0:y=0:w=iw:h=ih:t=fill:color={}@{}",
-                    hex(&w.color),
-                    sec(w.amount.clamp(0.0, 1.0))
+                    "drawbox@w{idx}_{n}=x=0:y=0:w=iw:h=ih:t=fill:color={}",
+                    wash_color(w)
                 ));
             }
         }
     }
-    let (fw, fh) = (even(frame.0 * u.ss), even(frame.1 * u.ss));
+    let (fw, fh) = fit_box(frame, u.ss);
     let (fws, fhs) = (js_num(fw), js_num(fh));
     f.push(format!(
         "scale=w={fws}:h={fhs}:force_original_aspect_ratio=decrease,pad=w={fws}:h={fhs}:x=(ow-iw)/2:y=(oh-ih)/2:color=black@0,setsar=1"
@@ -235,8 +392,14 @@ pub(crate) fn layer_filters(
             sec(p.angle)
         ));
     }
+    // An animated scale changes the frame size each frame: only the overlay may follow it.
+    let eval = if moving.contains(&format!("scale@s{idx}")) {
+        ":eval=frame"
+    } else {
+        ""
+    };
     f.push(format!(
-        "scale@s{idx}=w={}:h={}",
+        "scale@s{idx}=w={}:h={}{eval}",
         js_num(p.out_w),
         js_num(p.out_h)
     ));

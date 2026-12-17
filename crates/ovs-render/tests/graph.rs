@@ -926,3 +926,284 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
     });
     assert!(!chain::is_legacy(&l));
 }
+
+// --- Keyframes and native looks (stage 1, Task 11): keyed values through sendcmd --------------------------------
+
+use ovs_project::Ease;
+use ovs_render::compose::values::FrameValues;
+
+fn key(f: i64, v: f64, ease: Option<Ease>) -> Key {
+    Key { f, v, ease }
+}
+
+fn keys(k: Vec<Key>) -> Keyed {
+    Keyed::Keys { keys: k }
+}
+
+/// Splits on `sep` where it is not escaped with a backslash (sendcmd text inside a filter is escaped).
+fn split_unescaped(s: &str, sep: char) -> Vec<String> {
+    let (mut out, mut cur, mut it) = (vec![], String::new(), s.chars());
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            cur.push(c);
+            if let Some(n) = it.next() {
+                cur.push(n);
+            }
+        } else if c == sep {
+            out.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(c);
+        }
+    }
+    out.push(cur);
+    out
+}
+
+/// Takes one level of backslash escaping away.
+fn unescape(s: &str) -> String {
+    let (mut out, mut it) = (String::new(), s.chars());
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            if let Some(n) = it.next() {
+                out.push(n);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The filters of the chain that ends in `[l{idx}]`, whole (escaped commas inside an option stay in their filter).
+fn chain_filters(filter: &str, idx: usize) -> Vec<String> {
+    let end = format!("[l{idx}]");
+    let part = split_unescaped(filter, ';')
+        .into_iter()
+        .find(|p| p.ends_with(&end))
+        .unwrap_or_else(|| panic!("no {end} in {filter}"));
+    let body = part[part.find(']').unwrap() + 1..part.len() - end.len()].to_string();
+    split_unescaped(&body, ',')
+}
+
+/// The sendcmd text of the layer whose chain ends in `[l{idx}]`, unescaped, if it has one.
+fn sendcmd_of(filter: &str, idx: usize) -> Option<String> {
+    chain_filters(filter, idx)
+        .into_iter()
+        .find_map(|f| f.strip_prefix("sendcmd=c=").map(|c| unescape(&unescape(c))))
+}
+
+/// One sendcmd command: (target, option, value).
+type Command = (String, String, String);
+
+/// (time, commands) per interval of sendcmd text.
+fn intervals(text: &str) -> Vec<(String, Vec<Command>)> {
+    text.split(';')
+        .map(|i| {
+            let (t, rest) = i.split_once(' ').unwrap();
+            let cmds = rest
+                .split(',')
+                .map(|c| {
+                    let w: Vec<&str> = c.split_whitespace().collect();
+                    assert_eq!(w.len(), 4, "{c}");
+                    assert_eq!(w[0], "[enter]", "{c}");
+                    (w[1].to_string(), w[2].to_string(), w[3].to_string())
+                })
+                .collect();
+            (t.to_string(), cmds)
+        })
+        .collect()
+}
+
+fn per_frame(l: &Layer, range: Range) -> Vec<(i64, FrameValues)> {
+    (l.start.max(range.start)..l.end.min(range.end))
+        .map(|f| (f - range.start, values_at(l, f as f64)))
+        .collect()
+}
+
+fn keyed_x(k: Vec<Key>) -> Layer {
+    let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
+    l.end = 90;
+    l.key_from = Some(0);
+    l.transform.x = keys(k);
+    l
+}
+
+#[test]
+fn a_chunk_where_keys_hold_is_static() {
+    // Keys at 0 and 10; the chunk 30..90 sees only the value held after the last key.
+    let l = keyed_x(vec![key(0, -50.0, None), key(10, 100.0, None)]);
+    let mut o = opts();
+    o.range = Range { start: 30, end: 90 };
+    let f = build_graph(std::slice::from_ref(&l), &o).unwrap().filter;
+    assert!(!f.contains("sendcmd") && !f.contains("eval=frame"), "{f}");
+    // The same text as a layer whose x is the constant 100 on the full chain.
+    let held = keyed_x(vec![key(0, 100.0, None)]);
+    assert!(!chain::is_legacy(&held));
+    assert_eq!(f, build_graph(&[held], &o).unwrap().filter);
+    // Before the first key the value holds too: keys at 60 and 80, chunk 0..30.
+    let late = keyed_x(vec![key(60, 0.0, None), key(80, 100.0, None)]);
+    o.range = Range { start: 0, end: 30 };
+    let f = build_graph(&[late], &o).unwrap().filter;
+    assert!(!f.contains("sendcmd"), "{f}");
+    // A chunk the keys move in gets commands.
+    o.range = Range { start: 0, end: 90 };
+    let f = build_graph(&[l], &o).unwrap().filter;
+    assert!(f.contains("sendcmd=c="), "{f}");
+}
+
+#[test]
+fn held_stretches_emit_no_commands() {
+    let l = keyed_x(vec![
+        key(0, 0.0, Some(Ease::Hold)),
+        key(10, 40.0, Some(Ease::Hold)),
+        key(50, 80.0, None),
+    ]);
+    let range = Range { start: 0, end: 90 };
+    let pf = per_frame(&l, range);
+    let text = chain::commands(
+        &pf,
+        0,
+        30.0,
+        (1920.0, 1080.0),
+        false,
+        (1920.0, 1080.0),
+        1.0,
+        1.0,
+        ColorUse::default(),
+    );
+    // One interval at frame 10 and one at frame 50 (half a frame early), each moving the overlay only.
+    assert_eq!(
+        text,
+        "0.316667 [enter] overlay@v0 x 40;1.65 [enter] overlay@v0 x 80"
+    );
+    let f = build_graph(&[l], &opts()).unwrap().filter;
+    assert_eq!(sendcmd_of(&f, 0).as_deref(), Some(text.as_str()), "{f}");
+    // Nothing else is animated: the scale stays static, the overlay evaluates per frame.
+    assert!(f.contains("[v0][l0]overlay@v0=x=0:y=0:eval=frame:"), "{f}");
+    assert!(!f.contains("scale@s0=w=1920:h=1080:eval=frame"), "{f}");
+}
+
+#[test]
+fn keyed_order_is_opacity_rotate_scale_overlay() {
+    let mut l = keyed_x(vec![key(0, 0.0, None), key(30, 60.0, None)]);
+    l.transform.opacity = keys(vec![key(0, 1.0, None), key(30, 0.5, None)]);
+    l.transform.rotation = keys(vec![key(0, 0.0, None), key(30, 45.0, None)]);
+    l.transform.scale = keys(vec![key(0, 1.0, None), key(30, 1.5, None)]);
+    let f = build_graph(&[l], &opts()).unwrap().filter;
+    let filters = chain_filters(&f, 0);
+    let names: Vec<&str> = filters
+        .iter()
+        .map(|f| f.split('=').next().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "fps",
+            "setpts",
+            "sendcmd",
+            "format",
+            "scale",
+            "pad",
+            "setsar",
+            "colorchannelmixer@o0",
+            "rotate@r0",
+            "scale@s0",
+        ],
+        "{f}"
+    );
+    // The animated scale evaluates per frame and is the last filter before the overlay.
+    assert!(filters.last().unwrap().ends_with(":eval=frame"), "{f}");
+    assert!(f.contains("[v0][l0]overlay@v0=x="), "{f}");
+    let text = sendcmd_of(&f, 0).unwrap();
+    let targets: std::collections::HashSet<(String, String)> = intervals(&text)
+        .into_iter()
+        .flat_map(|(_, c)| c.into_iter().map(|(t, o, _)| (t, o)))
+        .collect();
+    for (t, o) in [
+        ("colorchannelmixer@o0", "aa"),
+        ("rotate@r0", "a"),
+        ("scale@s0", "w"),
+        ("scale@s0", "h"),
+        ("overlay@v0", "x"),
+        ("overlay@v0", "y"),
+    ] {
+        assert!(targets.contains(&(t.into(), o.into())), "{t} {o}: {text}");
+    }
+    // Every frame from 1 to 30 changes, and only after the first.
+    let iv = intervals(&text);
+    assert_eq!(iv.len(), 30, "{text}");
+    assert_eq!(iv[0].0, "0.016667");
+}
+
+#[test]
+fn commands_target_unique_names_per_layer() {
+    let mut a = keyed_x(vec![key(0, 0.0, None), key(30, 60.0, None)]);
+    a.item_id = "a".into();
+    a.transform.crop_left = Some(keys(vec![key(0, 0.0, None), key(20, 0.3, None)]));
+    a.color = Some(Color {
+        exposure: Some(keys(vec![key(0, 0.0, None), key(20, -1.0, None)])),
+        contrast: None,
+        saturation: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
+        temperature: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
+        vibrance: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
+    });
+    let mut fl = flash(1.0);
+    fl.channels.wash = Some(vec![key(0, 0.0, None), key(10, 1.0, None)]);
+    a.effects = vec![fl];
+    let mut b = keyed_x(vec![key(0, 0.0, None), key(30, -60.0, None)]);
+    b.item_id = "b".into();
+    b.z = 1;
+    b.transform.opacity = keys(vec![key(0, 1.0, None), key(30, 0.0, None)]);
+    let f = build_graph(&[a, b], &opts()).unwrap().filter;
+    // Every named filter is defined once in the graph.
+    let mut defined: Vec<String> = vec![];
+    for part in split_unescaped(&f, ';') {
+        for filter in split_unescaped(&part, ',') {
+            // Past the input labels, up to the options.
+            let mut s = filter.as_str();
+            while s.starts_with('[') {
+                s = &s[s.find(']').unwrap() + 1..];
+            }
+            let name = s.split('=').next().unwrap();
+            if name.contains('@') {
+                defined.push(name.to_string());
+            }
+        }
+    }
+    let unique: std::collections::HashSet<&String> = defined.iter().collect();
+    assert_eq!(unique.len(), defined.len(), "{defined:?}");
+    // Each layer's commands reach only its own filters.
+    let targets = |idx: usize| -> std::collections::HashSet<String> {
+        intervals(&sendcmd_of(&f, idx).unwrap())
+            .into_iter()
+            .flat_map(|(_, c)| c.into_iter().map(|(t, _, _)| t))
+            .collect()
+    };
+    let (ta, tb) = (targets(0), targets(1));
+    for (idx, ts) in [(0, &ta), (1, &tb)] {
+        for t in ts {
+            assert!(defined.contains(t), "{t} is not a filter of the graph: {f}");
+            let id = t.split('@').nth(1).unwrap();
+            assert_eq!(
+                id[1..].split('_').next().unwrap(),
+                idx.to_string(),
+                "{t} in layer {idx}"
+            );
+        }
+    }
+    assert!(ta.is_disjoint(&tb));
+    for t in [
+        "drawbox@k0_l",
+        "colorlevels@c0",
+        "colortemperature@t0",
+        "huesaturation@h0",
+        "vibrance@b0",
+        "drawbox@w0_0",
+        "overlay@v0",
+    ] {
+        assert!(ta.contains(t), "{t}: {ta:?}");
+    }
+    for t in ["colorchannelmixer@o1", "overlay@v1"] {
+        assert!(tb.contains(t), "{t}: {tb:?}");
+    }
+}

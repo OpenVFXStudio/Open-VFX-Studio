@@ -1648,3 +1648,243 @@ async fn part_pixel_crops_reach_the_edge_and_a_tiny_one_keeps_the_picture() {
         assert!(close(c, want, 8), "{what} ({x}, {y}): {c:?}");
     }
 }
+
+// --- Keyframes and native looks (stage 1, Task 11): keyed values through sendcmd in the real render ---------------
+
+/// A 320×180 picture, transparent but for a white 32×32 square in its middle (x 144..175, y 74..105).
+async fn square_png(tmp: &TempDir) -> String {
+    let out = tmp.0.join("square 네모.png");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black@0:s=320x180,format=rgba,drawbox=x=144:y=74:w=32:h=32:color=white:t=fill:replace=1",
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "rgba",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// The grey levels of frame `n` (30 fps) of a 320×180 `file`.
+async fn grey_frame(file: &Path, n: i64) -> Vec<u8> {
+    // A seek lands on the first frame at or after its time: a little before frame n's time is frame n.
+    let t = ((n as f64 - 0.3) / 30.0).max(0.0);
+    let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-ss", &t.to_string(), "-i"])
+        .arg(file)
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout.len(), 320 * 180, "frame {n}");
+    out.stdout
+}
+
+fn linear(a: f64, b: f64, last: i64) -> Keyed {
+    Keyed::Keys {
+        keys: vec![
+            ovs_project::Key {
+                f: 0,
+                v: a,
+                ease: None,
+            },
+            ovs_project::Key {
+                f: last,
+                v: b,
+                ease: None,
+            },
+        ],
+    }
+}
+
+/// The square's x moves −100 → +100 over 30 frames: its centre column follows frame by frame.
+#[tokio::test(flavor = "multi_thread")]
+async fn keyed_position_moves_the_picture() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let sq = square_png(&tmp).await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("q".into(), image_asset("q", &sq));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("move", 0, "q", 30, |c| {
+            c.transform.x = linear(-100.0, 100.0, 29)
+        }));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 30).await;
+    for n in [0, 15, 29] {
+        let g = grey_frame(&out, n).await;
+        let row = &g[90 * 320..91 * 320];
+        let white: Vec<usize> = (0..320).filter(|&x| row[x] > 128).collect();
+        assert!(!white.is_empty(), "frame {n}: no square");
+        let centre = (white[0] + white[white.len() - 1]) as f64 / 2.0;
+        let want = 159.5 + (-100.0 + 200.0 * n as f64 / 29.0);
+        assert!(
+            (centre - want).abs() <= 2.0,
+            "frame {n}: centre {centre}, want {want}"
+        );
+    }
+}
+
+/// Scale 1 → 2 and rotation 0 → 90 in one chunk: the render runs and the square ends four times its first area.
+#[tokio::test(flavor = "multi_thread")]
+async fn keyed_scale_and_rotation_render() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let sq = square_png(&tmp).await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("q".into(), image_asset("q", &sq));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("grow", 0, "q", 30, |c| {
+            c.transform.scale = linear(1.0, 2.0, 29);
+            c.transform.rotation = linear(0.0, 90.0, 29);
+        }));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 30).await;
+    let area = |g: &[u8]| g.iter().filter(|&&p| p > 128).count() as f64;
+    let first = area(&grey_frame(&out, 0).await);
+    let last = area(&grey_frame(&out, 29).await);
+    assert!(first > 0.0);
+    let ratio = last / first;
+    assert!(
+        (3.6..=4.4).contains(&ratio),
+        "areas {first} → {last}: {ratio}"
+    );
+}
+
+/// Keys that jump at the clip's frame 10 (`hold` before): crop, exposure, a flash, saturation and temperature each
+/// change the picture from that frame on, so each command reaches its filter. Five 20-frame clips in a row.
+#[tokio::test(flavor = "multi_thread")]
+async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let white = png(&tmp, "white.png", "color=c=white:s=64x64").await;
+    let grey = png(&tmp, "grey.png", "color=c=0x808080:s=64x64").await;
+    let red = png(&tmp, "red.png", "color=c=0xc04040:s=64x64").await;
+    let (mut project, mut sequence) = project_320();
+    for (id, p) in [("w", &white), ("g", &grey), ("r", &red)] {
+        project.assets.insert(id.into(), image_asset(id, p));
+    }
+    let jump = |to: f64| {
+        Some(Keyed::Keys {
+            keys: vec![
+                ovs_project::Key {
+                    f: 0,
+                    v: 0.0,
+                    ease: Some(ovs_project::Ease::Hold),
+                },
+                ovs_project::Key {
+                    f: 10,
+                    v: to,
+                    ease: None,
+                },
+            ],
+        })
+    };
+    let color = |f: &dyn Fn(&mut ovs_project::Color)| {
+        let mut c = ovs_project::Color {
+            exposure: None,
+            contrast: None,
+            saturation: None,
+            temperature: None,
+            vibrance: None,
+        };
+        f(&mut c);
+        Some(c)
+    };
+    sequence.tracks[0].items.extend([
+        image_clip("crop", 0, "w", 20, |c| c.transform.crop_left = jump(0.5)),
+        image_clip("dark", 20, "g", 20, |c| {
+            c.color = color(&|c| c.exposure = jump(-1.0))
+        }),
+        image_clip("flash", 40, "g", 20, |c| {
+            c.effects = Some(vec![ovs_project::PresetEffect {
+                id: "fl".into(),
+                effect: ovs_project::PresetKind::Flash,
+                on: true,
+                settings: ovs_project::PresetSettings {
+                    at: 0,
+                    length: 20,
+                    strength: 1.0,
+                    speed: None,
+                    seed: None,
+                    color: Some("#ff0000".into()),
+                },
+                channels: ovs_project::Channels {
+                    wash: Some(vec![
+                        ovs_project::Key {
+                            f: 0,
+                            v: 0.0,
+                            ease: Some(ovs_project::Ease::Hold),
+                        },
+                        ovs_project::Key {
+                            f: 10,
+                            v: 1.0,
+                            ease: None,
+                        },
+                    ]),
+                    ..Default::default()
+                },
+            }])
+        }),
+        image_clip("grey out", 60, "r", 20, |c| {
+            c.color = color(&|c| c.saturation = jump(-1.0))
+        }),
+        image_clip("warm", 80, "g", 20, |c| {
+            c.color = color(&|c| c.temperature = jump(1.0))
+        }),
+    ]);
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 100).await;
+    let at = |clip: i64, f: i64| (clip * 20 + f) as f64 / 30.0;
+    // Crop: the left half of the square goes at frame 10.
+    let before = pixel_at(&out, at(0, 5), 115, 90).await;
+    let after = pixel_at(&out, at(0, 15), 115, 90).await;
+    assert!(
+        close(before, [255, 255, 255], 8),
+        "before the crop {before:?}"
+    );
+    assert!(close(after, [0, 0, 0], 8), "after the crop {after:?}");
+    // Exposure −1 halves mid grey.
+    let before = pixel_at(&out, at(1, 5), 160, 90).await;
+    let after = pixel_at(&out, at(1, 15), 160, 90).await;
+    assert!(
+        close(before, [128, 128, 128], 3),
+        "before exposure {before:?}"
+    );
+    assert!(close(after, [64, 64, 64], 3), "after exposure {after:?}");
+    // The flash turns the picture red.
+    let before = pixel_at(&out, at(2, 5), 160, 90).await;
+    let after = pixel_at(&out, at(2, 15), 160, 90).await;
+    assert!(
+        close(before, [128, 128, 128], 3),
+        "before the flash {before:?}"
+    );
+    assert!(close(after, [255, 0, 0], 12), "after the flash {after:?}");
+    // Saturation −1 takes colour out (huesaturation at −1 leaves about half of it: 0xc04040 becomes ~[149, 85, 85]).
+    let before = pixel_at(&out, at(3, 5), 160, 90).await;
+    let after = pixel_at(&out, at(3, 15), 160, 90).await;
+    let spread = |c: [u8; 3]| c[0] as i32 - c[2] as i32;
+    assert!(spread(before) > 120, "before grey-out {before:?}");
+    assert!(spread(after) < 75, "after grey-out {after:?}");
+    // Warm: red rises over blue.
+    let before = pixel_at(&out, at(4, 5), 160, 90).await;
+    let after = pixel_at(&out, at(4, 15), 160, 90).await;
+    assert!(
+        close(before, [128, 128, 128], 3),
+        "before warming {before:?}"
+    );
+    assert!(
+        after[0] as i32 - after[2] as i32 > 20,
+        "after warming {after:?}"
+    );
+}

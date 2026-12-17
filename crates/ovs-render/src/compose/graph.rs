@@ -7,8 +7,18 @@ use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
-use super::values::values_at;
+use super::values::{FrameValues, values_at};
 use crate::js::{js_num, js_round};
+
+/// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
+fn without_look(v: &mut FrameValues) {
+    v.exposure = 0.0;
+    v.contrast = 0.0;
+    v.saturation = 0.0;
+    v.temperature = 0.0;
+    v.vibrance = 0.0;
+    v.washes.clear();
+}
 
 /// Build only the video or only the audio side (the other output label is then absent from the filter).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -365,6 +375,34 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             inputs.push(args);
             // The legacy path's numbers (a layer with keys takes the full chain below).
             let t = PlainTransform::of(&l.transform);
+            // The full chain's values on each frame the layer shows in this chunk, what it needs over them, and the
+            // per-frame commands for the values that change (none: the static chain).
+            let full = (!chain::is_legacy(l)).then(|| {
+                let per_frame: Vec<(i64, FrameValues)> = (start..end)
+                    .map(|n| {
+                        let mut v = values_at(l, (range.start + n) as f64);
+                        if scene {
+                            // A scene layer's chain has no colour filters or washes to reach.
+                            without_look(&mut v);
+                        }
+                        (n, v)
+                    })
+                    .collect();
+                let u = ChunkUse::of(per_frame.iter().map(|(_, v)| v));
+                let fit = chain::fit_box((w, h), u.ss);
+                let anim = chain::animate(
+                    &per_frame,
+                    idx,
+                    fps,
+                    (w, h),
+                    u.rotates,
+                    fit,
+                    kx,
+                    u.ss,
+                    u.color,
+                );
+                (per_frame, u, anim)
+            });
             // Scene movies are rendered at the project fps already; the fps filter would also swallow a
             // one-frame file (R37 single-frame path).
             let mut chain: Vec<String> = vec![];
@@ -375,6 +413,12 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             // frame early, so the layer ran out a frame before its window closed and that frame was black.
             let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
             chain.push(setpts.clone());
+            // Right after setpts, the commands' times are the chunk's output times.
+            if let Some((_, _, anim)) = &full
+                && !anim.text.is_empty()
+            {
+                chain.push(format!("sendcmd=c={}", escape_filter_text(&anim.text)));
+            }
             chain.push("format=rgba".into());
             // A mask becomes the layer's alpha before it is scaled and placed (VFX spec).
             let mut src_label = format!("{idx}:v");
@@ -418,18 +462,27 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 parts.push(format!("[sr{idx}][mg{idx}]alphamerge[am{idx}]"));
                 src_label = format!("am{idx}");
             }
-            if !chain::is_legacy(l) {
-                // The full chain, with the values of the layer's first frame in this chunk (per-frame commands for a
-                // layer that changes within the chunk come with Task 11).
-                let frames: Vec<_> = (range.start + start..range.start + end)
-                    .map(|f| values_at(l, f as f64))
-                    .collect();
-                let u = ChunkUse::of(&frames);
-                let (more, p) = chain::layer_filters(l, &frames[0], &u, idx, (w, h), kx, scene);
+            if let Some((per_frame, u, anim)) = &full {
+                // The full chain, with the values of the layer's first frame in this chunk.
+                let (more, p) = chain::layer_filters(
+                    l,
+                    &per_frame[0].1,
+                    u,
+                    idx,
+                    (w, h),
+                    kx,
+                    scene,
+                    &anim.moving,
+                );
                 chain.extend(more);
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
                 let (px, py) = (sec(p.x), sec(p.y));
-                let place = format!("overlay@v{idx}=x={px}:y={py}:eof_action=pass:{enable}");
+                let eval = if anim.moving.contains(&format!("overlay@v{idx}")) {
+                    ":eval=frame"
+                } else {
+                    ""
+                };
+                let place = format!("overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:{enable}");
                 let blend = match l.transform.blend {
                     Some(ovs_project::Blend::Add) => Some(("black", "addition")),
                     Some(ovs_project::Blend::Screen) => Some(("black", "screen")),
@@ -449,7 +502,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                         ));
                         // Overlaid in planar RGB, so the layer's edges are not chroma-subsampled before the blend.
                         parts.push(format!(
-                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{idx}]"
+                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{idx}]"
                         ));
                         parts.push(format!("[v{vi}]format=gbrp[vb{idx}]"));
                         parts.push(format!(

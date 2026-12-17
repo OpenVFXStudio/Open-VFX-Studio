@@ -101,36 +101,64 @@ impl ColorUse {
     }
 }
 
-/// The used colour filters with `v`'s values, named per input (`colorlevels@c{idx}`, `colortemperature@t{idx}`,
-/// `huesaturation@h{idx}`, `vibrance@b{idx}`) so per-frame commands can reach them.
-pub fn color_filters(v: &FrameValues, idx: usize, used: ColorUse) -> Vec<String> {
+/// The options of the used colour filters with `v`'s values, as (filter instance, option, value) in filter order:
+/// the filters' text at the start of a chunk and, for those that change, the per-frame commands. Instances are
+/// named per input (`colorlevels@c{idx}`, `colortemperature@t{idx}`, `huesaturation@h{idx}`, `vibrance@b{idx}`).
+pub fn color_options(
+    v: &FrameValues,
+    idx: usize,
+    used: ColorUse,
+) -> Vec<(String, &'static str, String)> {
     let mut out = vec![];
     if used.levels {
         let l = levels_for(v.exposure, v.contrast);
-        let (i0, i1, o0, o1) = (sec(l.imin), sec(l.imax), sec(l.omin), sec(l.omax));
-        out.push(format!(
-            "colorlevels@c{idx}=rimin={i0}:gimin={i0}:bimin={i0}:rimax={i1}:gimax={i1}:bimax={i1}:romin={o0}:gomin={o0}:bomin={o0}:romax={o1}:gomax={o1}:bomax={o1}"
-        ));
+        let t = format!("colorlevels@c{idx}");
+        for (names, n) in [
+            (["rimin", "gimin", "bimin"], l.imin),
+            (["rimax", "gimax", "bimax"], l.imax),
+            (["romin", "gomin", "bomin"], l.omin),
+            (["romax", "gomax", "bomax"], l.omax),
+        ] {
+            for o in names {
+                out.push((t.clone(), o, sec(n)));
+            }
+        }
     }
     if used.temperature {
         let (k, mix) = temperature_params(v.temperature);
-        out.push(format!(
-            "colortemperature@t{idx}=temperature={}:mix={}:pl=0",
-            sec(k),
-            sec(mix)
-        ));
+        let t = format!("colortemperature@t{idx}");
+        out.push((t.clone(), "temperature", sec(k)));
+        out.push((t, "mix", sec(mix)));
     }
     if used.saturation {
-        out.push(format!(
-            "huesaturation@h{idx}=saturation={}",
-            sec(v.saturation.clamp(-1.0, 1.0))
-        ));
+        let s = sec(v.saturation.clamp(-1.0, 1.0));
+        out.push((format!("huesaturation@h{idx}"), "saturation", s));
     }
     if used.vibrance {
-        out.push(format!(
-            "vibrance@b{idx}=intensity={}",
-            sec(v.vibrance.clamp(-2.0, 2.0))
-        ));
+        let s = sec(v.vibrance.clamp(-2.0, 2.0));
+        out.push((format!("vibrance@b{idx}"), "intensity", s));
+    }
+    out
+}
+
+/// The used colour filters with `v`'s values ([`color_options`]); `colortemperature` leaves the luminance alone
+/// (`pl=0`).
+pub fn color_filters(v: &FrameValues, idx: usize, used: ColorUse) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut last = String::new();
+    for (t, o, n) in color_options(v, idx, used) {
+        match out.last_mut() {
+            Some(f) if t == last => f.push_str(&format!(":{o}={n}")),
+            _ => {
+                out.push(format!("{t}={o}={n}"));
+                last = t;
+            }
+        }
+    }
+    for f in &mut out {
+        if f.starts_with("colortemperature@") {
+            f.push_str(":pl=0");
+        }
     }
     out
 }
