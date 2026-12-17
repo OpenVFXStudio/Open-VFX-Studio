@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Item, Op } from '@ovs/project'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
-import { editKeyed, toggleKey } from '../src/panels/KeyedRow'
+import { editKeyed, keyedRowPropsEqual, toggleKey, type KeyedRowProps } from '../src/panels/KeyedRow'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
@@ -58,6 +58,32 @@ describe('editKeyed and toggleKey', () => {
   })
 })
 
+describe('KeyedRow re-renders only when what it shows or does changes', () => {
+  const base: KeyedRowProps = {
+    id: 'x', label: 'X', keyed: 5, keyFrame: 80, range: { from: 30, to: 329 }, min: 0, max: 10, step: 1, held: false,
+    edits: 'q1 c1 1', keyFrameNow: () => 80, onChange: () => undefined, onJump: () => undefined,
+  }
+  const eq = (over: Partial<KeyedRowProps>) => keyedRowPropsEqual(base, { ...base, ...over })
+  it('a plain row sits out the playhead moving on the item; a keyed row does not', () => {
+    expect(eq({ keyFrame: 81, range: { from: 30, to: 329 } })).toBe(true)
+    expect(eq({ keyFrame: 81, keyed: { keys: [{ f: 30, v: 1 }] } })).toBe(false)
+    // Off the item, the diamond turns off: that shows.
+    expect(eq({ keyFrame: 400 })).toBe(false)
+  })
+  it('new handlers count only when the edits token changes', () => {
+    expect(eq({ onChange: () => 1, onJump: () => 1, keyFrameNow: () => 1 })).toBe(true)
+    expect(eq({ edits: 'q1 c1 2' })).toBe(false)
+    const { edits: _e, ...noToken } = base
+    expect(keyedRowPropsEqual(noToken, { ...noToken, onChange: () => 1 })).toBe(false)
+  })
+  it('any shown value changing counts', () => {
+    expect(eq({ keyed: 6 })).toBe(false)
+    expect(eq({ held: true })).toBe(false)
+    expect(eq({ label: 'Y' })).toBe(false)
+    expect(eq({ range: { from: 30, to: 330 } })).toBe(false)
+  })
+})
+
 describe('Properties section', () => {
   it('asks for a selection when nothing it can show is selected', () => {
     useStudio.setState({ selection: [] })
@@ -95,6 +121,13 @@ describe('Properties section', () => {
     patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 80, v: 480 }] } }, version: 2 })
     fireEvent.click(screen.getByTestId('prop-x-key'))
     expect(applied.at(-1)).toEqual([{ op: 'setItem', sequence: useStudio.getState().currentSequence, item: 'clipB', patch: { transform: { x: 480 } }, expect: 2 }])
+  })
+
+  it('a plain row that sat out playback frames still keys at the playhead', () => {
+    render(<PropertiesPanel />)
+    act(() => useStudio.setState({ playhead: 160 }))
+    fireEvent.click(screen.getByTestId('prop-x-key'))
+    expect(lastPatch()).toEqual({ transform: { x: { keys: [{ f: 90, v: 480 }] } } })
   })
 
   it('changing a keyed value at the playhead moves that key', () => {

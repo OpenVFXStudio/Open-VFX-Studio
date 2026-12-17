@@ -2,7 +2,7 @@
 // next key (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md). The row shows the
 // value at the playhead; a change there is one undoable edit: a plain number stays plain, a keyed one gets or moves its
 // key at the playhead. Frames here are the item's own key time (itemKeyFrame), never timeline frames.
-import { useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { isKeyed, keyFrames, valueAt, type Keyed } from '@ovs/project/keys'
 import { useT } from '../i18n'
 import { editKeyed, toggleKey } from '../keyed'
@@ -35,6 +35,33 @@ export type KeyedRowProps = {
   onChange(next: Keyed): void
   /** Moves the playhead to a key time. */
   onJump(f: number): void
+  /** Changes whenever the handlers would act differently (the item and its version): with it, new handlers alone do
+   *  not re-render the row, so the caller's handlers must act on the latest state. Without it, every new handler does. */
+  edits?: string
+  /** The item's key time at the playhead now. With it a plain row sits out playback frames (its value does not move)
+   *  and its diamond reads the playhead when clicked. */
+  keyFrameNow?: () => number
+}
+
+const sameRange = (a: KeyedRowProps['range'], b: KeyedRowProps['range']) => a.from === b.from && a.to === b.to
+const onItemOf = (p: KeyedRowProps) => p.keyFrame >= p.range.from && p.keyFrame <= p.range.to
+
+/** Whether a row would draw and act the same with `b` as with `a` (React.memo's check). A keyed row follows the
+ *  playhead every frame; a plain one with `keyFrameNow` only when it goes on or off the item (its diamond). */
+export function keyedRowPropsEqual(a: KeyedRowProps, b: KeyedRowProps): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof KeyedRowProps)[])
+  const token = a.edits !== undefined && b.edits !== undefined
+  for (const k of keys) {
+    if (k === 'keyFrame') continue
+    if (k === 'range') {
+      if (!sameRange(a.range, b.range)) return false
+      continue
+    }
+    if (token && typeof b[k] === 'function') continue
+    if (a[k] !== b[k]) return false
+  }
+  if (isKeyed(b.keyed) || !b.keyFrameNow) return a.keyFrame === b.keyFrame
+  return onItemOf(a) === onItemOf(b)
 }
 
 const decimals = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2)
@@ -43,7 +70,11 @@ const format = (v: number, step: number) => {
   return Number(s) === 0 ? (0).toFixed(decimals(step)) : s // never "-0"
 }
 
-export function KeyedRow(p: KeyedRowProps) {
+/** One row; re-rendered only when what it shows or does changes (see `keyedRowPropsEqual`), so the Properties
+ *  section's plain rows sit out playback. */
+export const KeyedRow = memo(KeyedRowView, keyedRowPropsEqual)
+
+function KeyedRowView(p: KeyedRowProps) {
   const m = useT()
   const hintId = useId()
   const factor = p.factor ?? 1
@@ -59,7 +90,7 @@ export function KeyedRow(p: KeyedRowProps) {
     setEditAtState(f)
   }
   const begin = () => {
-    if (editAtRef.current === null) setEditAt(p.keyFrame)
+    if (editAtRef.current === null) setEditAt(p.keyFrameNow?.() ?? p.keyFrame)
   }
   const at = editAt ?? p.keyFrame
   const onItem = within(at)
@@ -192,7 +223,7 @@ export function KeyedRow(p: KeyedRowProps) {
             aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
             title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
             disabled={p.held || !within(p.keyFrame)}
-            onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrame))}
+            onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrameNow?.() ?? p.keyFrame))}
           >
             <svg viewBox="0 0 12 12" aria-hidden="true">
               <path d="M6 1.5L10.5 6 6 10.5 1.5 6z" />

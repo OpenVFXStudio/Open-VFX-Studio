@@ -46,6 +46,10 @@ export function PropertiesPanel() {
   const send = (patch: Record<string, unknown>) =>
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: seq.id, item: item.id, patch, expect: item.version } as Op])
   const jump = (f: number) => useStudio.getState().setPlayhead(itemTimelineFrame(item, f))
+  // The rows' handlers act on this item at this version: the token tells a row when they change, so plain rows sit out
+  // playback frames (KeyedRow is memoized) and read the playhead when their diamond is clicked.
+  const edits = `${seq.id} ${item.id} ${item.version}`
+  const keyFrameNow = () => itemKeyFrame(item, useStudio.getState().playhead - item.start)
   const W = project.width
   const H = project.height
 
@@ -63,6 +67,8 @@ export function PropertiesPanel() {
       held={held}
       onChange={onChange}
       onJump={jump}
+      edits={edits}
+      keyFrameNow={keyFrameNow}
       {...(spec.factor !== undefined ? { factor: spec.factor } : {})}
       {...(spec.lo !== undefined ? { lo: spec.lo } : {})}
       {...(spec.hi !== undefined ? { hi: spec.hi } : {})}
