@@ -473,9 +473,10 @@ const sameSpeed = (a: ClipItem, b: ClipItem): boolean =>
 
 /** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the look
  *  fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by `speedMirrored`
- *  (a copy that starts after the original ends, or whose own source cannot show that range, refuses the edit), and a
- *  copy it leaves as it is is not touched. Every copy to change is lock-checked first, then each one's range, in track
- *  order, before any is replaced, so a held copy refuses as Locked. A clip linked to itself is not its own copy. */
+ *  (a copy that starts after the original ends, shows another asset, or whose source cannot show that range, refuses
+ *  the edit), and a copy it leaves as it is is not touched. Every copy to change is lock-checked first, then each one's
+ *  asset and range, in track order, before any is replaced, so a held copy refuses as Locked. A clip linked to itself is
+ *  not its own copy. */
 function mirrorToCopies(
   ctx: Ctx,
   seqId: string,
@@ -504,6 +505,8 @@ function mirrorToCopies(
   for (const { copy } of changes) checkAccess({}, copy, ctx.actor, ctx.locks)
   for (const { copy, next } of changes) {
     need(next !== null, `linked copy ${copy.id} starts after ${original.id} ends, so it cannot follow its speed`, copy.id)
+    // The map counts the original's frames: a copy of another asset (the original's source was swapped) cannot take it.
+    if (what.speed) need(copy.asset === original.asset, `linked copy ${copy.id} shows ${copy.asset}, not ${original.asset} as ${original.id} does, so it cannot follow its speed`, copy.id)
     const m = next as ClipItem
     const a = ctx.d.project.assets[copy.asset]
     if (what.speed && a !== undefined && a.kind !== 'image')

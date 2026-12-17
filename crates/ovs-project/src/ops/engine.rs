@@ -1495,9 +1495,9 @@ impl Ctx<'_> {
 
     /// Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the
     /// look fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by
-    /// [`speed_mirrored`] (a copy that starts after the original ends, or whose own source cannot show that range,
-    /// refuses the edit), and a copy it leaves as it is is not touched. Every copy to change is lock-checked first,
-    /// then each one's range, in track order, before any is replaced, so a held copy refuses as Locked. A clip linked
+    /// [`speed_mirrored`] (a copy that starts after the original ends, shows another asset, or whose source cannot
+    /// show that range, refuses the edit), and a copy it leaves as it is is not touched. Every copy to change is
+    /// lock-checked first, then each one's asset and range, in track order, before any is replaced, so a held copy refuses as Locked. A clip linked
     /// to itself is not its own copy. TS `mirrorToCopies`.
     fn mirror_to_copies(
         &mut self,
@@ -1542,6 +1542,15 @@ impl Ctx<'_> {
                     Some(cid),
                 ));
             };
+            // The map counts the original's frames: a copy of another asset (the original's source was swapped)
+            // cannot take it.
+            need!(
+                !speed || copy.asset == original.asset,
+                Some(cid),
+                "linked copy {cid} shows {}, not {} as {oid} does, so it cannot follow its speed",
+                copy.asset,
+                original.asset
+            );
             if speed
                 && let Some(a) = self.st.project.assets.get(&copy.asset)
                 && a.kind != AssetKind::Image

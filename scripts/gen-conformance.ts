@@ -885,7 +885,7 @@ function speedOps() {
   ops(F, 'a copy held by another run refuses the speed edit', linked(0), [speedSet], { actor: agent, locks: { k1: human }, want: 'Locked' })
   const both = after(follow)
   ops(F, 'a linked copy takes the timing of a speed change whatever its own length', build(both, [trim('k1', 'end', 60)]), [set('c1', { speed: 0.25 })])
-  ops(F, 'a copy whose source cannot show the new timing refuses the speed edit', linked(0, 's40'), [set('c1', { speed: 2, speedFrom: 10, duration: 30 })], { want: 'Invalid' })
+  ops(F, 'a copy whose source is another asset refuses the speed edit', linked(0, 's40'), [set('c1', { speed: 2, speedFrom: 10, duration: 30 })], { want: 'Invalid' })
   ops(F, 'a copy starting after its original ends refuses the speed edit', linked(25), [set('c1', { speed: 2, speedFrom: 10, duration: 15 })], { want: 'Invalid' })
   const held = { actor: agent, locks: { k1: human } }
   ops(F, 'trim start of original with speed keeps copy', both, [trim('c1', 'start', 35)], held)
@@ -914,6 +914,9 @@ function speedOps() {
   ops(F, 'of two copies that cannot follow the first in track order is named', twoCopies('s40', 's40'), [fast], { want: 'Invalid' })
   ops(F, 'two copies both follow a speed edit', twoCopies('a1', 'a1'), [fast])
   ops(F, 'undo of the asset swap of the original', after(swap), inverseOf(swap))
+  // The copy's frames are counted in its own asset: after a swap of the original it cannot take the original's map.
+  ops(F, 'a copy of another asset than its original refuses a speed edit', after(swap), [set('c1', { speed: 0.25 })], { want: 'Invalid' })
+  ops(F, 'a copy of another asset than its original refuses speed null', after(swap), [set('c1', { speed: null })], { want: 'Invalid' })
   ops(F, 'the original losing speed takes it off the copy', both, [set('c1', { speed: null })])
   ops(F, 'a copy starting later ends with its original when the original loses speed', build(linked(10), [speedSet]), [set('c1', { speed: null })])
   ops(F, 'a copy without speed takes it from a trimmed original', build(linked(0), [trim('c1', 'start', 25)]), [set('c1', { speed: 0.5, speedFrom: 15, duration: 50 })])

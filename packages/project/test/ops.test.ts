@@ -1218,11 +1218,11 @@ describe('clip speed (stage 2)', () => {
       expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual(c)
     })
 
-    it('a copy whose own source cannot show the new timing refuses the speed edit', () => {
+    it('a copy of another source than its original refuses the speed edit (the map counts the frames of the original)', () => {
       const b = linked(0, 's40')
       const r = applyOps(b.state, [set(b.seq, 'c1', { speed: 2, speedFrom: 10, duration: 30 })], human, noLocks)
       expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Invalid', 'k1'])
-      expect(!r.ok && r.error.message).toMatch(/cannot follow the speed of c1/)
+      expect(!r.ok && r.error.message).toMatch(/shows s40, not a1 as c1 does, so it cannot follow its speed/)
     })
 
     it('a copy starting after its original ends refuses the speed edit', () => {
