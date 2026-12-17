@@ -172,10 +172,11 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
     const playing = rate > 0 && !stepped
     // While playing, only fix drift larger than a frame of the playhead; when paused, scrubbing or stepping, land on
     // the exact frame. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
-    // its speed WAV can be re-seeked without a click, so it is kept that close at any speed; media playing its own
+    // its speed WAV can be re-seeked without a click, so it is kept within two frames at any speed; media playing its own
     // sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag).
-    const k = layer.type === 'video' && layer.speed?.wav ? layer.rate : Math.max(1, layer.rate)
-    if (playing ? needsResync(el.currentTime / k, play / k, fps) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = (playing ? play : at) + SEEK_INTO_FRAME
+    const wav = layer.type === 'video' && !!layer.speed?.wav
+    const k = wav ? layer.rate : Math.max(1, layer.rate)
+    if (playing ? needsResync(el.currentTime / k, play / k, fps, wav) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = (playing ? play : at) + SEEK_INTO_FRAME
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
     // the same source time (a copy has its original's time map), each through its own clock.
     const orig = playing && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined

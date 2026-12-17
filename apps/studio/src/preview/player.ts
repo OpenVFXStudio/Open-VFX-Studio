@@ -84,9 +84,11 @@ export const dbToVolume = (db: number): number => Math.min(1, Math.max(0, 10 ** 
  *  media time runs smoothly, so they are a frame or two apart all the time; every re-seek of playing sound is an
  *  audible click, and re-seeking on one frame made the preview crackle. */
 const PLAY_DRIFT_SEC = 0.15
-/** A playing <audio>/<video> is only re-seeked when it has really drifted: by more than 0.15 s, or a frame if longer. */
-export const needsResync = (current: number, target: number, fps: number): boolean =>
-  Math.abs(current - target) > Math.max(PLAY_DRIFT_SEC, 1 / fps)
+/** A playing <audio>/<video> is only re-seeked when it has really drifted: by more than 0.15 s, or a frame if longer.
+ *  `silent`: a muted video whose sound is its speed WAV (a ramp, a reversed clip). Its re-seek makes no click, so it is
+ *  kept within two frames of the playhead, where its sound is. */
+export const needsResync = (current: number, target: number, fps: number, silent = false): boolean =>
+  Math.abs(current - target) > (silent ? 2 / fps : Math.max(PLAY_DRIFT_SEC, 1 / fps))
 /** A linked copy (Subject on top) is moved onto its original's time when they drift apart by more than half a frame. */
 export const followLinked = (copy: number, original: number, fps: number): number | null => (Math.abs(copy - original) > 0.5 / fps ? original : null)
 

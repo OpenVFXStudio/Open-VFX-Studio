@@ -205,6 +205,14 @@ describe('player helpers', () => {
     expect(needsResync(5.0, 5.18, 4)).toBe(false)
     expect(needsResync(5.0, 5.3, 4)).toBe(true)
   })
+  it('keeps a muted video whose sound is its speed WAV within two frames (a re-seek makes no click)', () => {
+    // 7-9 frames behind at 0.25x were seen with the 0.15 s tolerance; the picture must stay with its WAV.
+    expect(needsResync(5.0, 5.0 + 1.5 / 30, 30, true)).toBe(false)
+    expect(needsResync(5.0, 5.0 + 2.5 / 30, 30, true)).toBe(true)
+    expect(needsResync(5.0, 5.1, 30, true)).toBe(true)
+    // Media playing its own sound keeps the click-free tolerance.
+    expect(needsResync(5.0, 5.1, 30)).toBe(false)
+  })
   it('converts dB to linear volume clamped to 1', () => {
     expect(dbToVolume(0)).toBe(1)
     expect(dbToVolume(6)).toBe(1)
