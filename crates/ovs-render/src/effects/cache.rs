@@ -224,8 +224,8 @@ pub async fn prune_effect_cache(project_dir: &Path, in_use: &HashSet<String>, li
 
 /// [`prune_effect_cache`]'s work on `dir`, with its limits given: a span (its picture and `.json` together) whose key
 /// is not in `in_use` and that is at least `min_age` old goes once the newer ones reach `max_bytes`. A `.json` or
-/// picture without the other (a span cut short) goes once it is `min_age` old. Files being written (`.part`) and work
-/// folders are left alone. Blocking.
+/// picture without the other (a span cut short) goes once it is `min_age` old, and so do temp files (`.part`) and work
+/// folders (`.pump-*`) left by a span that never finished; younger ones may be in use. Blocking.
 pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, min_age: Duration) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -238,13 +238,23 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
     for e in rd.flatten() {
         let p = e.path();
         let Ok(m) = e.metadata() else { continue };
-        if !m.is_file() {
-            continue;
-        }
         let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.contains(".part") {
+        let at = m.modified().unwrap_or(now);
+        // What a span that never finished left (a process killed before it cleaned up): its temp file, its work
+        // folder. Young ones may still be in use.
+        if name.contains(".part") || (m.is_dir() && name.starts_with(".pump-")) {
+            if old(at) {
+                let _ = if m.is_dir() {
+                    std::fs::remove_dir_all(&p)
+                } else {
+                    std::fs::remove_file(&p)
+                };
+            }
+            continue;
+        }
+        if !m.is_file() {
             continue;
         }
         let Some((stem, ext)) = name.rsplit_once('.') else {
@@ -253,7 +263,6 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
         if !matches!(ext, "json" | "mkv" | "mp4") || parse_stem(stem).is_none() {
             continue;
         }
-        let at = m.modified().unwrap_or(now);
         spans
             .entry(stem.to_string())
             .or_default()

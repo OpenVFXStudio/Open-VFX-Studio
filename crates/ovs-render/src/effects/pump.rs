@@ -25,7 +25,7 @@ use ovs_project::effect_page::{EffectHeader, parse_effect_header};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
-use tokio::sync::{Mutex, OnceCell, mpsc};
+use tokio::sync::{Notify, OnceCell, mpsc};
 
 use super::cache::{
     EffectFile, EffectKey, SpanInfo, covering, effect_key, effects_dir, ext_of, page_hash,
@@ -40,7 +40,7 @@ use crate::js::js_num;
 use crate::scene::{
     CancellationToken, HOLD_TIMEOUT_MS, RenderError, SceneBrowser, file_stamp, sha,
 };
-use crate::speed_media::{bad, made_or_cached, stamp};
+use crate::speed_media::{bad, stamp};
 
 /// What the pump's encoders are given: `h264_nvenc` at high quality, as the reversed intermediates.
 const NVENC_ARGS: [&str; 10] = [
@@ -57,15 +57,43 @@ const NVENC_ARGS: [&str; 10] = [
 ];
 
 /// The effect pages a render runs: one browser (launched when a span is first rendered, never for cache hits) with the
-/// pump's listener in its proxy's allow list, and the workers of each chain, kept between spans until the rig is
-/// closed (dropping it kills the browser).
+/// pump's listener in its proxy's allow list, and at most `budget` host pages in it ([`super::effect_pages_for`]). A
+/// chain's workers are kept between spans (idle); a span that needs more pages than are free closes the least recently
+/// used idle workers of other chains first, and waits for a busy one to come back when every page is busy. Closing the
+/// rig (or dropping it, which kills the browser) ends them all.
 pub struct EffectRig {
     gpu: bool,
     hold: Duration,
+    budget: usize,
     running: OnceCell<Running>,
-    idle: Mutex<HashMap<String, Vec<EffectWorker>>>,
+    pool: std::sync::Mutex<Pool>,
+    /// Told when a page comes back or goes.
+    freed: Notify,
     opened: AtomicUsize,
     drawn: AtomicU64,
+}
+
+/// An idle worker: its chain key, when it went idle, and the files its pages loaded with their stamps then (a page
+/// reads them as it loads: once one changes, the worker is closed rather than used).
+struct Idle {
+    key: String,
+    worker: EffectWorker,
+    at: u64,
+    loads: Vec<(PathBuf, Option<String>)>,
+}
+
+impl Idle {
+    fn fresh(&self) -> bool {
+        self.loads.iter().all(|(p, s)| file_stamp(p) == *s)
+    }
+}
+
+/// Idle workers and how many pages are open (idle and busy).
+#[derive(Default)]
+struct Pool {
+    idle: Vec<Idle>,
+    live: usize,
+    tick: u64,
 }
 
 struct Running {
@@ -73,28 +101,43 @@ struct Running {
     browser: SceneBrowser,
 }
 
-impl Default for EffectRig {
-    fn default() -> Self {
-        Self::new()
+/// Workers out of the pool for one span. Dropped without [`EffectRig::give_back`] (a failure, a cancel), they are
+/// closed and their pages freed: a worker that failed or was cancelled is never used again.
+pub(crate) struct Lease<'a> {
+    rig: &'a EffectRig,
+    pub(crate) workers: Vec<EffectWorker>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        let n = self.workers.len();
+        self.workers.clear();
+        if n > 0 {
+            self.rig.lock().live -= n;
+            self.rig.freed.notify_waiters();
+        }
     }
 }
 
 impl EffectRig {
-    /// WebGL on the GPU unless `OVS_SCENE_GPU=0`; the render's hold timeout.
-    pub fn new() -> Self {
+    /// WebGL on the GPU unless `OVS_SCENE_GPU=0`; the render's hold timeout; at most `budget` pages (at least one).
+    pub fn new(budget: usize) -> Self {
         Self::with(
             crate::scene::scene_gpu(),
             Duration::from_millis(HOLD_TIMEOUT_MS),
+            budget,
         )
     }
 
     /// `gpu: false` draws WebGL with SwiftShader (the same on every PC); `hold` is the pages' hold timeout.
-    pub fn with(gpu: bool, hold: Duration) -> Self {
+    pub fn with(gpu: bool, hold: Duration, budget: usize) -> Self {
         EffectRig {
             gpu,
             hold,
+            budget: budget.max(1),
             running: OnceCell::new(),
-            idle: Mutex::new(HashMap::new()),
+            pool: std::sync::Mutex::default(),
+            freed: Notify::new(),
             opened: AtomicUsize::new(0),
             drawn: AtomicU64::new(0),
         }
@@ -103,6 +146,11 @@ impl EffectRig {
     /// Effect host pages opened so far.
     pub fn workers_opened(&self) -> usize {
         self.opened.load(Ordering::Relaxed)
+    }
+
+    /// Effect host pages open now (idle and busy); never above the budget.
+    pub fn pages_open(&self) -> usize {
+        self.lock().live
     }
 
     /// Frames drawn through effect pages so far.
@@ -117,12 +165,17 @@ impl EffectRig {
 
     /// Closes the idle workers and the browser.
     pub async fn close(self) {
-        for w in self.idle.into_inner().into_values().flatten() {
-            w.close().await;
+        let idle = std::mem::take(&mut self.lock().idle);
+        for i in idle {
+            i.worker.close().await;
         }
         if let Some(r) = self.running.into_inner() {
             r.browser.close().await;
         }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Pool> {
+        self.pool.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     async fn running(&self, cancel: &CancellationToken) -> Result<&Running, RenderError> {
@@ -139,8 +192,9 @@ impl EffectRig {
         }
     }
 
-    /// `n` workers for `chain` (`key` names it with its pages' contents and the frame): idle ones first, the rest
-    /// opened at once.
+    /// Up to `n` workers for `chain` (`key` names it by its pages' paths and contents, the frame and fps; not their
+    /// settings, which come with each frame): its idle ones first, then new ones within the budget, closing the least
+    /// recently used idle workers of other chains to make room. At least one; waits for a page when all are busy.
     #[allow(clippy::too_many_arguments)]
     async fn take(
         &self,
@@ -151,53 +205,144 @@ impl EffectRig {
         (w, h): (u32, u32),
         fps: f64,
         cancel: &CancellationToken,
-    ) -> Result<Vec<EffectWorker>, RenderError> {
-        let mut workers: Vec<EffectWorker> = {
-            let mut idle = self.idle.lock().await;
-            let list = idle.entry(key.to_string()).or_default();
-            let k = list.len().saturating_sub(n);
-            list.split_off(k)
-        };
-        if workers.len() < n {
-            let r = self.running(cancel).await?;
-            let opening = (workers.len()..n).map(|_| {
-                EffectWorker::open(
-                    &r.browser,
-                    &r.transport,
-                    project_dir,
-                    chain,
-                    w,
-                    h,
-                    fps,
-                    self.hold,
-                    Some(cancel),
-                )
-            });
-            let opened = futures::future::join_all(opening).await;
-            self.opened.fetch_add(opened.len(), Ordering::Relaxed);
-            let mut failed = None;
-            for o in opened {
-                match o {
-                    Ok(wk) => workers.push(wk),
-                    Err(e) => failed = failed.or(Some(e)),
+    ) -> Result<Lease<'_>, RenderError> {
+        let n = n.clamp(1, self.budget);
+        let (mut lease, open) = loop {
+            let waiting = self.freed.notified();
+            let mut closed = vec![];
+            let got = {
+                let mut pool = self.lock();
+                let mut got = vec![];
+                // This chain's idle workers, the most recently used first; one whose pages' files changed goes.
+                while got.len() < n {
+                    let Some(i) = (0..pool.idle.len())
+                        .filter(|&i| pool.idle[i].key == key)
+                        .max_by_key(|&i| pool.idle[i].at)
+                    else {
+                        break;
+                    };
+                    let idle = pool.idle.swap_remove(i);
+                    if idle.fresh() {
+                        got.push(idle.worker);
+                    } else {
+                        closed.push(idle.worker);
+                        pool.live -= 1;
+                    }
+                }
+                // Room for the rest: other chains' idle workers go, least recently used first.
+                let mut need = n - got.len();
+                while pool.live + need > self.budget {
+                    let Some(i) = (0..pool.idle.len()).min_by_key(|&i| pool.idle[i].at) else {
+                        break;
+                    };
+                    closed.push(pool.idle.swap_remove(i).worker);
+                    pool.live -= 1;
+                }
+                need = need.min(self.budget - pool.live.min(self.budget));
+                if got.is_empty() && need == 0 {
+                    None
+                } else {
+                    pool.live += need;
+                    Some((got, need))
+                }
+            };
+            for w in closed {
+                w.close().await;
+            }
+            match got {
+                Some((got, need)) => {
+                    break (
+                        Lease {
+                            rig: self,
+                            workers: got,
+                        },
+                        need,
+                    );
+                }
+                None => {
+                    tokio::select! {
+                        () = waiting => {}
+                        () = cancel.cancelled() => return Err(RenderError::Cancelled),
+                    }
                 }
             }
-            if let Some(e) = failed {
-                // The good ones go back for the next span; this one fails.
-                self.give_back(key, workers).await;
+        };
+        if open == 0 {
+            return Ok(lease);
+        }
+        // Counted already; each one that does not open is freed again.
+        let r = match self.running(cancel).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.lock().live -= open;
+                self.freed.notify_waiters();
                 return Err(e);
             }
+        };
+        let opening = (0..open).map(|_| {
+            EffectWorker::open(
+                &r.browser,
+                &r.transport,
+                project_dir,
+                chain,
+                w,
+                h,
+                fps,
+                self.hold,
+                Some(cancel),
+            )
+        });
+        let opened = futures::future::join_all(opening).await;
+        self.opened.fetch_add(opened.len(), Ordering::Relaxed);
+        let mut failed = None;
+        let mut unopened = 0;
+        for o in opened {
+            match o {
+                Ok(wk) => lease.workers.push(wk),
+                Err(e) => {
+                    unopened += 1;
+                    failed = failed.or(Some(e));
+                }
+            }
         }
-        Ok(workers)
+        if unopened > 0 {
+            self.lock().live -= unopened;
+            self.freed.notify_waiters();
+        }
+        if let Some(e) = failed {
+            // The good ones go back for the next span; this one fails.
+            self.give_back(key, lease);
+            return Err(e);
+        }
+        Ok(lease)
     }
 
-    async fn give_back(&self, key: &str, workers: Vec<EffectWorker>) {
-        self.idle
-            .lock()
-            .await
-            .entry(key.to_string())
-            .or_default()
-            .extend(workers);
+    /// Workers that drew their span without a failure, back to the pool.
+    fn give_back(&self, key: &str, mut lease: Lease<'_>) {
+        let workers = std::mem::take(&mut lease.workers);
+        let workers: Vec<Idle> = workers
+            .into_iter()
+            .map(|w| {
+                let loads = w.loads().into_iter().map(|p| {
+                    let s = file_stamp(&p);
+                    (p, s)
+                });
+                Idle {
+                    key: key.to_string(),
+                    loads: loads.collect(),
+                    worker: w,
+                    at: 0,
+                }
+            })
+            .collect();
+        {
+            let mut pool = self.lock();
+            pool.tick += 1;
+            let t = pool.tick;
+            pool.idle
+                .extend(workers.into_iter().map(|i| Idle { at: t, ..i }));
+        }
+        self.freed.notify_waiters();
     }
 }
 
@@ -368,6 +513,35 @@ async fn header_of(project_dir: &Path, path: &str) -> Result<EffectHeader, Rende
     parse_effect_header(&text).map_err(fail)
 }
 
+/// What every page runs in, for the key: the OVS version (the host's config, the Chrome it ships with), the host and
+/// runtime scripts and the scene libraries pages may import (each file's path and contents).
+async fn runtime_stamp() -> Result<String, RenderError> {
+    let (host, runtime, libs) = read_scripts().await?;
+    let libs = tokio::task::spawn_blocking(move || {
+        let mut h = Vec::new();
+        if libs.is_dir() {
+            h.push(page_hash(&libs, "").map_err(|e| {
+                RenderError::Io(std::io::Error::new(
+                    e.kind(),
+                    format!(
+                        "the scene libraries at {} cannot be read: {e}",
+                        libs.display()
+                    ),
+                ))
+            })?);
+        }
+        Ok::<_, RenderError>(h.concat())
+    })
+    .await
+    .map_err(|e| RenderError::Io(std::io::Error::other(e)))??;
+    Ok(sha(&[
+        env!("CARGO_PKG_VERSION").as_bytes(),
+        host.as_bytes(),
+        runtime.as_bytes(),
+        libs.as_bytes(),
+    ]))
+}
+
 async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
     let l = &req.layer;
     file_source(l)?;
@@ -441,13 +615,30 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
             ))
         })?);
     }
+    // Only what the frames depend on: the source, the file the picture is read from, where the layer starts in it,
+    // its kind, time map, mask and window against the clip's first frame (not its asset id, sound or an unused proxy).
+    let LayerSource::File {
+        in_sec, asset_kind, ..
+    } = &l.source
+    else {
+        unreachable!("file_source checked it")
+    };
     let clip = json!({
-        "source": l.source,
+        "file": file,
+        "picture": picture_file,
+        "inSec": in_sec,
+        "kind": asset_kind,
         "speed": l.speed,
-        "mask": l.mask,
+        "mask": l.mask.as_ref().map(|m| json!({
+            "file": m.file,
+            "fromSec": m.from_sec,
+            "toSec": m.to_sec,
+            "invert": m.invert,
+            "feather": m.feather,
+            "grow": m.grow,
+        })),
         "from": l.start - req.clip_start,
         "to": l.end - req.clip_start,
-        "useProxies": req.use_proxies,
     })
     .to_string();
     let mut pages = vec![];
@@ -467,8 +658,7 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         pages.push((p.effect.clone(), hash, settings));
         chain.push((p.effect.clone(), header));
     }
-    let (host, runtime, _) = read_scripts().await?;
-    let runtime = sha(&[host.as_bytes(), runtime.as_bytes()]);
+    let runtime = runtime_stamp().await?;
     let (pw, ph, alpha) = probe_picture(&files[0]).await?;
     let transparent = l.mask.is_some()
         || alpha
@@ -492,8 +682,9 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         size,
         encoder: encoder.into(),
     });
+    let paths: Vec<(&String, &String)> = pages.iter().map(|(p, h, _)| (p, h)).collect();
     let chain_key = sha(&[
-        serde_json::to_string(&pages).unwrap_or_default().as_bytes(),
+        serde_json::to_string(&paths).unwrap_or_default().as_bytes(),
         runtime.as_bytes(),
         format!("{}x{}@{}", req.w, req.h, js_num(req.fps)).as_bytes(),
     ]);
@@ -530,28 +721,37 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
             p(f);
         }
     };
+    let stem = span_stem(&plan.key, req.span);
+    let dest = dir.join(format!("{stem}.{}", ext_of(plan.encoder)));
+    let json_file = dir.join(format!("{stem}.json"));
     {
         let (d, k, span, cs) = (dir.clone(), plan.key.clone(), req.span, req.clip_start);
-        if let Some(hit) = tokio::task::spawn_blocking(move || covering(&d, &k, span, cs))
-            .await
-            .ok()
-            .flatten()
-        {
+        let (stale_video, stale_json) = (dest.clone(), json_file.clone());
+        let hit = tokio::task::spawn_blocking(move || {
+            let hit = covering(&d, &k, span, cs);
+            if hit.is_none() {
+                // A span of this very name that `covering` refused (a file its pages loaded changed since) goes
+                // first, so nothing below can take it for the new one.
+                let _ = std::fs::remove_file(&stale_json);
+                let _ = std::fs::remove_file(&stale_video);
+            }
+            hit
+        })
+        .await
+        .map_err(|e| RenderError::Io(std::io::Error::other(e)))?;
+        if let Some(hit) = hit {
             report(1.0);
             return Ok(hit);
         }
     }
     tokio::fs::create_dir_all(&dir).await?;
-    let stem = span_stem(&plan.key, req.span);
-    let dest = dir.join(format!("{stem}.{}", ext_of(plan.encoder)));
     let frames = (req.span.1 - req.span.0) as usize;
-    let n = req.pages.clamp(1, frames.max(1));
-    let mut workers = req
+    let mut lease = req
         .rig
         .take(
             &plan.chain_key,
             &plan.chain,
-            n,
+            req.pages.clamp(1, frames.max(1)),
             &req.project_dir,
             (req.w, req.h),
             req.fps,
@@ -560,29 +760,46 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
         .await?;
     let work = TempDir::new_in(&dir, "pump").await?;
     let made = with_temp_output(&dest, |tmp| {
-        pump(&req, &plan, &mut workers, work.path(), tmp, &report)
+        pump(&req, &plan, &mut lease.workers, work.path(), tmp, &report)
     })
     .await;
     drop(work);
-    let file = made_or_cached(&dest, made).await?;
+    if let Err(e) = made {
+        // The lease goes with its workers (a failed or cancelled worker is never used again). Another caller that
+        // made the same span meanwhile (its `.json` is written last) is a hit; any other file of the name is not.
+        drop(lease);
+        let (d, k, span, cs) = (dir.clone(), plan.key.clone(), req.span, req.clip_start);
+        let other = tokio::task::spawn_blocking(move || covering(&d, &k, span, cs))
+            .await
+            .ok()
+            .flatten()
+            .filter(|f| Path::new(&f.file) == dest);
+        return other.ok_or(e);
+    }
     // The pages' own loads, as project paths with their stamps, so a changed file they read is a new span.
-    let project = std::fs::canonicalize(&req.project_dir)
-        .map(ovs_media::platform::strip_verbatim)
-        .unwrap_or_else(|_| req.project_dir.clone());
-    let mut loads: Vec<(String, Option<String>)> = workers
-        .iter()
-        .flat_map(EffectWorker::loads)
-        .map(|p| {
-            let rel = p.strip_prefix(&project).map_or_else(
-                |_| p.to_string_lossy().into_owned(),
-                |r| r.to_string_lossy().replace('\\', "/"),
-            );
-            (rel, file_stamp(&p))
-        })
-        .collect();
+    let loaded: Vec<PathBuf> = lease.workers.iter().flat_map(EffectWorker::loads).collect();
+    let project_dir = req.project_dir.clone();
+    let mut loads = tokio::task::spawn_blocking(move || {
+        let project = std::fs::canonicalize(&project_dir)
+            .map(ovs_media::platform::strip_verbatim)
+            .unwrap_or(project_dir);
+        loaded
+            .into_iter()
+            .map(|p| {
+                let rel = p.strip_prefix(&project).map_or_else(
+                    |_| p.to_string_lossy().into_owned(),
+                    |r| r.to_string_lossy().replace('\\', "/"),
+                );
+                let st = file_stamp(&p);
+                (rel, st)
+            })
+            .collect::<Vec<(String, Option<String>)>>()
+    })
+    .await
+    .map_err(|e| RenderError::Io(std::io::Error::other(e)))?;
     loads.sort();
     loads.dedup();
-    req.rig.give_back(&plan.chain_key, workers).await;
+    req.rig.give_back(&plan.chain_key, lease);
     let info = SpanInfo {
         first: req.span.0,
         end: req.span.1,
@@ -591,7 +808,6 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
         loads,
     };
     let text = serde_json::to_vec_pretty(&info).map_err(std::io::Error::other)?;
-    let json_file = dir.join(format!("{stem}.json"));
     with_temp_output(&json_file, |tmp| async move {
         tokio::fs::write(tmp, text).await?;
         Ok::<(), RenderError>(())
@@ -599,7 +815,7 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
     .await?;
     report(1.0);
     Ok(EffectFile {
-        file: file.to_string_lossy().into_owned(),
+        file: dest.to_string_lossy().into_owned(),
         first: req.span.0,
         picture: plan.picture,
         clip_start: req.clip_start,
@@ -742,7 +958,7 @@ async fn pump(
     let k = workers.len();
 
     // Frames from the decoder, a few ahead of the pages.
-    let (tx, mut decoded) = mpsc::channel::<Vec<u8>>(2 * k);
+    let (tx, mut decoded) = mpsc::channel::<Vec<u8>>(k);
     let mut stdout = dec.stdout.take().expect("the decoder's stdout is piped");
     let reader = Task(tokio::spawn(async move {
         for _ in 0..frames {
@@ -753,7 +969,7 @@ async fn pump(
         }
     }));
     // Results to the encoder, in frame order.
-    let (results, mut to_encode) = mpsc::channel::<Vec<u8>>(2 * k);
+    let (results, mut to_encode) = mpsc::channel::<Vec<u8>>(k);
     let mut stdin = enc.stdin.take().expect("the encoder's stdin is piped");
     let writer = Task(tokio::spawn(async move {
         while let Some(f) = to_encode.recv().await {

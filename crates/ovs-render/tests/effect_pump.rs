@@ -56,9 +56,14 @@ fn gpu() -> bool {
 }
 
 fn new_rig() -> Arc<EffectRig> {
+    rig_of(6)
+}
+
+fn rig_of(budget: usize) -> Arc<EffectRig> {
     Arc::new(EffectRig::with(
         gpu(),
         Duration::from_millis(HOLD_TIMEOUT_MS),
+        budget,
     ))
 }
 
@@ -101,13 +106,18 @@ async fn ffmpeg_make(args: &[&str], out: &Path) {
 /// A 320×180 video of 64 frames at 30 fps, with a tone, whose frame N is N in binary: six bands from the top, band b
 /// light when bit b of N is set and dark grey (never black) when not (as the stage 2 speed tests).
 async fn coded_source(dir: &Path, name: &str) -> String {
+    coded_source_at(dir, name, 30).await
+}
+
+/// [`coded_source`] at `fps` frames a second.
+async fn coded_source_at(dir: &Path, name: &str, fps: u32) -> String {
     let out = dir.join(name);
     ffmpeg_make(
         &[
             "-f",
             "lavfi",
             "-i",
-            "color=black:s=320x180:r=30,format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'",
+            &format!("color=black:s=320x180:r={fps},format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'"),
             "-f",
             "lavfi",
             "-i",
@@ -359,7 +369,7 @@ async fn pump(
                     file: file.to_string_lossy().into_owned(),
                     end: c.out,
                 },
-                mask: None,
+                mask: mask_reversed(p, state, &c).await,
             },
         );
     }
@@ -386,6 +396,31 @@ async fn pump_all(rig: &Arc<EffectRig>, p: &Proj, state: &State, id: &str) -> Ef
     pump(rig, p, state, id, None, 2, CancellationToken::new(), None)
         .await
         .unwrap()
+}
+
+/// The reversed intermediate of the part of a reversed clip's range its mask covers, as the render makes it.
+async fn mask_reversed(p: &Proj, state: &State, c: &ClipItem) -> Option<Reversed> {
+    let m = state.project.assets.get(&c.mask.as_ref()?.asset)?;
+    let from = (m.mask_from_sec.unwrap_or(0.0) * 30.0).round() as i64;
+    let to = m
+        .mask_to_sec
+        .filter(|t| *t > m.mask_from_sec.unwrap_or(0.0))
+        .map(|t| (t * 30.0).round() as i64);
+    let (lo, hi) = (c.r#in.max(from), to.map_or(c.out, |t| c.out.min(t)));
+    (lo < hi).then_some(())?;
+    let file = ovs_render::speed_media::reversed_file(
+        Path::new(&m.path),
+        (lo - from, hi - from),
+        30.0,
+        false,
+        &p.dir,
+    )
+    .await
+    .unwrap();
+    Some(Reversed {
+        file: file.to_string_lossy().into_owned(),
+        end: hi,
+    })
 }
 
 /// Every frame of `file` as RGBA at `w`×`h`.
@@ -461,7 +496,12 @@ fn halves(frames: &[Vec<u8>]) -> Vec<(Option<i64>, Option<i64>)> {
 
 /// A plain render of `state` (render_timeline, preview preset), every frame back at 320×180 in grey.
 async fn plain_render(p: &Proj, state: &State) -> Vec<Vec<u8>> {
-    let out = p.dir.join("보통 plain.mp4");
+    plain_render_in(p, state, 60.0).await
+}
+
+/// [`plain_render`] in chunks of `chunk_sec`.
+async fn plain_render_in(p: &Proj, state: &State, chunk_sec: f64) -> Vec<Vec<u8>> {
+    let out = p.dir.join(format!("보통 plain {chunk_sec}.mp4"));
     let (tx, rx) = mpsc::channel(4096);
     drop(rx);
     render_timeline(TimelineRenderReq {
@@ -470,7 +510,7 @@ async fn plain_render(p: &Proj, state: &State) -> Vec<Vec<u8>> {
         seq_id: p.seq().to_string(),
         preset: *preset("preview").unwrap(),
         out_file: out.clone(),
-        chunk_sec: Some(60.0),
+        chunk_sec: Some(chunk_sec),
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
@@ -504,7 +544,8 @@ fn spans(p: &Proj) -> usize {
 }
 
 /// Through an identity effect, every frame of a clip at 1×, 0.25×, on a 1 → 0.25 ramp, reversed (−1×), masked, and
-/// masked at 0.5×, is the frame a plain render of that clip shows on that timeline frame (the mask's half included).
+/// masked at 0.5× and masked reversed (its mask read from its own reversed intermediate), is the frame a plain render
+/// of that clip shows on that timeline frame (the mask's half included).
 #[tokio::test(flavor = "multi_thread")]
 async fn pump_frames_match_the_plain_render() {
     prerequisites();
@@ -545,6 +586,10 @@ async fn pump_frames_match_the_plain_render() {
     place(masked(clip("masked", 0, "src", (10, 40)), "k"));
     place(masked(
         with_speed(clip("masked slow", 0, "src", (12, 32)), Keyed::Num(0.5)),
+        "k",
+    ));
+    place(masked(
+        with_speed(clip("masked back", 0, "src", (20, 40)), Keyed::Num(-1.0)),
         "k",
     ));
     let plain = plain_render(&p, &p.state(&clips)).await;
@@ -989,6 +1034,296 @@ async fn a_failing_effect_leaves_no_file() {
     close(rig).await;
 }
 
+/// A page that reads `effects/data.json` once it loads, and throws on clip frame 3 when it says `fail`.
+const DATA_PAGE: &str = "const ctx = ovs.output.getContext('2d')\nlet fail = false\nconst done = ovs.hold('data')\nfetch(ovs.asset('effects/data.json')).then((r) => r.json()).then((j) => { fail = j.fail; done() }, () => done())\novs.onFrame((f) => { if (fail && f === 3) throw new Error('told to fail'); ctx.clearRect(0, 0, ovs.output.width, ovs.output.height); ctx.drawImage(ovs.input, 0, 0) })";
+
+/// A span whose page's own file changed is made again, by a page that read the new file (an idle worker that read the
+/// old one is not used); when that fails or is cancelled the old span is never served, and nothing of it is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rerender_after_a_load_changed_never_serves_the_old_span() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let page = format!(
+        "{}\n<!doctype html><html><head></head><body><script>\n{DATA_PAGE}\n</script></body></html>\n",
+        header("Data", json!([]), false)
+    );
+    std::fs::write(p.dir.join("effects/자료 data.html"), page).unwrap();
+    let data = p.dir.join("effects/data.json");
+    std::fs::write(&data, r#"{"fail": false}"#).unwrap();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(
+        clip("c", 0, "src", (0, 20)),
+        "effects/자료 data.html",
+        json!({}),
+    )]);
+    let rig = new_rig();
+    let first = pump_all(&rig, &p, &state, "c").await;
+    assert_eq!(spans(&p), 1);
+    // Unchanged: a hit.
+    assert_eq!(pump_all(&rig, &p, &state, "c").await, first);
+
+    // The file it read now says fail: made again (same name), by a page that read it, and failing.
+    std::fs::write(&data, r#"{"fail": true}"#).unwrap();
+    let r = pump(
+        &rig,
+        &p,
+        &state,
+        "c",
+        None,
+        2,
+        CancellationToken::new(),
+        None,
+    )
+    .await;
+    match r {
+        Err(RenderError::Effect { frame, message, .. }) => {
+            assert_eq!(frame, Some(3));
+            assert!(message.contains("told to fail"), "{message}");
+        }
+        other => panic!("the old span was served or the error lost: {other:?}"),
+    }
+    assert_eq!(spans(&p), 0, "{:?}", cache_entries(&p));
+
+    // A good file again, but the render is cancelled: no span either.
+    std::fs::write(&data, r#"{"fail": false, "again": 1}"#).unwrap();
+    let cancel = CancellationToken::new();
+    let c2 = cancel.clone();
+    let r = pump(
+        &rig,
+        &p,
+        &state,
+        "c",
+        None,
+        2,
+        cancel,
+        Some(Box::new(move |f| {
+            if f > 0.0 {
+                c2.cancel();
+            }
+        })),
+    )
+    .await;
+    assert!(matches!(r, Err(RenderError::Cancelled)), "{r:?}");
+    assert_eq!(cache_empties(&p).await, Vec::<String>::new());
+    close(rig).await;
+}
+
+/// Clips with the same effect and different settings share its workers; a span of another effect within a budget of two
+/// pages closes the idle ones first, and the rig never holds more than two pages.
+#[tokio::test(flavor = "multi_thread")]
+async fn workers_are_shared_across_settings_and_kept_within_the_budget() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let settings = json!([{"name": "amount", "kind": "number", "min": 0, "max": 1, "default": 1}]);
+    std::fs::write(
+        p.dir.join("effects/scale.html"),
+        shader_page("Scale", settings, SCALE),
+    )
+    .unwrap();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[
+        with_page(
+            clip("a", 0, "src", (0, 10)),
+            "effects/scale.html",
+            json!({"amount": 1}),
+        ),
+        with_page(
+            clip("b", 10, "src", (10, 20)),
+            "effects/scale.html",
+            json!({"amount": 0.5}),
+        ),
+        with_page(clip("c", 20, "src", (20, 30)), EFFECT, json!({})),
+    ]);
+    let rig = rig_of(2);
+    let go = |id: &'static str| {
+        pump(
+            &rig,
+            &p,
+            &state,
+            id,
+            None,
+            4,
+            CancellationToken::new(),
+            None,
+        )
+    };
+    go("a").await.unwrap();
+    assert_eq!((rig.workers_opened(), rig.pages_open()), (2, 2));
+    go("b").await.unwrap();
+    assert_eq!(
+        (rig.workers_opened(), rig.pages_open()),
+        (2, 2),
+        "the other settings use the same pages"
+    );
+    go("c").await.unwrap();
+    assert_eq!((rig.workers_opened(), rig.pages_open()), (4, 2));
+    // Two spans at once within the budget: each gets what is free, waiting when nothing is.
+    let state2 = p.state(&[
+        with_page(
+            clip("a", 0, "src", (30, 40)),
+            "effects/scale.html",
+            json!({"amount": 0.25}),
+        ),
+        with_page(clip("c", 10, "src", (40, 50)), EFFECT, json!({})),
+    ]);
+    let (x, y) = tokio::join!(
+        pump(
+            &rig,
+            &p,
+            &state2,
+            "a",
+            None,
+            2,
+            CancellationToken::new(),
+            None
+        ),
+        pump(
+            &rig,
+            &p,
+            &state2,
+            "c",
+            None,
+            2,
+            CancellationToken::new(),
+            None
+        ),
+    );
+    x.unwrap();
+    y.unwrap();
+    assert!(rig.pages_open() <= 2);
+    close(rig).await;
+}
+
+/// An image clip through the identity shader is byte for byte its picture, fitted into the frame with clear margins,
+/// through the lossless cache (`utvideo`).
+#[tokio::test(flavor = "multi_thread")]
+async fn identity_on_utvideo_is_byte_exact() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let png = p.dir.join("잡음 noise.png");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "nullsrc=s=160x180,format=rgb24,geq=r='random(1)*255':g='random(2)*255':b='random(3)*255'",
+            "-frames:v",
+            "1",
+        ],
+        &png,
+    )
+    .await;
+    p.add_asset(asset(
+        "img",
+        &png.to_string_lossy(),
+        AssetKind::Image,
+        300,
+        (160.0, 180.0),
+    ));
+    let state = p.state(&[with_page(clip("i", 0, "img", (0, 8)), EFFECT, json!({}))]);
+    let rig = new_rig();
+    let f = pump_all(&rig, &p, &state, "i").await;
+    assert!(f.file.ends_with(".mkv"), "{}", f.file);
+    assert_eq!(f.picture, (160.0, 180.0));
+    let want = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&png)
+        .args([
+            "-vf",
+            "format=rgba,pad=320:180:80:0:color=black@0",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-",
+        ])
+        .output()
+        .unwrap()
+        .stdout;
+    assert_eq!(want.len(), (W * H * 4) as usize);
+    let got = rgba_frames(Path::new(&f.file), (W, H));
+    assert_eq!(got.len(), 8);
+    for (k, g) in got.iter().enumerate() {
+        let diff = g.iter().zip(&want).position(|(a, b)| a != b);
+        assert!(
+            diff.is_none(),
+            "frame {k}: first difference at byte {diff:?}"
+        );
+    }
+    close(rig).await;
+}
+
+/// A 24 fps source in the 30 fps project. The whole clip's span (1× and 0.5×) is the plain render's frames. A span
+/// decoded on its own (7..14) is what a plain render chunked at the same frame shows: a decode that starts elsewhere
+/// lays the 30 fps grid from its own first frame (graph behaviour since stage 2, plain chunks included), so its frames
+/// can sit one source frame from the whole clip's. A span inside a cached one is read from it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_at_another_fps_picks_the_plain_renders_frames() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source_at(&p.dir, "24 coded.mkv", 24).await;
+    let mut a = asset("src", &src, AssetKind::Video, 80, (320.0, 180.0));
+    a.src_fps = Some(24.0);
+    p.add_asset(a);
+    let clips = vec![
+        clip("one", 0, "src", (0, 40)),
+        with_speed(clip("slow", 40, "src", (5, 25)), Keyed::Num(0.5)),
+    ];
+    let plain = halves(&plain_render(&p, &p.state(&clips)).await);
+    // Chunks of 7 frames: one starts at frame 7.
+    let chunked = halves(&plain_render_in(&p, &p.state(&clips), 7.0 / 30.0).await);
+    let fx: Vec<ClipItem> = clips
+        .iter()
+        .map(|c| with_page(c.clone(), EFFECT, json!({})))
+        .collect();
+    let state = p.state(&fx);
+    let rig = new_rig();
+    let codes = |f: &EffectFile| {
+        halves(
+            &rgba_frames(Path::new(&f.file), (W, H))
+                .iter()
+                .map(|f| over_black(f))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let go = |id: &'static str, span| {
+        pump(
+            &rig,
+            &p,
+            &state,
+            id,
+            span,
+            2,
+            CancellationToken::new(),
+            None,
+        )
+    };
+    let small = go("one", Some((7, 14))).await.unwrap();
+    assert_eq!(codes(&small), chunked[7..14]);
+    let whole = go("one", None).await.unwrap();
+    assert_ne!(small.file, whole.file);
+    assert_eq!(codes(&whole), plain[0..40]);
+    let inside = go("one", Some((8, 12))).await.unwrap();
+    assert_eq!(inside, small, "the shortest span holding it");
+    let inside = go("one", Some((20, 30))).await.unwrap();
+    assert_eq!(inside, whole);
+    let slow = go("slow", None).await.unwrap();
+    let c = &fx[1];
+    assert_eq!(
+        codes(&slow),
+        plain[c.start as usize..(c.start + c.len()) as usize]
+    );
+    close(rig).await;
+}
+
 /// How many pages render at once follows the measured limits (Task 1 and 7).
 #[test]
 fn effect_pages_follow_the_measured_limits() {
@@ -1008,8 +1343,8 @@ fn set_age(file: &Path, secs: u64) {
 }
 
 /// Pruning keeps the spans of clips still on a sequence and the most recently used that fit, drops the oldest past
-/// the cap (picture and `.json` together), leaves young files, files being written and work folders alone, and does
-/// nothing while a render is live.
+/// the cap (picture and `.json` together), drops the temp files and work folders of spans that never finished once
+/// they are old, leaves young ones alone, and does nothing while a render is live.
 #[tokio::test]
 async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
     let tmp = TempDir::new();
@@ -1032,20 +1367,23 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
             set_age(&f, *age);
         }
     }
-    // A picture without its `.json`, old; and a file being written.
+    // A picture without its `.json`, old; an old temp file left behind and a young one being written.
     let lone = dir.join(format!("{}-0-9.mkv", key('f')));
     std::fs::write(&lone, b"x").unwrap();
     set_age(&lone, 9000);
     let part = dir.join(format!("{}-0-9.part-1-00000000.mkv", key('g')));
     std::fs::write(&part, b"x").unwrap();
     set_age(&part, 9000);
+    let writing = dir.join(format!("{}-0-9.part-1-00000001.mkv", key('h')));
+    std::fs::write(&writing, b"x").unwrap();
     let in_use: HashSet<String> = [key('a')].into();
 
     // A live render: nothing goes.
     prune_effect_cache(&project, &in_use, true).await;
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 13);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 14);
 
-    // Room for two spans (820 bytes): the newest two not in use (e, d) stay; c and b go; a is in use; e is young.
+    // Room for two spans (820 bytes): the newest two not in use (e, d) stay; c and b go; a is in use; e is young. The
+    // old temp file goes; the young one and the young work folder stay.
     prune_effect_files(&dir, &in_use, 820, Duration::from_secs(60));
     let mut left: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -1055,7 +1393,7 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
     left.sort();
     let mut want: Vec<String> = vec![
         ".pump-1-0000".into(),
-        part.file_name().unwrap().to_string_lossy().into_owned(),
+        writing.file_name().unwrap().to_string_lossy().into_owned(),
     ];
     for (k, span, ext, _, _) in &files {
         if ["a", "d", "e"].contains(&&k[..1]) {
@@ -1065,4 +1403,7 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
     }
     want.sort();
     assert_eq!(left, want);
+    // Once they are old too, the temp file and the work folder go.
+    prune_effect_files(&dir, &in_use, 820, Duration::ZERO);
+    assert!(!writing.exists() && !dir.join(".pump-1-0000").exists());
 }
