@@ -53,6 +53,20 @@ describe('studio layout', () => {
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
   })
 
+  // The drifting light behind the studio is blurred past the window's edges, so the studio's content is taller than
+  // the window. With `overflow: hidden` a focus or scroll into view could still scroll it, pushing the title bar out
+  // of sight until something scrolled it back; `clip` cannot be scrolled at all.
+  it('the studio itself never scrolls', async () => {
+    const { existsSync, readFileSync } = await import('node:fs')
+    const { dirname, join } = await import('node:path')
+    let dir = process.cwd()
+    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+    const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const studio = [...css.matchAll(/(?:^|\n)\.studio\s*\{([^}]*)\}/g)].map((x) => x[1]).join(';')
+    expect(studio).toMatch(/overflow:\s*clip/)
+    expect(studio).not.toMatch(/overflow:\s*(hidden|auto|scroll)/)
+  })
+
   it('shows the conflict toast', () => {
     useStudio.getState().showToast('Someone else changed this; your edit was not applied.')
     render(<Layout />)

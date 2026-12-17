@@ -4344,7 +4344,9 @@ body,
 .studio {
   position: relative;
   isolation: isolate;
-  overflow: hidden; /* the drifting light is blurred past the edges; it must not add scrollbars */
+  /* The drifting light is blurred past the edges; it must not add scrollbars, and nothing may scroll the studio (a
+   * focus or scroll into view would push the title bar out of sight): clip, not hidden. */
+  overflow: clip;
   background: var(--wall-base);
 }
 .studio::before {
