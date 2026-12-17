@@ -9,12 +9,14 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
+import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
 import {
   jsonify,
   runHistoryCase,
   runOpsCase,
   runResolveCase,
   runScalarCase,
+  runValuesCase,
   toOpState,
   toWire,
   type HistoryCase,
@@ -22,6 +24,7 @@ import {
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
+  type ValuesCase,
   type WireState,
 } from '../packages/project/test/conformance-runner.js'
 
@@ -134,7 +137,7 @@ type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid
 const opsFiles = new Map<string, OpsCase[]>()
 const histFiles = new Map<string, HistoryCase[]>()
 const resFiles = new Map<string, ResolveCase[]>()
-const scalarFiles = new Map<string, ScalarCase[]>()
+const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase>>()
 const names = new Set<string>()
 
 function uniq(kind: string, name: string) {
@@ -1219,6 +1222,77 @@ function resolves() {
   res(F, 'a nested sequence that does not exist is Invalid', project, [mk([T('v', 'video', [{ id: 'x', type: 'sequence', start: 0, version: 1, sequence: 'ghost', in: 0, out: 30 } as Item])])], { start: 0, end: 30 }, { want: 'Invalid' })
   res(F, 'resolving a sequence id that does not exist is Invalid', project, [mk([])], { start: 0, end: 30 }, { sequence: 'ghost', want: 'Invalid' })
   res(F, 'a missing asset in an item outside the range is not an error', project, [mk([T('v', 'video', [vitem('c', 100, 30, { asset: 'ghost' })])])], { start: 0, end: 30 })
+
+  // Keyframes stage 1: layers carry keyFrom (the item's key frame at the layer's start), colour and the effects that are on.
+  for (const sc of keyScenarios()) res(F, sc.name, sc.project, sc.sequences, sc.range)
+}
+
+type KeyScenario = { name: string; project: Project; sequences: Sequence[]; range: { start: number; end: number }; pick: (layers: Layer[]) => Layer; frames: number[] }
+
+const preset = (id: string, effect: string, over: Record<string, unknown> = {}) => ({ id, effect, on: true, settings: { at: 0, length: 10, strength: 1 }, channels: {}, ...over })
+
+function keyScenarios(): KeyScenario[] {
+  const { project, seq } = resolveFixture()
+  const mk = (tracks: Sequence['tracks'], id = SEQ): Sequence => ({ ...seq, id, tracks })
+  const T = (id: string, kind: 'video' | 'audio' | 'caption', items: Item[]) => ({ id, kind, name: id, muted: false, items })
+  const xKeys = { keys: [{ f: 30, v: 0 }, { f: 40, v: 100, ease: 'inOut' as const }, { f: 50, v: -20 }] }
+  const keyedClip = (start: number, inF: number, out: number): Item => vitem('c', start, out - inF, { in: inF, out, transform: { ...TR, x: xKeys, opacity: { keys: [{ f: 30, v: 0 }, { f: 45, v: 1 }] } } })
+  const lastLayer = (l: Layer[]) => l[l.length - 1]!
+  const out: KeyScenario[] = []
+
+  out.push({ name: 'a keyed clip carries keyFrom', project, sequences: [mk([T('v', 'video', [keyedClip(100, 30, 90)])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [90, 100, 105, 110, 115, 120, 125, 130, 160] })
+  out.push({ name: 'a keyed clip trimmed at its start keeps its key frame', project, sequences: [mk([T('v', 'video', [keyedClip(105, 35, 90)])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [105, 110, 112.5, 120, 140] })
+  out.push({ name: 'a keyed clip cut by the range advances keyFrom', project, sequences: [mk([T('v', 'video', [keyedClip(100, 30, 90)])])], range: { start: 112, end: 125 }, pick: (l) => l[0]!, frames: [112, 118, 124] })
+  out.push({ name: 'a keyed scene with an in point counts in scene frames', project, sequences: [mk([T('v', 'video', [{ ...scene('s', 30, 60), in: 25, version: 1, transform: { ...TR, opacity: { keys: [{ f: 25, v: 0 }, { f: 55, v: 1 }] }, x: xKeys } } as Item])])], range: { start: 40, end: 200 }, pick: (l) => l[0]!, frames: [30, 40, 55, 70, 85, 95] })
+  out.push({
+    name: 'a clip with colour and effects keeps those that are on',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 10, 60, {
+      in: 20,
+      out: 80,
+      color: { exposure: { keys: [{ f: 20, v: 0 }, { f: 50, v: 1.5 }] }, saturation: -0.25, temperature: 0.5 },
+      effects: [
+        preset('e1', 'shake', { channels: { x: [{ f: 20, v: 4 }, { f: 30, v: -4 }], y: [{ f: 20, v: -2 }, { f: 30, v: 2 }] } }),
+        preset('e2', 'zoomPunch', { on: false, channels: { scale: [{ f: 20, v: 1.5 }] } }),
+        preset('e3', 'flash', { settings: { at: 0, length: 5, strength: 1, color: '#ff8800' }, channels: { wash: [{ f: 20, v: 1, ease: 'out' }, { f: 35, v: 0 }] } }),
+        preset('e4', 'pushIn', { channels: { scale: [{ f: 20, v: 1 }, { f: 80, v: 1.3 }] } }),
+      ],
+    })])])],
+    range: { start: 0, end: 100 },
+    pick: (l) => l[0]!,
+    frames: [5, 10, 15, 20, 25, 30, 40, 50, 69, 80],
+  })
+  out.push({
+    name: 'a keyed clip inside a nested sequence',
+    project,
+    sequences: [
+      mk([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 100, version: 1, sequence: 'child', in: 20, out: 80 } as Item])]),
+      mk([T('ct', 'video', [keyedClip(10, 30, 90)])], 'child'),
+    ],
+    range: { start: 0, end: 1000 },
+    pick: lastLayer,
+    frames: [100, 110, 120, 125, 135, 150],
+  })
+  out.push({
+    name: 'a keyed clip with sound has a keyed audio layer',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 0, 60, { asset: 'v2', in: 10, out: 70, volumeDb: { keys: [{ f: 10, v: 0 }, { f: 40, v: -60, ease: 'in' }] } })])])],
+    range: { start: 0, end: 100 },
+    pick: lastLayer,
+    frames: [0, 7.5, 15.25, 20.5, 29.75, 30, 45, 60],
+  })
+  return out
+}
+
+function values() {
+  for (const sc of keyScenarios()) {
+    uniq('values', sc.name)
+    const layers = resolveTimeline(structuredClone(sc.project), new Map(sc.sequences.map((q) => [q.id, structuredClone(q)])), sc.sequences[0]!.id, sc.range)
+    const input = { name: sc.name, layer: sc.pick(layers), frames: sc.frames }
+    const arr = scalarFiles.get('values') ?? []
+    arr.push({ ...input, expect: runValuesCase(structuredClone(input)) })
+    scalarFiles.set('values', arr)
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1299,6 +1373,7 @@ function main() {
     history()
     resolves()
     scalars()
+    values()
   } finally {
     Math.random = realRandom
     Date.now = realNow

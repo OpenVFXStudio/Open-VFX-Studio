@@ -3,7 +3,8 @@
 // conformance.test.ts (to check the committed files). Everything in and out is plain JSON data.
 import { applyOps, History, type Actor, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
 import { valueAt, type Keyed } from '../src/keys.js'
-import { resolveTimeline } from '../src/resolve.js'
+import { resolveTimeline, type Layer } from '../src/resolve.js'
+import { layerValuesAt, type FrameValues } from '../src/values.js'
 
 export type WireState = { project: Project; sequences: Sequence[] }
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
@@ -46,6 +47,13 @@ export type ScalarCase = { name: string; keyed: Keyed; frames: number[]; expect:
 /** conformance/keys/scalar.json: the value of a keyed number at each frame (exact f64). */
 export function runScalarCase(c: Omit<ScalarCase, 'expect'>): { values: number[] } {
   return { values: c.frames.map((f) => valueAt(c.keyed, f)) }
+}
+
+export type ValuesCase = { name: string; layer: Layer; frames: number[]; expect: { values: FrameValues[] } }
+
+/** conformance/keys/values.json: a resolved layer's plain numbers at each frame (exact f64; frames may be fractional). */
+export function runValuesCase(c: Omit<ValuesCase, 'expect'>): { values: FrameValues[] } {
+  return { values: c.frames.map((f) => layerValuesAt(structuredClone(c.layer), f)) }
 }
 
 /** Applies undo plans as this actor; irrelevant to results (no locks) but fixed for determinism. */

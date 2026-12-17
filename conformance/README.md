@@ -11,6 +11,7 @@ conformance/
   resolve/*.json   resolve cases    -> resolveTimeline     (Rust task 7)
   graph/graph.json filter graphs    -> buildGraph          (Rust task 7; frozen, see below)
   keys/scalar.json keyed numbers    -> valueAt             (keyframes stage 1; TS keys.ts, Rust keys.rs)
+  keys/values.json a layer per frame -> layerValuesAt      (keyframes stage 1; TS values.ts, Rust compose/values.rs)
 ```
 
 Every file is a JSON array of cases. A case's `name` is unique within its folder. Files are committed and are the

@@ -1,6 +1,6 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
-import type { Keyed } from './keys.js'
-import type { BlurRegion, Project, Sequence, Transform } from './schema.js'
+import { isKeyed, type Keyed } from './keys.js'
+import type { BlurRegion, Color, Item, PresetEffect, Project, Sequence, Transform } from './schema.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
@@ -20,6 +20,15 @@ export type Layer = {
   source: LayerSource
   transform: Transform
   volumeDb: Keyed
+  /**
+   * The item's key frame at `start`: a clip's `in + cut`, a scene's `(in ?? 0) + cut`. Keys are in this time, so a
+   * trim or split rewrites none. Present only when the item has a keyed number, a colour block or an effect that is on.
+   */
+  keyFrom?: number
+  /** A clip's colour block (video layers). */
+  color?: Color
+  /** A clip's effects that are on, in order (video layers); absent when none. */
+  effects?: PresetEffect[]
   /** A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied. */
   mask?: LayerMask
 }
@@ -31,6 +40,32 @@ export class ResolveError extends Error {
   constructor(message: string) {
     super(`Invalid: ${message}`)
   }
+}
+
+/**
+ * The item's own key time `cut` frames after its start on the timeline: a clip's source frames, a scene's scene frames.
+ * The one place this mapping lives; the studio's Properties tab and the key tools call it too.
+ */
+export function itemKeyFrame(item: Item, cut = 0): number {
+  switch (item.type) {
+    case 'clip':
+      return item.in + cut
+    case 'scene':
+      return (item.in ?? 0) + cut
+    default:
+      return cut
+  }
+}
+
+function hasKeyedNumber(o: object): boolean {
+  return Object.values(o).some((v) => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
+}
+
+/** True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on. */
+export function itemUsesKeys(item: Item): boolean {
+  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on)
+  if (item.type === 'scene') return hasKeyedNumber(item.transform)
+  return false
 }
 
 const MAX_DEPTH = 8
@@ -99,12 +134,15 @@ export function resolveTimeline(
               mask = { file: joinPath(projectDir, m.path), assetId: m.id, fromSec: m.maskFromSec ?? 0, toSec: m.maskToSec ?? 0, invert, feather, grow }
             }
             const sound = item.audio !== false
+            const keyed = itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
+            const on = (item.effects ?? []).filter((e) => e.on)
+            const look = { ...(item.color ? { color: item.color } : {}), ...(on.length > 0 ? { effects: on } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
-              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb }, key })
+              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
             } else {
-              out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}) }, key })
+              out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}), ...keyed, ...look }, key })
               if (sound && asset.kind === 'video' && asset.hasAudio) {
-                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb }, key })
+                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
               }
             }
             break
@@ -112,7 +150,7 @@ export function resolveTimeline(
           case 'scene':
             out.push({
               // From its in point; the scene is that much longer than the item (its durationInFrames).
-              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0 },
+              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}) },
               key,
             })
             break

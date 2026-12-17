@@ -10,17 +10,19 @@ import {
   runOpsCase,
   runResolveCase,
   runScalarCase,
+  runValuesCase,
   type HistoryCase,
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
+  type ValuesCase,
 } from './conformance-runner.js'
 
 const ROOT = fileURLToPath(new URL('../../../conformance/', import.meta.url))
 
-function load<T extends { name: string }>(dir: string): Array<{ file: string; c: T }> {
+function load<T extends { name: string }>(dir: string, only?: string): Array<{ file: string; c: T }> {
   const out: Array<{ file: string; c: T }> = []
-  for (const f of readdirSync(`${ROOT}${dir}`).filter((x) => x.endsWith('.json')).sort()) {
+  for (const f of readdirSync(`${ROOT}${dir}`).filter((x) => (only ? x === only : x.endsWith('.json'))).sort()) {
     const cases = JSON.parse(readFileSync(`${ROOT}${dir}/${f}`, 'utf8')) as T[]
     expect(Array.isArray(cases), `${dir}/${f} must be an array of cases`).toBe(true)
     for (const c of cases) out.push({ file: f, c })
@@ -31,7 +33,8 @@ function load<T extends { name: string }>(dir: string): Array<{ file: string; c:
 const opsCases = load<OpsCase>('ops')
 const historyCases = load<HistoryCase>('history')
 const resolveCases = load<ResolveCase>('resolve')
-const scalarCases = load<ScalarCase>('keys')
+const scalarCases = load<ScalarCase>('keys', 'scalar.json')
+const valuesCases = load<ValuesCase>('keys', 'values.json')
 
 describe('corpus shape', () => {
   it('is big enough and has unique case names per folder', () => {
@@ -121,8 +124,24 @@ describe('keys scalar cases', () => {
   }
 })
 
+describe('keys values cases', () => {
+  it('has cases with unique names', () => {
+    expect(valuesCases.length).toBeGreaterThanOrEqual(5)
+    const names = valuesCases.map((x) => x.c.name)
+    expect(new Set(names).size).toBe(names.length)
+  })
+  for (const { file, c } of valuesCases) {
+    it(`${file}: ${c.name}`, () => {
+      const { expect: want, ...input } = c
+      const before = structuredClone(input)
+      expect(runValuesCase(input)).toStrictEqual(want)
+      expect(input).toStrictEqual(before)
+    })
+  }
+})
+
 describe('plain JSON', () => {
   it('survives a stringify/parse round trip unchanged (no undefined, NaN or Infinity anywhere)', () => {
-    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases]) expect(jsonify(c)).toStrictEqual(c)
+    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases, ...valuesCases]) expect(jsonify(c)).toStrictEqual(c)
   })
 })
