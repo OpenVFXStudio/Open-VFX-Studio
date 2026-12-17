@@ -1554,6 +1554,7 @@ export const ko: Messages = {
     blurKind: { blur: '흐리게', pixelate: '모자이크' },
     speedRamp: '속도 변화',
     speedReversed: (speed: string) => `${speed} 역재생`,
+    speedOf: (name: string, speed: string) => `${name}: ${speed}`,
     lockFailed: (why: string) => `항목을 잠그지 못했어요: ${why}`,
     lockLost: '이 항목의 잠금이 풀렸어요.',
     nothingToUndo: '실행 취소할 내용이 없어요.',

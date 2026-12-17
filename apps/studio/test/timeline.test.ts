@@ -123,6 +123,22 @@ describe('planDrag', () => {
     // Never before the timeline's start.
     expect(planDrag({ sequence: SEQ, item: { ...slow, start: 5 }, zone: 'startEdge', dxPx: -500, framesPerPx: 1 })).toMatchObject({ to: 0 })
   })
+  it('an end trimmed outward is held where the source ends (a speed clip: where its map does)', () => {
+    // Plain: source 20..70 of 90 frames from timeline 100: 20 more frames to its end.
+    const c = { ...clip('c1', 100, 50), in: 20, out: 70 }
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'endEdge', dxPx: 500, framesPerPx: 1, sourceFrames: 90 })).toMatchObject({ to: 170 })
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'endEdge', dxPx: 10, framesPerPx: 1, sourceFrames: 90 })).toMatchObject({ to: 160 })
+    // Without the source's length (a still), not held.
+    expect(planDrag({ sequence: SEQ, item: c, zone: 'endEdge', dxPx: 500, framesPerPx: 1 })).toMatchObject({ to: 650 })
+    // 0.5x from source 10 of 40: frame t shows 10 + t/2, so frame 59 (source 39) is the last.
+    const slow = { ...clip('c1', 100, 60), in: 10, out: 40, speed: 0.5, speedFrom: 10, duration: 60 } as ClipItem
+    expect(planDrag({ sequence: SEQ, item: { ...slow, duration: 20, out: 20 }, zone: 'endEdge', dxPx: 500, framesPerPx: 1, sourceFrames: 40 })).toMatchObject({ to: 160 })
+    // Reversed 2x from its end 60: frame t shows 59 - 2t, so frame 29 (source 1) is the last, whatever the source's length.
+    const rev = { ...clip('c1', 100, 10), in: 40, out: 60, speed: -2, speedFrom: 60, duration: 10 } as ClipItem
+    expect(planDrag({ sequence: SEQ, item: rev, zone: 'endEdge', dxPx: 500, framesPerPx: 1 })).toMatchObject({ to: 130 })
+    // Already at the edge: an outward drag changes nothing.
+    expect(planDrag({ sequence: SEQ, item: { ...c, out: 90 }, zone: 'endEdge', dxPx: 50, framesPerPx: 1, sourceFrames: 90 })).toBeNull()
+  })
 })
 
 describe('keyboard / popover op builders', () => {
@@ -547,6 +563,15 @@ describe('key diamonds and fx', () => {
     // Reversed: source 29 down to 20 over frames 0..9.
     const rev = { ...clip('r', 0), in: 20, out: 30, speed: -1, speedFrom: 30, duration: 10, transform: { ...T, x: { keys: [{ f: 5, v: 0 }, { f: 20, v: 1 }, { f: 29, v: 2 }, { f: 31, v: 3 }] } } } as ClipItem
     expect(itemKeyTimes(rev)).toEqual([0, 9])
+  })
+
+  it('itemKeyTimes shows speed keys at their timeline frames (speed frames less speedCut)', () => {
+    // Speed keys at speed frames 4, 20 and 90; the clip starts at 100, 10 speed frames into its map, 60 frames long.
+    const ramp = { ...clip('r', 100, 60), speed: { keys: [{ f: 4, v: 1 }, { f: 20, v: 0.5 }, { f: 90, v: 2 }] }, speedFrom: 0, speedCut: 10, duration: 60 } as ClipItem
+    // 4 is before its first frame, 90 is past its end; 20 is frame 110.
+    expect(itemKeyTimes(ramp)).toEqual([110])
+    // A plain speed has no keys.
+    expect(itemKeyTimes({ ...ramp, speed: 0.5 })).toEqual([])
   })
 
   it('a clip with an effect is labelled fx', async () => {

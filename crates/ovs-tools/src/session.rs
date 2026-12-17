@@ -1887,7 +1887,7 @@ impl ToolSession {
     /// (`param` names the argument it came from, for messages). The clip's new length, its source range and the start
     /// of its map come from `ClipItem::try_with_speed`; the room before the next item on its track from `room_after`
     /// (no ripple: a longer clip stops at the next one). Speed keys are in speed frames: `speedCut + frame - start`.
-    /// The core copies the timing onto linked copies, except an end cut, which is sent for each copy here.
+    /// The core copies the timing onto linked copies, and ends a clip taken back to plain speed at the next item.
     #[allow(clippy::too_many_arguments)]
     async fn speed_edit<C: Core>(
         &self,
@@ -1966,29 +1966,11 @@ impl ToolSession {
         } else {
             json!({"speed": null})
         };
-        let mut ops = vec![
+        // Back to plain speed keeps the range the clip showed, ended by the engine at the next item when that is closer
+        // (its linked copies follow by the mirror): one op.
+        let ops = vec![
             json!({"op": "setItem", "sequence": seq, "item": id, "patch": patch, "expect": version}),
         ];
-        // Back to plain speed keeps the range the clip showed; when the next item is closer than that, cut it there.
-        // A trim does not reach linked copies, and they just took the full range: cut each at the same end.
-        if new.speed.is_none() && new.len() < clip.out - clip.r#in {
-            let to = clip.start + new.len();
-            let copies = sequence
-                .tracks
-                .iter()
-                .flat_map(|t| &t.items)
-                .filter_map(|i| match i {
-                    ovs_project::Item::Clip(k) if k.linked_to.as_deref() == Some(id) => {
-                        Some(k.id.as_str())
-                    }
-                    _ => None,
-                });
-            for who in std::iter::once(id).chain(copies) {
-                ops.push(
-                    json!({"op": "trimItem", "sequence": seq, "item": who, "edge": "end", "to": to}),
-                );
-            }
-        }
         let mut extra = Map::new();
         extra.insert("lengthSec".into(), json!(length_sec));
         if shortened {

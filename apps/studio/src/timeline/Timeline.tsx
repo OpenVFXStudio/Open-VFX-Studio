@@ -294,7 +294,7 @@ export function Timeline() {
       const t = tracks[trackIndexAt(view, y)]
       if (t && t.id !== d.hit.track.id && canDropOn(d.hit.item, t.kind)) targetTrack = t.id
     }
-    // A reversed speed clip's start is held at its source's end, so the drag needs the source's length.
+    // Trims outward stop at the source's edges (a speed clip's through its map), so the drag needs the source's length.
     const source = d.hit.item.type === 'clip' ? st.project?.assets[d.hit.item.asset] : undefined
     const sourceFrames = source && source.kind !== 'image' ? { sourceFrames: source.durationFrames } : {}
     const op = planDrag({ sequence: sequence?.id ?? '', item: d.hit.item, zone: d.hit.zone, dxPx: d.dx, framesPerPx: view.framesPerPx, ...(targetTrack ? { targetTrack } : {}), ...sourceFrames })
@@ -385,13 +385,14 @@ export function Timeline() {
   // The first selected clip's volume at the playhead. A keyed volume is keyed there (as in the Properties section); off
   // its clip there is no frame to key, so when no selected clip can take the change the slider waits.
   const first = selectedClips[0]
-  // The canvas's speed labels for screen readers: the selected clips' speeds in words ("200% reversed").
+  // The canvas's speed labels for screen readers: each selected clip with a speed, named, its speed in words
+  // ("a.mp4: 200% reversed").
   const speedNote = selectedClips
-    .map((c) => (c.type === 'clip' ? speedTag(c) : null))
-    .flatMap((tag) => {
-      if (!tag) return []
+    .flatMap((c) => {
+      const tag = c.type === 'clip' ? speedTag(c) : null
+      if (c.type !== 'clip' || !tag) return []
       const what = tag.pct ?? m.timeline.speedRamp
-      return [tag.reversed ? m.timeline.speedReversed(what) : what]
+      return [m.timeline.speedOf(nameOf(c.asset), tag.reversed ? m.timeline.speedReversed(what) : what)]
     })
     .join(', ')
   const volume = first?.type === 'clip' ? valueAt(first.volumeDb, itemKeyFrame(first, playhead - first.start)) : 0

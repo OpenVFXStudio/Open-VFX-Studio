@@ -903,6 +903,14 @@ function speedOps() {
   ops(F, 'the original losing speed takes it off the copy', both, [set('c1', { speed: null })])
   ops(F, 'a copy starting later ends with its original when the original loses speed', build(linked(10), [speedSet]), [set('c1', { speed: null })])
   ops(F, 'a copy without speed takes it from a trimmed original', build(linked(0), [trim('c1', 'start', 25)]), [set('c1', { speed: 0.5, speedFrom: 15, duration: 50 })])
+  // Speed off where the range it showed would run into the next item: the clip ends there (no ripple), and so does its
+  // linked copy. c1 at 2x is [20,35) showing 10..39; the next clip n starts at 40.
+  const nextAt40 = { op: 'addItem', sequence: SEQ, track: V1, item: clip('n', 40, 100, 130) } as Op
+  const fast15 = set('c1', { speed: 2, speedFrom: 10, duration: 15 })
+  const offAtNext = ops(F, 'speed null ends the kept range at the next item', build(base, [fast15, nextAt40]), [set('c1', { speed: null })])
+  ops(F, 'undo of speed null ended at the next item', after(offAtNext), inverseOf(offAtNext))
+  ops(F, 'speed null with room for the whole range keeps it', build(base, [fast15]), [set('c1', { speed: null })])
+  ops(F, 'a linked copy ends with its original when speed null ends it at the next item', build(linked(0), [fast15, nextAt40]), [set('c1', { speed: null })])
 }
 
 // ---------------------------------------------------------------------------------------------------------------

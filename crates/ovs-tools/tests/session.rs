@@ -3432,6 +3432,56 @@ fn speed_world(items: Vec<Value>) -> FakeCore {
     core
 }
 
+/// Runs the last ops the tools sent through the project engine, on the world's sequence with `v1` a 300-frame
+/// video, and gives back each item's `[start, end, in, out]` after them by id. The edit must apply.
+fn applied(core: &FakeCore) -> std::collections::BTreeMap<String, [i64; 4]> {
+    use ovs_project::{ApplyOpts, Item, Project, Sequence, State, apply_json, parse_json};
+    let project: Project = parse_json(json!({"schema": 1, "id": "p1", "name": "T", "fps": 30, "width": 1920,
+        "height": 1080, "sampleRate": 48000, "mainSequence": "s1", "sequenceIds": ["s1"], "assets": {
+        "v1": {"id": "v1", "path": "media/v1.mp4", "kind": "video", "durationFrames": 300, "srcFps": 30,
+            "width": 1920, "height": 1080, "hasAudio": true, "vfr": false, "proxy": null, "meta": {}}},
+        "settings": {"loudnessLufs": -14}}))
+    .expect("project");
+    let seq: Sequence =
+        parse_json(core.sequence.lock().unwrap().clone().unwrap()).expect("sequence");
+    let mut state = State::new(project, vec![seq]);
+    let actor = serde_json::from_value(json!({"kind": "agent", "name": "Claude"})).unwrap();
+    // The fake core's item versions are its own: the engine checks the timing, not them.
+    let mut ops = core.ops_bodies().last().expect("an edit was sent")["ops"].clone();
+    for op in ops.as_array_mut().unwrap() {
+        op.as_object_mut().unwrap().remove("expect");
+    }
+    apply_json(
+        &mut state,
+        &actor,
+        ops.as_array().unwrap(),
+        ApplyOpts { locks: None },
+    )
+    .unwrap_or_else(|e| {
+        panic!(
+            "the engine refused the tool's ops: {}: {}",
+            e.code, e.message
+        )
+    });
+    state.sequences["s1"]
+        .tracks
+        .iter()
+        .flat_map(|t| &t.items)
+        .filter_map(|i| match i {
+            Item::Clip(c) => Some((
+                c.id.clone(),
+                [
+                    c.start,
+                    c.start + c.duration.unwrap_or(c.out - c.r#in),
+                    c.r#in,
+                    c.out,
+                ],
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 fn answer(r: &ovs_tools::CallToolResult) -> Value {
     serde_json::from_str(&text_of(r)).unwrap_or_else(|e| panic!("{e}: {r:?}"))
 }
@@ -3629,11 +3679,9 @@ async fn set_speed_back_to_one_removes_speed_and_cuts_at_the_neighbour() {
         .await;
     assert_ne!(r.is_error, Some(true), "{r:?}");
     let ops = core.ops_bodies().last().unwrap()["ops"].clone();
+    assert_eq!(ops.as_array().unwrap().len(), 1);
     assert_eq!(ops[0]["patch"], json!({"speed": null}));
-    assert_eq!(
-        ops[1],
-        json!({"op": "trimItem", "sequence": "s1", "item": "c1", "edge": "end", "to": 20})
-    );
+    assert_eq!(applied(&core)["c1"], [0, 20, 0, 20]);
     assert_eq!(answer(&r)["shortened"], json!(true));
 }
 
@@ -3775,12 +3823,10 @@ async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
     assert_ne!(r.is_error, Some(true), "{r:?}");
     let ops = core.ops_bodies().last().unwrap()["ops"].clone();
     let ops = ops.as_array().unwrap();
-    assert_eq!(ops.len(), 3, "{ops:?}");
+    assert_eq!(ops.len(), 1, "{ops:?}");
     assert_eq!(ops[0]["patch"], json!({"speed": null}));
-    for (op, who) in ops[1..].iter().zip(["c1", "c3"]) {
-        assert_eq!(
-            *op,
-            json!({"op": "trimItem", "sequence": "s1", "item": who, "edge": "end", "to": 20})
-        );
-    }
+    // The engine ends the clip at its neighbour and the copy with it, in this one edit.
+    let after = applied(&core);
+    assert_eq!(after["c1"], [0, 20, 0, 20]);
+    assert_eq!(after["c3"], [0, 20, 0, 20]);
 }

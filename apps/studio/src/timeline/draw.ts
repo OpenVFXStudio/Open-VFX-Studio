@@ -1,7 +1,7 @@
 // Pure canvas drawing: takes a 2D context, the view and the tracks; no DOM, no state. Only items that intersect the
 // visible window are touched (binary search per track), so a 5,000-item track costs the same as a 20-item one.
 import { isKeyed, itemEnd, keyFrames, type ClipItem, type Item, type Keyed, type Track } from '@ovs/project'
-import { itemTimelineFrame } from '@ovs/project/resolve'
+import { itemTimelineFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { clipSpeedMap, isReverse, keyTime } from '@ovs/project/timemap'
 import { RULER_H, TRACK_H, visibleRange, xOf, type View } from './hitTest'
 
@@ -99,9 +99,10 @@ function sourceAt(item: ClipItem): (t: number) => number {
 const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
 
 /**
- * The item's own keys (transform, colour block, volume) as timeline frames: unique, sorted, only those inside the
- * item's visible range. Keys are in the item's key time; `itemTimelineFrame` is the one mapping to the timeline.
- * Effects' channels are not the user's keys and are left out.
+ * The item's own keys (transform, colour block, volume, a clip's speed) as timeline frames: unique, sorted, only those
+ * inside the item's visible range. Keys are in the item's key time; `itemTimelineFrame` is the one mapping to the
+ * timeline (speed keys are in speed frames: `speedTimelineFrame`). Effects' channels are not the user's keys and are
+ * left out.
  */
 export function itemKeyTimes(item: Item): number[] {
   const values: Keyed[] = []
@@ -110,9 +111,14 @@ export function itemKeyTimes(item: Item): number[] {
     if (isKeyed(item.volumeDb)) values.push(item.volumeDb)
     values.push(...keyedIn(item.color ?? {}))
   }
-  if (values.length === 0) return []
+  const speedKeys = item.type === 'clip' && item.speed !== undefined && isKeyed(item.speed) ? keyFrames(item.speed) : []
+  if (values.length === 0 && speedKeys.length === 0) return []
   const end = itemEnd(item)
   const out = new Set<number>()
+  for (const f of speedKeys) {
+    const t = speedTimelineFrame(item as ClipItem, f)
+    if (t >= item.start && t < end) out.add(t)
+  }
   for (const k of values) {
     for (const f of keyFrames(k)) {
       // A clip with speed never shows some key times (null).

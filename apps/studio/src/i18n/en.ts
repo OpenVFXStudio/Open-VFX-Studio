@@ -1638,6 +1638,8 @@ export const en = {
     /** A clip's speed label: a ramp (keys) reads this; ◂ marks a reversed one, spoken as `speedReversed`. */
     speedRamp: 'Ramp',
     speedReversed: (speed: string) => `${speed} reversed`,
+    /** A selected clip's speed for screen readers: its name, then its speed. */
+    speedOf: (name: string, speed: string) => `${name}: ${speed}`,
     lockFailed: (why: string) => `Could not lock the item: ${why}`,
     lockLost: 'Lost the lock on this item.',
     nothingToUndo: 'Nothing to undo.',

@@ -273,7 +273,8 @@ describe('Properties section', () => {
 
   it('every row keeps the room of a unit, so all number fields line up, with or without one', () => {
     render(<PropertiesPanel />)
-    const rows = [...document.querySelectorAll('.prop-row')]
+    // Every value's row (a toggle on the grid, like Reverse, has no field).
+    const rows = [...document.querySelectorAll('.prop-row[role=group]')]
     expect(rows.length).toBeGreaterThan(10)
     for (const r of rows) expect(r.querySelectorAll('.prop-number > .prop-unit').length).toBe(1)
     expect(within(screen.getByRole('group', { name: 'Exposure' })).queryByText('%')).toBeNull()

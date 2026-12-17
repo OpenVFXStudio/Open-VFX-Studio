@@ -50,7 +50,7 @@ describe('Timeline component keyboard edits', () => {
     expect(posts.find((p) => p.url === '/api/undo')!.body.entryId).toBe('h1')
   })
 
-  it("a selected clip's speed label is said in words to screen readers", async () => {
+  it("a selected clip's speed label is said in words to screen readers, with the clip's name", async () => {
     await useStudio.getState().load()
     const st = useStudio.getState()
     const seq = st.sequences.get(seqId)!
@@ -61,9 +61,9 @@ describe('Timeline component keyboard edits', () => {
     expect(tl.getAttribute('aria-describedby')).toBeNull()
     useStudio.getState().setSelection(['c1'])
     await waitFor(() => expect(tl.getAttribute('aria-describedby')).toBe('timeline-speed-note'))
-    expect(document.getElementById('timeline-speed-note')!.textContent).toBe('200% reversed')
+    expect(document.getElementById('timeline-speed-note')!.textContent).toBe('a.mp4: 200% reversed')
     useStudio.setState({ lang: 'ko' })
-    await waitFor(() => expect(document.getElementById('timeline-speed-note')!.textContent).toBe('200% 역재생'))
+    await waitFor(() => expect(document.getElementById('timeline-speed-note')!.textContent).toBe('a.mp4: 200% 역재생'))
   })
 
   it('while an agent works, edit keys wait and Ctrl+Z does not undo', async () => {

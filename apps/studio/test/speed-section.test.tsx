@@ -3,7 +3,7 @@
 // percentage (keys in speed frames) and Reverse. Every change is one edit through withSpeed and the ops.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { withSpeed, type ClipItem, type Item, type Keyed, type Op } from '@ovs/project'
+import { applyOps, itemEnd, withSpeed, type ClipItem, type Item, type Keyed, type Op } from '@ovs/project'
 import { speedKeyFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
 import { useStudio } from '../src/store'
@@ -49,9 +49,20 @@ function editTracks(fn: (items: Item[], trackId: string) => Item[]) {
 const patchB = (patch: Record<string, unknown>) => editTracks((items) => items.map((i) => (i.id === 'clipB' ? ({ ...i, ...patch } as Item) : i)))
 /** clipB at a speed, as the engine would store it (withSpeed, no room). */
 const speedB = (speed: Keyed) => editTracks((items) => items.map((i) => (i.id === 'clipB' ? withSpeed(i as ClipItem, speed, null) : i)))
-/** Another clip on clipB's track, starting at `start`. */
+/** Another clip (plain, 100 frames) on clipB's track, starting at `start`. */
 const clipAfterB = (start: number) =>
-  editTracks((items, trackId) => (trackId === 't2' ? [...items, { ...(items[0] as ClipItem), id: 'clipC', start, in: 0, out: 100 }] : items))
+  editTracks((items, trackId) => (trackId === 't2' ? [...items, { ...withSpeed(items[0] as ClipItem, 1, null), id: 'clipC', start, in: 0, out: 100 }] : items))
+
+/** The last edit run through the ops engine on the shown state: each clip's [start, end, in, out] after it. The edit
+ *  must apply (no Overlap, no refusal). */
+function engineRun(): Record<string, [number, number, number, number]> {
+  const st = useStudio.getState()
+  const r = applyOps({ project: st.project!, sequences: st.sequences }, applied.at(-1)!, { kind: 'human', name: 'user' }, new Map())
+  if (!r.ok) throw new Error(`the engine refused the edit: ${r.error.code}: ${r.error.message}`)
+  const out: Record<string, [number, number, number, number]> = {}
+  for (const t of r.state.sequences.get(seqId())!.tracks) for (const i of t.items) if (i.type === 'clip') out[i.id] = [i.start, itemEnd(i), i.in, i.out]
+  return out
+}
 
 const field = () => screen.getByTestId('prop-speed-field') as HTMLInputElement
 const type = (v: string) => {
@@ -66,6 +77,7 @@ describe('Speed section', () => {
     expect(field().value).toBe('100')
     type('50')
     expect(applied).toEqual([[{ op: 'setItem', sequence: seqId(), item: 'clipB', patch: { speed: 0.5, speedFrom: 30, duration: 600 }, expect: 1 }]])
+    expect(engineRun().clipB).toEqual([100, 700, 30, 330])
   })
 
   it('a clip followed by another one stops at it', () => {
@@ -73,6 +85,8 @@ describe('Speed section', () => {
     render(<PropertiesPanel />)
     type('50')
     expect(applied).toEqual([[{ op: 'setItem', sequence: seqId(), item: 'clipB', patch: { speed: 0.5, speedFrom: 30, duration: 400 }, expect: 1 }]])
+    // It ends where the next one starts; its source range shortens (no ripple).
+    expect(engineRun()).toMatchObject({ clipB: [100, 500, 30, 230], clipC: [500, 600, 0, 100] })
   })
 
   it('a typed speed is held to 10 % .. 1600 %; the slider ends at 400 %', () => {
@@ -90,6 +104,7 @@ describe('Speed section', () => {
     expect(reverse().getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(reverse())
     expect(applied).toEqual([[{ op: 'setItem', sequence: seqId(), item: 'clipB', patch: { speed: -1, speedFrom: 330, duration: 300 }, expect: 1 }]])
+    expect(engineRun().clipB).toEqual([100, 400, 30, 330])
     speedB(-1)
     expect(field().value).toBe('100')
     expect(reverse().getAttribute('aria-pressed')).toBe('true')
@@ -100,6 +115,16 @@ describe('Speed section', () => {
     speedB(-2)
     fireEvent.click(reverse())
     expect((applied.at(-1)![0] as { patch: { speed: number } }).patch.speed).toBe(2)
+  })
+
+  it('Reverse sits on the rows\' grid, under the slider (its label cell empty)', () => {
+    render(<PropertiesPanel />)
+    const row = reverse().closest('.prop-row')!
+    expect(row).toBeTruthy()
+    const first = row.firstElementChild!
+    expect(first.classList.contains('prop-label')).toBe(true)
+    expect(first.textContent).toBe('')
+    expect(row.children[1]!.contains(reverse())).toBe(true)
   })
 
   it('Reverse flips every key of a ramp', () => {
@@ -138,34 +163,34 @@ describe('Speed section', () => {
     expect(useStudio.getState().playhead).toBe(150)
   })
 
-  it('back to 100 % takes speed off, and cuts the clip at the next one when it would run into it', () => {
+  it('back to 100 % takes speed off in one edit, and the clip ends at the next one when it would run into it', () => {
     speedB(0.5)
     render(<PropertiesPanel />)
     type('100')
     expect(applied.at(-1)).toEqual([{ op: 'setItem', sequence: seqId(), item: 'clipB', patch: { speed: null }, expect: 1 }])
+    expect(engineRun().clipB).toEqual([100, 400, 30, 330])
     cleanup()
-    // At 2x over 300 frames the clip is 150 long; a clip right after it leaves no room for 300.
+    // At 2x over 300 frames the clip is 150 long (showing 30..328); a clip right after it leaves no room for 299.
     speedB(2)
     clipAfterB(250)
     render(<PropertiesPanel />)
     type('100')
-    expect(applied.at(-1)).toEqual([
-      { op: 'setItem', sequence: seqId(), item: 'clipB', patch: { speed: null }, expect: 1 },
-      { op: 'trimItem', sequence: seqId(), item: 'clipB', edge: 'end', to: 250 },
-    ])
+    expect(applied.at(-1)).toEqual([{ op: 'setItem', sequence: seqId(), item: 'clipB', patch: { speed: null }, expect: 1 }])
+    expect(engineRun()).toMatchObject({ clipB: [100, 250, 30, 180], clipC: [250, 350, 0, 100] })
   })
 
-  it('a linked copy is cut with its original when going back to 100 % shortens it', () => {
+  it('a linked copy ends with its original when going back to 100 % shortens it', () => {
     speedB(2)
     clipAfterB(250)
-    // The copy follows its original's timing (the engine mirrors it); it sits on its own track.
-    editTracks((items, trackId) => (trackId === 't3' ? [...items, { ...clipB(), id: 'copyB', linkedTo: 'clipB' } as Item] : items))
+    // The copy follows its original's timing (the engine mirrors it); it sits on a track of its own.
+    const st = useStudio.getState()
+    const seq = st.sequences.get(seqId())!
+    const copy = { ...clipB(), id: 'copyB', linkedTo: 'clipB' } as Item
+    act(() => useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks: [...seq.tracks, { id: 't5', kind: 'video', name: 't5', muted: false, items: [copy] }] }]]) }))
     render(<PropertiesPanel />)
     type('100')
-    expect(applied.at(-1)!.slice(1)).toEqual([
-      { op: 'trimItem', sequence: seqId(), item: 'clipB', edge: 'end', to: 250 },
-      { op: 'trimItem', sequence: seqId(), item: 'copyB', edge: 'end', to: 250 },
-    ])
+    expect(applied.at(-1)).toHaveLength(1)
+    expect(engineRun()).toMatchObject({ clipB: [100, 250, 30, 180], copyB: [100, 250, 30, 180] })
   })
 
   it('touching the slider without moving it, or typing the same speed, changes nothing', () => {

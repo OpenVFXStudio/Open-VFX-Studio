@@ -744,10 +744,14 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       }
       if (item.type === 'clip') {
         const p = op.patch as Record<string, unknown>
-        // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`).
+        // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`), ended at the next item on
+        // its track when that is closer (no ripple: a lengthened clip ends at the next one). A linked copy follows the
+        // original's new end by the mirror.
         if (p.speed === null) {
           need(SPEED_GROUP.every((k) => p[k] === undefined || p[k] === null), 'speed null removes speedFrom, speedCut and duration too: leave them out', item.id)
           for (const k of SPEED_GROUP) delete next[k]
+          const room = item.type === 'clip' && item.speed !== undefined ? roomAfter(d.seq(op.sequence), item.id) : null
+          if (item.type === 'clip' && room !== null && item.out - item.in > room) next.out = item.in + room
         }
         // A new source for a clip with speed: the map moves with the range (`speedFrom` by `in - old in`) unless the
         // patch sets `speedFrom` itself, and the range keeps its length (the map shows as many frames of it).

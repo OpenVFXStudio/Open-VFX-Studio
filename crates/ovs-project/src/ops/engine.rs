@@ -1361,7 +1361,9 @@ impl Ctx<'_> {
             }
         }
         if let Item::Clip(old) = &item {
-            // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`).
+            // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`), ended at the next
+            // item on its track when that is closer (no ripple: a lengthened clip ends at the next one). A linked copy
+            // follows the original's new end by the mirror.
             if patch.get("speed").is_some_and(Value::is_null) {
                 need!(
                     SPEED_GROUP.iter().all(|k| nullish(patch.get(*k))),
@@ -1370,6 +1372,12 @@ impl Ctx<'_> {
                 );
                 for k in SPEED_GROUP {
                     next.remove(k);
+                }
+                if old.speed.is_some()
+                    && let Some(room) = room_after(self.seq(&seq), &id)
+                    && (old.out as i128 - old.r#in as i128) > room as i128
+                {
+                    next.insert("out".into(), Value::from(old.r#in + room));
                 }
             }
             // A new source for a clip with speed: the map moves with the range (`speedFrom` by `in - old in`) unless

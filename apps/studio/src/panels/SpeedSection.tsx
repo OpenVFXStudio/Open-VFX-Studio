@@ -18,10 +18,10 @@ const map = (k: Keyed, f: (v: number) => number): Keyed => (isKeyed(k) ? { keys:
 export const reversed = (k: Keyed): Keyed => map(k, (v) => -v)
 
 /**
- * The ops that put `clip` at `speed`, as the agent's `set_speed` does (ovs-tools session.rs `speed_edit`): a setItem of
- * the speed fields (`in`/`out` and linked copies follow in the engine), or, back to a plain 100 %, `speed: null` and,
- * when the range it showed would now run into the next item, an end trim of the clip and of each linked copy there.
- * Nothing when nothing changes. Throws for a speed the schema refuses.
+ * The ops that put `clip` at `speed`, as the agent's `set_speed` does (ovs-tools session.rs `speed_edit`): one setItem
+ * of the speed fields (`in`/`out` and linked copies follow in the engine), or, back to a plain 100 %, `speed: null` (the
+ * engine ends the range it showed at the next item when that is closer, and its copies with it). Nothing when nothing
+ * changes. Throws for a speed the schema refuses.
  */
 export function speedOps(seq: Sequence, clip: ClipItem, speed: Keyed): Op[] {
   const next = withSpeed(clip, speed, roomAfter(seq, clip.id))
@@ -31,13 +31,7 @@ export function speedOps(seq: Sequence, clip: ClipItem, speed: Keyed): Op[] {
     return [edit({ speed: next.speed, speedFrom: next.speedFrom, ...cut, duration: next.duration })]
   }
   if (clip.speed === undefined) return [] // plain 100 % already
-  const ops: Op[] = [edit({ speed: null })]
-  const len = next.out - next.in
-  if (len < clip.out - clip.in) {
-    const copies = seq.tracks.flatMap((t) => t.items).filter((i) => i.type === 'clip' && i.linkedTo === clip.id)
-    for (const id of [clip.id, ...copies.map((c) => c.id)]) ops.push({ op: 'trimItem', sequence: seq.id, item: id, edge: 'end', to: clip.start + len })
-  }
-  return ops
+  return [edit({ speed: null })]
 }
 
 export function SpeedRows({ sequence, item, playhead, onItem, held }: { sequence: string; item: ClipItem; playhead: number; onItem: boolean; held: boolean }) {
@@ -82,10 +76,14 @@ export function SpeedRows({ sequence, item, playhead, onItem, held }: { sequence
         edits={`${sequence} ${item.id} ${item.version}`}
         keyFrameNow={() => speedKeyFrame(item, useStudio.getState().playhead - item.start)}
       />
-      <div className="prop-toggles">
-        <button type="button" aria-pressed={rev} className={rev ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => send(reversed)}>
-          {m.properties.reverse}
-        </button>
+      {/* On the rows' grid: under the slider, its label cell left empty. */}
+      <div className="prop-row">
+        <span className="prop-label" aria-hidden="true" />
+        <div className="prop-toggles">
+          <button type="button" aria-pressed={rev} className={rev ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => send(reversed)}>
+            {m.properties.reverse}
+          </button>
+        </div>
       </div>
     </>
   )
