@@ -11,6 +11,7 @@ mod golden_folder;
 mod history;
 mod ops;
 mod otio;
+mod presets;
 mod schema;
 mod smoke;
 mod store;

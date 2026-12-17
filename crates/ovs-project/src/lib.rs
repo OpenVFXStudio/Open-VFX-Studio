@@ -7,6 +7,7 @@ pub mod ids;
 pub mod keys;
 pub mod ops;
 pub mod otio;
+pub mod presets;
 pub mod schema;
 pub mod store;
 

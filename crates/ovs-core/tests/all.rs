@@ -44,6 +44,7 @@ mod looks;
 mod media_ffmpeg;
 mod models;
 mod pipelines;
+mod presets_route;
 mod project_close;
 mod recent;
 mod recipe_card;

@@ -34,6 +34,7 @@ pub mod looks;
 pub mod mcp_launch;
 pub mod models;
 pub mod pipelines;
+pub mod presets_route;
 pub mod process;
 pub mod recent;
 pub mod recording;
