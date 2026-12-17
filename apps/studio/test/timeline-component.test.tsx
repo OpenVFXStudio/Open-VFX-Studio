@@ -73,6 +73,23 @@ describe('Timeline component keyboard edits', () => {
     useStudio.setState({ agentWork: { editing: [], stopped: null } })
   })
 
+  it('a keyed volume shows its value at the playhead and the slider keys it there', async () => {
+    await useStudio.getState().load()
+    const st = useStudio.getState()
+    const seq = st.sequences.get(seqId)!
+    const keyed = { keys: [{ f: 0, v: -12 }, { f: 40, v: 0 }] }
+    const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === 'c1' ? { ...i, volumeDb: keyed } : i)) }))
+    useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks }]]), selection: ['c1'], playhead: 20 })
+    render(<Timeline />)
+    const slider = screen.getByTestId('volume-slider') as HTMLInputElement
+    expect(slider.disabled).toBe(false)
+    expect(Number(slider.value)).toBe(-6)
+    fireEvent.change(slider, { target: { value: '-3' } })
+    fireEvent.pointerUp(slider)
+    await waitFor(() => expect(posts.some((p) => p.url === '/api/ops')).toBe(true))
+    expect(posts.at(-1)!.body.ops).toEqual([{ op: 'setItem', sequence: seqId, item: 'c1', patch: { volumeDb: { keys: [{ f: 0, v: -12 }, { f: 20, v: -3 }, { f: 40, v: 0 }] } }, expect: 3 }])
+  })
+
   it('while an agent works, the playhead still moves and clips can still be selected, but not dragged', async () => {
     // jsdom has no PointerEvent: a MouseEvent carries the coordinates.
     if (!('PointerEvent' in globalThis)) (globalThis as any).PointerEvent = class extends MouseEvent {}

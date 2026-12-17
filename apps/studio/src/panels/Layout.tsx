@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 // Studio layout (stable test ids):
-//   preview-panel (top-left), side-panel (the right side, full height: Media / Generate / VFX / Comments / History / Jobs),
+//   preview-panel (top-left), side-panel (the right side, full height: Media / Properties / Generate / VFX / Comments / History / Jobs),
 //   timeline-panel (under the preview only).
 //   With no project open: the welcome screen instead.
 import { perform, startAction } from '../actions'
@@ -19,6 +19,7 @@ import { HistoryPanel } from './HistoryPanel'
 import { JobsPanel } from './JobsPanel'
 import { MediaPanel } from './MediaPanel'
 import { MenuBar } from './MenuBar'
+import { PropertiesPanel } from './PropertiesPanel'
 import { PathPrompt } from './PathPrompt'
 import { ModelApprovals } from './ModelApprovals'
 import { RecoveryNotice } from './RecoveryNotice'
@@ -104,6 +105,7 @@ function RecordingTimer() {
 
 const TABS: { id: SideTab; label: keyof ReturnType<typeof useT>['tabs'] }[] = [
   { id: 'media', label: 'media' },
+  { id: 'properties', label: 'properties' },
   { id: 'generate', label: 'generate' },
   { id: 'vfx', label: 'vfx' },
   { id: 'edits', label: 'comments' },
@@ -146,7 +148,7 @@ function SidePanel() {
         ))}
       </div>
       <div key={tab} role="tabpanel" data-testid={`tab-panel-${tab}`} className="tab-body scroll-area">
-        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
+        {tab === 'media' ? <MediaPanel /> : tab === 'properties' ? <PropertiesPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
       </div>
     </aside>
   )

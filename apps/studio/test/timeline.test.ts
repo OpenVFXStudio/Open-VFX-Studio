@@ -103,13 +103,19 @@ describe('keyboard / popover op builders', () => {
   })
   it('sets volumeDb on selected clips only', () => {
     const t = [track('t1', [clip('c1', 0, 100, 2), { id: 'cap', type: 'caption', start: 0, version: 1, duration: 10, text: 'x', style: 'default' }])]
-    expect(volumeOps(SEQ, t, ['c1', 'cap'], -6)).toEqual([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 }, expect: 2 }])
+    expect(volumeOps(SEQ, t, ['c1', 'cap'], -6, 0)).toEqual([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 }, expect: 2 }])
   })
-  it('leaves the volume of a keyed clip untouched', () => {
-    const keyed = { ...clip('k', 0, 100, 3), volumeDb: { keys: [{ f: 0, v: -6 }, { f: 10, v: 0 }] } } as Item
-    const t = [track('t1', [clip('c1', 0, 100, 2), keyed])]
-    expect(volumeOps(SEQ, t, ['c1', 'k'], -3).map((o) => (o as { item: string }).item)).toEqual(['c1'])
-    expect(volumeOps(SEQ, t, ['k'], -3)).toEqual([])
+  it('a keyed volume gets a key at the playhead (in source frames), never flattened', () => {
+    const keyed = { ...clip('k', 100, 100, 3), in: 20, out: 120, volumeDb: { keys: [{ f: 20, v: -6 }, { f: 30, v: 0 }] } } as Item
+    const t = [track('t1', [clip('c1', 0, 300, 2), keyed])]
+    // Playhead 125 is 25 frames into the clip: source frame 45.
+    expect(volumeOps(SEQ, t, ['c1', 'k'], -3, 125)).toEqual([
+      { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 }, expect: 2 },
+      { op: 'setItem', sequence: SEQ, item: 'k', patch: { volumeDb: { keys: [{ f: 20, v: -6 }, { f: 30, v: 0 }, { f: 45, v: -3 }] } }, expect: 3 },
+    ])
+    // With the playhead off the keyed clip there is no frame to key: it is left alone.
+    expect(volumeOps(SEQ, t, ['c1', 'k'], -3, 50).map((o) => (o as { item: string }).item)).toEqual(['c1'])
+    expect(volumeOps(SEQ, t, ['k'], -3, 250)).toEqual([])
   })
   it('only allows dropping on a compatible track kind (R16)', () => {
     expect(canDropOn(clip('c', 0), 'audio')).toBe(true)

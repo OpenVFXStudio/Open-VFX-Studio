@@ -75,7 +75,7 @@ describe('the floating agent', () => {
     await useStudio.getState().load()
     render(<Layout />)
     expect(screen.queryByTestId('tab-chat')).toBeNull()
-    expect(screen.getAllByRole('tab').length).toBe(6)
+    expect(screen.getAllByRole('tab').length).toBe(7) // Media, Properties, Generate, VFX, Comments, History, Jobs
     expect(orb()).toBeTruthy()
   })
 

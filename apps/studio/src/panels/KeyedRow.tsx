@@ -1,0 +1,172 @@
+// One keyframable value in the Properties tab: label, slider, number field, the key diamond and ‹ › to the previous /
+// next key (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md). The row shows the
+// value at the playhead; a change there is one undoable edit: a plain number stays plain, a keyed one gets or moves its
+// key at the playhead. Frames here are the item's own key time (itemKeyFrame), never timeline frames.
+import { useRef, useState } from 'react'
+import { isKeyed, keyFrames, valueAt, type Keyed } from '@ovs/project/keys'
+import { useT } from '../i18n'
+import { editKeyed, toggleKey } from '../keyed'
+
+export { editKeyed, toggleKey }
+
+export type KeyedRowProps = {
+  /** The stem of the row's test ids (`prop-<id>-field` …). */
+  id: string
+  label: string
+  /** The value as stored. */
+  keyed: Keyed
+  /** The item's key time at the playhead. */
+  keyFrame: number
+  /** The key times the item shows on the timeline (inclusive); the playhead is on the item when `keyFrame` is in it. */
+  range: { from: number; to: number }
+  unit?: string
+  /** Shown = stored × factor (100 for a stored 0..1 shown in %). */
+  factor?: number
+  /** The slider's ends, shown units. A typed value is held to `lo`..`hi` (default: the slider's ends). */
+  min: number
+  max: number
+  lo?: number
+  hi?: number
+  step: number
+  /** Edits wait (an agent is working). */
+  held: boolean
+  onChange(next: Keyed): void
+  /** Moves the playhead to a key time. */
+  onJump(f: number): void
+}
+
+const decimals = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2)
+const format = (v: number, step: number) => {
+  const s = v.toFixed(decimals(step))
+  return Number(s) === 0 ? (0).toFixed(decimals(step)) : s // never "-0"
+}
+
+export function KeyedRow(p: KeyedRowProps) {
+  const m = useT()
+  const factor = p.factor ?? 1
+  const keyed = isKeyed(p.keyed)
+  const onItem = p.keyFrame >= p.range.from && p.keyFrame <= p.range.to
+  const value = valueAt(p.keyed, p.keyFrame)
+  const shown = value * factor
+  const frames = keyFrames(p.keyed).filter((f) => f >= p.range.from && f <= p.range.to)
+  const keyHere = keyed && keyFrames(p.keyed).includes(p.keyFrame)
+  const previous = frames.filter((f) => f < p.keyFrame).at(-1)
+  const next = frames.find((f) => f > p.keyFrame)
+  // A keyed value can only change at a frame of the item (there is no key time to put it at otherwise).
+  const locked = p.held || (keyed && !onItem)
+
+  // The slider's position while it is dragged, and the number field's text while it is typed in (null: not editing).
+  // Refs too, so the release and leave handlers read what was last typed or dragged, never an older render's.
+  const [draft, setDraftState] = useState<number | null>(null)
+  const draftRef = useRef<number | null>(null)
+  const setDraft = (d: number | null) => {
+    draftRef.current = d
+    setDraftState(d)
+  }
+  const [text, setTextState] = useState<string | null>(null)
+  const textRef = useRef<string | null>(null)
+  const setText = (t: string | null) => {
+    textRef.current = t
+    setTextState(t)
+  }
+
+  const commit = (shownNext: number) => {
+    if (!Number.isFinite(shownNext) || locked) return
+    const lo = p.lo ?? p.min
+    const hi = p.hi ?? p.max
+    const v = Math.min(hi, Math.max(lo, shownNext)) / factor
+    if (v === value && (!keyed || keyHere)) return
+    p.onChange(editKeyed(p.keyed, p.keyFrame, v))
+  }
+  // Only a slider that was moved commits: a value past the slider's ends (X typed as 2500) is not pulled in by a click
+  // or a Tab onto it.
+  const commitDraft = () => {
+    const d = draftRef.current
+    setDraft(null)
+    if (d !== null) commit(d)
+  }
+  const commitText = () => {
+    const t = textRef.current
+    setText(null)
+    if (t !== null && t.trim() !== '') commit(Number(t))
+  }
+
+  const offClip = keyed && !onItem && !p.held ? m.properties.keysOffClip : undefined
+  return (
+    <div className="prop-row" role="group" aria-label={p.label} title={offClip}>
+      <span className="prop-label">{p.label}</span>
+      <input
+        type="range"
+        data-testid={`prop-${p.id}-slider`}
+        aria-label={p.label}
+        min={p.min}
+        max={p.max}
+        step={p.step}
+        value={Math.min(p.max, Math.max(p.min, draft ?? shown))}
+        disabled={locked}
+        onChange={(e) => setDraft(Number(e.target.value))}
+        onPointerUp={commitDraft}
+        onKeyUp={commitDraft}
+      />
+      <span className="prop-number">
+        <input
+          type="text"
+          inputMode="decimal"
+          data-testid={`prop-${p.id}-field`}
+          aria-label={p.label}
+          value={text ?? format(draft ?? shown, p.step)}
+          disabled={locked}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitText()
+            else if (e.key === 'Escape') {
+              // Back to the value; leaving the field afterwards keeps nothing.
+              setText(null)
+              e.stopPropagation()
+            }
+          }}
+          onBlur={commitText}
+        />
+        {p.unit && <span className="prop-unit">{p.unit}</span>}
+      </span>
+      <span className="prop-keys">
+        <button
+          type="button"
+          className="key-step"
+          data-testid={`prop-${p.id}-prev`}
+          aria-label={m.properties.previousKey(p.label)}
+          title={m.properties.previousKey(p.label)}
+          disabled={previous === undefined}
+          onClick={() => previous !== undefined && p.onJump(previous)}
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          className="key-diamond"
+          data-testid={`prop-${p.id}-key`}
+          aria-pressed={keyHere}
+          aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
+          title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
+          disabled={p.held || !onItem}
+          onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrame))}
+        >
+          <svg viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M6 1.5L10.5 6 6 10.5 1.5 6z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="key-step"
+          data-testid={`prop-${p.id}-next`}
+          aria-label={m.properties.nextKey(p.label)}
+          title={m.properties.nextKey(p.label)}
+          disabled={next === undefined}
+          onClick={() => next !== undefined && p.onJump(next)}
+        >
+          ›
+        </button>
+      </span>
+    </div>
+  )
+}

@@ -1,6 +1,7 @@
 // Canvas timeline: draws the visible window, hit-tests pointer input and turns hand edits into ops (applyLocal).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { isKeyed, itemEnd, plainValue, type Track } from '@ovs/project'
+import { isKeyed, itemEnd, valueAt, type Track } from '@ovs/project'
+import { itemKeyFrame } from '@ovs/project/resolve'
 import { api, assetUrl, getMediaToken, mediaUrl } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
@@ -371,15 +372,18 @@ export function Timeline() {
     const want = new Set(selection)
     return tracks.flatMap((t) => t.items).filter((i) => want.has(i.id) && i.type === 'clip')
   }, [tracks, selection])
-  const volume = selectedClips[0]?.type === 'clip' ? plainValue(selectedClips[0].volumeDb) : 0
-  const volumeKeyed = selectedClips.some((c) => c.type === 'clip' && isKeyed(c.volumeDb))
+  // The first selected clip's volume at the playhead. A keyed volume is keyed there (as in the Properties tab); off
+  // its clip there is no frame to key, so when no selected clip can take the change the slider waits.
+  const first = selectedClips[0]
+  const volume = first?.type === 'clip' ? valueAt(first.volumeDb, itemKeyFrame(first, playhead - first.start)) : 0
+  const volumeLocked = selectedClips.every((c) => c.type === 'clip' && isKeyed(c.volumeDb) && (playhead < c.start || playhead >= itemEnd(c)))
   const [draftVolume, setDraftVolume] = useState<number | null>(null)
   // While an agent works, the slider waits with the other edits.
   const held = useStudio(agentBusy)
   const commitVolume = (db: number) => {
     setDraftVolume(null)
-    if (volumeKeyed || db === volume) return
-    const ops = volumeOps(sequence?.id ?? '', tracks, selection, db)
+    if (volumeLocked || db === volume) return
+    const ops = volumeOps(sequence?.id ?? '', tracks, selection, db, playhead)
     if (ops.length) void useStudio.getState().applyLocal(ops)
   }
 
@@ -462,7 +466,7 @@ export function Timeline() {
                 step={0.5}
                 value={draftVolume ?? volume}
                 data-testid="volume-slider"
-                disabled={held || volumeKeyed}
+                disabled={held || volumeLocked}
                 onChange={(e) => setDraftVolume(Number(e.target.value))}
                 onPointerUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
                 onKeyUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}

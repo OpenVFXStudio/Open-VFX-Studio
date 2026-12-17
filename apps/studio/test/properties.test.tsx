@@ -1,0 +1,242 @@
+// The Properties tab (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
+// clip's or scene's transform, colour and sound, each keyframable value with a key diamond at the playhead.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { Item, Op } from '@ovs/project'
+import { PropertiesPanel } from '../src/panels/PropertiesPanel'
+import { editKeyed, toggleKey } from '../src/panels/KeyedRow'
+import { useStudio } from '../src/store'
+import { buildFixture } from './fixtures'
+
+let applied: Op[][] = []
+const realApply = useStudio.getState().applyLocal
+
+beforeEach(() => {
+  applied = []
+  const fx = buildFixture()
+  // clipB: start 100, in 30; playhead 150 is its source frame 80.
+  useStudio.setState({
+    project: fx.project,
+    sequences: fx.sequences,
+    currentSequence: fx.seqId,
+    playhead: 150,
+    selection: ['clipB'],
+    lang: 'en',
+    agentWork: { editing: [], stopped: null },
+    applyLocal: async (ops: Op[]) => {
+      applied.push(ops)
+    },
+  })
+})
+afterEach(() => {
+  cleanup()
+  useStudio.setState({ applyLocal: realApply })
+})
+
+/** Changes an item in the shown sequence, as an applied edit would. */
+function patchItem(id: string, patch: Record<string, unknown>) {
+  const st = useStudio.getState()
+  const seq = st.sequences.get(st.currentSequence!)!
+  const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === id ? ({ ...i, ...patch } as Item) : i)) }))
+  act(() => useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks }]]) }))
+}
+const T = { x: 480, y: -270, scale: 0.5, rotation: 0, opacity: 1 }
+const field = (id: string) => screen.getByTestId(`prop-${id}-field`) as HTMLInputElement
+const lastPatch = () => (applied.at(-1)?.[0] as { patch: Record<string, unknown> } | undefined)?.patch
+
+describe('editKeyed and toggleKey', () => {
+  it('a plain number stays plain; a keyed one gets or moves the key at the frame', () => {
+    expect(editKeyed(5, 10, 7)).toBe(7)
+    expect(editKeyed({ keys: [{ f: 0, v: 1 }] }, 10, 7)).toEqual({ keys: [{ f: 0, v: 1 }, { f: 10, v: 7 }] })
+    expect(editKeyed({ keys: [{ f: 10, v: 1, ease: 'in' }] }, 10, 7)).toEqual({ keys: [{ f: 10, v: 7, ease: 'in' }] })
+  })
+  it('toggling adds a key holding the value there, and takes it away again', () => {
+    expect(toggleKey(5, 10)).toEqual({ keys: [{ f: 10, v: 5 }] })
+    expect(toggleKey({ keys: [{ f: 0, v: 0 }, { f: 20, v: 20 }] }, 10)).toEqual({ keys: [{ f: 0, v: 0 }, { f: 10, v: 10 }, { f: 20, v: 20 }] })
+    expect(toggleKey({ keys: [{ f: 0, v: 0 }, { f: 10, v: 10 }] }, 10)).toEqual({ keys: [{ f: 0, v: 0 }] })
+    expect(toggleKey({ keys: [{ f: 10, v: 4 }] }, 10)).toBe(4)
+  })
+})
+
+describe('Properties tab', () => {
+  it('asks for a selection when nothing it can show is selected', () => {
+    useStudio.setState({ selection: [] })
+    render(<PropertiesPanel />)
+    expect(screen.getByText('Select a clip or scene to see its properties.')).toBeTruthy()
+    cleanup()
+    useStudio.setState({ selection: ['cap1'] })
+    render(<PropertiesPanel />)
+    expect(screen.getByText('Select a clip or scene to see its properties.')).toBeTruthy()
+  })
+
+  it("shows the selected clip's values at the playhead", () => {
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 30, v: 0 }, { f: 130, v: 100 }] } } })
+    render(<PropertiesPanel />)
+    expect(field('x').value).toBe('50')
+    expect(field('y').value).toBe('-270')
+    expect(field('scale').value).toBe('50')
+    expect(field('opacity').value).toBe('100')
+    expect(field('scaleX').value).toBe('100')
+    expect(field('cropLeft').value).toBe('0')
+    expect(field('volumeDb').value).toBe('-6.0')
+    // A keyed value with no key here: a hollow diamond. A key here: filled.
+    expect(screen.getByTestId('prop-x-key').getAttribute('aria-pressed')).toBe('false')
+    cleanup()
+    useStudio.setState({ playhead: 200 })
+    render(<PropertiesPanel />)
+    expect(field('x').value).toBe('100')
+    expect(screen.getByTestId('prop-x-key').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('the diamond adds a key at the playhead and removes it again', () => {
+    render(<PropertiesPanel />)
+    fireEvent.click(screen.getByTestId('prop-x-key'))
+    expect(applied).toEqual([[{ op: 'setItem', sequence: useStudio.getState().currentSequence, item: 'clipB', patch: { transform: { x: { keys: [{ f: 80, v: 480 }] } } }, expect: 1 }]])
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 80, v: 480 }] } }, version: 2 })
+    fireEvent.click(screen.getByTestId('prop-x-key'))
+    expect(applied.at(-1)).toEqual([{ op: 'setItem', sequence: useStudio.getState().currentSequence, item: 'clipB', patch: { transform: { x: 480 } }, expect: 2 }])
+  })
+
+  it('changing a keyed value at the playhead moves that key', () => {
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 80, v: 10 }, { f: 130, v: 100 }] } } })
+    render(<PropertiesPanel />)
+    fireEvent.change(field('x'), { target: { value: '25' } })
+    fireEvent.keyDown(field('x'), { key: 'Enter' })
+    expect(lastPatch()).toEqual({ transform: { x: { keys: [{ f: 80, v: 25 }, { f: 130, v: 100 }] } } })
+    // With no key here, the change adds one.
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 30, v: 0 }, { f: 130, v: 100 }] } } })
+    fireEvent.change(field('x'), { target: { value: '7' } })
+    fireEvent.blur(field('x'))
+    expect(lastPatch()).toEqual({ transform: { x: { keys: [{ f: 30, v: 0 }, { f: 80, v: 7 }, { f: 130, v: 100 }] } } })
+  })
+
+  it('changing a plain value sends a plain number', () => {
+    render(<PropertiesPanel />)
+    fireEvent.change(field('x'), { target: { value: '100' } })
+    fireEvent.keyDown(field('x'), { key: 'Enter' })
+    expect(lastPatch()).toEqual({ transform: { x: 100 } })
+    // A slider edits on release, in its own units (Scale in %).
+    const scale = screen.getByTestId('prop-scale-slider') as HTMLInputElement
+    fireEvent.change(scale, { target: { value: '75' } })
+    expect(field('scale').value).toBe('75')
+    expect(applied).toHaveLength(1)
+    fireEvent.pointerUp(scale)
+    expect(lastPatch()).toEqual({ transform: { scale: 0.75 } })
+    // Colour and sound go to their own places.
+    fireEvent.change(field('exposure'), { target: { value: '0.5' } })
+    fireEvent.keyDown(field('exposure'), { key: 'Enter' })
+    expect(lastPatch()).toEqual({ color: { exposure: 0.5 } })
+    fireEvent.change(field('volumeDb'), { target: { value: '-3' } })
+    fireEvent.keyDown(field('volumeDb'), { key: 'Enter' })
+    expect(lastPatch()).toEqual({ volumeDb: -3 })
+  })
+
+  it('a typed value past the slider is kept; touching the slider without moving it changes nothing', () => {
+    patchItem('clipB', { transform: { ...T, x: 2500 } })
+    render(<PropertiesPanel />)
+    expect(field('x').value).toBe('2500')
+    const slider = screen.getByTestId('prop-x-slider')
+    fireEvent.pointerUp(slider)
+    fireEvent.keyUp(slider, { key: 'Tab' })
+    expect(applied).toEqual([])
+  })
+
+  it('Escape goes back; the number keeps to its range', () => {
+    render(<PropertiesPanel />)
+    fireEvent.change(field('opacity'), { target: { value: '40' } })
+    fireEvent.keyDown(field('opacity'), { key: 'Escape' })
+    expect(field('opacity').value).toBe('100')
+    fireEvent.blur(field('opacity'))
+    expect(applied).toEqual([])
+    fireEvent.change(field('opacity'), { target: { value: '250' } })
+    fireEvent.keyDown(field('opacity'), { key: 'Enter' })
+    expect(applied).toEqual([]) // 250 % is held to 100 %, which it already is
+    fireEvent.change(field('opacity'), { target: { value: '-5' } })
+    fireEvent.keyDown(field('opacity'), { key: 'Enter' })
+    expect(lastPatch()).toEqual({ transform: { opacity: 0 } })
+  })
+
+  it('arrows jump to the previous and next key', () => {
+    render(<PropertiesPanel />)
+    expect((screen.getByTestId('prop-x-prev') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('prop-x-next') as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+    // Keys at source frames 40 and 120 are timeline frames 110 and 190.
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 120, v: 10 }] } } })
+    render(<PropertiesPanel />)
+    fireEvent.click(screen.getByTestId('prop-x-prev'))
+    expect(useStudio.getState().playhead).toBe(110)
+    expect((screen.getByTestId('prop-x-prev') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('prop-x-next'))
+    expect(useStudio.getState().playhead).toBe(190)
+    expect((screen.getByTestId('prop-x-next') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a keyed value waits for the playhead to be on the clip; a plain one does not', () => {
+    patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 120, v: 10 }] } } })
+    useStudio.setState({ playhead: 20 })
+    render(<PropertiesPanel />)
+    expect(field('x').disabled).toBe(true)
+    expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(true)
+    expect(field('x').value).toBe('0')
+    expect(field('y').disabled).toBe(false)
+    expect((screen.getByTestId('prop-y-key') as HTMLButtonElement).disabled).toBe(true)
+    // The next key is still a jump away.
+    fireEvent.click(screen.getByTestId('prop-x-next'))
+    expect(useStudio.getState().playhead).toBe(110)
+  })
+
+  it('colour rows only for clips with a picture; sound only for clips with sound', () => {
+    render(<PropertiesPanel />)
+    expect(screen.getByRole('region', { name: 'Colour' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Sound' })).toBeTruthy()
+    cleanup()
+    useStudio.setState({ selection: ['scene1'] })
+    render(<PropertiesPanel />)
+    expect(screen.getByRole('region', { name: 'Position and size' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Colour' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Sound' })).toBeNull()
+    cleanup()
+    // A sound-only clip: sound, nothing about a picture.
+    const st = useStudio.getState()
+    useStudio.setState({ project: { ...st.project!, assets: { ...st.project!.assets, b: { ...st.project!.assets.b!, kind: 'audio' } } }, selection: ['clipB'] })
+    render(<PropertiesPanel />)
+    expect(screen.getByRole('region', { name: 'Sound' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Colour' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Position and size' })).toBeNull()
+    cleanup()
+    // A silent video: no sound row.
+    useStudio.setState({ project: { ...st.project!, assets: { ...st.project!.assets, b: { ...st.project!.assets.b!, hasAudio: false } } } })
+    render(<PropertiesPanel />)
+    expect(screen.queryByRole('region', { name: 'Sound' })).toBeNull()
+  })
+
+  it('flip and blend', () => {
+    render(<PropertiesPanel />)
+    const flip = screen.getByRole('region', { name: 'Flip' })
+    fireEvent.click(within(flip).getByRole('button', { name: 'Horizontal' }))
+    expect(lastPatch()).toEqual({ transform: { flipX: true } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Screen' }))
+    expect(lastPatch()).toEqual({ transform: { blend: 'screen' } })
+    patchItem('clipB', { transform: { ...T, flipX: true, blend: 'screen' } })
+    expect(within(flip).getByRole('button', { name: 'Horizontal' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(flip).getByRole('button', { name: 'Horizontal' }))
+    expect(lastPatch()).toEqual({ transform: { flipX: false } })
+  })
+
+  it('while an agent works, edits wait', () => {
+    useStudio.setState({ agentWork: { editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut', sinceSec: 1 }], stopped: null } })
+    render(<PropertiesPanel />)
+    expect(field('x').disabled).toBe(true)
+    expect((screen.getByTestId('prop-x-slider') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows in Korean', () => {
+    useStudio.setState({ lang: 'ko' })
+    render(<PropertiesPanel />)
+    expect(screen.getByRole('region', { name: '위치와 크기' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: '색' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: '소리' })).toBeTruthy()
+  })
+})

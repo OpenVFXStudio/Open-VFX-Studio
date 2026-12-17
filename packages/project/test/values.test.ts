@@ -1,7 +1,7 @@
 // Per-frame values of a resolved layer (keys, colour and presets), and the key frame a layer carries.
 import { describe, expect, it } from 'vitest'
 import { createProject, DEFAULT_TRANSFORM } from '../src/index.js'
-import { itemKeyFrame, resolveTimeline } from '../src/resolve.js'
+import { itemKeyFrame, itemTimelineFrame, resolveTimeline } from '../src/resolve.js'
 import type { Layer } from '../src/resolve.js'
 import { layerValuesAt, NEUTRAL } from '../src/values.js'
 
@@ -94,5 +94,13 @@ describe('layerValuesAt', () => {
     expect(itemKeyFrame({ type: 'clip', in: 30 } as never, 7)).toBe(37)
     expect(itemKeyFrame({ type: 'scene' } as never, 7)).toBe(7)
     expect(itemKeyFrame({ type: 'scene', in: 4 } as never, 7)).toBe(11)
+  })
+
+  it('itemTimelineFrame is its inverse: where a key time of the item falls on its timeline', () => {
+    expect(itemTimelineFrame({ type: 'clip', start: 100, in: 30 } as never, 37)).toBe(107)
+    expect(itemTimelineFrame({ type: 'scene', start: 50 } as never, 7)).toBe(57)
+    expect(itemTimelineFrame({ type: 'scene', start: 50, in: 4 } as never, 11)).toBe(57)
+    const clip = { type: 'clip', start: 100, in: 30 } as never
+    expect(itemTimelineFrame(clip, itemKeyFrame(clip, 12))).toBe(112)
   })
 })

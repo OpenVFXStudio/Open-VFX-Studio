@@ -265,7 +265,7 @@ export function mergeHistory(h: History, entries: HistoryEntry[], runs: HistoryR
   return { entries: upsert(h.entries, entries), runs: upsert(h.runs, runs) }
 }
 
-export type SideTab = 'media' | 'generate' | 'vfx' | 'edits' | 'history' | 'jobs'
+export type SideTab = 'media' | 'properties' | 'generate' | 'vfx' | 'edits' | 'history' | 'jobs'
 /** Project-bar actions that need a path (a system picker in the desktop app, else a typed path). */
 export type PathAction = 'open' | 'new' | 'import' | 'render'
 

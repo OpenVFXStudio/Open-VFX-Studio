@@ -57,6 +57,11 @@ export function itemKeyFrame(item: Item, cut = 0): number {
   }
 }
 
+/** The frame of the item's sequence at which its key time `f` falls: the inverse of `itemKeyFrame`. */
+export function itemTimelineFrame(item: Item, f: number): number {
+  return item.start + f - itemKeyFrame(item, 0)
+}
+
 function hasKeyedNumber(o: object): boolean {
   return Object.values(o).some((v) => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
 }

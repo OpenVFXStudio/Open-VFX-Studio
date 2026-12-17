@@ -1,0 +1,149 @@
+// The Properties tab (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
+// clip's or scene's transform, a clip's colour and sound, each keyframable value a KeyedRow at the playhead. Every
+// change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
+import type { ReactNode } from 'react'
+import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
+import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
+import { useT } from '../i18n'
+import { agentBusy, useStudio } from '../store'
+import { EmptyState } from './EmptyState'
+import { KeyedRow } from './KeyedRow'
+
+type Item = ClipItem | SceneItem
+type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
+type ColorKey = keyof Color
+
+/** How a row is shown: the slider's ends and step in shown units, `factor` = shown / stored, `lo`..`hi` what may be
+ *  typed (default: the slider's ends), and the unit. */
+type Spec = { min: number; max: number; step: number; factor?: number; lo?: number; hi?: number; unit?: 'px' | 'percent' | 'degrees' | 'db' }
+
+const PCT: Spec = { min: 0, max: 100, step: 1, factor: 100, unit: 'percent' }
+const SIZE: Spec = { min: 0, max: 400, step: 1, factor: 100, hi: Infinity, unit: 'percent' }
+const CROP: Spec = { min: 0, max: 100, step: 1, factor: 100, unit: 'percent' }
+const GRADE: Spec = { min: -1, max: 1, step: 0.01 }
+
+const TRANSFORM_DEFAULT: Record<TransformKey, number> = {
+  x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, anchorX: 0, anchorY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0,
+}
+
+export function PropertiesPanel() {
+  const m = useT()
+  const project = useStudio((s) => s.project)
+  const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
+  const selected = useStudio((s) => s.selection[0] ?? null)
+  const playhead = useStudio((s) => s.playhead)
+  const held = useStudio(agentBusy)
+  const found = seq?.tracks.flatMap((t) => t.items).find((i) => i.id === selected)
+  if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene')) return <EmptyState icon="sliders" text={m.properties.empty} />
+  const item: Item = found
+  const asset = item.type === 'clip' ? project.assets[item.asset] : undefined
+  const picture = item.type === 'scene' || (asset !== undefined && asset.kind !== 'audio')
+  const sound = item.type === 'clip' && asset !== undefined && asset.kind !== 'image' && asset.hasAudio
+  if (!picture && !sound) return <EmptyState icon="sliders" text={m.properties.empty} />
+
+  // Key times: at the playhead, and the ones the item shows on the timeline.
+  const keyFrame = itemKeyFrame(item, playhead - item.start)
+  const range = { from: itemKeyFrame(item, 0), to: itemKeyFrame(item, itemEnd(item) - item.start - 1) }
+  const send = (patch: Record<string, unknown>) =>
+    void useStudio.getState().applyLocal([{ op: 'setItem', sequence: seq.id, item: item.id, patch, expect: item.version } as Op])
+  const jump = (f: number) => useStudio.getState().setPlayhead(itemTimelineFrame(item, f))
+  const W = project.width
+  const H = project.height
+
+  const row = (id: string, label: string, keyed: Keyed, spec: Spec, onChange: (next: Keyed) => void) => (
+    <KeyedRow
+      key={id}
+      id={id}
+      label={label}
+      keyed={keyed}
+      keyFrame={keyFrame}
+      range={range}
+      min={spec.min}
+      max={spec.max}
+      step={spec.step}
+      held={held}
+      onChange={onChange}
+      onJump={jump}
+      {...(spec.factor !== undefined ? { factor: spec.factor } : {})}
+      {...(spec.lo !== undefined ? { lo: spec.lo } : {})}
+      {...(spec.hi !== undefined ? { hi: spec.hi } : {})}
+      {...(spec.unit ? { unit: m.properties.unit[spec.unit] } : {})}
+    />
+  )
+  const t = item.transform
+  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? TRANSFORM_DEFAULT[k], spec, (next) => send({ transform: { [k]: next } }))
+  const color = item.type === 'clip' ? item.color : undefined
+  const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? 0, spec, (next) => send({ color: { [k]: next } }))
+  const px = (n: number): Spec => ({ min: -n, max: n, step: 1, lo: -Infinity, hi: Infinity, unit: 'px' })
+  const blend: Blend = t.blend ?? 'normal'
+  const flip = (k: 'flipX' | 'flipY') => (
+    <button type="button" aria-pressed={t[k] === true} className={t[k] ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => send({ transform: { [k]: !t[k] } })}>
+      {m.properties[k]}
+    </button>
+  )
+
+  return (
+    <div className="props-panel" key={item.id}>
+      {picture && (
+        <>
+          <Section title={m.properties.position}>
+            {tRow('x', px(W))}
+            {tRow('y', px(H))}
+            {tRow('scale', SIZE)}
+            {tRow('scaleX', SIZE)}
+            {tRow('scaleY', SIZE)}
+            {tRow('rotation', { min: -180, max: 180, step: 1, lo: -Infinity, hi: Infinity, unit: 'degrees' })}
+            {tRow('opacity', PCT)}
+            {tRow('anchorX', px(W))}
+            {tRow('anchorY', px(H))}
+          </Section>
+          <Section title={m.properties.crop}>
+            {tRow('cropLeft', CROP)}
+            {tRow('cropRight', CROP)}
+            {tRow('cropTop', CROP)}
+            {tRow('cropBottom', CROP)}
+          </Section>
+          <Section title={m.properties.flip}>
+            <div className="prop-toggles">
+              {flip('flipX')}
+              {flip('flipY')}
+            </div>
+          </Section>
+          <Section title={m.properties.blend}>
+            <div role="radiogroup" aria-label={m.properties.blend} className="gen-pills">
+              {BLEND_MODES.map((k) => (
+                <label key={k} className={blend === k ? 'gen-pill on' : 'gen-pill'}>
+                  <input type="radio" name={`blend-${item.id}`} checked={blend === k} disabled={held} onChange={() => send({ transform: { blend: k } })} />
+                  {m.properties.blendMode[k]}
+                </label>
+              ))}
+            </div>
+          </Section>
+        </>
+      )}
+      {picture && item.type === 'clip' && (
+        <Section title={m.properties.colour}>
+          {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
+          {cRow('contrast', GRADE)}
+          {cRow('saturation', GRADE)}
+          {cRow('temperature', GRADE)}
+          {cRow('vibrance', GRADE)}
+        </Section>
+      )}
+      {sound && item.type === 'clip' && (
+        <Section title={m.properties.sound}>
+          {row('volumeDb', m.properties.volume, item.volumeDb, { min: -60, max: 12, step: 0.5, unit: 'db' }, (next) => send({ volumeDb: next }))}
+        </Section>
+      )}
+    </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h3>{title}</h3>
+      {children}
+    </section>
+  )
+}

@@ -13,7 +13,9 @@ describe('studio layout', () => {
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     render(<Layout />)
     for (const id of ['preview-panel', 'side-panel', 'timeline-panel', 'project-bar']) expect(screen.getByTestId(id)).toBeTruthy()
-    for (const t of ['media', 'edits', 'history', 'jobs']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
+    for (const t of ['media', 'properties', 'edits', 'history', 'jobs']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
+    // Properties comes right after Media.
+    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-properties', 'tab-generate', 'tab-vfx', 'tab-edits', 'tab-history', 'tab-jobs'])
     expect(screen.getByTestId('btn-render')).toBeTruthy()
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Help'])
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })

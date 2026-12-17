@@ -1,7 +1,7 @@
 // An empty panel: a glowing brand icon, what to do next, and the action that does it (DESIGN.md §1).
 import type { ReactNode } from 'react'
 
-export type EmptyIcon = 'sparkle' | 'wand' | 'comment' | 'jobs' | 'history' | 'media' | 'folder' | 'update'
+export type EmptyIcon = 'sparkle' | 'wand' | 'comment' | 'jobs' | 'history' | 'media' | 'folder' | 'update' | 'sliders'
 
 /** Line icons drawn here (24 px grid, round caps), so no icon library is needed. */
 const PATHS: Record<EmptyIcon, string> = {
@@ -12,6 +12,7 @@ const PATHS: Record<EmptyIcon, string> = {
   history: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4.5l3 1.8',
   media: 'M4 6h16v12H4zM4 9h16M4 15h16M8 6v3M12 6v3M16 6v3M8 15v3M12 15v3M16 15v3',
   update: 'M19.5 12a7.5 7.5 0 0 1-13.3 4.8M4.5 12a7.5 7.5 0 0 1 13.3-4.8M18 3.5v3.8h-3.8M6 20.5v-3.8h3.8',
+  sliders: 'M4 7h9M17 7h3M15 4.5v5M4 17h3M11 17h9M9 14.5v5',
   folder: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17zM3.5 10h17',
 }
 
