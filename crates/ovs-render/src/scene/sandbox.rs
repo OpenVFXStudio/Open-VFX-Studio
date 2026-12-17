@@ -4,6 +4,10 @@
 //! scene proxy (`net.rs`), which refuses OVS and the local network by the address it resolves; every other request
 //! (plain http to other hosts, `file://`, a literal local address) is aborted here. WebSockets are not interceptable
 //! here: the proxy decides for them too (`browser.rs` sends all traffic, loopback included, to it).
+//!
+//! The render's effect hosts (`effects/`) are served the same way: the host page at its own URL, each effect page at
+//! its project path (`Serve::pages`). Effect pages run in sandboxed iframes (opaque origins), so project files and
+//! libraries go out with `Access-Control-Allow-Origin: *` (a 404 too) for what a page fetches itself.
 use super::RenderError;
 use base64::Engine as _;
 use chromiumoxide::Page;
@@ -39,7 +43,7 @@ pub fn scene_page_url(page_path: Option<&str>) -> String {
 }
 
 /// The percent-decoded path of a scene-origin URL (`None` for any other URL).
-fn scene_path_of(url: &str) -> Option<String> {
+pub(crate) fn scene_path_of(url: &str) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
     if u.scheme() != "http" || u.host_str() != Some("ovs-scene.invalid") || u.port().is_some() {
         return None;
@@ -192,12 +196,15 @@ fn fulfil(
 pub(crate) type Loads = Arc<std::sync::Mutex<std::collections::BTreeSet<PathBuf>>>;
 
 /// What a scene page is served: the page's URL, OVS's scene libraries, and where the project files it loads are
-/// noted (they are part of what the render shows, so the scene cache checks them: `render_scene`).
+/// noted (they are part of what the render shows, so the scene cache checks them: `render_scene`). `pages` are more
+/// pages served in place of the file at their (decoded) path: an effect host's effect pages, each with the effect
+/// runtime put first (`effects/serve.rs`); empty for a scene.
 #[derive(Clone)]
 pub(crate) struct Serve {
     pub page_url: Arc<String>,
     pub libs: Arc<PathBuf>,
     pub loads: Loads,
+    pub pages: Arc<std::collections::HashMap<String, Arc<String>>>,
 }
 
 /// Serves the page and project files to `page`; aborts every other request. Call before navigating to
@@ -279,6 +286,18 @@ async fn handle(
             .await
             .is_ok();
     }
+    if let Some(own) = scene_path_of(url).and_then(|p| serve.pages.get(&p)) {
+        return page
+            .execute(fulfil(
+                ev,
+                200,
+                "text/html; charset=utf-8",
+                true,
+                own.as_bytes(),
+            ))
+            .await
+            .is_ok();
+    }
     if !url.starts_with(SCENE_ASSET_BASE) {
         if internet(url) {
             return page
@@ -309,7 +328,8 @@ async fn handle(
             serve.loads.lock().expect("scene loads").insert(f);
             reply
         }
-        None => fulfil(ev, 404, "text/plain", false, b"not found"),
+        // With CORS too: an effect page (an opaque origin) then sees the 404 rather than a network error.
+        None => fulfil(ev, 404, "text/plain", true, b"not found"),
     };
     page.execute(reply).await.is_ok()
 }

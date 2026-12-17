@@ -84,7 +84,8 @@ pub struct ProxyOptions {
     /// `None`: the system resolver.
     pub resolver: Option<Resolver>,
     /// Exact addresses allowed even though they are private: only the effect pump's own loopback listener
-    /// (`SceneBrowser::launch_with_allow`) and tests.
+    /// (`effects::Transport`, given to `SceneBrowser::launch_with_allow`), and tests. Chrome blocks a page's own
+    /// connection to loopback (Local Network Access), so the pump's frames come through here too, with big buffers.
     pub allow: Vec<SocketAddr>,
     pub connect_timeout: Duration,
     /// How long a tunnel may wait for the host's first byte.
@@ -238,14 +239,29 @@ async fn serve(mut client: TcpStream, o: &ProxyOptions) -> io::Result<()> {
     if !rest.is_empty() {
         server.write_all(&rest).await?;
     }
-    tunnel(client, server, o.first_byte_timeout).await
+    // The effect pump's frames (8 MB at 1080p) move in big reads: measured faster than tokio's 8 KiB copies.
+    let buffer = if addrs.iter().any(|a| o.allow.contains(a)) {
+        PUMP_BUFFER
+    } else {
+        16 * 1024
+    };
+    tunnel(client, server, o.first_byte_timeout, buffer).await
 }
 
-async fn tunnel(client: TcpStream, server: TcpStream, first_byte: Duration) -> io::Result<()> {
-    let (mut cr, mut cw) = client.into_split();
+/// The copy buffer of a tunnel to an allowed loopback address (the effect pump's listener), each way.
+const PUMP_BUFFER: usize = 1 << 20;
+
+async fn tunnel(
+    client: TcpStream,
+    server: TcpStream,
+    first_byte: Duration,
+    buffer: usize,
+) -> io::Result<()> {
+    let (cr, mut cw) = client.into_split();
     let (mut sr, mut sw) = server.into_split();
     let up = tokio::spawn(async move {
-        let _ = tokio::io::copy(&mut cr, &mut sw).await;
+        let mut cr = tokio::io::BufReader::with_capacity(buffer, cr);
+        let _ = tokio::io::copy_buf(&mut cr, &mut sw).await;
         let _ = sw.shutdown().await;
     });
     let down = async {
@@ -257,7 +273,8 @@ async fn tunnel(client: TcpStream, server: TcpStream, first_byte: Duration) -> i
             return Ok(());
         }
         cw.write_all(&buf[..n]).await?;
-        tokio::io::copy(&mut sr, &mut cw).await.map(|_| ())
+        let mut sr = tokio::io::BufReader::with_capacity(buffer, sr);
+        tokio::io::copy_buf(&mut sr, &mut cw).await.map(|_| ())
     };
     let r = down.await;
     up.abort();

@@ -366,6 +366,7 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
                 page_url: Arc::new(scene_page_url(bundle.page_path.as_deref())),
                 libs: Arc::new(runtime.with_file_name("scene-libs")),
                 loads: loads.clone(),
+                pages: Default::default(),
             };
             with_temp_output(&cached_file, |tmp| {
                 encode(browser, Arc::new(html), serve, tmp, &req, &plan, progress)

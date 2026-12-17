@@ -2080,6 +2080,7 @@ dependencies = [
  "chromiumoxide",
  "fastrand",
  "futures",
+ "getrandom 0.3.4",
  "ovs-media",
  "ovs-project",
  "percent-encoding",

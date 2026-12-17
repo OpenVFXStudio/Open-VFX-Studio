@@ -251,7 +251,7 @@ async fn finish(
 }
 
 /// `</script` (any case) → `<\/script`, as `bundle.ts` does, so the code cannot close its own `<script>` element.
-fn escape_script(js: &str) -> String {
+pub(crate) fn escape_script(js: &str) -> String {
     const NEEDLE: &[u8] = b"</script";
     let bytes = js.as_bytes();
     let mut out = String::with_capacity(js.len());

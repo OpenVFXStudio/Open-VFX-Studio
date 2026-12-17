@@ -1,10 +1,10 @@
 //! Scene pages (port of `packages/render/src/scene`): bundling a project's scene module into one self-contained page
 //! (Task 9) and rendering it to video in a sandboxed headless Chrome (Task 10).
 mod browser;
-mod bundle;
+pub(crate) mod bundle;
 pub mod net;
 mod render_scene;
-mod sandbox;
+pub(crate) mod sandbox;
 
 pub use browser::{
     SceneBrowser, chrome_path, chrome_platform, resolve_chrome, system_chrome_paths,
@@ -45,6 +45,14 @@ pub enum RenderError {
     /// The scene threw or timed out at `frame` (TS `SceneError { code: 'SceneError', frame, message }`).
     #[error("{message}")]
     Scene { frame: u32, message: String },
+    /// An effect page failed (stage 3): `path` is its project path (`effects/glow.html`; a failure of the effect
+    /// host itself names every page of its chain), `frame` the clip frame it was drawing (`None`: while loading).
+    #[error("{}", effect_text(path, *frame, message))]
+    Effect {
+        path: String,
+        frame: Option<i64>,
+        message: String,
+    },
     /// The scene could not be bundled.
     #[error("{0}")]
     Bundle(String),
@@ -75,16 +83,26 @@ pub enum RenderError {
 }
 
 impl RenderError {
-    /// The wire error code: `MissingTool`, `SceneError`, `Aborted`, `Preflight`, `Invalid` or `RenderError`.
+    /// The wire error code: `MissingTool`, `SceneError`, `EffectError`, `Aborted`, `Preflight`, `Invalid` or
+    /// `RenderError`.
     pub fn code(&self) -> &'static str {
         match self {
             RenderError::MissingTool { .. } => "MissingTool",
             RenderError::Scene { .. } => "SceneError",
+            RenderError::Effect { .. } => "EffectError",
             RenderError::Cancelled => "Aborted",
             RenderError::Preflight { .. } => "Preflight",
             RenderError::Invalid(_) => "Invalid",
             _ => "RenderError",
         }
+    }
+}
+
+/// How an effect error reads: the effect, the frame, what went wrong.
+fn effect_text(path: &str, frame: Option<i64>, message: &str) -> String {
+    match frame {
+        Some(f) => format!("effect {path} failed at frame {f}: {message}"),
+        None => format!("effect {path} failed: {message}"),
     }
 }
 

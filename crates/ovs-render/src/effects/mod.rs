@@ -1,0 +1,40 @@
+//! Effect pages in the render (stage 3): a clip's chain of effect pages runs in an OVS-made effect host page
+//! (`packages/scene/src/effect-host.ts`) in the scene renderer's headless Chrome, which takes each frame as raw RGBA
+//! over one loopback WebSocket and answers with the changed frame. Plan: Open-VFX-Studio-dev
+//! plans/2026-12-18-effect-pages ("Calls made in this plan": Transport protocol, Errors, Workers; Task 7).
+//!
+//! - [`Transport`]: the pump's one listener on 127.0.0.1, bound before the browser is launched (its address is the
+//!   only loopback address the scene proxy lets a page reach: `SceneBrowser::launch_with_allow`); one connection per
+//!   one-use token, every other one refused.
+//! - [`EffectWorker`]: one host page in that browser for one chain, in lock-step: a frame in, a frame (or an error
+//!   naming the effect and the frame) out. Frames go through the scene proxy, never straight to loopback (Chrome's
+//!   Local Network Access blocks that).
+//! - `serve`: the host page and the effect pages with the effect runtime put first, under the scene origin.
+mod serve;
+mod transport;
+mod worker;
+
+pub use serve::{EFFECT_HOST_URL, effect_page_url};
+pub use transport::{MAX_FRAME_BYTES, Socket, Transport};
+pub use worker::{EffectWorker, effect_pages_for};
+
+use ovs_project::effect_page::EffectHeader;
+use serde_json::{Map, Value};
+
+/// A clip's page effects that are on, in list order: each page's project path (`effects/glow.html`, or the folder
+/// `effects/glow` whose `index.html` is the page) and its header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectChain {
+    pub pages: Vec<(String, EffectHeader)>,
+}
+
+/// One frame's values for the chain: `frame` timeline frames from the clip's first frame, `time = frame / fps`,
+/// `source_frame` the clip's key time there, and each effect's props (settings at that time, defaults filled in), by
+/// its place in the chain.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FrameMeta {
+    pub frame: i64,
+    pub time: f64,
+    pub source_frame: f64,
+    pub props: Vec<Map<String, Value>>,
+}
