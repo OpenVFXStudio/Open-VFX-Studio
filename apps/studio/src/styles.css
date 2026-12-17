@@ -2685,6 +2685,105 @@ button.primary:disabled {
   box-shadow: inset 0 0 0 1px var(--tally-line);
   color: var(--ink);
 }
+/* A setting that takes no keys keeps the room of ‹ ◇ › so its field lines up with the rows above. */
+.prop-keys-none {
+  width: 54px;
+}
+
+/* The Effects section: one card per effect in order (handle, name, on switch, remove), its settings under it. */
+.fx-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fx-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border-radius: var(--r-inner);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+/* Where a dragged effect lands. */
+.fx-item.is-over {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.fx-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.fx-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-item.is-off .fx-name {
+  color: var(--ink-3);
+}
+.fx-grip,
+.fx-remove {
+  min-width: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.fx-grip {
+  cursor: grab;
+}
+.fx-grip svg,
+.fx-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.fx-grip svg {
+  fill: currentColor;
+}
+.fx-remove svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.fx-colour {
+  width: 44px;
+  height: 22px;
+  padding: 0;
+}
+.fx-at {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+/* Where the effect starts: quiet words, a click takes the playhead there. */
+.fx-start {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-add {
+  align-self: flex-start;
+}
 
 /* The VFX tab. */
 .vfx-panel {

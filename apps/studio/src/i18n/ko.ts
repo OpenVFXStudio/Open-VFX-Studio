@@ -528,6 +528,24 @@ export const ko: Messages = {
     keysOffClip: '바꾸려면 재생 헤드를 여기 위로 옮겨 주세요.',
   },
 
+  effects: {
+    title: '효과',
+    add: '효과 추가',
+    name: { shake: '흔들림', zoomPunch: '줌 펀치', pushIn: '푸시 인', flash: '플래시' },
+    on: (name: string) => `${name} 사용`,
+    remove: (name: string) => `효과 삭제: ${name}`,
+    move: (name: string) => `${name} 옮기기: 드래그하거나 화살표 키를 쓰세요`,
+    strength: '세기',
+    speed: '속도',
+    length: '길이',
+    colour: '색',
+    startsAt: (time: string) => `시작: ${time}`,
+    moveToPlayhead: '재생 헤드로 옮기기',
+    unit: { px: 'px', percent: '%', perSecond: '/초', seconds: '초' },
+    addFailed: (why: string) => `효과를 추가하지 못했어요: ${why}`,
+    changeFailed: (why: string) => `효과를 바꾸지 못했어요: ${why}`,
+  },
+
   vfx: {
     pickHint: '피사체를 클릭하세요. 빼고 싶은 부분은 Alt-클릭, 박스는 드래그.',
     loading: '모델을 불러오는 중… 지금 피사체를 클릭해 두면 준비되는 대로 골라요.',

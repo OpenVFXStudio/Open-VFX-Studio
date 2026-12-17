@@ -1,5 +1,6 @@
 // The Properties tab (stage 1 of Open-VFX-Studio-dev specs/2026-12-17-effects-keyframes-speed-design.md): the selected
-// clip's or scene's transform, a clip's colour and sound, each keyframable value a KeyedRow at the playhead. Every
+// clip's or scene's transform, a clip's colour, effects (EffectsList) and sound, each keyframable value a KeyedRow at
+// the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
 import type { ReactNode } from 'react'
 import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
@@ -7,6 +8,7 @@ import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
 
@@ -125,6 +127,11 @@ export function PropertiesPanel() {
           {cRow('saturation', GRADE)}
           {cRow('temperature', GRADE)}
           {cRow('vibrance', GRADE)}
+        </Section>
+      )}
+      {picture && item.type === 'clip' && (
+        <Section title={m.effects.title}>
+          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} held={held} onJump={jump} />
         </Section>
       )}
       {sound && item.type === 'clip' && (

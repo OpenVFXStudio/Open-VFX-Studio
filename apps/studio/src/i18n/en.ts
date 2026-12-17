@@ -552,6 +552,26 @@ export const en = {
     keysOffClip: 'Move the playhead onto it to change it.',
   },
 
+  /** The Effects section of the Properties tab: the built-in effects of a clip, in order. */
+  effects: {
+    title: 'Effects',
+    add: 'Add effect',
+    name: { shake: 'Shake', zoomPunch: 'Zoom punch', pushIn: 'Push-in', flash: 'Flash' },
+    on: (name: string) => `${name} on`,
+    remove: (name: string) => `Remove effect: ${name}`,
+    /** The drag handle; the arrow keys move it too. */
+    move: (name: string) => `Move ${name}: drag, or use the arrow keys`,
+    strength: 'Strength',
+    speed: 'Speed',
+    length: 'Length',
+    colour: 'Colour',
+    startsAt: (time: string) => `Starts at ${time}`,
+    moveToPlayhead: 'Move to playhead',
+    unit: { px: 'px', percent: '%', perSecond: '/s', seconds: 's' },
+    addFailed: (why: string) => `Could not add the effect: ${why}`,
+    changeFailed: (why: string) => `Could not change the effect: ${why}`,
+  },
+
   vfx: {
     pickHint: 'Click the subject. Alt-click a part to leave it out. Drag for a box.',
     loading: 'Loading the model… Click the subject now: it is picked as soon as the model is ready.',

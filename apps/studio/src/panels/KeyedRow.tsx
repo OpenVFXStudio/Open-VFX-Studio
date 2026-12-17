@@ -30,6 +30,8 @@ export type KeyedRowProps = {
   step: number
   /** Edits wait (an agent is working). */
   held: boolean
+  /** false: a plain setting that never takes keys (an effect's settings): no diamond or arrows, their room kept. */
+  keys?: boolean
   onChange(next: Keyed): void
   /** Moves the playhead to a key time. */
   onJump(f: number): void
@@ -166,44 +168,48 @@ export function KeyedRow(p: KeyedRowProps) {
         />
         {p.unit && <span className="prop-unit">{p.unit}</span>}
       </span>
-      <span className="prop-keys">
-        <button
-          type="button"
-          className="key-step"
-          data-testid={`prop-${p.id}-prev`}
-          aria-label={m.properties.previousKey(p.label)}
-          title={m.properties.previousKey(p.label)}
-          disabled={previous === undefined}
-          onClick={() => previous !== undefined && p.onJump(previous)}
-        >
-          ‹
-        </button>
-        <button
-          type="button"
-          className="key-diamond"
-          data-testid={`prop-${p.id}-key`}
-          aria-pressed={keyHere}
-          aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
-          title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
-          disabled={p.held || !within(p.keyFrame)}
-          onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrame))}
-        >
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <path d="M6 1.5L10.5 6 6 10.5 1.5 6z" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className="key-step"
-          data-testid={`prop-${p.id}-next`}
-          aria-label={m.properties.nextKey(p.label)}
-          title={m.properties.nextKey(p.label)}
-          disabled={next === undefined}
-          onClick={() => next !== undefined && p.onJump(next)}
-        >
-          ›
-        </button>
-      </span>
+      {p.keys === false ? (
+        <span className="prop-keys prop-keys-none" aria-hidden="true" />
+      ) : (
+        <span className="prop-keys">
+          <button
+            type="button"
+            className="key-step"
+            data-testid={`prop-${p.id}-prev`}
+            aria-label={m.properties.previousKey(p.label)}
+            title={m.properties.previousKey(p.label)}
+            disabled={previous === undefined}
+            onClick={() => previous !== undefined && p.onJump(previous)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="key-diamond"
+            data-testid={`prop-${p.id}-key`}
+            aria-pressed={keyHere}
+            aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
+            title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
+            disabled={p.held || !within(p.keyFrame)}
+            onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrame))}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M6 1.5L10.5 6 6 10.5 1.5 6z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="key-step"
+            data-testid={`prop-${p.id}-next`}
+            aria-label={m.properties.nextKey(p.label)}
+            title={m.properties.nextKey(p.label)}
+            disabled={next === undefined}
+            onClick={() => next !== undefined && p.onJump(next)}
+          >
+            ›
+          </button>
+        </span>
+      )}
       {offItem && (
         <p id={hintId} className="prop-hint">
           {m.properties.keysOffClip}
