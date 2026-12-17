@@ -2,12 +2,13 @@
 // effects in child iframes trading ImageBitmaps by postMessage, an optional grade pass; fed by the render's socket or
 // by the studio. jsdom has no WebGL or ImageBitmap: the GL side is a fake painter here (real GL: Tasks 7 and 13).
 // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages (Task 6).
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
 import {
   configProblem,
   effectHostMain,
   fitRect,
+  gradeOf,
   nextWanted,
   pageLog,
   planChain,
@@ -161,9 +162,55 @@ class FakeSocket {
 const num = (name: string, def = 0): SettingSpec => ({ name, kind: 'number', min: 0, max: 10, default: def })
 
 /** An effect host in jsdom: what it posts to the studio lands in `toParent`, to each page in `toPage[i]`. */
-function host(cfg: Partial<HostConfig> & Pick<HostConfig, 'effects'>, opts: { source?: { url: string } } = {}) {
+/**
+ * jsdom's media elements do nothing: a video that plays as the test says (`_rs` readyState, `_vw`/`_vh` its size,
+ * `_vfc` the requestVideoFrameCallback callback; `calls` what was asked of it).
+ */
+function fakeVideo(w: W) {
+  const calls: unknown[][] = []
+  const field = (proto: object, name: string, key: string, def: unknown, set?: (el: W, v: unknown) => void) =>
+    Object.defineProperty(proto, name, {
+      configurable: true,
+      get() {
+        return this[key] ?? def
+      },
+      set(v: unknown) {
+        this[key] = v
+        set?.(this, v)
+      },
+    })
+  const media = w.HTMLMediaElement.prototype
+  field(media, 'readyState', '_rs', 0)
+  field(media, 'paused', '_paused', true)
+  field(media, 'currentTime', '_ct', 0, (_el, v) => calls.push(['seek', v]))
+  field(media, 'playbackRate', '_rate', 1, (_el, v) => calls.push(['rate', v]))
+  field(w.HTMLVideoElement.prototype, 'videoWidth', '_vw', 0)
+  field(w.HTMLVideoElement.prototype, 'videoHeight', '_vh', 0)
+  media.play = function () {
+    this._paused = false
+    calls.push(['play'])
+    return Promise.resolve()
+  }
+  media.pause = function () {
+    this._paused = true
+    calls.push(['pause'])
+  }
+  media.load = function () {}
+  w.HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb: () => void) {
+    this._vfc = cb
+    return 1
+  }
+  w.HTMLVideoElement.prototype.cancelVideoFrameCallback = function () {}
+  return calls
+}
+
+function host(
+  cfg: Partial<HostConfig> & Pick<HostConfig, 'effects'>,
+  opts: { source?: { url: string }; WebSocket?: unknown } = {},
+) {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { pretendToBeVisual: true })
   const w = dom.window as W
+  const videoCalls = fakeVideo(w)
   w.createImageBitmap = async () => ({ close() {} })
   const ops: Op[] = []
   const painters: ReturnType<typeof fakePainter>[] = []
@@ -178,7 +225,7 @@ function host(cfg: Partial<HostConfig> & Pick<HostConfig, 'effects'>, opts: { so
       painters.push(p)
       return p
     },
-    WebSocket: FakeSocket as unknown as typeof WebSocket,
+    WebSocket: (opts.WebSocket ?? FakeSocket) as unknown as typeof WebSocket,
   })
   const frames = [...w.document.querySelectorAll('iframe')] as HTMLIFrameElement[]
   const toPage: { data: any; transfer?: unknown[] }[][] = frames.map(() => [])
@@ -202,7 +249,7 @@ function host(cfg: Partial<HostConfig> & Pick<HostConfig, 'effects'>, opts: { so
     }
   }
   const of = (type: string) => toParent.filter((m) => m.type === type)
-  return { w, ops, painters, toParent, toPage, frames, load, post, until, of, handle, config }
+  return { w, ops, painters, toParent, toPage, frames, load, post, until, of, handle, config, videoCalls }
 }
 
 const GLSL = 'void main() { ovs_color = texture(ovs_input, ovs_uv); }'
@@ -220,6 +267,8 @@ describe('the host and its pages', () => {
   it('sends each page fx-init with its place, the frame size and rate; a shader page becomes a program', async () => {
     const h = host({ effects: [{ url: 'u0', specs: [num('a')] }, { url: 'u1', specs: [] }] })
     expect(h.frames.map((f) => f.getAttribute('src'))).toEqual(['u0', 'u1'])
+    // Opaque origins, in the render too: a page cannot reach into the host.
+    expect(h.frames.map((f) => f.getAttribute('sandbox'))).toEqual(['allow-scripts', 'allow-scripts'])
     h.load()
     expect(h.toPage[0]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 0, w: 8, h: 4, fps: 10 })
     expect(h.toPage[1]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 1, w: 8, h: 4, fps: 10 })
@@ -366,9 +415,21 @@ describe('studio mode', () => {
     const h = await ready({ grade: { frag: 'void main() {}' } })
     expect(h.ops).toContainEqual(['p0', 'setGrade', 'void main() {}'])
     h.post(1, { type: 'ovs:fx-error', index: 1, message: 'x', fatal: true })
-    h.post('parent', hostFrame(1, { bitmap: bmp('pic'), grade: { uExposure: 0.5 } }))
+    h.post('parent', hostFrame(1, { bitmap: bmp('pic'), grade: GRADE }))
     await h.until(() => h.of('ovs:host-drawn').length > 0)
     expect(h.ops.slice(-2)).toEqual([['p0', 'grade', 0.5], ['p0', 'present']])
+  })
+
+  it('draws a frame whose colour values are not valid without colour, and says so once', async () => {
+    const h = await ready({ grade: { frag: 'void main() {}' } })
+    h.post(1, { type: 'ovs:fx-error', index: 1, message: 'x', fatal: true })
+    h.post('parent', hostFrame(1, { bitmap: bmp('pic'), grade: { ...GRADE, uContrast: Number.NaN } }))
+    h.post('parent', hostFrame(2, { grade: { ...GRADE, uWashes: 9 } }))
+    await h.until(() => h.of('ovs:host-drawn').length > 0 && h.of('ovs:host-drawn').at(-1).frame === 2)
+    expect(h.ops.some((o) => o[1] === 'grade')).toBe(false)
+    expect(h.of('ovs:host-error').filter((m) => m.effect === null)).toEqual([
+      { type: 'ovs:host-error', effect: null, message: expect.stringMatching(/colour values of frame 1/) },
+    ])
   })
 
   it('a lost context is rebuilt once (programs again, the picture again); lost again, it says so', async () => {
@@ -513,5 +574,181 @@ describe('the host page start', () => {
     for (const bad of [null, { ...ok, w: 0 }, { ...ok, h: 1.5 }, { ...ok, fps: 0 }, { ...ok, input: 'socket' }, { ...ok, effects: [{ url: 1 }] }]) {
       expect(configProblem(bad), JSON.stringify(bad)).not.toBeNull()
     }
+  })
+})
+
+const GRADE = {
+  uExposure: 0.5,
+  uContrast: 0,
+  uSaturation: 0,
+  uTemperature: 0,
+  uVibrance: 0,
+  uWashColor: new Float32Array(12),
+  uWashAmount: new Float32Array(4),
+  uWashes: 0,
+}
+
+describe('gradeOf', () => {
+  it('takes finite numbers of the right count (arrays too), and nothing else', () => {
+    expect(gradeOf(GRADE)).toEqual(GRADE)
+    expect(gradeOf({ ...GRADE, uWashColor: Array(12).fill(0.5) })!.uWashColor).toEqual(new Float32Array(12).fill(0.5))
+    for (const bad of [null, { ...GRADE, uExposure: '1' }, { ...GRADE, uVibrance: Infinity }, { ...GRADE, uWashColor: new Float32Array(3) },
+      { ...GRADE, uWashAmount: [0, 0, 0, Number.NaN] }, { ...GRADE, uWashes: 1.5 }, { ...GRADE, uWashes: -1 }]) {
+      expect(gradeOf(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+})
+
+describe('video mode', () => {
+  const URL_ = 'http://127.0.0.1:1/media/__ovs__/mt/cache/proxies/a%20b.mp4'
+  async function ready() {
+    const h = host({ effects: [{ url: 'u0', specs: [num('a')] }], input: 'video' }, { source: { url: URL_ } })
+    h.load()
+    h.post(0, { type: 'ovs:fx-shader', index: 0, glsl: GLSL })
+    await h.until(() => h.of('ovs:host-ready').length > 0)
+    const v = h.w.document.querySelector('video') as W
+    return { h, v }
+  }
+  const has = (v: W, w: number, hh: number) => Object.assign(v, { _rs: 2, _vw: w, _vh: hh })
+
+  it("plays the clip's video muted and with CORS, and draws a paused frame once its seek has landed", async () => {
+    const { h, v } = await ready()
+    expect([v.crossOrigin, v.muted, v.getAttribute('src')]).toEqual(['anonymous', true, URL_])
+    has(v, 1080, 1920)
+    h.post('parent', hostFrame(5, { clock: { seek: 0.5, rate: 1, play: false } }))
+    await sleep(20)
+    expect(h.videoCalls).toContainEqual(['seek', 0.5])
+    expect(h.of('ovs:host-drawn')).toHaveLength(0)
+    v.dispatchEvent(new h.w.Event('seeked'))
+    await h.until(() => h.of('ovs:host-drawn').length > 0)
+    expect(h.of('ovs:host-drawn')).toEqual([{ type: 'ovs:host-drawn', frame: 5, time: 0.5, picture: { w: 1080, h: 1920 } }])
+    expect(h.ops).toContainEqual(['p0', 'load', 'video', 1080, 1920])
+  })
+
+  it('a frame wanted before the video has loaded is drawn once it has, with the latest values', async () => {
+    const { h, v } = await ready()
+    h.post('parent', hostFrame(1))
+    h.post('parent', hostFrame(2))
+    await sleep(20)
+    expect(h.of('ovs:host-drawn')).toHaveLength(0)
+    has(v, 640, 360)
+    v.dispatchEvent(new h.w.Event('loadeddata'))
+    await h.until(() => h.of('ovs:host-drawn').length > 0)
+    expect(h.of('ovs:host-drawn').map((m) => m.frame)).toEqual([2])
+    expect(h.ops).toContainEqual(['p0', 'shader', 0, { a: 2 }])
+  })
+
+  it("playing: each new video frame is drawn with the latest values, not each message", async () => {
+    const { h, v } = await ready()
+    has(v, 640, 360)
+    h.post('parent', hostFrame(1, { clock: { rate: 2, play: true } }))
+    h.post('parent', hostFrame(2, { clock: { rate: 2, play: true } }))
+    await sleep(20)
+    expect(h.videoCalls.filter((c) => c[0] === 'play' || c[0] === 'rate')).toEqual([['rate', 2], ['play']])
+    expect(h.of('ovs:host-drawn')).toHaveLength(0)
+    v._vfc()
+    await h.until(() => h.of('ovs:host-drawn').length > 0)
+    expect(h.of('ovs:host-drawn').map((m) => m.frame)).toEqual([2])
+    // It asks for the next video frame again.
+    expect(typeof v._vfc).toBe('function')
+    h.post('parent', hostFrame(3, { clock: { rate: 2, play: false } }))
+    await h.until(() => h.of('ovs:host-drawn').length > 1)
+    expect(h.videoCalls.at(-1)).toEqual(['pause'])
+  })
+
+  it('lets the video go when disposed', async () => {
+    const { h, v } = await ready()
+    h.handle.dispose()
+    expect(v.isConnected).toBe(false)
+    expect(v.hasAttribute('src')).toBe(false)
+  })
+})
+
+describe('the render start (window.__OVS_EFFECT_HOST__)', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const RENDER = { w: 8, h: 4, fps: 10, input: 'socket', socketUrl: 'ws://127.0.0.1:9/tok', holdTimeoutMs: 200, effects: [{ url: 'u0', specs: [] }] }
+
+  it('takes the config and the WebSocket before anything else runs, and leaves neither for pages to change', async () => {
+    const dom = new JSDOM('<!doctype html><html><body></body></html>')
+    const w = dom.window as W
+    FakeSocket.last = null
+    w.WebSocket = FakeSocket
+    w.__OVS_EFFECT_HOST__ = JSON.parse(JSON.stringify(RENDER))
+    const ops: Op[] = []
+    effectHostMain(w, { painter: () => fakePainter(ops) })
+    expect(w.__OVS_EFFECT_HOST__).toBeUndefined()
+    expect(() => {
+      w.__OVS_EFFECT_HOST__ = { ...RENDER, socketUrl: 'ws://evil/' }
+    }).toThrow()
+    w.WebSocket = class {
+      constructor() {
+        throw new Error('replaced')
+      }
+    }
+    await new Promise((r) => w.document.addEventListener('DOMContentLoaded', r))
+    const f = w.document.querySelector('iframe') as HTMLIFrameElement
+    expect(f.getAttribute('src')).toBe('u0')
+    const ev = new w.MessageEvent('message', { data: { type: 'ovs:fx-shader', index: 0, glsl: GLSL } })
+    Object.defineProperty(ev, 'source', { value: f.contentWindow })
+    w.dispatchEvent(ev)
+    const end = Date.now() + 2000
+    while (!FakeSocket.last && Date.now() < end) await sleep(2)
+    expect(FakeSocket.last!.url).toBe('ws://127.0.0.1:9/tok')
+  })
+
+  it('a render config it cannot run is said on the console, and nothing starts', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (const [bad, why] of [
+      [{ ...RENDER, socketUrl: undefined }, /socketUrl/],
+      [{ ...RENDER, socketUrl: 'http://x/' }, /socketUrl/],
+      [{ ...RENDER, input: 'bitmap' }, /socket/],
+      [{ ...RENDER, holdTimeoutMs: -1 }, /holdTimeoutMs/],
+    ] as const) {
+      err.mockClear()
+      const w = new JSDOM('<!doctype html><html><body></body></html>').window as W
+      w.__OVS_EFFECT_HOST__ = bad
+      effectHostMain(w, { painter: () => fakePainter([]) })
+      await new Promise((r) => w.document.addEventListener('DOMContentLoaded', r))
+      expect(err, JSON.stringify(bad)).toHaveBeenCalledWith(expect.stringMatching(why))
+      expect(w.document.querySelectorAll('iframe')).toHaveLength(0)
+    }
+  })
+})
+
+describe('the socket says why it failed', () => {
+  afterEach(() => vi.restoreAllMocks())
+  async function connecting(WebSocket?: unknown) {
+    FakeSocket.last = null
+    const h = host({ effects: [{ url: 'u0', specs: [] }], input: 'socket', socketUrl: 'ws://127.0.0.1:9/tok' }, { WebSocket })
+    h.load()
+    h.post(0, { type: 'ovs:fx-shader', index: 0, glsl: GLSL })
+    await h.handle.ready
+    return h
+  }
+
+  it('a socket that cannot be opened', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await connecting(class {
+      constructor() {
+        throw new Error('blocked by policy')
+      }
+    })
+    await sleep(10)
+    expect(err).toHaveBeenCalledWith(expect.stringMatching(/ws:\/\/127\.0\.0\.1:9\/tok: blocked by policy/))
+  })
+
+  it('a socket that fails or closes before its time; a normal close is quiet', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await connecting()
+    await sleep(10)
+    const ws = FakeSocket.last! as FakeSocket & { onerror: () => void; onclose: (e: unknown) => void }
+    ws.onclose({ code: 1000, reason: '' })
+    expect(err).not.toHaveBeenCalled()
+    ws.onerror()
+    ws.onclose({ code: 1006, reason: 'gone' })
+    expect(err.mock.calls.map((c) => c[0])).toEqual([
+      expect.stringMatching(/socket ws:\/\/127\.0\.0\.1:9\/tok failed/),
+      expect.stringMatching(/closed \(code 1006: gone\)/),
+    ])
   })
 })

@@ -23,7 +23,7 @@ function page(script = '', { stallRaf = false } = {}) {
   const sent: Sent[] = []
   const parent = { postMessage: (data: unknown, origin: string, transfer?: unknown[]) => sent.push({ data, origin, transfer }) }
   // jsdom has no ImageBitmap: a stand-in that remembers what it was made of.
-  w.createImageBitmap = async (source: unknown) => ({ of: source, close() {} })
+  w.createImageBitmap = async (source: unknown, opts?: unknown) => ({ of: source, ...(opts ? { opts } : {}), close() {} })
   w.__OVS_CONFIG__ = { holdTimeoutMs: 2000 }
   installEffectRuntime(w, { parent })
   if (script) w.eval(script)
@@ -113,7 +113,7 @@ describe('a free-form page', () => {
     await p.until(() => p.of('ovs:fx-drawn').length > 0)
     expect(p.w.log).toEqual([[4, 4, 0.4, 2, 0.4, 'in4']])
     const drawn = p.of('ovs:fx-drawn')[0]!
-    expect(drawn.data).toEqual({ type: 'ovs:fx-drawn', index: 0, frame: 4, output: { of: out, close: expect.any(Function) } })
+    expect(drawn.data).toEqual({ type: 'ovs:fx-drawn', index: 0, frame: 4, output: { of: out, opts: { premultiplyAlpha: 'none' }, close: expect.any(Function) } })
     expect(drawn.origin).toBe('*')
     expect(drawn.transfer).toEqual([drawn.data.output])
 

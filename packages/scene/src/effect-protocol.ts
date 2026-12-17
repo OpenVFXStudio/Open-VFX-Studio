@@ -55,7 +55,7 @@ export interface EffectFrameIn {
   input: ImageBitmap
 }
 
-/** Page → host: the frame drawn, `ovs.output` as a bitmap (transferred). */
+/** Page → host: the frame drawn, `ovs.output` as a bitmap (transferred), made with `premultiplyAlpha: 'none'`. */
 export interface EffectFrameOut {
   type: 'ovs:fx-drawn'
   index: number
@@ -151,7 +151,9 @@ export interface HostInit {
 
 /**
  * Studio → host, per frame wanted: as `EffectFrameIn` with `props` per effect (by index), the grade uniforms (no grade
- * pass without), in bitmap mode a new picture (transferred; frames without one reuse the last), in video mode how the
+ * pass without), in bitmap mode a new picture (transferred; frames without one reuse the last; made with
+ * `createImageBitmap(el, {premultiplyAlpha: 'none'})`, since WebGL uploads a bitmap as it was made and a premultiplied
+ * one would come out darker where it is see-through), in video mode how the
  * video moves: seek to `seek` seconds, play at `rate` or stay paused. Paused, the host draws once the video has the
  * frame; playing, it draws each new video frame with the latest values.
  */

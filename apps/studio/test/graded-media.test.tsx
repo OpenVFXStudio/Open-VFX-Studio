@@ -1,10 +1,11 @@
 // The preview grades a clip's colour and draws its flash through one WebGL shader (grade.frag), keeping the plain
 // <video> in place (invisible) for its clock and sound. WebGL is mocked: jsdom has none.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { Preview } from '../src/preview/Preview'
-import { GradedMedia } from '../src/preview/GradedMedia'
+import { GradedMedia, type GradeUniforms } from '../src/preview/GradedMedia'
+import type { HostGrade } from '../../../packages/scene/src/effect-protocol'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
@@ -239,5 +240,12 @@ describe('GradedMedia', () => {
     await waitFor(() => expect(container.querySelector('canvas')).toBeNull())
     expect(container.querySelectorAll('video')[0]).toBe(before)
     expect(before.style.opacity).toBe('')
+  })
+})
+
+// The effect host's grade pass (packages/scene effect-host) takes these uniforms as the studio makes them.
+describe('the effect host grades with the same uniforms', () => {
+  it('HostGrade is GradeUniforms', () => {
+    expectTypeOf<HostGrade>().toEqualTypeOf<GradeUniforms>()
   })
 })

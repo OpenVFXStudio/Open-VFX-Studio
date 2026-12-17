@@ -149,7 +149,9 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
     if (frameError !== null) return frameFailed(frameError, m.frame)
     let bitmap: ImageBitmap
     try {
-      bitmap = await win.createImageBitmap(output)
+      // Straight alpha, as the host's WebGL reads it (it uploads a bitmap as it was made): a premultiplied one would
+      // have its colours multiplied by alpha twice.
+      bitmap = await win.createImageBitmap(output, { premultiplyAlpha: 'none' })
     } catch (e) {
       return frameFailed(messageOf(e), m.frame)
     }

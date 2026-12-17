@@ -13,12 +13,8 @@
 // answered the last, so the page never replaces a waiting frame (which it would not answer); a page that does not
 // answer in time fails that frame and gets no frame until its late answer comes (and is let go).
 //
-// Pictures in the context keep one orientation: a texture's row 0 is the picture's top row (as texImage2D puts it for
-// bytes, video and bitmaps alike), so passes between framebuffers need no flips, `ovs_uv` (0,0) is the top left, and
-// `readPixels` of the last framebuffer gives rows top-down as the pump wants them. Only a draw onto the canvas (to show
-// it, or to make a bitmap of it) flips, since a canvas shows its row 0 at the bottom.
+// The WebGL side (`Painter`, `createGlPainter`) is in effect-gl.ts.
 import {
-  shaderPrelude,
   uniformValues,
   type EffectFrameIn,
   type HostConfig,
@@ -30,8 +26,10 @@ import {
   type HostReady,
   type SettingSpec,
   type SocketError,
-  type UniformValue,
 } from './effect-protocol'
+import { createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
+
+export { fitRect, pageLog, createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any
@@ -44,20 +42,6 @@ export const ANSWER_GRACE_MS = 5_000
 const SEEK_WAIT_MS = 5_000
 
 // ---- pure parts ---------------------------------------------------------------------------------------------------
-
-export interface Picture {
-  w: number
-  h: number
-}
-
-/** Where a `picture` lands in a `w×h` frame: fitted whole (contain) and centred; fractions kept. */
-export function fitRect(picture: Picture, w: number, h: number): { x: number; y: number; w: number; h: number } {
-  if (!(picture.w > 0 && picture.h > 0)) return { x: 0, y: 0, w, h }
-  const s = Math.min(w / picture.w, h / picture.h)
-  const fw = picture.w * s
-  const fh = picture.h * s
-  return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh }
-}
 
 /** What each effect of the chain turned out to be once its page answered (pending: not yet). */
 export type PageForm = 'pending' | 'shader' | 'free' | 'failed'
@@ -114,11 +98,6 @@ export function readSocketHeader(text: string, effects: number): HeaderRead {
   return { ok: true, frame: v.f as number, time: v.t as number, sourceFrame: v.sf as number, props }
 }
 
-/** A compile log with its line numbers (`0:<line>`) counted from the page's own GLSL, not the prelude before it. */
-export function pageLog(log: string, preludeLines: number): string {
-  return log.replace(/\b0:(\d+)/g, (m, n: string) => (Number(n) > preludeLines ? `0:${Number(n) - preludeLines}` : m))
-}
-
 const messageOf = (e: unknown): string =>
   typeof e === 'object' && e !== null && typeof (e as Error).message === 'string' ? (e as Error).message : String(e)
 
@@ -127,320 +106,6 @@ const close = (b: unknown) => {
     ;(b as { close?: () => void } | null)?.close?.()
   } catch {
     /* already closed */
-  }
-}
-
-// ---- the GL side --------------------------------------------------------------------------------------------------
-
-/** A picture for the chain: the pump's bytes (rows top-down), the clip's video, or a bitmap the studio posted. */
-export type Source =
-  | { kind: 'bytes'; data: Uint8Array; w: number; h: number }
-  | { kind: 'video'; el: HTMLVideoElement; w: number; h: number }
-  | { kind: 'bitmap'; bitmap: ImageBitmap; w: number; h: number }
-
-/** The host's WebGL side (one context); the host drives it. Tests give a fake, since jsdom has no WebGL. */
-export interface Painter {
-  /** Builds effect `index`'s program from the page's GLSL with `shaderPrelude(specs)` first: the log (page lines) or null. */
-  addShader(index: number, glsl: string, specs: readonly SettingSpec[]): string | null
-  /** Builds the grade pass from grade.frag: the log or null. */
-  setGrade(frag: string): string | null
-  /** Makes `source`, fitted into the frame, the current picture. */
-  load(source: Source): void
-  /** Runs effect `index`'s program on the current picture. */
-  shader(index: number, uniforms: UniformValue[], at: { frame: number; time: number }): void
-  /** The current picture as a bitmap (for a free-form page). */
-  toBitmap(): Promise<ImageBitmap>
-  /** Makes a page's output the current picture (stretched to the frame if it is another size). */
-  fromBitmap(bitmap: ImageBitmap): void
-  /** The grade pass on the current picture. */
-  grade(u: HostGrade): void
-  /** Shows the current picture on the host's canvas (studio). */
-  present(): Promise<void>
-  /** The current picture's bytes, rows top-down (socket). */
-  read(out: Uint8Array): void
-  /** True once the context is lost. */
-  lost(): boolean
-  /** Frees the GL objects and gives the context back. */
-  dispose(): void
-}
-
-const ATTRS: WebGLContextAttributes = { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false }
-
-/** The quad's vertex shader for effect programs: `ovs_uv` is the frame's (0,0) top left (row 0 = top, see above). */
-const VERT = `#version 300 es
-in vec2 aPos;
-out vec2 ovs_uv;
-void main() {
-  ovs_uv = aPos * 0.5 + 0.5;
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}
-`
-
-/** Draws `uSrc` into the box `uRect` (pixels, from the top left) of a `uSize` frame, transparent around; `uFlip` for
- * a draw onto the canvas. One program fits the source, shows the result and stretches an odd-sized page output. */
-const COPY_FRAG = `#version 300 es
-precision highp float;
-uniform sampler2D uSrc;
-uniform vec4 uRect;
-uniform vec2 uSize;
-uniform bool uFlip;
-in vec2 ovs_uv;
-out vec4 color;
-void main() {
-  vec2 uv = vec2(ovs_uv.x, uFlip ? 1.0 - ovs_uv.y : ovs_uv.y);
-  vec2 s = (uv * uSize - uRect.xy) / uRect.zw;
-  color = (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) ? vec4(0.0) : texture(uSrc, s);
-}
-`
-
-/** grade.frag is GLSL ES 1.00 (it runs on WebGL 1 too): its vertex shader, `vUv` (0,0) the top left. */
-const GRADE_VERT =
-  'attribute vec2 aPos; varying vec2 vUv; void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }'
-
-const GRADE_UNIFORMS = ['uImage', 'uExposure', 'uContrast', 'uSaturation', 'uTemperature', 'uVibrance', 'uWashColor', 'uWashAmount', 'uWashes'] as const
-
-/**
- * The real painter: a WebGL2 context on an OffscreenCanvas (`w×h`), two ping-pong RGBA8 textures with framebuffers,
- * the source in a texture of its own size. `visible` (studio) shows each result through a `bitmaprenderer` context,
- * so a frame half through its chain (a free-form page's input is drawn onto the GL canvas) is never shown. Null when
- * there is no WebGL2.
- */
-export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCanvasElement | null): Painter | null {
-  const offscreen = typeof win.OffscreenCanvas === 'function'
-  const canvas: OffscreenCanvas | HTMLCanvasElement = offscreen ? new win.OffscreenCanvas(w, h) : win.document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  let gl: WebGL2RenderingContext | null = null
-  try {
-    gl = canvas.getContext('webgl2', ATTRS) as WebGL2RenderingContext | null
-  } catch {
-    gl = null
-  }
-  if (!gl) return null
-  const g = gl
-  let lostEvent = false
-  ;(canvas as EventTarget).addEventListener('webglcontextlost', () => {
-    lostEvent = true
-  })
-  const shown = (visible?.getContext('bitmaprenderer') ?? null) as ImageBitmapRenderingContext | null
-
-  // The pictures' own levels and alpha: no colour conversion, no premultiplying, no flips.
-  g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false)
-  g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-  g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE)
-  g.pixelStorei(g.UNPACK_ALIGNMENT, 1)
-  g.pixelStorei(g.PACK_ALIGNMENT, 1)
-
-  const shaders: WebGLShader[] = []
-  const programs: WebGLProgram[] = []
-  /** A program of two shaders, `aPos` at location 0; the fragment shader's (or link) log when it does not build. */
-  const program = (vs: string, fs: string): { prog: WebGLProgram } | { error: string } => {
-    const make = (type: number, src: string): WebGLShader | string => {
-      const s = g.createShader(type)
-      if (!s) return 'the shader could not be made (the context may be lost)'
-      shaders.push(s)
-      g.shaderSource(s, src)
-      g.compileShader(s)
-      return g.getShaderParameter(s, g.COMPILE_STATUS) ? s : g.getShaderInfoLog(s) || 'the shader did not compile'
-    }
-    const v = make(g.VERTEX_SHADER, vs)
-    if (typeof v === 'string') return { error: v }
-    const f = make(g.FRAGMENT_SHADER, fs)
-    if (typeof f === 'string') return { error: f }
-    const prog = g.createProgram()
-    if (!prog) return { error: 'the program could not be made (the context may be lost)' }
-    programs.push(prog)
-    g.attachShader(prog, v)
-    g.attachShader(prog, f)
-    g.bindAttribLocation(prog, 0, 'aPos')
-    g.linkProgram(prog)
-    if (!g.getProgramParameter(prog, g.LINK_STATUS)) return { error: g.getProgramInfoLog(prog) || 'the program did not link' }
-    return { prog }
-  }
-  const locations = (prog: WebGLProgram, names: readonly string[]) =>
-    new Map(names.map((n) => [n, g.getUniformLocation(prog, n)] as const))
-
-  const vao = g.createVertexArray()
-  g.bindVertexArray(vao)
-  const quad = g.createBuffer()
-  g.bindBuffer(g.ARRAY_BUFFER, quad)
-  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW)
-  g.enableVertexAttribArray(0)
-  g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0)
-
-  const texture = (): WebGLTexture => {
-    const t = g.createTexture()!
-    g.bindTexture(g.TEXTURE_2D, t)
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR)
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR)
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE)
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE)
-    return t
-  }
-  const filter = (t: WebGLTexture, exact: boolean) => {
-    g.bindTexture(g.TEXTURE_2D, t)
-    const f = exact ? g.NEAREST : g.LINEAR
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, f)
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, f)
-  }
-  /** The source picture at its own size, and a page output of another size. */
-  const src = texture()
-  const scratch = texture()
-  let srcSize: Picture = { w: 0, h: 0 }
-  const ping = [texture(), texture()] as const
-  const fbo = ping.map((t) => {
-    g.bindTexture(g.TEXTURE_2D, t)
-    g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, w, h)
-    const f = g.createFramebuffer()!
-    g.bindFramebuffer(g.FRAMEBUFFER, f)
-    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0)
-    return f
-  })
-  /** Which ping texture holds the current picture. */
-  let cur = 0
-
-  const copyBuilt = program(VERT, COPY_FRAG)
-  if ('error' in copyBuilt) {
-    console.warn('effect host: the copy pass did not build:', copyBuilt.error)
-    return null
-  }
-  const copyProg = copyBuilt.prog
-  const copyLoc = locations(copyProg, ['uSrc', 'uRect', 'uSize', 'uFlip'])
-
-  /** Draws with `prog` (its uniforms already set) reading `input` into `target` (null: the canvas). */
-  const pass = (prog: WebGLProgram, input: WebGLTexture, target: WebGLFramebuffer | null) => {
-    g.bindFramebuffer(g.FRAMEBUFFER, target)
-    g.viewport(0, 0, w, h)
-    g.useProgram(prog)
-    g.activeTexture(g.TEXTURE0)
-    g.bindTexture(g.TEXTURE_2D, input)
-    g.bindVertexArray(vao)
-    g.drawArrays(g.TRIANGLE_STRIP, 0, 4)
-  }
-  const copy = (input: WebGLTexture, rect: { x: number; y: number; w: number; h: number }, flip: boolean, target: WebGLFramebuffer | null) => {
-    g.useProgram(copyProg)
-    g.uniform1i(copyLoc.get('uSrc')!, 0)
-    g.uniform4f(copyLoc.get('uRect')!, rect.x, rect.y, rect.w, rect.h)
-    g.uniform2f(copyLoc.get('uSize')!, w, h)
-    g.uniform1i(copyLoc.get('uFlip')!, flip ? 1 : 0)
-    pass(copyProg, input, target)
-  }
-  const full = { x: 0, y: 0, w, h }
-  /** Into the other ping texture: `draw` writes it, and it becomes the current picture. */
-  const step = (draw: (target: WebGLFramebuffer) => void) => {
-    const next = 1 - cur
-    draw(fbo[next]!)
-    cur = next
-  }
-
-  const steps = new Map<number, { prog: WebGLProgram; loc: Map<string, WebGLUniformLocation | null> }>()
-  let grade: { prog: WebGLProgram; loc: Map<string, WebGLUniformLocation | null> } | null = null
-
-  const toBitmap = async (): Promise<ImageBitmap> => {
-    copy(ping[cur]!, full, true, null)
-    return offscreen ? (canvas as OffscreenCanvas).transferToImageBitmap() : win.createImageBitmap(canvas)
-  }
-
-  return {
-    addShader(index, glsl, specs) {
-      const prelude = shaderPrelude(specs)
-      const built = program(VERT, prelude + glsl)
-      if ('error' in built) return pageLog(built.error, prelude.split('\n').length - 1)
-      const names = ['ovs_input', 'ovs_size', 'ovs_time', 'ovs_frame', ...specs.map((s) => s.name)]
-      steps.set(index, { prog: built.prog, loc: locations(built.prog, names) })
-      return null
-    },
-    setGrade(frag) {
-      const built = program(GRADE_VERT, frag)
-      if ('error' in built) return built.error
-      grade = { prog: built.prog, loc: locations(built.prog, GRADE_UNIFORMS) }
-      return null
-    },
-    load(source) {
-      g.bindTexture(g.TEXTURE_2D, src)
-      if (source.kind === 'bytes') {
-        if (srcSize.w === source.w && srcSize.h === source.h) {
-          g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, source.w, source.h, g.RGBA, g.UNSIGNED_BYTE, source.data)
-        } else {
-          g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, source.w, source.h, 0, g.RGBA, g.UNSIGNED_BYTE, source.data)
-        }
-      } else {
-        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, source.kind === 'video' ? source.el : source.bitmap)
-      }
-      srcSize = { w: source.w, h: source.h }
-      // A picture of the frame's size is copied texel for texel.
-      filter(src, source.w === w && source.h === h)
-      step((t) => copy(src, fitRect(srcSize, w, h), false, t))
-    },
-    shader(index, uniforms, at) {
-      const s = steps.get(index)
-      if (!s) return
-      g.useProgram(s.prog)
-      const set = (name: string, f: (l: WebGLUniformLocation) => void) => {
-        const l = s.loc.get(name)
-        if (l) f(l)
-      }
-      set('ovs_input', (l) => g.uniform1i(l, 0))
-      set('ovs_size', (l) => g.uniform2f(l, w, h))
-      set('ovs_time', (l) => g.uniform1f(l, at.time))
-      set('ovs_frame', (l) => g.uniform1f(l, at.frame))
-      for (const u of uniforms) {
-        set(u.name, (l) => {
-          if (u.type === 'float') g.uniform1f(l, u.value as number)
-          else if (u.type === 'bool') g.uniform1i(l, u.value ? 1 : 0)
-          else if (u.type === 'int') g.uniform1i(l, u.value as number)
-          else g.uniform3f(l, ...(u.value as [number, number, number]))
-        })
-      }
-      step((t) => pass(s.prog, ping[cur]!, t))
-    },
-    toBitmap,
-    fromBitmap(bitmap) {
-      if (bitmap.width === w && bitmap.height === h) {
-        const next = 1 - cur
-        g.bindTexture(g.TEXTURE_2D, ping[next]!)
-        g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, bitmap)
-        cur = next
-      } else {
-        g.bindTexture(g.TEXTURE_2D, scratch)
-        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, bitmap)
-        step((t) => copy(scratch, full, false, t))
-      }
-    },
-    grade(u) {
-      if (!grade) return
-      const { prog, loc } = grade
-      g.useProgram(prog)
-      g.uniform1i(loc.get('uImage') ?? null, 0)
-      g.uniform1f(loc.get('uExposure') ?? null, u.uExposure)
-      g.uniform1f(loc.get('uContrast') ?? null, u.uContrast)
-      g.uniform1f(loc.get('uSaturation') ?? null, u.uSaturation)
-      g.uniform1f(loc.get('uTemperature') ?? null, u.uTemperature)
-      g.uniform1f(loc.get('uVibrance') ?? null, u.uVibrance)
-      g.uniform3fv(loc.get('uWashColor') ?? null, u.uWashColor)
-      g.uniform1fv(loc.get('uWashAmount') ?? null, u.uWashAmount)
-      g.uniform1i(loc.get('uWashes') ?? null, u.uWashes)
-      step((t) => pass(prog, ping[cur]!, t))
-    },
-    async present() {
-      if (!shown) return
-      shown.transferFromImageBitmap(await toBitmap())
-    },
-    read(out) {
-      g.bindFramebuffer(g.FRAMEBUFFER, fbo[cur]!)
-      g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, out)
-    },
-    lost: () => lostEvent || g.isContextLost(),
-    dispose() {
-      for (const t of [src, scratch, ...ping]) g.deleteTexture(t)
-      for (const f of fbo) g.deleteFramebuffer(f)
-      for (const p of programs) g.deleteProgram(p)
-      for (const s of shaders) g.deleteShader(s)
-      g.deleteBuffer(quad)
-      g.deleteVertexArray(vao)
-      // Given back at once: Chromium holds only a few contexts per page (GradedMedia's lesson).
-      ;(g.getExtension('WEBGL_lose_context') as WEBGL_lose_context | null)?.loseContext()
-    },
   }
 }
 
@@ -500,7 +165,10 @@ const LOST = Symbol('lost')
  * Starts a host for `cfg` in `win`: loads each effect's page in a hidden child iframe, and, once they have answered,
  * connects to the pump (socket mode) or tells the studio it is ready (studio mode).
  */
-export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions = {}): HostHandle {
+export function startEffectHost(win: Win, given: HostConfig, options: HostOptions = {}): HostHandle {
+  // Taken now, as they are: nothing the pages or later scripts do to the config or the window's WebSocket counts.
+  const cfg: HostConfig = JSON.parse(JSON.stringify(given))
+  const Ws: typeof WebSocket = options.WebSocket ?? win.WebSocket
   const W = cfg.w
   const H = cfg.h
   const studio = cfg.input !== 'socket'
@@ -617,8 +285,9 @@ export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions 
     const frame = doc.createElement('iframe')
     const page: Page = { index, specs: effect.specs, frame, win: null, form: 'pending', glsl: null, failure: null, busy: null, settle }
     pages.push(page)
-    // Not sandboxed here: in the render it shares the host's origin (its own files load as the scene's); in the
-    // studio it inherits the host's sandbox.
+    // Sandboxed (an opaque origin) in the render too, as in the studio, where it also inherits the host's sandbox:
+    // a page cannot reach into the host, its config or its socket.
+    frame.setAttribute('sandbox', 'allow-scripts')
     frame.setAttribute('aria-hidden', 'true')
     frame.tabIndex = -1
     frame.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;pointer-events:none'
@@ -678,6 +347,9 @@ export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions 
   }
 
   /** Sends page `page` the current picture and waits for its answer: null when drawn, else why not. */
+  // A free-form step goes through 8-bit bitmaps and the page's own canvas (premultiplied inside a 2D one): where the
+  // picture is see-through it may land up to one visible level off, in the render too. Only chains of shader-form
+  // effects are byte-exact (ruling, Task 6 review).
   const freeStep = async (page: Page, p: Painter, meta: Meta): Promise<string | null> => {
     if (page.busy) return `the effect page is still drawing frame ${page.busy.frame}`
     const input = await p.toBitmap()
@@ -767,10 +439,21 @@ export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions 
   // ---- socket mode: the render's pump -------------------------------------------------------------------------
   let ws: WebSocket | null = null
   const connect = () => {
-    const Ws: typeof WebSocket = options.WebSocket ?? win.WebSocket
-    const sock = new Ws(cfg.socketUrl ?? '')
+    const url = cfg.socketUrl ?? ''
+    let sock: WebSocket
+    try {
+      sock = new Ws(url)
+    } catch (e) {
+      return console.error(`effect host: could not open the pump's socket ${url}: ${messageOf(e)}`)
+    }
     ws = sock
     sock.binaryType = 'arraybuffer'
+    sock.onerror = () => console.error(`effect host: the pump's socket ${url} failed`)
+    sock.onclose = (e: CloseEvent) => {
+      if (!disposed && e.code !== 1000) {
+        console.error(`effect host: the pump's socket closed (code ${e.code}${e.reason ? `: ${e.reason}` : ''})`)
+      }
+    }
     const refuse = (effect: number | null, error: string) => sock.send(JSON.stringify({ error, effect } satisfies SocketError))
     /** The header of the next pixels (or why it could not be read). */
     let header: HeaderRead | null = null
@@ -879,6 +562,7 @@ export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions 
     if (typeof v.requestVideoFrameCallback === 'function') frameCb = v.requestVideoFrameCallback(onVideoFrame)
   }
 
+  let badGradeSaid = false
   const onStudio = (m: Record<string, unknown>) => {
     if (m.type !== 'ovs:host-frame') return
     const f = m as unknown as HostFrame
@@ -888,7 +572,11 @@ export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions 
       time: typeof f.time === 'number' ? f.time : f.frame / cfg.fps,
       sourceFrame: typeof f.sourceFrame === 'number' ? f.sourceFrame : f.frame,
       props: Array.isArray(f.props) ? f.props.map((p) => (isRecord(p) ? p : {})) : [],
-      grade: isRecord(f.grade) ? f.grade : undefined,
+      grade: f.grade === undefined ? undefined : (gradeOf(f.grade) ?? undefined),
+    }
+    if (f.grade !== undefined && !meta.grade && !badGradeSaid) {
+      badGradeSaid = true
+      report(null, `the colour values of frame ${f.frame} are not valid (each a finite number, ${MAX_WASHES} washes): drawn without colour`)
     }
     latest = meta
     if (f.bitmap) {
@@ -969,39 +657,91 @@ export function startEffectHost(win: Win, cfg: HostConfig, options: HostOptions 
 
 /**
  * The host page's start (effect-host-entry.ts). The render puts its `HostConfig` on the page as
- * `window.__OVS_EFFECT_HOST__` before this script; the studio posts `ovs:host-init` instead.
+ * `window.__OVS_EFFECT_HOST__` before this script (taken and removed from the window at once); the studio posts
+ * `ovs:host-init` instead. A config the host cannot run is said (console in the render, `ovs:host-error` to the studio)
+ * and nothing starts. `options` is for tests.
  */
-export function effectHostMain(win: Win): void {
-  // The host puts its frames and canvas in the body: a script in the head waits for it.
-  if (win.document.readyState === 'loading') {
-    return void win.document.addEventListener('DOMContentLoaded', () => effectHostMain(win), { once: true })
-  }
-  const started = (h: HostHandle) => win.addEventListener('pagehide', () => h.dispose())
-  const given = win.__OVS_EFFECT_HOST__ as HostConfig | undefined
-  if (given) return started(startEffectHost(win, given))
-  const onInit = (e: MessageEvent) => {
-    const m = e.data as HostInit | null
-    if (e.source !== win.parent || !isRecord(m) || m.type !== 'ovs:host-init') return
-    win.removeEventListener('message', onInit)
-    const why = configProblem(m.config)
-    if (why !== null) {
-      win.parent.postMessage({ type: 'ovs:host-error', effect: null, message: why } satisfies HostError, '*')
-      return
+export function effectHostMain(win: Win, options: Omit<HostOptions, 'source'> = {}): void {
+  // The render's config and the WebSocket class, taken before anything else runs; the config gone from the window.
+  const given: unknown = win.__OVS_EFFECT_HOST__
+  options = { ...options, WebSocket: options.WebSocket ?? win.WebSocket }
+  if (given !== undefined) {
+    try {
+      delete win.__OVS_EFFECT_HOST__
+    } catch {
+      /* not deletable: shadowed below */
     }
-    started(startEffectHost(win, m.config, { source: m.source }))
+    Object.defineProperty(win, '__OVS_EFFECT_HOST__', { value: undefined, writable: false, configurable: false })
   }
-  win.addEventListener('message', onInit)
+  const go = () => {
+    const started = (h: HostHandle) => win.addEventListener('pagehide', () => h.dispose())
+    if (given !== undefined) {
+      const why = configProblem(given, 'render')
+      if (why !== null) return console.error(`effect host: ${why}`)
+      return started(startEffectHost(win, given as HostConfig, options))
+    }
+    const onInit = (e: MessageEvent) => {
+      const m = e.data as HostInit | null
+      if (e.source !== win.parent || !isRecord(m) || m.type !== 'ovs:host-init') return
+      win.removeEventListener('message', onInit)
+      const why = configProblem(m.config, 'studio')
+      if (why !== null) {
+        win.parent.postMessage({ type: 'ovs:host-error', effect: null, message: why } satisfies HostError, '*')
+        return
+      }
+      started(startEffectHost(win, m.config, { ...options, source: isRecord(m.source) && typeof m.source.url === 'string' ? { url: m.source.url } : undefined }))
+    }
+    win.addEventListener('message', onInit)
+  }
+  // The host puts its frames and canvas in the body: a script in the head waits for it.
+  if (win.document.readyState === 'loading') win.document.addEventListener('DOMContentLoaded', go, { once: true })
+  else go()
 }
 
-/** What is wrong with a studio's config, or null. */
-export function configProblem(c: unknown): string | null {
+/** What is wrong with a config from the render (socket) or the studio (video, bitmap), or null. */
+export function configProblem(c: unknown, from: 'render' | 'studio' = 'studio'): string | null {
   if (!isRecord(c)) return 'the host config is not an object'
   const size = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 16384
   if (!size(c.w) || !size(c.h)) return 'the host config needs a whole width and height (w, h)'
-  if (typeof c.fps !== 'number' || !(c.fps > 0)) return 'the host config needs a frame rate (fps)'
-  if (c.input !== 'video' && c.input !== 'bitmap') return 'the studio feeds a host by video or bitmap'
+  if (typeof c.fps !== 'number' || !Number.isFinite(c.fps) || !(c.fps > 0)) return 'the host config needs a frame rate (fps)'
+  if (from === 'render') {
+    if (c.input !== 'socket') return 'the render feeds a host by socket (input: "socket")'
+    if (typeof c.socketUrl !== 'string' || !/^wss?:\/\/./.test(c.socketUrl)) return "the host config needs the pump's socketUrl (ws://…)"
+  } else if (c.input !== 'video' && c.input !== 'bitmap') return 'the studio feeds a host by video or bitmap'
   if (!Array.isArray(c.effects) || !c.effects.every((e) => isRecord(e) && typeof e.url === 'string' && Array.isArray(e.specs))) {
     return 'the host config needs its effects as [{url, specs}]'
   }
+  if (c.holdTimeoutMs !== undefined && !(typeof c.holdTimeoutMs === 'number' && c.holdTimeoutMs > 0 && Number.isFinite(c.holdTimeoutMs))) {
+    return 'the host config\'s holdTimeoutMs is a number of milliseconds above 0'
+  }
+  if (c.grade !== undefined && !(isRecord(c.grade) && typeof c.grade.frag === 'string')) return "the host config's grade is {frag}"
   return null
+}
+
+/** How many washes the grade pass draws (grade.frag, GradedMedia's `MAX_WASHES`). */
+export const MAX_WASHES = 4
+
+/** A frame's grade uniforms when every one is a finite number of the right count (the arrays as Float32Array), else null. */
+export function gradeOf(g: unknown): HostGrade | null {
+  if (!isRecord(g)) return null
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+  for (const k of ['uExposure', 'uContrast', 'uSaturation', 'uTemperature', 'uVibrance'] as const) if (!num(g[k])) return null
+  const list = (v: unknown, n: number): Float32Array | null => {
+    const a = v instanceof Float32Array || Array.isArray(v) ? Array.from(v as ArrayLike<unknown>) : null
+    return a && a.length === n && a.every(num) ? new Float32Array(a as number[]) : null
+  }
+  const uWashColor = list(g.uWashColor, MAX_WASHES * 3)
+  const uWashAmount = list(g.uWashAmount, MAX_WASHES)
+  const washes = g.uWashes
+  if (!uWashColor || !uWashAmount || !(Number.isInteger(washes) && (washes as number) >= 0 && (washes as number) <= MAX_WASHES)) return null
+  return {
+    uExposure: g.uExposure as number,
+    uContrast: g.uContrast as number,
+    uSaturation: g.uSaturation as number,
+    uTemperature: g.uTemperature as number,
+    uVibrance: g.uVibrance as number,
+    uWashColor,
+    uWashAmount,
+    uWashes: washes as number,
+  }
 }
