@@ -50,7 +50,17 @@ describe('Preview', () => {
     expect(frame.getAttribute('src')).toBe(`/media/__ovs__/tok%20en/scenes/title.tsx?scene=1&duration=200&props=${encodeURIComponent(JSON.stringify({ title: 'Hi' }))}`)
     expect(screen.getByText('Hello')).toBeTruthy()
     // The seek runs in an effect that can land just after the videos mount.
-    await waitFor(() => expect(vids[0]!.currentTime).toBe(5))
+    await waitFor(() => expect(vids[0]!.currentTime).toBeCloseTo(5, 4))
+  })
+
+  it('a paused seek lands just inside its frame, never on its first instant', async () => {
+    // Chromium keeps a seek in whole microseconds, cut down, and a frame's time rounded: a seek to a frame's exact
+    // start (16 / 60 s) can land a microsecond before it and show the frame before.
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const v = container.querySelectorAll('video')[0]!
+    await waitFor(() => expect(v.currentTime).toBeGreaterThan(5))
+    expect(v.currentTime - 5).toBeLessThan(1e-4)
   })
 
   it("a file written inside a folder scene reloads that scene (its index.html, main.js, style.css)", () => {
@@ -365,7 +375,7 @@ describe('Preview', () => {
     const v = container.querySelector('video[src^="/media/cache/masked/k.webm"]') as HTMLVideoElement
     expect(v.getAttribute('src')).toBe('/media/cache/masked/k.webm?mt=tok%20en')
     // The masked file starts at the mask's first second: source 5 s plays at 1 s.
-    await waitFor(() => expect(v.currentTime).toBe(1))
+    await waitFor(() => expect(v.currentTime).toBeCloseTo(1, 4))
     expect(screen.queryByText('Preparing mask…')).toBeNull()
   })
 
@@ -499,14 +509,14 @@ describe('Preview', () => {
       const v = videoB(container)!
       // Not made yet: the original, at the frame under the playhead (50 frames in: source 330 - 1 - 50).
       expect(v.getAttribute('src')).toBe('/media/asset/b?variant=original&mt=tok%20en')
-      await waitFor(() => expect(v.currentTime).toBeCloseTo(279 / 30, 6))
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(279 / 30, 4))
       expect(asked[0]).toBe('/api/speed/reversed?asset=b&in=30&out=330')
       fireEvent.click(screen.getByTestId('btn-play'))
       const t0 = performance.now()
       for (let k = 1; k <= 6; k++) {
         act(() => void frames.shift()!(t0 + 34 * k))
         expect(useStudio.getState().playhead).toBe(150 + k)
-        expect(v.currentTime).toBeCloseTo((279 - k) / 30, 6)
+        expect(v.currentTime).toBeCloseTo((279 - k) / 30, 4)
       }
       expect(played.has(v)).toBe(false)
     })
@@ -517,7 +527,7 @@ describe('Preview', () => {
       vi.stubGlobal('requestAnimationFrame', () => 1)
       vi.stubGlobal('cancelAnimationFrame', () => undefined)
       const { container } = render(<Preview />)
-      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 6))
+      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 4))
       fireEvent.click(screen.getByTestId('btn-play'))
       await new Promise((r) => setTimeout(r, 1200))
       expect(played.has(videoB(container)!)).toBe(false)
@@ -534,7 +544,7 @@ describe('Preview', () => {
       resetSpeedMedia()
       withClipB(-1, { '/api/speed/reversed': { state: 'unavailable', message: 'no encoder' } })
       const { container } = render(<Preview />)
-      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 6))
+      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 4))
       expect(screen.queryByText('Preparing reverse…')).toBeNull()
       cleanup()
       resetSpeedMedia()
@@ -553,7 +563,7 @@ describe('Preview', () => {
       await waitFor(() => expect(videoB(container)?.getAttribute('src')).toBe('/media/cache/reversed/r%201.mp4?mt=tok%20en'))
       const v = videoB(container)!
       // Source 279 is the reversed file's frame 330 - 1 - 279 = 50.
-      await waitFor(() => expect(v.currentTime).toBeCloseTo(50 / 30, 6))
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(50 / 30, 4))
       // It plays forward at the clip's rate, with no sound of its own (the WAV carries it).
       fireEvent.click(screen.getByTestId('btn-play'))
       await waitFor(() => expect(played.has(v)).toBe(true))
@@ -604,7 +614,7 @@ describe('Preview', () => {
       await waitFor(() => expect(container.querySelector('audio')).toBeTruthy())
       const a = container.querySelector('audio')!
       expect(a.getAttribute('src')).toBe('/media/cache/speed/w.wav?mt=tok%20en')
-      await waitFor(() => expect(a.currentTime).toBeCloseTo(50 / 30, 6))
+      await waitFor(() => expect(a.currentTime).toBeCloseTo(50 / 30, 4))
       expect(asked.some((u) => u.startsWith(`/api/speed/sound?sequence=${encodeURIComponent(useStudio.getState().currentSequence!)}&item=clipB&speed=`))).toBe(true)
       await waitFor(() => expect(videoB(container)!.muted).toBe(true))
     })
@@ -687,12 +697,12 @@ describe('Preview', () => {
       const orig = vid('30-330')!
       const copy = vid('30-320')!
       // Source 279 is frame 50 of the original's reversed file and frame 40 of the copy's.
-      await waitFor(() => expect(orig.currentTime).toBeCloseTo(50 / 30, 6))
-      await waitFor(() => expect(copy.currentTime).toBeCloseTo(40 / 30, 6))
+      await waitFor(() => expect(orig.currentTime).toBeCloseTo(50 / 30, 4))
+      await waitFor(() => expect(copy.currentTime).toBeCloseTo(40 / 30, 4))
       fireEvent.click(screen.getByTestId('btn-play'))
       orig.currentTime = 52 / 30 // the original runs two frames ahead: source 277
       fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
-      await waitFor(() => expect(copy.currentTime).toBeCloseTo(42 / 30, 6))
+      await waitFor(() => expect(copy.currentTime).toBeCloseTo(42 / 30, 4))
     })
 
     it('a muted video whose sound is its WAV is kept within a frame of the playhead in timeline time', async () => {
@@ -702,25 +712,25 @@ describe('Preview', () => {
       await waitFor(() => expect(videoB(container)?.getAttribute('src')).toBe('/media/cache/reversed/h.mp4?mt=tok%20en'))
       const v = videoB(container)!
       // 50 frames in at half speed: source 330 - 25 - 1 = 304, frame 25 of the reversed file.
-      await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 6))
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 4))
       fireEvent.click(screen.getByTestId('btn-play'))
       // 0.1 s of a half-speed clip is 0.2 s of timeline: re-seeked.
       v.currentTime = 25 / 30 + 0.1
       fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
-      await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 6))
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 4))
     })
 
     it('a slowed clip playing its own sound is not re-seeked for a lag under 0.15 s of its media', async () => {
       withClipB(0.5)
       noClock()
       const { container } = render(<Preview />)
-      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(55 / 30, 6))
+      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(55 / 30, 4))
       const v = videoB(container)!
       fireEvent.click(screen.getByTestId('btn-play'))
       v.currentTime = 55 / 30 + 0.1
       fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
       await sleep(30)
-      expect(v.currentTime).toBeCloseTo(55 / 30 + 0.1, 6)
+      expect(v.currentTime).toBeCloseTo(55 / 30 + 0.1, 4)
     })
   })
 })

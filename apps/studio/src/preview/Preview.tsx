@@ -18,6 +18,9 @@ const MAX_RATE = 8
  *  kept inside them. */
 const MEDIA_RATE_MIN = 0.0625
 const MEDIA_RATE_MAX = 16
+/** A seek goes this far into its frame: Chromium keeps a seek in whole microseconds, cut down, and a frame's time
+ *  rounded, so a seek to a frame's exact start (16 / 60 s) can land just before it and show the frame before. */
+const SEEK_INTO_FRAME = 1e-5
 
 /** A project file served under /media with the media token. */
 const mediaUrl = (path: string, mt: string): string => `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`
@@ -172,7 +175,7 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
     // its speed WAV can be re-seeked without a click, so it is kept that close at any speed; media playing its own
     // sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag).
     const k = layer.type === 'video' && layer.speed?.wav ? layer.rate : Math.max(1, layer.rate)
-    if (playing ? needsResync(el.currentTime / k, play / k, fps) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = playing ? play : at
+    if (playing ? needsResync(el.currentTime / k, play / k, fps) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = (playing ? play : at) + SEEK_INTO_FRAME
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
     // the same source time (a copy has its original's time map), each through its own clock.
     const orig = playing && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
