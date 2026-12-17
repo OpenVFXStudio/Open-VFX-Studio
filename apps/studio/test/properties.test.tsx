@@ -205,6 +205,14 @@ describe('Properties section', () => {
     expect((screen.getByTestId('prop-x-next') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('a reversed clip keeps its keyed rows open all along it', () => {
+    // clipB reversed: start 100, source 329 down to 30; source f is timeline frame 429 - f.
+    patchItem('clipB', { speed: -1, speedFrom: 330, duration: 300, transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 300, v: 10 }] } } })
+    render(<PropertiesPanel />)
+    expect(field('x').disabled).toBe(false)
+    expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('a keyed value waits for the playhead to be on the clip; a plain one does not', () => {
     patchItem('clipB', { transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 120, v: 10 }] } } })
     useStudio.setState({ playhead: 20 })

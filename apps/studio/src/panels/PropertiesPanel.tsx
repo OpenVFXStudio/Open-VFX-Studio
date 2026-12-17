@@ -42,10 +42,16 @@ export function PropertiesPanel() {
 
   // Key times: at the playhead, and the ones the item shows on the timeline.
   const keyFrame = itemKeyFrame(item, playhead - item.start)
-  const range = { from: itemKeyFrame(item, 0), to: itemKeyFrame(item, itemEnd(item) - item.start - 1) }
+  // The key times of both ends, lowest first: a reversed clip's run backwards.
+  const ends = [itemKeyFrame(item, 0), itemKeyFrame(item, itemEnd(item) - item.start - 1)]
+  const range = { from: Math.min(...ends), to: Math.max(...ends) }
   const send = (patch: Record<string, unknown>) =>
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: seq.id, item: item.id, patch, expect: item.version } as Op])
-  const jump = (f: number) => useStudio.getState().setPlayhead(itemTimelineFrame(item, f))
+  // A key time the clip never shows (speed) has no frame to jump to.
+  const jump = (f: number) => {
+    const t = itemTimelineFrame(item, f)
+    if (t !== null) useStudio.getState().setPlayhead(t)
+  }
   // The rows' handlers act on this item at this version: the token tells a row when they change, so plain rows sit out
   // playback frames (KeyedRow is memoized) and read the playhead when their diamond is clicked.
   const edits = `${seq.id} ${item.id} ${item.version}`

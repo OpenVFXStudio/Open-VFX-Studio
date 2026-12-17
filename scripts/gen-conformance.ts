@@ -1317,8 +1317,44 @@ function resolves() {
   res(F, 'resolving a sequence id that does not exist is Invalid', project, [mk([])], { start: 0, end: 30 }, { sequence: 'ghost', want: 'Invalid' })
   res(F, 'a missing asset in an item outside the range is not an error', project, [mk([T('v', 'video', [vitem('c', 100, 30, { asset: 'ghost' })])])], { start: 0, end: 30 })
 
+  // Clip speed (stage 2): a clip with speed gives layers its map (cut = speedCut + the window's cut) and starts their
+  // source at the frame the map shows at the layer's first frame. Plan: Open-VFX-Studio-dev plans/2026-12-17-clip-speed.
+  {
+    const base = vitem('c', 10, 30, { asset: 'v2', in: 20, out: 50 })
+    const cases: Array<[string, Parameters<typeof withSpeed>[1]]> = [
+      ['a 0.5x clip', 0.5],
+      ['a 2x clip', 2],
+      ['a reversed clip', -1],
+      ['a reversed 0.5x clip', -0.5],
+      ['a ramped clip', { keys: [{ f: 0, v: 0.5 }, { f: 20, v: 2, ease: 'inOut' }] }],
+      ['a reversed ramped clip', { keys: [{ f: 5, v: -3 }, { f: 25, v: -0.25 }] }],
+    ]
+    for (const [name, speed] of cases) {
+      const c = speedClip(base, speed)
+      res(F, `${name} resolves with its map over its duration`, project, [mk([T('v', 'video', [c])])], { start: 0, end: 300 })
+      res(F, `${name} cut by the range starts at the frame shown there`, project, [mk([T('v', 'video', [c])])], { start: 17, end: 33 })
+    }
+    // A clip trimmed at its start carries speedCut; the window's cut adds to it.
+    const trimmed = speedClip(base, 0.5, 7)
+    res(F, 'a 0.5x clip trimmed at its start adds its speedCut', project, [mk([T('v', 'video', [trimmed])])], { start: 0, end: 300 })
+    res(F, 'a 0.5x clip trimmed at its start and cut by the range', project, [mk([T('v', 'video', [trimmed])])], { start: 20, end: 40 })
+    res(F, 'a 0.5x clip inside a nested sequence', project, [
+      mk([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 100, version: 1, sequence: 'child', in: 15, out: 60 } as Item])]),
+      mk([T('ct', 'video', [speedClip(base, 0.5)])], 'child'),
+    ], { start: 0, end: 300 })
+  }
+
   // Keyframes stage 1: layers carry keyFrom (the item's key frame at the layer's start), colour and the effects that are on.
   for (const sc of keyScenarios()) res(F, sc.name, sc.project, sc.sequences, sc.range)
+}
+
+/** `item` (a clip) at `speed` (withSpeed, no room), then trimmed `trim` frames at its start (its speedCut). */
+function speedClip(item: Item, speed: Parameters<typeof withSpeed>[1], trim = 0): Item {
+  const c = withSpeed(item as Parameters<typeof withSpeed>[0], speed, null)
+  if (trim === 0) return c as Item
+  const t = { ...c, start: c.start + trim, duration: c.duration! - trim, speedCut: (c.speedCut ?? 0) + trim }
+  const r = shownRange({ speed: t.speed!, from: t.speedFrom!, cut: t.speedCut }, t.duration)
+  return { ...t, in: r.in, out: r.out } as Item
 }
 
 type KeyScenario = { name: string; project: Project; sequences: Sequence[]; range: { start: number; end: number }; pick: (layers: Layer[]) => Layer; frames: number[] }
@@ -1391,6 +1427,21 @@ function keyScenarios(): KeyScenario[] {
     range: { start: 0, end: 100 },
     pick: lastLayer,
     frames: [0, 7.5, 15.25, 20.5, 29.75, 30, 45, 60],
+  })
+  // Clip speed (stage 2): keys stay in source time and are read through the clip's map (fractional frames too).
+  const slowed = speedClip(keyedClip(100, 30, 50), 0.5)
+  out.push({ name: 'keys on a 0.5x clip', project, sequences: [mk([T('v', 'video', [slowed])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [100, 101, 105, 110.5, 120, 125, 139, 140] })
+  out.push({ name: 'keys on a 0.5x clip cut by the range', project, sequences: [mk([T('v', 'video', [slowed])])], range: { start: 107, end: 131 }, pick: (l) => l[0]!, frames: [107, 108.25, 115, 130] })
+  out.push({ name: 'keys on a 0.5x clip trimmed at its start', project, sequences: [mk([T('v', 'video', [speedClip(keyedClip(100, 30, 50), 0.5, 5)])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [105, 106, 110, 120.75, 139] })
+  out.push({ name: 'keys on a reversed clip', project, sequences: [mk([T('v', 'video', [speedClip(keyedClip(100, 30, 52), -1)])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [100, 102, 106.5, 111, 121, 122] })
+  out.push({ name: 'keys on a ramped clip', project, sequences: [mk([T('v', 'video', [speedClip(keyedClip(100, 30, 50), { keys: [{ f: 0, v: 0.25 }, { f: 16, v: 3, ease: 'in' }] })])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [100, 103.5, 108, 112.25, 116, 117, 120] })
+  out.push({
+    name: 'volume keys on a reversed ramped clip with sound, fractional frames',
+    project,
+    sequences: [mk([T('v', 'video', [speedClip(vitem('c', 0, 60, { asset: 'v2', in: 10, out: 70, volumeDb: { keys: [{ f: 10, v: 0 }, { f: 40, v: -60, ease: 'in' }] } }), { keys: [{ f: 0, v: -2 }, { f: 30, v: -0.5 }] })])])],
+    range: { start: 0, end: 300 },
+    pick: lastLayer,
+    frames: [0, 3.5, 10.25, 20.5, 29.75, 40],
   })
   return out
 }

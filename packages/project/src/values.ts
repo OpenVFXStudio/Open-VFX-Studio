@@ -4,6 +4,7 @@
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
 import type { ClipItem } from './schema.js'
+import { clipSpeedMap, keyTime } from './timemap.js'
 
 export type Wash = { color: string; amount: number }
 
@@ -53,9 +54,10 @@ export const NEUTRAL: FrameValues = {
   washes: [],
 }
 
-/** The layer's values at timeline `frame` (may be fractional, for audio): keys are read at `keyFrom + (frame - start)`. */
-export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'transform' | 'color' | 'volumeDb' | 'effects'>, frame: number): FrameValues {
-  const k = (layer.keyFrom ?? 0) + (frame - layer.start)
+/** The layer's values at timeline `frame` (may be fractional, for audio): keys are read at `keyFrom + (frame - start)`,
+ *  or for a layer with speed at the key time its map gives there (`keyTime(speed, frame - start)`). */
+export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'transform' | 'color' | 'volumeDb' | 'effects'>, frame: number): FrameValues {
+  const k = layer.speed ? keyTime(layer.speed, frame - layer.start) : (layer.keyFrom ?? 0) + (frame - layer.start)
   const t = layer.transform
   const c = layer.color
   const at = (v: Keyed | undefined, d: number): number => valueAt(v ?? d, k)
@@ -93,11 +95,13 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'transfor
 }
 
 /** A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
- *  (`itemKeyFrame`), the effects that are on. The Rust `clip_values_at`; the preview's picking places a clip with it. */
+ *  (`itemKeyFrame`, or through its time map when it has speed), the effects that are on. The Rust `clip_values_at`;
+ *  the preview's picking places a clip with it. */
 export function clipValuesAt(item: ClipItem, frame: number): FrameValues {
+  const speed = clipSpeedMap(item)
   return layerValuesAt({
     start: item.start,
-    keyFrom: itemKeyFrame(item),
+    ...(speed ? { speed } : { keyFrom: itemKeyFrame(item) }),
     transform: item.transform,
     volumeDb: item.volumeDb,
     ...(item.color ? { color: item.color } : {}),

@@ -29,7 +29,10 @@ function useShown(): { name: string; on: boolean } | null {
     const item = shownItem(s)
     if (!item) return false
     const f = itemKeyFrame(item, s.playhead - item.start)
-    return f >= itemKeyFrame(item, 0) && f <= itemKeyFrame(item, itemEnd(item) - item.start - 1)
+    // Between the key times of both ends, whichever is lower: a reversed clip's run backwards.
+    const a = itemKeyFrame(item, 0)
+    const b = itemKeyFrame(item, itemEnd(item) - item.start - 1)
+    return f >= Math.min(a, b) && f <= Math.max(a, b)
   })
   return name === null ? null : { name, on }
 }

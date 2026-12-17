@@ -1,7 +1,7 @@
 // Per-frame values of a resolved layer (keys, colour and presets), and the key frame a layer carries.
 import { describe, expect, it } from 'vitest'
 import { createProject, DEFAULT_TRANSFORM } from '../src/index.js'
-import { itemKeyFrame, itemTimelineFrame, resolveTimeline } from '../src/resolve.js'
+import { itemKeyFrame, itemTimelineFrame, resolveTimeline, speedKeyFrame, speedTimelineFrame } from '../src/resolve.js'
 import type { Layer } from '../src/resolve.js'
 import { clipValuesAt, layerValuesAt, NEUTRAL } from '../src/values.js'
 
@@ -120,5 +120,65 @@ describe('clipValuesAt', () => {
     expect([v.x, v.y, v.scale, v.scaleX]).toEqual([46, 2, 2, 1.5])
     const w = clipValuesAt(clip, 10)
     expect([w.x, w.y]).toEqual([4, -2])
+  })
+})
+
+// Clip speed (stage 2): keys stay in source time and are read through the clip's time map. Plan: Open-VFX-Studio-dev
+// plans/2026-12-17-clip-speed, Task 6.
+describe('keys on a clip with speed', () => {
+  const OP = { transform: { ...DEFAULT_TRANSFORM, opacity: { keys: [{ f: 10, v: 0 }, { f: 12, v: 1 }] } } }
+  // 0.5x from source frame 10, 20 timeline frames.
+  const HALF = { start: 0, in: 10, out: 20, speed: 0.5, speedFrom: 10, duration: 20, ...OP }
+  // Reversed: source 19 down to 10 over 10 frames.
+  const REV = { start: 100, in: 10, out: 20, speed: -1, speedFrom: 20, duration: 10, transform: { ...DEFAULT_TRANSFORM, opacity: { keys: [{ f: 10, v: 0 }, { f: 19, v: 1 }] } } }
+
+  it('a 0.5x clip reads its keys at the key time of the timeline frame', () => {
+    const l = layer(setup(HALF))
+    expect(l.keyFrom).toBeUndefined()
+    expect(layerValuesAt(l, 0).opacity).toBe(0)
+    expect(layerValuesAt(l, 2).opacity).toBe(0.5) // key time 11
+    expect(layerValuesAt(l, 3).opacity).toBe(0.75) // key time 11.5
+    expect(layerValuesAt(l, 4).opacity).toBe(1)
+  })
+
+  it('a window cut reads the same values', () => {
+    const l = layer(setup(HALF), { start: 1, end: 1000 })
+    expect(l.speed?.cut).toBe(1)
+    expect(layerValuesAt(l, 2).opacity).toBe(0.5)
+  })
+
+  it('a reversed clip reads its keys backwards', () => {
+    const l = layer(setup(REV))
+    expect(layerValuesAt(l, 100).opacity).toBe(1) // key time 19
+    expect(layerValuesAt(l, 109).opacity).toBe(0) // key time 10
+    expect(layerValuesAt(l, 104.5).opacity).toBe(0.5) // key time 14.5
+  })
+
+  it('clipValuesAt reads through the map', () => {
+    expect(clipValuesAt({ type: 'clip', id: 'c', asset: 'a1', version: 1, volumeDb: 0, ...HALF } as never, 2).opacity).toBe(0.5)
+    expect(clipValuesAt({ type: 'clip', id: 'c', asset: 'a1', version: 1, volumeDb: 0, ...REV } as never, 109).opacity).toBe(0)
+  })
+
+  it('itemKeyFrame rounds the key time; itemTimelineFrame is the first frame reaching a key, null outside', () => {
+    const clip = { type: 'clip', ...HALF } as never
+    expect([0, 1, 2, 3].map((t) => itemKeyFrame(clip, t))).toEqual([10, 11, 11, 12]) // 10, 10.5, 11, 11.5
+    expect(itemTimelineFrame(clip, 11)).toBe(1)
+    expect(itemTimelineFrame(clip, 19)).toBe(17)
+    expect(itemTimelineFrame(clip, 9)).toBeNull()
+    expect(itemTimelineFrame(clip, 21)).toBeNull()
+    const rev = { type: 'clip', ...REV } as never
+    expect(itemKeyFrame(rev, 0)).toBe(19)
+    expect(itemTimelineFrame(rev, 19)).toBe(100)
+    expect(itemTimelineFrame(rev, 10)).toBe(109)
+    expect(itemTimelineFrame(rev, 20)).toBeNull()
+  })
+
+  it('speed keys are in speed frames: speedKeyFrame and speedTimelineFrame', () => {
+    const clip = { type: 'clip', ...HALF, start: 50, speedCut: 6 } as never
+    expect(speedKeyFrame(clip, 4)).toBe(10)
+    expect(speedTimelineFrame(clip, 10)).toBe(54)
+    const plain = { type: 'clip', ...HALF, start: 50 } as never
+    expect(speedKeyFrame(plain, 4)).toBe(4)
+    expect(speedTimelineFrame(plain, 4)).toBe(54)
   })
 })

@@ -1,7 +1,7 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import type { BlurRegion, Color, Item, PresetEffect, Project, Sequence, Transform } from './schema.js'
-import { clipLength } from './timemap.js'
+import type { BlurRegion, ClipItem, Color, Item, PresetEffect, Project, Sequence, Transform } from './schema.js'
+import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
@@ -23,9 +23,16 @@ export type Layer = {
   volumeDb: Keyed
   /**
    * The item's key frame at `start`: a clip's `in + cut`, a scene's `(in ?? 0) + cut`. Keys are in this time, so a
-   * trim or split rewrites none. Present only when the item has a keyed number, a colour block or an effect that is on.
+   * trim or split rewrites none. Present only when the item has a keyed number, a colour block or an effect that is on,
+   * and never on a layer with `speed`.
    */
   keyFrom?: number
+  /**
+   * A clip with speed: its time map, `cut` being the clip's `speedCut` plus the frames the layer starts after the clip.
+   * Timeline frame `start + t` shows key time `keyTime(speed, t)` (where its keys are read) and the source frame
+   * `shownFrame` of it; `source.inSec` is the frame shown at `start`. Present on every layer of such a clip.
+   */
+  speed?: SpeedMap
   /** A clip's colour block (video layers). */
   color?: Color
   /** A clip's effects that are on, in order (video layers); absent when none. */
@@ -45,12 +52,15 @@ export class ResolveError extends Error {
 
 /**
  * The item's own key time `cut` frames after its start on the timeline: a clip's source frames, a scene's scene frames.
- * The one place this mapping lives; the studio's Properties tab and the key tools call it too.
+ * A clip with speed: the key time its map gives there, rounded half up (`keyFrameAt`). The one place this mapping
+ * lives; the studio's Properties tab and the key tools call it too.
  */
 export function itemKeyFrame(item: Item, cut = 0): number {
   switch (item.type) {
-    case 'clip':
-      return item.in + cut
+    case 'clip': {
+      const map = clipSpeedMap(item)
+      return map ? keyFrameAt(map, cut) : item.in + cut
+    }
     case 'scene':
       return (item.in ?? 0) + cut
     default:
@@ -58,9 +68,29 @@ export function itemKeyFrame(item: Item, cut = 0): number {
   }
 }
 
-/** The frame of the item's sequence at which its key time `f` falls: the inverse of `itemKeyFrame`. */
-export function itemTimelineFrame(item: Item, f: number): number {
+/**
+ * The frame of the item's sequence at which its key time `f` falls: the inverse of `itemKeyFrame`. A clip with speed:
+ * the first frame whose rounded key time reaches `f` (`timelineOfKey`), or null when the clip never shows `f`.
+ */
+export function itemTimelineFrame(item: Item, f: number): number | null {
+  if (item.type === 'clip') {
+    const map = clipSpeedMap(item)
+    if (map) {
+      const t = timelineOfKey(map, clipLength(item), f)
+      return t === null ? null : item.start + t
+    }
+  }
   return item.start + f - itemKeyFrame(item, 0)
+}
+
+/** A clip's speed frame `cut` frames after its start (speed keys are in speed frames): `speedCut + cut`. */
+export function speedKeyFrame(item: ClipItem, cut: number): number {
+  return (item.speedCut ?? 0) + cut
+}
+
+/** The frame of the clip's sequence at which its speed frame `f` falls: the inverse of `speedKeyFrame`. */
+export function speedTimelineFrame(item: ClipItem, f: number): number {
+  return item.start + f - (item.speedCut ?? 0)
 }
 
 function hasKeyedNumber(o: object): boolean {
@@ -123,7 +153,9 @@ export function resolveTimeline(
           case 'clip': {
             const asset = project.assets[item.asset]
             if (!asset) throw new ResolveError(`asset ${item.asset} not found (item ${item.id})`)
-            const inSec = (item.in + cut) / fps
+            const clipMap = clipSpeedMap(item)
+            const speed = clipMap ? { ...clipMap, cut: clipMap.cut + cut } : undefined
+            const inSec = (speed ? shownFrame(isReverse(speed.speed), keyTime(speed, 0)) : item.in + cut) / fps
             const source = {
               file: joinPath(projectDir, asset.path),
               assetId: asset.id,
@@ -140,7 +172,8 @@ export function resolveTimeline(
               mask = { file: joinPath(projectDir, m.path), assetId: m.id, fromSec: m.maskFromSec ?? 0, toSec: m.maskToSec ?? 0, invert, feather, grow }
             }
             const sound = item.audio !== false
-            const keyed = itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
+            // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
+            const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
             const on = (item.effects ?? []).filter((e) => e.on)
             const look = { ...(item.color ? { color: item.color } : {}), ...(on.length > 0 ? { effects: on } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {

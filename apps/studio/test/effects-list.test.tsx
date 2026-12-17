@@ -312,6 +312,20 @@ describe('Effects list', () => {
     expect(useStudio.getState().playhead).toBe(150)
   })
 
+  it('on a clip with speed, the start time goes through its map; a start the clip never shows has none', () => {
+    // clipB at 2x: source 30.. at timeline 100, source 60 at frame 115.
+    patchItem('clipB', { speed: 2, speedFrom: 30, duration: 150, out: 329, effects: [SHAKE] })
+    render(<PropertiesPanel />)
+    const start = screen.getByRole('button', { name: /^Starts at/ })
+    expect(start.textContent).toContain('(f115)')
+    fireEvent.click(start)
+    expect(useStudio.getState().playhead).toBe(115)
+    cleanup()
+    patchItem('clipB', { effects: [{ ...SHAKE, settings: { ...SHAKE.settings, at: 10 } }] })
+    render(<PropertiesPanel />)
+    expect(screen.queryByRole('button', { name: /^Starts at/ })).toBeNull()
+  })
+
   it('while an agent works, the list waits', () => {
     patchItem('clipB', { effects: [SHAKE] })
     useStudio.setState({ agentWork: { editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut', sinceSec: 1 }], stopped: null } })

@@ -84,8 +84,9 @@ export function itemKeyTimes(item: Item): number[] {
   const out = new Set<number>()
   for (const k of values) {
     for (const f of keyFrames(k)) {
+      // A clip with speed never shows some key times (null).
       const t = itemTimelineFrame(item, f)
-      if (t >= item.start && t < end) out.add(t)
+      if (t !== null && t >= item.start && t < end) out.add(t)
     }
   }
   return [...out].sort((a, b) => a - b)

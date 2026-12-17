@@ -450,6 +450,15 @@ describe('key diamonds and fx', () => {
     expect(itemKeyTimes(scene)).toEqual([10, 30])
   })
 
+  it('itemKeyTimes of a clip with speed goes through its map and skips keys it never shows', () => {
+    // 0.5x from source 20 at timeline 0: source 25 is first reached (rounded) at frame 9; 10 and 40 are never shown.
+    const slow = { ...clip('s', 0), in: 20, out: 30, speed: 0.5, speedFrom: 20, duration: 20, transform: { ...T, x: { keys: [{ f: 10, v: 0 }, { f: 20, v: 1 }, { f: 25, v: 2 }, { f: 40, v: 3 }] } } } as ClipItem
+    expect(itemKeyTimes(slow)).toEqual([0, 9])
+    // Reversed: source 29 down to 20 over frames 0..9.
+    const rev = { ...clip('r', 0), in: 20, out: 30, speed: -1, speedFrom: 30, duration: 10, transform: { ...T, x: { keys: [{ f: 5, v: 0 }, { f: 20, v: 1 }, { f: 29, v: 2 }, { f: 31, v: 3 }] } } } as ClipItem
+    expect(itemKeyTimes(rev)).toEqual([0, 9])
+  })
+
   it('a clip with an effect is labelled fx', async () => {
     const { clipLabel } = await import('../src/timeline/draw')
     const fx = (on: boolean) => [{ id: 'e1', effect: 'shake', on, settings: {}, channels: {} }] as unknown as ClipItem['effects']

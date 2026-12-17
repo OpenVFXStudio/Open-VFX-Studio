@@ -53,6 +53,16 @@ describe('the Properties section', () => {
     expect(within(card()).queryByText('Playhead not on it')).toBeNull()
   })
 
+  it('a reversed clip is "on" all along it (its key times run backwards)', () => {
+    // clipB reversed: start 100, source 329 down to 30 over 300 frames.
+    const st = useStudio.getState()
+    const seq = st.sequences.get(st.currentSequence!)!
+    const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === 'clipB' ? { ...i, speed: -1, speedFrom: 330, duration: 300 } : i)) }))
+    useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks }]]), selection: ['clipB'], playhead: 150 })
+    render(<Layout />)
+    expect(within(card()).queryByText('Playhead not on it')).toBeNull()
+  })
+
   it('collapses to its header and opens again; the choice is kept', () => {
     vi.useFakeTimers()
     useStudio.setState({ selection: ['clipB'] })

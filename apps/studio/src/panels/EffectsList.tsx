@@ -188,7 +188,9 @@ export function EffectsList(p: EffectsListProps) {
             const name = m.name[fx.effect]
             const strength = STRENGTH_LIMITS[fx.effect]
             const lo = minFrames(fx.effect)
-            const start = t.preview.timecode(itemTimelineFrame(p.item, s.at), p.fps)
+            // A clip with speed may never show the effect's start (null): it then has no start time to jump to.
+            const startFrame = itemTimelineFrame(p.item, s.at)
+            const start = startFrame === null ? null : t.preview.timecode(startFrame, p.fps)
             const cls = ['fx-item', fx.on ? '' : 'is-off', over === fx.id ? 'is-over' : ''].filter(Boolean).join(' ')
             return (
               <li
@@ -317,9 +319,11 @@ export function EffectsList(p: EffectsListProps) {
                   </div>
                 )}
                 <div className="fx-at">
-                  <button type="button" className="fx-start" title={m.startsAt(start)} onClick={() => p.onJump(s.at)}>
-                    {m.startsAt(start)}
-                  </button>
+                  {start !== null && (
+                    <button type="button" className="fx-start" title={m.startsAt(start)} onClick={() => p.onJump(s.at)}>
+                      {m.startsAt(start)}
+                    </button>
+                  )}
                   <button type="button" disabled={p.held || !onClip || s.at === p.keyFrame} onClick={() => set(fx, { at: p.keyFrame })}>
                     {m.moveToPlayhead}
                   </button>
