@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, Color, DEFAULT_TRANSFORM, Item, Keyed, PresetEffect, SpeedMap,
-    State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
+    AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
+    PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -104,6 +104,9 @@ pub struct Layer {
     /// A clip's preset effects that are on (video layers only); absent when none are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<PresetEffect>,
+    /// A clip's page effects that are on, in order (video and image layers); absent when none are. Stage 3.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<PageEffect>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -333,6 +336,7 @@ impl Walker<'_> {
                     prepared: time_map.clone().map(Prepared::of).unwrap_or_default(),
                     color: None,
                     effects: vec![],
+                    pages: vec![],
                 };
                 match item {
                     Item::Clip(c) => {
@@ -401,13 +405,10 @@ impl Walker<'_> {
                             );
                             video.mask = mask;
                             video.color = c.color.clone();
-                            video.effects = c
-                                .effects
-                                .iter()
-                                .flatten()
-                                .filter(|e| e.on)
-                                .cloned()
-                                .collect();
+                            let on = || c.effects.iter().flatten().filter(|e| e.on());
+                            video.effects =
+                                on().filter_map(ClipEffect::as_preset).cloned().collect();
+                            video.pages = on().filter_map(ClipEffect::as_page).cloned().collect();
                             self.out.push(Raw {
                                 layer: video,
                                 key: key.clone(),

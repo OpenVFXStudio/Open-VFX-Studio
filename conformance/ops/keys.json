@@ -296,6 +296,34 @@
     "expect": {"error":{"code":"Invalid","item":"c1"}}
   },
   {
+    "name": "a page effect path with a . part is Invalid",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"setItem","sequence":"q1","item":"c1","patch":{"effects":[{"id":"e1","effect":"effects/./glow.html","on":true,"settings":{"strength":{"keys":[{"f":0,"v":0},{"f":10,"v":1}]},"tint":"#ff0000","soft":true}}]}}],
+    "expect": {"error":{"code":"Invalid","item":"c1"}}
+  },
+  {
+    "name": "a page effect name ending in a dot is Invalid",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"setItem","sequence":"q1","item":"c1","patch":{"effects":[{"id":"e1","effect":"effects/glow.","on":true,"settings":{"strength":{"keys":[{"f":0,"v":0},{"f":10,"v":1}]},"tint":"#ff0000","soft":true}}]}}],
+    "expect": {"error":{"code":"Invalid","item":"c1"}}
+  },
+  {
+    "name": "a page effect path with a colon is Invalid",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"setItem","sequence":"q1","item":"c1","patch":{"effects":[{"id":"e1","effect":"effects/c:glow.html","on":true,"settings":{"strength":{"keys":[{"f":0,"v":0},{"f":10,"v":1}]},"tint":"#ff0000","soft":true}}]}}],
+    "expect": {"error":{"code":"Invalid","item":"c1"}}
+  },
+  {
+    "name": "a page effect setting named __proto__ is Invalid",
+    "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
+    "actor": {"kind":"human","name":"josh"},
+    "ops": [{"op":"setItem","sequence":"q1","item":"c1","patch":{"effects":[{"id":"e1","effect":"effects/글로우 효과.html","on":true,"settings":{"__proto__":1}}]}}],
+    "expect": {"error":{"code":"Invalid","item":"c1"}}
+  },
+  {
     "name": "a page effect and a preset with one id are Invalid",
     "state": {"project":{"schema":1,"id":"p1","name":"Demo","fps":30,"width":1920,"height":1080,"sampleRate":48000,"mainSequence":"q1","sequenceIds":["q1"],"assets":{"a1":{"id":"a1","path":"media/a1.mp4","kind":"video","durationFrames":300,"srcFps":30,"width":1920,"height":1080,"hasAudio":true,"vfr":false,"proxy":null,"meta":{}}},"settings":{"loudnessLufs":-14}},"sequences":[{"id":"q1","name":"Main","tracks":[{"id":"t-v1","kind":"video","name":"V1","muted":false,"items":[{"id":"c1","start":0,"version":1,"type":"clip","asset":"a1","in":0,"out":30,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}},{"id":"c2","start":30,"version":1,"type":"clip","asset":"a1","in":30,"out":60,"volumeDb":0,"transform":{"x":0,"y":0,"scale":1,"rotation":0,"opacity":1}}]},{"id":"t-a1","kind":"audio","name":"A1","muted":false,"items":[]},{"id":"t-cc","kind":"caption","name":"CC","muted":false,"items":[]}],"markers":[],"comments":[]}]},
     "actor": {"kind":"human","name":"josh"},

@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 
 use crate::keys::Keyed;
 use crate::schema::{
-    Asset, Blend, BlurKind, BlurRegion, Color, Comment, CommentStatus, Item, LookPin, Marker,
-    MarkerKind, PresetEffect, Project, Region, Sequence, TechniquePin, TrackKind, num,
+    Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, Item, LookPin,
+    Marker, MarkerKind, Project, Region, Sequence, TechniquePin, TrackKind, num,
 };
 
 // --- public types --------------------------------------------------------------------------------------
@@ -112,9 +112,9 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub color: Option<Option<Color>>,
-    /// Replaces a clip's preset effects list.
+    /// Replaces a clip's effects list (presets and pages).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effects: Option<Vec<PresetEffect>>,
+    pub effects: Option<Vec<ClipEffect>>,
     /// Replaces the scene's props.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub props: Option<Map<String, Value>>,

@@ -86,7 +86,7 @@ fn resolve_corpus_matches_typescript() {
             }
         }
     }
-    assert_eq!(total, 73, "corpus size changed");
+    assert_eq!(total, 78, "corpus size changed");
     assert!(
         failures.is_empty(),
         "{} of {total} failed:\n{}",

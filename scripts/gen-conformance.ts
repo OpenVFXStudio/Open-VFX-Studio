@@ -822,6 +822,12 @@ function keyOps() {
   ops(F, 'a page effect outside effects/ is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'glow.html' })] })], { want: 'Invalid' })
   ops(F, 'a page effect path with .. is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'effects/../glow.html' })] })], { want: 'Invalid' })
   ops(F, 'a page effect setting named ovs_ is Invalid', two, [set('c1', { effects: [glow('e1', { settings: { ovs_time: 1 } })] })], { want: 'Invalid' })
+  // Paths Windows would read as another file (a . part, a name ending in a dot), a drive or stream colon; a setting
+  // name a page's props object would take for its prototype (own property, as JSON.parse gives it).
+  ops(F, 'a page effect path with a . part is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'effects/./glow.html' })] })], { want: 'Invalid' })
+  ops(F, 'a page effect name ending in a dot is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'effects/glow.' })] })], { want: 'Invalid' })
+  ops(F, 'a page effect path with a colon is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'effects/c:glow.html' })] })], { want: 'Invalid' })
+  ops(F, 'a page effect setting named __proto__ is Invalid', two, [set('c1', { effects: [glow('e1', { settings: JSON.parse('{"__proto__":1}') })] })], { want: 'Invalid' })
   ops(F, 'a page effect and a preset with one id are Invalid', two, [set('c1', { effects: [flash('e1'), glow('e1')] })], { want: 'Invalid' })
   ops(F, 'a colour value out of range is Invalid', two, [set('c1', { color: { exposure: 4 } })], { want: 'Invalid' })
   ops(F, 'a colour patch that is not an object is Invalid', two, [set('c1', { color: 5 })], { want: 'Invalid' })

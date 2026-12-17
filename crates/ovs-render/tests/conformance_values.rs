@@ -1,10 +1,11 @@
 //! Runs every case of conformance/keys/values.json (see conformance/README.md): the layer's `values_at` at each
-//! listed frame, serialised, equals the TypeScript `layerValuesAt` output. Numbers go through the JS number
-//! writer, so integral values are integers and the JSON compares exactly.
+//! listed frame, serialised, equals the TypeScript `layerValuesAt` output; a case whose layer has page effects
+//! also expects `pages`, the `page_props_at_layer` output (TS `layerPagePropsAt`) per frame. Numbers go through the
+//! JS number writer, so integral values are integers and the JSON compares exactly.
 use std::path::PathBuf;
 
 use ovs_render::compose::resolve::Layer;
-use ovs_render::compose::values::values_at;
+use ovs_render::compose::values::{page_props_at_layer, values_at};
 use serde_json::Value;
 
 fn corpus() -> Vec<Value> {
@@ -15,7 +16,8 @@ fn corpus() -> Vec<Value> {
 #[test]
 fn values_corpus_matches_exactly() {
     let cases = corpus();
-    assert_eq!(cases.len(), 14, "corpus size changed");
+    assert_eq!(cases.len(), 19, "corpus size changed");
+    let mut with_pages = 0;
     let mut failures = vec![];
     for c in &cases {
         let name = c["name"].as_str().unwrap_or("?");
@@ -36,6 +38,26 @@ fn values_corpus_matches_exactly() {
                 failures.push(format!("{name} @ {frame}: {got} != {want}"));
             }
         }
+        match c["expect"].get("pages").and_then(Value::as_array) {
+            Some(pages) => {
+                with_pages += 1;
+                assert_eq!(frames.len(), pages.len(), "{name}");
+                for (f, want) in frames.iter().zip(pages) {
+                    let frame = f.as_f64().unwrap();
+                    let got = serde_json::to_value(page_props_at_layer(&layer, frame)).unwrap();
+                    if &got != want {
+                        failures.push(format!("{name} @ {frame}: pages {got} != {want}"));
+                    }
+                }
+            }
+            None if !layer.pages.is_empty() => {
+                failures.push(format!(
+                    "{name}: the layer has pages, the case expects none"
+                ));
+            }
+            None => {}
+        }
     }
+    assert_eq!(with_pages, 5, "page cases changed");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

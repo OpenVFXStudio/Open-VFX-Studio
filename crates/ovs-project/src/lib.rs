@@ -1,6 +1,7 @@
 //! Project model of the OVS core: schema (serde mirror of `packages/project/src/schema.ts`) and the versioned,
 //! lock-aware edit ops (`packages/project/src/ops.ts`), history and undo (`history.ts`), the project folder store
 //! (`store.ts`) and OTIO export (`otio.ts`).
+pub mod effect_page;
 pub mod error;
 pub mod history;
 pub mod ids;
@@ -27,11 +28,12 @@ pub use ops::{
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
-    Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels, ClipItem,
-    Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin, Marker,
-    MarkerKind, Mask, PresetEffect, PresetKind, PresetSettings, Project, Region, SceneItem, Schema,
-    Sequence, SequenceItem, Settings, StylePin, TechniqueModelPin, TechniquePin, Track, TrackKind,
-    Transform, create_project, parse_json, schema_version,
+    Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels, ClipEffect,
+    ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin,
+    Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings, Project,
+    Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
+    TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
+    schema_version,
 };
 pub use store::{LoadedProject, Store, StoreError};
 pub use timemap::{SpeedMap, TimeMap};

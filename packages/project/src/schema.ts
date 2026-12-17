@@ -93,7 +93,8 @@ export const PresetEffectSchema = z.object({
 })
 export type PresetEffect = z.infer<typeof PresetEffectSchema>
 
-/** A page effect's setting name: a GLSL-safe identifier; names starting `ovs_` are the runtime's own. */
+/** A page effect's setting name: a GLSL-safe identifier; names starting `ovs_` are the runtime's own, and
+ *  `__proto__`, `constructor`, `prototype` are refused too (props are a plain object in the page). */
 export const EFFECT_SETTING_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/
 
 /** A page effect's setting on a clip: a number (keys in source frames, as every clip key), a colour or choice
@@ -101,18 +102,28 @@ export const EFFECT_SETTING_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/
 export const SettingValueSchema = z.union([keyedSchema(), z.string(), z.boolean()])
 export type SettingValue = z.infer<typeof SettingValueSchema>
 
+const RESERVED_SETTING_NAMES = new Set(['__proto__', 'constructor', 'prototype'])
 const settingName = z
   .string()
   .regex(EFFECT_SETTING_NAME, 'setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit')
   .refine((n) => !n.startsWith('ovs_'), { message: 'setting names starting ovs_ are reserved' })
+  .refine((n) => !RESERVED_SETTING_NAMES.has(n), { message: 'setting names __proto__, constructor and prototype are reserved' })
 
-/** The project path of an effect page: under `effects/`, a file or a folder, no `..` or `\`. Typed as such, so a
- *  preset (whose name has no `/`) is never taken for a page by the type checker either. */
-const effectPath = z
-  .string()
-  .refine((p): p is `effects/${string}` => p.startsWith('effects/') && !p.endsWith('/') && !p.includes('\\') && !p.includes('..'), {
-    message: 'an effect page is a project path under effects/ (a file or a folder), without .. or \\',
-  })
+/** True when `p` is the project path of an effect page: under `effects/`, a file or a folder, with no `..`, `\`, `:`
+ *  or control character anywhere, no empty or `.` part, and no part ending in a dot or a space (Windows would drop
+ *  them and name another file). Typed as such, so a preset (whose name has no `/`) is never taken for a page by the
+ *  type checker either. The Rust `is_effect_path`. */
+export function isEffectPath(p: string): p is `effects/${string}` {
+  if (!p.startsWith('effects/') || p.includes('..') || /[\\:\p{Cc}]/u.test(p)) return false
+  return p
+    .slice('effects/'.length)
+    .split('/')
+    .every((part) => part !== '' && part !== '.' && !/[. ]$/.test(part))
+}
+
+const effectPath = z.string().refine(isEffectPath, {
+  message: 'an effect page is a project path under effects/ (a file or a folder), without .., \\, :, control characters, empty or . parts, or a name ending in a dot or space',
+})
 
 /** An HTML effect page on a clip (stage 3): `effect` is its project path, so it always contains `/`. */
 export const PageEffectSchema = z.object({

@@ -456,6 +456,152 @@ impl Schema for PresetEffect {
     }
 }
 
+/// A page effect's setting on a clip (stage 3): a toggle (flag), a colour or choice (text) or a number (keys in source
+/// frames, as every clip key). The page's header says which; a setting absent from the clip takes the header's
+/// default. TS `SettingValueSchema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SettingValue {
+    Flag(bool),
+    Text(String),
+    Num(Keyed),
+}
+
+/// An HTML effect page on a clip (stage 3): `effect` is its project path under `effects/` (a file or a folder), so it
+/// always contains `/`; an entry whose `effect` has none is no page (and, not being a preset either, is refused).
+/// `settings` keeps the order it was written in. TS `PageEffectSchema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageEffect {
+    pub id: String,
+    #[serde(deserialize_with = "page_path")]
+    pub effect: String,
+    pub on: bool,
+    pub settings: IndexMap<String, SettingValue>,
+}
+
+fn page_path<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let p = String::deserialize(d)?;
+    if p.contains('/') {
+        Ok(p)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "{p:?} is neither a preset nor a project path of an effect page"
+        )))
+    }
+}
+
+/// Names a JavaScript object takes for its own: a page's props must not set its prototype.
+const RESERVED_SETTING_NAMES: [&str; 3] = ["__proto__", "constructor", "prototype"];
+
+/// Why `name` cannot name a page effect's setting, or `None`: a GLSL-safe identifier of 1-40 characters, not
+/// starting `ovs_` (the runtime's own) and none of `__proto__`, `constructor`, `prototype` (props are a plain
+/// object in the page). TS `settingName` in `schema.ts`.
+pub fn setting_name_issue(name: &str) -> Option<&'static str> {
+    let mut chars = name.chars();
+    let ident = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.len() <= 40;
+    if !ident {
+        Some("setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit")
+    } else if name.starts_with("ovs_") {
+        Some("setting names starting ovs_ are reserved")
+    } else if RESERVED_SETTING_NAMES.contains(&name) {
+        Some("setting names __proto__, constructor and prototype are reserved")
+    } else {
+        None
+    }
+}
+
+/// True when `p` is the project path of an effect page: under `effects/`, a file or a folder, with no `..`, `\`, `:`
+/// or control character anywhere, no empty or `.` part, and no part ending in a dot or a space (Windows would drop
+/// them and name another file). TS `effectPath` in `schema.ts`.
+pub fn is_effect_path(p: &str) -> bool {
+    let Some(rest) = p.strip_prefix("effects/") else {
+        return false;
+    };
+    !p.contains("..")
+        && !p.contains(['\\', ':'])
+        && !p.chars().any(char::is_control)
+        && rest
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && !part.ends_with(['.', ' ']))
+}
+
+/// The refusal of [`is_effect_path`].
+pub const EFFECT_PATH_MESSAGE: &str = "an effect page is a project path under effects/ (a file or a folder), without .., \\, :, control characters, empty or . parts, or a name ending in a dot or space";
+
+impl Schema for PageEffect {
+    fn check(&self, is: &mut Issues, path: &str) {
+        is.id(&self.id, &join(path, "id"));
+        is.check(
+            is_effect_path(&self.effect),
+            &join(path, "effect"),
+            EFFECT_PATH_MESSAGE,
+        );
+        let st = join(path, "settings");
+        for (name, v) in &self.settings {
+            let p = join(&st, name);
+            if let Some(m) = setting_name_issue(name) {
+                is.check(false, &p, m);
+            }
+            if let SettingValue::Num(k) = v {
+                k.check(is, &p, None, None);
+            }
+        }
+    }
+}
+
+/// One entry of a clip's effects list: a built-in preset or an effect page. A preset is tried first (its `effect` is
+/// one of [`PresetKind`]); a page's `effect` is a project path. TS `ClipEffectSchema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ClipEffect {
+    Preset(PresetEffect),
+    Page(PageEffect),
+}
+
+impl ClipEffect {
+    pub fn id(&self) -> &str {
+        match self {
+            ClipEffect::Preset(e) => &e.id,
+            ClipEffect::Page(e) => &e.id,
+        }
+    }
+    pub fn on(&self) -> bool {
+        match self {
+            ClipEffect::Preset(e) => e.on,
+            ClipEffect::Page(e) => e.on,
+        }
+    }
+    /// TS `isPageEffect`.
+    pub fn is_page(&self) -> bool {
+        matches!(self, ClipEffect::Page(_))
+    }
+    pub fn as_preset(&self) -> Option<&PresetEffect> {
+        match self {
+            ClipEffect::Preset(e) => Some(e),
+            ClipEffect::Page(_) => None,
+        }
+    }
+    pub fn as_page(&self) -> Option<&PageEffect> {
+        match self {
+            ClipEffect::Page(e) => Some(e),
+            ClipEffect::Preset(_) => None,
+        }
+    }
+}
+
+impl Schema for ClipEffect {
+    fn check(&self, is: &mut Issues, path: &str) {
+        match self {
+            ClipEffect::Preset(e) => e.check(is, path),
+            ClipEffect::Page(e) => e.check(is, path),
+        }
+    }
+}
+
 // --- Items ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -481,13 +627,13 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub color: Option<Color>,
-    /// Transform presets (shake, zoom punch, push in, flash), in order.
+    /// Transform presets (shake, zoom punch, push in, flash) and effect pages, in order.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present"
     )]
-    pub effects: Option<Vec<PresetEffect>>,
+    pub effects: Option<Vec<ClipEffect>>,
     /// A mask asset applied to the picture (VFX spec).
     #[serde(
         default,
@@ -791,7 +937,7 @@ impl Schema for Item {
                     for (i, e) in es.iter().enumerate() {
                         e.check(is, &join(&p, &i.to_string()));
                     }
-                    let mut ids: Vec<&str> = es.iter().map(|e| e.id.as_str()).collect();
+                    let mut ids: Vec<&str> = es.iter().map(ClipEffect::id).collect();
                     ids.sort_unstable();
                     ids.dedup();
                     is.check(ids.len() == es.len(), &p, "effect ids must be unique");

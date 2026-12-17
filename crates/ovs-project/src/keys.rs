@@ -100,7 +100,8 @@ pub fn clip_key_frame(c: &ClipItem, cut: i64) -> i64 {
     }
 }
 
-/// True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on.
+/// True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect (preset or
+/// page) that is on.
 pub fn item_uses_keys(item: &Item) -> bool {
     use crate::schema::Transform;
     fn transform_keyed(t: &Transform) -> bool {
@@ -124,7 +125,9 @@ pub fn item_uses_keys(item: &Item) -> bool {
             transform_keyed(&c.transform)
                 || c.volume_db.is_keyed()
                 || c.color.is_some()
-                || c.effects.as_ref().is_some_and(|e| e.iter().any(|e| e.on))
+                || c.effects
+                    .as_ref()
+                    .is_some_and(|e| e.iter().any(crate::schema::ClipEffect::on))
         }
         Item::Scene(s) => transform_keyed(&s.transform),
         _ => false,

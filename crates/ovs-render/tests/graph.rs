@@ -41,6 +41,7 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         prepared: Default::default(),
         color: None,
         effects: vec![],
+        pages: vec![],
     }
 }
 
@@ -601,6 +602,15 @@ fn a_legacy_layer_builds_todays_text() {
     let mut e = layer(LayerKind::Video, vsrc("a.mp4", None));
     e.effects = vec![flash(1.0)];
     assert!(!chain::is_legacy(&e));
+    // So does a page effect (stage 3).
+    let mut p = layer(LayerKind::Video, vsrc("a.mp4", None));
+    p.pages = vec![
+        serde_json::from_value(
+            serde_json::json!({"id": "e1", "effect": "effects/glow.html", "on": true, "settings": {}}),
+        )
+        .unwrap(),
+    ];
+    assert!(!chain::is_legacy(&p));
 }
 
 #[test]

@@ -24,8 +24,8 @@ use ovs_project::{Blend, Keyed};
 
 /// True when the layer's picture uses none of the stage 1 fields: no keyed transform number, and every new
 /// transform field, colour value and effect absent or neutral (flip false, blend normal, crop and anchor 0, width
-/// and height scale 1, colour 0, effects off). A keyed volume alone changes only the sound. Such a layer is built by
-/// today's code, unchanged, and pays nothing.
+/// and height scale 1, colour 0, effects off, no page effect). A keyed volume alone changes only the sound. Such a
+/// layer is built by today's code, unchanged, and pays nothing.
 pub fn is_legacy(l: &Layer) -> bool {
     let t = &l.transform;
     let keyed = [&t.x, &t.y, &t.scale, &t.rotation, &t.opacity]
@@ -59,7 +59,11 @@ pub fn is_legacy(l: &Layer) -> bool {
         .iter()
         .all(|k| plain(k, 0.0))
     });
-    !keyed && neutral_transform && neutral_color && l.effects.iter().all(|e| !e.on)
+    !keyed
+        && neutral_transform
+        && neutral_color
+        && l.effects.iter().all(|e| !e.on)
+        && l.pages.is_empty()
 }
 
 /// Where a layer is drawn: the rotate angle (radians, clockwise), the size it is scaled to and the overlay's

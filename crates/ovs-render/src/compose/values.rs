@@ -1,13 +1,17 @@
-//! Plain numbers per frame for a resolved layer: its own keyed values, plus what its preset effects add.
+//! Plain numbers per frame for a resolved layer: its own keyed values, plus what its preset effects add; and the props
+//! its page effects get (stage 3).
 //!
 //! Pure. This repeats `layerValuesAt` in `packages/project/src/values.ts` operation for operation (same order, same
 //! doubles) and both are pinned by `conformance/keys/values.json`. Spec: stage 1 in Open-VFX-Studio-dev
 //! (2026-12-17-effects-keyframes-speed-design). Numbers serialise with the JS number writer, so the JSON equals the
 //! TypeScript one.
+use ovs_project::effect_page::page_props_at;
 use ovs_project::{
-    ClipItem, Color, Key, Keyed, PresetEffect, PresetKind, Transform, clip_key_frame, keys_at,
+    ClipEffect, ClipItem, Color, Key, Keyed, PresetEffect, PresetKind, Transform, clip_key_frame,
+    keys_at,
 };
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use super::resolve::{Layer, js_f64};
 
@@ -91,11 +95,7 @@ pub const NEUTRAL: FrameValues = FrameValues {
 /// `key_from + (frame - start)`, or for a layer with speed at the key time its map gives there
 /// (`key_time(frame - start)`, its table built once per layer).
 pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
-    let t = frame - layer.start as f64;
-    let k = match layer.time_map() {
-        Some(tm) => tm.key_time(t),
-        None => layer.key_from.unwrap_or(0) as f64 + t,
-    };
+    let k = layer_key_time(layer, frame);
     values_of(
         &layer.transform,
         layer.color.as_ref(),
@@ -105,8 +105,28 @@ pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
     )
 }
 
+/// The key time the layer reads its keys at on timeline `frame`: `key_from + (frame - start)`, or for a layer with
+/// speed the key time its map gives there. TS `layerKeyTime`.
+fn layer_key_time(layer: &Layer, frame: f64) -> f64 {
+    let t = frame - layer.start as f64;
+    match layer.time_map() {
+        Some(tm) => tm.key_time(t),
+        None => layer.key_from.unwrap_or(0) as f64 + t,
+    }
+}
+
+/// The props of each of the layer's page effects at timeline `frame`, in order (empty when it has none), read at the
+/// key time [`values_at`] reads its keys at. TS `layerPagePropsAt`.
+pub fn page_props_at_layer(layer: &Layer, frame: f64) -> Vec<Map<String, Value>> {
+    if layer.pages.is_empty() {
+        return Vec::new();
+    }
+    let k = layer_key_time(layer, frame);
+    layer.pages.iter().map(|e| page_props_at(e, k)).collect()
+}
+
 /// A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
-/// (`clip_key_frame`, or through its time map when it has speed), the effects that are on. The studio's
+/// (`clip_key_frame`, or through its time map when it has speed), the preset effects that are on. The studio's
 /// `clipValuesAt` (`packages/project/src/values.ts`); the core's picking geometry places the clip with it, so a click
 /// lands where the preview and the render draw.
 pub fn clip_values_at(clip: &ClipItem, frame: f64) -> FrameValues {
@@ -116,7 +136,12 @@ pub fn clip_values_at(clip: &ClipItem, frame: f64) -> FrameValues {
         Some(tm) => tm.key_time(t),
         None => clip_key_frame(clip, 0) as f64 + t,
     };
-    let on = clip.effects.iter().flatten().filter(|e| e.on);
+    let on = clip
+        .effects
+        .iter()
+        .flatten()
+        .filter_map(ClipEffect::as_preset)
+        .filter(|e| e.on);
     values_of(&clip.transform, clip.color.as_ref(), &clip.volume_db, on, k)
 }
 

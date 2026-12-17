@@ -37,16 +37,37 @@ describe('page effects in the schema', () => {
     expect(isPageEffect(c.effects![0]!)).toBe(false)
   })
 
-  it.each(['glow', 'effects/../x.html', 'effects\\glow.html', 'effects/glow/', 'media/glow.html', 'effects/'])('refuses the effect path %s', (effect) => {
+  it.each([
+    'glow',
+    'effects/../x.html',
+    'effects/a..b.html',
+    'effects\\glow.html',
+    'effects/glow/',
+    'media/glow.html',
+    'effects/',
+    'effects//glow.html',
+    'effects/./glow.html',
+    'effects/.',
+    'effects/c:glow.html',
+    'effects/gl\u0001ow.html',
+    'effects/gl\u007fow.html',
+    'effects/glow.',
+    'effects/glow ',
+    'effects/dir./glow.html',
+    'effects/dir /glow.html',
+  ])('refuses the effect path %j', (effect) => {
     expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] })).success).toBe(false)
   })
 
-  it('takes a folder effect', () => {
-    expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect: 'effects/glow' }] })).success).toBe(true)
+  it.each(['effects/glow', 'effects/글리치 효과.html', 'effects/glitch/index.html', 'effects/.glow.html'])('takes the effect path %j', (effect) => {
+    expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] })).success).toBe(true)
   })
 
-  it.each(['ovs_x', '2x', 'a-b', '', 'x'.repeat(41)])('refuses the setting name %j', (name) => {
-    expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, settings: { [name]: 1 } }] })).success).toBe(false)
+  it.each(['ovs_x', '2x', 'a-b', '', 'x'.repeat(41), '__proto__', 'constructor', 'prototype'])('refuses the setting name %j', (name) => {
+    // As JSON.parse gives it: an own property, even for __proto__.
+    const settings = JSON.parse(JSON.stringify({ a: 1 }).replace('"a"', JSON.stringify(name))) as Record<string, number>
+    expect(Object.keys(settings)).toEqual([name])
+    expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, settings }] })).success).toBe(false)
   })
 
   it('refuses a setting value that is not a number, keys, text or a flag', () => {

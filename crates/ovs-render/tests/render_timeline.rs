@@ -1573,27 +1573,29 @@ async fn wash_and_crop_keep_transparency() {
             grow: 0.0,
         });
         c.transform.crop_top = Some(Keyed::Num(0.25));
-        c.effects = Some(vec![ovs_project::PresetEffect {
-            id: "fl".into(),
-            effect: ovs_project::PresetKind::Flash,
-            on: true,
-            settings: ovs_project::PresetSettings {
-                at: 0,
-                length: 30,
-                strength: 1.0,
-                speed: None,
-                seed: None,
-                color: Some("#ff0000".into()),
+        c.effects = Some(vec![ovs_project::ClipEffect::Preset(
+            ovs_project::PresetEffect {
+                id: "fl".into(),
+                effect: ovs_project::PresetKind::Flash,
+                on: true,
+                settings: ovs_project::PresetSettings {
+                    at: 0,
+                    length: 30,
+                    strength: 1.0,
+                    speed: None,
+                    seed: None,
+                    color: Some("#ff0000".into()),
+                },
+                channels: ovs_project::Channels {
+                    wash: Some(vec![ovs_project::Key {
+                        f: 0,
+                        v: 1.0,
+                        ease: None,
+                    }]),
+                    ..Default::default()
+                },
             },
-            channels: ovs_project::Channels {
-                wash: Some(vec![ovs_project::Key {
-                    f: 0,
-                    v: 1.0,
-                    ease: None,
-                }]),
-                ..Default::default()
-            },
-        }]);
+        )]);
     });
     sequence.tracks.insert(1, video_track("tv2", vec![top]));
     let seq_id = sequence.id.clone();
@@ -1818,34 +1820,36 @@ async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
             c.color = color(&|c| c.exposure = jump(-1.0))
         }),
         image_clip("flash", 40, "g", 20, |c| {
-            c.effects = Some(vec![ovs_project::PresetEffect {
-                id: "fl".into(),
-                effect: ovs_project::PresetKind::Flash,
-                on: true,
-                settings: ovs_project::PresetSettings {
-                    at: 0,
-                    length: 20,
-                    strength: 1.0,
-                    speed: None,
-                    seed: None,
-                    color: Some("#ff0000".into()),
+            c.effects = Some(vec![ovs_project::ClipEffect::Preset(
+                ovs_project::PresetEffect {
+                    id: "fl".into(),
+                    effect: ovs_project::PresetKind::Flash,
+                    on: true,
+                    settings: ovs_project::PresetSettings {
+                        at: 0,
+                        length: 20,
+                        strength: 1.0,
+                        speed: None,
+                        seed: None,
+                        color: Some("#ff0000".into()),
+                    },
+                    channels: ovs_project::Channels {
+                        wash: Some(vec![
+                            ovs_project::Key {
+                                f: 0,
+                                v: 0.0,
+                                ease: Some(ovs_project::Ease::Hold),
+                            },
+                            ovs_project::Key {
+                                f: 10,
+                                v: 1.0,
+                                ease: None,
+                            },
+                        ]),
+                        ..Default::default()
+                    },
                 },
-                channels: ovs_project::Channels {
-                    wash: Some(vec![
-                        ovs_project::Key {
-                            f: 0,
-                            v: 0.0,
-                            ease: Some(ovs_project::Ease::Hold),
-                        },
-                        ovs_project::Key {
-                            f: 10,
-                            v: 1.0,
-                            ease: None,
-                        },
-                    ]),
-                    ..Default::default()
-                },
-            }])
+            )])
         }),
         image_clip("grey out", 60, "r", 20, |c| {
             c.color = color(&|c| c.saturation = jump(-1.0))
