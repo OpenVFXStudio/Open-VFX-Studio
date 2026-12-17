@@ -130,10 +130,13 @@ const selectedItems = (tracks: readonly Track[], selection: readonly string[]): 
   return out
 }
 
-/** S: split each selected item the playhead is strictly inside. */
+/** S: split each selected item the playhead is strictly inside. A linked copy whose original is split too is left out:
+ *  the original's split splits its copies. */
 export function splitOps(sequence: string, tracks: readonly Track[], selection: readonly string[], playhead: number): Op[] {
-  return selectedItems(tracks, selection)
-    .filter((it) => playhead > it.start && playhead < itemEnd(it))
+  const inside = selectedItems(tracks, selection).filter((it) => playhead > it.start && playhead < itemEnd(it))
+  const split = new Set(inside.map((it) => it.id))
+  return inside
+    .filter((it) => !(it.type === 'clip' && it.linkedTo !== undefined && it.linkedTo !== it.id && split.has(it.linkedTo)))
     .map((it): Op => ({ op: 'splitItem', sequence, item: it.id, at: playhead, expect: it.version }))
 }
 

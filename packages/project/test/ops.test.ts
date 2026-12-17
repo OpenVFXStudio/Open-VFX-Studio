@@ -1243,17 +1243,26 @@ describe('clip speed (stage 2)', () => {
       expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Locked', 'k1'])
     })
 
-    it('trimming or splitting the original leaves its copy', () => {
+    it('trimming the original leaves its copy', () => {
       const b = slowLinked()
       const k = clipOf(b.state, b.seq, 'k1')
       for (const op of [
         { op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 35 },
         { op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'end', to: 61 },
-        { op: 'splitItem', sequence: b.seq, item: 'c1', at: 41, rightId: 'r' },
       ] as Op[]) {
         const r = ok(applyOps(b.state, [op], agent, new Map([['k1', human]])))
         expect(clipOf(r.state, b.seq, 'k1')).toEqual(k)
       }
+    })
+
+    it('splitting the original splits its copy at the same frame; the right half follows the right piece', () => {
+      const b = slowLinked()
+      const r = ok(applyOps(b.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 41, rightId: 'r' } as Op], human, new Map()))
+      const [c1, right, k1, kr] = ['c1', 'r', 'k1', 'r-k1'].map((id) => clipOf(r.state, b.seq, id))
+      expect([k1!.linkedTo, kr!.linkedTo]).toEqual(['c1', 'r'])
+      for (const [o, c] of [[c1!, k1!], [right!, kr!]] as const) expect([c.start, c.in, c.out, c.speedCut, c.duration]).toEqual([o.start, o.in, o.out, o.speedCut, o.duration])
+      // A held copy refuses the split, as it refuses a speed edit.
+      expect(applyOps(b.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 41, rightId: 'r' } as Op], agent, new Map([['k1', human]]))).toMatchObject({ ok: false, error: { code: 'Locked' } })
     })
 
     it('an asset swap with speedFrom given is not a speed edit: it leaves the copy', () => {

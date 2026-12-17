@@ -148,6 +148,11 @@ describe('keyboard / popover op builders', () => {
     expect(splitOps(SEQ, tracks, ['c1'], 0)).toEqual([])
     expect(splitOps(SEQ, tracks, ['c1'], 100)).toEqual([])
   })
+  it('leaves out a selected linked copy whose original is split too (the split of the original splits it)', () => {
+    const t2 = [track('t1', [clip('c1', 0, 100, 2)]), track('t2', [{ ...clip('k1', 0, 100, 3), linkedTo: 'c1' }])]
+    expect(splitOps(SEQ, t2, ['c1', 'k1'], 50)).toEqual([{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 50, expect: 2 }])
+    expect(splitOps(SEQ, t2, ['k1'], 50)).toEqual([{ op: 'splitItem', sequence: SEQ, item: 'k1', at: 50, expect: 3 }])
+  })
   it('deletes the selection with expect', () => {
     expect(deleteOps(SEQ, tracks, ['c2', 'zzz'])).toEqual([{ op: 'deleteItem', sequence: SEQ, item: 'c2', expect: 4 }])
   })

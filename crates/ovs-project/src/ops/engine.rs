@@ -229,6 +229,47 @@ fn speed_cut_of(cut: i64) -> Option<i64> {
     (cut != 0).then_some(cut)
 }
 
+/// The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `right_id`. TS
+/// `splitPieces`.
+fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
+    let end = item.end();
+    let mut left = item.clone();
+    let mut right = item.clone();
+    match (&mut left, &mut right) {
+        // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
+        (Item::Clip(l), Item::Clip(r)) if l.speed.is_some() => {
+            let cut = l.speed_cut.unwrap_or(0).saturating_add(at - l.start);
+            l.duration = Some(at - l.start);
+            (r.start, r.duration, r.speed_cut) = (at, Some(end - at), speed_cut_of(cut));
+        }
+        (Item::Clip(l), Item::Clip(r)) => {
+            let cut = l.r#in + (at - l.start);
+            l.out = cut;
+            (r.start, r.r#in) = (at, cut);
+        }
+        (Item::Sequence(l), Item::Sequence(r)) => {
+            let cut = l.r#in + (at - l.start);
+            l.out = cut;
+            (r.start, r.r#in) = (at, cut);
+        }
+        (Item::Scene(l), Item::Scene(r)) => {
+            l.duration = at - l.start;
+            (r.start, r.r#in, r.duration) = (at, l.r#in + (at - l.start), end - at);
+        }
+        (Item::Caption(l), Item::Caption(r)) => {
+            l.duration = at - l.start;
+            (r.start, r.duration) = (at, end - at);
+        }
+        (Item::Blur(l), Item::Blur(r)) => {
+            l.duration = at - l.start;
+            (r.start, r.duration) = (at, end - at);
+        }
+        _ => unreachable!("left and right are clones of one item"),
+    }
+    right.set_id(right_id.to_string());
+    (left, right)
+}
+
 /// A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
 /// a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speed_from`,
 /// `speed_cut` and `duration`, shifted by how much later the copy starts (normally 0): `speed_cut + offset`,
@@ -1232,46 +1273,74 @@ impl Ctx<'_> {
                 Some(&right_id),
             ));
         }
-        let mut left = item.clone();
-        let mut right = item.clone();
-        match (&mut left, &mut right) {
-            // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
-            (Item::Clip(l), Item::Clip(r)) if l.speed.is_some() => {
-                let cut = l.speed_cut.unwrap_or(0).saturating_add(at - l.start);
-                l.duration = Some(at - l.start);
-                (r.start, r.duration, r.speed_cut) = (at, Some(end - at), speed_cut_of(cut));
-            }
-            (Item::Clip(l), Item::Clip(r)) => {
-                let cut = l.r#in + (at - l.start);
-                l.out = cut;
-                (r.start, r.r#in) = (at, cut);
-            }
-            (Item::Sequence(l), Item::Sequence(r)) => {
-                let cut = l.r#in + (at - l.start);
-                l.out = cut;
-                (r.start, r.r#in) = (at, cut);
-            }
-            (Item::Scene(l), Item::Scene(r)) => {
-                l.duration = at - l.start;
-                (r.start, r.r#in, r.duration) = (at, l.r#in + (at - l.start), end - at);
-            }
-            (Item::Caption(l), Item::Caption(r)) => {
-                l.duration = at - l.start;
-                (r.start, r.duration) = (at, end - at);
-            }
-            (Item::Blur(l), Item::Blur(r)) => {
-                l.duration = at - l.start;
-                (r.start, r.duration) = (at, end - at);
-            }
-            _ => unreachable!("left and right are clones of one item"),
+        // Subject on top: every copy of a clip that reaches past the split point is split too (or, starting at or after
+        // it, moves to the new piece), so each piece keeps its copy. Its right half is `<rightId>-<copy id>`, so a
+        // replay makes the same ids. A copy held by someone else refuses the split, as a speed edit's mirror does. TS
+        // `splitItem`.
+        let copies: Vec<ClipItem> = match &item {
+            Item::Clip(c) => self
+                .seq(&seq)
+                .tracks
+                .iter()
+                .flat_map(|t| t.items.iter())
+                .filter_map(|it| match it {
+                    Item::Clip(k)
+                        if k.linked_to.as_deref() == Some(c.id.as_str())
+                            && k.id != c.id
+                            && it.end() > at =>
+                    {
+                        Some(k.clone())
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        for c in &copies {
+            self.check_access(None, &Item::Clip(c.clone()))?;
         }
-        right.set_id(right_id.clone());
+        for c in &copies {
+            let cid = format!("{right_id}-{}", c.id);
+            if c.start < at && self.item_id_taken(&cid) {
+                return Err(invalid(
+                    format!(
+                        "item id {cid} already exists, so linked copy {} cannot be split with {id}",
+                        c.id
+                    ),
+                    Some(&cid),
+                ));
+            }
+        }
+        let (left, mut right) = split_pieces(&item, at, &right_id);
         right.set_version(1);
         self.replace(&seq, ti, item, left, ti)?;
         let r = validated(in_step_item(right), &right_id)?;
         self.note(&seq, &right_id, None);
         self.insert_item(&seq, ti, r)?;
-        self.touched.insert(right_id, 1);
+        self.touched.insert(right_id.clone(), 1);
+        for c in copies {
+            let Some((cti, _)) = self.locate(&seq, &c.id) else {
+                continue;
+            };
+            if c.start >= at {
+                let mut moved = c.clone();
+                moved.linked_to = Some(right_id.clone());
+                self.replace(&seq, cti, Item::Clip(c), Item::Clip(moved), cti)?;
+                continue;
+            }
+            let cid = format!("{right_id}-{}", c.id);
+            let (cl, cr) = split_pieces(&Item::Clip(c.clone()), at, &cid);
+            self.replace(&seq, cti, Item::Clip(c), cl, cti)?;
+            let mut cr = in_step_item(cr);
+            if let Item::Clip(k) = &mut cr {
+                k.linked_to = Some(right_id.clone());
+            }
+            cr.set_version(1);
+            let cr = validated(cr, &cid)?;
+            self.note(&seq, &cid, None);
+            self.insert_item(&seq, cti, cr)?;
+            self.touched.insert(cid, 1);
+        }
         Ok(vec![])
     }
 

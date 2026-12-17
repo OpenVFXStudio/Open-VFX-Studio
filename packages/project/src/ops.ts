@@ -438,6 +438,20 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
   return cut === 0 ? rest : { ...rest, speedCut: cut }
 }
 
+/** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. */
+function splitPieces(item: Item, at: number, rightId: string): [Item, Item] {
+  const end = itemEnd(item)
+  if (item.type === 'clip' && item.speed !== undefined)
+    // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
+    return [{ ...item, duration: at - item.start }, withSpeedCut({ ...item, id: rightId, start: at, duration: end - at }, (item.speedCut ?? 0) + (at - item.start))]
+  if (item.type === 'clip' || item.type === 'sequence') {
+    const cut = item.in + (at - item.start)
+    return [{ ...item, out: cut }, { ...item, id: rightId, start: at, in: cut }]
+  }
+  if (item.type === 'scene') return [{ ...item, duration: at - item.start }, withSceneIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
+  return [{ ...item, duration: at - item.start }, { ...item, id: rightId, start: at, duration: end - at }]
+}
+
 /** A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
  *  a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speedFrom`,
  *  `speedCut` and `duration`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
@@ -679,29 +693,38 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const rightId = op.rightId ?? newId('i')
       need(isStr(rightId), 'rightId must be a non-empty string', item.id)
       if (d.itemIdTaken(rightId)) fail('Invalid', `item id ${rightId} already exists`, rightId)
-      let left: Item
-      let right: Item
-      const sped = item.type === 'clip' && item.speed !== undefined
-      if (item.type === 'clip' && sped) {
-        // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
-        left = { ...item, duration: op.at - item.start }
-        right = withSpeedCut({ ...item, id: rightId, start: op.at, duration: end - op.at }, (item.speedCut ?? 0) + (op.at - item.start))
-      } else if (item.type === 'clip' || item.type === 'sequence') {
-        const cut = item.in + (op.at - item.start)
-        left = { ...item, out: cut }
-        right = { ...item, id: rightId, start: op.at, in: cut }
-      } else if (item.type === 'scene') {
-        left = { ...item, duration: op.at - item.start }
-        right = withSceneIn({ ...item, id: rightId, start: op.at, duration: end - op.at }, (item.in ?? 0) + (op.at - item.start))
-      } else {
-        left = { ...item, duration: op.at - item.start }
-        right = { ...item, id: rightId, start: op.at, duration: end - op.at }
+      // Subject on top: every copy of a clip that reaches past the split point is split too (or, starting at or after
+      // it, moves to the new piece), so each piece keeps its copy. Its right half is `<rightId>-<copy id>`, so a replay
+      // makes the same ids. A copy held by someone else refuses the split, as a speed edit's mirror does.
+      const copies: ClipItem[] = []
+      if (item.type === 'clip')
+        for (const t of d.seq(op.sequence).tracks)
+          for (const it of t.items) if (it.type === 'clip' && it.linkedTo === item.id && it.id !== item.id && itemEnd(it) > op.at) copies.push(it)
+      for (const c of copies) checkAccess({}, c, actor, locks)
+      for (const c of copies) {
+        const id = `${rightId}-${c.id}`
+        if (c.start < op.at && d.itemIdTaken(id)) fail('Invalid', `item id ${id} already exists, so linked copy ${c.id} cannot be split with ${item.id}`, id)
       }
+      const [left, right] = splitPieces(item, op.at, rightId)
       replace(op.sequence, track, item, left)
       const r = validItem(inStep({ ...right, version: 1 }), rightId)
       note(op.sequence, rightId, null)
       d.insertItem(op.sequence, track.id, r)
       touched[rightId] = 1
+      for (const c of copies) {
+        const found = d.locate(op.sequence, c.id)!
+        if (c.start >= op.at) {
+          replace(op.sequence, found.track, c, { ...c, linkedTo: rightId })
+          continue
+        }
+        const id = `${rightId}-${c.id}`
+        const [cl, cr] = splitPieces(c, op.at, id)
+        replace(op.sequence, found.track, c, cl)
+        const ri = validItem(inStep({ ...cr, linkedTo: rightId, version: 1 }), id)
+        note(op.sequence, id, null)
+        d.insertItem(op.sequence, found.track.id, ri)
+        touched[id] = 1
+      }
       return []
     }
     case 'deleteItem': {

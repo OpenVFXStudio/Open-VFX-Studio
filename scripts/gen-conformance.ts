@@ -868,7 +868,7 @@ function speedOps() {
   ops(F, 'addItem with speedCut 0 writes it as absent', base, [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('n', 100, 50, 60), speed: 0.5, speedFrom: 50, speedCut: 0, duration: 20 } }])
 
   // Subject on top: k1 on track v2 is a copy of c1 (the whole of it, or starting later). A speed edit gives the copy
-  // the original's timing; trims, splits and a new source of the original leave it.
+  // the original's timing; trims and a new source of the original leave it; a split splits it at the same frame.
   const linked = (offset: number, copyAsset = 'a1') =>
     build(base, [
       { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Subject', id: 'v2' },
@@ -886,7 +886,16 @@ function speedOps() {
   const held = { actor: agent, locks: { k1: human } }
   ops(F, 'trim start of original with speed keeps copy', both, [trim('c1', 'start', 35)], held)
   ops(F, 'trim end of original with speed keeps copy', both, [trim('c1', 'end', 61)], held)
-  ops(F, 'split of original with speed keeps copy', both, [cut('c1', 41, 'r')], held)
+  // A split of the original splits each copy at the same frame and links the right half to the new piece (id
+  // `<rightId>-<copy id>`), so a later speed edit on either piece keeps its own copy.
+  const splitBoth = ops(F, 'split of original with speed splits its copy too', both, [cut('c1', 41, 'r')])
+  ops(F, 'undo of a split that split the copy', after(splitBoth), inverseOf(splitBoth))
+  ops(F, 'a speed edit on the left piece after a split leaves the right copy', after(splitBoth), [set('c1', { speed: 0.25 })])
+  ops(F, 'a held copy refuses the split of its original', both, [cut('c1', 41, 'r')], { ...held, want: 'Locked' })
+  ops(F, 'split of an original without speed splits its copy too', linked(0), [cut('c1', 30, 'r')])
+  ops(F, 'a copy starting after the split point goes to the right piece', linked(25), [cut('c1', 41, 'r')])
+  ops(F, 'a copy ending before the split point stays with the left piece', build(linked(0), [trim('k1', 'end', 30)]), [cut('c1', 41, 'r')])
+  ops(F, 'a taken id for the right half of a copy is Invalid', build(linked(0), [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('r-k1', 100, 0, 10) }]), [cut('c1', 30, 'r')], { want: 'Invalid' })
   const swap = ops(F, 'asset swap of original with speed leaves the copy', both, [set('c1', { asset: 'a2', in: 50, out: 80 })], held)
   ops(F, 'asset swap with speedFrom of the original leaves the copy', both, [set('c1', { asset: 'a2', in: 50, out: 80, speedFrom: 50 })], held)
   ops(F, 'a speed patch that leaves a held copy in step does not touch it', both, [set('c1', { speed: 0.5 })], held)
