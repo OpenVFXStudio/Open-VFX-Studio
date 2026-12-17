@@ -161,6 +161,38 @@ pub async fn prune_caches(svc: &ProjectService) {
     .ok();
 }
 
+/// Prunes once job `id` (a render) is no longer live: a render makes a speed clip's WAV and reversed intermediate
+/// without any preview job (a constant forward clip, an agent-only session), so its end is when those caches grow.
+/// [`prune_caches`] still waits for every other render to end.
+pub fn prune_when_ended(svc: &Arc<ProjectService>, id: String) {
+    // Subscribed before the first look, so an end in between is not missed.
+    let mut rx = svc.jobs().subscribe();
+    let weak = Arc::downgrade(svc);
+    fn ended(weak: &std::sync::Weak<ProjectService>, id: &str) -> bool {
+        weak.upgrade()
+            .is_none_or(|s| s.jobs().get(id).is_none_or(|j| !j.state.is_live()))
+    }
+    tokio::spawn(async move {
+        if !ended(&weak, &id) {
+            loop {
+                match rx.recv().await {
+                    Ok(j) if j.id == id && !j.state.is_live() => break,
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        if ended(&weak, &id) {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+        if let Some(s) = weak.upgrade() {
+            prune_caches(&s).await;
+        }
+    });
+}
+
 fn key_of(parts: &[&str]) -> String {
     let h = Sha256::digest(parts.join("|"));
     h.iter().take(8).map(|b| format!("{b:02x}")).collect()

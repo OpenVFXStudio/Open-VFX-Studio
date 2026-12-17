@@ -434,6 +434,74 @@ async fn pruning_leaves_what_a_speed_clip_of_the_project_uses() {
     assert!(mkv.is_file() && mp4.is_file());
 }
 
+/// How many of the [`fakes`] are left in `dir`.
+fn fakes_left(dir: &std::path::Path, ext: &str) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("fake") && n.ends_with(&format!(".{ext}"))
+        })
+        .count()
+}
+
+/// Waits (up to 30 s) until `dir` holds no more than `n` of the fakes.
+async fn until_fakes(dir: &std::path::Path, ext: &str, n: usize) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while fakes_left(dir, ext) > n {
+        assert!(
+            Instant::now() < deadline,
+            "{} fake .{ext} files left in {}, wanted {n}",
+            fakes_left(dir, ext),
+            dir.display()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A render makes a speed clip's WAV and reversed intermediate with no preview job at all (a constant forward clip,
+/// an agent-only session), so the render's end prunes too, once it is no longer live; what it used stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_render_that_ends_prunes_the_speed_caches() {
+    let s = setup().await;
+    let speed = s.dir.join("cache/speed");
+    fakes(&speed, "wav", 30);
+    fakes(&speed, "mkv", 30);
+    let r = s
+        .core
+        .post(
+            "/api/render",
+            json!({ "outFile": s.dir.join("out 출력.mp4") }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let j = job_done(&s, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    until_fakes(&speed, "wav", 24).await;
+    until_fakes(&speed, "mkv", 24).await;
+    // The render's own files (the sound of `half` and `back`, the reversed intermediate of `back`) are in use.
+    assert!(count(&speed, "wav") > 24, "the render's WAVs stay");
+    assert!(count(&speed, "mkv") > 24, "the render's intermediate stays");
+    assert_eq!(speed_jobs(&s).await, 0, "no preview job did it");
+}
+
+/// Opening a project prunes its speed caches (whatever earlier sessions left).
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_a_project_prunes_its_speed_caches() {
+    let s = setup().await;
+    let (speed, rev) = (s.dir.join("cache/speed"), s.dir.join("cache/reversed"));
+    fakes(&speed, "wav", 30);
+    fakes(&rev, "mp4", 30);
+    let o = s
+        .core
+        .post("/api/project/open", json!({ "dir": s.dir }))
+        .await;
+    assert_eq!(o.status, 200, "{}", o.text());
+    until_fakes(&speed, "wav", 24).await;
+    until_fakes(&rev, "mp4", 24).await;
+}
+
 /// Asking for a file that is cached counts as using it: its modification time moves up.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cache_hit_marks_the_file_used() {

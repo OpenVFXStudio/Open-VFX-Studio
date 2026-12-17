@@ -438,6 +438,11 @@ impl ProjectService {
             entries: None,
             runs: None,
         });
+        drop(g);
+        // Speed caches earlier sessions left (the newest and the files the project's clips use stay).
+        if let Some(me) = self.me.upgrade() {
+            tokio::spawn(async move { crate::speed_routes::prune_caches(&me).await });
+        }
         Ok(())
     }
 
@@ -1156,6 +1161,9 @@ impl ProjectService {
             .about(subject),
         );
         let job_id = job.id.clone();
+        if let Some(me) = self.me.upgrade() {
+            crate::speed_routes::prune_when_ended(&me, job_id.clone());
+        }
         crate::render_journal::upsert(
             &jdir,
             crate::render_journal::PendingRender { job_id, ..entry },
