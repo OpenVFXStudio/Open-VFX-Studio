@@ -21,6 +21,8 @@ void main() {
   vec4 c = texture(ovs_input, ovs_uv);
 
   // The grain is a grid of cells 'size' pixels wide; every cell gets its own noise, new on every frame.
+  // The 0.25 keeps a pixel centre (x + 0.5) off a cell edge for sizes like 0.5, 1, 2 and 4, so the same pixel lands in
+  // the same cell on every driver.
   uvec2 cell = uvec2(floor((ovs_uv * ovs_size + 0.25) / size));
   uint frame = uint(ovs_frame);
 

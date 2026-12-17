@@ -21,6 +21,14 @@ fn page_text(name: &str) -> String {
     std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 
+/// Removes the temporary project folder when the test ends, panic or not (the browser is killed when it drops).
+struct Cleanup(PathBuf);
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn props(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
@@ -56,6 +64,14 @@ fn reach(name: &str) -> (u32, u32) {
         "glitch" => (W, 0),
         "chromatic-aberration" => (8, 8),
         _ => (0, 0),
+    }
+}
+
+/// The same at the largest settings: the aberration's fringe is up to 40 pixels.
+fn max_reach(name: &str) -> (u32, u32) {
+    match name {
+        "chromatic-aberration" => (41, 41),
+        other => reach(other),
     }
 }
 
@@ -153,6 +169,7 @@ async fn every_builtin_renders() {
         std::process::id(),
         fastrand::u32(..)
     ));
+    let _cleanup = Cleanup(root.clone());
     let dir = root.join("효과 테스트");
     std::fs::create_dir_all(dir.join("effects")).unwrap();
     for name in BUILTINS {
@@ -224,6 +241,7 @@ async fn every_builtin_renders() {
 
         // Every setting at its smallest and its largest still renders (a number at min, max; a toggle both ways).
         let h = parse_effect_header(&page_text(name)).unwrap();
+        let mut corners: Vec<Vec<u8>> = Vec::new();
         for corner in 0..2 {
             let mut p = Map::new();
             for s in &h.settings {
@@ -251,11 +269,30 @@ async fn every_builtin_renders() {
                 .await
                 .unwrap_or_else(|e| panic!("{name} at corner {corner}: {e:?}"));
             assert_eq!(out.len(), px.len(), "{name} corner {corner}");
+            corners.push(out);
+        }
+        if corners[0] == corners[1] {
+            failures.push(format!(
+                "{name}: its settings at min and at max draw the same picture"
+            ));
+        }
+        // At its largest the effect still draws no alpha beyond its largest reach.
+        let (mx, my) = max_reach(name);
+        let far = (0..H)
+            .flat_map(|y| (0..W).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                let near_x = x + mx >= BLOCK.0 && x < BLOCK.2 + mx;
+                let near_y = y + my >= BLOCK.1 && y < BLOCK.3 + my;
+                !(near_x && near_y) && corners[1][((y * W + x) * 4 + 3) as usize] != 0
+            });
+        if let Some(p) = far {
+            failures.push(format!(
+                "{name}: at its largest, alpha {p:?} is not 0 beyond its reach"
+            ));
         }
         worker.close().await;
     }
     rig.browser.close().await;
-    let _ = std::fs::remove_dir_all(&root);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -268,6 +305,7 @@ async fn neutral_settings_are_the_identity() {
         std::process::id(),
         fastrand::u32(..)
     ));
+    let _cleanup = Cleanup(root.clone());
     let dir = root.join("neutral");
     std::fs::create_dir_all(dir.join("effects")).unwrap();
     let px = picture();
@@ -298,5 +336,4 @@ async fn neutral_settings_are_the_identity() {
         worker.close().await;
     }
     rig.browser.close().await;
-    let _ = std::fs::remove_dir_all(&root);
 }

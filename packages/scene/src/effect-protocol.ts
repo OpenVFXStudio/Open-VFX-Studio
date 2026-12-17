@@ -212,6 +212,8 @@ export function shaderPrelude(specs: readonly SettingSpec[]): string {
   return [
     '#version 300 es',
     'precision highp float;',
+    'precision highp int;',
+    'precision highp sampler2D;',
     'uniform sampler2D ovs_input;',
     'uniform vec2 ovs_size;',
     'uniform float ovs_time;',

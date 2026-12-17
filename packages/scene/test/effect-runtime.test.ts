@@ -310,6 +310,8 @@ describe('the protocol helpers', () => {
       [
         '#version 300 es',
         'precision highp float;',
+        'precision highp int;',
+        'precision highp sampler2D;',
         'uniform sampler2D ovs_input;',
         'uniform vec2 ovs_size;',
         'uniform float ovs_time;',
@@ -323,7 +325,7 @@ describe('the protocol helpers', () => {
         '',
       ].join('\n'),
     )
-    expect(shaderPrelude([]).split('\n')).toHaveLength(9)
+    expect(shaderPrelude([]).split('\n')).toHaveLength(11)
   })
 
   it('uniformValues reads the props, and the defaults where a prop is missing or of another kind', () => {

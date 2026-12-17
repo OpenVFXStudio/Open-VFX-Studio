@@ -20,7 +20,8 @@ float rand(uvec2 p, uint seed) {
 
 void main() {
   // The bands are drawn again 'speed' times a second (0 = they never change).
-  uint tick = uint(floor(ovs_time * speed));
+  // (The small addition keeps a frame that lands exactly on a tick on the same side in the preview and the render.)
+  uint tick = uint(floor(ovs_time * speed + 0.001));
   uint band = uint(floor(ovs_uv.y * blocks));
 
   // About 'strength' of the bands are hit; the rest show the picture as it is (strength 0 changes nothing).
