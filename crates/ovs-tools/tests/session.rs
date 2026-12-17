@@ -3190,6 +3190,30 @@ async fn set_keys_on_a_scene_counts_in_scene_frames_and_colour_goes_on_a_clip() 
 }
 
 #[tokio::test]
+async fn set_keys_refuses_a_property_that_is_not_keyable() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    for property in ["in", "x.out", "transform.flipX", "color.lut", "start"] {
+        let r = s
+            .call(
+                &core,
+                "set_keys",
+                args(json!({"item": "c1", "property": property, "keys": 5})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{property}: {r:?}");
+        let t = text_of(&r);
+        assert!(
+            t.contains(property) && t.contains("transform.cropBottom") && t.contains("volumeDb"),
+            "{t}"
+        );
+    }
+    // Nothing was sent: the clip is not trimmed.
+    assert!(core.ops_bodies().is_empty());
+}
+
+#[tokio::test]
 async fn set_keys_with_a_number_clears_keys() {
     let core = FakeCore::default();
     *core.item.lock().unwrap() = Some(clip_json(0, 0));

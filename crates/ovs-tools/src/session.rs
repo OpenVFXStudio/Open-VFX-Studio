@@ -79,6 +79,29 @@ pub fn tool_list() -> Vec<Tool> {
         .collect()
 }
 
+/// What `set_keys` can key: the transform's numbers, the colour block and the volume (its schema's enum, in order).
+const KEYABLE: [&str; 19] = [
+    "transform.x",
+    "transform.y",
+    "transform.scale",
+    "transform.scaleX",
+    "transform.scaleY",
+    "transform.rotation",
+    "transform.opacity",
+    "transform.anchorX",
+    "transform.anchorY",
+    "transform.cropLeft",
+    "transform.cropRight",
+    "transform.cropTop",
+    "transform.cropBottom",
+    "color.exposure",
+    "color.contrast",
+    "color.saturation",
+    "color.temperature",
+    "color.vibrance",
+    "volumeDb",
+];
+
 fn schema_of(name: &str) -> Option<&'static Value> {
     TOOLS_JSON
         .iter()
@@ -1691,6 +1714,14 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
+        // The schema's enum refuses any other name first; this keeps the patch below from ever writing a field such
+        // as `in` or `out` (a trim) if a caller gets past it.
+        if !KEYABLE.contains(&property.as_str()) {
+            return Ok(fail(format!(
+                "Invalid: {property} cannot change over time. set_keys takes {}.",
+                KEYABLE.join(", ")
+            )));
+        }
         let is_clip = matches!(item, ovs_project::Item::Clip(_));
         if !is_clip && !matches!(item, ovs_project::Item::Scene(_)) {
             return Ok(fail(format!(
@@ -3742,6 +3773,18 @@ impl ToolSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// set_keys builds its patch only for the properties its schema offers: the allow-list and the enum agree.
+    #[test]
+    fn keyable_properties_match_the_set_keys_schema() {
+        let listed: Vec<&str> = schema_of("set_keys").unwrap()["properties"]["property"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(listed, KEYABLE);
+    }
 
     /// An argument that is missing reads as `null` (never a panic), one that is given as itself.
     #[test]
