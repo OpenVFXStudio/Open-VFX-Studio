@@ -2992,9 +2992,14 @@ async fn constant_speed_sound_keeps_its_pitch_length_and_place() {
         (0.012..2.0 / 30.0).contains(&(last - first)),
         "{first}..{last}"
     );
-    let w = window(&s, centre - 0.005);
-    let (a1, a05) = (amplitude(w, 1000.0), amplitude(w, 500.0));
-    assert!(a1 > 0.2 && a1 > 5.0 * a05, "1 kHz {a1}, 500 Hz {a05}");
+    // Still 1 kHz where it is loudest (atempo may repeat a short sound in parts at half speed).
+    let (a1, a05) = (0..((last - first) / 0.005) as usize)
+        .map(|k| {
+            let w = window(&s, first + k as f64 * 0.005);
+            (amplitude(w, 1000.0), amplitude(w, 500.0))
+        })
+        .fold((0.0, 0.0), |m, a| if a.0 > m.0 { a } else { m });
+    assert!(a1 > 0.5 && a1 > 5.0 * a05, "1 kHz {a1}, 500 Hz {a05}");
     // The half-speed tone runs on across each chunk boundary: no dip where one slice ends and the next begins. (Its
     // first 50 ms swell in: the source starts there, and atempo starts from silence.)
     for t in [
@@ -3054,4 +3059,90 @@ async fn a_speed_sound_is_work_on_the_bar_once() {
         again.iter().all(|o| *o == again[0]),
         "cached: no work {again:?}"
     );
+}
+
+/// The largest step between two neighbouring samples of `s` within `half` samples of `n`, leaving out the three on
+/// each side of it; and the step at `n` itself.
+fn steps_around(s: &[f32], n: usize, half: usize) -> (f32, f32) {
+    let at = (s[n] - s[n - 1]).abs();
+    let elsewhere = (n - half..n + half)
+        .filter(|k| k.abs_diff(n) > 3)
+        .map(|k| (s[k] - s[k - 1]).abs())
+        .fold(0f32, f32::max);
+    (at, elsewhere)
+}
+
+/// A chord (five partials) under clips at 0.5x and 2x, from source 0 and from mid-source, in one-second chunks: where a
+/// chunk ends inside a clip its sound steps no more than it does anywhere near (a stretch per chunk restarted atempo
+/// there: steps of 0.06-0.24 against at most 0.018 elsewhere).
+#[tokio::test(flavor = "multi_thread")]
+async fn constant_speed_sound_runs_on_across_chunk_joins() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let chord = "0.08*sin(2*PI*220*t)+0.06*sin(2*PI*277.18*t)+0.06*sin(2*PI*329.63*t)+0.05*sin(2*PI*440*t)+0.03*sin(2*PI*660*t)";
+    let src = sound_source(&tmp, "화음 chord.wav", chord, 15, false).await;
+    // Each 60 frames long, one after another; chunk boundaries at 30, 90, 150 and 210 fall inside them.
+    let clips = vec![
+        speed_clip("a", 0, "c", (0, 30), Keyed::Num(0.5)),
+        speed_clip("b", 60, "c", (300, 420), Keyed::Num(2.0)),
+        speed_clip("c", 120, "c", (0, 120), Keyed::Num(2.0)),
+        speed_clip("d", 180, "c", (300, 330), Keyed::Num(0.5)),
+    ];
+    for c in &clips {
+        assert_eq!(c.len(), 60, "{}", c.id);
+    }
+    let mut seq = clips.into_iter();
+    let first = seq.next().unwrap();
+    let mut b = sound_built(tmp, vec![sound_asset("c", &src, 15)], vec![first]);
+    let track = b.seq_mut().tracks.last_mut().unwrap();
+    track.items.extend(seq.map(Item::Clip));
+    let s = render_joined_sound(&b, 1.0).await;
+    for frame in [30usize, 90, 150, 210] {
+        let n = frame * 1600;
+        let (at, elsewhere) = steps_around(&s, n, 12_000);
+        assert!(
+            elsewhere > 0.005 && at <= 1.5 * elsewhere,
+            "frame {frame}: step {at} at the chunk join, at most {elsewhere} around it"
+        );
+    }
+    // A clip from mid-source starts at its full level (its sound is made after a lead of the source before it), as
+    // a clip without speed does; atempo alone swells in over some 40 ms.
+    for start in [2.0, 6.0] {
+        let (first, later) = (rms(window(&s, start)), rms(window(&s, start + 0.2)));
+        assert!(first > 0.8 * later, "at {start} s: {first} against {later}");
+    }
+}
+
+/// A constant 0.5x and a 0.5x written as a ramp that never changes (`[0.5, 0.5]`) sound the same: the click lands at
+/// the same point of each clip, at the same level.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_constant_speed_and_an_even_ramp_sound_the_same() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let click = sound_source(&tmp, "딸깍 click.wav", CLICK_AT_1S, 3, false).await;
+    let plain = speed_clip("plain", 0, "c", (0, 60), Keyed::Num(0.5));
+    let even = speed_clip("even", 120, "c", (0, 60), ramp(0.5, 0.5, 10));
+    assert_eq!((plain.len(), even.len()), (120, 120));
+    let mut b = sound_built(tmp, vec![sound_asset("c", &click, 3)], vec![plain]);
+    b.seq_mut()
+        .tracks
+        .last_mut()
+        .unwrap()
+        .items
+        .push(Item::Clip(even));
+    let s = render_joined_sound(&b, 2.0).await;
+    let peak = |a: f64, b: f64| {
+        let w = &s[(a * 48000.0) as usize..(b * 48000.0) as usize];
+        w.iter().fold(0f32, |m, v| m.max(v.abs()))
+    };
+    let (f1, _, _) = burst_in(&s, (0.5, 3.9));
+    let (f2, _, _) = burst_in(&s, (4.5, 7.9));
+    assert!((f1 - 2.0).abs() < 1.0 / 30.0, "{f1}");
+    assert!(
+        ((f2 - 4.0) - f1).abs() < 0.003,
+        "onsets {f1} and {} s into their clips",
+        f2 - 4.0
+    );
+    let (p1, p2) = (peak(0.5, 3.9), peak(4.5, 7.9));
+    assert!((p1 - p2).abs() < 0.05 * p1, "levels {p1} {p2}");
 }

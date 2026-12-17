@@ -1,6 +1,7 @@
 //! The sound of a clip with speed: its source's sound through its time map, pitch kept with `atempo`, exactly the
-//! clip's length, cached under `<project>/cache/speed/`. The render and the preview both play it for a ramp or a
-//! reversed clip.
+//! clip's length, cached under `<project>/cache/speed/`. The render plays it for every clip with speed (a constant
+//! speed too: stretched per chunk, atempo restarted at every chunk boundary and real sound clicked there); the
+//! preview for a ramp or a reversed clip.
 //!
 //! How the sound is stretched. The plan steered four chained `atempo` with `asendcmd`. A probe on OVS's ffmpeg
 //! (`atempo_tempo_through_asendcmd_drops_sound` in this crate's tests) showed `tempo` works as a command but every
@@ -20,8 +21,9 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
-use ovs_media::{RunOpts, TempDir, ffmpeg_path, probe, run, with_temp_output};
+use ovs_media::{ProgressFn, RunOpts, TempDir, ffmpeg_path, probe, run, with_temp_output};
 use ovs_project::{SpeedMap, TimeMap};
 
 use crate::js::js_num;
@@ -118,7 +120,7 @@ pub fn atempo_factors(s: f64) -> Vec<f64> {
 }
 
 /// `atempo`'s window at a sample rate: `rate / 24`, rounded up to a power of two (as ffmpeg's `yae_reset`).
-pub(crate) fn atempo_window(sr: u32) -> i64 {
+fn atempo_window(sr: u32) -> i64 {
     i64::from((sr / 24).max(1).next_power_of_two())
 }
 
@@ -126,9 +128,8 @@ pub(crate) fn atempo_window(sr: u32) -> i64 {
 /// none at 1; else half of `atempo`'s window of silence, then the [`atempo_factors`]. `atempo` reads its first half
 /// window as lead-in, so that much silence in front of the chain lines its output up with its input. Measured on OVS's
 /// ffmpeg (clicks over noise and over silence): in front of the first stage only, a chain lands within about 20 ms of
-/// source; in front of every stage, later ones overshoot. The speed sound's pieces and the render graph's constant
-/// speeds both stretch with it.
-pub fn atempo_chain(tempo: f64, sr: u32) -> Vec<String> {
+/// source; in front of every stage, later ones overshoot.
+fn atempo_chain(tempo: f64, sr: u32) -> Vec<String> {
     if same_tempo(tempo, 1.0) {
         return vec![];
     }
@@ -521,15 +522,53 @@ pub fn reverse_pcm(src: &Path, dest: &Path, channels: u16) -> io::Result<()> {
     out.flush()
 }
 
-async fn ffmpeg(args: Vec<OsString>) -> Result<(), RenderError> {
+/// ffmpeg, reporting its progress over `duration_sec` of output when given.
+async fn ffmpeg(
+    args: Vec<OsString>,
+    progress: Option<(f64, ProgressFn)>,
+) -> Result<(), RenderError> {
     let mut full: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"].map(os).into();
     full.extend(args);
-    run(&ffmpeg_path()?, &full, RunOpts::default()).await?;
+    let opts = match progress {
+        Some((duration, f)) => RunOpts {
+            on_progress: Some(f),
+            duration_sec: Some(duration),
+            ..Default::default()
+        },
+        None => RunOpts::default(),
+    };
+    run(&ffmpeg_path()?, &full, opts).await?;
     Ok(())
 }
 
-/// Where the sound of `req` is cached (`<project>/cache/speed/<hash>.wav`; the hash covers the source's path, size
-/// and time, the map, the length, fps, rate and range) and its prepared map; or why it cannot be made.
+/// Progress of one sound, as parts of it report theirs.
+#[derive(Clone, Default)]
+struct Report(Option<Arc<Mutex<ProgressFn>>>);
+
+impl Report {
+    fn at(&self, f: f64) {
+        if let Some(p) = &self.0 {
+            (p.lock().unwrap_or_else(|e| e.into_inner()))(f.clamp(0.0, 1.0));
+        }
+    }
+
+    /// A part of the work, from `a` to `b` of the whole.
+    fn part(&self, a: f64, b: f64) -> Option<ProgressFn> {
+        let me = self.clone();
+        self.0
+            .as_ref()
+            .map(|_| Box::new(move |f: f64| me.at(a + (b - a) * f.clamp(0.0, 1.0))) as ProgressFn)
+    }
+
+    /// `part` for an ffmpeg run of `duration` seconds of output.
+    fn timed(&self, duration: f64, a: f64, b: f64) -> Option<(f64, ProgressFn)> {
+        self.part(a, b).map(|f| (duration, f))
+    }
+}
+
+/// Where the sound of `req` is cached (`<project>/cache/speed/<hash>.wav`; the hash covers how it is made, the
+/// source's path, size and time, the map, the length, fps, rate and range) and its prepared map; or why it cannot be
+/// made.
 fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), RenderError> {
     let SoundReq {
         src,
@@ -561,7 +600,8 @@ fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), 
     }
     let tm = map.try_prepare().map_err(bad)?;
     let hash = sha(&[
-        b"speed-sound-1",
+        // 2: the clip's first frame comes after a lead of the source before it.
+        b"speed-sound-2",
         stamp(src)?.as_bytes(),
         serde_json::to_string(map)
             .map_err(|e| bad(e.to_string()))?
@@ -584,15 +624,60 @@ pub async fn speed_sound_cached(req: &SoundReq, project_dir: &Path) -> Result<bo
     Ok(tokio::fs::try_exists(&dest).await?)
 }
 
+/// Decodes source frames `a..b` (fractional) of `src`'s sound to raw f32le stereo at `sr`; the samples written.
+async fn decode(
+    src: &Path,
+    (a, b): (f64, f64),
+    fps: f64,
+    sr: u32,
+    dest: &Path,
+    progress: Option<(f64, ProgressFn)>,
+) -> Result<i64, RenderError> {
+    if b - a <= 1e-9 {
+        return Ok(0);
+    }
+    let mut args: Vec<OsString> = vec![
+        os("-ss"),
+        os(js_num(a / fps)),
+        os("-t"),
+        os(js_num((b - a) / fps)),
+        os("-i"),
+        src.as_os_str().to_owned(),
+    ];
+    args.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar"].map(os));
+    args.push(os(sr.to_string()));
+    args.extend(["-c:a", "pcm_f32le", "-f", "f32le"].map(os));
+    args.push(dest.as_os_str().to_owned());
+    ffmpeg(args, progress).await?;
+    Ok((tokio::fs::metadata(dest).await?.len() / 8) as i64)
+}
+
+/// Appends the bytes of `more` to `to`.
+fn append(to: &Path, more: &Path) -> io::Result<()> {
+    let mut w = std::fs::OpenOptions::new().append(true).open(to)?;
+    io::copy(&mut BufReader::new(File::open(more)?), &mut w)?;
+    w.flush()
+}
+
 /// The clip's sound through its time map, as a 16-bit stereo WAV at `sample_rate`, exactly `len / fps` seconds long
 /// (to the sample), cached at `<project>/cache/speed/<hash>.wav` ([`sound_dest`]). The source's sound over the clip's
 /// range is decoded to raw PCM, reversed when the clip plays backwards, stretched in pieces (see the module) and padded
 /// with silence where the source has no more sound.
 pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, RenderError> {
+    speed_sound_run(req, project_dir, None).await
+}
+
+/// [`speed_sound`], reporting how far it is (0..1) as it decodes, stretches and joins.
+pub async fn speed_sound_run(
+    req: &SoundReq,
+    project_dir: &Path,
+    on_progress: Option<ProgressFn>,
+) -> Result<PathBuf, RenderError> {
     let (dest, tm) = sound_dest(req, project_dir)?;
     if tokio::fs::try_exists(&dest).await? {
         return Ok(dest);
     }
+    let report = Report(on_progress.map(|f| Arc::new(Mutex::new(f))));
     let SoundReq {
         src,
         len,
@@ -602,12 +687,16 @@ pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, 
         ..
     } = req;
     let (len, fps, sr) = (*len, *fps, *sr);
+    let srf = f64::from(sr);
     let cache = project_dir.join("cache").join("speed");
     // Removed however this ends (done, failed, or the future dropped mid-run), also while a killed ffmpeg holds a file.
     let work = TempDir::new_in(&cache, "work").await?;
     let wd = work.path();
 
-    // 1. The source's sound the clip plays, in the playing direction.
+    // 1. The source's sound the clip plays, in the playing direction, after a lead of the source before it (in the
+    //    playing direction; as much as the source has, up to two atempo windows of output): atempo starts from
+    //    silence and swells in over its first windows, so the clip's own sound starts past them, as a piece after a
+    //    join does. The lead is cut off again.
     let q = played(&tm, len);
     let span = q[len as usize];
     let (lo, hi) = if tm.reverse() {
@@ -617,44 +706,72 @@ pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, 
         let lo = tm.key_time(0.0);
         (lo, (lo + span).min(range.1 as f64))
     };
+    let lead_src = 2.0 * atempo_window(sr) as f64 / srf * (q[1] - q[0]) * fps;
     let pcm = wd.join("source.raw");
+    let lead = wd.join("lead.raw");
     let has_audio = probe(src).await?.has_audio;
-    let pcm_len = if has_audio && hi - lo > 1e-9 {
-        let mut a: Vec<OsString> = vec![
-            os("-ss"),
-            os(js_num(lo / fps)),
-            os("-t"),
-            os(js_num((hi - lo) / fps)),
-            os("-i"),
-            src.as_os_str().to_owned(),
-        ];
-        a.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar"].map(os));
-        a.push(os(sr.to_string()));
-        a.extend(["-c:a", "pcm_f32le", "-f", "f32le"].map(os));
-        a.push(pcm.clone().into_os_string());
-        ffmpeg(a).await?;
-        (tokio::fs::metadata(&pcm).await?.len() / 8) as i64
+    let (main_len, off) = if has_audio && hi - lo > 1e-9 {
+        let main_len = decode(
+            src,
+            (lo, hi),
+            fps,
+            sr,
+            &pcm,
+            report.timed((hi - lo) / fps, 0.0, 0.2),
+        )
+        .await?;
+        // Forward the lead is the source before the clip; backwards, after it (it plays first once reversed).
+        let around = if tm.reverse() {
+            (hi, hi + lead_src)
+        } else {
+            ((lo - lead_src).max(0.0), lo)
+        };
+        let off = decode(src, around, fps, sr, &lead, None).await?;
+        (main_len, off)
     } else {
-        0
+        (0, 0)
     };
-    let pcm = if tm.reverse() && pcm_len > 0 {
+    let pcm = if main_len == 0 {
+        pcm
+    } else if tm.reverse() {
+        // main then what follows it, reversed: the lead first.
+        let (a, b) = (pcm.clone(), lead.clone());
+        if off > 0 {
+            blocking(move || append(&a, &b)).await?;
+        }
         let rev = wd.join("source-reversed.raw");
         let (a, b) = (pcm.clone(), rev.clone());
         blocking(move || reverse_pcm(&a, &b, 2)).await?;
         rev
+    } else if off > 0 {
+        let (a, b) = (lead.clone(), pcm.clone());
+        blocking(move || append(&a, &b)).await?;
+        lead
     } else {
         pcm
     };
+    let (pcm_len, off) = if main_len == 0 {
+        (0, 0)
+    } else {
+        (main_len + off, off)
+    };
+    report.at(0.25);
 
     // 2. One piece (a constant speed, forward or back, however long): ffmpeg streams it straight into the WAV.
-    let total = (len as f64 * f64::from(sr) / fps).round() as i64;
-    let all = pieces(&q, fps, f64::from(sr), total);
+    let total = (len as f64 * srf / fps).round() as i64;
+    let all: Vec<Piece> = pieces(&q, fps, srf, total)
+        .into_iter()
+        .map(|p| Piece {
+            src0: p.src0 + off,
+            src1: p.src1 + off,
+            ..p
+        })
+        .collect();
     if let [p] = all.as_slice()
-        && let Some(mut r) = plan(*p, pcm_len, sr)
+        && let Some(r) = plan(*p, pcm_len, sr)
     {
-        r.len = total; // one piece starts at the first sample: no lead-in, no tail
         let script = wd.join("pieces.txt");
-        tokio::fs::write(&script, pieces_graph(&[r], sr)).await?;
+        tokio::fs::write(&script, single_graph(r, total, sr)).await?;
         let mut a = raw_input(&pcm, sr);
         a.extend([os("-/filter_complex"), script.into_os_string()]);
         a.extend(
@@ -670,22 +787,25 @@ pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, 
             ]
             .map(os),
         );
+        let progress = report.timed(total as f64 / srf, 0.25, 1.0);
         let made = with_temp_output(&dest, |tmp| async move {
             a.push(tmp.into_os_string());
-            ffmpeg(a).await
+            ffmpeg(a, progress).await
         })
         .await;
         return made_or_cached(&dest, made).await;
     }
 
     // 3. Several (a ramp): rendered a batch at a time from the batch's own slice of the sound, then joined here.
-    let renders: Vec<(Piece, Option<Render>)> = split_long(all, f64::from(sr))
+    let renders: Vec<(Piece, Option<Render>)> = split_long(all, srf)
         .into_iter()
         .map(|p| (p, plan(p, pcm_len, sr)))
         .collect();
     let rendered: Vec<Render> = renders.iter().filter_map(|(_, r)| *r).collect();
     let mut outs = vec![];
-    for (k, b) in batches(&rendered, f64::from(sr)).into_iter().enumerate() {
+    let groups = batches(&rendered, srf);
+    let n = groups.len().max(1) as f64;
+    for (k, b) in groups.into_iter().enumerate() {
         let group = &rendered[b];
         let (a0, b1) = (group[0].a, group.iter().map(|r| r.b).max().unwrap_or(0));
         let slice = wd.join(format!("batch-{k:05}.raw"));
@@ -706,7 +826,9 @@ pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, 
         a.extend([os("-/filter_complex"), script.into_os_string()]);
         a.extend(["-map", "[out]", "-c:a", "pcm_f32le", "-f", "f32le"].map(os));
         a.push(out.clone().into_os_string());
-        ffmpeg(a).await?;
+        let out_sec = shifted.iter().map(|r| r.len).sum::<i64>() as f64 / srf;
+        let (from, to) = (0.25 + 0.65 * k as f64 / n, 0.25 + 0.65 * (k + 1) as f64 / n);
+        ffmpeg(a, report.timed(out_sec, from, to)).await?;
         tokio::fs::remove_file(&slice).await?;
         outs.push(out);
     }
@@ -714,7 +836,26 @@ pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, 
         blocking(move || assemble(&renders, &outs, total, sr, &tmp)).await
     })
     .await;
-    made_or_cached(&dest, made).await
+    let made = made_or_cached(&dest, made).await;
+    report.at(1.0);
+    made
+}
+
+/// The graph of a sound that is one piece: the piece's chain, then its lead cut off and the rest made `total` long.
+fn single_graph(r: Render, total: i64, sr: u32) -> String {
+    let r = Render {
+        len: r.lead + total,
+        ..r
+    };
+    let g = pieces_graph(&[r], sr);
+    if r.lead == 0 {
+        return g;
+    }
+    format!(
+        "{},atrim=start_sample={},asetpts=PTS-STARTPTS[out]",
+        g.strip_suffix("[out]").unwrap_or(&g),
+        r.lead
+    )
 }
 
 /// The arguments that read a raw f32le stereo file at `sr`.
@@ -890,6 +1031,22 @@ mod tests {
                 "[0:a]atrim=start_sample=0:end_sample=48000,asetpts=PTS-STARTPTS,adelay=delays=1024S:all=1,atempo=0.5,apad=whole_len={0},atrim=end_sample={0}[out]",
                 r.len
             )
+        );
+        // After a lead of source (2 windows of output at 0.5x: 2048 samples), the piece starts past atempo's swell and
+        // the lead is cut off: exactly the clip's 96 000 samples are left.
+        let led = Piece {
+            src0: 2048,
+            src1: 50_048,
+            ..p[0]
+        };
+        let r = plan(led, 50_048, 48000).unwrap();
+        assert_eq!((r.a, r.lead), (0, 4096));
+        let g = single_graph(r, 96_000, 48000);
+        assert!(
+            g.ends_with(
+                "atempo=0.5,apad=whole_len=100096,atrim=end_sample=100096,atrim=start_sample=4096,asetpts=PTS-STARTPTS[out]"
+            ),
+            "{g}"
         );
     }
 

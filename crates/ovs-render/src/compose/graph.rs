@@ -10,7 +10,6 @@ use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::values::{FrameValues, values_at};
 use crate::js::{js_num, js_round};
 use crate::speed_media::frame_pts;
-use crate::speed_sound::{atempo_chain, atempo_window};
 
 /// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
 fn without_look(v: &mut FrameValues) {
@@ -61,8 +60,8 @@ pub struct GraphOptions {
     /// A reversed layer that shows more than one frame reads its picture (and mask) there.
     #[serde(default)]
     pub speed_files: HashMap<String, SpeedFiles>,
-    /// The sounds of clips with speed made through their time map ([`reads_speed_sound`]), by item id (the render
-    /// makes them before its chunks). A sound layer of such a clip reads its part of the sound there.
+    /// The sounds of clips with speed, made through their time map, by item id (the render makes them before its
+    /// chunks). Every sound layer of a clip with speed reads its part of its clip's sound there.
     #[serde(default)]
     pub speed_sounds: HashMap<String, SpeedSound>,
 }
@@ -77,15 +76,9 @@ pub struct SpeedSound {
     pub cut: i64,
 }
 
-/// Whether a layer's sound is read from its clip's speed sound ([`GraphOptions::speed_sounds`]): a ramp, or any
-/// reverse. A constant forward speed is stretched in the graph itself with `atempo`. A layer without speed reads its
-/// source as before.
-pub fn reads_speed_sound(l: &Layer) -> bool {
-    match &l.speed {
-        None => false,
-        Some(m) => !matches!(m.speed, ovs_project::Keyed::Num(v) if v > 0.0),
-    }
-}
+/// The graph's sample rate when [`GraphOptions::sample_rate`] is not given (the render's): the render makes its speed
+/// sounds at it, so they go into the mix without a resample.
+pub const SAMPLE_RATE: u32 = 48000;
 
 /// A reversed intermediate: its file frame `j` is source frame `end - 1 - j` (it reverses a range ending at `end`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,7 +366,7 @@ fn volume_filters(
 
 pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphError> {
     let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
-    let sr_n = o.sample_rate.unwrap_or(48000.0);
+    let sr_n = o.sample_rate.unwrap_or(f64::from(SAMPLE_RATE));
     let sr = js_num(sr_n);
     let kx = w / o.project_width.unwrap_or(w);
     let len_sec = (range.end - range.start) as f64 / fps;
@@ -885,39 +878,12 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             continue;
         }
         let idx = inputs.len();
-        // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed). A constant
-        // forward speed reads the source its frames here play (from the key time of the first, through the map) and
-        // stretches it to their length with `atempo`, its pitch kept. `atempo` starts from silence and fades in over
-        // its first windows, and ends on a part window: at every chunk boundary that was a gap of some 10 ms and a
-        // 40 ms swell. So it reads two of its windows (of output) more source on each side, where the source has them,
-        // and the output is cut back to the frames' own. A ramp or a reverse reads its part of the clip's speed sound,
-        // made through the whole map before the render's chunks, as a clip at speed 1.
-        let frames = end - start;
-        let forward = l.speed.as_ref().and_then(|m| match m.speed {
-            ovs_project::Keyed::Num(v) if v > 0.0 => Some(v),
-            _ => None,
-        });
-        // (file, from, seconds read, the stretch: its tempo and the seconds of output before the frames' own)
-        let (read_file, read_at, read_len, stretch) = match (&l.speed, forward, l.time_map()) {
-            (Some(_), Some(tempo), Some(tm)) => {
-                let t0 = (start + range.start - l.start) as f64;
-                let k0 = tm.key_time(t0) / fps;
-                let span = (tm.key_time(t0 + frames as f64) - tm.key_time(t0)) / fps;
-                let margin = if atempo_chain(tempo, sr_n as u32).is_empty() {
-                    0.0
-                } else {
-                    2.0 * atempo_window(sr_n as u32) as f64 / sr_n * tempo
-                };
-                let pre = k0.min(margin);
-                let read = span + pre + margin;
-                (
-                    file.clone(),
-                    k0 - pre,
-                    sec(read),
-                    Some((tempo, pre / tempo)),
-                )
-            }
-            (Some(m), _, _) => {
+        // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed) reads its part of
+        // its clip's speed sound, made once through the whole map before the render's chunks (pitch kept, the same file
+        // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
+        // every run afresh, and real sound clicked at every chunk boundary.
+        let (read_file, read_at) = match &l.speed {
+            Some(m) => {
                 let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
                     GraphError::MissingSpeedSound {
                         item: l.item_id.clone(),
@@ -925,30 +891,20 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 })?;
                 // The layer's map is the clip's, cut this many frames further in.
                 let into = m.cut.saturating_sub(s.cut) as f64 / fps;
-                (s.file.clone(), into + cut, dur.clone(), None)
+                (s.file.clone(), into + cut)
             }
-            (None, _, _) => (file.clone(), in_sec + cut, dur.clone(), None),
+            None => (file.clone(), in_sec + cut),
         };
         inputs.push(
-            ["-ss", &sec(read_at), "-t", &read_len, "-i", &read_file]
+            ["-ss", &sec(read_at), "-t", &dur, "-i", &read_file]
                 .map(String::from)
                 .to_vec(),
         );
         let mut chain = vec![
             format!("aformat=sample_fmts=fltp:sample_rates={sr}:channel_layouts=stereo"),
-            format!("atrim=start=0:end={read_len}"),
+            format!("atrim=start=0:end={dur}"),
             "asetpts=PTS-STARTPTS".to_string(),
         ];
-        if let Some((tempo, lead)) = stretch {
-            chain.extend(atempo_chain(tempo, sr_n as u32));
-            // The frames' own output: past the lead, for their length.
-            chain.push(format!(
-                "atrim=start={}:end={}",
-                sec(lead),
-                sec(lead + (end - start) as f64 / fps)
-            ));
-            chain.push("asetpts=PTS-STARTPTS".to_string());
-        }
         chain.extend(volume_filters(
             l,
             idx,

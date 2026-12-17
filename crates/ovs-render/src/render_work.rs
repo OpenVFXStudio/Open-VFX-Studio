@@ -15,10 +15,11 @@ pub const SCENE_FRAME_SEC: f64 = 0.034;
 /// Each frame of a reversed intermediate (clip speed): its one-second pieces read, reversed and encoded (NVENC, 1080p:
 /// 0.011 s a frame, about four times a plain encode).
 pub const SPEED_FRAME_SEC: f64 = 0.011;
-/// Each timeline frame of a speed sound (a ramp's or a reversed clip's sound, made through its time map): decoded,
-/// stretched in pieces and joined (a 10-second ramp from 100 % to 50 %, 300 frames, took about 1.5 s with its test's
-/// checks, in a debug build).
-pub const SPEED_SOUND_FRAME_SEC: f64 = 0.004;
+/// Each timeline frame of a speed sound (a clip with speed's sound, made through its time map, in a release build: 60 s
+/// of timeline). A constant speed, forward or back, is decoded and streamed through one ffmpeg pass (0.00012 s a
+/// frame); a ramp is stretched in pieces and joined (0.00086 s a frame, 1x to 0.5x and 2x to 0.25x alike).
+pub const SPEED_SOUND_FRAME_SEC: f64 = 0.00012;
+pub const SPEED_RAMP_SOUND_FRAME_SEC: f64 = 0.00086;
 /// Each frame of a video chunk (compose + H.264).
 pub const VIDEO_FRAME_SEC: f64 = 0.003;
 /// More for each frame of a chunk that composes a scene (decoding its ProRes 4444).
@@ -28,6 +29,13 @@ pub const AUDIO_START_SEC: f64 = 0.5;
 pub const AUDIO_FRAME_SEC: f64 = 0.0015;
 /// Concat + mux.
 pub const MUX_SEC: f64 = 0.2;
+
+/// One speed sound: its clip's timeline frames, and whether its speed is keyed (made in pieces, not one pass).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SoundWork {
+    pub frames: u64,
+    pub ramp: bool,
+}
 
 /// One video chunk: its frames, and how many frames of scene layers it composes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,9 +53,9 @@ pub struct RenderWork {
     /// Frames of each reversed intermediate the render makes (speed media), in order; one in the cache is taken out
     /// with [`Meter::skip_speed`].
     pub speed_frames: Vec<u64>,
-    /// Timeline frames of each speed sound the render makes, in order; in the speed stage they come after the reversed
-    /// intermediates (sound `j` is speed media `speed_frames.len() + j` of [`Meter::speed`] and [`Meter::skip_speed`]).
-    pub sound_frames: Vec<u64>,
+    /// Each speed sound the render makes, in order; in the speed stage they come after the reversed intermediates
+    /// (sound `j` is speed media `speed_frames.len() + j` of [`Meter::speed`] and [`Meter::skip_speed`]).
+    pub sounds: Vec<SoundWork>,
     pub chunks: Vec<ChunkWork>,
     /// The sequence's length (the audio covers all of it).
     pub total_frames: u64,
@@ -90,7 +98,7 @@ impl Meter {
     pub fn new(work: RenderWork) -> Self {
         Meter {
             scene_skipped: vec![false; work.scene_frames.len()],
-            speed_skipped: vec![false; work.speed_frames.len() + work.sound_frames.len()],
+            speed_skipped: vec![false; work.speed_frames.len() + work.sounds.len()],
             chunk_skipped: vec![false; work.chunks.len()],
             work,
         }
@@ -110,11 +118,14 @@ impl Meter {
         let n = self.work.speed_frames.len();
         match self.work.speed_frames.get(k) {
             Some(&f) => SPEED_FRAME_SEC * f as f64,
-            None => self
-                .work
-                .sound_frames
-                .get(k - n)
-                .map_or(0.0, |&f| SPEED_SOUND_FRAME_SEC * f as f64),
+            None => self.work.sounds.get(k - n).map_or(0.0, |s| {
+                let per = if s.ramp {
+                    SPEED_RAMP_SOUND_FRAME_SEC
+                } else {
+                    SPEED_SOUND_FRAME_SEC
+                };
+                per * s.frames as f64
+            }),
         }
     }
 
@@ -192,7 +203,7 @@ impl Meter {
     }
 
     /// Speed media `k` (a reversed intermediate of [`RenderWork::speed_frames`], then a sound of
-    /// [`RenderWork::sound_frames`]) at `frac` of its work.
+    /// [`RenderWork::sounds`]) at `frac` of its work.
     pub fn speed(&self, k: usize, frac: f64) -> Progress {
         let before_stage = self.stage_secs()[0];
         let before = before_stage + (0..k).map(|j| self.speed_at(j)).sum::<f64>();
@@ -279,7 +290,7 @@ mod tests {
         RenderWork {
             scene_frames,
             speed_frames: vec![],
-            sound_frames: vec![],
+            sounds: vec![],
             chunks: vec![
                 ChunkWork {
                     frames: 1800,
@@ -307,7 +318,7 @@ mod tests {
         let w = RenderWork {
             scene_frames: vec![],
             speed_frames: vec![],
-            sound_frames: vec![],
+            sounds: vec![],
             chunks: vec![ChunkWork {
                 frames: 1862,
                 scene_frames: 0,
@@ -393,7 +404,7 @@ mod tests {
             scene_frames: vec![30],
             // A 60-second reversed clip and its mask, and one already in the cache.
             speed_frames: vec![1800, 1800, 900],
-            sound_frames: vec![],
+            sounds: vec![],
             chunks: vec![ChunkWork {
                 frames: 1800,
                 scene_frames: 0,
@@ -436,7 +447,7 @@ mod tests {
         let mut m = Meter::new(RenderWork {
             scene_frames: vec![],
             speed_frames: vec![],
-            sound_frames: vec![],
+            sounds: vec![],
             chunks: vec![ChunkWork {
                 frames: 30,
                 scene_frames: 0,
@@ -457,7 +468,16 @@ mod tests {
             scene_frames: vec![],
             // One reversed clip, then the sounds of a 60-second ramp and of a clip already in the cache.
             speed_frames: vec![900],
-            sound_frames: vec![1800, 300],
+            sounds: vec![
+                SoundWork {
+                    frames: 1800,
+                    ramp: true,
+                },
+                SoundWork {
+                    frames: 300,
+                    ramp: false,
+                },
+            ],
             chunks: vec![ChunkWork {
                 frames: 1800,
                 scene_frames: 0,

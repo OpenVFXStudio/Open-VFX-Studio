@@ -4,7 +4,9 @@
 
 use ovs_media::{RunOpts, ffmpeg_path, run};
 use ovs_project::{Key, Keyed, SpeedMap, TimeMap};
-use ovs_render::speed_sound::{SoundReq, reverse_pcm, speed_sound, tempo_commands};
+use ovs_render::speed_sound::{
+    SoundReq, reverse_pcm, speed_sound, speed_sound_run, tempo_commands,
+};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -556,5 +558,44 @@ async fn speed_sound_refuses_what_has_no_map() {
         let e = speed_sound(&r, &dir).await.unwrap_err();
         assert!(matches!(e, ovs_render::RenderError::BadRequest(_)), "{e}");
         assert!(e.to_string().contains(what), "{e}");
+    }
+}
+
+/// Making a sound reports how far it is: rising, inside 0..1 on the way, done at the end; for one piece streamed by
+/// ffmpeg (a constant speed) and for a ramp made in batches.
+#[tokio::test]
+async fn speed_sound_reports_its_progress() {
+    if ffmpeg_path().is_err() {
+        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
+        return;
+    }
+    let dir = tmp("progress");
+    let src = source(&dir, "긴 소리.wav", "0.2*sin(2*PI*440*t)", 12).await;
+    let project = dir.join("프로젝트");
+    let ramped = SoundReq {
+        map: SpeedMap {
+            speed: ramp(&[(0, 1.0), (300, 0.5)]),
+            from: 0,
+            cut: 0,
+        },
+        ..req(&src, 1.0, 0, 300, (0, 360))
+    };
+    for r in [req(&src, 0.5, 0, 300, (0, 150)), ramped] {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let s = seen.clone();
+        speed_sound_run(
+            &r,
+            &project,
+            Some(Box::new(move |f| s.lock().unwrap().push(f))),
+        )
+        .await
+        .unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.windows(2).all(|w| w[1] >= w[0]), "{seen:?}");
+        assert!(
+            seen.iter().filter(|f| **f > 0.0 && **f < 0.9).count() >= 2,
+            "{seen:?}"
+        );
+        assert!(*seen.last().unwrap() > 0.95, "{seen:?}");
     }
 }
