@@ -223,9 +223,9 @@ pub fn project_entry(project: &Path, path: &str) -> ApiResult<Entry> {
 
 /// Every regular file under `dir` (relative, `/`-separated, sorted); links and temporary files left out. Refused when
 /// there are more than [`MAX_FOLDER_FILES`] or more than [`MAX_FOLDER_BYTES`] in all.
-pub fn folder_files(dir: &Path) -> Result<Vec<String>, String> {
-    fn walk(dir: &Path, rel: &str, out: &mut Vec<String>, bytes: &mut u64) -> Result<(), String> {
-        let rd = std::fs::read_dir(dir).map_err(|e| format!("cannot read {dir:?}: {e}"))?;
+pub fn folder_files(dir: &Path) -> ApiResult<Vec<String>> {
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<String>, bytes: &mut u64) -> ApiResult<()> {
+        let rd = std::fs::read_dir(dir).map_err(|e| io(format!("cannot read {dir:?}"), e))?;
         for e in rd.flatten() {
             let Some(name) = e.file_name().to_str().map(str::to_string) else {
                 continue;
@@ -248,15 +248,15 @@ pub fn folder_files(dir: &Path) -> Result<Vec<String>, String> {
                 out.push(r);
             }
             if out.len() > MAX_FOLDER_FILES {
-                return Err(format!(
+                return Err(ApiError::invalid(format!(
                     "the effect folder holds more than {MAX_FOLDER_FILES} files"
-                ));
+                )));
             }
             if *bytes > MAX_FOLDER_BYTES {
-                return Err(format!(
+                return Err(ApiError::invalid(format!(
                     "the effect folder holds more than {} MiB",
                     MAX_FOLDER_BYTES >> 20
-                ));
+                )));
             }
         }
         Ok(())
@@ -290,35 +290,108 @@ pub fn same_content(a: &Path, a_single: bool, b: &Path, b_single: bool) -> bool 
     }
 }
 
-/// Copies the file or folder `src` to `dst` (which is not there): into a temporary name beside it, then renamed into
-/// place. A folder's links and temporary files are left out.
-pub fn copy_into(src: &Path, single: bool, dst: &Path) -> Result<(), String> {
-    let parent = dst.parent().ok_or("no folder to copy into")?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("cannot make {parent:?}: {e}"))?;
+/// A file-system error as a 500 naming what was being done.
+fn io(what: String, e: std::io::Error) -> ApiError {
+    ApiError::internal(format!("{what}: {e}"))
+}
+
+/// Puts the copy `tmp` in place as `dst`, never replacing what is there: a file by a hard link then the temporary
+/// name removed (the link fails when `dst` is there); where hard links cannot be made (some drives), and for a
+/// folder, a rename once `dst` is seen not to be there (the callers hold [`USE_LOCK`] or the kept store's lock).
+fn put_in_place(tmp: &Path, single: bool, dst: &Path) -> ApiResult<()> {
+    let taken = || ApiError::invalid(format!("{dst:?} is there already; nothing was replaced"));
+    if single {
+        match std::fs::hard_link(tmp, dst) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(tmp);
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(taken()),
+            Err(_) => {}
+        }
+    }
+    if std::fs::symlink_metadata(dst).is_ok() {
+        return Err(taken());
+    }
+    std::fs::rename(tmp, dst).map_err(|e| io("cannot put the copy in place".into(), e))
+}
+
+/// Copies the file or folder `src` to `dst` (which is not there, and is never replaced): into a temporary name beside
+/// it, then put in place ([`put_in_place`]). A folder's links and temporary files are left out. The folder caps are
+/// 400; a file-system error is 500.
+pub fn copy_into(src: &Path, single: bool, dst: &Path) -> ApiResult<()> {
+    let parent = dst
+        .parent()
+        .ok_or_else(|| ApiError::internal("no folder to copy into"))?;
+    std::fs::create_dir_all(parent).map_err(|e| io(format!("cannot make {parent:?}"), e))?;
     let tmp = parent.join(format!(".copy-{}.tmp", crate::jobs::random_uuid()));
     let made = (|| {
         if single {
-            std::fs::copy(src, &tmp).map_err(|e| format!("cannot copy {src:?}: {e}"))?;
+            std::fs::copy(src, &tmp).map_err(|e| io(format!("cannot copy {src:?}"), e))?;
         } else {
             for f in folder_files(src)? {
                 let to = tmp.join(&f);
                 if let Some(p) = to.parent() {
-                    std::fs::create_dir_all(p).map_err(|e| format!("cannot make {p:?}: {e}"))?;
+                    std::fs::create_dir_all(p).map_err(|e| io(format!("cannot make {p:?}"), e))?;
                 }
-                std::fs::copy(src.join(&f), &to).map_err(|e| format!("cannot copy {f}: {e}"))?;
+                std::fs::copy(src.join(&f), &to).map_err(|e| io(format!("cannot copy {f}"), e))?;
             }
-            std::fs::create_dir_all(&tmp).map_err(|e| format!("cannot make {tmp:?}: {e}"))?;
+            std::fs::create_dir_all(&tmp).map_err(|e| io(format!("cannot make {tmp:?}"), e))?;
         }
-        std::fs::rename(&tmp, dst).map_err(|e| format!("cannot put the copy in place: {e}"))
+        put_in_place(&tmp, single, dst)
     })();
-    if made.is_err() {
-        let _ = if single {
-            std::fs::remove_file(&tmp)
-        } else {
-            std::fs::remove_dir_all(&tmp)
-        };
-    }
+    // Whatever is left under the temporary name goes (after a hard link, nothing is).
+    let _ = if single {
+        std::fs::remove_file(&tmp)
+    } else {
+        std::fs::remove_dir_all(&tmp)
+    };
     made
+}
+
+/// Refuses (400) to write through a link: every folder from `<project>/effects` down to the parent of `rel` (a
+/// project-relative file path under `effects/`) that is there must be a real folder, not a junction or a symbolic
+/// link (nor a file), as the catalog never follows one.
+pub fn check_real_folders(project: &Path, rel: &str) -> ApiResult<()> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let mut at = project.to_path_buf();
+    for (i, part) in parts[..parts.len().saturating_sub(1)].iter().enumerate() {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Err(_) => return Ok(()),
+            Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
+            Ok(_) => {
+                return Err(ApiError::invalid(format!(
+                    "{} is a link (a junction or a symbolic link) or a file, not a folder: OVS writes effects only \
+                     into real folders of the project",
+                    parts[..=i].join("/")
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Writes page `text` as project file `file` (from [`page_target`], effect `effect`) under [`USE_LOCK`], so a write and
+/// a `use` never cross: refused through a link ([`check_real_folders`]) and when the other form of the name is there
+/// (a file beside a folder, or a folder beside a file); written whole ([`crate::routes::write_whole`]).
+pub fn write_page(project: &Path, file: &str, effect: &str, text: &str) -> ApiResult<()> {
+    let _g = USE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    check_real_folders(project, file)?;
+    let single = file == effect;
+    let other = if single {
+        project.join(effect.trim_end_matches(".html"))
+    } else {
+        project.join(format!("{effect}.html"))
+    };
+    if std::fs::symlink_metadata(&other).is_ok() {
+        return Err(ApiError::invalid(format!(
+            "{effect}: the project has an effect of that name as a {} already; choose another name",
+            if single { "folder" } else { "file" }
+        )));
+    }
+    crate::routes::write_whole(&project.join(file), text.as_bytes())
+        .map_err(|e| io(format!("cannot write {file}"), e))
 }
 
 /// Copies effect `src` into `<project>/effects/` as `name` ([`Entry::single`] decides `<name>.html` or `<name>/`):
@@ -326,6 +399,7 @@ pub fn copy_into(src: &Path, single: bool, dst: &Path) -> Result<(), String> {
 /// whether a copy was made.
 pub fn use_in(project: &Path, src: &Entry, name: &str) -> ApiResult<(String, bool)> {
     let _g = USE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    check_real_folders(project, &format!("effects/{name}.html"))?;
     let dir = project.join("effects");
     for n in 1..=1000 {
         let cand = if n == 1 {
@@ -346,8 +420,9 @@ pub fn use_in(project: &Path, src: &Entry, name: &str) -> ApiResult<(String, boo
             name: cand.clone(),
         }
         .project_path();
-        if std::fs::symlink_metadata(mine).is_ok() {
-            if same_content(&src.abs, src.single, mine, src.single) {
+        if let Ok(m) = std::fs::symlink_metadata(mine) {
+            // A link is never followed: the name is taken.
+            if !m.file_type().is_symlink() && same_content(&src.abs, src.single, mine, src.single) {
                 return Ok((path, false));
             }
             continue;
@@ -355,7 +430,7 @@ pub fn use_in(project: &Path, src: &Entry, name: &str) -> ApiResult<(String, boo
         if std::fs::symlink_metadata(other).is_ok() {
             continue;
         }
-        copy_into(&src.abs, src.single, mine).map_err(ApiError::invalid)?;
+        copy_into(&src.abs, src.single, mine)?;
         return Ok((path, true));
     }
     Err(ApiError::invalid(format!(
@@ -429,5 +504,26 @@ mod tests {
         ] {
             assert_eq!(t(bad), Err(()), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_copy_never_replaces_what_is_there_and_io_errors_are_500() {
+        let t =
+            std::env::temp_dir().join(format!("ovs-effect-copy-{}", crate::jobs::random_uuid()));
+        std::fs::create_dir_all(&t).unwrap();
+        let (src, dst) = (t.join("src.html"), t.join("dst.html"));
+        std::fs::write(&src, "new").unwrap();
+        std::fs::write(&dst, "other").unwrap();
+        assert!(copy_into(&src, true, &dst).is_err());
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "other");
+        let names: Vec<_> = std::fs::read_dir(&t)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names.len(), 2, "no temporary file left: {names:?}");
+        let e = copy_into(&t.join("none.html"), true, &t.join("x.html")).unwrap_err();
+        assert_eq!(e.status.as_u16(), 500);
+        let _ = std::fs::remove_dir_all(&t);
     }
 }

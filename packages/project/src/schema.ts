@@ -111,18 +111,25 @@ const settingName = z
 
 /** True when `p` is the project path of an effect page: under `effects/`, a file or a folder, with no `..`, `\`, `:`
  *  or control character anywhere, no empty or `.` part, and no part ending in a dot or a space (Windows would drop
- *  them and name another file). Typed as such, so a preset (whose name has no `/`) is never taken for a page by the
+ *  them and name another file), and no part a Windows device name (con, prn, aux, nul, com1-com9, lpt1-lpt9, any
+ *  case, with or without an extension). Typed as such, so a preset (whose name has no `/`) is never taken for a page by the
  *  type checker either. The Rust `is_effect_path`. */
 export function isEffectPath(p: string): p is `effects/${string}` {
   if (!p.startsWith('effects/') || p.includes('..') || /[\\:\p{Cc}]/u.test(p)) return false
   return p
     .slice('effects/'.length)
     .split('/')
-    .every((part) => part !== '' && part !== '.' && !/[. ]$/.test(part))
+    .every((part) => part !== '' && part !== '.' && !/[. ]$/.test(part) && !isDeviceName(part))
+}
+
+/** True when Windows takes file name `part` for a device: con, prn, aux, nul, com1-com9 or lpt1-lpt9 (any case)
+ *  before its first dot, so `nul.html` and `CON` alike. The Rust `is_device_name`. */
+export function isDeviceName(part: string): boolean {
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(part.split('.')[0]!.trimEnd())
 }
 
 const effectPath = z.string().refine(isEffectPath, {
-  message: 'an effect page is a project path under effects/ (a file or a folder), without .., \\, :, control characters, empty or . parts, or a name ending in a dot or space',
+  message: 'an effect page is a project path under effects/ (a file or a folder), without .., \\, :, control characters, empty or . parts, a name ending in a dot or space, or a Windows device name (con, prn, aux, nul, com1-9, lpt1-9)',
 })
 
 /** An HTML effect page on a clip (stage 3): `effect` is its project path, so it always contains `/`. */

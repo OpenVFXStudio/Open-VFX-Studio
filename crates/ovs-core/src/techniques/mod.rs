@@ -39,7 +39,7 @@ use crate::looks::store::Picture;
 use crate::models::Models;
 use crate::models::recipe::{Input, check_form};
 use crate::pipelines::run::{MAX_CODE, MAX_DECLARED, code_sha};
-use crate::routes::{Body, Fields, Query};
+use crate::routes::{Body, Fields, Query, only};
 use crate::server::AppState;
 use crate::service::{ProjectService, default_actor};
 use store::Draft;
@@ -127,19 +127,6 @@ fn listed(m: &Models, svc: &ProjectService, t: &Technique) -> Value {
 /// Tells the studio the techniques changed (a save, rename or removal, whoever made it).
 fn changed(app: &AppState) {
     app.svc.emit(&crate::events::CoreEvent::Techniques {});
-}
-
-/// A body's keys must be among `keys`.
-fn only(b: &Value, keys: &[&str]) -> ApiResult<()> {
-    match b
-        .as_object()
-        .into_iter()
-        .flat_map(|o| o.keys())
-        .find(|k| !keys.contains(&k.as_str()))
-    {
-        Some(k) => Err(ApiError::invalid(format!("{k}: Unrecognized key"))),
-        None => Ok(()),
-    }
 }
 
 async fn list(State(app): State<AppState>) -> J {

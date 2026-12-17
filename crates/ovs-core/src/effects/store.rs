@@ -173,9 +173,9 @@ pub fn keep(home: &Path, src: &Entry, title: &str, from: &str) -> ApiResult<Kept
         let page = partial.join(PAGE);
         if src.single {
             std::fs::create_dir_all(&page).map_err(internal)?;
-            copy_into(&src.abs, true, &page.join(INDEX)).map_err(ApiError::invalid)?;
+            copy_into(&src.abs, true, &page.join(INDEX))?;
         } else {
-            copy_into(&src.abs, false, &page).map_err(ApiError::invalid)?;
+            copy_into(&src.abs, false, &page)?;
         }
         let k = Kept {
             id: id.clone(),

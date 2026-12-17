@@ -132,6 +132,8 @@ pub const MAX_SETTINGS: usize = 64;
 pub const MAX_OPTIONS: usize = 64;
 /// The longest title (characters), English or Korean.
 pub const MAX_TITLE: usize = 80;
+/// The longest about (English or Korean) and setting label (characters).
+pub const MAX_TEXT: usize = 400;
 
 /// The words of GLSL ES 3.00 (keywords, reserved words, built-in types and functions) and `main`: a setting becomes a
 /// uniform of its name in a shader-form page, so none of these may be one (a uniform `length` would hide `length()`).
@@ -181,9 +183,9 @@ fn glsl_name_issue(name: &str) -> Option<String> {
         Some(format!(
             "{name} is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
         ))
-    } else if name.starts_with("gl_") {
+    } else if name.starts_with("gl_") || name.starts_with("GL_") {
         Some(format!(
-            "{name}: GLSL keeps names starting gl_ for itself; choose another name"
+            "{name}: GLSL keeps names starting gl_ and GL_ for itself; choose another name"
         ))
     } else if name.contains("__") {
         Some(format!(
@@ -206,8 +208,19 @@ fn check_title(title: &str, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// At most [`MAX_TEXT`] characters.
+fn check_text(text: &str, what: &str) -> Result<(), String> {
+    if text.chars().count() > MAX_TEXT {
+        return Err(format!(
+            "the effect header's {what} is longer than {MAX_TEXT} characters"
+        ));
+    }
+    Ok(())
+}
+
 fn check_header(h: &EffectHeader) -> Result<(), String> {
     check_title(&h.title, "title")?;
+    check_text(&h.about, "about")?;
     if h.settings.len() > MAX_SETTINGS {
         return Err(format!(
             "the effect header lists {} settings; at most {MAX_SETTINGS}",
@@ -222,6 +235,9 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
         }
         if let Some(m) = glsl_name_issue(name) {
             return Err(format!("setting {i} ({name:?}): {m}"));
+        }
+        if let Some(label) = &s.label {
+            check_text(label, &format!("label of setting {name:?}"))?;
         }
         if !names.insert(name.as_str()) {
             return Err(format!(
@@ -297,6 +313,10 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
     }
     if let Some(ko) = &h.ko {
         check_title(&ko.title, "Korean title")?;
+        check_text(&ko.about, "Korean about")?;
+        for (name, label) in &ko.labels {
+            check_text(label, &format!("Korean label of {name:?}"))?;
+        }
         if let Some(label) = ko.labels.keys().find(|l| !names.contains(l.as_str())) {
             return Err(format!(
                 "the Korean label {label:?} names no setting of this effect"

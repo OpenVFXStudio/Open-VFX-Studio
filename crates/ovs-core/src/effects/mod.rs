@@ -21,11 +21,14 @@
 //! A write, a copy, a keep and a removal send `{type: "effects"}`; a write also `{type: "effect", path, version}`
 //! (the file), which the watcher ([`crate::scene_watch`]) sends for any change under `effects/`. Use, write and keep
 //! are refused to agents after the user's Stop (409 `Stopped`).
+//!
+//! Writes and copies never go through a link (`effects/` or the effect's folder a junction or symbolic link: 400),
+//! never replace a different file (a write and a `use` take one lock; a copy is put in place without replacing), and
+//! never name a Windows device (`nul.html`, `CON`: 400, as every effect path). A file-system error is 500.
 pub mod catalog;
 pub mod store;
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use axum::extract::{Path as UrlPath, State};
 use axum::http::Uri;
@@ -37,7 +40,7 @@ use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
 use crate::events::CoreEvent;
-use crate::routes::{Body, Fields, Query};
+use crate::routes::{Body, Fields, Query, only};
 use crate::server::AppState;
 use crate::service::default_actor;
 use catalog::Entry;
@@ -56,19 +59,6 @@ type J = ApiResult<Json<Value>>;
 
 fn joined(e: tokio::task::JoinError) -> ApiError {
     ApiError::internal(e.to_string())
-}
-
-/// A body's keys must be among `keys`.
-fn only(b: &Value, keys: &[&str]) -> ApiResult<()> {
-    match b
-        .as_object()
-        .into_iter()
-        .flat_map(|o| o.keys())
-        .find(|k| !keys.contains(&k.as_str()))
-    {
-        Some(k) => Err(ApiError::invalid(format!("{k}: Unrecognized key"))),
-        None => Ok(()),
-    }
 }
 
 fn actor_of(app: &AppState, f: &Fields) -> ApiResult<Actor> {
@@ -195,32 +185,6 @@ async fn use_effect(State(app): State<AppState>, Body(b): Body) -> J {
     Ok(Json(json!({ "path": path, "header": header })))
 }
 
-static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// Writes `text` as `abs` whole: a temporary file beside it, renamed over it.
-async fn write_whole(abs: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(parent) = abs.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let mut tmp = abs.as_os_str().to_owned();
-    tmp.push(format!(
-        ".{}.{}.{}.tmp",
-        std::process::id(),
-        crate::jobs::now_ms(),
-        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = PathBuf::from(tmp);
-    let written = async {
-        tokio::fs::write(&tmp, text.as_bytes()).await?;
-        tokio::fs::rename(&tmp, abs).await
-    }
-    .await;
-    if written.is_err() {
-        let _ = tokio::fs::remove_file(&tmp).await;
-    }
-    written
-}
-
 async fn write(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     only(&b, &["path", "source", "actor"])?;
@@ -238,30 +202,16 @@ async fn write(State(app): State<AppState>, Body(b): Body) -> J {
     }
     let header = ovs_project::effect_page::parse_effect_header(&text)
         .map_err(|m| ApiError::invalid(format!("source: {m}")))?;
-    // The other form of the same name (a file beside a folder, or a folder beside a file) would make one effect
-    // name two things.
-    let other = if file == effect {
-        dir.join(effect.trim_end_matches(".html"))
-    } else {
-        dir.join(format!("{effect}.html"))
-    };
-    if std::fs::symlink_metadata(&other).is_ok() {
-        return Err(ApiError::invalid(format!(
-            "{effect}: the project has an effect of that name as a {} already; choose another name",
-            if file == effect { "folder" } else { "file" }
-        )));
-    }
-    let abs = dir.join(&file);
-    write_whole(&abs, &text)
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    // The version the watcher names for this write, so a preview reloads once.
-    let (d, r) = (dir.clone(), file.clone());
-    let version = tokio::task::spawn_blocking(move || crate::scene_watch::version_of(&d, &r))
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(crate::jobs::random_uuid);
+    let (d, r, e) = (dir.clone(), file.clone(), effect.clone());
+    // Written under the lock `use` takes; the version is the one the watcher names for this write, so a preview
+    // reloads once.
+    let version = tokio::task::spawn_blocking(move || {
+        catalog::write_page(&d, &r, &e, &text)?;
+        Ok::<_, ApiError>(crate::scene_watch::version_of(&d, &r))
+    })
+    .await
+    .map_err(joined)??
+    .unwrap_or_else(crate::jobs::random_uuid);
     app.svc.emit(&CoreEvent::Effect {
         path: file,
         version: version.clone(),

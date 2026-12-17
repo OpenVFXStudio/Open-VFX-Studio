@@ -17,6 +17,43 @@ use serde_json::{Map, Value};
 use crate::errors::{ApiError, ApiResult};
 use crate::server::AppState;
 
+/// A body's keys must be among `keys` (400 naming the first other one).
+pub(crate) fn only(b: &Value, keys: &[&str]) -> ApiResult<()> {
+    match b
+        .as_object()
+        .into_iter()
+        .flat_map(|o| o.keys())
+        .find(|k| !keys.contains(&k.as_str()))
+    {
+        Some(k) => Err(ApiError::invalid(format!("{k}: Unrecognized key"))),
+        None => Ok(()),
+    }
+}
+
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Writes `bytes` as file `abs` whole (its folder made when missing): a temporary file beside it
+/// (`<name>.<pid>.<ms>.<n>.tmp`, which the scene and effect watcher leaves out), renamed over it; on an error the
+/// temporary file is removed. Blocking. The scene and effect routes write source files with it.
+pub(crate) fn write_whole(abs: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut tmp = abs.as_os_str().to_owned();
+    tmp.push(format!(
+        ".{}.{}.{}.tmp",
+        std::process::id(),
+        crate::jobs::now_ms(),
+        TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let tmp = std::path::PathBuf::from(tmp);
+    let written = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, abs));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .merge(api::router())

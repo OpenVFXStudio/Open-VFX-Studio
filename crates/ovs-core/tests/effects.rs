@@ -459,3 +459,70 @@ async fn the_watcher_tells_when_an_effect_file_changes() {
         .await;
     assert_ne!(e["version"], e2["version"]);
 }
+
+/// Makes `link` a link to folder `to`: a junction on Windows (no privilege needed), a symbolic link elsewhere.
+fn link_dir(to: &std::path::Path, link: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(to)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "mklink /J");
+    }
+    #[cfg(not(windows))]
+    std::os::unix::fs::symlink(to, link).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn effects_are_never_written_through_a_link() {
+    let fx = Fx::boot().await;
+    let dir = fx.project().await;
+    let outside = fx.core.tmp.path().join("바깥 폴더");
+    std::fs::create_dir_all(&outside).unwrap();
+    link_dir(&outside, &dir.join("effects"));
+    let r = fx.write("glow", &page("Glow")).await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert!(r.text().contains("link"), "{}", r.text());
+    let r = fx
+        .core
+        .post("/api/effects/use", json!({ "use": "builtin:vignette" }))
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert_eq!(
+        std::fs::read_dir(&outside).unwrap().count(),
+        0,
+        "nothing went outside"
+    );
+
+    // A folder effect that is a link.
+    let other = fx.project().await;
+    std::fs::create_dir_all(other.join("effects")).unwrap();
+    link_dir(&outside, &other.join("effects").join("ripple"));
+    let r = fx.write("effects/ripple/index.html", &page("Ripple")).await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert_eq!(
+        std::fs::read_dir(&outside).unwrap().count(),
+        0,
+        "nothing went outside"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn windows_device_names_are_refused() {
+    let fx = Fx::boot().await;
+    let _dir = fx.project().await;
+    for bad in [
+        "nul",
+        "effects/CON.html",
+        "effects/aux/index.html",
+        "com1.html",
+    ] {
+        let r = fx.write(bad, &page("X")).await;
+        assert_eq!(r.status, 400, "{bad}: {}", r.text());
+    }
+}

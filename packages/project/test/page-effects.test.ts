@@ -55,11 +55,17 @@ describe('page effects in the schema', () => {
     'effects/glow ',
     'effects/dir./glow.html',
     'effects/dir /glow.html',
+    'effects/nul.html',
+    'effects/CON',
+    'effects/aux/index.html',
+    'effects/com1.html',
+    'effects/Lpt9.x.html',
+    'effects/prn',
   ])('refuses the effect path %j', (effect) => {
     expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] })).success).toBe(false)
   })
 
-  it.each(['effects/glow', 'effects/글리치 효과.html', 'effects/glitch/index.html', 'effects/.glow.html'])('takes the effect path %j', (effect) => {
+  it.each(['effects/glow', 'effects/글리치 효과.html', 'effects/glitch/index.html', 'effects/.glow.html', 'effects/console.html', 'effects/com10.html', 'effects/nullify'])('takes the effect path %j', (effect) => {
     expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] })).success).toBe(true)
   })
 

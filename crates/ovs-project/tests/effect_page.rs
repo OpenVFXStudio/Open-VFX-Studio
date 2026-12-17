@@ -220,6 +220,24 @@ fn a_header_has_bounds() {
     ));
     assert!(e.contains("title") && e.contains("80"), "{e}");
     assert!(parse_effect_header(&header_json(json!({ "title": "가".repeat(80) }))).is_ok());
+    let e = refused(&header_json(json!({ "about": "a".repeat(401) })));
+    assert!(e.contains("about") && e.contains("400"), "{e}");
+    assert!(parse_effect_header(&header_json(json!({ "about": "가".repeat(400) }))).is_ok());
+    let e = refused(&header_json(
+        json!({"ko": {"title": "글로우", "about": "가".repeat(401)}}),
+    ));
+    assert!(e.contains("about") && e.contains("400"), "{e}");
+    let e = refused(&header_json(
+        json!({"ko": {"title": "글로우", "about": "", "labels": {"strength": "가".repeat(401)}}}),
+    ));
+    assert!(e.contains("strength") && e.contains("400"), "{e}");
+    let e = refused(&header_json(
+        json!({"settings":[{"name":"amount","kind":"toggle","default":true,"label":"a".repeat(401)}],"ko":null}),
+    ));
+    assert!(
+        e.contains("amount") && e.contains("label") && e.contains("400"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -256,6 +274,7 @@ fn setting_names_that_glsl_keeps_are_refused() {
         "highp",
         "discard",
         "gl_FragColor",
+        "GL_EXT_x",
         "a__b",
         "input",
         "true",
@@ -397,11 +416,24 @@ fn effect_paths_outside_effects_or_with_tricks_are_refused() {
         "effects/glow ",
         "effects/dir./glow.html",
         "effects/dir /glow.html",
+        "effects/nul.html",
+        "effects/CON",
+        "effects/aux/index.html",
+        "effects/com1.html",
+        "effects/Lpt9.x.html",
+        "effects/prn",
     ] {
         assert!(
             page_with(json!({"effect": bad})).is_err(),
             "{bad:?} was taken"
         );
+    }
+    for good in [
+        "effects/console.html",
+        "effects/com10.html",
+        "effects/nullify",
+    ] {
+        assert!(page_with(json!({"effect": good})).is_ok(), "{good:?}");
     }
 }
 

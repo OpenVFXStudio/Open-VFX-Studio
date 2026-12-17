@@ -383,8 +383,6 @@ async fn frame(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
     Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
 }
 
-static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
 /// Scene source files: agents may only write under <project>/scenes/ (atomic write).
 async fn scenes(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
@@ -406,27 +404,11 @@ async fn scenes(State(app): State<AppState>, Body(b): Body) -> J {
     if inner.is_empty() || !is_inside_rel(&inner) {
         return Err(ApiError::invalid("scene path must be inside scenes/"));
     }
-    let io = |e: std::io::Error| ApiError::internal(e.to_string());
-    if let Some(parent) = abs.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(io)?;
-    }
-    let mut tmp = abs.clone().into_os_string();
-    tmp.push(format!(
-        ".{}.{}.{}.tmp",
-        std::process::id(),
-        crate::jobs::now_ms(),
-        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = std::path::PathBuf::from(tmp);
-    let written = async {
-        tokio::fs::write(&tmp, source.as_bytes()).await?;
-        tokio::fs::rename(&tmp, &abs).await
-    }
-    .await;
-    if let Err(e) = written {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(io(e));
-    }
+    let to = abs.clone();
+    tokio::task::spawn_blocking(move || super::write_whole(&to, source.as_bytes()))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let src = relative(&dir, &abs).replace('\\', "/");
     // The studio's preview reloads this scene (the same file name would otherwise keep the old one on screen). The
     // version is the one the scenes folder's poll names for this write (`scene_watch`), so it reloads once.
