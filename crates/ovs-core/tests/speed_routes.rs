@@ -154,10 +154,15 @@ async fn a_reversed_proxy_is_made_once_then_served() {
     );
     let file = s.dir.join(&path);
     assert!(file.is_file());
-    // 30 frames at 30 fps, 540 p, no sound.
+    // 30 frames at 30 fps, no sound, at the height normal proxies have: the project's (1080), never above the
+    // source's (180).
     let p = ovs_media::probe(&file).await.unwrap();
     assert!((p.duration_sec - 1.0).abs() < 0.1, "{}", p.duration_sec);
-    assert_eq!(p.height, Some(540));
+    assert_eq!(
+        p.height,
+        Some(ovs_core::import::proxy_height(1080, Some(180.0)))
+    );
+    assert_eq!(p.height, Some(180));
     assert!(!p.has_audio);
     assert_eq!(s.core.get(&format!("/media/{path}")).await.status, 200);
     assert_eq!(speed_jobs(&s).await, 1, "a ready proxy starts no job");

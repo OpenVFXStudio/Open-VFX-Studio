@@ -3,8 +3,8 @@
 //! `/api/vfx/preview` (`vfx/preview.rs`): a request answers `{state: "ready", path}` or `{state: "making", job, path}`,
 //! one job per file, and the file is served under `/media/<path>`; the studio asks again when the job is done.
 //!
-//! - `GET /api/speed/reversed?asset=&in=&out=`: the source's frames `[in, out)` backwards, at project fps and 540 p,
-//!   without sound, H.264 (`cache/reversed/<hash>.mp4`). A reversed clip is then a forward map over it. No H.264
+//! - `GET /api/speed/reversed?asset=&in=&out=`: the source's frames `[in, out)` backwards, at project fps and the
+//!   height of normal proxies ([`crate::import::proxy_height`]: the project's, never above the source's), without sound, H.264 (`cache/reversed/<hash>.mp4`). A reversed clip is then a forward map over it. No H.264
 //!   encoder on this machine, or a source with transparency: `{state: "unavailable"}`, and the preview shows the frame
 //!   under the playhead.
 //! - `GET /api/speed/sound?sequence=&item=`: the clip's sound through its time map, the very WAV the render uses
@@ -38,8 +38,6 @@ use crate::service::ProjectService;
 
 type J = ApiResult<Json<Value>>;
 
-/// The reversed proxy's height, as normal proxies.
-const HEIGHT: u32 = 540;
 /// Files of each kind kept in a cache folder (the newest; older ones are made again when asked for).
 const KEEP: usize = 24;
 /// Bytes of render intermediates (reversed `.mkv`, lossless `utvideo` at source size without NVENC) kept besides the
@@ -152,7 +150,14 @@ pub async fn prune_caches(svc: &ProjectService) {
             && let Some(a) = state.project.assets.get(&c.asset)
         {
             let src = source_of(&dir, &a.path);
-            used.insert(dir.join(proxy_rel(&c.asset, &src, c.r#in, c.out, state.project.fps)));
+            let height = crate::import::proxy_height(state.project.height, a.height);
+            used.insert(dir.join(proxy_rel(
+                &c.asset,
+                &src,
+                (c.r#in, c.out),
+                state.project.fps,
+                height,
+            )));
         }
     }
     let names: HashSet<OsString> = used
@@ -228,15 +233,15 @@ fn source_of(dir: &Path, asset_path: &str) -> PathBuf {
     PathBuf::from(ovs_render::join_path(&dir.to_string_lossy(), asset_path))
 }
 
-/// Project-relative path of the reversed proxy of `src`'s frames `[from, to)`.
-fn proxy_rel(asset: &str, src: &Path, from: i64, to: i64, fps: f64) -> String {
+/// Project-relative path of the reversed proxy of `src`'s frames `[from, to)` at `height`.
+fn proxy_rel(asset: &str, src: &Path, (from, to): (i64, i64), fps: f64, height: u32) -> String {
     let key = key_of(&[
         "speed-reversed-proxy-1",
         asset,
         &stamp(src),
         &format!("{from}-{to}"),
         &fps.to_string(),
-        &HEIGHT.to_string(),
+        &height.to_string(),
     ]);
     format!("cache/reversed/{key}.mp4")
 }
@@ -297,7 +302,8 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
     }
     let fps = state.project.fps;
     let src = source_of(&dir, &a.path);
-    let rel = proxy_rel(id, &src, from, to, fps);
+    let height = crate::import::proxy_height(state.project.height, a.height);
+    let rel = proxy_rel(id, &src, (from, to), fps, height);
     let dest = dir.join(&rel);
     if dest.is_file() {
         touch(&dest);
@@ -337,7 +343,7 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
     let (job, _) = svc.jobs().add_unique(
         JobSpec::new(KIND, label, true, move |ctx| async move {
             let mut opts = ReverseOpts::new(fps);
-            opts.height = Some(HEIGHT);
+            opts.height = Some(height);
             opts.encoder = Some(encoder);
             opts.quality_args = quality;
             opts.cancel = Some(ctx.cancel_token());
