@@ -204,6 +204,15 @@ fn wash_color(w: &Wash) -> String {
     format!("{}@{}", hex(&w.color), sec(w.amount.clamp(0.0, 1.0)))
 }
 
+/// Wash `n` of input `idx` as the chain draws it: a whole-picture `drawbox` that blends its colour at its amount
+/// over the picture and keeps the alpha (no `replace`). The preview's shader draws the same (`grade.frag`).
+pub fn wash_filter(idx: usize, n: usize, w: &Wash) -> String {
+    format!(
+        "drawbox@w{idx}_{n}=x=0:y=0:w=iw:h=ih:t=fill:color={}",
+        wash_color(w)
+    )
+}
+
 /// An overlay position as the overlay draws it: ffmpeg reads the six-place number, truncates it towards zero to a
 /// whole pixel and, on a yuv420p picture, clears the last bit (`(int)x & ~1`, so −3 draws at −4). Sending positions
 /// as drawn means frames that land on the same pixel send nothing. `even` for an overlay straight onto the yuv420p
@@ -380,10 +389,7 @@ pub(crate) fn layer_filters(
         f.extend(color_filters(v, idx, u.color));
         for (n, w) in v.washes.iter().enumerate() {
             if u.washes.get(n) == Some(&true) {
-                f.push(format!(
-                    "drawbox@w{idx}_{n}=x=0:y=0:w=iw:h=ih:t=fill:color={}",
-                    wash_color(w)
-                ));
+                f.push(wash_filter(idx, n, w));
             }
         }
     }

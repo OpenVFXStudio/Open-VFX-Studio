@@ -10,6 +10,7 @@ import { usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
+import { GradedMedia } from './GradedMedia'
 import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, shownPicture, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
@@ -219,10 +220,17 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
+  const el = <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} onSize={setMedia} />
   return (
     <div style={box}>
       <div style={inner}>
-        <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} onSize={setMedia} />
+        {layer.graded ? (
+          <GradedMedia values={layer.values} source={url} id={layer.itemId}>
+            {el}
+          </GradedMedia>
+        ) : (
+          el
+        )}
       </div>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
@@ -274,13 +282,21 @@ function ImageLayer({ layer, mt, W, H }: { layer: Extract<PlayerLayer, { type: '
   // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
+  const url = path ? `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}` : assetUrl(layer.assetId, layer.variant, mt)
+  const el = path ? (
+    <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+  ) : (
+    <img src={url} alt="" onLoad={(e) => setMedia(sizeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+  )
   return (
     <div style={box}>
       <div style={inner}>
-        {path ? (
-          <video src={`/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        {layer.graded ? (
+          <GradedMedia values={layer.values} source={url} id={layer.itemId}>
+            {el}
+          </GradedMedia>
         ) : (
-          <img src={assetUrl(layer.assetId, layer.variant, mt)} alt="" onLoad={(e) => setMedia(sizeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          el
         )}
       </div>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}

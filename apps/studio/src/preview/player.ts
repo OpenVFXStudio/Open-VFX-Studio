@@ -28,9 +28,11 @@ type Common = Look & {
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
 type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is off (\`audio: false\`): its video plays muted. */ silent?: boolean }
+/** The clip has a colour block or a flash that is on: the preview draws it through the grade shader (GradedMedia). */
+type Graded = { graded?: boolean }
 export type PlayerLayer =
-  | (Common & AssetRef & Masked & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
-  | (Common & AssetRef & Masked & { type: 'image'; path: string })
+  | (Common & AssetRef & Masked & Graded & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
+  | (Common & AssetRef & Masked & Graded & { type: 'image'; path: string })
   | (Common & AssetRef & { type: 'audio'; path: string; mediaSec: number; volume: number })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
   | (Common & { type: 'caption'; text: string; style: string })
@@ -258,8 +260,9 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const info = clipInfo(sequences.get(currentSequence), l.itemId)
       if (info?.linkedTo) extra.linkedTo = info.linkedTo
       if (info?.silent) extra.silent = true
-      if (s.assetKind === 'image') out.push({ ...base, ...extra, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file })
-      else out.push({ ...base, ...ref, ...extra, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
+      const graded: Graded = l.color !== undefined || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
+      if (s.assetKind === 'image') out.push({ ...base, ...extra, ...graded, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file })
+      else out.push({ ...base, ...ref, ...extra, ...graded, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
     } else if ('scene' in s) {
       out.push({ ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {
