@@ -6,9 +6,9 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
-import { plainValue } from '@ovs/project'
+import { NEUTRAL } from '@ovs/project/values'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
-import { placeStyle } from './player'
+import { clipValuesAt, placeStyle } from './player'
 
 const r4 = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4
 const pct = (n: number) => `${Math.round(n * 1e6) / 1e4}%`
@@ -55,6 +55,10 @@ export function SubjectPicker() {
   // The picture's shape: the frame SAM got once it has loaded (a phone video's turn is in it), else the file's.
   const aw = frameSize?.w ?? asset?.width ?? W
   const ah = frameSize?.h ?? asset?.height ?? H
+  // Where the clip is on the frame it picks on (its values there). Only the fields the picking geometry knows (the
+  // core's vfx::geometry): the frame shown is where a click lands, so what is clicked is what is picked.
+  const v = placed ? clipValuesAt(placed, Math.round(pick.atSec * project.fps)) : null
+  const at4 = v ? { ...NEUTRAL, x: v.x, y: v.y, scale: v.scale, rotation: v.rotation } : null
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect()
@@ -71,7 +75,7 @@ export function SubjectPicker() {
     let t: PickTarget
     if (Math.abs(b.x - a.x) < 0.005 && Math.abs(b.y - a.y) < 0.005) {
       // A click off the clip's picture would be refused by the core: say so here, at once.
-      if (placed && !clipPoint(b, { x: plainValue(placed.transform.x), y: plainValue(placed.transform.y), scale: plainValue(placed.transform.scale), rotation: plainValue(placed.transform.rotation) }, W, H, aw, ah)) {
+      if (at4 && !clipPoint(b, at4, W, H, aw, ah)) {
         setOff(true)
         return
       }
@@ -90,8 +94,8 @@ export function SubjectPicker() {
   const hint = loading ? (pick.queued ? m.vfx.loadingKept : m.vfx.loading) : off ? m.vfx.offClip : m.vfx.pickHint
   return (
     <div ref={ref} data-testid="subject-picker" className={`subject-picker${loading ? ' loading' : ''}`} onMouseDown={down} onMouseUp={up}>
-      {placed && mt && (pick.frame || pick.mask) && (
-        <div className="subject-place" style={placeStyle(placed.transform, W, H)}>
+      {at4 && mt && (pick.frame || pick.mask) && (
+        <div className="subject-place" style={placeStyle(at4, {}, { w: aw, h: ah }, W, H).box}>
           {pick.frame && (
             <img
               data-testid="subject-frame"

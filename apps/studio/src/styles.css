@@ -679,6 +679,8 @@ textarea {
   position: relative;
   background: var(--stage-bg);
   overflow: hidden;
+  /* A layer's blend (mix-blend-mode) mixes with the frame below it only, as in the render. */
+  isolation: isolate;
 }
 /* The one moving thing: while the agent works, its tally runs around the picture it is changing. */
 .agent-working .stage {

@@ -138,11 +138,11 @@ describe('Preview', () => {
     const { container } = render(<Preview />)
     await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
     const frame = container.querySelector('iframe')!
-    expect((frame.parentElement as HTMLElement).style.visibility).toBe('hidden')
+    expect((frame.closest("[data-testid^=scene-]") as HTMLElement).style.visibility).toBe('hidden')
     act(() => useStudio.getState().setPlayhead(60))
     const now = container.querySelector('iframe')!
     expect(now).toBe(frame)
-    expect((now.parentElement as HTMLElement).style.visibility).not.toBe('hidden')
+    expect((now.closest("[data-testid^=scene-]") as HTMLElement).style.visibility).not.toBe('hidden')
   })
 
   it('the transport is one glass group of icon buttons (named for screen readers), then the timecode', () => {
@@ -363,6 +363,33 @@ describe('Preview', () => {
     // The masked file starts at the mask's first second: source 5 s plays at 1 s.
     await waitFor(() => expect(v.currentTime).toBe(1))
     expect(screen.queryByText('Preparing mask…')).toBeNull()
+  })
+
+  it('places a clip from its values at the frame: keyed move, turn, flip, crop after the flip, blend', async () => {
+    const fx = buildFixture()
+    const seqs = structuredClone(fx.sequences)
+    const clip = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as any
+    // clipB (in 30, from frame 100): at frame 150 it shows source frame 80, halfway along x 0 → 960.
+    clip.transform = { ...clip.transform, x: { keys: [{ f: 30, v: 0 }, { f: 130, v: 960 }] }, rotation: 10, cropLeft: 0.25, flipX: true, blend: 'add' }
+    useStudio.setState({ project: fx.project, sequences: seqs, currentSequence: fx.seqId })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const inner = container.querySelectorAll('video')[1]!.parentElement!
+    const box = inner.parentElement!
+    expect(inner.style.transform).toBe('scale(-1, 1)')
+    expect(inner.style.clipPath).toBe('')
+    expect(box.style.left).toBe('75%')
+    expect(box.style.top).toBe('25%')
+    // The portrait picture fitted to the frame (607.5 × 1080), scaled by the transform.
+    expect(box.style.width).toBe('31.640625%')
+    expect(box.style.transform).toBe('translate(-50%, -50%) scale(0.5, 0.5) rotate(10deg)')
+    expect(box.style.clipPath).toBe('inset(0% 0% 0% 25%)')
+    expect(box.style.mixBlendMode).toBe('plus-lighter')
+    // The other clip is not blended, cropped or turned about another point.
+    const a = container.querySelectorAll('video')[0]!.parentElement!.parentElement!
+    expect(a.style.mixBlendMode).toBe('')
+    expect(a.style.clipPath).toBe('')
+    expect(a.style.transformOrigin).toBe('')
   })
 
   it('a silent clip plays no sound (Subject on top copy, final review)', async () => {

@@ -2,7 +2,6 @@
 // plays/pauses with the store playhead as the clock, and hosts the draw-and-comment overlay.
 // It is a preview, not the render: the final export may differ (spec).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { plainValue } from '@ovs/project'
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
@@ -22,15 +21,11 @@ function sequenceEnd(seq: { tracks: { items: { start: number; type: string; dura
   return end
 }
 
-/** Placement of a layer's box: centred, scaled, offset by the transform's pixel x/y (matches the render graph). */
-function boxStyle(l: PlayerLayer, W: number, H: number): CSSProperties {
-  const t = l.transform
-  return {
-    ...placeStyle(t, W, H),
-    opacity: plainValue(t.opacity),
-    zIndex: l.z,
-    pointerEvents: 'none',
-  }
+/** Placement of a layer from its values at the frame (as the render places it): the box, and the flipped element
+ *  inside it that holds the media (the box crops it after the flip). */
+function boxStyle(l: PlayerLayer, W: number, H: number): { box: CSSProperties; inner: CSSProperties } {
+  const { box, inner } = placeStyle(l.values, l, l.picture, W, H)
+  return { box: { ...box, zIndex: l.z, pointerEvents: 'none' }, inner }
 }
 
 /** Playing video elements by item id, so a linked copy can follow its original's clock. */
@@ -186,25 +181,29 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   // At the scene's own path, the media token in the path: a folder scene's relative files resolve inside it.
   const path = layer.src.split('/').map(encodeURIComponent).join('/')
   const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
-  const k = (stageW * plainValue(layer.transform.scale)) / W
+  // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.
+  const k = stageW / W
+  const { box, inner } = boxStyle(layer, W, H)
   return (
-    <div style={{ ...boxStyle(layer, W, H), ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
-      <iframe
-        ref={ref}
-        title={`scene ${layer.src}`}
-        src={src}
-        sandbox="allow-scripts"
-        onLoad={() => {
-          loaded.current = true
-          inflight.current = false
-          sent.current = null
-          forwardOnly.current = false
-          furthest.current = -1
-          pump()
-        }}
-        // colorScheme: the scene page is light; a frame whose scheme differs from its page is painted opaque (white).
-        style={{ border: 0, background: 'transparent', colorScheme: 'normal', width: W, height: H, transform: `scale(${k || 1})`, transformOrigin: '0 0' }}
-      />
+    <div style={{ ...box, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
+      <div style={inner}>
+        <iframe
+          ref={ref}
+          title={`scene ${layer.src}`}
+          src={src}
+          sandbox="allow-scripts"
+          onLoad={() => {
+            loaded.current = true
+            inflight.current = false
+            sent.current = null
+            forwardOnly.current = false
+            furthest.current = -1
+            pump()
+          }}
+          // colorScheme: the scene page is light; a frame whose scheme differs from its page is painted opaque (white).
+          style={{ border: 0, background: 'transparent', colorScheme: 'normal', width: W, height: H, transform: `scale(${k || 1})`, transformOrigin: '0 0' }}
+        />
+      </div>
     </div>
   )
 }
@@ -214,9 +213,12 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
   const m = useT()
   const { path, making } = useMaskedPath(layer)
   const url = path ? `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}` : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
+  const { box, inner } = boxStyle(layer, W, H)
   return (
-    <div style={boxStyle(layer, W, H)}>
-      <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} />
+    <div style={box}>
+      <div style={inner}>
+        <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} />
+      </div>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
   )
@@ -264,13 +266,16 @@ function BlurLayer({ layer, W, stageW }: { layer: Extract<PlayerLayer, { type: '
 function ImageLayer({ layer, mt, W, H }: { layer: Extract<PlayerLayer, { type: 'image' }>; mt: string; W: number; H: number }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
+  const { box, inner } = boxStyle(layer, W, H)
   return (
-    <div style={boxStyle(layer, W, H)}>
-      {path ? (
-        <video src={`/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`} muted playsInline preload="auto" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-      ) : (
-        <img src={assetUrl(layer.assetId, layer.variant, mt)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-      )}
+    <div style={box}>
+      <div style={inner}>
+        {path ? (
+          <video src={`/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`} muted playsInline preload="auto" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        ) : (
+          <img src={assetUrl(layer.assetId, layer.variant, mt)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        )}
+      </div>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
   )

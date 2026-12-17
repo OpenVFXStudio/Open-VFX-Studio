@@ -153,12 +153,30 @@ describe('Select subject on the preview', () => {
     stage()
     const frame = (await screen.findByTestId('subject-frame')) as HTMLImageElement
     expect(frame.getAttribute('src')).toBe('/media/cache/pick/s1-frame.png?mt=mt')
-    // clipB: half size, moved right by 480 and up by 270 px of the 1920×1080 frame.
+    // clipB: half size, moved right by 480 and up by 270 px of the 1920×1080 frame. The box is the portrait picture
+    // fitted to the frame (607.5 × 1080), scaled by its transform.
     const box = frame.parentElement!
     expect(box.style.left).toBe('75%')
     expect(box.style.top).toBe('25%')
-    expect(box.style.width).toBe('50%')
+    expect(box.style.width).toBe('31.640625%')
+    expect(box.style.transform).toBe('translate(-50%, -50%) scale(0.5, 0.5) rotate(0deg)')
     expect(screen.getByTestId('subject-mask').parentElement).toBe(box)
+  })
+
+  it('places the frame it picks on from the clip’s values at that moment (keys worked out)', async () => {
+    // clipB (in 30, from frame 100): picked at 5 s = frame 150 = source frame 80, halfway along x 0 → 960.
+    const sequences = structuredClone(useStudio.getState().sequences)
+    const clip = [...sequences.values()][0]!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as any
+    clip.transform = { ...clip.transform, x: { keys: [{ f: 30, v: 0 }, { f: 130, v: 960 }] } }
+    useStudio.setState({ sequences, vfxPick: { item: 'clipB', session: 's1', mask: null, atSec: 5, frame: 'cache/pick/s1-frame.png' } })
+    const el = stage()
+    const frame = (await screen.findByTestId('subject-frame')) as HTMLImageElement
+    expect(frame.parentElement!.style.left).toBe('75%')
+    // A click on the picture there is sent; one where the picture is at the key's start is not.
+    click(el, 750, 125)
+    await waitFor(() => expect(posts('/api/vfx/pick/point')).toHaveLength(1))
+    click(el, 500, 125)
+    expect(screen.getByText(/not on the clip/)).toBeTruthy()
   })
 
   it('a click off the clip’s picture is not sent, and the bar says why', async () => {

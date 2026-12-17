@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { layersAt, needsResync, dbToVolume, followLinked, sceneStandby, type LayerSource } from '../src/preview/player'
+import { NEUTRAL, type FrameValues } from '@ovs/project/values'
+import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, type LayerSource } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -63,8 +64,94 @@ describe('player.layersAt', () => {
     expect(volumeAt(250)).toBeCloseTo(1)
   })
 
+  it('values follow keys at the frame', () => {
+    // clipA (in 0, from frame 0) moves x from 0 to 100 over source frames 0..10; it is flipped and screened.
+    const sequences = structuredClone(fx.sequences)
+    const clip = sequences.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    clip.transform = { ...clip.transform, x: { keys: [{ f: 0, v: 0 }, { f: 10, v: 100 }] }, flipX: true, blend: 'screen' }
+    const at = (frame: number) => layersAt(frame, { ...src, sequences }).find((l) => l.itemId === 'clipA')!
+    expect(at(5).values.x).toBe(50)
+    expect(at(0).values.x).toBe(0)
+    expect(at(20).values.x).toBe(100)
+    expect(at(5)).toMatchObject({ flipX: true, blend: 'screen', picture: { w: 1920, h: 1080 } })
+    // Its on-screen box moves with it.
+    expect(at(5).bounds!.x).toBeCloseTo(50 / 1920)
+  })
+
   it('is empty without a project', () => {
     expect(layersAt(0, { project: null, sequences: new Map(), currentSequence: null })).toEqual([])
+  })
+})
+
+describe('player.placeStyle', () => {
+  const W = 1920
+  const H = 1080
+  const v = (o: Partial<FrameValues>): FrameValues => ({ ...NEUTRAL, ...o })
+  const pc = (s: unknown) => Number(String(s).replace('%', '')) / 100
+
+  it('fits the picture and centres it', () => {
+    // A 1080×1920 portrait picture fits the 1920×1080 frame at 0.5625: 607.5 × 1080, then scale 0.5 by transform.
+    const { box, inner } = placeStyle(v({ x: 480, y: -270, scale: 0.5, opacity: 0.8 }), {}, { w: 1080, h: 1920 }, W, H)
+    expect(box).toMatchObject({ position: 'absolute', left: '75%', top: '25%', width: '31.640625%', height: '100%', opacity: 0.8 })
+    expect(box.transform).toBe('translate(-50%, -50%) scale(0.5, 0.5) rotate(0deg)')
+    expect(box.transformOrigin).toBeUndefined()
+    expect(box.clipPath).toBeUndefined()
+    expect(box.mixBlendMode).toBeUndefined()
+    expect(inner).toEqual({ width: '100%', height: '100%' })
+    // An unknown size takes the whole frame (its media fits with `contain`, as before).
+    expect(placeStyle(v({}), {}, null, W, H).box).toMatchObject({ left: '50%', top: '50%', width: '100%', height: '100%' })
+  })
+
+  it('anchor is the transform origin', () => {
+    const { box } = placeStyle(v({ anchorX: 96, anchorY: -54 }), {}, { w: 1920, h: 1080 }, W, H)
+    // Project pixels from the picture's centre, as % of the box (the picture as fitted).
+    expect(box.transformOrigin).toBe('55% 45%')
+    // Moving the anchor alone moves nothing: the box is where it was.
+    expect(box).toMatchObject({ left: '50%', top: '50%', transform: 'translate(-50%, -50%) scale(1, 1) rotate(0deg)' })
+  })
+
+  it('width and height scale after rotation', () => {
+    const val = v({ x: 100, y: -40, scale: 2, scaleX: 1.5, scaleY: 0.75, rotation: 30, anchorX: 200, anchorY: 50 })
+    const { box } = placeStyle(val, {}, { w: 1280, h: 720 }, W, H)
+    // CSS applies the list right to left: turn first, then scale in frame axes (the render: rotate, then scale).
+    expect(box.transform).toBe('translate(-50%, -50%) scale(3, 1.5) rotate(30deg)')
+    // Where CSS puts the picture's centre: layout corner + origin + translate + S·R·(centre − origin).
+    const bw = pc(box.width) * W
+    const bh = pc(box.height) * H
+    const [ox, oy] = String(box.transformOrigin).split(' ').map((s, i) => pc(s) * (i === 0 ? bw : bh)) as [number, number]
+    const a = (30 * Math.PI) / 180
+    const turn = (x: number, y: number) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)] as const
+    const [rx, ry] = turn(bw / 2 - ox, bh / 2 - oy)
+    const css = { x: pc(box.left) * W + ox - bw / 2 + 3 * rx, y: pc(box.top) * H + oy - bh / 2 + 1.5 * ry }
+    // The render's `place` (ovs-render compose/chain.rs): frame centre + (x, y) + a − M·a, M = diag(sx, sy)·R.
+    const [ax, ay] = turn(200, 50)
+    expect(css.x).toBeCloseTo(W / 2 + 100 + 200 - 3 * ax, 3)
+    expect(css.y).toBeCloseTo(H / 2 - 40 + 50 - 1.5 * ay, 3)
+  })
+
+  it('crop is an inset outside the flipped picture (crop after flip, as the render)', () => {
+    // flipX with cropLeft: the left of the picture as shown is cut, not the left of the source.
+    const { box, inner } = placeStyle(v({ cropLeft: 0.25 }), { flipX: true }, { w: 1920, h: 1080 }, W, H)
+    expect(box.clipPath).toBe('inset(0% 0% 0% 25%)')
+    expect(inner).toEqual({ width: '100%', height: '100%', transform: 'scale(-1, 1)' })
+    expect(placeStyle(v({}), { flipY: true }, null, W, H).inner.transform).toBe('scale(1, -1)')
+  })
+
+  it('crops cover part source pixels, as the render’s boxes do', () => {
+    // drawbox truncates its position toward zero: 6.4 px of a 100 px picture covers 7 columns, 0.32 px covers 1.
+    const { box } = placeStyle(v({ cropLeft: 0.064, cropRight: 0.0032, cropTop: 0.1 }), {}, { w: 100, h: 50 }, W, H)
+    expect(box.clipPath).toBe('inset(10% 1% 0% 7%)')
+    // Out of range sides are clamped to 0..1; with no known size the fractions are used as they are.
+    expect(placeStyle(v({ cropBottom: 1.5, cropLeft: 0.064 }), {}, null, W, H).box.clipPath).toBe('inset(0% 0% 100% 6.4%)')
+  })
+
+  it('blend add is plus-lighter', () => {
+    const blend = (b: 'normal' | 'add' | 'screen' | 'multiply' | undefined) => placeStyle(v({}), { blend: b }, null, W, H).box.mixBlendMode
+    expect(blend('add')).toBe('plus-lighter')
+    expect(blend('screen')).toBe('screen')
+    expect(blend('multiply')).toBe('multiply')
+    expect(blend('normal')).toBeUndefined()
+    expect(blend(undefined)).toBeUndefined()
   })
 })
 

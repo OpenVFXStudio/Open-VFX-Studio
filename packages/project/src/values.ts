@@ -53,7 +53,7 @@ export const NEUTRAL: FrameValues = {
 }
 
 /** The layer's values at timeline `frame` (may be fractional, for audio): keys are read at `keyFrom + (frame - start)`. */
-export function layerValuesAt(layer: Layer, frame: number): FrameValues {
+export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'transform' | 'color' | 'volumeDb' | 'effects'>, frame: number): FrameValues {
   const k = (layer.keyFrom ?? 0) + (frame - layer.start)
   const t = layer.transform
   const c = layer.color

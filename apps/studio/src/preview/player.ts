@@ -1,16 +1,31 @@
 // Preview player model. `layersAt(frame)` is the pure part: which DOM layers are active at a frame, in z order,
 // with project-relative media paths (the component maps them to /media URLs with the media token, R25).
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
-import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
-import { layerValuesAt } from '@ovs/project/values'
-import { plainValue, type Project, type Sequence } from '@ovs/project'
+import type { CSSProperties } from 'react'
+import { itemKeyFrame, resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
+import { layerValuesAt, type FrameValues } from '@ovs/project/values'
+import type { Blend, ClipItem, Project, Sequence } from '@ovs/project'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
 /** Which file of an asset a layer plays: the proxy when there is one, else the original (I2: served by asset id). */
 /** version: the proxy's height when it was made, so a proxy made again (the project's height) loads under a new URL. */
 type AssetRef = { assetId: string; variant: 'original' | 'proxy'; version: string }
-type Common = { itemId: string; z: number; start: number; end: number; transform: Layer['transform']; /** Normalized (0..1) on-screen box, null = whole frame. */ bounds: Bounds | null }
+/** A layer's picture size in its own pixels (an asset's width × height, a scene's the project's), null when unknown. */
+export type Picture = { w: number; h: number }
+/** How a layer is flipped and blended: the transform's fields that are not numbers. */
+export type Look = { flipX?: boolean; flipY?: boolean; blend?: Blend }
+type Common = Look & {
+  itemId: string
+  z: number
+  start: number
+  end: number
+  /** The layer's plain numbers at the frame asked for (keys and preset effects worked out). */
+  values: FrameValues
+  picture: Picture | null
+  /** Normalized (0..1) on-screen box, null = whole frame. */
+  bounds: Bounds | null
+}
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
 type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is off (\`audio: false\`): its video plays muted. */ silent?: boolean }
 export type PlayerLayer =
@@ -64,28 +79,97 @@ function windowLayers(project: Project, sequences: Map<string, Sequence>, seq: s
   return layers
 }
 
-/** Where a layer's box sits on the W×H frame (CSS, % of the frame): centred, scaled, moved by the transform's pixel x/y
- *  and turned (matches the render graph); its picture fills it with `object-fit: contain`. */
-export function placeStyle(t: Layer['transform'], W: number, H: number): { position: 'absolute'; left: string; top: string; width: string; height: string; transform: string } {
-  return {
-    position: 'absolute',
-    left: `${50 + (plainValue(t.x) / W) * 100}%`,
-    top: `${50 + (plainValue(t.y) / H) * 100}%`,
-    width: `${plainValue(t.scale) * 100}%`,
-    height: `${plainValue(t.scale) * 100}%`,
-    transform: `translate(-50%, -50%) rotate(${plainValue(t.rotation)}deg)`,
-  }
+/** CSS mix-blend-mode for each blend: the modes that are exact with transparency in ffmpeg's `blend` and in CSS. */
+const BLEND_CSS: Record<Blend, CSSProperties['mixBlendMode'] | undefined> = { normal: undefined, add: 'plus-lighter', screen: 'screen', multiply: 'multiply' }
+
+const pct = (n: number) => `${Math.round(n * 1e6) / 1e6}%`
+
+/**
+ * The share (0..1) of a picture side `n` pixels long that a crop of `f` covers in the render: its box is slid in from
+ * the edge to `n*f - n` (far side: `n - n*f`) and drawbox truncates that toward zero, so a part pixel is covered whole
+ * (6.4 px covers 7 columns, 0.32 px covers 1). Same doubles as ffmpeg's expression, `f` at six places as the render
+ * writes it.
+ */
+function cropShare(f: number, n: number, far: boolean): number {
+  if (f <= 0) return 0
+  const k = Math.round(f * 1e6) / 1e6
+  const covered = far ? n - Math.trunc(n - n * k) : n + Math.trunc(n * k - n)
+  return Math.min(n, Math.max(0, covered)) / n
 }
 
-/** Fit a w x h source inside the frame scaled by `scale`, centred at the frame centre plus (x, y) pixels. */
-function boundsOf(t: Layer['transform'], aw: number, ah: number, W: number, H: number): Bounds {
-  const sc = plainValue(t.scale)
-  const tx = plainValue(t.x)
-  const ty = plainValue(t.y)
-  const fit = Math.min((W * sc) / aw, (H * sc) / ah)
-  const bw = aw * fit
-  const bh = ah * fit
-  return { x: (W / 2 + tx - bw / 2) / W, y: (H / 2 + ty - bh / 2) / H, w: bw / W, h: bh / H }
+/**
+ * Where a layer sits on the W×H frame, from its values at a frame (as the render's full chain places it, ovs-render
+ * compose/chain.rs `place`). The box is the picture fitted into the frame (contain; an unknown size takes the whole
+ * frame and its media fits inside), centred at 50 % + x/W, 50 % + y/H, turned and then scaled in frame axes
+ * (`scale(sx, sy) rotate(θ)`) about the anchor (project pixels from the picture's centre: moving it alone moves
+ * nothing), with its opacity and blend. The crop is a `clip-path` inset on the box, outside the flipped `inner`
+ * element: the render flips first and crops the picture as shown. Crops are % of the picture, rounded up to whole
+ * source pixels as the render's boxes cover them when the size is known. The render puts a moving layer on whole
+ * pixels; the preview may sit between them.
+ */
+export function placeStyle(v: FrameValues, t: Look, picture: Picture | null, W: number, H: number): { box: CSSProperties; inner: CSSProperties } {
+  const known = picture && picture.w > 0 && picture.h > 0 ? picture : null
+  const fit = known ? Math.min(W / known.w, H / known.h) : 0
+  const bw = known ? known.w * fit : W
+  const bh = known ? known.h * fit : H
+  const box: CSSProperties = {
+    position: 'absolute',
+    left: pct(50 + (v.x / W) * 100),
+    top: pct(50 + (v.y / H) * 100),
+    width: pct((bw / W) * 100),
+    height: pct((bh / H) * 100),
+    transform: `translate(-50%, -50%) scale(${v.scale * v.scaleX}, ${v.scale * v.scaleY}) rotate(${v.rotation}deg)`,
+    opacity: v.opacity,
+  }
+  if (v.anchorX !== 0 || v.anchorY !== 0) box.transformOrigin = `${pct(50 + (v.anchorX / bw) * 100)} ${pct(50 + (v.anchorY / bh) * 100)}`
+  const [l, r, tp, b] = [v.cropLeft, v.cropRight, v.cropTop, v.cropBottom].map((f) => Math.min(1, Math.max(0, f))) as [number, number, number, number]
+  if (l > 0 || r > 0 || tp > 0 || b > 0) {
+    const [cl, cr, ct, cb] = known ? [cropShare(l, known.w, false), cropShare(r, known.w, true), cropShare(tp, known.h, false), cropShare(b, known.h, true)] : [l, r, tp, b]
+    box.clipPath = `inset(${pct(ct * 100)} ${pct(cr * 100)} ${pct(cb * 100)} ${pct(cl * 100)})`
+  }
+  const blend = BLEND_CSS[t.blend ?? 'normal']
+  if (blend) box.mixBlendMode = blend
+  const inner: CSSProperties = { width: '100%', height: '100%' }
+  if (t.flipX || t.flipY) inner.transform = `scale(${t.flipX ? -1 : 1}, ${t.flipY ? -1 : 1})`
+  return { box, inner }
+}
+
+/** The picture's on-screen box (0..1 of the frame), not turned: its centre where the render puts it (anchor included)
+ *  and its fitted size times the width/height scale. Tells which layers a point or a region is over. */
+function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number): Bounds {
+  const sx = v.scale * v.scaleX
+  const sy = v.scale * v.scaleY
+  const fit = Math.min(W / aw, H / ah)
+  const bw = aw * fit * sx
+  const bh = ah * fit * sy
+  const a = (v.rotation * Math.PI) / 180
+  const rx = v.anchorX * Math.cos(a) - v.anchorY * Math.sin(a)
+  const ry = v.anchorX * Math.sin(a) + v.anchorY * Math.cos(a)
+  const cx = W / 2 + v.x + v.anchorX - sx * rx
+  const cy = H / 2 + v.y + v.anchorY - sy * ry
+  return { x: (cx - bw / 2) / W, y: (cy - bh / 2) / H, w: bw / W, h: bh / H }
+}
+
+/** A clip's values at `frame` of the sequence it is in, as its layer carries them (keys in its source frames, the
+ *  effects that are on). */
+export function clipValuesAt(item: ClipItem, frame: number): FrameValues {
+  const look = { ...(item.color ? { color: item.color } : {}), effects: (item.effects ?? []).filter((e) => e.on) }
+  return layerValuesAt({ start: item.start, keyFrom: itemKeyFrame(item), transform: item.transform, volumeDb: item.volumeDb, ...look }, frame)
+}
+
+/** What every placed layer carries at `frame`: its values there, and its flip and blend. */
+function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values'> & Look {
+  const t = l.transform
+  return {
+    itemId: l.itemId,
+    z: l.z,
+    start: l.start,
+    end: l.end,
+    values: layerValuesAt(l, frame),
+    ...(t.flipX ? { flipX: true } : {}),
+    ...(t.flipY ? { flipY: true } : {}),
+    ...(t.blend && t.blend !== 'normal' ? { blend: t.blend } : {}),
+  }
 }
 
 /** How many scenes off screen are kept loaded around the playhead. */
@@ -111,8 +195,9 @@ export function sceneStandby(frame: number, src: LayerSource = useStudio.getStat
     const s = l.source
     if (!('scene' in s) || (l.start <= frame && frame < l.end)) continue
     const at = frame < l.start ? l.start : l.end - 1
+    const base = placed(l, at)
     out.push({
-      itemId: l.itemId, z: l.z, start: l.start, end: l.end, transform: l.transform, type: 'scene', bounds: boundsOf(l.transform, W, H, W, H),
+      ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H),
       src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (at - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start),
       gap: Math.abs(at - frame),
     })
@@ -137,7 +222,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
   const videoItems = new Set(active.filter((l) => l.kind === 'video').map((l) => l.itemId))
   const out: PlayerLayer[] = []
   for (const l of active) {
-    const base = { itemId: l.itemId, z: l.z, start: l.start, end: l.end, transform: l.transform }
+    const base = placed(l, frame)
     const s = l.source
     if ('file' in s) {
       const path = s.proxy ?? s.file
@@ -145,29 +230,30 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
       const mediaSec = s.inSec + (frame - l.start) / fps
       // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-      const volume = dbToVolume(layerValuesAt(l, frame).volumeDb)
+      const volume = dbToVolume(base.values.volumeDb)
       if (l.kind === 'audio') {
         if (videoItems.has(l.itemId)) continue // the <video> element carries its own audio
-        out.push({ ...base, ...ref, type: 'audio', bounds: null, path, mediaSec, volume })
+        out.push({ ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec, volume })
         continue
       }
       const asset = project.assets[s.assetId]
-      const bounds = boundsOf(l.transform, asset?.width ?? W, asset?.height ?? H, W, H)
+      const picture = asset?.width && asset.height ? { w: asset.width, h: asset.height } : null
+      const bounds = boundsOf(base.values, picture?.w ?? W, picture?.h ?? H, W, H)
       // Outside its mask's range a masked clip keeps nothing (as in the render).
       if (l.mask && s.assetKind !== 'image' && (mediaSec < l.mask.fromSec || mediaSec >= l.mask.toSec)) continue
       const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
       const info = clipInfo(sequences.get(currentSequence), l.itemId)
       if (info?.linkedTo) extra.linkedTo = info.linkedTo
       if (info?.silent) extra.silent = true
-      if (s.assetKind === 'image') out.push({ ...base, ...extra, assetId: s.assetId, variant: 'original', version: '', type: 'image', bounds, path: s.file })
-      else out.push({ ...base, ...ref, ...extra, type: 'video', bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
+      if (s.assetKind === 'image') out.push({ ...base, ...extra, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file })
+      else out.push({ ...base, ...ref, ...extra, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
     } else if ('scene' in s) {
-      out.push({ ...base, type: 'scene', bounds: boundsOf(l.transform, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
+      out.push({ ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {
       const r = s.region
-      out.push({ ...base, type: 'blur', bounds: { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H }, effect: s.effect, strength: s.strength })
+      out.push({ ...base, type: 'blur', picture: null, bounds: { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H }, effect: s.effect, strength: s.strength })
     } else {
-      out.push({ ...base, type: 'caption', bounds: null, text: s.text, style: s.style })
+      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style })
     }
   }
   return out

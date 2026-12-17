@@ -1,11 +1,14 @@
 // VFX actions the studio takes (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md). Positions are
 // 0..1 of the output frame; the core maps them onto the clip's picture.
+import type { FrameValues } from '@ovs/project/values'
 import { api, ApiError } from './api'
 import { HUMAN, useStudio, type FrameBox, type PickTarget } from './store'
 
 export type { PickPoint, PickTarget } from './store'
 
-type Transform = { x: number; y: number; scale: number; rotation: number }
+/** A clip's place at the frame picked on (its values there, keys worked out): the fields the core's picking geometry
+ *  (`vfx::geometry`) knows. */
+type Transform = Pick<FrameValues, 'x' | 'y' | 'scale' | 'rotation'>
 
 const fail = (e: unknown) => useStudio.getState().showToast(e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
 
