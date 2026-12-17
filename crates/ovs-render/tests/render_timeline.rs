@@ -16,7 +16,8 @@ use ovs_render::scene::{
 };
 use ovs_render::{
     GraphOptions, PreflightError, Progress, Range, RenderError, RenderOutput, RenderStage,
-    TimelineRenderReq, build_graph, parse_loudness, preset, render_timeline, resolve_timeline,
+    TimelineRenderReq, build_graph, chunk_ranges, parse_loudness, preset, render_timeline,
+    resolve_timeline,
 };
 use serde_json::Map;
 use std::collections::HashSet;
@@ -397,6 +398,57 @@ async fn resumes_an_aborted_render_without_redoing_finished_chunks() {
     assert!(r.resumed >= 2, "resumed {}", r.resumed);
     assert_eq!(r.chunks, 5);
     assert!((duration(&r.out_file).await - 150.0).abs() < 0.1);
+}
+
+fn covers(ranges: &[Range], total: i64) {
+    assert_eq!(ranges.first().map(|r| r.start), Some(0), "{ranges:?}");
+    assert_eq!(ranges.last().map(|r| r.end), Some(total), "{ranges:?}");
+    for w in ranges.windows(2) {
+        assert_eq!(w[0].end, w[1].start, "{ranges:?}");
+    }
+}
+
+fn layers_in(r: &Range, spans: &[(i64, i64)]) -> usize {
+    spans
+        .iter()
+        .filter(|(s, e)| *s < r.end && *e > r.start)
+        .count()
+}
+
+#[test]
+fn chunks_keep_their_length_when_the_timeline_is_light() {
+    let spans = [(0, 900), (900, 1800), (100, 200)];
+    let r = chunk_ranges(4000, 1800, &spans, 32, 30);
+    assert_eq!(
+        r.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>(),
+        vec![(0, 1800), (1800, 3600), (3600, 4000)]
+    );
+}
+
+#[test]
+fn a_dense_stretch_is_cut_into_shorter_chunks_with_few_layers_each() {
+    // A blur every 18 frames, 30 frames long (a name followed across a montage): about 100 layers in one chunk,
+    // which an ffmpeg graph runs far slower than the same layers spread over short chunks.
+    let spans: Vec<(i64, i64)> = (0..100).map(|k| (k * 18, k * 18 + 30)).collect();
+    let r = chunk_ranges(1800, 1800, &spans, 32, 30);
+    covers(&r, 1800);
+    assert!(r.len() > 1, "{r:?}");
+    for c in &r {
+        assert!(
+            layers_in(c, &spans) <= 32,
+            "{c:?} holds {}",
+            layers_in(c, &spans)
+        );
+    }
+}
+
+#[test]
+fn a_chunk_is_never_cut_below_the_shortest_length() {
+    // 100 layers on the same ten frames cannot be spread out: cutting stops at the shortest chunk.
+    let spans: Vec<(i64, i64)> = (0..100).map(|_| (500, 510)).collect();
+    let r = chunk_ranges(1800, 1800, &spans, 32, 30);
+    covers(&r, 1800);
+    assert!(r.iter().all(|c| c.end - c.start >= 30), "{r:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

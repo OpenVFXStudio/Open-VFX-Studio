@@ -21,6 +21,6 @@ pub use preflight::{
     PreflightError, PreflightResult, PreflightWarning, preflight, sequence_length,
 };
 pub use render_timeline::{
-    Progress, RenderOutput, RenderStage, TimelineRenderReq, parse_loudness, render_timeline,
-    unique_out_file,
+    Progress, RenderOutput, RenderStage, TimelineRenderReq, chunk_ranges, parse_loudness,
+    render_timeline, unique_out_file,
 };

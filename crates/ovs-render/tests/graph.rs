@@ -412,7 +412,9 @@ fn a_blur_layer_blurs_a_crop_of_the_picture_so_far_and_puts_it_back() {
     let g = build_graph(&[base, b], &opts()).unwrap();
     assert!(
         g.filter.contains(
-            "[v1]split[bm1][bs1];[bs1]crop=w=402:h=82:x=100:y=50,gblur=sigma=20:steps=6[bb1];[bm1][bb1]overlay=x=100:y=50:eof_action=pass:enable='between(n,15,44)'[v2]"
+            // The effect also runs only in the window: a long chunk holds many blurs, and each would otherwise
+            // blur its crop on every frame of the chunk.
+            "[v1]split[bm1][bs1];[bs1]crop=w=402:h=82:x=100:y=50,gblur=sigma=20:steps=6:enable='between(n,15,44)'[bb1];[bm1][bb1]overlay=x=100:y=50:eof_action=pass:enable='between(n,15,44)'[v2]"
         ),
         "{}",
         g.filter
@@ -420,6 +422,44 @@ fn a_blur_layer_blurs_a_crop_of_the_picture_so_far_and_puts_it_back() {
     assert!(g.filter.contains("[v2]format=yuv420p[vout]"));
     // No input file for a blur.
     assert_eq!(g.inputs.len(), 1);
+}
+
+#[test]
+fn blurs_in_a_row_take_their_crops_from_one_split() {
+    // One split per blur nests each in the one before, and ffmpeg's frame requests double at every level: 16 name
+    // blurs over a 56-frame clip took 11 s, 31 over two minutes. From one split they take a second or two.
+    let base = layer(LayerKind::Video, vsrc("a.mp4", None));
+    let mut bs: Vec<Layer> = (0..3)
+        .map(|k| blur(100.0 * k as f64, 0.0, 50.0, 50.0, BlurKind::Pixelate, 10.0))
+        .collect();
+    for (k, b) in bs.iter_mut().enumerate() {
+        b.z = 1 + k as i64;
+    }
+    let mut top = layer(LayerKind::Video, vsrc("b.mp4", None));
+    top.z = 4;
+    let mut last = blur(0.0, 500.0, 50.0, 50.0, BlurKind::Blur, 10.0);
+    last.z = 5;
+    let mut all = vec![base];
+    all.extend(bs);
+    all.extend([top, last]);
+    let g = build_graph(&all, &opts()).unwrap();
+    let f = &g.filter;
+    assert!(f.contains("[v1]split=4[bm1][bs1_0][bs1_1][bs1_2];"), "{f}");
+    for (k, x) in [(0, 0), (1, 100), (2, 200)] {
+        assert!(
+            f.contains(&format!("[bs1_{k}]crop=w=50:h=50:x={x}:y=0,pixelize=width=10:height=10:enable='between(n,15,44)'[bb1_{k}]")),
+            "{f}"
+        );
+    }
+    assert!(f.contains("[bm1][bb1_0]overlay=x=0:y=0:"), "{f}");
+    assert!(f.contains("[v2][bb1_1]overlay=x=100:y=0:"), "{f}");
+    assert!(
+        f.contains("[v3][bb1_2]overlay=x=200:y=0:eof_action=pass:enable='between(n,15,44)'[v4]"),
+        "{f}"
+    );
+    // A clip between blurs ends the row: the blur above it crops the picture with the clip on it.
+    assert!(f.contains("[v5]split[bm5][bs5];"), "{f}");
+    assert!(f.contains("[v6]format=yuv420p[vout]"), "{f}");
 }
 
 #[test]
@@ -431,7 +471,7 @@ fn a_pixelate_layer_uses_blocks_scaled_to_the_output_size() {
     let g = build_graph(&[b], &o).unwrap();
     assert!(
         g.filter.contains(
-            "[v0]split[bm0][bs0];[bs0]crop=w=260:h=30:x=600:y=20,pixelize=width=13:height=13[bb0];[bm0][bb0]overlay=x=600:y=20"
+            "[v0]split[bm0][bs0];[bs0]crop=w=260:h=30:x=600:y=20,pixelize=width=13:height=13:enable='between(n,15,44)'[bb0];[bm0][bb0]overlay=x=600:y=20"
         ),
         "{}",
         g.filter

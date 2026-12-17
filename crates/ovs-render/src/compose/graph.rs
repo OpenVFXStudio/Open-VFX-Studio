@@ -104,6 +104,47 @@ struct Clipped<'a> {
     cut: f64,
 }
 
+/// One blur layer: the crop and its effect, and the overlay that puts it back.
+struct BlurPart {
+    crop: String,
+    place: String,
+}
+
+/// Puts the blurs in a row on `[v{vi}]`, every crop taken from one split of it. A split per blur would nest each
+/// blur in the one before, and ffmpeg's frame requests double at every level: 31 name blurs over a 56-frame clip
+/// ran over two minutes, from one split a second and a half. Each blur crops the picture without the blurs before
+/// it in the row; where two overlap, the upper one shows.
+fn flush_blurs(blurs: &mut Vec<BlurPart>, parts: &mut Vec<String>, vi: &mut usize) {
+    let s = *vi;
+    match blurs.len() {
+        0 => return,
+        1 => {
+            let BlurPart { crop, place } = &blurs[0];
+            parts.push(format!(
+                "[v{s}]split[bm{s}][bs{s}];[bs{s}]{crop}[bb{s}];[bm{s}][bb{s}]{place}[v{}]",
+                s + 1
+            ));
+        }
+        n => {
+            let outs: String = (0..n).map(|k| format!("[bs{s}_{k}]")).collect();
+            parts.push(format!("[v{s}]split={}[bm{s}]{outs}", n + 1));
+            for (k, BlurPart { crop, place }) in blurs.iter().enumerate() {
+                let main = if k == 0 {
+                    format!("bm{s}")
+                } else {
+                    format!("v{}", s + k)
+                };
+                parts.push(format!(
+                    "[bs{s}_{k}]{crop}[bb{s}_{k}];[{main}][bb{s}_{k}]{place}[v{}]",
+                    s + k + 1
+                ));
+            }
+        }
+    }
+    *vi += blurs.len();
+    blurs.clear();
+}
+
 /// The steps that turn a mask picture into alpha: gray, inverted, grown or shrunk (one pixel per step) and
 /// feathered. The render and the preview's masked proxy use the same steps.
 pub fn mask_filters(invert: bool, feather: f64, grow: f64) -> Vec<String> {
@@ -165,6 +206,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     }
     let mut vi = 0usize;
     let mut audio: Vec<String> = vec![];
+    // Blur layers in a row, waiting to go in together (`flush_blurs`).
+    let mut blurs: Vec<BlurPart> = vec![];
 
     for Clipped { l, start, end, cut } in clipped {
         let start_f = start as f64;
@@ -172,6 +215,10 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         // The window is in output frames (`n` counts the frames of the black base, which starts at 0 with the range):
         // seconds rounded to six places can land just after a frame's time (2381/30 → 79.366667) and drop it.
         let enable = format!("enable='between(n,{start},{})'", end - 1);
+        // A caption or clip draws on the picture: the blurs below it go in first.
+        if want_v && matches!(l.kind, LayerKind::Caption | LayerKind::Video) {
+            flush_blurs(&mut blurs, &mut parts, &mut vi);
+        }
 
         if l.kind == LayerKind::Caption {
             if !want_v {
@@ -221,21 +268,22 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             }
             let effect = match effect {
                 ovs_project::BlurKind::Blur => {
-                    format!("gblur=sigma={}:steps=6", sec(strength * kx))
+                    format!("gblur=sigma={}:steps=6:{enable}", sec(strength * kx))
                 }
                 ovs_project::BlurKind::Pixelate => {
                     let b = js_num(js_round(strength * kx).max(1.0));
-                    format!("pixelize=width={b}:height={b}")
+                    format!("pixelize=width={b}:height={b}:{enable}")
                 }
             };
             let (x0, y0) = (js_num(x0), js_num(y0));
-            parts.push(format!(
-                "[v{vi}]split[bm{vi}][bs{vi}];[bs{vi}]crop=w={}:h={}:x={x0}:y={y0},{effect}[bb{vi}];[bm{vi}][bb{vi}]overlay=x={x0}:y={y0}:eof_action=pass:{enable}[v{}]",
-                js_num(cw),
-                js_num(ch),
-                vi + 1
-            ));
-            vi += 1;
+            blurs.push(BlurPart {
+                crop: format!(
+                    "crop=w={}:h={}:x={x0}:y={y0},{effect}",
+                    js_num(cw),
+                    js_num(ch)
+                ),
+                place: format!("overlay=x={x0}:y={y0}:eof_action=pass:{enable}"),
+            });
             continue;
         }
 
@@ -412,6 +460,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     }
 
     if want_v {
+        flush_blurs(&mut blurs, &mut parts, &mut vi);
         parts.push(format!("[v{vi}]format=yuv420p[vout]"));
     }
 

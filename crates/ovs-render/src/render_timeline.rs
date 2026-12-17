@@ -312,6 +312,64 @@ struct Plan {
     chunks: Vec<ChunkPlan>,
 }
 
+/// The video chunks of a `total`-frame sequence: `chunk_frames` long, except where more than `max_layers` of the
+/// `spans` (each video layer's `[start, end)` in frames) meet in one chunk; such a chunk is halved until it holds
+/// `max_layers` or fewer, never below `min_frames`.
+pub fn chunk_ranges(
+    total: i64,
+    chunk_frames: i64,
+    spans: &[(i64, i64)],
+    max_layers: usize,
+    min_frames: i64,
+) -> Vec<Range> {
+    fn cut(r: Range, spans: &[(i64, i64)], max: usize, min: i64, out: &mut Vec<Range>) {
+        let n = spans
+            .iter()
+            .filter(|(s, e)| *s < r.end && *e > r.start)
+            .count();
+        if n <= max || r.end - r.start < 2 * min {
+            out.push(r);
+            return;
+        }
+        let mid = r.start + (r.end - r.start) / 2;
+        cut(
+            Range {
+                start: r.start,
+                end: mid,
+            },
+            spans,
+            max,
+            min,
+            out,
+        );
+        cut(
+            Range {
+                start: mid,
+                end: r.end,
+            },
+            spans,
+            max,
+            min,
+            out,
+        );
+    }
+    let chunk_frames = chunk_frames.max(1);
+    let mut out = vec![];
+    for i in 0..(total + chunk_frames - 1) / chunk_frames {
+        let r = Range {
+            start: i * chunk_frames,
+            end: total.min((i + 1) * chunk_frames),
+        };
+        cut(r, spans, max_layers, min_frames.max(1), &mut out);
+    }
+    out
+}
+
+/// More video layers than this in one chunk and the chunk is cut shorter (see [`chunk_ranges`]). An ffmpeg graph
+/// runs every layer of its chunk on every frame, whether it shows or not: 650 name blurs and 50 clips in one
+/// 60-second chunk ran over 5 s a frame, the same layers in short chunks a few frames a second.
+const MAX_CHUNK_LAYERS: usize = 24;
+
 /// Resolves the whole timeline and every chunk, and hashes what can be hashed before scenes render. Blocking.
 fn plan(
     state: &State,
@@ -322,7 +380,6 @@ fn plan(
     let fps = state.project.fps;
     let total = sequence_length(state, seq_id);
     let chunk_frames = (js_round(chunk_sec * fps) as i64).max(1);
-    let chunk_count = (total + chunk_frames - 1) / chunk_frames;
     let all = resolve_timeline(
         state,
         seq_id,
@@ -369,12 +426,16 @@ fn plan(
 
     let sample_rate = state.project.sample_rate.to_string();
     let fps_s = js_num(fps);
-    let mut chunks = Vec::with_capacity(chunk_count.max(0) as usize);
-    for i in 0..chunk_count {
-        let range = Range {
-            start: i * chunk_frames,
-            end: total.min((i + 1) * chunk_frames),
-        };
+    let spans: Vec<(i64, i64)> = all
+        .iter()
+        .filter(|l| l.kind != LayerKind::Audio)
+        .map(|l| (l.start, l.end))
+        .collect();
+    // Never shorter than a second: each chunk is one more ffmpeg start and one more file to join.
+    let min_frames = (js_round(fps) as i64).max(1);
+    let ranges = chunk_ranges(total, chunk_frames, &spans, MAX_CHUNK_LAYERS, min_frames);
+    let mut chunks = Vec::with_capacity(ranges.len());
+    for range in ranges {
         let layers = if all.is_empty() {
             vec![]
         } else {
