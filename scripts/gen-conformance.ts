@@ -824,10 +824,11 @@ function speedOps() {
   const set = (item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: SEQ, item, patch }) as Op
   const trim = (item: string, edge: 'start' | 'end', to: number): Op => ({ op: 'trimItem', sequence: SEQ, item, edge, to })
   const cut = (item: string, at: number, rightId: string): Op => ({ op: 'splitItem', sequence: SEQ, item, at, rightId })
-  /** c1 [20,50) in 10..40 and c2 [200,230) on V1; a second video a2 and a still im. */
+  /** c1 [20,50) in 10..40 and c2 [200,230) on V1; a second video a2, a still im and a 40-frame video s40. */
   const base = build(emptyState(), [
     { op: 'addAsset', asset: asset('a2', 300) },
     { op: 'addAsset', asset: asset('im', 1, { kind: 'image', path: 'media/im.png' }) },
+    { op: 'addAsset', asset: asset('s40', 40) },
     { op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 20, 10, 40) },
     { op: 'addItem', sequence: SEQ, track: V1, item: clip('c2', 200, 100, 130) },
   ])
@@ -861,11 +862,12 @@ function speedOps() {
   ops(F, 'speed null with another speed field is Invalid', half, [set('c1', { speed: null, speedFrom: 12 })], { want: 'Invalid' })
   ops(F, 'speedCut null removes it', build(half, [trim('c1', 'start', 35)]), [set('c1', { speedCut: null })])
 
-  // Subject on top: k1 on track v2 is a copy of c1 (the whole of it, or starting 10 frames later).
-  const linked = (offset: number) =>
+  // Subject on top: k1 on track v2 is a copy of c1 (the whole of it, or starting later). A speed edit gives the copy
+  // the original's timing; trims, splits and a new source of the original leave it.
+  const linked = (offset: number, copyAsset = 'a1') =>
     build(base, [
       { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Subject', id: 'v2' },
-      { op: 'addItem', sequence: SEQ, track: 'v2', item: { ...clip('k1', 20 + offset, 10 + offset, 40), linkedTo: 'c1', audio: false } },
+      { op: 'addItem', sequence: SEQ, track: 'v2', item: { ...clip('k1', 20 + offset, 10 + offset, 40, copyAsset), linkedTo: 'c1', audio: false } },
     ])
   const speedSet = set('c1', { speed: 0.5, speedFrom: 10, duration: 60 })
   const follow = ops(F, 'linked copy follows speed', linked(0), [speedSet])
@@ -873,14 +875,17 @@ function speedOps() {
   ops(F, 'a linked copy starting later takes speedCut plus its offset', linked(10), [speedSet])
   ops(F, 'a copy held by another run refuses the speed edit', linked(0), [speedSet], { actor: agent, locks: { k1: human }, want: 'Locked' })
   const both = after(follow)
-  ops(F, 'a linked copy with its own duration keeps it when the speed changes', build(both, [trim('k1', 'end', 60)]), [set('c1', { speed: 0.25 })])
+  ops(F, 'a linked copy takes the timing of a speed change whatever its own length', build(both, [trim('k1', 'end', 60)]), [set('c1', { speed: 0.25 })])
+  ops(F, 'a copy whose source cannot show the new timing refuses the speed edit', linked(0, 's40'), [set('c1', { speed: 2, speedFrom: 10, duration: 30 })], { want: 'Invalid' })
+  ops(F, 'a copy starting after its original ends refuses the speed edit', linked(25), [set('c1', { speed: 2, speedFrom: 10, duration: 15 })], { want: 'Invalid' })
   const held = { actor: agent, locks: { k1: human } }
   ops(F, 'trim start of original with speed keeps copy', both, [trim('c1', 'start', 35)], held)
   ops(F, 'trim end of original with speed keeps copy', both, [trim('c1', 'end', 61)], held)
   ops(F, 'split of original with speed keeps copy', both, [cut('c1', 41, 'r')], held)
-  const swap = ops(F, 'asset swap of original with speed moves the copy speedFrom', both, [set('c1', { asset: 'a2', in: 50, out: 80 })])
-  ops(F, 'undo of the asset swap restores the copy', after(swap), inverseOf(swap))
+  const swap = ops(F, 'asset swap of original with speed leaves the copy', both, [set('c1', { asset: 'a2', in: 50, out: 80 })], held)
+  ops(F, 'undo of the asset swap of the original', after(swap), inverseOf(swap))
   ops(F, 'the original losing speed takes it off the copy', both, [set('c1', { speed: null })])
+  ops(F, 'a copy starting later ends with its original when the original loses speed', build(linked(10), [speedSet]), [set('c1', { speed: null })])
   ops(F, 'a copy without speed takes it from a trimmed original', build(linked(0), [trim('c1', 'start', 25)]), [set('c1', { speed: 0.5, speedFrom: 15, duration: 50 })])
 }
 

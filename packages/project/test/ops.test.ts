@@ -1008,6 +1008,7 @@ describe('clip speed (stage 2)', () => {
     const s = setup()
     s.state.project.assets.a2 = asset('a2', 300)
     s.state.project.assets.im = { ...asset('im', 1), kind: 'image' }
+    s.state.project.assets.s40 = asset('s40', 40)
     const r = ok(
       applyOps(
         s.state,
@@ -1150,14 +1151,14 @@ describe('clip speed (stage 2)', () => {
 
   describe('linked copies', () => {
     /** base() plus track V2 holding k1, a Subject-on-top copy of c1 starting `offset` frames later (trimmed). */
-    const linked = (offset = 0) => {
+    const linked = (offset = 0, copyAsset = 'a1') => {
       const b = base()
       const r = ok(
         applyOps(
           b.state,
           [
             { op: 'addTrack', sequence: b.seq, kind: 'video', name: 'Subject', id: 'v2' },
-            { op: 'addItem', sequence: b.seq, track: 'v2', item: { ...clip('k1', 20 + offset, 10 + offset, 40), linkedTo: 'c1', audio: false } },
+            { op: 'addItem', sequence: b.seq, track: 'v2', item: { ...clip('k1', 20 + offset, 10 + offset, 40, copyAsset), linkedTo: 'c1', audio: false } },
           ],
           human,
           noLocks,
@@ -1185,11 +1186,26 @@ describe('clip speed (stage 2)', () => {
       for (let t = 0; t < 50; t++) expect(keyTime(clipSpeedMap(k)!, t)).toBe(keyTime(clipSpeedMap(c)!, 10 + t))
     })
 
-    it('a copy with its own duration keeps it when the speed changes', () => {
+    it('a copy takes the timing of a speed change whatever its own length', () => {
       const b = slowLinked()
       const r1 = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'k1', edge: 'end', to: 60 }], human, noLocks))
       const r = ok(applyOps(r1.state, [set(b.seq, 'c1', { speed: 0.25 })], human, noLocks))
-      expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual({ start: 20, in: 10, out: 20, speed: 0.25, speedFrom: 10, speedCut: undefined, duration: 40 })
+      const c = pick(clipOf(r.state, b.seq, 'c1'))
+      expect(c).toEqual({ start: 20, in: 10, out: 25, speed: 0.25, speedFrom: 10, speedCut: undefined, duration: 60 })
+      expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual(c)
+    })
+
+    it('a copy whose own source cannot show the new timing refuses the speed edit', () => {
+      const b = linked(0, 's40')
+      const r = applyOps(b.state, [set(b.seq, 'c1', { speed: 2, speedFrom: 10, duration: 30 })], human, noLocks)
+      expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Invalid', 'k1'])
+      expect(!r.ok && r.error.message).toMatch(/cannot follow the speed of c1/)
+    })
+
+    it('a copy starting after its original ends refuses the speed edit', () => {
+      const b = linked(25)
+      const r = applyOps(b.state, [set(b.seq, 'c1', { speed: 2, speedFrom: 10, duration: 15 })], human, noLocks)
+      expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Invalid', 'k1'])
     })
 
     it('undo of a speed change restores the copy', () => {
@@ -1204,7 +1220,7 @@ describe('clip speed (stage 2)', () => {
       expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Locked', 'k1'])
     })
 
-    it('trimming or splitting the original leaves a copy that already follows it', () => {
+    it('trimming or splitting the original leaves its copy', () => {
       const b = slowLinked()
       const k = clipOf(b.state, b.seq, 'k1')
       for (const op of [
@@ -1217,16 +1233,23 @@ describe('clip speed (stage 2)', () => {
       }
     })
 
-    it('an asset swap of the original moves the copy speedFrom', () => {
+    it('an asset swap of the original leaves the copy (its own asset and frames)', () => {
       const b = slowLinked()
-      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80 })], human, noLocks))
-      expect(clipOf(r.state, b.seq, 'k1')).toMatchObject({ asset: 'a1', speedFrom: 50, in: 50, out: 80, duration: 60 })
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80 })], agent, new Map([['k1', human]])))
+      expect(clipOf(r.state, b.seq, 'k1')).toEqual(clipOf(b.state, b.seq, 'k1'))
     })
 
-    it('the original losing its speed makes the copy lose it, keeping the range it showed', () => {
+    it('the original losing its speed gives the copy its range', () => {
       const b = slowLinked()
       const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: null })], human, noLocks))
       expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual({ start: 20, in: 10, out: 40, speed: undefined, speedFrom: undefined, speedCut: undefined, duration: undefined })
+    })
+
+    it('a copy starting later ends with its original when the original loses its speed', () => {
+      const b = slowLinked(10)
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: null })], human, noLocks))
+      expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual({ start: 30, in: 20, out: 40, speed: undefined, speedFrom: undefined, speedCut: undefined, duration: undefined })
+      expect(itemEnd(clipOf(r.state, b.seq, 'k1'))).toBe(itemEnd(clipOf(r.state, b.seq, 'c1')))
     })
   })
 })

@@ -438,17 +438,19 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
   return cut === 0 ? rest : { ...rest, speedCut: cut }
 }
 
-/** A linked copy with its original's speed (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
- *  the original's `speed` and `speedFrom`, its `speedCut` plus how much later the copy starts, and the copy's own
- *  `duration` (the original's less that offset when it had none), so the copy shows the original's source frame on
- *  every timeline frame. An original without speed takes the group off the copy, which keeps the range it showed
- *  (`in`/`out`), as the original does. `in`/`out` are set by `inStep`. */
+/** A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
+ *  a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speedFrom`,
+ *  `speedCut` and `duration`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
+ *  `duration - offset`; `in`/`out` are then set by `inStep`. An original without speed gives the copy its range from
+ *  the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where its
+ *  original has ended cannot follow it (Invalid). */
 function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem {
   const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, ...plain } = copy
-  if (original.speed === undefined || original.speedFrom === undefined) return plain
   const offset = copy.start - original.start
-  const duration = copy.duration ?? Math.max(1, (original.duration ?? original.out - original.in) - offset)
-  return withSpeedCut({ ...plain, speed: original.speed, speedFrom: original.speedFrom, duration }, (original.speedCut ?? 0) + offset)
+  const len = (original.duration ?? original.out - original.in) - offset
+  need(len >= 1, `linked copy ${copy.id} starts after ${original.id} ends, so it cannot follow its speed`, copy.id)
+  if (original.speed === undefined || original.speedFrom === undefined) return { ...plain, in: original.in + offset, out: original.out }
+  return withSpeedCut({ ...plain, speed: original.speed, speedFrom: original.speedFrom, duration: len }, (original.speedCut ?? 0) + offset)
 }
 
 /** Whether two clips agree on every field the speed rule writes. */
@@ -456,9 +458,9 @@ const sameSpeed = (a: ClipItem, b: ClipItem): boolean =>
   JSON.stringify([a.speed, a.speedFrom, a.speedCut, a.duration, a.in, a.out]) === JSON.stringify([b.speed, b.speedFrom, b.speedCut, b.duration, b.in, b.out])
 
 /** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the look
- *  fields as they are (absent stays absent), every copy replaced. `speed`: the speed group by `speedMirrored`, and a
- *  copy it leaves as it is is not touched (a trim or split of the original changes no copy that follows it). Every
- *  copy to change is checked (locks) before any is. A clip linked to itself is not its own copy. */
+ *  fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by `speedMirrored`
+ *  (a copy whose own source cannot show that range refuses the edit), and a copy it leaves as it is is not touched.
+ *  Every copy to change is checked (locks) before any is. A clip linked to itself is not its own copy. */
 function mirrorToCopies(
   ctx: Ctx,
   seqId: string,
@@ -479,6 +481,10 @@ function mirrorToCopies(
       if (what.speed) {
         next = inStep(speedMirrored(next as ClipItem, original))
         if (!what.look && sameSpeed(next as ClipItem, it)) continue
+        const m = next as ClipItem
+        const a = ctx.d.project.assets[it.asset]
+        if (a !== undefined && a.kind !== 'image')
+          need(m.in >= 0 && m.out <= a.durationFrames, `linked copy ${it.id} cannot follow the speed of ${original.id}: it would show frames ${m.in} to ${m.out} of ${a.id}, which has ${a.durationFrames}`, it.id)
       }
       changes.push({ copy: it, next })
     }
@@ -657,8 +663,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         else if (item.type === 'clip' || item.type === 'sequence') next = { ...item, out: item.in + (op.to - item.start) }
         else next = { ...item, duration: op.to - item.start }
       }
-      const trimmed = replace(op.sequence, track, item, next)
-      if (sped) mirrorToCopies(ctx, op.sequence, trimmed as ClipItem, replace, { look: false, speed: true })
+      replace(op.sequence, track, item, next)
       return []
     }
     case 'splitItem': {
@@ -687,12 +692,11 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         left = { ...item, duration: op.at - item.start }
         right = { ...item, id: rightId, start: op.at, duration: end - op.at }
       }
-      const kept = replace(op.sequence, track, item, left)
+      replace(op.sequence, track, item, left)
       const r = validItem(inStep({ ...right, version: 1 }), rightId)
       note(op.sequence, rightId, null)
       d.insertItem(op.sequence, track.id, r)
       touched[rightId] = 1
-      if (sped) mirrorToCopies(ctx, op.sequence, kept as ClipItem, replace, { look: false, speed: true })
       return []
     }
     case 'deleteItem': {
@@ -749,12 +753,13 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         }
       }
       const changed = replace(op.sequence, track, item, next)
-      // Subject on top: a copy follows its original's look and speed. The mirror is part of this edit, so a copy held
-      // by someone else refuses the whole edit, exactly as editing that copy would.
+      // Subject on top: a copy follows its original's look, and its timing on a speed edit (not on a trim, a split or a
+      // new source: the copy keeps its own asset and the frames it shows). The mirror is part of this edit, so a copy
+      // held by someone else refuses the whole edit, exactly as editing that copy would.
       if (item.type === 'clip') {
         const look = LOOK_FIELDS.some((k) => k in op.patch)
         const hadOrHas = item.speed !== undefined || (changed as ClipItem).speed !== undefined
-        const speed = hadOrHas && [...SPEED_GROUP, 'asset', 'in', 'out'].some((k) => k in op.patch)
+        const speed = hadOrHas && SPEED_GROUP.some((k) => k in op.patch)
         if (look || speed) mirrorToCopies(ctx, op.sequence, changed as ClipItem, replace, { look, speed })
       }
       return []
