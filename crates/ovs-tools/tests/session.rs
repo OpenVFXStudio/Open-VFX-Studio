@@ -65,7 +65,8 @@ impl Core for FakeCore {
                     "recipe": {"v": 1, "model": "z-image-turbo", "inputs": {"prompt": "a fox"}, "seed": 7},
                     "made": {"model": "z-image-turbo", "inputs": {"prompt": "a fox"}}}},
                 "a2": {"id": "a2", "kind": "image", "meta": {"made": {"model": "old"}}},
-                "a3": {"id": "a3", "kind": "image", "meta": {}}
+                "a3": {"id": "a3", "kind": "image", "meta": {}},
+                "au1": {"id": "au1", "kind": "audio", "meta": {}}
             }}}),
             "/api/recipes/again" => {
                 let n = body.and_then(|b| b["count"].as_u64()).unwrap_or(1);
@@ -3656,6 +3657,130 @@ async fn set_keys_in_one_source_frame_of_slow_motion_names_slow_motion() {
         )
         .await;
     assert_eq!(r.is_error, Some(true), "{r:?}");
-    assert!(text_of(&r).contains("slow motion"), "{}", text_of(&r));
+    assert!(
+        text_of(&r).contains("slower than its footage"),
+        "{}",
+        text_of(&r)
+    );
     assert!(core.ops_bodies().is_empty());
+}
+
+#[tokio::test]
+async fn set_speed_works_on_an_audio_clip() {
+    let mut clip = video_clip("c1", 0, 0, 30);
+    clip["asset"] = json!("au1");
+    let core = speed_world(vec![clip]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(&core, "set_speed", args(json!({"item": "c1", "speed": 2})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(patch_of(&core)["patch"]["duration"], json!(15));
+}
+
+#[tokio::test]
+async fn a_ramp_that_changes_direction_starts_its_map_again() {
+    // A forward ramp (speedCut 10) edited into a backwards one: the map starts again at the end of the shown range, its
+    // keys counted from the clip's start (the old speedCut taken off), as with_speed's ruling says.
+    let ramp = with_fields(
+        video_clip("c1", 0, 10, 40),
+        json!({"speed": {"keys": [{"f": 0, "v": 1}, {"f": 60, "v": 2}]}, "speedFrom": 0, "speedCut": 10, "duration": 30}),
+    );
+    let core = speed_world(vec![ramp]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_speed",
+            args(json!({"item": "c1", "speed": [{"atSec": 0, "value": -1}, {"atSec": 1, "value": -2}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let p = patch_of(&core)["patch"].clone();
+    assert_eq!(p["speedFrom"], json!(40));
+    assert_eq!(p["speedCut"], json!(null));
+    assert_eq!(
+        p["speed"],
+        json!({"keys": [{"f": 0, "v": -1}, {"f": 30, "v": -2}]})
+    );
+}
+
+#[tokio::test]
+async fn speed_one_on_a_clip_without_speed_is_not_an_edit() {
+    let core = speed_world(vec![video_clip("c1", 0, 0, 30)]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(&core, "set_speed", args(json!({"item": "c1", "speed": 1})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert!(core.ops_bodies().is_empty());
+    assert_eq!(answer(&r), json!({"unchanged": true, "lengthSec": 1.0}));
+}
+
+#[tokio::test]
+async fn a_key_far_beyond_the_project_is_refused_not_overflowed() {
+    let core = speed_world(vec![video_clip("c1", 0, 0, 30)]);
+    let s = ToolSession::new("external");
+    for (tool, a) in [
+        (
+            "set_speed",
+            json!({"item": "c1", "speed": [{"atSec": 1e300, "value": 2}]}),
+        ),
+        (
+            "set_keys",
+            json!({"item": "c1", "property": "transform.x", "keys": [{"atSec": 1e300, "value": 2}]}),
+        ),
+        (
+            "set_keys",
+            json!({"item": "c1", "property": "speed", "keys": [{"atSec": 1e300, "value": 2}]}),
+        ),
+    ] {
+        let r = s.call(&core, tool, args(a)).await;
+        assert_eq!(r.is_error, Some(true), "{tool}: {r:?}");
+        assert!(text_of(&r).contains("too far"), "{}", text_of(&r));
+    }
+    assert!(core.ops_bodies().is_empty());
+    // A missing keys list names the argument that was wrong.
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "speed", "keys": "x"})),
+        )
+        .await;
+    assert!(text_of(&r).contains("keys is a number"), "{}", text_of(&r));
+}
+
+#[tokio::test]
+async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
+    let fast = with_fields(
+        video_clip("c1", 0, 0, 30),
+        json!({"speed": 2, "speedFrom": 0, "duration": 15}),
+    );
+    let mut copy = fast.clone();
+    copy["id"] = json!("c3");
+    copy["linkedTo"] = json!("c1");
+    let core = speed_world(vec![fast, video_clip("c2", 20, 0, 30)]);
+    // The copy sits on its own track.
+    let mut sq = core.sequence.lock().unwrap().clone().unwrap();
+    sq["tracks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "tv2", "kind": "video", "name": "V2", "muted": false, "items": [copy]}));
+    *core.sequence.lock().unwrap() = Some(sq);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(&core, "set_speed", args(json!({"item": "c1", "speed": 1})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
+    let ops = ops.as_array().unwrap();
+    assert_eq!(ops.len(), 3, "{ops:?}");
+    assert_eq!(ops[0]["patch"], json!({"speed": null}));
+    for (op, who) in ops[1..].iter().zip(["c1", "c3"]) {
+        assert_eq!(
+            *op,
+            json!({"op": "trimItem", "sequence": "s1", "item": who, "edge": "end", "to": 20})
+        );
+    }
 }

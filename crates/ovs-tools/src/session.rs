@@ -1062,6 +1062,50 @@ pub const NO_PROJECT_HINT: &str = concat!(
 );
 
 /// `Math.round(s * fps)`.
+/// Keys `[{atSec, value, ease?}]` as stored keys `{f, v, ease?}`, sorted by frame. `frame_of` turns a frame counted from
+/// the item's start into the key's own frame (`None`: out of range). A second key on a frame is refused; the message
+/// says "same {same_frame}" and ends with `hint`. Never overflows, whatever `atSec` is.
+fn parse_keys(
+    list: &[Value],
+    fps: f64,
+    start: i64,
+    same_frame: &str,
+    hint: &str,
+    frame_of: impl Fn(i64) -> Option<i64>,
+) -> Result<Vec<Value>, String> {
+    const REACH: i64 = 1 << 40;
+    let mut keys: Vec<(i64, f64, Value)> = Vec::new();
+    for k in list {
+        let (Some(at), Some(v)) = (k["atSec"].as_f64(), k["value"].as_f64()) else {
+            return Err("Invalid: every key needs atSec and value (numbers).".into());
+        };
+        let from_start = frames(at, fps)
+            .checked_sub(start)
+            .filter(|n| n.abs() <= REACH);
+        let Some(f) = from_start.and_then(&frame_of) else {
+            return Err(format!(
+                "Invalid: a key at {at} s is too far from the clip to be a frame the project can hold."
+            ));
+        };
+        if let Some((_, other, _)) = keys.iter().find(|(g, _, _)| *g == f) {
+            return Err(format!(
+                "Invalid: keys at {other} s and {at} s are on the same {same_frame}; give each key its own frame (at {fps} fps a frame lasts {:.4} s).{hint}",
+                1.0 / fps
+            ));
+        }
+        let mut key = json!({"f": f, "v": v});
+        if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
+            key["ease"] = e.clone();
+        }
+        keys.push((f, at, key));
+    }
+    if keys.is_empty() {
+        return Err("Invalid: give at least one key, or a plain number.".into());
+    }
+    keys.sort_by_key(|(f, _, _)| *f);
+    Ok(keys.into_iter().map(|(_, _, k)| k).collect())
+}
+
 fn frames(s: f64, fps: f64) -> i64 {
     (s * fps + 0.5).floor() as i64
 }
@@ -1755,7 +1799,7 @@ impl ToolSession {
                     &id,
                     &item,
                     version,
-                    a.get("keys").unwrap_or(&Value::Null),
+                    ("keys", a.get("keys").unwrap_or(&Value::Null)),
                 )
                 .await;
         }
@@ -1768,7 +1812,14 @@ impl ToolSession {
             Some(t) => t.key_frame_at(cut as f64),
             None => ovs_project::item_key_frame(&item, cut),
         };
-        let slow = matches!(&item, ovs_project::Item::Clip(clip) if clip.speed.is_some());
+        let slow = match &item {
+            ovs_project::Item::Clip(clip) => match &clip.speed {
+                Some(ovs_project::Keyed::Num(v)) => v.abs() < 1.0,
+                Some(ovs_project::Keyed::Keys { keys }) => keys.iter().any(|k| k.v.abs() < 1.0),
+                None => false,
+            },
+            _ => false,
+        };
         let (group, field) = match property.split_once('.') {
             Some((g, f)) => (g.to_string(), f.to_string()),
             None => (String::new(), property.clone()),
@@ -1781,39 +1832,17 @@ impl ToolSession {
         let value = match a.get("keys") {
             Some(n) if n.is_number() => n.clone(),
             Some(Value::Array(list)) => {
-                let mut keys: Vec<(i64, f64, Value)> = Vec::new();
-                for k in list {
-                    let (Some(at), Some(v)) = (k["atSec"].as_f64(), k["value"].as_f64()) else {
-                        return Ok(fail("Invalid: every key needs atSec and value (numbers)."));
-                    };
-                    let f = key_of(frames(at, fps) - item.start());
-                    let mut key = json!({"f": f, "v": v});
-                    if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
-                        key["ease"] = e.clone();
-                    }
-                    if let Some((_, _, _)) = keys.iter().find(|(g, _, _)| *g == f) {
-                        let other = list
-                            .iter()
-                            .filter_map(|o| o["atSec"].as_f64())
-                            .find(|o| *o != at && key_of(frames(*o, fps) - item.start()) == f)
-                            .unwrap_or(at);
-                        let slow_motion = if slow {
-                            " This clip has a speed; in slow motion one frame of the footage lasts several timeline frames, so keys closer together than that land on the same footage frame."
-                        } else {
-                            ""
-                        };
-                        return Ok(fail(format!(
-                            "Invalid: keys at {other} s and {at} s are on the same picture frame; give each key its own frame (at {fps} fps a frame lasts {:.4} s).{slow_motion}",
-                            1.0 / fps
-                        )));
-                    }
-                    keys.push((f, v, key));
+                let hint = if slow {
+                    " This clip plays slower than its footage, so one frame of the footage lasts several timeline frames and keys closer together than that land on the same footage frame."
+                } else {
+                    ""
+                };
+                match parse_keys(list, fps, item.start(), "picture frame", hint, |cut| {
+                    Some(key_of(cut))
+                }) {
+                    Ok(keys) => json!({ "keys": keys }),
+                    Err(e) => return Ok(fail(e)),
                 }
-                if keys.is_empty() {
-                    return Ok(fail("Invalid: give at least one key, or a plain number."));
-                }
-                keys.sort_by_key(|(f, _, _)| *f);
-                json!({"keys": keys.into_iter().map(|(_, _, k)| k).collect::<Vec<_>>()})
             }
             _ => {
                 return Ok(fail(
@@ -1849,15 +1878,16 @@ impl ToolSession {
             &id,
             &item,
             version,
-            a.get("speed").unwrap_or(&Value::Null),
+            ("speed", a.get("speed").unwrap_or(&Value::Null)),
         )
         .await
     }
 
-    /// The one speed edit behind `set_speed` and `set_keys speed`. `given` is a number or `[{atSec, value, ease?}]`.
-    /// The clip's new length, its source range and the start of its map come from `ClipItem::try_with_speed`; the
-    /// room before the next item on its track from `room_after` (no ripple: a longer clip stops at the next one).
-    /// Speed keys are in speed frames: `speedCut + frame - start`. The core copies the timing onto linked copies.
+    /// The one speed edit behind `set_speed` and `set_keys speed`. `given` is a number or `[{atSec, value, ease?}]`
+    /// (`param` names the argument it came from, for messages). The clip's new length, its source range and the start
+    /// of its map come from `ClipItem::try_with_speed`; the room before the next item on its track from `room_after`
+    /// (no ripple: a longer clip stops at the next one). Speed keys are in speed frames: `speedCut + frame - start`.
+    /// The core copies the timing onto linked copies, except an end cut, which is sent for each copy here.
     #[allow(clippy::too_many_arguments)]
     async fn speed_edit<C: Core>(
         &self,
@@ -1867,7 +1897,7 @@ impl ToolSession {
         id: &str,
         item: &ovs_project::Item,
         version: Value,
-        given: &Value,
+        (param, given): (&str, &Value),
     ) -> Result<CallToolResult, ClientError> {
         use ovs_project::Keyed;
         let (fps, _) = self.fps_info(c).await?;
@@ -1886,40 +1916,21 @@ impl ToolSession {
             Value::Number(n) => Keyed::Num(n.as_f64().unwrap_or(f64::NAN)),
             Value::Array(list) => {
                 let cut = clip.speed_cut.unwrap_or(0);
-                let mut keys: Vec<(i64, Value)> = Vec::new();
-                for k in list {
-                    let (Some(at), Some(v)) = (k["atSec"].as_f64(), k["value"].as_f64()) else {
-                        return Ok(fail("Invalid: every key needs atSec and value (numbers)."));
-                    };
-                    let f = cut + frames(at, fps) - clip.start;
-                    if keys.iter().any(|(g, _)| *g == f) {
-                        return Ok(fail(format!(
-                            "Invalid: two speed keys are on the same frame (around {at} s); give each key its own frame (at {fps} fps a frame lasts {:.4} s).",
-                            1.0 / fps
-                        )));
-                    }
-                    let mut key = json!({"f": f, "v": v});
-                    if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
-                        key["ease"] = e.clone();
-                    }
-                    keys.push((f, key));
-                }
-                if keys.is_empty() {
-                    return Ok(fail(
-                        "Invalid: give at least one key, or a plain number such as 0.5 or -1.",
-                    ));
-                }
-                keys.sort_by_key(|(f, _)| *f);
-                let keys: Vec<Value> = keys.into_iter().map(|(_, k)| k).collect();
+                let keys = match parse_keys(list, fps, clip.start, "frame", "", |from_start| {
+                    cut.checked_add(from_start)
+                }) {
+                    Ok(k) => k,
+                    Err(e) => return Ok(fail(e)),
+                };
                 match serde_json::from_value::<Keyed>(json!({ "keys": keys })) {
                     Ok(k) => k,
                     Err(e) => return Ok(fail(format!("Invalid: speed keys: {e}"))),
                 }
             }
             _ => {
-                return Ok(fail(
-                    "Invalid: speed is a number (0.5 is half speed, 2 is double, -1 plays backwards) or a list of {atSec, value, ease?}.",
-                ));
+                return Ok(fail(format!(
+                    "Invalid: {param} is a number (0.5 is half speed, 2 is double, -1 plays backwards) or a list of {{atSec, value, ease?}} for a speed ramp."
+                )));
             }
         };
         let sq = c
@@ -1938,6 +1949,13 @@ impl ToolSession {
             Ok(n) => n,
             Err(e) => return Ok(fail(format!("Invalid: {e}."))),
         };
+        let length_sec = (new.len() as f64 / fps * 10000.0).round() / 10000.0;
+        // Plain speed asked of a clip that has none and already fits: nothing to change (no undo entry).
+        if new.speed.is_none() && clip.speed.is_none() && new.out == clip.out {
+            return Ok(json_result(
+                &json!({"unchanged": true, "lengthSec": length_sec}),
+            ));
+        }
         // Without the room it would have been longer: the clip ran into the next one and ends there.
         let shortened = match clip.try_with_speed(speed, None) {
             Ok(n) => room.is_some_and(|r| n.len() > r),
@@ -1952,14 +1970,27 @@ impl ToolSession {
             json!({"op": "setItem", "sequence": seq, "item": id, "patch": patch, "expect": version}),
         ];
         // Back to plain speed keeps the range the clip showed; when the next item is closer than that, cut it there.
+        // A trim does not reach linked copies, and they just took the full range: cut each at the same end.
         if new.speed.is_none() && new.len() < clip.out - clip.r#in {
-            ops.push(json!({"op": "trimItem", "sequence": seq, "item": id, "edge": "end", "to": clip.start + new.len()}));
+            let to = clip.start + new.len();
+            let copies = sequence
+                .tracks
+                .iter()
+                .flat_map(|t| &t.items)
+                .filter_map(|i| match i {
+                    ovs_project::Item::Clip(k) if k.linked_to.as_deref() == Some(id) => {
+                        Some(k.id.as_str())
+                    }
+                    _ => None,
+                });
+            for who in std::iter::once(id).chain(copies) {
+                ops.push(
+                    json!({"op": "trimItem", "sequence": seq, "item": who, "edge": "end", "to": to}),
+                );
+            }
         }
         let mut extra = Map::new();
-        extra.insert(
-            "lengthSec".into(),
-            json!((new.len() as f64 / fps * 10000.0).round() / 10000.0),
-        );
+        extra.insert("lengthSec".into(), json!(length_sec));
         if shortened {
             extra.insert("shortened".into(), json!(true));
         }
