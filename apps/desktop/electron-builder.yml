@@ -3,7 +3,8 @@
 #
 # Layout: the Electron shell is the app; everything the core needs sits in resources/ by name, where the shell
 # (src/resources.ts) and the core (exe dir lookups) find it:
-#   resources/ovs.exe, studio/, scene-runtime.js, scene-html-runtime.js, scene-libs/, chrome-headless-shell/, esbuild.exe, recipes/, addons/, families/, engine/, playbooks/
+#   resources/ovs.exe, studio/, scene-runtime.js, scene-html-runtime.js, effect-runtime.js, effect-host.js, scene-libs/,
+#   chrome-headless-shell/, esbuild.exe, recipes/, addons/, families/, engine/, playbooks/
 # Nothing heavy ships: ffmpeg, uv, Python and models download on first use into <home>/.ovs.
 appId: studio.openvfx.app
 productName: Open VFX Studio
@@ -31,6 +32,11 @@ extraResources:
   # HTML scenes get this one; the core finds it next to scene-runtime.js.
   - from: ../../packages/scene/dist/scene-html-runtime.js
     to: scene-html-runtime.js
+  # Effect pages get this one; the effect host runs a clip's chain of them. The core finds both next to scene-runtime.js.
+  - from: ../../packages/scene/dist/effect-runtime.js
+    to: effect-runtime.js
+  - from: ../../packages/scene/dist/effect-host.js
+    to: effect-host.js
   # The checked scene libraries (three, lottie-web, d3, animejs, motion), with their licence notices.
   - from: ../../packages/scene/dist/scene-libs
     to: scene-libs

@@ -87,6 +87,108 @@ export const isFatal = (e: EffectFailed): boolean => e.fatal === true
 export type HostToPage = EffectInit | EffectFrameIn
 export type PageToHost = EffectShader | EffectReady | EffectFrameOut | EffectFailed
 
+// ---- the host and who feeds it (effect-host.ts, Task 6) -------------------------------------------------------------
+// The render feeds a host over a WebSocket (`input: 'socket'`): per frame one text message `SocketHeader`, then one
+// binary message of w·h·4 bytes (RGBA, rows top-down); the host answers one binary message of the same size, or one
+// text message `SocketError`. The studio feeds it by postMessage (`input: 'video' | 'bitmap'`): `HostInit` once, then
+// `HostFrame`s; the host answers `HostReady` once its pages have answered, `HostDrawn` per frame shown, `HostError`.
+
+/** One effect of the chain: its page's URL and its header's settings (the uniforms of a shader-form page). */
+export interface HostEffect {
+  url: string
+  specs: SettingSpec[]
+}
+
+/**
+ * What a host runs: the frame (project size and rate), the chain in order, where pictures come from, and the grade
+ * pass (`grade.frag`'s source, drawn last when a frame brings its uniforms). `holdTimeoutMs` is the pages' hold
+ * timeout (30 s by default): a page that has not answered fx-init, or a frame, that long and 5 s more has failed.
+ */
+export interface HostConfig {
+  w: number
+  h: number
+  fps: number
+  effects: HostEffect[]
+  input: 'socket' | 'video' | 'bitmap'
+  /** Socket mode: the pump's address, with its one-use token. */
+  socketUrl?: string
+  grade?: { frag: string }
+  holdTimeoutMs?: number
+}
+
+/** The grade pass's uniforms (the studio's `gradeUniforms`, GradedMedia.tsx: grade.frag's names). */
+export interface HostGrade {
+  uExposure: number
+  uContrast: number
+  uSaturation: number
+  uTemperature: number
+  uVibrance: number
+  uWashColor: Float32Array
+  uWashAmount: Float32Array
+  uWashes: number
+}
+
+/** Pump → host, per frame (text, before the pixels): frame, time, source frame, and each effect's props by index. */
+export interface SocketHeader {
+  f: number
+  t: number
+  sf: number
+  props: Record<string, unknown>[]
+}
+
+/** Host → pump in place of the pixels: why the frame was not drawn; `effect` its index in the chain, null the host. */
+export interface SocketError {
+  error: string
+  effect: number | null
+}
+
+/** Studio → host, once: the config and, in video mode, the video it plays (a project file's URL, CORS). */
+export interface HostInit {
+  type: 'ovs:host-init'
+  config: HostConfig
+  source?: { url: string }
+}
+
+/**
+ * Studio → host, per frame wanted: as `EffectFrameIn` with `props` per effect (by index), the grade uniforms (no grade
+ * pass without), in bitmap mode a new picture (transferred; frames without one reuse the last), in video mode how the
+ * video moves: seek to `seek` seconds, play at `rate` or stay paused. Paused, the host draws once the video has the
+ * frame; playing, it draws each new video frame with the latest values.
+ */
+export interface HostFrame {
+  type: 'ovs:host-frame'
+  frame: number
+  time: number
+  sourceFrame: number
+  props: Record<string, unknown>[]
+  grade?: HostGrade
+  bitmap?: ImageBitmap
+  clock?: { seek?: number; rate: number; play: boolean }
+}
+
+/** Host → studio: its pages have answered (failed ones too); frames are drawn from now on. */
+export interface HostReady {
+  type: 'ovs:host-ready'
+}
+
+/** Host → studio: a frame is shown; `picture` is the source picture's own size (for the effect crop). */
+export interface HostDrawn {
+  type: 'ovs:host-drawn'
+  frame: number
+  time: number
+  picture: { w: number; h: number }
+}
+
+/** Host → studio, once per failure: `effect` the index of the failing effect (it shows its input), null the host. */
+export interface HostError {
+  type: 'ovs:host-error'
+  effect: number | null
+  message: string
+}
+
+export type StudioToHost = HostInit | HostFrame
+export type HostToStudio = HostReady | HostDrawn | HostError
+
 /** The GLSL type of a setting's uniform: number → float, toggle → bool, colour → vec3 (0..1), choice → int (index). */
 export type UniformType = 'float' | 'bool' | 'vec3' | 'int'
 
