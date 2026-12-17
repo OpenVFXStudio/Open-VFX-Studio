@@ -1,4 +1,4 @@
-// Replays the committed conformance corpus (conformance/{ops,history,resolve}/*.json) through the TypeScript
+// Replays the committed conformance corpus (conformance/{ops,history,resolve,keys}/*.json) through the TypeScript
 // implementation. The Rust core loads the same files, so this guards against hand edits to the corpus and
 // against TS-side drift. Regenerate with `pnpm exec tsx scripts/gen-conformance.ts`.
 import { readdirSync, readFileSync } from 'node:fs'
@@ -9,9 +9,11 @@ import {
   runHistoryCase,
   runOpsCase,
   runResolveCase,
+  runScalarCase,
   type HistoryCase,
   type OpsCase,
   type ResolveCase,
+  type ScalarCase,
 } from './conformance-runner.js'
 
 const ROOT = fileURLToPath(new URL('../../../conformance/', import.meta.url))
@@ -29,6 +31,7 @@ function load<T extends { name: string }>(dir: string): Array<{ file: string; c:
 const opsCases = load<OpsCase>('ops')
 const historyCases = load<HistoryCase>('history')
 const resolveCases = load<ResolveCase>('resolve')
+const scalarCases = load<ScalarCase>('keys')
 
 describe('corpus shape', () => {
   it('is big enough and has unique case names per folder', () => {
@@ -102,8 +105,24 @@ describe('resolve cases', () => {
   }
 })
 
+describe('keys scalar cases', () => {
+  it('has cases with unique names', () => {
+    expect(scalarCases.length).toBeGreaterThanOrEqual(15)
+    const names = scalarCases.map((x) => x.c.name)
+    expect(new Set(names).size).toBe(names.length)
+  })
+  for (const { file, c } of scalarCases) {
+    it(`${file}: ${c.name}`, () => {
+      const { expect: want, ...input } = c
+      const before = structuredClone(input)
+      expect(runScalarCase(input)).toStrictEqual(want)
+      expect(input).toStrictEqual(before)
+    })
+  }
+})
+
 describe('plain JSON', () => {
   it('survives a stringify/parse round trip unchanged (no undefined, NaN or Infinity anywhere)', () => {
-    for (const { c } of [...opsCases, ...historyCases, ...resolveCases]) expect(jsonify(c)).toStrictEqual(c)
+    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases]) expect(jsonify(c)).toStrictEqual(c)
   })
 })

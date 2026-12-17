@@ -10,10 +10,11 @@ conformance/
   history/*.json   undo-plan cases  -> History.undoPlan    (Rust task 5)
   resolve/*.json   resolve cases    -> resolveTimeline     (Rust task 7)
   graph/graph.json filter graphs    -> buildGraph          (Rust task 7; frozen, see below)
+  keys/scalar.json keyed numbers    -> valueAt             (keyframes stage 1; TS keys.ts, Rust keys.rs)
 ```
 
 Every file is a JSON array of cases. A case's `name` is unique within its folder. Files are committed and are the
-source of truth: `scripts/gen-conformance.ts` writes ops/history/resolve from `@ovs/project` (`pnpm exec tsx
+source of truth: `scripts/gen-conformance.ts` writes ops/history/resolve/keys from `@ovs/project` (`pnpm exec tsx
 scripts/gen-conformance.ts`; re-running leaves `git diff` empty), and `packages/project/test/conformance.test.ts`
 replays them against `@ovs/project` so a hand edit or a TS-side drift fails loudly.
 
@@ -141,3 +142,19 @@ phases).
 `source`, `transform`, `volumeDb`). `z` is the 0-based rank after sorting by (track index, item index) path through
 nested sequences. Paths join with `/` after converting `\` to `/`; absolute paths (drive letter, leading `/` or `\`)
 are returned untouched.
+
+## `keys/scalar.json`: keyed number cases
+
+```jsonc
+{
+  "name": "…",
+  "keyed": 7 | { "keys": [ { "f": 0, "v": 0, "ease": "in" }, … ] },   // a plain number, or keys sorted by distinct f
+  "frames": [ -5, 0, 2.5, … ],   // query frames, may be fractional
+  "expect": { "values": [ … ] }  // valueAt(keyed, frame) for each frame, in order
+}
+```
+
+Values compare as exact f64: both implementations use the same operations in the same order (eases are cubic
+polynomials using only + − × ÷; see `packages/project/src/keys.ts`), so no tolerance is allowed. Before the first key
+the first value holds; at or after the last key the last value holds; `hold` keeps the segment's start value until the
+next key.

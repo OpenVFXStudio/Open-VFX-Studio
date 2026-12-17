@@ -2,6 +2,7 @@
 // `expect` must contain. Used by scripts/gen-conformance.ts (to write expectations) and by
 // conformance.test.ts (to check the committed files). Everything in and out is plain JSON data.
 import { applyOps, History, type Actor, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
+import { valueAt, type Keyed } from '../src/keys.js'
 import { resolveTimeline } from '../src/resolve.js'
 
 export type WireState = { project: Project; sequences: Sequence[] }
@@ -38,6 +39,13 @@ export type ResolveCase = {
   range: { start: number; end: number }
   projectDir: string
   expect: Record<string, Json>
+}
+
+export type ScalarCase = { name: string; keyed: Keyed; frames: number[]; expect: { values: number[] } }
+
+/** conformance/keys/scalar.json: the value of a keyed number at each frame (exact f64). */
+export function runScalarCase(c: Omit<ScalarCase, 'expect'>): { values: number[] } {
+  return { values: c.frames.map((f) => valueAt(c.keyed, f)) }
 }
 
 /** Applies undo plans as this actor; irrelevant to results (no locks) but fixed for determinism. */

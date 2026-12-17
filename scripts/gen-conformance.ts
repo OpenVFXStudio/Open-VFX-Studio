@@ -14,12 +14,14 @@ import {
   runHistoryCase,
   runOpsCase,
   runResolveCase,
+  runScalarCase,
   toOpState,
   toWire,
   type HistoryCase,
   type Json,
   type OpsCase,
   type ResolveCase,
+  type ScalarCase,
   type WireState,
 } from '../packages/project/test/conformance-runner.js'
 
@@ -132,6 +134,7 @@ type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid
 const opsFiles = new Map<string, OpsCase[]>()
 const histFiles = new Map<string, HistoryCase[]>()
 const resFiles = new Map<string, ResolveCase[]>()
+const scalarFiles = new Map<string, ScalarCase[]>()
 const names = new Set<string>()
 
 function uniq(kind: string, name: string) {
@@ -1157,6 +1160,38 @@ function resolves() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// keys (scalar)
+
+type KeyedIn = ScalarCase['keyed']
+function scalar(name: string, keyed: KeyedIn, frames: number[]) {
+  uniq('scalar', name)
+  const input = { name, keyed, frames }
+  const arr = scalarFiles.get('scalar') ?? []
+  arr.push({ ...input, expect: runScalarCase(structuredClone(input)) })
+  scalarFiles.set('scalar', arr)
+}
+
+function scalars() {
+  const F7 = [-5, 0, 2, 5, 8, 10, 15]
+  const two = (ease?: 'linear' | 'hold' | 'in' | 'out' | 'inOut'): KeyedIn => ({ keys: [{ f: 0, v: 0, ...(ease ? { ease } : {}) }, { f: 10, v: 100 }] })
+  scalar('a plain number is its value at every frame', 7, [-3, 0, 1, 100.5])
+  scalar('one key holds its value everywhere', { keys: [{ f: 4, v: 2.5 }] }, [-10, 4, 5, 1000])
+  scalar('two keys, no ease', two(), F7)
+  for (const e of ['linear', 'hold', 'in', 'out', 'inOut'] as const) scalar(`two keys, ease ${e}`, two(e), F7)
+  scalar('three keys with mixed eases', { keys: [{ f: 0, v: 10, ease: 'in' }, { f: 6, v: -20, ease: 'inOut' }, { f: 12, v: 30, ease: 'out' }, { f: 20, v: 0 }] }, [-1, 0, 1, 3, 6, 7, 9, 12, 14, 18, 20, 25])
+  scalar('three keys, hold then linear', { keys: [{ f: 0, v: 0, ease: 'hold' }, { f: 5, v: 50 }, { f: 10, v: 0 }] }, [0, 4, 5, 7, 10, 11])
+  scalar('non-integer values over three frames, every frame', { keys: [{ f: 0, v: 0.1 }, { f: 3, v: 0.7 }] }, [0, 1, 2, 3])
+  scalar('non-integer values with ease in, every frame', { keys: [{ f: 0, v: 0.1, ease: 'in' }, { f: 3, v: 0.7 }] }, [0, 1, 2, 3])
+  scalar('non-integer values with ease inOut, every frame', { keys: [{ f: 0, v: 0.1, ease: 'inOut' }, { f: 3, v: 0.7 }] }, [0, 1, 2, 3])
+  scalar('negative key frames', { keys: [{ f: -20, v: -1, ease: 'out' }, { f: -10, v: 1 }, { f: 0, v: 0.5 }] }, [-30, -20, -15, -10, -5, 0, 5])
+  scalar('frames near one million', { keys: [{ f: 999990, v: 0, ease: 'inOut' }, { f: 1000000, v: 1 }] }, [999989, 999990, 999992, 999995, 999998, 1000000, 1000001])
+  scalar('fractional query frames, linear', two(), [2.5, 7.25, 9.999, 0.001])
+  scalar('fractional query frames, eased', two('inOut'), [2.5, 7.25, 4.9999, 5.0001])
+  scalar('fractional query frames on a hold key', two('hold'), [2.5, 9.999, 10])
+  scalar('a decreasing value with ease out', { keys: [{ f: 0, v: 1, ease: 'out' }, { f: 4, v: 0 }] }, [0, 1, 2, 3, 4])
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // write
 
 function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
@@ -1200,6 +1235,7 @@ function main() {
     blurs()
     history()
     resolves()
+    scalars()
   } finally {
     Math.random = realRandom
     Date.now = realNow
@@ -1207,6 +1243,7 @@ function main() {
   write('ops', opsFiles as Map<string, unknown[]>)
   write('history', histFiles as Map<string, unknown[]>)
   write('resolve', resFiles as Map<string, unknown[]>)
+  write('keys', scalarFiles as Map<string, unknown[]>)
   const n = (m: Map<string, unknown[]>) => [...m.values()].reduce((s, a) => s + a.length, 0)
   console.log(`conformance: ${n(opsFiles)} ops cases in ${opsFiles.size} files, ${n(histFiles)} history cases in ${histFiles.size} files, ${n(resFiles)} resolve cases in ${resFiles.size} files`)
 }

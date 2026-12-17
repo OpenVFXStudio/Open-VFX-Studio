@@ -1,0 +1,116 @@
+[
+  {
+    "name": "a plain number is its value at every frame",
+    "keyed": 7,
+    "frames": [-3,0,1,100.5],
+    "expect": {"values":[7,7,7,7]}
+  },
+  {
+    "name": "one key holds its value everywhere",
+    "keyed": {"keys":[{"f":4,"v":2.5}]},
+    "frames": [-10,4,5,1000],
+    "expect": {"values":[2.5,2.5,2.5,2.5]}
+  },
+  {
+    "name": "two keys, no ease",
+    "keyed": {"keys":[{"f":0,"v":0},{"f":10,"v":100}]},
+    "frames": [-5,0,2,5,8,10,15],
+    "expect": {"values":[0,0,20,50,80,100,100]}
+  },
+  {
+    "name": "two keys, ease linear",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"linear"},{"f":10,"v":100}]},
+    "frames": [-5,0,2,5,8,10,15],
+    "expect": {"values":[0,0,20,50,80,100,100]}
+  },
+  {
+    "name": "two keys, ease hold",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"hold"},{"f":10,"v":100}]},
+    "frames": [-5,0,2,5,8,10,15],
+    "expect": {"values":[0,0,0,0,0,100,100]}
+  },
+  {
+    "name": "two keys, ease in",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"in"},{"f":10,"v":100}]},
+    "frames": [-5,0,2,5,8,10,15],
+    "expect": {"values":[0,0,0.8000000000000002,12.5,51.20000000000001,100,100]}
+  },
+  {
+    "name": "two keys, ease out",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"out"},{"f":10,"v":100}]},
+    "frames": [-5,0,2,5,8,10,15],
+    "expect": {"values":[0,0,48.79999999999999,87.5,99.2,100,100]}
+  },
+  {
+    "name": "two keys, ease inOut",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"inOut"},{"f":10,"v":100}]},
+    "frames": [-5,0,2,5,8,10,15],
+    "expect": {"values":[0,0,3.2000000000000006,50,96.8,100,100]}
+  },
+  {
+    "name": "three keys with mixed eases",
+    "keyed": {"keys":[{"f":0,"v":10,"ease":"in"},{"f":6,"v":-20,"ease":"inOut"},{"f":12,"v":30,"ease":"out"},{"f":20,"v":0}]},
+    "frames": [-1,0,1,3,6,7,9,12,14,18,20,25],
+    "expect": {"values":[10,10,9.86111111111111,6.25,-20,-19.074074074074073,5,30,12.65625,0.46875,0,0]}
+  },
+  {
+    "name": "three keys, hold then linear",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"hold"},{"f":5,"v":50},{"f":10,"v":0}]},
+    "frames": [0,4,5,7,10,11],
+    "expect": {"values":[0,0,50,30,0,0]}
+  },
+  {
+    "name": "non-integer values over three frames, every frame",
+    "keyed": {"keys":[{"f":0,"v":0.1},{"f":3,"v":0.7}]},
+    "frames": [0,1,2,3],
+    "expect": {"values":[0.1,0.3,0.5,0.7]}
+  },
+  {
+    "name": "non-integer values with ease in, every frame",
+    "keyed": {"keys":[{"f":0,"v":0.1,"ease":"in"},{"f":3,"v":0.7}]},
+    "frames": [0,1,2,3],
+    "expect": {"values":[0.1,0.12222222222222223,0.2777777777777778,0.7]}
+  },
+  {
+    "name": "non-integer values with ease inOut, every frame",
+    "keyed": {"keys":[{"f":0,"v":0.1,"ease":"inOut"},{"f":3,"v":0.7}]},
+    "frames": [0,1,2,3],
+    "expect": {"values":[0.1,0.18888888888888888,0.611111111111111,0.7]}
+  },
+  {
+    "name": "negative key frames",
+    "keyed": {"keys":[{"f":-20,"v":-1,"ease":"out"},{"f":-10,"v":1},{"f":0,"v":0.5}]},
+    "frames": [-30,-20,-15,-10,-5,0,5],
+    "expect": {"values":[-1,-1,0.75,1,0.75,0.5,0.5]}
+  },
+  {
+    "name": "frames near one million",
+    "keyed": {"keys":[{"f":999990,"v":0,"ease":"inOut"},{"f":1000000,"v":1}]},
+    "frames": [999989,999990,999992,999995,999998,1000000,1000001],
+    "expect": {"values":[0,0,0.03200000000000001,0.5,0.968,1,1]}
+  },
+  {
+    "name": "fractional query frames, linear",
+    "keyed": {"keys":[{"f":0,"v":0},{"f":10,"v":100}]},
+    "frames": [2.5,7.25,9.999,0.001],
+    "expect": {"values":[25,72.5,99.99,0.01]}
+  },
+  {
+    "name": "fractional query frames, eased",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"inOut"},{"f":10,"v":100}]},
+    "frames": [2.5,7.25,4.9999,5.0001],
+    "expect": {"values":[6.25,91.68125,49.997000059999614,50.00299994000039]}
+  },
+  {
+    "name": "fractional query frames on a hold key",
+    "keyed": {"keys":[{"f":0,"v":0,"ease":"hold"},{"f":10,"v":100}]},
+    "frames": [2.5,9.999,10],
+    "expect": {"values":[0,0,100]}
+  },
+  {
+    "name": "a decreasing value with ease out",
+    "keyed": {"keys":[{"f":0,"v":1,"ease":"out"},{"f":4,"v":0}]},
+    "frames": [0,1,2,3,4],
+    "expect": {"values":[1,0.421875,0.125,0.015625,0]}
+  }
+]
