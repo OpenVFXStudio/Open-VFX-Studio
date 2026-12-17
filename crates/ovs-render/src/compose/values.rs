@@ -107,7 +107,7 @@ pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
 
 /// The key time the layer reads its keys at on timeline `frame`: `key_from + (frame - start)`, or for a layer with
 /// speed the key time its map gives there. TS `layerKeyTime`.
-fn layer_key_time(layer: &Layer, frame: f64) -> f64 {
+pub(crate) fn layer_key_time(layer: &Layer, frame: f64) -> f64 {
     let t = frame - layer.start as f64;
     match layer.time_map() {
         Some(tm) => tm.key_time(t),

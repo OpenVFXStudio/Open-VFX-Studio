@@ -10,6 +10,7 @@ mod conformance_resolve;
 mod conformance_values;
 mod effect_builtins;
 mod effect_probe;
+mod effect_pump;
 mod effect_worker;
 mod graph;
 mod js_num;

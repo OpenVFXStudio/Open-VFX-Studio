@@ -126,7 +126,7 @@ async fn cancellable<T>(
 
 /// The OVS scripts the worker serves: `effect-host.js`, `effect-runtime.js` and the scene libraries, next to the scene
 /// runtime (`scene_runtime_path`).
-async fn read_scripts() -> Result<(String, String, PathBuf), RenderError> {
+pub(crate) async fn read_scripts() -> Result<(String, String, PathBuf), RenderError> {
     let runtime = tokio::task::spawn_blocking(scene_runtime_path)
         .await
         .map_err(|e| RenderError::Browser(format!("scene runtime lookup failed: {e}")))?;
@@ -151,7 +151,7 @@ async fn read_scripts() -> Result<(String, String, PathBuf), RenderError> {
 
 /// The page file of an effect's project path: the file itself, or a folder's `index.html`; with the path it is served
 /// at. `None` when neither is a file inside the project. Blocking.
-fn page_file(project_dir: &Path, rel: &str) -> Option<(String, PathBuf)> {
+pub(crate) fn page_file(project_dir: &Path, rel: &str) -> Option<(String, PathBuf)> {
     if let Some(f) = project_file_for(project_dir, &effect_page_url(rel)) {
         return Some((rel.to_string(), f));
     }

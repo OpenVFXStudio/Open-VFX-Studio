@@ -1,0 +1,344 @@
+//! The effect cache (stage 3 Task 9): a clip's frames after its page effects, kept per clip span under
+//! `<project>/cache/effects/` as `<key>-<a>-<b>.(mkv|mp4)` (clip frames `[a, b)`) with a `.json` beside it, written once
+//! the picture is whole. A request inside a span a file of the same key holds is read from it (at an offset); any other
+//! is rendered (`super::pump`). Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Cache unit: a clip span").
+//!
+//! The key ([`effect_key`]) is a hash of all a span's frames depend on, none of it the span: so a setting change
+//! (keys and all) makes only that clip's spans anew, and the same clip used twice (a nested sequence's item in two
+//! places) shares them. Pruned as the speed caches are (stage 2, `ovs-core` `speed_routes.rs`): never the files of a
+//! clip still on a sequence, nothing while a render is live, nothing younger than ten minutes, then the least recently
+//! used (a hit touches its files) past [`EFFECT_CACHE_BYTES`].
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::scene::{file_stamp, sha};
+use crate::speed_media::touch;
+
+/// Bytes of effect spans kept besides the ones in use: the most recently used that fit.
+pub const EFFECT_CACHE_BYTES: u64 = 20 << 30;
+/// A span this young is never pruned (a render that just made it has not placed it yet).
+const MIN_AGE: Duration = Duration::from_secs(600);
+/// How spans are made: a new value when that changes, so older files are not read as new ones.
+pub(crate) const FORMAT: &str = "effect-span-1";
+
+/// `<project>/cache/effects`.
+pub fn effects_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join("cache").join("effects")
+}
+
+/// A span of a clip after its page effects, ready to place: `file` holds clip frames from `first` (file frame `k` is
+/// clip frame `first + k`), `picture` is the clip's own picture size (after rotation; the crop on an effect layer works
+/// in it), and `clip_start` the timeline frame of clip frame 0 for the layer use this was asked for (one cached file
+/// serves every use of the clip).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectFile {
+    pub file: String,
+    pub first: i64,
+    pub picture: (f64, f64),
+    pub clip_start: i64,
+}
+
+/// The `.json` beside a span's file: what [`covering`] needs to use it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SpanInfo {
+    pub first: i64,
+    pub end: i64,
+    pub picture: (f64, f64),
+    pub encoder: String,
+    /// The project files the pages loaded themselves (`[path relative to the project, stamp]`): a span whose loads
+    /// changed on disk is not used.
+    #[serde(default)]
+    pub loads: Vec<(String, Option<String>)>,
+}
+
+/// The hash of an effect's page: of the file, or of every file of the folder with its path in it (`/` separated,
+/// sorted), so any change to the effect is a new hash. Links and junctions are not followed. Blocking.
+pub fn page_hash(project_dir: &Path, rel: &str) -> io::Result<String> {
+    let root = project_dir.join(rel.trim_end_matches('/'));
+    let meta = std::fs::symlink_metadata(&root)?;
+    let mut h = Sha256::new();
+    if meta.is_file() {
+        h.update(b"file\0");
+        h.update(std::fs::read(&root)?);
+    } else if meta.is_dir() {
+        let mut files = vec![];
+        walk(&root, "", &mut files)?;
+        files.sort();
+        h.update(b"folder\0");
+        for f in files {
+            h.update(f.as_bytes());
+            h.update([0u8]);
+            let bytes = std::fs::read(root.join(&f))?;
+            h.update((bytes.len() as u64).to_le_bytes());
+            h.update(bytes);
+        }
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{rel} is neither a file nor a folder"),
+        ));
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) -> io::Result<()> {
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let t = e.file_type()?;
+        if t.is_dir() {
+            walk(&e.path(), &rel, out)?;
+        } else if t.is_file() {
+            out.push(rel);
+        }
+    }
+    Ok(())
+}
+
+/// Everything a clip span's frames depend on, besides the span itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectKey {
+    /// Stamps (path, size, time) of the files the picture is read from: the source (or proxy, or reversed
+    /// intermediate) and the mask.
+    pub stamps: Vec<String>,
+    /// The layer's source part over its whole length (inputs and filters), as the graph decodes it.
+    pub source_part: String,
+    /// The clip: its source, time map, mask and where the layer lies against the clip's first frame (JSON).
+    pub clip: String,
+    /// Each page effect that is on, in order: its path, [`page_hash`] and settings (JSON, keys and all).
+    pub pages: Vec<(String, String, String)>,
+    /// The effect host and runtime scripts (a hash): pages run in them.
+    pub runtime: String,
+    pub fps: f64,
+    pub size: (u32, u32),
+    /// The encoder the span is written with (`utvideo` or `h264_nvenc`).
+    pub encoder: String,
+}
+
+/// The cache key of [`EffectKey`]: 64 hex characters.
+pub fn effect_key(k: &EffectKey) -> String {
+    let mut parts: Vec<Vec<u8>> = vec![
+        FORMAT.into(),
+        k.stamps.join("\n").into(),
+        k.source_part.clone().into(),
+        k.clip.clone().into(),
+    ];
+    for (path, hash, settings) in &k.pages {
+        parts.push(format!("{path}\n{hash}\n{settings}").into());
+    }
+    parts.push(k.runtime.clone().into());
+    parts.push(crate::js::js_num(k.fps).into());
+    parts.push(format!("{}x{}", k.size.0, k.size.1).into());
+    parts.push(k.encoder.clone().into());
+    sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>())
+}
+
+/// The file name of span `[a, b)` of `key`, without its extension.
+pub(crate) fn span_stem(key: &str, (a, b): (i64, i64)) -> String {
+    format!("{key}-{a}-{b}")
+}
+
+/// `<key>-<a>-<b>` back into `(key, a, b)`; `None` for any other name.
+fn parse_stem(stem: &str) -> Option<(&str, i64, i64)> {
+    let (key, rest) = stem.split_at_checked(64)?;
+    if !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let (a, b) = rest.strip_prefix('-')?.split_once('-')?;
+    let (a, b) = (a.parse().ok()?, b.parse().ok()?);
+    (a < b).then_some((key, a, b))
+}
+
+/// The cached span of `key` that holds clip frames `span` (the shortest, when several do), its files touched; `None`
+/// when none does, or the files a page loaded changed since. `clip_start` goes into the answer. Blocking.
+pub fn covering(dir: &Path, key: &str, span: (i64, i64), clip_start: i64) -> Option<EffectFile> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut found: Vec<(i64, PathBuf, SpanInfo)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let name = p.file_name()?.to_str()?;
+            let (k, a, b) = parse_stem(name.strip_suffix(".json")?)?;
+            if k != key || a > span.0 || span.1 > b {
+                return None;
+            }
+            let info: SpanInfo = serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?;
+            Some((b - a, p, info))
+        })
+        .collect();
+    found.sort_by_key(|f| f.0);
+    found.into_iter().find_map(|(_, json, info)| {
+        let video = json.with_extension(ext_of(&info.encoder));
+        if !video.is_file() {
+            return None;
+        }
+        let project = dir.parent()?.parent()?;
+        let same = info
+            .loads
+            .iter()
+            .all(|(rel, stamp)| file_stamp(&project.join(rel)) == *stamp);
+        if !same {
+            return None;
+        }
+        touch(&video);
+        touch(&json);
+        Some(EffectFile {
+            file: video.to_string_lossy().into_owned(),
+            first: info.first,
+            picture: info.picture,
+            clip_start,
+        })
+    })
+}
+
+/// The file extension a span written with `encoder` has.
+pub(crate) fn ext_of(encoder: &str) -> &'static str {
+    if encoder == "utvideo" { "mkv" } else { "mp4" }
+}
+
+/// Prunes `<project>/cache/effects` after a render ends or a project opens: the spans whose key is in `in_use` (the
+/// keys of the clips with page effects still on a sequence) stay, and nothing is deleted while a render is `live`;
+/// of the rest, the most recently used that fit in [`EFFECT_CACHE_BYTES`] stay.
+pub async fn prune_effect_cache(project_dir: &Path, in_use: &HashSet<String>, live: bool) {
+    if live {
+        return;
+    }
+    let (dir, keep) = (effects_dir(project_dir), in_use.clone());
+    let _ = tokio::task::spawn_blocking(move || {
+        prune_effect_files(&dir, &keep, EFFECT_CACHE_BYTES, MIN_AGE)
+    })
+    .await;
+}
+
+/// [`prune_effect_cache`]'s work on `dir`, with its limits given: a span (its picture and `.json` together) whose key
+/// is not in `in_use` and that is at least `min_age` old goes once the newer ones reach `max_bytes`. A `.json` or
+/// picture without the other (a span cut short) goes once it is `min_age` old. Files being written (`.part`) and work
+/// folders are left alone. Blocking.
+pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, min_age: Duration) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let old = |t: SystemTime| now.duration_since(t).is_ok_and(|age| age >= min_age);
+    // Each span's files, by stem.
+    let mut spans: std::collections::HashMap<String, Vec<(PathBuf, SystemTime, u64)>> =
+        Default::default();
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(m) = e.metadata() else { continue };
+        if !m.is_file() {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.contains(".part") {
+            continue;
+        }
+        let Some((stem, ext)) = name.rsplit_once('.') else {
+            continue;
+        };
+        if !matches!(ext, "json" | "mkv" | "mp4") || parse_stem(stem).is_none() {
+            continue;
+        }
+        let at = m.modified().unwrap_or(now);
+        spans
+            .entry(stem.to_string())
+            .or_default()
+            .push((p, at, m.len()));
+    }
+    let mut whole: Vec<(SystemTime, u64, Vec<PathBuf>)> = vec![];
+    for (stem, files) in spans {
+        let key = &stem[..64];
+        if in_use.contains(key) {
+            continue;
+        }
+        let newest = files.iter().map(|f| f.1).max().unwrap_or(now);
+        if files.len() < 2 {
+            // A picture without its `.json` (or the reverse): never usable.
+            if old(newest) {
+                for f in files {
+                    let _ = std::fs::remove_file(f.0);
+                }
+            }
+            continue;
+        }
+        let bytes = files.iter().map(|f| f.2).sum();
+        whole.push((newest, bytes, files.into_iter().map(|f| f.0).collect()));
+    }
+    whole.sort_by_key(|w| std::cmp::Reverse(w.0));
+    let mut bytes: u64 = 0;
+    for (at, len, files) in whole {
+        bytes = bytes.saturating_add(len);
+        if bytes > max_bytes && old(at) {
+            // The picture first: a `.json` left alone is pruned next time, a picture without one never read.
+            let mut files = files;
+            files.sort_by_key(|f| f.extension().is_some_and(|e| e == "json"));
+            for f in files {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn span_names_round_trip() {
+        let key = "ab".repeat(32);
+        assert_eq!(
+            parse_stem(&span_stem(&key, (10, 70))),
+            Some((key.as_str(), 10, 70))
+        );
+        assert_eq!(parse_stem(&format!("{key}-5-5")), None);
+        assert_eq!(parse_stem("short-1-2"), None);
+        assert_eq!(parse_stem(&format!("{key}-x-2")), None);
+    }
+
+    #[test]
+    fn the_key_changes_with_each_part() {
+        let base = EffectKey {
+            stamps: vec!["a.mp4|1|2".into()],
+            source_part: "[0:v]fps=30".into(),
+            clip: "{}".into(),
+            pages: vec![("effects/a.html".into(), "h".into(), "{}".into())],
+            runtime: "r".into(),
+            fps: 30.0,
+            size: (320, 180),
+            encoder: "utvideo".into(),
+        };
+        let k = effect_key(&base);
+        assert_eq!(k.len(), 64);
+        assert_eq!(effect_key(&base.clone()), k);
+        let mut changed = vec![];
+        let mut c = base.clone();
+        c.pages[0].2 = r#"{"amount":2}"#.into();
+        changed.push(c);
+        let mut c = base.clone();
+        c.size = (640, 360);
+        changed.push(c);
+        let mut c = base.clone();
+        c.encoder = "h264_nvenc".into();
+        changed.push(c);
+        let mut c = base.clone();
+        c.stamps[0] = "a.mp4|1|3".into();
+        changed.push(c);
+        for c in changed {
+            assert_ne!(effect_key(&c), k, "{c:?}");
+        }
+    }
+}

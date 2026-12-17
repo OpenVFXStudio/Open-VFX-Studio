@@ -1,0 +1,1068 @@
+//! Stage 3 Task 9: the pump decodes a clip through the graph's own source part, draws it through its page effects and
+//! keeps the result per clip span (ovs-dev `docs/superpowers/plans/2026-12-18-effect-pages.md`). Real renders: the
+//! dev cache's chrome-headless-shell (WebGL on SwiftShader unless `OVS_SCENE_GPU=1`) and OVS's ffmpeg. Needs the built
+//! scene package (`pnpm --filter @ovs/scene build`).
+use ovs_project::{
+    Asset, AssetKind, ClipEffect, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed,
+    State, create_project,
+};
+use ovs_render::compose::graph::{Reversed, SpeedFiles};
+use ovs_render::compose::resolve::alpha_files;
+use ovs_render::effects::{
+    EffectFile, EffectRig, EffectSpanReq, effect_pages_for, effect_span, effects_dir,
+    prune_effect_cache, prune_effect_files,
+};
+use ovs_render::scene::{CancellationToken, HOLD_TIMEOUT_MS};
+use ovs_render::{
+    Range, RenderError, TimelineRenderReq, preset, render_timeline, resolve_timeline,
+};
+use serde_json::{Map, json};
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+use tokio::sync::{Semaphore, mpsc};
+
+/// Each test launches its own Chrome and renders; cap how many run at once.
+static RIGS: Semaphore = Semaphore::const_new(2);
+
+const W: u32 = 320;
+const H: u32 = 180;
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .to_path_buf()
+}
+
+/// The prerequisites, checked loudly (never a silent skip).
+fn prerequisites() {
+    ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG");
+    for f in ["effect-host.js", "effect-runtime.js"] {
+        let p = repo_root().join("packages/scene/dist").join(f);
+        assert!(
+            p.is_file(),
+            "{} not found: run `pnpm --filter @ovs/scene build` first",
+            p.display()
+        );
+    }
+}
+
+fn gpu() -> bool {
+    std::env::var("OVS_SCENE_GPU").is_ok_and(|v| v.trim() == "1")
+}
+
+fn new_rig() -> Arc<EffectRig> {
+    Arc::new(EffectRig::with(
+        gpu(),
+        Duration::from_millis(HOLD_TIMEOUT_MS),
+    ))
+}
+
+async fn close(rig: Arc<EffectRig>) {
+    if let Ok(r) = Arc::try_unwrap(rig) {
+        r.close().await;
+    }
+}
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> Self {
+        let p = std::env::temp_dir().join(format!(
+            "ovs-effect-pump-{}-{:08x}",
+            std::process::id(),
+            fastrand::u32(..)
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        TempDir(p)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn ffmpeg_make(args: &[&str], out: &Path) {
+    let mut a: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    a.extend(args.iter().map(OsString::from));
+    a.push(out.as_os_str().to_owned());
+    ovs_media::run(&ovs_media::ffmpeg_path().unwrap(), &a, Default::default())
+        .await
+        .unwrap();
+}
+
+/// A 320×180 video of 64 frames at 30 fps, with a tone, whose frame N is N in binary: six bands from the top, band b
+/// light when bit b of N is set and dark grey (never black) when not (as the stage 2 speed tests).
+async fn coded_source(dir: &Path, name: &str) -> String {
+    let out = dir.join(name);
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=320x180:r=30,format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000",
+            "-frames:v",
+            "64",
+            "-shortest",
+            "-c:v",
+            "ffv1",
+            "-c:a",
+            "pcm_s16le",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// A mask of `frames` frames: frame N white on its left half when `N + first` is even, on its right half when odd.
+async fn parity_mask(dir: &Path, name: &str, frames: i64, first: i64) -> String {
+    let out = dir.join(name);
+    let lum = format!("lum='if(eq(mod(N+{first},2),0),if(lt(X,160),255,0),if(lt(X,160),0,255))'");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("color=black:s=320x180:r=30,format=gray,geq={lum}"),
+            "-frames:v",
+            &frames.to_string(),
+            "-c:v",
+            "ffv1",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+fn asset(id: &str, path: &str, kind: AssetKind, frames: i64, (w, h): (f64, f64)) -> Asset {
+    let video = kind == AssetKind::Video;
+    Asset {
+        id: id.into(),
+        path: path.into(),
+        kind,
+        duration_frames: frames,
+        src_fps: video.then_some(30.0),
+        width: Some(w),
+        height: Some(h),
+        has_audio: video,
+        vfr: false,
+        proxy: None,
+        missing: None,
+        meta: Map::new(),
+        role: None,
+        of: None,
+        mask_from_sec: None,
+        mask_to_sec: None,
+        alpha: None,
+    }
+}
+
+fn clip(id: &str, start: i64, asset: &str, (a, b): (i64, i64)) -> ClipItem {
+    ClipItem {
+        id: id.into(),
+        start,
+        version: 1,
+        asset: asset.into(),
+        r#in: a,
+        out: b,
+        volume_db: Keyed::Num(0.0),
+        transform: DEFAULT_TRANSFORM,
+        color: None,
+        effects: None,
+        mask: None,
+        audio: None,
+        linked_to: None,
+        speed: None,
+        speed_from: None,
+        speed_cut: None,
+        duration: None,
+    }
+}
+
+fn with_speed(c: ClipItem, speed: Keyed) -> ClipItem {
+    c.try_with_speed(speed, None).unwrap()
+}
+
+fn ramp(a: f64, b: f64, last: i64) -> Keyed {
+    Keyed::Keys {
+        keys: vec![
+            ovs_project::Key {
+                f: 0,
+                v: a,
+                ease: None,
+            },
+            ovs_project::Key {
+                f: last,
+                v: b,
+                ease: None,
+            },
+        ],
+    }
+}
+
+fn masked(mut c: ClipItem, mask: &str) -> ClipItem {
+    c.mask = Some(ovs_project::Mask {
+        asset: mask.into(),
+        invert: false,
+        feather: 0.0,
+        grow: 0.0,
+    });
+    c
+}
+
+/// `c` with the page effect `effect` and these settings.
+fn with_page(mut c: ClipItem, effect: &str, settings: serde_json::Value) -> ClipItem {
+    let e: ClipEffect = serde_json::from_value(json!({
+        "id": format!("fx-{}", c.id),
+        "effect": effect,
+        "on": true,
+        "settings": settings,
+    }))
+    .unwrap();
+    c.effects = Some(vec![e]);
+    c
+}
+
+fn header(title: &str, settings: serde_json::Value, alpha: bool) -> String {
+    let h =
+        json!({"title": title, "about": "A test effect.", "settings": settings, "alpha": alpha});
+    format!("<!-- ovs-effect: {h} -->")
+}
+
+fn shader_page(title: &str, settings: serde_json::Value, glsl: &str) -> String {
+    format!(
+        "{}\n<!doctype html><html><head></head><body><script>\novs.shader({{glsl: `{glsl}`}})\n</script></body></html>\n",
+        header(title, settings, false)
+    )
+}
+
+const IDENTITY: &str = "void main() { ovs_color = texture(ovs_input, ovs_uv); }";
+/// The effect every test but the settings one uses: a project path with a space and Korean.
+const EFFECT: &str = "effects/그대로 identity.html";
+
+/// A 320×180, 30 fps project folder with a space and Korean in its name, holding the identity effect.
+struct Proj {
+    _tmp: TempDir,
+    dir: PathBuf,
+    project: ovs_project::Project,
+    sequence: ovs_project::Sequence,
+}
+
+impl Proj {
+    fn new() -> Proj {
+        let tmp = TempDir::new();
+        let dir = tmp.0.join("효과 테스트 project");
+        std::fs::create_dir_all(dir.join("effects")).unwrap();
+        std::fs::write(dir.join(EFFECT), shader_page("Same", json!([]), IDENTITY)).unwrap();
+        let (project, sequence) = create_project(
+            "t",
+            CreateProjectOpts {
+                fps: Some(30.0),
+                width: Some(W as i64),
+                height: Some(H as i64),
+            },
+        );
+        Proj {
+            _tmp: tmp,
+            dir,
+            project,
+            sequence,
+        }
+    }
+
+    fn add_asset(&mut self, a: Asset) {
+        self.project.assets.insert(a.id.clone(), a);
+    }
+
+    /// A state with `clips` on the first video track, one after another as placed.
+    fn state(&self, clips: &[ClipItem]) -> State {
+        let mut seq = self.sequence.clone();
+        seq.tracks[0].items = clips.iter().cloned().map(Item::Clip).collect();
+        State::new(self.project.clone(), vec![seq])
+    }
+
+    fn seq(&self) -> &str {
+        &self.sequence.id
+    }
+}
+
+/// The span `span` (whole clip when `None`) of clip `id` of `state` through its effects.
+#[allow(clippy::too_many_arguments)]
+async fn pump(
+    rig: &Arc<EffectRig>,
+    p: &Proj,
+    state: &State,
+    id: &str,
+    span: Option<(i64, i64)>,
+    pages: usize,
+    cancel: CancellationToken,
+    progress: Option<ovs_render::effects::SpanProgress>,
+) -> Result<EffectFile, RenderError> {
+    let total = state.sequences[p.seq()].tracks[0]
+        .items
+        .iter()
+        .map(|i| i.end())
+        .max()
+        .unwrap();
+    let dir_s = p.dir.to_string_lossy().into_owned();
+    let layers = resolve_timeline(
+        state,
+        p.seq(),
+        Range {
+            start: 0,
+            end: total,
+        },
+        &dir_s,
+    )
+    .unwrap();
+    let layer = layers
+        .into_iter()
+        .find(|l| l.item_id == id && l.kind == ovs_render::LayerKind::Video)
+        .unwrap();
+    let c = state.sequences[p.seq()].tracks[0]
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Clip(c) if c.id == id => Some(c.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let mut speed_files = HashMap::new();
+    if layer.time_map().is_some_and(|tm| tm.reverse()) {
+        let a = &state.project.assets[&c.asset];
+        let file = ovs_render::speed_media::reversed_file(
+            Path::new(&a.path),
+            (c.r#in, c.out),
+            30.0,
+            false,
+            &p.dir,
+        )
+        .await
+        .unwrap();
+        speed_files.insert(
+            c.id.clone(),
+            SpeedFiles {
+                clip: Reversed {
+                    file: file.to_string_lossy().into_owned(),
+                    end: c.out,
+                },
+                mask: None,
+            },
+        );
+    }
+    effect_span(EffectSpanReq {
+        rig: rig.clone(),
+        project_dir: p.dir.clone(),
+        layer,
+        clip_start: c.start,
+        span: span.unwrap_or((0, c.len())),
+        fps: 30.0,
+        w: W,
+        h: H,
+        use_proxies: false,
+        speed_files,
+        alpha_files: alpha_files(&state.project, &dir_s),
+        pages,
+        cancel,
+        progress,
+    })
+    .await
+}
+
+async fn pump_all(rig: &Arc<EffectRig>, p: &Proj, state: &State, id: &str) -> EffectFile {
+    pump(rig, p, state, id, None, 2, CancellationToken::new(), None)
+        .await
+        .unwrap()
+}
+
+/// Every frame of `file` as RGBA at `w`×`h`.
+fn rgba_frames(file: &Path, (w, h): (u32, u32)) -> Vec<Vec<u8>> {
+    let r = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(file)
+        .args([
+            "-vf",
+            &format!("scale={w}:{h}"),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-",
+        ])
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    r.stdout
+        .chunks((w * h * 4) as usize)
+        .map(<[u8]>::to_vec)
+        .collect()
+}
+
+/// An RGBA frame over black, in grey.
+fn over_black(f: &[u8]) -> Vec<u8> {
+    f.chunks(4)
+        .map(|p| {
+            let y = 0.299 * p[0] as f64 + 0.587 * p[1] as f64 + 0.114 * p[2] as f64;
+            (y * p[3] as f64 / 255.0).round() as u8
+        })
+        .collect()
+}
+
+/// The mean grey level of `x0..x1` × `y0..y1` of a 320×180 grey frame.
+fn mean(f: &[u8], (x0, x1): (usize, usize), (y0, y1): (usize, usize)) -> f64 {
+    let mut s = 0.0;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            s += f[y * 320 + x] as f64;
+        }
+    }
+    s / ((x1 - x0) * (y1 - y0)) as f64
+}
+
+/// The coded source frame shown in `x` × the whole height, or `None` where nothing of it shows (black).
+fn coded(f: &[u8], x: (usize, usize)) -> Option<i64> {
+    let band = 30;
+    let means: Vec<f64> = (0..6)
+        .map(|b| mean(f, x, (b * band + band / 4, b * band + band - band / 4)))
+        .collect();
+    if means.iter().all(|&m| m < 15.0) {
+        return None;
+    }
+    Some(
+        means
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| **m > 137.0)
+            .map(|(b, _)| 1 << b)
+            .sum(),
+    )
+}
+
+/// The left and right halves' codes of each grey frame.
+fn halves(frames: &[Vec<u8>]) -> Vec<(Option<i64>, Option<i64>)> {
+    frames
+        .iter()
+        .map(|f| (coded(f, (40, 120)), coded(f, (200, 280))))
+        .collect()
+}
+
+/// A plain render of `state` (render_timeline, preview preset), every frame back at 320×180 in grey.
+async fn plain_render(p: &Proj, state: &State) -> Vec<Vec<u8>> {
+    let out = p.dir.join("보통 plain.mp4");
+    let (tx, rx) = mpsc::channel(4096);
+    drop(rx);
+    render_timeline(TimelineRenderReq {
+        project_dir: p.dir.clone(),
+        state: Arc::new(state.clone()),
+        seq_id: p.seq().to_string(),
+        preset: *preset("preview").unwrap(),
+        out_file: out.clone(),
+        chunk_sec: Some(60.0),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+    })
+    .await
+    .unwrap();
+    rgba_frames(&out, (W, H))
+        .iter()
+        .map(|f| over_black(f))
+        .collect()
+}
+
+/// Files in the project's effect cache (names), work folders included.
+fn cache_entries(p: &Proj) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(effects_dir(&p.dir))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn spans(p: &Proj) -> usize {
+    cache_entries(p)
+        .iter()
+        .filter(|n| n.ends_with(".json"))
+        .count()
+}
+
+/// Through an identity effect, every frame of a clip at 1×, 0.25×, on a 1 → 0.25 ramp, reversed (−1×), masked, and
+/// masked at 0.5×, is the frame a plain render of that clip shows on that timeline frame (the mask's half included).
+#[tokio::test(flavor = "multi_thread")]
+async fn pump_frames_match_the_plain_render() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    // The mask covers source frames 16..64: its frame N is source frame N + 16.
+    let mask_file = parity_mask(&p.dir, "마스크 mask.mkv", 48, 16).await;
+    let mut k = asset("k", &mask_file, AssetKind::Video, 48, (320.0, 180.0));
+    k.has_audio = false;
+    k.role = Some("mask".into());
+    k.of = Some("src".into());
+    k.mask_from_sec = Some(16.0 / 30.0);
+    k.mask_to_sec = Some(64.0 / 30.0);
+    p.add_asset(k);
+
+    let mut clips: Vec<ClipItem> = vec![];
+    let mut place = |c: ClipItem| {
+        let start = clips.iter().map(|c| c.start + c.len()).max().unwrap_or(0);
+        let mut c = c;
+        c.start = start;
+        clips.push(c);
+    };
+    place(clip("one", 0, "src", (3, 40)));
+    place(with_speed(
+        clip("quarter", 0, "src", (20, 30)),
+        Keyed::Num(0.25),
+    ));
+    place(with_speed(
+        clip("ramp", 0, "src", (0, 40)),
+        ramp(1.0, 0.25, 30),
+    ));
+    place(with_speed(
+        clip("back", 0, "src", (4, 44)),
+        Keyed::Num(-1.0),
+    ));
+    place(masked(clip("masked", 0, "src", (10, 40)), "k"));
+    place(masked(
+        with_speed(clip("masked slow", 0, "src", (12, 32)), Keyed::Num(0.5)),
+        "k",
+    ));
+    let plain = plain_render(&p, &p.state(&clips)).await;
+    let plain = halves(&plain);
+    let fx: Vec<ClipItem> = clips
+        .iter()
+        .map(|c| with_page(c.clone(), EFFECT, json!({})))
+        .collect();
+    let state = p.state(&fx);
+    let rig = new_rig();
+    let mut bad = vec![];
+    for c in &fx {
+        let f = pump_all(&rig, &p, &state, &c.id).await;
+        assert_eq!((f.first, f.clip_start), (0, c.start));
+        assert_eq!(f.picture, (320.0, 180.0));
+        let got = halves(
+            &rgba_frames(Path::new(&f.file), (W, H))
+                .iter()
+                .map(|f| over_black(f))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(got.len() as i64, c.len(), "{}", c.id);
+        for (k, g) in got.iter().enumerate() {
+            let want = plain[c.start as usize + k];
+            if *g != want {
+                bad.push((c.id.clone(), k, want, *g));
+            }
+        }
+        // The codes are real (not two blank pictures agreeing).
+        assert!(
+            got.iter().any(|g| g.0.is_some() || g.1.is_some()),
+            "{} shows nothing",
+            c.id
+        );
+        let masked = c.mask.is_some();
+        assert_eq!(
+            f.file.ends_with(".mkv"),
+            masked || !nvenc().await,
+            "{}",
+            f.file
+        );
+    }
+    assert!(bad.is_empty(), "(clip, frame, plain, pump): {bad:?}");
+    close(rig).await;
+}
+
+async fn nvenc() -> bool {
+    ovs_media::detect_encoders()
+        .await
+        .unwrap()
+        .available
+        .iter()
+        .any(|e| e == "h264_nvenc")
+}
+
+fn alpha_at(f: &[u8], x: u32, y: u32) -> u8 {
+    f[((y * W + x) * 4 + 3) as usize]
+}
+
+/// Transparency survives the page and the cache (`utvideo`): a masked clip keeps alpha 0 where its mask is black, a
+/// portrait picture in the landscape frame keeps its margins clear, and a VP9 source with alpha keeps its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn transparency_survives_the_pump() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    // A mask whose left half is white, the whole time.
+    let mask_file = p.dir.join("왼쪽 mask.mkv");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=320x180:r=30,format=gray,geq=lum='if(lt(X,160),255,0)'",
+            "-frames:v",
+            "64",
+            "-c:v",
+            "ffv1",
+        ],
+        &mask_file,
+    )
+    .await;
+    let mut k = asset(
+        "k",
+        &mask_file.to_string_lossy(),
+        AssetKind::Video,
+        64,
+        (320.0, 180.0),
+    );
+    k.has_audio = false;
+    k.role = Some("mask".into());
+    k.of = Some("src".into());
+    k.mask_from_sec = Some(0.0);
+    p.add_asset(k);
+    // A portrait picture (90×160) and a VP9 picture with alpha (left half clear).
+    let tall = p.dir.join("세로 tall.mkv");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=90x160:r=30",
+            "-frames:v",
+            "20",
+            "-c:v",
+            "ffv1",
+        ],
+        &tall,
+    )
+    .await;
+    let mut t = asset(
+        "tall",
+        &tall.to_string_lossy(),
+        AssetKind::Video,
+        20,
+        (90.0, 160.0),
+    );
+    t.has_audio = false;
+    p.add_asset(t);
+    let vp9 = p.dir.join("투명 alpha.webm");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=320x180:r=30,format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lt(X,160),0,255)'",
+            "-frames:v",
+            "20",
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuva420p",
+            "-auto-alt-ref",
+            "0",
+        ],
+        &vp9,
+    )
+    .await;
+    let mut v = asset(
+        "vp9",
+        &vp9.to_string_lossy(),
+        AssetKind::Video,
+        20,
+        (320.0, 180.0),
+    );
+    v.has_audio = false;
+    v.alpha = Some(true);
+    p.add_asset(v);
+    let clips = vec![
+        with_page(
+            masked(clip("masked", 0, "src", (0, 20)), "k"),
+            EFFECT,
+            json!({}),
+        ),
+        with_page(clip("tall", 20, "tall", (0, 20)), EFFECT, json!({})),
+        with_page(clip("vp9", 40, "vp9", (0, 20)), EFFECT, json!({})),
+    ];
+    let state = p.state(&clips);
+    let rig = new_rig();
+
+    let m = pump_all(&rig, &p, &state, "masked").await;
+    assert!(m.file.ends_with(".mkv"), "{}", m.file);
+    for f in rgba_frames(Path::new(&m.file), (W, H)) {
+        assert_eq!((alpha_at(&f, 80, 90), alpha_at(&f, 240, 90)), (255, 0));
+    }
+
+    let t = pump_all(&rig, &p, &state, "tall").await;
+    assert!(t.file.ends_with(".mkv"), "{}", t.file);
+    assert_eq!(t.picture, (90.0, 160.0));
+    // 90×160 fitted into 320×180 is 101×180 in the middle: x 109..210.
+    for f in rgba_frames(Path::new(&t.file), (W, H)) {
+        assert_eq!(
+            (
+                alpha_at(&f, 20, 90),
+                alpha_at(&f, 105, 90),
+                alpha_at(&f, 160, 90),
+                alpha_at(&f, 214, 90),
+                alpha_at(&f, 300, 90)
+            ),
+            (0, 0, 255, 0, 0)
+        );
+    }
+
+    let a = pump_all(&rig, &p, &state, "vp9").await;
+    assert!(a.file.ends_with(".mkv"), "{}", a.file);
+    for f in rgba_frames(Path::new(&a.file), (W, H)) {
+        assert_eq!((alpha_at(&f, 60, 90), alpha_at(&f, 260, 90)), (0, 255));
+    }
+    close(rig).await;
+}
+
+/// A clip whose result cannot be transparent is kept with NVENC (`.mp4`, H.264) where there is one.
+#[tokio::test(flavor = "multi_thread")]
+async fn nvenc_when_nothing_is_transparent() {
+    if !nvenc().await {
+        eprintln!("no NVENC on this PC: nvenc_when_nothing_is_transparent skipped");
+        return;
+    }
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(clip("c", 0, "src", (0, 20)), EFFECT, json!({}))]);
+    let rig = new_rig();
+    let f = pump_all(&rig, &p, &state, "c").await;
+    assert!(f.file.ends_with(".mp4"), "{}", f.file);
+    let probe = ovs_media::probe(Path::new(&f.file)).await.unwrap();
+    assert_eq!(probe.width, Some(W));
+    let r = std::process::Command::new(ovs_media::ffprobe_path().unwrap())
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries"])
+        .args(["stream=codec_name", "-of", "csv=p=0"])
+        .arg(&f.file)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&r.stdout).trim(), "h264");
+    close(rig).await;
+}
+
+/// Frames 10..20 of a ramp clip come from the span 0..60 already made (no page opened, no frame drawn); 50..70 is
+/// not inside it and is made, and its first frames are the big span's frames 50..60 (a span decodes as the whole).
+#[tokio::test(flavor = "multi_thread")]
+async fn covering_span_is_reused() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let c = with_page(
+        with_speed(clip("ramp", 12, "src", (0, 40)), ramp(1.0, 0.25, 30)),
+        EFFECT,
+        json!({}),
+    );
+    assert!(c.len() >= 70, "{}", c.len());
+    let state = p.state(std::slice::from_ref(&c));
+    let rig = new_rig();
+    let go = |span| {
+        pump(
+            &rig,
+            &p,
+            &state,
+            "ramp",
+            Some(span),
+            2,
+            CancellationToken::new(),
+            None,
+        )
+    };
+    let big = go((0, 60)).await.unwrap();
+    let (opened, drawn) = (rig.workers_opened(), rig.frames_drawn());
+    assert_eq!(drawn, 60);
+    let inside = go((10, 20)).await.unwrap();
+    assert_eq!(inside, big, "the span inside is read from the big one");
+    assert_eq!((rig.workers_opened(), rig.frames_drawn()), (opened, drawn));
+    assert_eq!(spans(&p), 1);
+    let past = go((50, 70)).await.unwrap();
+    assert_ne!(past.file, big.file);
+    assert_eq!((past.first, rig.frames_drawn()), (50, drawn + 20));
+    assert_eq!(rig.workers_opened(), opened, "the chain's workers are kept");
+    assert_eq!(spans(&p), 2);
+    let a = rgba_frames(Path::new(&big.file), (W, H));
+    let b = rgba_frames(Path::new(&past.file), (W, H));
+    let codes = |fs: &[Vec<u8>]| -> Vec<Option<i64>> {
+        fs.iter()
+            .map(|f| coded(&over_black(f), (120, 200)))
+            .collect()
+    };
+    assert_eq!(codes(&a[50..60]), codes(&b[..10]));
+    close(rig).await;
+}
+
+/// A reversed clip's span is found again after a render used its reversed intermediate (which touches the file).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reversed_clip_is_reused_after_its_intermediate_is_touched() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let c = with_page(
+        with_speed(clip("back", 0, "src", (0, 20)), Keyed::Num(-1.0)),
+        EFFECT,
+        json!({}),
+    );
+    let state = p.state(std::slice::from_ref(&c));
+    let rig = new_rig();
+    let first = pump_all(&rig, &p, &state, "back").await;
+    let drawn = rig.frames_drawn();
+    // Made again from the cache by the next span: its file is touched.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let again = pump_all(&rig, &p, &state, "back").await;
+    assert_eq!(again, first);
+    assert_eq!(rig.frames_drawn(), drawn);
+    close(rig).await;
+}
+
+const SCALE: &str =
+    "void main() { vec4 c = texture(ovs_input, ovs_uv); ovs_color = vec4(c.rgb * amount, c.a); }";
+
+/// Two clips with the same effect; a setting changed on one makes one new span, and the other is read from the cache.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setting_change_renders_only_that_clip() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let settings = json!([{"name": "amount", "kind": "number", "min": 0, "max": 1, "default": 1}]);
+    std::fs::write(
+        p.dir.join("effects/scale.html"),
+        shader_page("Scale", settings, SCALE),
+    )
+    .unwrap();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let a = |amount: f64| {
+        vec![
+            with_page(
+                clip("a", 0, "src", (0, 15)),
+                "effects/scale.html",
+                json!({"amount": 1}),
+            ),
+            with_page(
+                clip("b", 15, "src", (20, 35)),
+                "effects/scale.html",
+                json!({"amount": amount}),
+            ),
+        ]
+    };
+    let rig = new_rig();
+    let first = p.state(&a(1.0));
+    let fa = pump_all(&rig, &p, &first, "a").await;
+    let fb = pump_all(&rig, &p, &first, "b").await;
+    assert_eq!((spans(&p), rig.frames_drawn()), (2, 30));
+    let second = p.state(&a(0.5));
+    let ga = pump_all(&rig, &p, &second, "a").await;
+    let gb = pump_all(&rig, &p, &second, "b").await;
+    assert_eq!(
+        ga, fa,
+        "the clip whose setting stayed is read from the cache"
+    );
+    assert_ne!(gb.file, fb.file);
+    assert_eq!((spans(&p), rig.frames_drawn()), (3, 45));
+    // The new span is the darker one.
+    let lit = |f: &EffectFile| {
+        let fr = rgba_frames(Path::new(&f.file), (W, H));
+        mean(&over_black(&fr[0]), (0, 320), (0, 180))
+    };
+    let (before, after) = (lit(&fb), lit(&gb));
+    assert!((after / before - 0.5).abs() < 0.05, "{before} -> {after}");
+    close(rig).await;
+}
+
+/// Waits (up to five seconds: a killed ffmpeg may hold its file a moment on Windows) until the cache folder holds
+/// nothing.
+async fn cache_empties(p: &Proj) -> Vec<String> {
+    for _ in 0..100 {
+        if cache_entries(p).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    cache_entries(p)
+}
+
+/// A span cancelled while it is drawn ends `Cancelled` and leaves no file (no span, no temp file, no work folder).
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_leaves_no_file() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(clip("c", 0, "src", (0, 64)), EFFECT, json!({}))]);
+    let rig = new_rig();
+    let cancel = CancellationToken::new();
+    let c2 = cancel.clone();
+    let r = pump(
+        &rig,
+        &p,
+        &state,
+        "c",
+        None,
+        2,
+        cancel,
+        Some(Box::new(move |f| {
+            if f > 0.0 {
+                c2.cancel();
+            }
+        })),
+    )
+    .await;
+    assert!(matches!(r, Err(RenderError::Cancelled)), "{r:?}");
+    assert!(rig.frames_drawn() > 0 && rig.frames_drawn() < 64);
+    assert_eq!(cache_empties(&p).await, Vec::<String>::new());
+    close(rig).await;
+}
+
+/// An effect that throws on clip frame 5 fails the span naming the effect and the frame, and leaves no file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_effect_leaves_no_file() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let page = format!(
+        "{}\n<!doctype html><html><head></head><body><script>\nconst ctx = ovs.output.getContext('2d')\novs.onFrame((f) => {{ if (f === 5) throw new Error('broken on purpose'); ctx.clearRect(0, 0, ovs.output.width, ovs.output.height); ctx.drawImage(ovs.input, 0, 0) }})\n</script></body></html>\n",
+        header("Broken", json!([]), false)
+    );
+    std::fs::write(p.dir.join("effects/깨짐 broken.html"), page).unwrap();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(
+        clip("c", 0, "src", (0, 30)),
+        "effects/깨짐 broken.html",
+        json!({}),
+    )]);
+    let rig = new_rig();
+    let r = pump(
+        &rig,
+        &p,
+        &state,
+        "c",
+        None,
+        2,
+        CancellationToken::new(),
+        None,
+    )
+    .await;
+    match r {
+        Err(RenderError::Effect {
+            path,
+            frame,
+            message,
+        }) => {
+            assert_eq!(path, "effects/깨짐 broken.html");
+            assert_eq!(frame, Some(5));
+            assert!(message.contains("broken on purpose"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(cache_empties(&p).await, Vec::<String>::new());
+    close(rig).await;
+}
+
+/// How many pages render at once follows the measured limits (Task 1 and 7).
+#[test]
+fn effect_pages_follow_the_measured_limits() {
+    const GB: u64 = 1 << 30;
+    assert_eq!(effect_pages_for(32, Some(64 * GB), 1920, 1080), 6);
+    assert_eq!(effect_pages_for(32, Some(64 * GB), 3840, 2160), 4);
+    assert_eq!(effect_pages_for(8, Some(64 * GB), 1920, 1080), 2);
+    assert_eq!(effect_pages_for(32, Some(4 * GB), 3840, 2160), 2);
+    assert_eq!(effect_pages_for(32, None, 1920, 1080), 2);
+    assert_eq!(effect_pages_for(0, Some(0), 1920, 1080), 1);
+}
+
+fn set_age(file: &Path, secs: u64) {
+    let f = std::fs::OpenOptions::new().write(true).open(file).unwrap();
+    f.set_modified(SystemTime::now() - Duration::from_secs(secs))
+        .unwrap();
+}
+
+/// Pruning keeps the spans of clips still on a sequence and the most recently used that fit, drops the oldest past
+/// the cap (picture and `.json` together), leaves young files, files being written and work folders alone, and does
+/// nothing while a render is live.
+#[tokio::test]
+async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
+    let tmp = TempDir::new();
+    let project = tmp.0.join("정리 prune");
+    let dir = effects_dir(&project);
+    std::fs::create_dir_all(dir.join(".pump-1-0000")).unwrap();
+    let key = |c: char| c.to_string().repeat(64);
+    // (key, span, ext, bytes, age in seconds)
+    let files = [
+        (key('a'), "0-30", "mkv", 400, 5000),
+        (key('b'), "0-30", "mkv", 400, 4000),
+        (key('c'), "0-30", "mp4", 400, 3000),
+        (key('d'), "0-30", "mp4", 400, 2000),
+        (key('e'), "0-30", "mkv", 400, 30),
+    ];
+    for (k, span, ext, bytes, age) in &files {
+        for (e, n) in [(*ext, *bytes), ("json", 10)] {
+            let f = dir.join(format!("{k}-{span}.{e}"));
+            std::fs::write(&f, vec![0u8; n]).unwrap();
+            set_age(&f, *age);
+        }
+    }
+    // A picture without its `.json`, old; and a file being written.
+    let lone = dir.join(format!("{}-0-9.mkv", key('f')));
+    std::fs::write(&lone, b"x").unwrap();
+    set_age(&lone, 9000);
+    let part = dir.join(format!("{}-0-9.part-1-00000000.mkv", key('g')));
+    std::fs::write(&part, b"x").unwrap();
+    set_age(&part, 9000);
+    let in_use: HashSet<String> = [key('a')].into();
+
+    // A live render: nothing goes.
+    prune_effect_cache(&project, &in_use, true).await;
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 13);
+
+    // Room for two spans (820 bytes): the newest two not in use (e, d) stay; c and b go; a is in use; e is young.
+    prune_effect_files(&dir, &in_use, 820, Duration::from_secs(60));
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    let mut want: Vec<String> = vec![
+        ".pump-1-0000".into(),
+        part.file_name().unwrap().to_string_lossy().into_owned(),
+    ];
+    for (k, span, ext, _, _) in &files {
+        if ["a", "d", "e"].contains(&&k[..1]) {
+            want.push(format!("{k}-{span}.{ext}"));
+            want.push(format!("{k}-{span}.json"));
+        }
+    }
+    want.sort();
+    assert_eq!(left, want);
+}

@@ -7,7 +7,7 @@ mod render_scene;
 pub(crate) mod sandbox;
 
 pub use browser::{
-    SceneBrowser, chrome_path, chrome_platform, resolve_chrome, system_chrome_paths,
+    SceneBrowser, chrome_path, chrome_platform, resolve_chrome, scene_gpu, system_chrome_paths,
 };
 pub use bundle::{
     SCENE_LIBS, SceneBundle, at_head_start, bundle_scene, esbuild_path, import_map, resolve_esbuild,

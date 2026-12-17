@@ -10,11 +10,21 @@
 //!   naming the effect and the frame) out. Frames go through the scene proxy, never straight to loopback (Chrome's
 //!   Local Network Access blocks that).
 //! - `serve`: the host page and the effect pages with the effect runtime put first, under the scene origin.
+//! - [`effect_span`] (`pump`): a span of a clip decoded as the graph decodes it, drawn through its chain by several
+//!   workers, and kept in the effect cache (`cache`: one file per clip span, reused while a cached span holds the
+//!   frames asked for; [`prune_effect_cache`]).
+mod cache;
+mod pump;
 mod recover;
 mod serve;
 mod transport;
 mod worker;
 
+pub use cache::{
+    EFFECT_CACHE_BYTES, EffectFile, EffectKey, covering, effect_key, effects_dir, page_hash,
+    prune_effect_cache, prune_effect_files,
+};
+pub use pump::{EffectRig, EffectSpanReq, SpanProgress, effect_span, effect_span_key};
 pub use serve::{EFFECT_HOST_URL, effect_page_url};
 pub use transport::{MAX_FRAME_BYTES, Socket, Transport};
 pub use worker::{EffectWorker, effect_pages_for};
