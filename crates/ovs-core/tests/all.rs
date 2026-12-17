@@ -27,6 +27,7 @@ mod controls_guides;
 mod controls_routes;
 mod crash_hook;
 mod dev;
+mod effects;
 mod engine;
 mod export_otio;
 mod ffmpeg_install;

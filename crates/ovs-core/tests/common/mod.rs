@@ -247,6 +247,8 @@ pub struct Boot {
     pub models: Option<std::sync::Arc<ovs_core::models::Models>>,
     /// Reads Hugging Face with a bearer (default: real HTTPS).
     pub fetch: Option<std::sync::Arc<dyn ovs_core::agent_install::Fetch>>,
+    /// OVS's playbooks folder (built-in effects; default the workspace's).
+    pub playbooks: Option<PathBuf>,
 }
 
 impl Core {
@@ -278,6 +280,7 @@ impl Core {
             crash_reports: false,
             models: b.models,
             fetch: b.fetch,
+            playbooks: b.playbooks,
         })
         .await
         .unwrap();

@@ -30,6 +30,8 @@ export const ACCOUNT_EVENT = 'ovs:account'
 export const LOOKS_EVENT = 'ovs:looks'
 /** Window event: the user's techniques changed (a `techniques` core event); Generate and Settings read them again. */
 export const TECHNIQUES_EVENT = 'ovs:techniques'
+/** Window event: the effects to choose from changed (an `effects` core event); whoever lists them reads them again. */
+export const EFFECTS_EVENT = 'ovs:effects'
 /** The codes of a download Hugging Face refused for want of the account (connect, connect again, accept the terms,
  *  a token that cannot read gated models): connecting makes those answers stale. */
 export const ACCOUNT_REFUSALS = ['NeedsAccount', 'AcceptTerms', 'NoGatedAccess']
@@ -228,6 +230,10 @@ export type CoreEvent =
   | { type: 'account'; provider: string; signIn?: string; account: unknown; error?: { code: string; message: string } }
   /** A scene file was written: a preview showing it reloads it. */
   | { type: 'scene'; src: string; version: string }
+  /** The effects to choose from changed (an effect page written or copied in, an effect kept or removed). */
+  | { type: 'effects' }
+  /** A file of an effect page was written or changed on disk (`path`: `effects/…`): a preview running it reloads. */
+  | { type: 'effect'; path: string; version: string }
   /** The recording changed (or none), and whether a recorder (the desktop app's) is connected. */
   | { type: 'recording'; recording: unknown; recorder: boolean }
   /** A recording that waited for its project (saved while that project was not open) was added to it. */
@@ -885,6 +891,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             // A technique was saved, renamed or removed (an agent, Settings, another window): read again.
             window.dispatchEvent(new Event(TECHNIQUES_EVENT))
             return
+          case 'effects':
+            // An effect page was written or copied in, an effect kept or removed: whoever lists them reads again.
+            window.dispatchEvent(new Event(EFFECTS_EVENT))
+            return
+          case 'effect':
+            return // the effect preview (stage 3, Task 13) reloads the effect it runs
           case 'styles': {
             // Saved, edited, renamed, imported or removed (anyone): read again; whoever shows the styles follows the
             // store. An agent's change is told in a toast naming the style the event names (`style`, `what`), with

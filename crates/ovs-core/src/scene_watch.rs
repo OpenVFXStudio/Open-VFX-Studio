@@ -1,11 +1,14 @@
-//! Tells the studio when a scene file of the open project changes on disk, however it changed: `write_scene`, an
-//! agent's own file tools, a text editor. Each change is a `scene` event (`src`, `version`), so the preview reloads
-//! that scene (a folder scene's file reloads the folder's scene, `store.ts`). The render needs no event: its cache
-//! keys on the scene's content and checks the files it loaded (`ovs-render`'s `render_scene`).
+//! Tells the studio when a scene or effect file of the open project changes on disk, however it changed:
+//! `write_scene` or `write_effect`, an agent's own file tools, a text editor. Each change under `scenes/` is a `scene`
+//! event (`src`, `version`), so the preview reloads that scene (a folder scene's file reloads the folder's scene,
+//! `store.ts`); each change under `effects/` an `effect` event (`path`, `version`), so a preview running that effect
+//! reloads it. The render needs no event: its cache keys on the scene's content and checks the files it loaded
+//! (`ovs-render`'s `render_scene`), and on each effect page's content.
 //!
-//! The `scenes/` folder is polled (sizes and modification times, every [`INTERVAL`]) rather than watched with OS
-//! notifications: it holds a few small text files, polling needs no new dependency, and it sees files replaced by a
-//! rename (how editors and `write_scene` save) and folders that report changes late (synced or network drives).
+//! The `scenes/` and `effects/` folders are polled (sizes and modification times, every [`INTERVAL`]) rather than
+//! watched with OS notifications: they hold a few small text files, polling needs no new dependency, and it sees
+//! files replaced by a rename (how editors and `write_scene` save) and folders that report changes late (synced or
+//! network drives).
 //! A file's `version` comes from its path, size and modification time, so `write_scene` and the poll name the same
 //! version for one write and the preview reloads once.
 use std::collections::BTreeMap;
@@ -18,10 +21,11 @@ use tokio_util::sync::CancellationToken;
 use crate::events::CoreEvent;
 use crate::service::ProjectService;
 
-/// How often `scenes/` is looked at.
+/// How often `scenes/` and `effects/` are looked at.
 pub const INTERVAL: Duration = Duration::from_millis(500);
 
-/// The version of a scene file as it is on disk now (`rel`: project-relative, `scenes/…`); `None` when it is gone.
+/// The version of a scene or effect file as it is on disk now (`rel`: project-relative, `scenes/…` or `effects/…`);
+/// `None` when it is gone.
 pub fn version_of(project: &Path, rel: &str) -> Option<String> {
     let stamp = ovs_render::scene::file_stamp(&project.join(rel))?;
     Some(version(rel, &stamp))
@@ -31,8 +35,9 @@ fn version(rel: &str, stamp: &str) -> String {
     ovs_render::scene::sha(&[rel.as_bytes(), stamp.as_bytes()])[..16].to_string()
 }
 
-/// Every file under `<project>/scenes/` (project-relative, `/`-separated) with its stamp; `node_modules` and
-/// `write_scene`'s temporary files left out. Blocking.
+/// Every file under `<project>/scenes/` and `<project>/effects/` (project-relative, `/`-separated) with its stamp;
+/// `node_modules` and temporary files and folders (`write_scene`'s, `write_effect`'s, an effect copy's) left out.
+/// Blocking.
 fn scan(project: &Path) -> BTreeMap<String, String> {
     fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, String>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -43,12 +48,12 @@ fn scan(project: &Path) -> BTreeMap<String, String> {
             let path = e.path();
             let r = format!("{rel}/{name}");
             match e.file_type() {
+                Ok(_) if name.ends_with(".tmp") => {}
                 Ok(t) if t.is_dir() => {
                     if name != "node_modules" {
                         walk(&path, &r, out);
                     }
                 }
-                Ok(_) if name.ends_with(".tmp") => {}
                 Ok(_) => {
                     if let Some(s) = ovs_render::scene::file_stamp(&path) {
                         out.insert(r, s);
@@ -60,31 +65,41 @@ fn scan(project: &Path) -> BTreeMap<String, String> {
     }
     let mut out = BTreeMap::new();
     walk(&project.join("scenes"), "scenes", &mut out);
+    walk(&project.join("effects"), "effects", &mut out);
     out
 }
 
-/// The `scene` events between two looks at `scenes/`: files added or changed, and files gone.
+/// The event of a change of file `rel`: `effect` under `effects/`, else `scene`.
+fn event(rel: &str, version: String) -> CoreEvent {
+    if rel.starts_with("effects/") {
+        CoreEvent::Effect {
+            path: rel.to_string(),
+            version,
+        }
+    } else {
+        CoreEvent::Scene {
+            src: rel.to_string(),
+            version,
+        }
+    }
+}
+
+/// The events between two looks at `scenes/` and `effects/`: files added or changed, and files gone.
 fn changes(before: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> Vec<CoreEvent> {
     let mut out = Vec::new();
     for (rel, stamp) in now {
         if before.get(rel) != Some(stamp) {
-            out.push(CoreEvent::Scene {
-                src: rel.clone(),
-                version: version(rel, stamp),
-            });
+            out.push(event(rel, version(rel, stamp)));
         }
     }
     for rel in before.keys().filter(|r| !now.contains_key(*r)) {
-        out.push(CoreEvent::Scene {
-            src: rel.clone(),
-            version: version(rel, "gone"),
-        });
+        out.push(event(rel, version(rel, "gone")));
     }
     out
 }
 
-/// Polls the open project's `scenes/` until `stop` (or the service is dropped). The first look at a project (when
-/// it opens) only notes what is there.
+/// Polls the open project's `scenes/` and `effects/` until `stop` (or the service is dropped). The first look at a
+/// project (when it opens) only notes what is there.
 pub fn start(svc: &Arc<ProjectService>, stop: CancellationToken) {
     let svc = Arc::downgrade(svc);
     tokio::spawn(async move {
@@ -195,6 +210,31 @@ mod tests {
             ))
         );
         assert_eq!(version_of(&t, "scenes/none.html"), None);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn effect_files_are_scanned_and_their_changes_are_effect_events() {
+        let t =
+            std::env::temp_dir().join(format!("ovs-effect-watch-{}", crate::jobs::random_uuid()));
+        let fx = t.join("effects");
+        std::fs::create_dir_all(fx.join("물결")).unwrap();
+        std::fs::create_dir_all(fx.join(".copy-1.tmp")).unwrap();
+        std::fs::write(fx.join("글리치 효과.html"), "a").unwrap();
+        std::fs::write(fx.join("물결").join("index.html"), "b").unwrap();
+        std::fs::write(fx.join(".copy-1.tmp").join("index.html"), "c").unwrap();
+        let found: Vec<String> = scan(&t).into_keys().collect();
+        assert_eq!(
+            found,
+            ["effects/글리치 효과.html", "effects/물결/index.html"]
+        );
+        let before = map(&[("effects/a.html", "1:1"), ("scenes/s.html", "1:1")]);
+        let now = map(&[("effects/a.html", "1:2"), ("scenes/s.html", "1:2")]);
+        let e = changes(&before, &now);
+        assert!(
+            matches!(&e[0], CoreEvent::Effect { path, version: v } if path == "effects/a.html" && *v == version("effects/a.html", "1:2"))
+        );
+        assert!(matches!(&e[1], CoreEvent::Scene { src, .. } if src == "scenes/s.html"));
         let _ = std::fs::remove_dir_all(&t);
     }
 }

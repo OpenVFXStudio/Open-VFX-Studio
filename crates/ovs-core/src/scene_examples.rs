@@ -18,8 +18,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/scene-examples/{name}", get(one_route))
 }
 
-/// `<playbooks>/scenes`, where the shipped (or, in development, the workspace's) playbooks are.
-pub fn examples_dir() -> PathBuf {
+/// The playbooks folder: shipped beside the binary as `playbooks/`, in development the workspace's.
+pub fn playbooks_dir() -> PathBuf {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(Path::to_path_buf));
@@ -31,7 +31,11 @@ pub fn examples_dir() -> PathBuf {
         |p| p.is_dir(),
         ovs_media::platform::workspace_root_from,
     )
-    .join("scenes")
+}
+
+/// `<playbooks>/scenes`, the example scenes.
+pub fn examples_dir() -> PathBuf {
+    playbooks_dir().join("scenes")
 }
 
 /// The example's main file: the file itself, or a folder's `index.html`.

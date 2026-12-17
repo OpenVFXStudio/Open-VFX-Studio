@@ -20,6 +20,7 @@ pub mod comments;
 pub mod controls;
 pub mod crash;
 pub mod dev;
+pub mod effects;
 pub mod errors;
 pub mod events;
 pub mod export_otio;

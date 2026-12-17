@@ -99,6 +99,16 @@ pub enum CoreEvent {
         src: String,
         version: String,
     },
+    /// The effects to choose from changed (an effect page written or copied into the project, an effect kept or a
+    /// kept one removed): the studio reads `GET /api/effects` again.
+    Effects {},
+    /// A file of an effect page was written, changed on disk or removed (`path` project-relative, e.g.
+    /// `effects/glow.html` or `effects/glow/main.js`; `write_effect` or `scene_watch`); `version` changes with the
+    /// file, so a preview running that effect reloads it.
+    Effect {
+        path: String,
+        version: String,
+    },
     /// The account with another service changed (`provider`: `huggingface`): a sign-in ended, a token was saved, the
     /// account was disconnected, or a check found it changed. `sign_in` (only when a sign-in ended): `connected` |
     /// `failed` | `timedOut`; `account`: the account as `GET /api/accounts/<provider>` answers it; `error`:

@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::pipelines::router())
         .merge(crate::presets_route::router())
         .merge(crate::techniques::router())
+        .merge(crate::effects::router())
         .merge(crate::styles::router())
         .merge(crate::scene_packages::router())
         .merge(crate::scene_examples::router())

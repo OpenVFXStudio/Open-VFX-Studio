@@ -61,6 +61,8 @@ pub struct CoreOpts {
     pub models: Option<Arc<crate::models::Models>>,
     /// Authenticated reads of Hugging Face (the account check); `None` = real HTTPS. Tests pass a fake.
     pub fetch: Option<Arc<dyn crate::agent_install::Fetch>>,
+    /// OVS's playbooks (built-in effects, example scenes); `None` = [`crate::scene_examples::playbooks_dir`].
+    pub playbooks: Option<PathBuf>,
 }
 
 impl Default for CoreOpts {
@@ -78,6 +80,7 @@ impl Default for CoreOpts {
             crash_reports: false,
             models: None,
             fetch: None,
+            playbooks: None,
         }
     }
 }
@@ -125,6 +128,8 @@ pub struct AppState {
     pub recording: Arc<crate::recording::RecorderHub>,
     /// Cancelled on shutdown: closes WS clients.
     pub shutdown: CancellationToken,
+    /// OVS's playbooks folder (built-in effects).
+    pub playbooks: PathBuf,
     /// The app's own router, once built: chains call tools through it, in process.
     pub router: Arc<std::sync::OnceLock<Router>>,
 }
@@ -244,6 +249,10 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         .clone()
         .unwrap_or_else(crate::session::ovs_home);
     let studio_dist = opts.studio_dist.clone().unwrap_or_else(resolve_studio_dist);
+    let playbooks = opts
+        .playbooks
+        .clone()
+        .unwrap_or_else(crate::scene_examples::playbooks_dir);
     // Reports earlier cores that died, then marks this one as running (see crash.rs).
     let h = home.clone();
     let crash = Arc::new(
@@ -356,6 +365,7 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         vfx: Arc::new(crate::vfx::Vfx::default()),
         recording: recording.clone(),
         shutdown: stop.clone(),
+        playbooks,
         router: Arc::new(std::sync::OnceLock::new()),
     };
     let own = state.router.clone();
