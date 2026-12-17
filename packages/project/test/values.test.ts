@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createProject, DEFAULT_TRANSFORM } from '../src/index.js'
 import { itemKeyFrame, itemTimelineFrame, resolveTimeline } from '../src/resolve.js'
 import type { Layer } from '../src/resolve.js'
-import { layerValuesAt, NEUTRAL } from '../src/values.js'
+import { clipValuesAt, layerValuesAt, NEUTRAL } from '../src/values.js'
 
 const FX = (over: Record<string, unknown>) => ({ id: 'e1', effect: 'shake', on: true, settings: { at: 0, length: 10, strength: 1 }, channels: {}, ...over })
 
@@ -102,5 +102,23 @@ describe('layerValuesAt', () => {
     expect(itemTimelineFrame({ type: 'scene', start: 50, in: 4 } as never, 11)).toBe(57)
     const clip = { type: 'clip', start: 100, in: 30 } as never
     expect(itemTimelineFrame(clip, itemKeyFrame(clip, 12))).toBe(112)
+  })
+})
+
+describe('clipValuesAt', () => {
+  it('reads a clip at its own key time with the effects that are on (as the Rust clip_values_at)', () => {
+    // At timeline 10 from source frame 20, keyed x, shaken (on) and pushed in (off).
+    const clip = {
+      id: 'c', type: 'clip', start: 10, version: 1, asset: 'a', in: 20, out: 80, volumeDb: 0,
+      transform: { x: { keys: [{ f: 20, v: 0 }, { f: 40, v: 100 }] }, y: 0, scale: 2, rotation: 0, opacity: 1, scaleX: 1.5 },
+      effects: [
+        FX({ channels: { x: [{ f: 20, v: 4 }, { f: 30, v: -4 }], y: [{ f: 20, v: -2 }, { f: 30, v: 2 }] } }),
+        FX({ id: 'e2', effect: 'pushIn', on: false, channels: { scale: [{ f: 20, v: 1 }, { f: 30, v: 3 }] } }),
+      ],
+    } as never
+    const v = clipValuesAt(clip, 20)
+    expect([v.x, v.y, v.scale, v.scaleX]).toEqual([46, 2, 2, 1.5])
+    const w = clipValuesAt(clip, 10)
+    expect([w.x, w.y]).toEqual([4, -2])
   })
 })

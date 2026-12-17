@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
-use ovs_project::{Actor, AssetKind, ClipItem, Item, State, Transform};
+use ovs_project::{Actor, AssetKind, ClipItem, Item, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -114,15 +114,20 @@ pub struct Found {
 }
 
 impl Found {
-    /// Source seconds of a timeline time on this clip (clamped to the clip); none = its middle.
-    pub fn source_sec(&self, at_sec: Option<f64>) -> f64 {
+    /// The timeline frame of a timeline time on this clip (clamped to the clip); none = its middle.
+    fn frame_at(&self, at_sec: Option<f64>) -> i64 {
         let c = &self.clip;
         let len = c.out - c.r#in;
         let frame = at_sec
             .map(|s| (s * self.fps).round() as i64)
             .unwrap_or(c.start + len / 2);
-        let f = frame.clamp(c.start, c.start + len - 1);
-        (c.r#in + f - c.start) as f64 / self.fps
+        frame.clamp(c.start, c.start + len - 1)
+    }
+
+    /// Source seconds of a timeline time on this clip (clamped to the clip); none = its middle.
+    pub fn source_sec(&self, at_sec: Option<f64>) -> f64 {
+        let c = &self.clip;
+        (c.r#in + self.frame_at(at_sec) - c.start) as f64 / self.fps
     }
 
     /// The source seconds a mask of this clip covers.
@@ -136,18 +141,19 @@ impl Found {
         (from, to)
     }
 
-    /// The clip's placement at a timeline time (none = its middle), as plain numbers: a keyed number is read at the
-    /// clip's own key frame of that moment (source frames), so a point picked on a moving picture lands on it.
-    fn transform_at(&self, at_sec: Option<f64>) -> Transform {
-        let key_frame = (self.source_sec(at_sec) * self.fps).round();
+    /// The clip's placement at a timeline time (none = its middle): its values at that frame as the preview and the
+    /// render draw it (keys, preset channels, width/height scale, anchor, crop) and its flips, so a point picked on a
+    /// moving, shaken or flipped picture lands on it.
+    fn place_at(&self, at_sec: Option<f64>) -> geometry::Place {
         let t = &self.clip.transform;
-        Transform::plain(
-            t.x.at(key_frame),
-            t.y.at(key_frame),
-            t.scale.at(key_frame),
-            t.rotation.at(key_frame),
-            t.opacity.at(key_frame),
-        )
+        geometry::Place {
+            v: ovs_render::compose::values::clip_values_at(
+                &self.clip,
+                self.frame_at(at_sec) as f64,
+            ),
+            flip_x: t.flip_x == Some(true),
+            flip_y: t.flip_y == Some(true),
+        }
     }
 }
 
@@ -217,7 +223,7 @@ pub fn resolve_target(
     target: Option<&Target>,
     at_sec: Option<f64>,
 ) -> ApiResult<Hint> {
-    let (t, out, src) = (f.transform_at(at_sec), f.out_size, f.src_size);
+    let (t, out, src) = (f.place_at(at_sec), f.out_size, f.src_size);
     let mut h = Hint {
         at_sec: f.source_sec(at_sec),
         ..Default::default()
@@ -246,9 +252,12 @@ pub fn resolve_target(
             let r = c.region.as_ref().ok_or_else(|| {
                 ApiError::invalid(format!("comment {comment} has no box drawn on the frame"))
             })?;
-            h.at_sec = f.source_sec(Some(c.at as f64 / f.fps));
+            // The box was drawn on the comment's frame: the clip is placed as it was there.
+            let when = Some(c.at as f64 / f.fps);
+            h.at_sec = f.source_sec(when);
             h.r#box = Some(
-                geometry::box_to_source((r.x, r.y, r.w, r.h), &t, out, src).ok_or_else(outside)?,
+                geometry::box_to_source((r.x, r.y, r.w, r.h), &f.place_at(when), out, src)
+                    .ok_or_else(outside)?,
             );
         }
     }
@@ -724,7 +733,7 @@ pub async fn find(
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => (w, h),
         _ => f.src_size,
     };
-    let (t, out) = (f.transform_at(at_sec), f.out_size);
+    let (t, out) = (f.place_at(at_sec), f.out_size);
     let objects: Vec<Value> = r["objects"]
         .as_array()
         .into_iter()
@@ -852,5 +861,69 @@ mod tests {
         assert_eq!(super::base64(b"Ma"), "TWE=");
         assert_eq!(super::base64(b"M"), "TQ==");
         assert_eq!(super::base64(&[0x89, b'P', b'N', b'G']), "iVBORw==");
+    }
+
+    /// A 640×360 clip at timeline 30 from source frame 10 (30 fps) on a 1920×1080 frame.
+    fn found(transform: serde_json::Value, effects: serde_json::Value) -> super::Found {
+        super::Found {
+            sequence: "s".into(),
+            track: "t".into(),
+            clip: serde_json::from_value(serde_json::json!({
+                "id": "c", "start": 30, "version": 1, "asset": "a", "in": 10, "out": 70, "volumeDb": 0,
+                "transform": transform, "effects": effects
+            }))
+            .unwrap(),
+            fps: 30.0,
+            out_size: (1920.0, 1080.0),
+            src_size: (640.0, 360.0),
+            src_path: "a.mp4".into(),
+            src_kind: ovs_project::AssetKind::Video,
+            src_duration_sec: 10.0,
+            dir: ".".into(),
+        }
+    }
+
+    fn source_of(f: &super::Found, pt: (f64, f64), at_sec: f64) -> Option<(f64, f64)> {
+        super::geometry::to_source(pt, &f.place_at(Some(at_sec)), f.out_size, f.src_size)
+    }
+
+    #[test]
+    fn a_shaken_clip_is_picked_where_it_is_drawn() {
+        // The shake moves the picture 192 px right at source frame 20 (timeline 40): the frame's 0.6 is its centre.
+        let f = found(
+            serde_json::json!({"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}),
+            serde_json::json!([{"id": "e1", "effect": "shake", "on": true,
+                "settings": {"at": 0, "length": 30, "strength": 1},
+                "channels": {"x": [{"f": 10, "v": 0}, {"f": 20, "v": 192}, {"f": 30, "v": 0}]}}]),
+        );
+        let s = source_of(&f, (0.6, 0.5), 40.0 / 30.0).unwrap();
+        assert!(
+            (s.0 - 320.0).abs() < 1e-6 && (s.1 - 180.0).abs() < 1e-6,
+            "{s:?}"
+        );
+        // Pushed in (scale keys of its own) as well: the clip's own keys count at the same key time.
+        let f = found(
+            serde_json::json!({"x": 0, "y": 0, "scale": {"keys": [{"f": 10, "v": 1}, {"f": 20, "v": 0.5}]},
+                "rotation": 0, "opacity": 1}),
+            serde_json::json!([]),
+        );
+        assert!(source_of(&f, (0.2, 0.5), 40.0 / 30.0).is_none());
+        assert!(source_of(&f, (0.2, 0.5), 1.0).is_some());
+    }
+
+    #[test]
+    fn a_flipped_anchored_stretched_clip_is_picked_where_it_is_drawn() {
+        let f = found(
+            serde_json::json!({"x": 0, "y": 0, "scale": 0.5, "rotation": 0, "opacity": 1, "scaleX": 2,
+                "anchorX": -960, "anchorY": -540, "flipX": true}),
+            serde_json::json!([]),
+        );
+        // The picture fills the frame's top half, mirrored: the frame's (0.25, 0.25) is the source's (480, 180).
+        let s = source_of(&f, (0.25, 0.25), 1.5).unwrap();
+        assert!(
+            (s.0 - 480.0).abs() < 1e-6 && (s.1 - 180.0).abs() < 1e-6,
+            "{s:?}"
+        );
+        assert!(source_of(&f, (0.25, 0.75), 1.5).is_none());
     }
 }

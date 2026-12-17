@@ -4,7 +4,9 @@
 //! doubles) and both are pinned by `conformance/keys/values.json`. Spec: stage 1 in Open-VFX-Studio-dev
 //! (2026-12-17-effects-keyframes-speed-design). Numbers serialise with the JS number writer, so the JSON equals the
 //! TypeScript one.
-use ovs_project::{Key, Keyed, PresetKind, keys_at};
+use ovs_project::{
+    ClipItem, Color, Key, Keyed, PresetEffect, PresetKind, Transform, clip_key_frame, keys_at,
+};
 use serde::Serialize;
 
 use super::resolve::{Layer, js_f64};
@@ -89,8 +91,32 @@ pub const NEUTRAL: FrameValues = FrameValues {
 /// `key_from + (frame - start)`.
 pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
     let k = layer.key_from.unwrap_or(0) as f64 + (frame - layer.start as f64);
-    let t = &layer.transform;
-    let c = layer.color.as_ref();
+    values_of(
+        &layer.transform,
+        layer.color.as_ref(),
+        &layer.volume_db,
+        &layer.effects,
+        k,
+    )
+}
+
+/// A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
+/// (`clip_key_frame`), the effects that are on. The studio's `clipValuesAt` (`packages/project/src/values.ts`); the
+/// core's picking geometry places the clip with it, so a click lands where the preview and the render draw.
+pub fn clip_values_at(clip: &ClipItem, frame: f64) -> FrameValues {
+    let k = clip_key_frame(clip, 0) as f64 + (frame - clip.start as f64);
+    let on = clip.effects.iter().flatten().filter(|e| e.on);
+    values_of(&clip.transform, clip.color.as_ref(), &clip.volume_db, on, k)
+}
+
+/// The values at key time `k`.
+fn values_of<'a>(
+    t: &Transform,
+    c: Option<&Color>,
+    volume_db: &Keyed,
+    effects: impl IntoIterator<Item = &'a PresetEffect>,
+    k: f64,
+) -> FrameValues {
     let at = |v: Option<&Keyed>, d: f64| v.map_or(d, |v| v.at(k));
     let mut out = FrameValues {
         x: t.x.at(k),
@@ -111,10 +137,10 @@ pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
         saturation: at(c.and_then(|c| c.saturation.as_ref()), 0.0),
         temperature: at(c.and_then(|c| c.temperature.as_ref()), 0.0),
         vibrance: at(c.and_then(|c| c.vibrance.as_ref()), 0.0),
-        volume_db: layer.volume_db.at(k),
+        volume_db: volume_db.at(k),
         washes: Vec::new(),
     };
-    for e in &layer.effects {
+    for e in effects {
         let ch = &e.channels;
         // An empty key list contributes nothing (it is skipped, not read as 0).
         fn keys(l: &Option<Vec<Key>>) -> Option<&[Key]> {
@@ -143,4 +169,35 @@ pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A clip at timeline 10 from source frame 20, keyed x, shaken (on) and pushed in (off).
+    fn clip() -> ClipItem {
+        serde_json::from_value(serde_json::json!({
+            "id": "c", "start": 10, "version": 1, "asset": "a", "in": 20, "out": 80, "volumeDb": 0,
+            "transform": {"x": {"keys": [{"f": 20, "v": 0}, {"f": 40, "v": 100}]}, "y": 0, "scale": 2,
+                "rotation": 0, "opacity": 1, "scaleX": 1.5},
+            "effects": [
+                {"id": "e1", "effect": "shake", "on": true, "settings": {"at": 0, "length": 10, "strength": 1},
+                    "channels": {"x": [{"f": 20, "v": 4}, {"f": 30, "v": -4}], "y": [{"f": 20, "v": -2}, {"f": 30, "v": 2}]}},
+                {"id": "e2", "effect": "pushIn", "on": false, "settings": {"at": 0, "length": 10, "strength": 1},
+                    "channels": {"scale": [{"f": 20, "v": 1}, {"f": 30, "v": 3}]}}
+            ]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn clip_values_read_keys_at_its_own_key_time_with_the_effects_that_are_on() {
+        // Timeline 20 is source frame 30: x halfway up its keys (50) plus the shake's -4; y the shake's 2.
+        let v = clip_values_at(&clip(), 20.0);
+        assert_eq!((v.x, v.y, v.scale, v.scale_x), (46.0, 2.0, 2.0, 1.5));
+        // Timeline 10 is source frame 20.
+        let v = clip_values_at(&clip(), 10.0);
+        assert_eq!((v.x, v.y), (4.0, -2.0));
+    }
 }

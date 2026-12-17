@@ -2,7 +2,8 @@
 // Pure. The Rust `values_at` (ovs-render compose/values.rs) repeats this operation for operation and both are
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
 import { valueAt, type Keyed } from './keys.js'
-import type { Layer } from './resolve.js'
+import { itemKeyFrame, type Layer } from './resolve.js'
+import type { ClipItem } from './schema.js'
 
 export type Wash = { color: string; amount: number }
 
@@ -89,4 +90,17 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'transfor
     if (e.effect === 'flash' && ch.wash && ch.wash.length > 0) out.washes.push({ color: e.settings.color ?? '#ffffff', amount: valueAt({ keys: ch.wash }, k) })
   }
   return out
+}
+
+/** A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
+ *  (`itemKeyFrame`), the effects that are on. The Rust `clip_values_at`; the preview's picking places a clip with it. */
+export function clipValuesAt(item: ClipItem, frame: number): FrameValues {
+  return layerValuesAt({
+    start: item.start,
+    keyFrom: itemKeyFrame(item),
+    transform: item.transform,
+    volumeDb: item.volumeDb,
+    ...(item.color ? { color: item.color } : {}),
+    effects: (item.effects ?? []).filter((e) => e.on),
+  }, frame)
 }

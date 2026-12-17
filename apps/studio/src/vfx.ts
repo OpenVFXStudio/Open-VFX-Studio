@@ -6,9 +6,10 @@ import { HUMAN, useStudio, type FrameBox, type PickTarget } from './store'
 
 export type { PickPoint, PickTarget } from './store'
 
-/** A clip's place at the frame picked on (its values there, keys worked out): the fields the core's picking geometry
- *  (`vfx::geometry`) knows. */
-type Transform = Pick<FrameValues, 'x' | 'y' | 'scale' | 'rotation'>
+/** A clip's place at the frame picked on: its values there (`clipValuesAt`: keys and preset channels worked out) and
+ *  its flips. Width/height scale, anchor and crop default to none. */
+type Place = Pick<FrameValues, 'x' | 'y' | 'scale' | 'rotation'> &
+  Partial<Pick<FrameValues, 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'>> & { flipX?: boolean; flipY?: boolean }
 
 const fail = (e: unknown) => useStudio.getState().showToast(e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
 
@@ -18,26 +19,36 @@ const timelineSec = () => {
 }
 
 /**
- * Where a point of the output frame (0..1, what the preview shows) falls on a clip's picture (0..1 of the picture), or
- * null when it is not on it. The picture is fitted into the W×H frame (contain) times its scale, centred, moved by x/y
- * (project pixels) and turned clockwise by its rotation, as the preview and the render place it (the core's
- * `vfx::geometry::to_source` does the same to reach source pixels).
+ * Where a point of the output frame (0..1, what the preview shows) falls on a clip's picture (0..1 of the source
+ * picture), or null when it is not on it or is cropped away. Placed as `placeStyle` and the render draw it: the
+ * picture is flipped, cropped, fitted into the W×H frame (contain), turned clockwise and scaled by scale·scaleX,
+ * scale·scaleY about its anchor, centred and moved by x/y (project pixels). The core's `vfx::geometry::to_source` is
+ * the same sum, to reach source pixels.
  */
-export function clipPoint(pt: { x: number; y: number }, tr: Transform, W: number, H: number, aw: number, ah: number): { x: number; y: number } | null {
-  const fit = Math.min((W * tr.scale) / aw, (H * tr.scale) / ah)
-  const dw = aw * fit
-  const dh = ah * fit
-  if (!(dw > 0 && dh > 0)) return null
-  const px = pt.x * W - (W / 2 + tr.x)
-  const py = pt.y * H - (H / 2 + tr.y)
-  const a = (tr.rotation * Math.PI) / 180
+export function clipPoint(pt: { x: number; y: number }, p: Place, W: number, H: number, aw: number, ah: number): { x: number; y: number } | null {
+  const fit = Math.min(W / aw, H / ah)
+  const bw = aw * fit
+  const bh = ah * fit
+  const sx = p.scale * (p.scaleX ?? 1)
+  const sy = p.scale * (p.scaleY ?? 1)
+  if (!(bw > 0 && bh > 0) || sx === 0 || sy === 0) return null
+  const ax = p.anchorX ?? 0
+  const ay = p.anchorY ?? 0
+  // Drawn at centre + anchor + S·R·(q − anchor), q from the picture's centre: undo the scale, then the turn.
+  const dx = (pt.x * W - (W / 2 + p.x + ax)) / sx
+  const dy = (pt.y * H - (H / 2 + p.y + ay)) / sy
+  const a = (p.rotation * Math.PI) / 180
   // Undo a clockwise turn (y points down).
-  const x = px * Math.cos(a) + py * Math.sin(a)
-  const y = -px * Math.sin(a) + py * Math.cos(a)
-  const u = x / dw + 0.5
-  const v = y / dh + 0.5
+  const u = (dx * Math.cos(a) + dy * Math.sin(a) + ax) / bw + 0.5
+  const v = (-dx * Math.sin(a) + dy * Math.cos(a) + ay) / bh + 0.5
+  // The crop cuts the shown (flipped) picture.
+  const c = (f: number | undefined) => Math.min(1, Math.max(0, f ?? 0))
   const e = 1e-9
-  return u >= -e && u <= 1 + e && v >= -e && v <= 1 + e ? { x: Math.min(1, Math.max(0, u)), y: Math.min(1, Math.max(0, v)) } : null
+  const on = u >= c(p.cropLeft) - e && u <= 1 - c(p.cropRight) + e && v >= c(p.cropTop) - e && v <= 1 - c(p.cropBottom) + e
+  if (!on) return null
+  const x = Math.min(1, Math.max(0, u))
+  const y = Math.min(1, Math.max(0, v))
+  return { x: p.flipX ? 1 - x : x, y: p.flipY ? 1 - y : y }
 }
 
 /** Each start of the Select tool is numbered: a start the person left (Cancel, Escape, another clip) is let go. */

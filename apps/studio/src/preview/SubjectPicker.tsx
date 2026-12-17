@@ -6,9 +6,9 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
-import { NEUTRAL } from '@ovs/project/values'
+import { clipValuesAt } from '@ovs/project/values'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
-import { clipValuesAt, placeStyle } from './player'
+import { placeStyle } from './player'
 
 const r4 = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4
 const pct = (n: number) => `${Math.round(n * 1e6) / 1e4}%`
@@ -55,10 +55,14 @@ export function SubjectPicker() {
   // The picture's shape: the frame SAM got once it has loaded (a phone video's turn is in it), else the file's.
   const aw = frameSize?.w ?? asset?.width ?? W
   const ah = frameSize?.h ?? asset?.height ?? H
-  // Where the clip is on the frame it picks on (its values there). Only the fields the picking geometry knows (the
-  // core's vfx::geometry): the frame shown is where a click lands, so what is clicked is what is picked.
-  const v = placed ? clipValuesAt(placed, Math.round(pick.atSec * project.fps)) : null
-  const at4 = v ? { ...NEUTRAL, x: v.x, y: v.y, scale: v.scale, rotation: v.rotation } : null
+  // Where the clip is on the frame it picks on (its values there, at the frame the core takes: clamped to the clip),
+  // with its flips: the frame shown is placed as the preview draws the clip and where a click lands, as the core's
+  // vfx::geometry maps it, so what is clicked is what is picked. Shown whole (no fade) and unblended.
+  const frame = placed ? Math.min(Math.max(Math.round(pick.atSec * project.fps), placed.start), placed.start + placed.out - placed.in - 1) : 0
+  const v = placed ? clipValuesAt(placed, frame) : null
+  const flips = { ...(placed?.transform.flipX ? { flipX: true } : {}), ...(placed?.transform.flipY ? { flipY: true } : {}) }
+  const at4 = v ? { ...v, opacity: 1, ...flips } : null
+  const place = at4 ? placeStyle(at4, flips, { w: aw, h: ah }, W, H) : null
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect()
@@ -94,22 +98,25 @@ export function SubjectPicker() {
   const hint = loading ? (pick.queued ? m.vfx.loadingKept : m.vfx.loading) : off ? m.vfx.offClip : m.vfx.pickHint
   return (
     <div ref={ref} data-testid="subject-picker" className={`subject-picker${loading ? ' loading' : ''}`} onMouseDown={down} onMouseUp={up}>
-      {at4 && mt && (pick.frame || pick.mask) && (
-        <div className="subject-place" style={placeStyle(at4, {}, { w: aw, h: ah }, W, H).box}>
-          {pick.frame && (
-            <img
-              data-testid="subject-frame"
-              className="subject-frame"
-              alt=""
-              draggable={false}
-              src={mediaSrc(pick.frame, mt)}
-              onLoad={(e) => {
-                const i = e.currentTarget
-                if (i.naturalWidth && i.naturalHeight) setFrameSize({ w: i.naturalWidth, h: i.naturalHeight })
-              }}
-            />
-          )}
-          {pick.mask && <img data-testid="subject-mask" className="subject-mask" alt="" draggable={false} src={mediaSrc(pick.mask, mt)} />}
+      {place && mt && (pick.frame || pick.mask) && (
+        <div className="subject-place" style={place.box}>
+          {/* The flip goes on an inner box, as in the preview: the frame and mask are the source's own way round. */}
+          <div style={place.inner}>
+            {pick.frame && (
+              <img
+                data-testid="subject-frame"
+                className="subject-frame"
+                alt=""
+                draggable={false}
+                src={mediaSrc(pick.frame, mt)}
+                onLoad={(e) => {
+                  const i = e.currentTarget
+                  if (i.naturalWidth && i.naturalHeight) setFrameSize({ w: i.naturalWidth, h: i.naturalHeight })
+                }}
+              />
+            )}
+            {pick.mask && <img data-testid="subject-mask" className="subject-mask" alt="" draggable={false} src={mediaSrc(pick.mask, mt)} />}
+          </div>
         </div>
       )}
       <div className="subject-bar" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>

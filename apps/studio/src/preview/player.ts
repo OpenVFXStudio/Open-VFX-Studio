@@ -2,9 +2,9 @@
 // with project-relative media paths (the component maps them to /media URLs with the media token, R25).
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import type { CSSProperties } from 'react'
-import { itemKeyFrame, resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
+import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerValuesAt, type FrameValues } from '@ovs/project/values'
-import type { Blend, ClipItem, Project, Sequence } from '@ovs/project'
+import type { Blend, Project, Sequence } from '@ovs/project'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -163,13 +163,6 @@ function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number):
   const cx = W / 2 + v.x + v.anchorX - sx * rx
   const cy = H / 2 + v.y + v.anchorY - sy * ry
   return { x: (cx - bw / 2) / W, y: (cy - bh / 2) / H, w: bw / W, h: bh / H }
-}
-
-/** A clip's values at `frame` of the sequence it is in, as its layer carries them (keys in its source frames, the
- *  effects that are on). */
-export function clipValuesAt(item: ClipItem, frame: number): FrameValues {
-  const look = { ...(item.color ? { color: item.color } : {}), effects: (item.effects ?? []).filter((e) => e.on) }
-  return layerValuesAt({ start: item.start, keyFrom: itemKeyFrame(item), transform: item.transform, volumeDb: item.volumeDb, ...look }, frame)
 }
 
 /** What every placed layer carries at `frame`: its values there, and its flip and blend. */

@@ -6,7 +6,7 @@
 //! using only + - * / (no `pow`).
 use serde::{Deserialize, Serialize};
 
-use crate::schema::{Issues, Item, num};
+use crate::schema::{ClipItem, Issues, Item, num};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,10 +83,15 @@ pub fn keys_at(keys: &[Key], f: f64) -> f64 {
 /// frames. The one place this mapping lives in Rust (`itemKeyFrame` in `packages/project/src/resolve.ts`).
 pub fn item_key_frame(item: &Item, cut: i64) -> i64 {
     match item {
-        Item::Clip(c) => c.r#in + cut,
+        Item::Clip(c) => clip_key_frame(c, cut),
         Item::Scene(s) => s.r#in + cut,
         _ => cut,
     }
+}
+
+/// [`item_key_frame`] of a clip, for places that hold the clip itself.
+pub fn clip_key_frame(c: &ClipItem, cut: i64) -> i64 {
+    c.r#in + cut
 }
 
 /// True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on.

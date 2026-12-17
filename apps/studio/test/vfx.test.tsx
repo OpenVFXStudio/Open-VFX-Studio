@@ -6,6 +6,7 @@ import { FoundBox, SubjectPicker } from '../src/preview/SubjectPicker'
 import { Overlay } from '../src/preview/Overlay'
 import { usePreviewPrefs } from '../src/preview/prefs'
 import { clipPoint, cropStyle } from '../src/vfx'
+import { clipValuesAt, NEUTRAL } from '@ovs/project/values'
 import { VfxPanel } from '../src/panels/VfxPanel'
 import { MediaPanel } from '../src/panels/MediaPanel'
 import { useStudio } from '../src/store'
@@ -155,12 +156,24 @@ describe('Select subject on the preview', () => {
     expect(frame.getAttribute('src')).toBe('/media/cache/pick/s1-frame.png?mt=mt')
     // clipB: half size, moved right by 480 and up by 270 px of the 1920×1080 frame. The box is the portrait picture
     // fitted to the frame (607.5 × 1080), scaled by its transform.
-    const box = frame.parentElement!
+    const box = frame.closest('.subject-place') as HTMLElement
     expect(box.style.left).toBe('75%')
     expect(box.style.top).toBe('25%')
     expect(box.style.width).toBe('31.640625%')
     expect(box.style.transform).toBe('translate(-50%, -50%) scale(0.5, 0.5) rotate(0deg)')
-    expect(screen.getByTestId('subject-mask').parentElement).toBe(box)
+    expect(screen.getByTestId('subject-mask').closest('.subject-place')).toBe(box)
+    // Not flipped: the frame is shown the source's way round.
+    expect(frame.parentElement!.style.transform).toBe('')
+  })
+
+  it('shows a flipped clip’s frame flipped', async () => {
+    const sequences = structuredClone(useStudio.getState().sequences)
+    const clip = [...sequences.values()][0]!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as any
+    clip.transform = { ...clip.transform, flipX: true }
+    useStudio.setState({ sequences, vfxPick: { item: 'clipB', session: 's1', mask: null, atSec: 5, frame: 'cache/pick/s1-frame.png' } })
+    stage()
+    const frame = (await screen.findByTestId('subject-frame')) as HTMLImageElement
+    expect(frame.parentElement!.style.transform).toBe('scale(-1, 1)')
   })
 
   it('places the frame it picks on from the clip’s values at that moment (keys worked out)', async () => {
@@ -171,7 +184,7 @@ describe('Select subject on the preview', () => {
     useStudio.setState({ sequences, vfxPick: { item: 'clipB', session: 's1', mask: null, atSec: 5, frame: 'cache/pick/s1-frame.png' } })
     const el = stage()
     const frame = (await screen.findByTestId('subject-frame')) as HTMLImageElement
-    expect(frame.parentElement!.style.left).toBe('75%')
+    expect((frame.closest('.subject-place') as HTMLElement).style.left).toBe('75%')
     // A click on the picture there is sent; one where the picture is at the key's start is not.
     click(el, 750, 125)
     await waitFor(() => expect(posts('/api/vfx/pick/point')).toHaveLength(1))
@@ -233,6 +246,29 @@ describe('clipPoint: a preview click on the clip’s picture', () => {
   it('is null off the picture', () => {
     expect(clipPoint({ x: 0.05, y: 0.05 }, { ...T, scale: 0.5 }, 1920, 1080, 640, 360)).toBeNull()
     expect(clipPoint({ x: 0.1, y: 0.5 }, T, 1920, 1080, 360, 640)).toBeNull()
+  })
+  it('knows flip, anchor and width scale (as the core’s vfx::geometry tests)', () => {
+    // Flipped left to right, anchored at the picture's top-left corner, 2× wide at half size: it fills the frame's
+    // top half, mirrored.
+    const F = { ...NEUTRAL, scale: 0.5, scaleX: 2, anchorX: -960, anchorY: -540, flipX: true }
+    near(clipPoint({ x: 0.25, y: 0.25 }, F, 1920, 1080, 640, 360), { x: 0.75, y: 0.5 })
+    expect(clipPoint({ x: 0.25, y: 0.75 }, F, 1920, 1080, 640, 360)).toBeNull()
+  })
+  it('is null on a cropped-away part, also when flipped', () => {
+    const C = { ...NEUTRAL, cropLeft: 0.25 }
+    expect(clipPoint({ x: 0.1, y: 0.5 }, C, 1920, 1080, 640, 360)).toBeNull()
+    near(clipPoint({ x: 0.3, y: 0.5 }, C, 1920, 1080, 640, 360), { x: 0.3, y: 0.5 })
+    expect(clipPoint({ x: 0.1, y: 0.5 }, { ...C, flipX: true }, 1920, 1080, 640, 360)).toBeNull()
+    near(clipPoint({ x: 0.3, y: 0.5 }, { ...C, flipX: true }, 1920, 1080, 640, 360), { x: 0.7, y: 0.5 })
+  })
+  it('places a shaken clip where its shake has moved it (clipValuesAt)', () => {
+    const clip = {
+      id: 'c', type: 'clip' as const, asset: 'a', start: 30, in: 10, out: 70, version: 1, volumeDb: 0,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
+      effects: [{ id: 'e1', effect: 'shake' as const, on: true, settings: { at: 0, length: 30, strength: 1 }, channels: { x: [{ f: 10, v: 0 }, { f: 20, v: 192 }, { f: 30, v: 0 }] } }],
+    }
+    // Timeline 40 is source frame 20: the picture is 192 px right, so the frame's 0.6 is its centre.
+    near(clipPoint({ x: 0.6, y: 0.5 }, clipValuesAt(clip, 40), 1920, 1080, 640, 360), { x: 0.5, y: 0.5 })
   })
 })
 
