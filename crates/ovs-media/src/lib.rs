@@ -11,6 +11,7 @@ pub mod platform;
 mod probe;
 mod proxy;
 mod remux;
+mod reverse;
 mod thumbs;
 mod waveform;
 
@@ -23,6 +24,7 @@ pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
+pub use reverse::{ReverseOpts, reverse_range};
 
 /// An ffmpeg numbered-file pattern (`frames/%05d.png`) under `dir`: a `%` in the folder's own name is written `%%`,
 /// so a project folder like "100% 프로젝트" still works.
@@ -55,6 +57,8 @@ pub enum MediaError {
     NoEncoder,
     #[error("encoder {0} is not an allowed H.264 encoder")]
     EncoderNotAllowed(String),
+    #[error("{0}")]
+    Invalid(String),
     #[error("could not parse ffprobe output: {0}")]
     Parse(String),
     #[error(transparent)]

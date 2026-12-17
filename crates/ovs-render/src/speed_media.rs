@@ -1,0 +1,786 @@
+//! Speed media: the files a clip with speed is played from, made once and cached under `<project>/cache/speed/`.
+//!
+//! - [`reversed_file`]: the clip's shown range played backwards (the render reads a reversed clip as a forward map
+//!   over it), made by [`ovs_media::reverse_range`] in one-second pieces.
+//! - [`speed_sound`]: the clip's sound through its time map, pitch kept with `atempo`, exactly the clip's length.
+//!   The render and the preview both play it for a ramp or a reversed clip.
+//!
+//! How the sound is stretched. The plan steered four chained `atempo` with `asendcmd`. A probe on OVS's ffmpeg
+//! (`atempo_tempo_through_asendcmd_drops_sound` in this crate's tests) showed `tempo` works as a command but every
+//! change throws away part of a window of sound: a ramp (a command every 10 ms) lost over a quarter of its length.
+//! The ruling's fallback is pieces: the 10 ms tempo grid ([`tempo_commands`]) cut into pieces of one tempo each,
+//! every piece stretched by its own `atempo` chain, the pieces joined with a short crossfade. Two measured details:
+//! `atempo` reads its first half window as lead-in (so the chain gets that much silence in front, and its output
+//! lines up with its input), and two pieces stretched apart do not line up in phase (a plain crossfade of a steady
+//! tone cancelled to silence at some joins). So the joins are made here, not with `acrossfade`: each piece is read
+//! with the lag (within 5 ms) that best matches the piece before it, then crossfaded. A constant speed is one piece,
+//! streamed by ffmpeg straight into the WAV; a ramp's pieces come from the clip's decoded sound, which ffmpeg holds
+//! while it cuts them (about 0.4 MB per second of source). See "Clip speed" in the stage 2 spec and plan, in
+//! Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design, 2026-12-17-clip-speed).
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use ovs_media::{
+    ReverseOpts, RunOpts, detect_encoders, ffmpeg_path, probe, reverse_range, run, with_temp_output,
+};
+use ovs_project::{SpeedMap, TimeMap};
+
+use crate::js::js_num;
+use crate::scene::{RenderError, sha};
+
+/// The sound of one clip with speed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundReq {
+    pub src: PathBuf,
+    pub map: SpeedMap,
+    /// The clip's timeline length in frames.
+    pub len: i64,
+    pub fps: f64,
+    pub sample_rate: u32,
+    /// The source range the clip shows (`in`, `out`, frames, `out` exclusive): no sound from outside it is played.
+    pub range: (i64, i64),
+}
+
+/// The tempo grid: cells per second of source (10 ms each).
+const CELLS_PER_SEC: f64 = 100.0;
+/// The shortest piece, in seconds of output: shorter tempo runs are merged (a merged piece takes the average tempo,
+/// so the joins stay exactly where the map puts them).
+const MIN_PIECE_SEC: f64 = 0.04;
+/// Half a join's crossfade, and the furthest a piece is moved to line up with the one before, in seconds.
+const JOIN_HALF_SEC: f64 = 0.005;
+const SEARCH_SEC: f64 = 0.005;
+
+fn bad(m: impl Into<String>) -> RenderError {
+    RenderError::BadRequest(m.into())
+}
+
+fn os<S: Into<OsString>>(s: S) -> OsString {
+    s.into()
+}
+
+/// Source frames played from the clip's first frame to the start of each timeline frame `0..=len` (in the playing
+/// direction, so it grows for a reversed clip too).
+fn played(map: &TimeMap, len: i64) -> Vec<f64> {
+    let k0 = map.key_time(0.0);
+    (0..=len)
+        .map(|t| (map.key_time(t as f64) - k0).abs())
+        .collect()
+}
+
+fn same_tempo(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * a.abs().max(1.0)
+}
+
+fn commands_of(q: &[f64], fps: f64) -> Vec<(f64, f64)> {
+    let len = q.len().saturating_sub(1);
+    let mut out: Vec<(f64, f64)> = vec![];
+    if len == 0 {
+        return out;
+    }
+    let total = q[len];
+    let mut t = 0;
+    for k in 0i64.. {
+        let s = k as f64 / CELLS_PER_SEC;
+        let pos = s * fps;
+        if pos >= total - 1e-9 {
+            break;
+        }
+        while t + 1 < len && q[t + 1] <= pos {
+            t += 1;
+        }
+        let tempo = q[t + 1] - q[t];
+        if out.last().is_none_or(|&(_, l)| !same_tempo(tempo, l)) {
+            out.push((s, tempo));
+        }
+    }
+    out
+}
+
+/// The tempo of a clip's sound along its source: `(seconds of source played from the clip's first frame, tempo)`,
+/// on a 10 ms grid of source, only where the tempo changes. The tempo at a point is the speed of the timeline frame
+/// playing it (the map is constant within a frame). The first is at 0.
+pub fn tempo_commands(map: &TimeMap, len: i64, fps: f64) -> Vec<(f64, f64)> {
+    if len < 1 {
+        return vec![];
+    }
+    commands_of(&played(map, len), fps)
+}
+
+/// The fewest equal `atempo` factors, each within 0.5..2, whose product is `s`.
+pub fn atempo_factors(s: f64) -> Vec<f64> {
+    if !(s.is_finite() && s > 0.0) {
+        return vec![];
+    }
+    let n = (s.log2().abs().ceil() as usize).max(1);
+    vec![s.powf(1.0 / n as f64); n]
+}
+
+/// `atempo`'s window at a sample rate: `rate / 24`, rounded up to a power of two (as ffmpeg's `yae_reset`).
+fn atempo_window(sr: u32) -> i64 {
+    i64::from((sr / 24).max(1).next_power_of_two())
+}
+
+/// The timeline frame (fractional) at which `pos` source frames have been played.
+fn timeline_at(q: &[f64], pos: f64) -> f64 {
+    let len = q.len() - 1;
+    if pos >= q[len] {
+        return len as f64;
+    }
+    let t = q
+        .partition_point(|&x| x <= pos)
+        .saturating_sub(1)
+        .min(len - 1);
+    t as f64 + (pos - q[t]) / (q[t + 1] - q[t])
+}
+
+/// One piece of the sound: source samples `src0..src1` (in the playing direction) become output samples
+/// `out0..out1`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Piece {
+    src0: i64,
+    src1: i64,
+    out0: i64,
+    out1: i64,
+}
+
+impl Piece {
+    fn tempo(&self) -> f64 {
+        (self.src1 - self.src0) as f64 / (self.out1 - self.out0) as f64
+    }
+}
+
+/// The pieces of a clip's sound: the tempo grid's runs, merged until each lasts [`MIN_PIECE_SEC`] of output.
+fn pieces(q: &[f64], fps: f64, sr: f64, total_out: i64) -> Vec<Piece> {
+    let len = q.len() - 1;
+    let mut bounds: Vec<(i64, i64)> = commands_of(q, fps)
+        .iter()
+        .map(|&(s, _)| {
+            let out = (timeline_at(q, s * fps) / fps * sr).round() as i64;
+            ((s * sr).round() as i64, out)
+        })
+        .collect();
+    let end = ((q[len] / fps * sr).round() as i64, total_out);
+    let min = (MIN_PIECE_SEC * sr).round() as i64;
+    let mut kept: Vec<(i64, i64)> = vec![];
+    for b in bounds.drain(..) {
+        match kept.last() {
+            None => kept.push((0, 0)),
+            Some(&(_, o)) if b.1 - o >= min && end.1 - b.1 >= min => kept.push(b),
+            _ => {}
+        }
+    }
+    if kept.is_empty() {
+        kept.push((0, 0));
+    }
+    kept.push(end);
+    kept.windows(2)
+        .filter(|w| w[1].1 > w[0].1)
+        .map(|w| Piece {
+            src0: w[0].0,
+            src1: w[1].0.max(w[0].0),
+            out0: w[0].1,
+            out1: w[1].1,
+        })
+        .collect()
+}
+
+/// How a piece is rendered: what of the source it reads and where its core sits in what `atempo` gives back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Render {
+    piece: Piece,
+    /// Source samples read, `a..b` (a lead-in before the piece, so the core is past `atempo`'s start; a tail after).
+    a: i64,
+    b: i64,
+    /// Output samples before the core, and the samples rendered in all.
+    lead: i64,
+    len: i64,
+}
+
+fn plan(p: Piece, pcm_len: i64, sr: u32) -> Option<Render> {
+    if p.src0 >= pcm_len {
+        return None;
+    }
+    let tempo = p.tempo();
+    let win = atempo_window(sr);
+    let srf = f64::from(sr);
+    let pre = ((2 * win) as f64 * tempo).round() as i64;
+    let a = (p.src0 - pre).max(0);
+    let lead = ((p.src0 - a) as f64 / tempo).round() as i64;
+    let tail = (JOIN_HALF_SEC * srf).round() as i64 + 2 * (SEARCH_SEC * srf).round() as i64 + 1;
+    let b = (p.src1 + (((tail + 2 * win) as f64) * tempo).ceil() as i64).min(pcm_len);
+    Some(Render {
+        piece: p,
+        a,
+        b,
+        lead,
+        len: lead + (p.out1 - p.out0) + tail,
+    })
+}
+
+/// The filter graph that renders every piece and joins them end to end (raw, without crossfades) as `[out]`.
+fn pieces_graph(renders: &[Render], sr: u32) -> String {
+    let half = atempo_window(sr) / 2;
+    let chain = |r: &Render| {
+        let mut c = vec![
+            format!("atrim=start_sample={}:end_sample={}", r.a, r.b),
+            "asetpts=PTS-STARTPTS".to_string(),
+        ];
+        let tempo = r.piece.tempo();
+        if !same_tempo(tempo, 1.0) {
+            // atempo reads its first half window as lead-in: that much silence in front of the chain lines its output
+            // up with its input. Measured on OVS's ffmpeg (clicks over noise and over silence): in front of the first
+            // stage only, a chain lands within about 20 ms of source; in front of every stage, later ones overshoot.
+            c.push(format!("adelay=delays={half}S:all=1"));
+            for f in atempo_factors(tempo) {
+                c.push(format!("atempo={}", js_num(f)));
+            }
+        }
+        c.push(format!("apad=whole_len={}", r.len));
+        c.push(format!("atrim=end_sample={}", r.len));
+        c.join(",")
+    };
+    if renders.len() == 1 {
+        return format!("[0:a]{}[out]", chain(&renders[0]));
+    }
+    let n = renders.len();
+    let mut parts = vec![format!(
+        "[0:a]asplit={n}{}",
+        (0..n).map(|k| format!("[s{k}]")).collect::<String>()
+    )];
+    for (k, r) in renders.iter().enumerate() {
+        parts.push(format!("[s{k}]{}[p{k}]", chain(r)));
+    }
+    parts.push(format!(
+        "{}concat=n={n}:v=0:a=1[out]",
+        (0..n).map(|k| format!("[p{k}]")).collect::<String>()
+    ));
+    parts.join(";\n")
+}
+
+/// A rendered piece (stereo, interleaved) and the lag it is read with.
+struct Placed {
+    piece: Piece,
+    lead: i64,
+    buf: Vec<f32>,
+    lag: i64,
+}
+
+impl Placed {
+    /// Channel `ch` of output sample `y` as this piece has it.
+    fn at(&self, y: i64, ch: usize) -> f32 {
+        let i = y - self.piece.out0 + self.lead + self.lag;
+        if i < 0 || (i as usize) * 2 >= self.buf.len() {
+            0.0
+        } else {
+            self.buf[i as usize * 2 + ch]
+        }
+    }
+
+    fn mono(&self, y: i64) -> f64 {
+        f64::from(self.at(y, 0)) + f64::from(self.at(y, 1))
+    }
+}
+
+/// The lag (within `search`) at which `cur` best continues `prev` over `y0..y1`: the highest correlation, weighed
+/// by `cur`'s own level there. 0 when either is silent.
+fn best_lag(prev: &Placed, cur: &mut Placed, y0: i64, y1: i64, search: i64) -> i64 {
+    let a: Vec<f64> = (y0..y1).map(|y| prev.mono(y)).collect();
+    let ea: f64 = a.iter().map(|v| v * v).sum();
+    if ea < 1e-12 || cur.buf.is_empty() {
+        return 0;
+    }
+    let mut best: (f64, i64) = (f64::MIN, 0);
+    for lag in -search..=search {
+        cur.lag = lag;
+        let (mut dot, mut eb) = (0.0, 0.0);
+        for (i, y) in (y0..y1).enumerate() {
+            let b = cur.mono(y);
+            dot += a[i] * b;
+            eb += b * b;
+        }
+        if eb < 1e-12 {
+            continue;
+        }
+        let score = dot / eb.sqrt();
+        // Ties go to the smaller lag, so a piece that already lines up is not moved.
+        if score > best.0 + 1e-12 || (same_tempo(score, best.0) && lag.abs() < best.1.abs()) {
+            best = (score, lag);
+        }
+    }
+    if best.0 == f64::MIN { 0 } else { best.1 }
+}
+
+fn write_wav_header(w: &mut impl Write, frames: i64, sr: u32) -> io::Result<()> {
+    let data = u32::try_from(frames * 4)
+        .map_err(|_| io::Error::other("the sound is too long for a WAV file"))?;
+    w.write_all(b"RIFF")?;
+    w.write_all(&(36 + data).to_le_bytes())?;
+    w.write_all(b"WAVEfmt ")?;
+    w.write_all(&16u32.to_le_bytes())?;
+    w.write_all(&1u16.to_le_bytes())?; // PCM
+    w.write_all(&2u16.to_le_bytes())?;
+    w.write_all(&sr.to_le_bytes())?;
+    w.write_all(&(sr * 4).to_le_bytes())?;
+    w.write_all(&4u16.to_le_bytes())?;
+    w.write_all(&16u16.to_le_bytes())?;
+    w.write_all(b"data")?;
+    w.write_all(&data.to_le_bytes())
+}
+
+fn put(w: &mut impl Write, l: f32, r: f32) -> io::Result<()> {
+    for v in [l, r] {
+        let s = (v.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        w.write_all(&s.to_le_bytes())?;
+    }
+    Ok(())
+}
+
+/// Reads the rendered pieces in order and writes the 16-bit stereo WAV: each piece's core, joined to the one before
+/// with a raised-cosine crossfade, read at the lag that lines it up.
+fn assemble(
+    renders: &[(Piece, Option<Render>)],
+    raw: Option<&Path>,
+    total: i64,
+    sr: u32,
+    dest: &Path,
+) -> io::Result<()> {
+    let srf = f64::from(sr);
+    let half = (JOIN_HALF_SEC * srf).round() as i64;
+    let search = (SEARCH_SEC * srf).round() as i64;
+    let mut reader = raw.map(File::open).transpose()?.map(BufReader::new);
+    let mut w = BufWriter::new(File::create(dest)?);
+    write_wav_header(&mut w, total, sr)?;
+    let mut prev: Option<Placed> = None;
+    let mut written = 0i64;
+    for (piece, render) in renders {
+        let buf = match (render, reader.as_mut()) {
+            (Some(r), Some(rd)) => {
+                let mut bytes = vec![0u8; r.len as usize * 8];
+                // A short file (it should not be) leaves the rest silent.
+                let mut got = 0;
+                while got < bytes.len() {
+                    let n = rd.read(&mut bytes[got..])?;
+                    if n == 0 {
+                        break;
+                    }
+                    got += n;
+                }
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from_le_bytes(*c))
+                    .collect()
+            }
+            _ => vec![],
+        };
+        let mut cur = Placed {
+            piece: *piece,
+            lead: render.map_or(0, |r| r.lead),
+            buf,
+            lag: 0,
+        };
+        if let Some(p) = &prev {
+            let j = piece.out0;
+            let (y0, y1) = ((j - half).max(written), (j + half).min(piece.out1));
+            cur.lag = best_lag(p, &mut cur, y0, y1, search);
+            for y in written..y0 {
+                put(&mut w, p.at(y, 0), p.at(y, 1))?;
+            }
+            for y in y0..y1 {
+                let x = (y - y0) as f32 + 0.5;
+                let k = 0.5 - 0.5 * (std::f32::consts::PI * x / (y1 - y0) as f32).cos();
+                let mix = |ch| p.at(y, ch) * (1.0 - k) + cur.at(y, ch) * k;
+                put(&mut w, mix(0), mix(1))?;
+            }
+            written = y1;
+        }
+        prev = Some(cur);
+    }
+    if let Some(p) = &prev {
+        for y in written..total {
+            put(&mut w, p.at(y, 0), p.at(y, 1))?;
+        }
+    } else {
+        for _ in 0..total {
+            put(&mut w, 0.0, 0.0)?;
+        }
+    }
+    w.flush()
+}
+
+/// Reverses a raw f32le file of `channels` interleaved channels frame by frame, reading 1 MiB blocks from the end.
+pub fn reverse_pcm(src: &Path, dest: &Path, channels: u16) -> io::Result<()> {
+    let frame = 4 * usize::from(channels.max(1));
+    let mut f = File::open(src)?;
+    let total = f.metadata()?.len() / frame as u64 * frame as u64;
+    let block = ((1usize << 20) / frame * frame) as u64;
+    let mut out = BufWriter::new(File::create(dest)?);
+    let mut buf = vec![0u8; block as usize];
+    let mut rev = vec![0u8; block as usize];
+    let mut end = total;
+    while end > 0 {
+        let start = end.saturating_sub(block);
+        let n = (end - start) as usize;
+        f.seek(SeekFrom::Start(start))?;
+        f.read_exact(&mut buf[..n])?;
+        for (i, fr) in buf[..n].chunks_exact(frame).rev().enumerate() {
+            rev[i * frame..(i + 1) * frame].copy_from_slice(fr);
+        }
+        out.write_all(&rev[..n])?;
+        end = start;
+    }
+    out.flush()
+}
+
+/// A file's identity for a cache key: its path, size and modification time.
+fn stamp(src: &Path) -> io::Result<String> {
+    let m = std::fs::metadata(src)?;
+    let t = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Ok(format!("{}|{}|{t}", src.to_string_lossy(), m.len()))
+}
+
+/// Removes a work folder however the function that made it ends.
+struct WorkDir(PathBuf);
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn work_dir(cache: &Path, hash: &str) -> Result<WorkDir, RenderError> {
+    let d = cache.join(format!(
+        ".work-{}-{}-{:08x}",
+        &hash[..16],
+        std::process::id(),
+        fastrand::u32(..)
+    ));
+    tokio::fs::create_dir_all(&d).await?;
+    Ok(WorkDir(d))
+}
+
+async fn ffmpeg(args: Vec<OsString>) -> Result<(), RenderError> {
+    let mut full: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"].map(os).into();
+    full.extend(args);
+    run(&ffmpeg_path()?, &full, RunOpts::default()).await?;
+    Ok(())
+}
+
+/// The clip's sound through its time map, as a 16-bit stereo WAV at `sample_rate`, exactly `len / fps` seconds long
+/// (to the sample), cached at `<project>/cache/speed/<hash>.wav` (the hash covers the source's path, size and time,
+/// the map, the length, fps, rate and range). The source's sound over the clip's range is decoded to raw PCM,
+/// reversed when the clip plays backwards, stretched in pieces (see the module) and padded with silence where the
+/// source has no more sound.
+pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, RenderError> {
+    let SoundReq {
+        src,
+        map,
+        len,
+        fps,
+        sample_rate: sr,
+        range,
+    } = req;
+    let (len, fps, sr) = (*len, *fps, *sr);
+    if len < 1 || !(fps.is_finite() && fps > 0.0) || sr == 0 {
+        return Err(bad(format!(
+            "speed sound needs a length of at least 1 frame, fps above 0 and a sample rate, not {len}, {fps} and {sr}"
+        )));
+    }
+    if range.0 < 0 || range.1 <= range.0 {
+        return Err(bad(format!(
+            "speed sound needs a range with in < out, not {range:?}"
+        )));
+    }
+    if let Some((path, message)) = ovs_project::timemap::speed_issues(&map.speed)
+        .into_iter()
+        .next()
+    {
+        return Err(bad(format!(
+            "speed{}{path}: {message}",
+            if path.is_empty() { "" } else { "." }
+        )));
+    }
+    let tm = map.try_prepare().map_err(bad)?;
+    let hash = sha(&[
+        b"speed-sound-1",
+        stamp(src)?.as_bytes(),
+        serde_json::to_string(map)
+            .map_err(|e| bad(e.to_string()))?
+            .as_bytes(),
+        len.to_string().as_bytes(),
+        js_num(fps).as_bytes(),
+        sr.to_string().as_bytes(),
+        format!("{}-{}", range.0, range.1).as_bytes(),
+    ]);
+    let cache = project_dir.join("cache").join("speed");
+    let dest = cache.join(format!("{hash}.wav"));
+    if tokio::fs::try_exists(&dest).await? {
+        return Ok(dest);
+    }
+    let work = work_dir(&cache, &hash).await?;
+
+    // 1. The source's sound the clip plays, in the playing direction.
+    let q = played(&tm, len);
+    let span = q[len as usize];
+    let (lo, hi) = if tm.reverse() {
+        let hi = tm.key_time(0.0) + 1.0;
+        ((hi - span).max(range.0 as f64).max(0.0), hi)
+    } else {
+        let lo = tm.key_time(0.0);
+        (lo, (lo + span).min(range.1 as f64))
+    };
+    let pcm = work.0.join("source.raw");
+    let has_audio = probe(src).await?.has_audio;
+    let pcm_len = if has_audio && hi - lo > 1e-9 {
+        let mut a: Vec<OsString> = vec![
+            os("-ss"),
+            os(js_num(lo / fps)),
+            os("-t"),
+            os(js_num((hi - lo) / fps)),
+            os("-i"),
+            src.as_os_str().to_owned(),
+        ];
+        a.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar"].map(os));
+        a.push(os(sr.to_string()));
+        a.extend(["-c:a", "pcm_f32le", "-f", "f32le"].map(os));
+        a.push(pcm.clone().into_os_string());
+        ffmpeg(a).await?;
+        (tokio::fs::metadata(&pcm).await?.len() / 8) as i64
+    } else {
+        0
+    };
+    let pcm = if tm.reverse() && pcm_len > 0 {
+        let rev = work.0.join("source-reversed.raw");
+        let (a, b) = (pcm.clone(), rev.clone());
+        tokio::task::spawn_blocking(move || reverse_pcm(&a, &b, 2))
+            .await
+            .map_err(|e| RenderError::Ffmpeg(e.to_string()))??;
+        rev
+    } else {
+        pcm
+    };
+
+    // 2. The pieces, each stretched to its tempo, end to end.
+    let total = (len as f64 * f64::from(sr) / fps).round() as i64;
+    let renders: Vec<(Piece, Option<Render>)> = pieces(&q, fps, f64::from(sr), total)
+        .into_iter()
+        .map(|p| (p, plan(p, pcm_len, sr)))
+        .collect();
+    let rendered: Vec<Render> = renders.iter().filter_map(|(_, r)| *r).collect();
+    // One piece (a constant speed, forward or back, however long): ffmpeg streams it straight into the WAV.
+    if let [(_, Some(r))] = renders.as_slice() {
+        let mut r = *r;
+        r.len = total; // one piece starts at the first sample: no lead-in, no tail
+        let script = work.0.join("pieces.txt");
+        tokio::fs::write(&script, pieces_graph(&[r], sr)).await?;
+        let mut a: Vec<OsString> = ["-f", "f32le", "-ar"].map(os).into();
+        a.push(os(sr.to_string()));
+        a.extend(["-ac", "2", "-i"].map(os));
+        a.push(pcm.into_os_string());
+        a.extend([os("-/filter_complex"), script.into_os_string()]);
+        a.extend(
+            [
+                "-map",
+                "[out]",
+                "-map_metadata",
+                "-1",
+                "-c:a",
+                "pcm_s16le",
+                "-f",
+                "wav",
+            ]
+            .map(os),
+        );
+        with_temp_output(&dest, |tmp| async move {
+            a.push(tmp.into_os_string());
+            ffmpeg(a).await
+        })
+        .await?;
+        drop(work);
+        return Ok(dest);
+    }
+    // Several (a ramp): rendered end to end, then joined here one piece at a time.
+    let raw = work.0.join("pieces.raw");
+    if !rendered.is_empty() {
+        let script = work.0.join("pieces.txt");
+        tokio::fs::write(&script, pieces_graph(&rendered, sr)).await?;
+        let mut a: Vec<OsString> = ["-f", "f32le", "-ar"].map(os).into();
+        a.push(os(sr.to_string()));
+        a.extend(["-ac", "2", "-i"].map(os));
+        a.push(pcm.into_os_string());
+        a.extend([os("-/filter_complex"), script.into_os_string()]);
+        a.extend(["-map", "[out]", "-c:a", "pcm_f32le", "-f", "f32le"].map(os));
+        a.push(raw.clone().into_os_string());
+        ffmpeg(a).await?;
+    }
+
+    // 3. Joined and written.
+    let raw = (!rendered.is_empty()).then_some(raw);
+    with_temp_output(&dest, |tmp| async move {
+        tokio::task::spawn_blocking(move || assemble(&renders, raw.as_deref(), total, sr, &tmp))
+            .await
+            .map_err(io::Error::other)?
+    })
+    .await?;
+    drop(work);
+    Ok(dest)
+}
+
+/// The render's reversed intermediate of a clip's shown range `[in, out)` (frames at `fps`), cached at
+/// `<project>/cache/speed/<hash>.mkv`. Encoder as the effect cache: `utvideo` when the source has alpha or there is
+/// no NVENC, else `h264_nvenc` at high quality (`-cq 16`).
+pub async fn reversed_file(
+    src: &Path,
+    range: (i64, i64),
+    fps: f64,
+    alpha: bool,
+    project_dir: &Path,
+) -> Result<PathBuf, RenderError> {
+    if range.0 < 0 || range.1 <= range.0 || !(fps.is_finite() && fps > 0.0) {
+        return Err(bad(format!(
+            "a reversed clip needs a range with in < out and fps above 0, not {range:?} at {fps}"
+        )));
+    }
+    let nvenc = !alpha
+        && detect_encoders()
+            .await?
+            .available
+            .iter()
+            .any(|e| e == "h264_nvenc");
+    let (encoder, quality): (&str, &[&str]) = if nvenc {
+        (
+            "h264_nvenc",
+            &["-preset", "p5", "-rc", "vbr", "-cq", "16", "-b:v", "0"],
+        )
+    } else {
+        ("utvideo", &[])
+    };
+    let hash = sha(&[
+        b"speed-reversed-1",
+        stamp(src)?.as_bytes(),
+        format!("{}-{}", range.0, range.1).as_bytes(),
+        js_num(fps).as_bytes(),
+        if alpha { b"alpha" } else { b"opaque" },
+        encoder.as_bytes(),
+    ]);
+    let dest = project_dir
+        .join("cache")
+        .join("speed")
+        .join(format!("{hash}.mkv"));
+    if tokio::fs::try_exists(&dest).await? {
+        return Ok(dest);
+    }
+    let mut opts = ReverseOpts::new(fps);
+    opts.encoder = Some(encoder.to_string());
+    opts.quality_args = quality.iter().map(|s| s.to_string()).collect();
+    opts.alpha = alpha;
+    reverse_range(src, range.0, range.1 - range.0, &dest, opts).await?;
+    Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atempo_factors_are_the_fewest_equal_ones() {
+        assert_eq!(atempo_factors(2.0), vec![2.0]);
+        assert_eq!(atempo_factors(0.5), vec![0.5]);
+        assert_eq!(atempo_factors(16.0), vec![2.0; 4]);
+        assert_eq!(atempo_factors(0.25), vec![0.5; 2]);
+        let f = atempo_factors(0.1);
+        assert_eq!(f.len(), 4);
+        assert!(f.iter().all(|&x| (0.5..=2.0).contains(&x)));
+        assert!((f.iter().product::<f64>() - 0.1).abs() < 1e-12);
+        assert_eq!(atempo_window(48000), 2048);
+        assert_eq!(atempo_window(44100), 2048);
+        assert_eq!(atempo_window(96000), 4096);
+    }
+
+    #[test]
+    fn pieces_keep_the_map_at_their_joins_and_last_at_least_40_ms() {
+        let map = SpeedMap {
+            speed: ovs_project::Keyed::Keys {
+                keys: vec![
+                    ovs_project::Key {
+                        f: 0,
+                        v: 1.0,
+                        ease: None,
+                    },
+                    ovs_project::Key {
+                        f: 30,
+                        v: 0.25,
+                        ease: None,
+                    },
+                ],
+            },
+            from: 0,
+            cut: 0,
+        }
+        .prepare();
+        let q = played(&map, 90);
+        let total = 144_000;
+        let p = pieces(&q, 30.0, 48000.0, total);
+        assert_eq!((p[0].src0, p[0].out0), (0, 0));
+        assert_eq!(p.last().unwrap().out1, total);
+        assert!(
+            p.windows(2)
+                .all(|w| w[0].out1 == w[1].out0 && w[0].src1 == w[1].src0)
+        );
+        assert!(p.iter().all(|x| x.out1 - x.out0 >= 1920), "{p:?}");
+        for x in &p {
+            let t = timeline_at(&q, x.src0 as f64 / 48000.0 * 30.0);
+            assert!((t / 30.0 * 48000.0 - x.out0 as f64).abs() <= 1.0);
+        }
+        // The constant part after the ramp is one piece.
+        assert!(same_tempo(p.last().unwrap().tempo(), 0.25));
+        assert!(p.iter().filter(|x| (x.tempo() - 0.25).abs() < 1e-3).count() <= 2);
+    }
+
+    #[test]
+    fn a_constant_speed_is_one_piece_and_one_chain() {
+        let map = SpeedMap {
+            speed: ovs_project::Keyed::Num(0.5),
+            from: 15,
+            cut: 0,
+        }
+        .prepare();
+        let q = played(&map, 60);
+        let p = pieces(&q, 30.0, 48000.0, 96_000);
+        assert_eq!(
+            p,
+            vec![Piece {
+                src0: 0,
+                src1: 48_000,
+                out0: 0,
+                out1: 96_000
+            }]
+        );
+        let r = plan(p[0], 48_000, 48000).unwrap();
+        assert_eq!((r.a, r.lead), (0, 0));
+        assert_eq!(
+            pieces_graph(&[r], 48000),
+            format!(
+                "[0:a]atrim=start_sample=0:end_sample=48000,asetpts=PTS-STARTPTS,adelay=delays=1024S:all=1,atempo=0.5,apad=whole_len={0},atrim=end_sample={0}[out]",
+                r.len
+            )
+        );
+    }
+
+    #[test]
+    fn a_wav_header_says_16_bit_stereo() {
+        let mut v = vec![];
+        write_wav_header(&mut v, 10, 48000).unwrap();
+        assert_eq!(v.len(), 44);
+        assert_eq!(&v[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(v[4..8].try_into().unwrap()), 76);
+        assert_eq!(u32::from_le_bytes(v[40..44].try_into().unwrap()), 40);
+    }
+}

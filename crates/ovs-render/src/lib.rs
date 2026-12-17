@@ -6,6 +6,7 @@ pub mod preflight;
 pub mod render_timeline;
 pub mod render_work;
 pub mod scene;
+pub mod speed_media;
 
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
