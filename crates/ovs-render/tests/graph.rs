@@ -505,3 +505,357 @@ fn an_audio_only_graph_skips_blur_layers() {
     let g = build_graph(&[b], &o).unwrap();
     assert!(!g.filter.contains("gblur"));
 }
+
+// --- Keyframes and native looks (stage 1, Task 10): the full layer chain with constant values ------------------
+
+use ovs_project::{Blend, Channels, Color, Key, PresetEffect, PresetKind, PresetSettings};
+use ovs_render::compose::chain::{self, place};
+use ovs_render::compose::color::{ColorUse, color_filters, levels_for, temperature_params};
+use ovs_render::compose::values::{NEUTRAL, values_at};
+
+fn color(exposure: f64) -> Color {
+    Color {
+        exposure: Some(Keyed::Num(exposure)),
+        contrast: None,
+        saturation: None,
+        temperature: None,
+        vibrance: None,
+    }
+}
+
+fn flash(amount: f64) -> PresetEffect {
+    PresetEffect {
+        id: "fx1".into(),
+        effect: PresetKind::Flash,
+        on: true,
+        settings: PresetSettings {
+            at: 0,
+            length: 10,
+            strength: amount,
+            speed: None,
+            seed: None,
+            color: Some("#ff8000".into()),
+        },
+        channels: Channels {
+            wash: Some(vec![Key {
+                f: 0,
+                v: amount,
+                ease: None,
+            }]),
+            ..Default::default()
+        },
+    }
+}
+
+/// The filters of the chain that ends in `[l{idx}]`, by name (the text before `=`).
+fn chain_names(filter: &str, idx: usize) -> Vec<String> {
+    let part = filter
+        .split(';')
+        .find(|p| p.ends_with(&format!("[l{idx}]")))
+        .unwrap_or_else(|| panic!("no [l{idx}] in {filter}"));
+    let body = &part[part.find(']').unwrap() + 1..part.len() - format!("[l{idx}]").len()];
+    body.split(',')
+        .map(|f| f.split('=').next().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_legacy_layer_builds_todays_text() {
+    let l = layer(LayerKind::Video, vsrc("a.mp4", None));
+    assert!(chain::is_legacy(&l));
+    let g = build_graph(&[l], &opts()).unwrap();
+    assert_eq!(
+        g.filter,
+        "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];\
+[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
+[v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];\
+[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]"
+    );
+    // A keyed number, a new transform field, a colour block or an effect each leave the legacy path.
+    let mut k = layer(LayerKind::Video, vsrc("a.mp4", None));
+    k.transform.x = Keyed::Keys {
+        keys: vec![
+            Key {
+                f: 0,
+                v: 0.0,
+                ease: None,
+            },
+            Key {
+                f: 9,
+                v: 5.0,
+                ease: None,
+            },
+        ],
+    };
+    assert!(!chain::is_legacy(&k));
+    let mut f = layer(LayerKind::Video, vsrc("a.mp4", None));
+    f.transform.flip_y = Some(true);
+    assert!(!chain::is_legacy(&f));
+    let mut c = layer(LayerKind::Video, vsrc("a.mp4", None));
+    c.color = Some(color(0.5));
+    assert!(!chain::is_legacy(&c));
+    let mut e = layer(LayerKind::Video, vsrc("a.mp4", None));
+    e.effects = vec![flash(1.0)];
+    assert!(!chain::is_legacy(&e));
+}
+
+#[test]
+fn crop_flip_and_colour_go_before_the_fit() {
+    let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
+    l.key_from = Some(0);
+    l.transform.flip_x = Some(true);
+    l.transform.crop_left = Some(Keyed::Num(0.25));
+    l.transform.crop_bottom = Some(Keyed::Num(0.1));
+    l.transform.opacity = Keyed::Num(0.5);
+    l.transform.rotation = Keyed::Num(30.0);
+    l.color = Some(color(-1.0));
+    l.effects = vec![flash(0.5)];
+    let g = build_graph(&[l], &opts()).unwrap();
+    let names = chain_names(&g.filter, 0);
+    assert_eq!(
+        names,
+        [
+            "fps",
+            "setpts",
+            "format",
+            "hflip",
+            "drawbox",
+            "drawbox",
+            "colorlevels@c0",
+            "drawbox@w0_0",
+            "scale",
+            "pad",
+            "setsar",
+            "colorchannelmixer@o0",
+            "rotate@r0",
+            "scale@s0",
+        ],
+        "{}",
+        g.filter
+    );
+    let f = &g.filter;
+    assert!(
+        f.contains("drawbox=x=0:y=0:w=iw*0.25:h=ih:t=fill:color=black@0:replace=1"),
+        "{f}"
+    );
+    assert!(
+        f.contains("drawbox=x=0:y=ih-ih*0.1:w=iw:h=ih*0.1:t=fill:color=black@0:replace=1"),
+        "{f}"
+    );
+    assert!(
+        f.contains("drawbox@w0_0=x=0:y=0:w=iw:h=ih:t=fill:color=0xff8000@0.5"),
+        "{f}"
+    );
+    assert!(
+        f.contains("scale=w=1920:h=1080:force_original_aspect_ratio=decrease,pad=w=1920:h=1080:x=(ow-iw)/2:y=(oh-ih)/2:color=black@0,setsar=1"),
+        "{f}"
+    );
+    // D = even ceil of hypot(1920, 1080) = 2203 → 2204.
+    assert!(
+        f.contains("rotate@r0=a=0.523599:c=none:ow=2204:oh=2204"),
+        "{f}"
+    );
+    assert!(f.contains("[v0][l0]overlay@v0=x="), "{f}");
+    assert!(
+        f.contains(":eof_action=pass:enable='between(n,0,59)'[v1]"),
+        "{f}"
+    );
+}
+
+#[test]
+fn the_fit_box_grows_with_the_largest_scale_of_the_chunk_up_to_three() {
+    let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
+    l.key_from = Some(0);
+    l.transform.scale_x = Some(Keyed::Num(1.5));
+    l.transform.scale = Keyed::Num(1.2);
+    let f = build_graph(std::slice::from_ref(&l), &opts())
+        .unwrap()
+        .filter;
+    // ss = 1.2 · 1.5 = 1.8 → a 3456×1944 box, drawn at 1920·1.2·1.5/1.8 × 1080·1.2/1.8.
+    assert!(
+        f.contains("scale=w=3456:h=1944:force_original_aspect_ratio=decrease"),
+        "{f}"
+    );
+    assert!(f.contains("scale@s0=w=3456:h=1296"), "{f}");
+    l.transform.scale = Keyed::Num(4.0);
+    let f = build_graph(&[l], &opts()).unwrap().filter;
+    assert!(
+        f.contains("scale=w=5760:h=3240:force_original_aspect_ratio=decrease"),
+        "{f}"
+    );
+}
+
+#[test]
+fn anchor_moves_the_pivot_not_the_picture() {
+    let canvas = (1920.0, 1080.0);
+    let mut v = NEUTRAL;
+    v.x = 40.0;
+    v.y = -20.0;
+    let plain = place(&v, canvas, false, (1920.0, 1080.0), 0.5, 1.0);
+    v.anchor_x = 300.0;
+    v.anchor_y = -120.0;
+    let anchored = place(&v, canvas, false, (1920.0, 1080.0), 0.5, 1.0);
+    assert_eq!(plain, anchored);
+    assert_eq!((plain.x, plain.y), (20.0 + 0.0, -10.0 + 0.0));
+    // Scaled about the anchor: the anchor point stays where it was.
+    let kx = 0.5;
+    let anchor_on_screen = |p: &chain::Placement, s: f64| {
+        (
+            p.x + p.out_w / 2.0 + s * kx * v.anchor_x,
+            p.y + p.out_h / 2.0 + s * kx * v.anchor_y,
+        )
+    };
+    v.scale = 2.0;
+    let big = place(&v, canvas, false, (3840.0, 2160.0), kx, 2.0);
+    assert_eq!((big.out_w, big.out_h), (3840.0, 2160.0));
+    let (a, b) = (
+        anchor_on_screen(&anchored, 1.0),
+        anchor_on_screen(&big, 2.0),
+    );
+    assert!(
+        (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9,
+        "{a:?} {b:?}"
+    );
+    // Rotated a quarter turn clockwise about the anchor: the anchor point stays too.
+    v.scale = 1.0;
+    v.rotation = 90.0;
+    let d = (1920f64.hypot(1080.0)).ceil();
+    let d = d + d % 2.0;
+    let turned = place(&v, canvas, true, (1920.0, 1080.0), kx, 1.0);
+    assert_eq!((turned.out_w, turned.out_h), (d, d));
+    assert!((turned.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    // The anchor (300, -120) turned clockwise by 90° is (120, 300) from the picture's centre.
+    let at = (
+        turned.x + turned.out_w / 2.0 + kx * 120.0,
+        turned.y + turned.out_h / 2.0 + kx * 300.0,
+    );
+    assert!(
+        (at.0 - a.0).abs() < 1e-9 && (at.1 - a.1).abs() < 1e-9,
+        "{at:?} {a:?}"
+    );
+}
+
+#[test]
+fn levels_for_matches_the_affine_grade() {
+    for e in [-1.0, 0.0, 1.5] {
+        for c in [-0.5, 0.0, 0.8] {
+            let l = levels_for(e, c);
+            for v in [l.imin, l.imax, l.omin, l.omax] {
+                assert!((-1.0..=1.0).contains(&v), "{e} {c} {l:?}");
+            }
+            assert!(
+                l.imin >= 0.0,
+                "a negative input black point asks colorlevels to measure it"
+            );
+            assert!(l.omin >= 0.0 && l.omax <= 1.0, "{l:?}");
+            let a = (1.0 + c) * 2f64.powf(e);
+            let b = 0.5 * (1.0 - (1.0 + c));
+            for i in 0..=255 {
+                let x = i as f64 / 255.0;
+                // colorlevels: out = (in − imin)·(omax − omin)/(imax − imin) + omin, clipped.
+                let got =
+                    ((x - l.imin) * (l.omax - l.omin) / (l.imax - l.imin) + l.omin).clamp(0.0, 1.0);
+                let want = (a * x + b).clamp(0.0, 1.0);
+                assert!(
+                    (got - want).abs() <= 1.0 / 255.0,
+                    "e {e} c {c} in {i}: {got} vs {want}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn warm_is_3500k_and_cool_is_12000k() {
+    assert_eq!(temperature_params(0.4), (3500.0, 0.4));
+    assert_eq!(temperature_params(-0.25), (12000.0, 0.25));
+    assert_eq!(temperature_params(0.0).1, 0.0);
+    let mut v = NEUTRAL;
+    v.temperature = -0.5;
+    v.saturation = 0.3;
+    v.vibrance = -0.2;
+    let used = ColorUse {
+        levels: false,
+        temperature: true,
+        saturation: true,
+        vibrance: true,
+    };
+    assert_eq!(
+        color_filters(&v, 3, used),
+        [
+            "colortemperature@t3=temperature=12000:mix=0.5:pl=0",
+            "huesaturation@h3=saturation=0.3",
+            "vibrance@b3=intensity=-0.2",
+        ]
+    );
+    v.exposure = -1.0;
+    let all = ColorUse {
+        levels: true,
+        ..used
+    };
+    let f = color_filters(&v, 3, all);
+    assert!(f[0].starts_with("colorlevels@c3=rimin=0:gimin=0:bimin=0:rimax=1:gimax=1:bimax=1:romin=0:gomin=0:bomin=0:romax=0.5:gomax=0.5:bomax=0.5"), "{f:?}");
+}
+
+#[test]
+fn blend_screen_uses_a_black_canvas_and_gbrp() {
+    let mut base = layer(LayerKind::Video, vsrc("base.mp4", None));
+    base.item_id = "base".into();
+    let mut top = layer(LayerKind::Video, vsrc("top.mp4", None));
+    top.z = 1;
+    top.start = 30;
+    top.transform.blend = Some(Blend::Screen);
+    let g = build_graph(&[base, top], &opts()).unwrap();
+    let f = &g.filter;
+    assert!(f.contains("color=c=black:s=1920x1080:r=30:d=3[k1]"), "{f}");
+    assert!(f.contains("[k1][l1]overlay@v1=x="), "{f}");
+    assert!(f.contains("[v1]format=gbrp[vb1]"), "{f}");
+    assert!(f.contains(",format=gbrp[kb1]"), "{f}");
+    assert!(
+        f.contains("[vb1][kb1]blend=all_mode=screen:enable='between(n,30,59)',format=yuv420p[v2]"),
+        "{f}"
+    );
+    let mut m = layer(LayerKind::Video, vsrc("top.mp4", None));
+    m.transform.blend = Some(Blend::Multiply);
+    let f = build_graph(&[m], &opts()).unwrap().filter;
+    assert!(f.contains("color=c=white:s=1920x1080"), "{f}");
+    assert!(f.contains("blend=all_mode=multiply"), "{f}");
+    let mut a = layer(LayerKind::Video, vsrc("top.mp4", None));
+    a.transform.blend = Some(Blend::Add);
+    let f = build_graph(&[a], &opts()).unwrap().filter;
+    assert!(
+        f.contains("color=c=black:s=1920x1080") && f.contains("blend=all_mode=addition"),
+        "{f}"
+    );
+}
+
+#[test]
+fn a_scene_layer_takes_the_chain_without_colour_or_washes() {
+    let mut sc = layer(
+        LayerKind::Video,
+        LayerSource::Scene {
+            scene: "a.tsx".into(),
+            props: Default::default(),
+            in_sec: 0.0,
+            duration_frames: None,
+        },
+    );
+    sc.item_id = "s1".into();
+    sc.transform.flip_y = Some(true);
+    let mut o = opts();
+    o.scene_files.insert("s1".into(), "out.mov".into());
+    let f = build_graph(&[sc], &o).unwrap().filter;
+    let names = chain_names(&f, 0);
+    assert_eq!(
+        names,
+        [
+            "setpts", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
+        ],
+        "{f}"
+    );
+    // values_at is what the chain reads.
+    let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
+    l.effects = vec![flash(0.5)];
+    l.key_from = Some(0);
+    assert_eq!(values_at(&l, 0.0).washes.len(), 1);
+}

@@ -1340,3 +1340,272 @@ async fn pixel_at(file: &Path, t: f64, x: u32, y: u32) -> [u8; 3] {
         .unwrap();
     [out.stdout[0], out.stdout[1], out.stdout[2]]
 }
+
+// --- Keyframes and native looks (stage 1, Task 10): the full chain in the real render ---------------------------
+
+/// A one-frame PNG made by ffmpeg from a lavfi graph.
+async fn png(tmp: &TempDir, name: &str, graph: &str) -> String {
+    let out = tmp.0.join(name);
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            graph,
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "rgb24",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+fn image_asset(id: &str, path: &str) -> Asset {
+    asset(id, path, AssetKind::Image, 300)
+}
+
+fn image_clip(id: &str, start: i64, asset: &str, len: i64, f: impl FnOnce(&mut ClipItem)) -> Item {
+    let Item::Clip(mut c) = clip(id, start, asset, len) else {
+        unreachable!()
+    };
+    f(&mut c);
+    Item::Clip(c)
+}
+
+fn video_track(id: &str, items: Vec<Item>) -> Track {
+    Track {
+        id: id.into(),
+        kind: TrackKind::Video,
+        name: id.into(),
+        muted: false,
+        items,
+    }
+}
+
+/// Renders the sequence's picture at the project size (320×180, 30 fps) through the real graph, losslessly (FFV1),
+/// so pixels read back are the graph's own.
+async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -> PathBuf {
+    let range = Range {
+        start: 0,
+        end: frames,
+    };
+    let layers = resolve_timeline(state, seq_id, range, "").unwrap();
+    let g = build_graph(
+        &layers,
+        &GraphOptions {
+            fps: 30.0,
+            width: 320.0,
+            height: 180.0,
+            range,
+            use_proxies: false,
+            scene_files: Default::default(),
+            project_width: Some(320.0),
+            project_height: Some(180.0),
+            sample_rate: None,
+            font_file: None,
+            only: Some(ovs_render::compose::graph::Only::Video),
+            alpha_files: Default::default(),
+        },
+    )
+    .unwrap();
+    let script = tmp.0.join("filter.txt");
+    std::fs::write(&script, &g.filter).unwrap();
+    let out = tmp.0.join("full chain 전체.mkv");
+    let mut args: Vec<OsString> = vec!["-y".into(), "-hide_banner".into()];
+    args.extend(g.inputs.iter().flatten().map(OsString::from));
+    args.extend([
+        "-/filter_complex".into(),
+        script.into_os_string(),
+        "-map".into(),
+        g.video_out.clone().into(),
+        "-c:v".into(),
+        "ffv1".into(),
+    ]);
+    args.push(out.clone().into_os_string());
+    let _permit = RENDERS.acquire().await.unwrap();
+    let r = ovs_media::run(
+        &ovs_media::ffmpeg_path().unwrap(),
+        &args,
+        Default::default(),
+    )
+    .await;
+    assert!(r.is_ok(), "{r:?}\n{}", g.filter);
+    out
+}
+
+fn project_320() -> (ovs_project::Project, ovs_project::Sequence) {
+    create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            width: Some(320),
+            height: Some(180),
+        },
+    )
+}
+
+fn close(c: [u8; 3], want: [u8; 3], tol: i32) -> bool {
+    c.iter()
+        .zip(want)
+        .all(|(a, b)| (*a as i32 - b as i32).abs() <= tol)
+}
+
+/// Four stretches of ten frames, each a 64×64 picture fitted to 180×180 in the middle of a 320×180 frame (x 70..250):
+/// a white square with its left half cropped; a left-red/right-blue square flipped; a mid grey one stop darker; a
+/// mid grey screened over a grey base.
+#[tokio::test(flavor = "multi_thread")]
+async fn full_chain_static_pixels() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let white = png(&tmp, "white 흰색.png", "color=c=white:s=64x64").await;
+    let split = png(
+        &tmp,
+        "split.png",
+        "color=c=red:s=32x64[a];color=c=blue:s=32x64[b];[a][b]hstack",
+    )
+    .await;
+    let grey = png(&tmp, "grey.png", "color=c=0x808080:s=64x64").await;
+    let base = png(&tmp, "base.png", "color=c=0x808080:s=320x180").await;
+    let (mut project, mut sequence) = project_320();
+    for (id, p) in [("w", &white), ("s", &split), ("g", &grey), ("b", &base)] {
+        project.assets.insert(id.into(), image_asset(id, p));
+    }
+    let n = |v: f64| Some(Keyed::Num(v));
+    sequence.tracks[0].items.extend([
+        image_clip("crop", 0, "w", 10, |c| c.transform.crop_left = n(0.5)),
+        image_clip("flip", 10, "s", 10, |c| c.transform.flip_x = Some(true)),
+        image_clip("dark", 20, "g", 10, |c| {
+            c.color = Some(ovs_project::Color {
+                exposure: n(-1.0),
+                contrast: None,
+                saturation: None,
+                temperature: None,
+                vibrance: None,
+            })
+        }),
+        image_clip("base", 30, "b", 10, |_| {}),
+    ]);
+    sequence.tracks.insert(
+        1,
+        video_track(
+            "tv2",
+            vec![image_clip("screen", 30, "g", 10, |c| {
+                c.transform.blend = Some(ovs_project::Blend::Screen)
+            })],
+        ),
+    );
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 40).await;
+    let at = |k: i64| (k * 10 + 5) as f64 / 30.0;
+    // Crop: the left half of the square is gone (black beneath), the right half stays white.
+    let (l, r) = (
+        pixel_at(&out, at(0), 115, 90).await,
+        pixel_at(&out, at(0), 205, 90).await,
+    );
+    assert!(close(l, [0, 0, 0], 8), "cropped half {l:?}");
+    assert!(close(r, [255, 255, 255], 8), "kept half {r:?}");
+    // Flip: blue on the left, red on the right.
+    let (l, r) = (
+        pixel_at(&out, at(1), 115, 90).await,
+        pixel_at(&out, at(1), 205, 90).await,
+    );
+    assert!(near(l, [0, 0, 255]) && l[2] > 200, "flipped left {l:?}");
+    assert!(near(r, [255, 0, 0]) && r[0] > 200, "flipped right {r:?}");
+    // Exposure −1: mid grey 128 to half of it.
+    let d = pixel_at(&out, at(2), 160, 90).await;
+    assert!(close(d, [64, 64, 64], 3), "one stop darker {d:?}");
+    // Screen: grey over grey brightens (1 − (1 − ½)² = ¾ → ~191); outside the square the base stays grey.
+    let (s, o) = (
+        pixel_at(&out, at(3), 160, 90).await,
+        pixel_at(&out, at(3), 30, 90).await,
+    );
+    assert!(close(s, [191, 191, 191], 6), "screened {s:?}");
+    assert!(close(o, [128, 128, 128], 4), "base {o:?}");
+}
+
+/// A masked image clip (its right half masked out) with its top quarter cropped and a red flash at full strength over
+/// a blue base: only the kept pixels turn red; the masked-out and cropped ones show the base.
+#[tokio::test(flavor = "multi_thread")]
+async fn wash_and_crop_keep_transparency() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let green = png(&tmp, "green.png", "color=c=0x00ff00:s=64x64").await;
+    let mask = png(
+        &tmp,
+        "mask 마스크.png",
+        "color=c=white:s=32x64[a];color=c=black:s=32x64[b];[a][b]hstack",
+    )
+    .await;
+    let blue = png(&tmp, "blue.png", "color=c=blue:s=320x180").await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("g".into(), image_asset("g", &green));
+    project.assets.insert("b".into(), image_asset("b", &blue));
+    let mut k = image_asset("k", &mask);
+    k.role = Some("mask".into());
+    k.of = Some("g".into());
+    k.mask_from_sec = Some(0.0);
+    k.mask_to_sec = Some(10.0);
+    project.assets.insert("k".into(), k);
+    sequence.tracks[0]
+        .items
+        .push(image_clip("base", 0, "b", 30, |_| {}));
+    let top = image_clip("top", 0, "g", 30, |c| {
+        c.mask = Some(ovs_project::Mask {
+            asset: "k".into(),
+            invert: false,
+            feather: 0.0,
+            grow: 0.0,
+        });
+        c.transform.crop_top = Some(Keyed::Num(0.25));
+        c.effects = Some(vec![ovs_project::PresetEffect {
+            id: "fl".into(),
+            effect: ovs_project::PresetKind::Flash,
+            on: true,
+            settings: ovs_project::PresetSettings {
+                at: 0,
+                length: 30,
+                strength: 1.0,
+                speed: None,
+                seed: None,
+                color: Some("#ff0000".into()),
+            },
+            channels: ovs_project::Channels {
+                wash: Some(vec![ovs_project::Key {
+                    f: 0,
+                    v: 1.0,
+                    ease: None,
+                }]),
+                ..Default::default()
+            },
+        }]);
+    });
+    sequence.tracks.insert(1, video_track("tv2", vec![top]));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 30).await;
+    let t = 0.5;
+    let kept = pixel_at(&out, t, 115, 120).await;
+    assert!(
+        close(kept, [255, 0, 0], 12),
+        "kept pixels take the wash {kept:?}"
+    );
+    let masked = pixel_at(&out, t, 205, 120).await;
+    assert!(
+        close(masked, [0, 0, 255], 12),
+        "masked-out pixels show the base {masked:?}"
+    );
+    let cropped = pixel_at(&out, t, 115, 20).await;
+    assert!(
+        close(cropped, [0, 0, 255], 12),
+        "cropped pixels show the base {cropped:?}"
+    );
+    let outside = pixel_at(&out, t, 30, 90).await;
+    assert!(
+        close(outside, [0, 0, 255], 12),
+        "outside the picture {outside:?}"
+    );
+}

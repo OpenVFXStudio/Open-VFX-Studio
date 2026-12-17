@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use ovs_project::AssetKind;
 use serde::{Deserialize, Serialize};
 
+use super::chain::{self, ChunkUse};
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
+use super::values::values_at;
 use crate::js::{js_num, js_round};
 
 /// Build only the video or only the audio side (the other output label is then absent from the filter).
@@ -103,7 +105,7 @@ impl PlainTransform {
     }
 }
 
-fn sec(n: f64) -> String {
+pub(crate) fn sec(n: f64) -> String {
     js_num(js_round(n * 1e6) / 1e6)
 }
 
@@ -361,7 +363,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     .to_vec()
             });
             inputs.push(args);
-            // Plain values for now: the first key of a keyed number (per-frame values come with the full chain).
+            // The legacy path's numbers (a layer with keys takes the full chain below).
             let t = PlainTransform::of(&l.transform);
             // Scene movies are rendered at the project fps already; the fps filter would also swallow a
             // one-frame file (R37 single-frame path).
@@ -415,6 +417,49 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 parts.push(format!("[mr{idx}]format=gray[mg{idx}]"));
                 parts.push(format!("[sr{idx}][mg{idx}]alphamerge[am{idx}]"));
                 src_label = format!("am{idx}");
+            }
+            if !chain::is_legacy(l) {
+                // The full chain, with the values of the layer's first frame in this chunk (per-frame commands for a
+                // layer that changes within the chunk come with Task 11).
+                let frames: Vec<_> = (range.start + start..range.start + end)
+                    .map(|f| values_at(l, f as f64))
+                    .collect();
+                let u = ChunkUse::of(&frames);
+                let (more, p) = chain::layer_filters(l, &frames[0], &u, idx, (w, h), kx, scene);
+                chain.extend(more);
+                parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
+                let place = format!(
+                    "overlay@v{idx}=x={}:y={}:eof_action=pass:{enable}",
+                    sec(p.x),
+                    sec(p.y)
+                );
+                let blend = match l.transform.blend {
+                    Some(ovs_project::Blend::Add) => Some(("black", "addition")),
+                    Some(ovs_project::Blend::Screen) => Some(("black", "screen")),
+                    Some(ovs_project::Blend::Multiply) => Some(("white", "multiply")),
+                    Some(ovs_project::Blend::Normal) | None => None,
+                };
+                match blend {
+                    None => parts.push(format!("[v{vi}][l{idx}]{place}[v{}]", vi + 1)),
+                    // Drawn on a neutral canvas of its own (black adds nothing, white multiplies by one), which is
+                    // then blended with the picture so far in full-range RGB.
+                    Some((canvas, mode)) => {
+                        parts.push(format!(
+                            "color=c={canvas}:s={}x{}:r={fps_s}:d={}[k{idx}]",
+                            js_num(w),
+                            js_num(h),
+                            sec(len_sec)
+                        ));
+                        parts.push(format!("[k{idx}][l{idx}]{place},format=gbrp[kb{idx}]"));
+                        parts.push(format!("[v{vi}]format=gbrp[vb{idx}]"));
+                        parts.push(format!(
+                            "[vb{idx}][kb{idx}]blend=all_mode={mode}:{enable},format=yuv420p[v{}]",
+                            vi + 1
+                        ));
+                    }
+                }
+                vi += 1;
+                continue;
             }
             chain.push(format!(
                 "scale=w={}:h={}:force_original_aspect_ratio=decrease",
