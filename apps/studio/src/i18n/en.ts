@@ -1563,6 +1563,8 @@ export const en = {
       proxy: (s: string) => `Preparing ${s} for playback`,
       thumbs: (s: string) => `Preparing ${s} for playback`,
       waveform: (s: string) => `Preparing ${s} for playback`,
+      /** A speed clip's reversed preview or speed sound (clip speed). */
+      'speed-preview': (s: string) => `Preparing ${s} for playback`,
       'install-model': (s: string) => `Install ${s}`,
       'install-scene-package': (s: string) => `Install package ${s}`,
       'install-addon': (s: string) => `Install add-on ${s}`,

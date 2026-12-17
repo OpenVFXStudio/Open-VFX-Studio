@@ -1486,6 +1486,7 @@ export const ko: Messages = {
       proxy: (s: string) => `재생 준비: ${s}`,
       thumbs: (s: string) => `재생 준비: ${s}`,
       waveform: (s: string) => `재생 준비: ${s}`,
+      'speed-preview': (s: string) => `재생 준비: ${s}`,
       'install-model': (s: string) => `설치: ${s}`,
       'install-scene-package': (s: string) => `패키지 설치: ${s}`,
       'install-addon': (s: string) => `애드온 설치: ${s}`,

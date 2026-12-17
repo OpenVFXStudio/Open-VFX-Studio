@@ -6,7 +6,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { applyOps, itemEnd, withSpeed, type ClipItem, type Item, type Keyed, type Op } from '@ovs/project'
 import { speedKeyFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
-import { useStudio } from '../src/store'
+import { JobsPanel, jobLine } from '../src/panels/JobsPanel'
+import { en } from '../src/i18n/en'
+import { ko } from '../src/i18n/ko'
+import { useStudio, type Job } from '../src/store'
 import { buildFixture } from './fixtures'
 
 let applied: Op[][] = []
@@ -245,5 +248,25 @@ describe('Speed section', () => {
     const section = screen.getByRole('region', { name: '속도' })
     expect(within(section).getByRole('group', { name: '속도' })).toBeTruthy()
     expect(within(section).getByRole('button', { name: '역재생' })).toBeTruthy()
+  })
+})
+
+describe('speed media in the Jobs panel', () => {
+  // A reversed preview or a speed sound is made for playback: it reads like a proxy (the clip's file, in the user's
+  // language), and once made it joins the "prepared for playback" count instead of a row per hashed cache file.
+  const job = (id: string, state: string, label: string): Job =>
+    ({ id, kind: 'speed-preview', label, subject: 'clip.mp4', state, progress: 0.5, etaSec: null, error: null, result: null, log: [] }) as unknown as Job
+
+  it('names the clip, in English and Korean', () => {
+    const j = job('s1', 'running', 'Speed sound 0a1b2c.wav')
+    expect(jobLine(j, en)).toBe('Preparing clip.mp4 for playback')
+    expect(jobLine(j, ko)).toBe('재생 준비: clip.mp4')
+  })
+
+  it('a finished one is counted with the files prepared for playback', () => {
+    useStudio.setState({ jobs: [job('s1', 'done', 'Speed sound 0a1b2c.wav'), job('s2', 'done', 'Reversed preview 3d4e.mp4')] })
+    render(<JobsPanel />)
+    expect(screen.queryByText(/Speed sound|Reversed preview/)).toBeNull()
+    expect(screen.getByText('Prepared 1 file for playback')).toBeTruthy()
   })
 })

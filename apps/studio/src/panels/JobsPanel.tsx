@@ -28,9 +28,9 @@ export const jobLine = (j: Job, m: Messages): string => {
   return subject !== undefined && Object.hasOwn(m.jobs.kinds, kind) ? m.jobs.kinds[kind as keyof Messages['jobs']['kinds']](subject) : j.label
 }
 
-/** Work that readies imported media for playback (proxies, thumbnails, waveforms): once done, one row says how many
- *  files are ready, instead of a done row per file and kind. */
-const PREPARE = new Set(['proxy', 'thumbs', 'waveform'])
+/** Work that readies media for playback (proxies, thumbnails, waveforms, a speed clip's reversed preview and sound):
+ *  once done, one row says how many files are ready, instead of a done row per file and kind. */
+const PREPARE = new Set(['proxy', 'thumbs', 'waveform', 'speed-preview'])
 const prepared = (j: Job): boolean => PREPARE.has(j.kind) && j.state === 'done'
 
 const stateWord = (state: string, m: Messages): string => (Object.hasOwn(m.jobs.state, state) ? m.jobs.state[state as keyof Messages['jobs']['state']] : state)

@@ -207,6 +207,8 @@ async fn a_speed_clips_sound_is_made_once_then_served() {
     assert_eq!(speed_jobs(&s).await, 1);
     let j = job_done(&s, r["job"].as_str().unwrap()).await;
     assert_eq!(j["state"], "done", "{j}");
+    // The Jobs panel names the clip's file (as for a proxy), not the hashed cache file.
+    assert_eq!(j["subject"], "코드 coded.mp4", "{j}");
     let ready = s.core.get(&url).await.json();
     assert_eq!(ready["state"], "ready", "{ready}");
     let path = ready["path"].as_str().unwrap().to_string();
