@@ -80,6 +80,8 @@ pub enum SettingKind {
 /// How the header is written, for refusals.
 pub const HEADER_FORM: &str =
     r#"<!-- ovs-effect: {"title": "...", "about": "...", "settings": [...]} -->"#;
+/// How the header's Korean part is written, for refusals.
+pub const KO_FORM: &str = r#"{"title": "...", "about": "...", "labels": {...}}"#;
 
 /// The header of an effect page from its first line. `text` may be the whole page: only its first line is read (a
 /// byte order mark and surrounding spaces ignored). The message of a refusal names what is wrong.
@@ -100,6 +102,14 @@ pub fn parse_effect_header(text: &str) -> Result<EffectHeader, String> {
     };
     let v: Value = serde_json::from_str(json.trim())
         .map_err(|e| format!("the effect header is not JSON ({e}): {HEADER_FORM}"))?;
+    // serde reads a struct from an array of its fields too (`["Glow", "", [], false, null]`): only objects here, as
+    // the TS parser (`packages/scene/src/effect-header.ts`) reads them.
+    if !v.is_object() {
+        return Err(format!("the effect header is a JSON object: {HEADER_FORM}"));
+    }
+    if v.get("ko").is_some_and(|k| !k.is_null() && !k.is_object()) {
+        return Err(format!("the effect header's ko is an object: {KO_FORM}"));
+    }
     let h: EffectHeader =
         serde_json::from_value(v).map_err(|e| format!("the effect header: {e}"))?;
     check_header(&h)?;

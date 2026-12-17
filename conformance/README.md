@@ -14,6 +14,8 @@ conformance/
   keys/values.json a layer per frame -> layerValuesAt, layerPagePropsAt (keyframes stage 1, effect pages stage 3;
                                                          TS values.ts, Rust compose/values.rs)
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
+  effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;
+                                                         TS packages/scene/src/effect-header.ts, Rust effect_page.rs)
 ```
 
 Every file is a JSON array of cases. A case's `name` is unique within its folder. Files are committed and are the
@@ -189,3 +191,25 @@ per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for 
 `P(b) + (m - b) * r(b)` for `m >= b`; a fractional `m` is `D(floor m) + (m - floor m) * r(floor m)`.
 `dist(m) = D(m) - D(0)`. Values compare as exact f64: no `pow`, `sin` or `exp` anywhere (see
 `packages/project/src/timemap.ts`).
+
+## `effects/headers.json`: effect header cases
+
+```jsonc
+{
+  "name": "…",
+  "page": "<!-- ovs-effect: {…} -->\n…",   // the page text; only its first line is the header
+  "expect": { "header": EffectHeader }      // it parses, written back as Rust's serde writes it
+          | { "error": "…" }                // it is refused with exactly this message
+          | { "errorContains": ["…"] }      // it is refused; the message holds each part
+}
+```
+
+`EffectHeader` is `{title, about, settings, alpha, ko?}` with `alpha` always present, `ko` (with `labels`, `{}` when
+left out) only when given and not null, and each setting flat (`{name, label?, kind, min, max, default, step?,
+options}`, `label` and `step` only when given and not null). `error` cases pin the checks (bounds, names, GLSL words,
+kinds, Korean labels) word for word in both languages. `errorContains` cases are the ones where the Rust wording comes
+from serde or serde_json (a missing or mistyped field, an unknown kind, text that is not JSON): the TS parser says the
+same thing in their words, and the case pins the parts both share. Unlike the files above, no implementation writes
+these expectations: `scripts/gen-effect-headers.mjs` holds them, written by hand from the Rust messages, and writes the
+file (`node scripts/gen-effect-headers.mjs`). A key given twice in one object keeps the
+last in both (Rust reads the text into a JSON value first, as `JSON.parse` does).

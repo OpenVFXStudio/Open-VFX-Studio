@@ -1,0 +1,1752 @@
+[
+  {
+    "name": "the full header",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "ko": {
+          "title": "글로우",
+          "about": "밝은 곳 둘레에 부드러운 빛.",
+          "labels": {
+            "strength": "세기"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a bare header",
+    "page": "<!-- ovs-effect: {\"title\":\"Plain\",\"about\":\"\",\"settings\":[]} -->",
+    "expect": {
+      "header": {
+        "title": "Plain",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "settings may be left out",
+    "page": "<!-- ovs-effect: {\"title\":\"Plain\",\"about\":\"\"} -->",
+    "expect": {
+      "header": {
+        "title": "Plain",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "only the first line of a whole page, after a byte order mark, with CRLF",
+    "page": "﻿  <!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->  \r\n<!doctype html>\n<!-- ovs-effect: {\"title\":\"Second\"} -->\n",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "ko": {
+          "title": "글로우",
+          "about": "밝은 곳 둘레에 부드러운 빛.",
+          "labels": {
+            "strength": "세기"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "spaces inside the comment",
+    "page": "<!--   ovs-effect:   {\"title\":\"Plain\",\"about\":\"\"}   -->",
+    "expect": {
+      "header": {
+        "title": "Plain",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "null optional fields are left out",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0,\"step\":null,\"label\":null}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "amount",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "unknown fields are ignored",
+    "page": "<!-- ovs-effect: {\"title\":\"X\",\"about\":\"\",\"version\":2,\"settings\":[{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"extra\":[1]}],\"ko\":{\"title\":\"엑스\",\"about\":\"\",\"more\":1}} -->",
+    "expect": {
+      "header": {
+        "title": "X",
+        "about": "",
+        "settings": [
+          {
+            "name": "soft",
+            "kind": "toggle",
+            "default": true
+          }
+        ],
+        "alpha": false,
+        "ko": {
+          "title": "엑스",
+          "about": "",
+          "labels": {}
+        }
+      }
+    }
+  },
+  {
+    "name": "fractions and negative numbers",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":-2.5,\"max\":10,\"default\":2.5,\"step\":0.5}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "amount",
+            "kind": "number",
+            "min": -2.5,
+            "max": 10,
+            "default": 2.5,
+            "step": 0.5
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "64 settings",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"s0\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s1\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s2\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s3\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s4\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s5\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s6\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s7\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s8\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s9\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s10\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s11\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s12\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s13\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s14\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s15\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s16\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s17\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s18\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s19\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s20\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s21\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s22\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s23\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s24\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s25\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s26\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s27\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s28\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s29\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s30\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s31\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s32\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s33\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s34\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s35\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s36\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s37\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s38\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s39\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s40\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s41\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s42\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s43\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s44\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s45\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s46\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s47\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s48\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s49\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s50\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s51\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s52\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s53\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s54\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s55\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s56\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s57\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s58\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s59\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s60\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s61\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s62\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s63\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "s0",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s1",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s2",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s3",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s4",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s5",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s6",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s7",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s8",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s9",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s10",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s11",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s12",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s13",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s14",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s15",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s16",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s17",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s18",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s19",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s20",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s21",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s22",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s23",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s24",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s25",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s26",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s27",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s28",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s29",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s30",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s31",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s32",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s33",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s34",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s35",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s36",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s37",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s38",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s39",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s40",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s41",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s42",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s43",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s44",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s45",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s46",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s47",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s48",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s49",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s50",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s51",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s52",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s53",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s54",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s55",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s56",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s57",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s58",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s59",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s60",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s61",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s62",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "s63",
+            "kind": "toggle",
+            "default": true
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "64 options",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"o0\",\"o1\",\"o2\",\"o3\",\"o4\",\"o5\",\"o6\",\"o7\",\"o8\",\"o9\",\"o10\",\"o11\",\"o12\",\"o13\",\"o14\",\"o15\",\"o16\",\"o17\",\"o18\",\"o19\",\"o20\",\"o21\",\"o22\",\"o23\",\"o24\",\"o25\",\"o26\",\"o27\",\"o28\",\"o29\",\"o30\",\"o31\",\"o32\",\"o33\",\"o34\",\"o35\",\"o36\",\"o37\",\"o38\",\"o39\",\"o40\",\"o41\",\"o42\",\"o43\",\"o44\",\"o45\",\"o46\",\"o47\",\"o48\",\"o49\",\"o50\",\"o51\",\"o52\",\"o53\",\"o54\",\"o55\",\"o56\",\"o57\",\"o58\",\"o59\",\"o60\",\"o61\",\"o62\",\"o63\"],\"default\":\"o63\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "o63",
+            "options": [
+              "o0",
+              "o1",
+              "o2",
+              "o3",
+              "o4",
+              "o5",
+              "o6",
+              "o7",
+              "o8",
+              "o9",
+              "o10",
+              "o11",
+              "o12",
+              "o13",
+              "o14",
+              "o15",
+              "o16",
+              "o17",
+              "o18",
+              "o19",
+              "o20",
+              "o21",
+              "o22",
+              "o23",
+              "o24",
+              "o25",
+              "o26",
+              "o27",
+              "o28",
+              "o29",
+              "o30",
+              "o31",
+              "o32",
+              "o33",
+              "o34",
+              "o35",
+              "o36",
+              "o37",
+              "o38",
+              "o39",
+              "o40",
+              "o41",
+              "o42",
+              "o43",
+              "o44",
+              "o45",
+              "o46",
+              "o47",
+              "o48",
+              "o49",
+              "o50",
+              "o51",
+              "o52",
+              "o53",
+              "o54",
+              "o55",
+              "o56",
+              "o57",
+              "o58",
+              "o59",
+              "o60",
+              "o61",
+              "o62",
+              "o63"
+            ]
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "an 80-character Korean title",
+    "page": "<!-- ovs-effect: {\"title\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\",\"about\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\"}} -->",
+    "expect": {
+      "header": {
+        "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "ko": {
+          "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+          "about": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+          "labels": {}
+        }
+      }
+    }
+  },
+  {
+    "name": "names near GLSL words",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mainColor\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"_x\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"inner\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"outside\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"lengthScale\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"steps\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"smoothness\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"gl\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"GLx\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"a_b\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "mainColor",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "_x",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "inner",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "outside",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "lengthScale",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "steps",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "smoothness",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "gl",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "GLx",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "a_b",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "kind": "toggle",
+            "default": true
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "a 400-character label",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"toggle\",\"default\":true,\"label\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "amount",
+            "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "kind": "toggle",
+            "default": true
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "no header",
+    "page": "<!doctype html>",
+    "expect": {
+      "error": "the first line of an effect page is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "an empty page",
+    "page": "",
+    "expect": {
+      "error": "the first line of an effect page is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "the header on the second line",
+    "page": "<!doctype html>\n<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the first line of an effect page is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "another comment",
+    "page": "<!-- ovs-scene: {} -->",
+    "expect": {
+      "error": "the first line of an effect page is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "no end on the first line",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"\",\"settings\":[]}\n-->",
+    "expect": {
+      "error": "the effect header ends with --> on the page's first line: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "not JSON",
+    "page": "<!-- ovs-effect: {\"title\": -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON (",
+        "): <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+      ]
+    }
+  },
+  {
+    "name": "JSON with trailing text",
+    "page": "<!-- ovs-effect: {\"title\":\"a\",\"about\":\"\"} x -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON ("
+      ]
+    }
+  },
+  {
+    "name": "a number out of range",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1e400,\"default\":0}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON (number out of range"
+      ]
+    }
+  },
+  {
+    "name": "a number out of range in an unknown field",
+    "page": "<!-- ovs-effect: {\"title\":\"a\",\"about\":\"\",\"x\":[-1e999]} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON (number out of range"
+      ]
+    }
+  },
+  {
+    "name": "a lone surrogate in an unknown field",
+    "page": "<!-- ovs-effect: {\"title\":\"a\",\"about\":\"\",\"x\":\"\\ud800\"} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON ("
+      ]
+    }
+  },
+  {
+    "name": "a lone surrogate in the title",
+    "page": "<!-- ovs-effect: {\"title\":\"\\udc00a\",\"about\":\"\"} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON ("
+      ]
+    }
+  },
+  {
+    "name": "a surrogate pair in the title",
+    "page": "<!-- ovs-effect: {\"title\":\"\\ud83c\\udfac\",\"about\":\"\"} -->",
+    "expect": {
+      "header": {
+        "title": "🎬",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "a key given twice keeps the last",
+    "page": "<!-- ovs-effect: {\"title\":\"First\",\"about\":\"\",\"title\":\"Last\"} -->",
+    "expect": {
+      "header": {
+        "title": "Last",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "a large but finite number",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":-1e+300,\"max\":1e+300,\"default\":0}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "amount",
+            "kind": "number",
+            "min": -1e+300,
+            "max": 1e+300,
+            "default": 0
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "no title",
+    "page": "<!-- ovs-effect: {\"about\":\"\",\"settings\":[]} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `title`"
+      ]
+    }
+  },
+  {
+    "name": "no about",
+    "page": "<!-- ovs-effect: {\"title\":\"a\"} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `about`"
+      ]
+    }
+  },
+  {
+    "name": "a title that is no string",
+    "page": "<!-- ovs-effect: {\"title\":1,\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: integer `1`, expected a string"
+      ]
+    }
+  },
+  {
+    "name": "the header is an array",
+    "page": "<!-- ovs-effect: [] -->",
+    "expect": {
+      "error": "the effect header is a JSON object: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "the header as a list of its fields",
+    "page": "<!-- ovs-effect: [\"Glow\",\"\",[],false,null] -->",
+    "expect": {
+      "error": "the effect header is a JSON object: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "the header is a string",
+    "page": "<!-- ovs-effect: \"Glow\" -->",
+    "expect": {
+      "error": "the effect header is a JSON object: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "the Korean part as a list",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":[\"글로우\",\"\",{}]} -->",
+    "expect": {
+      "error": "the effect header's ko is an object: {\"title\": \"...\", \"about\": \"...\", \"labels\": {...}}"
+    }
+  },
+  {
+    "name": "the Korean part as text",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":\"글로우\"} -->",
+    "expect": {
+      "error": "the effect header's ko is an object: {\"title\": \"...\", \"about\": \"...\", \"labels\": {...}}"
+    }
+  },
+  {
+    "name": "a setting as a list",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[[\"a\",\"toggle\",true]],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type"
+      ]
+    }
+  },
+  {
+    "name": "labels as a list",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":[[\"strength\",\"세기\"]]}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type"
+      ]
+    }
+  },
+  {
+    "name": "settings null",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":null,\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: null"
+      ]
+    }
+  },
+  {
+    "name": "alpha null",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":null,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: null, expected a boolean"
+      ]
+    }
+  },
+  {
+    "name": "alpha a string",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":\"yes\",\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: string \"yes\", expected a boolean"
+      ]
+    }
+  },
+  {
+    "name": "labels null",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":null}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: null"
+      ]
+    }
+  },
+  {
+    "name": "a label that is no string",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":{\"strength\":1}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: integer `1`, expected a string"
+      ]
+    }
+  },
+  {
+    "name": "a Korean part without a title",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"about\":\"\"}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `title`"
+      ]
+    }
+  },
+  {
+    "name": "an unknown kind",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"slider\",\"default\":1}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "unknown variant `slider`"
+      ]
+    }
+  },
+  {
+    "name": "a setting without a kind",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"default\":1}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `kind`"
+      ]
+    }
+  },
+  {
+    "name": "a setting without a name",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `name`"
+      ]
+    }
+  },
+  {
+    "name": "a setting that is no object",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[1],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type"
+      ]
+    }
+  },
+  {
+    "name": "a number without max",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"number\",\"min\":0,\"default\":0}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `max`"
+      ]
+    }
+  },
+  {
+    "name": "a number given as text",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":\"1\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: string \"1\""
+      ]
+    }
+  },
+  {
+    "name": "a toggle given as text",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"toggle\",\"default\":\"yes\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: string \"yes\", expected a boolean"
+      ]
+    }
+  },
+  {
+    "name": "a colour given as a number",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"color\",\"default\":1}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: integer `1`, expected a string"
+      ]
+    }
+  },
+  {
+    "name": "options that are no strings",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"a\",2],\"default\":\"a\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: integer `2`, expected a string"
+      ]
+    }
+  },
+  {
+    "name": "options null",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":null,\"default\":\"a\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: null"
+      ]
+    }
+  },
+  {
+    "name": "a step that is text",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0,\"step\":\"x\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: invalid type: string \"x\""
+      ]
+    }
+  },
+  {
+    "name": "an empty title",
+    "page": "<!-- ovs-effect: {\"title\":\"  \",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the effect header's title is empty"
+    }
+  },
+  {
+    "name": "a title of 81 characters",
+    "page": "<!-- ovs-effect: {\"title\":\"ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the effect header's title is longer than 80 characters"
+    }
+  },
+  {
+    "name": "an about of 401 characters",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the effect header's about is longer than 400 characters"
+    }
+  },
+  {
+    "name": "an empty Korean title",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"\",\"about\":\"\"}} -->",
+    "expect": {
+      "error": "the effect header's Korean title is empty"
+    }
+  },
+  {
+    "name": "a Korean title of 81 characters",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\",\"about\":\"\"}} -->",
+    "expect": {
+      "error": "the effect header's Korean title is longer than 80 characters"
+    }
+  },
+  {
+    "name": "a Korean about of 401 characters",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\"}} -->",
+    "expect": {
+      "error": "the effect header's Korean about is longer than 400 characters"
+    }
+  },
+  {
+    "name": "a Korean label of 401 characters",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":{\"strength\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\"}}} -->",
+    "expect": {
+      "error": "the effect header's Korean label of \"strength\" is longer than 400 characters"
+    }
+  },
+  {
+    "name": "a label of 401 characters",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"toggle\",\"default\":true,\"label\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "the effect header's label of setting \"amount\" is longer than 400 characters"
+    }
+  },
+  {
+    "name": "the title is checked before the settings",
+    "page": "<!-- ovs-effect: {\"title\":\"\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"main\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the effect header's title is empty"
+    }
+  },
+  {
+    "name": "65 settings",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"s0\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s1\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s2\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s3\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s4\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s5\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s6\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s7\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s8\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s9\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s10\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s11\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s12\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s13\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s14\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s15\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s16\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s17\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s18\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s19\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s20\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s21\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s22\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s23\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s24\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s25\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s26\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s27\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s28\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s29\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s30\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s31\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s32\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s33\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s34\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s35\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s36\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s37\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s38\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s39\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s40\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s41\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s42\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s43\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s44\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s45\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s46\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s47\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s48\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s49\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s50\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s51\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s52\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s53\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s54\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s55\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s56\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s57\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s58\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s59\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s60\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s61\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s62\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s63\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"s64\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "the effect header lists 65 settings; at most 64"
+    }
+  },
+  {
+    "name": "the setting name \"2x\"",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"2x\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"2x\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "the setting name \"a-b\"",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a-b\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a-b\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "the setting name \"\"",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "the setting name \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "the setting name \"é\"",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"é\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"é\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "the setting name \"a b\"",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a b\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a b\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a name with a quote",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\\\"b\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a\\\"b\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a name with a backslash",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\\\\b\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a\\\\b\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a name with a new line",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\\nb\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a\\nb\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a name with a tab",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\\tb\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a\\tb\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a name with a control character",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\\u0001b\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a\\u{1}b\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a Korean name",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"세기\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"세기\"): setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit"
+    }
+  },
+  {
+    "name": "a name starting ovs_",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"ovs_time\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"ovs_time\"): setting names starting ovs_ are reserved"
+    }
+  },
+  {
+    "name": "the setting name __proto__",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"__proto__\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"__proto__\"): setting names __proto__, constructor and prototype are reserved"
+    }
+  },
+  {
+    "name": "the setting name constructor",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"constructor\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"constructor\"): setting names __proto__, constructor and prototype are reserved"
+    }
+  },
+  {
+    "name": "the setting name prototype",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"prototype\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"prototype\"): setting names __proto__, constructor and prototype are reserved"
+    }
+  },
+  {
+    "name": "the GLSL word main",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"main\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"main\"): main is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word float",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"float\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"float\"): float is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word int",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"int\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"int\"): int is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word bool",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"bool\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"bool\"): bool is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word vec3",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"vec3\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"vec3\"): vec3 is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word uniform",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"uniform\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"uniform\"): uniform is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word in",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"in\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"in\"): in is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word out",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"out\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"out\"): out is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word if",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"if\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"if\"): if is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word return",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"return\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"return\"): return is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word texture",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"texture\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"texture\"): texture is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word sampler2D",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"sampler2D\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"sampler2D\"): sampler2D is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word precision",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"precision\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"precision\"): precision is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word highp",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"highp\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"highp\"): highp is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word discard",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"discard\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"discard\"): discard is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word input",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"input\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"input\"): input is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word output",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"output\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"output\"): output is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word true",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"true\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"true\"): true is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word length",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"length\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"length\"): length is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word step",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"step\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"step\"): step is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word smooth",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"smooth\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"smooth\"): smooth is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word smoothstep",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"smoothstep\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"smoothstep\"): smoothstep is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word mix",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mix\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"mix\"): mix is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word sample",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"sample\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"sample\"): sample is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word filter",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"filter\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"filter\"): filter is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word common",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"common\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"common\"): common is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word texelFetch",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"texelFetch\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"texelFetch\"): texelFetch is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word dFdx",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"dFdx\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"dFdx\"): dFdx is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the GLSL word using",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"using\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"using\"): using is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "the name gl_FragColor",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"gl_FragColor\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"gl_FragColor\"): gl_FragColor: GLSL keeps names starting gl_ and GL_ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the name gl_x",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"gl_x\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"gl_x\"): gl_x: GLSL keeps names starting gl_ and GL_ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the name GL_EXT_x",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"GL_EXT_x\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"GL_EXT_x\"): GL_EXT_x: GLSL keeps names starting gl_ and GL_ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the name GL_",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"GL_\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"GL_\"): GL_: GLSL keeps names starting gl_ and GL_ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the name a__b",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a__b\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"a__b\"): a__b: GLSL keeps names with __ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the name __x",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"__x\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"__x\"): __x: GLSL keeps names with __ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the name x__",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"x__\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 0 (\"x__\"): x__: GLSL keeps names with __ for itself; choose another name"
+    }
+  },
+  {
+    "name": "the index of the setting",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"length\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting 1 (\"length\"): length is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+    }
+  },
+  {
+    "name": "a name listed twice",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"a\",\"kind\":\"toggle\",\"default\":false}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"a\" is listed twice: setting names are unique"
+    }
+  },
+  {
+    "name": "a label is checked before a second listing",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"a\",\"kind\":\"toggle\",\"default\":true,\"label\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "the effect header's label of setting \"a\" is longer than 400 characters"
+    }
+  },
+  {
+    "name": "a second listing comes before a later bad name",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"a\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"a\",\"kind\":\"toggle\",\"default\":true},{\"name\":\"2x\",\"kind\":\"toggle\",\"default\":true}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"a\" is listed twice: setting names are unique"
+    }
+  },
+  {
+    "name": "min more than max",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":2,\"max\":1,\"default\":1}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": min 2 is more than max 1"
+    }
+  },
+  {
+    "name": "a default above max",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":3}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default 3 is outside 0..1"
+    }
+  },
+  {
+    "name": "a default below min",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0.25,\"max\":1,\"default\":-1.5}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default -1.5 is outside 0.25..1"
+    }
+  },
+  {
+    "name": "a step of 0",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0,\"step\":0}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": step must be more than 0"
+    }
+  },
+  {
+    "name": "a negative step",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0,\"step\":-1}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": step must be more than 0"
+    }
+  },
+  {
+    "name": "min more than max is checked before the default",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":5,\"max\":1,\"default\":9}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": min 5 is more than max 1"
+    }
+  },
+  {
+    "name": "the colour red",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"red\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"tint\": default \"red\" is not a colour #rrggbb"
+    }
+  },
+  {
+    "name": "the colour #ff880",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff880\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"tint\": default \"#ff880\" is not a colour #rrggbb"
+    }
+  },
+  {
+    "name": "the colour #ff88000",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff88000\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"tint\": default \"#ff88000\" is not a colour #rrggbb"
+    }
+  },
+  {
+    "name": "the colour #gg0000",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#gg0000\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"tint\": default \"#gg0000\" is not a colour #rrggbb"
+    }
+  },
+  {
+    "name": "the colour ff8800",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"ff8800\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"tint\": default \"ff8800\" is not a colour #rrggbb"
+    }
+  },
+  {
+    "name": "the colour #FF880G",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#FF880G\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"tint\": default \"#FF880G\" is not a colour #rrggbb"
+    }
+  },
+  {
+    "name": "an upper-case colour",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#FF88aa\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#FF88aa"
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "no options",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[],\"default\":\"c\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"mode\": options must list at least one choice"
+    }
+  },
+  {
+    "name": "65 options",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"o0\",\"o1\",\"o2\",\"o3\",\"o4\",\"o5\",\"o6\",\"o7\",\"o8\",\"o9\",\"o10\",\"o11\",\"o12\",\"o13\",\"o14\",\"o15\",\"o16\",\"o17\",\"o18\",\"o19\",\"o20\",\"o21\",\"o22\",\"o23\",\"o24\",\"o25\",\"o26\",\"o27\",\"o28\",\"o29\",\"o30\",\"o31\",\"o32\",\"o33\",\"o34\",\"o35\",\"o36\",\"o37\",\"o38\",\"o39\",\"o40\",\"o41\",\"o42\",\"o43\",\"o44\",\"o45\",\"o46\",\"o47\",\"o48\",\"o49\",\"o50\",\"o51\",\"o52\",\"o53\",\"o54\",\"o55\",\"o56\",\"o57\",\"o58\",\"o59\",\"o60\",\"o61\",\"o62\",\"o63\",\"o64\"],\"default\":\"o0\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"mode\": 65 options; at most 64"
+    }
+  },
+  {
+    "name": "an option twice",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"a\",\"b\",\"a\"],\"default\":\"a\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"mode\": option \"a\" is listed twice: options are unique"
+    }
+  },
+  {
+    "name": "a default that is no option",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"a\",\"b\"],\"default\":\"c\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"mode\": default \"c\" is not one of its options (\"a\", \"b\")"
+    }
+  },
+  {
+    "name": "Korean options",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"밝게\",\"어둡게\"],\"default\":\"보통\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"mode\": default \"보통\" is not one of its options (\"밝게\", \"어둡게\")"
+    }
+  },
+  {
+    "name": "a Korean label naming no setting",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":{\"strenght\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"strenght\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "a Korean label under a Korean name",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":{\"세기\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"세기\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "a Korean label named __proto__",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":{\"__proto__\":\"x\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"__proto__\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "Korean label lengths are checked before their names",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"\",\"labels\":{\"strenght\":\"세기\",\"mode\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\"}}} -->",
+    "expect": {
+      "error": "the effect header's Korean label of \"mode\" is longer than 400 characters"
+    }
+  }
+]
