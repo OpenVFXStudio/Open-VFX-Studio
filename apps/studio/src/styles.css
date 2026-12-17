@@ -2635,6 +2635,9 @@ button.primary:disabled {
   text-align: right;
 }
 .prop-unit {
+  /* The number field gives way, never the unit ("px", "dB", "/s" on one line in Korean too). */
+  flex: none;
+  white-space: nowrap;
   font-size: var(--fs-tiny);
   color: var(--ink-3);
 }

@@ -67,6 +67,18 @@ describe('studio layout', () => {
     expect(studio).not.toMatch(/overflow:\s*(hidden|auto|scroll)/)
   })
 
+  // Seen in the real app in Korean: the number field took the room and "px", "dB", "/s" broke onto two lines.
+  it('a Properties unit stays on one line beside its number', async () => {
+    const { existsSync, readFileSync } = await import('node:fs')
+    const { dirname, join } = await import('node:path')
+    let dir = process.cwd()
+    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+    const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const unit = [...css.matchAll(/(?:^|\n)\.prop-unit\s*\{([^}]*)\}/g)].map((x) => x[1]).join(';')
+    expect(unit).toMatch(/white-space:\s*nowrap/)
+    expect(unit).toMatch(/flex:\s*none/)
+  })
+
   it('shows the conflict toast', () => {
     useStudio.getState().showToast('Someone else changed this; your edit was not applied.')
     render(<Layout />)
