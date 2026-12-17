@@ -42,6 +42,9 @@ type J = ApiResult<Json<Value>>;
 const HEIGHT: u32 = 540;
 /// Files of each kind kept in a cache folder (the newest; older ones are made again when asked for).
 const KEEP: usize = 24;
+/// Bytes of render intermediates (reversed `.mkv`, lossless `utvideo` at source size without NVENC) kept besides the
+/// ones in use: the newest that fit. Without a cap 24 of them reach tens of GB on a CPU-only PC.
+const KEEP_MKV_BYTES: u64 = 8 << 30;
 /// A file in `cache/speed` this young is never pruned (a render that just made it has not read it yet).
 const MIN_AGE: Duration = Duration::from_secs(600);
 /// The preview job kind (the studio and the tests find them by it).
@@ -74,12 +77,13 @@ pub fn router() -> Router<AppState> {
         .route("/api/speed/sound", get(sound))
 }
 
-/// Deletes all but the `keep` newest finished `.ext` files in `dir` that are not in `in_use` (by file name). A file
-/// being written, or younger than `min_age`, is left alone too.
+/// Deletes all but the `keep` newest finished `.ext` files in `dir` that are not in `in_use` (by file name), and of
+/// those the older ones past `max_bytes` in all. A file being written, or younger than `min_age`, is left alone too.
 pub(crate) fn prune(
     dir: &Path,
     ext: &str,
     keep: usize,
+    max_bytes: u64,
     min_age: Duration,
     in_use: &HashSet<OsString>,
 ) {
@@ -88,7 +92,7 @@ pub(crate) fn prune(
     };
     let suffix = format!(".{ext}");
     let now = SystemTime::now();
-    let mut done: Vec<(SystemTime, PathBuf)> = rd
+    let mut done: Vec<(SystemTime, u64, PathBuf)> = rd
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
@@ -96,11 +100,18 @@ pub(crate) fn prune(
             n.ends_with(&suffix) && !n.contains(".part")
         })
         .filter(|p| p.file_name().is_some_and(|n| !in_use.contains(n)))
-        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .filter_map(|p| {
+            let m = std::fs::metadata(&p).ok()?;
+            Some((m.modified().ok()?, m.len(), p))
+        })
         .collect();
     done.sort_by_key(|d| std::cmp::Reverse(d.0));
-    for (at, p) in done.into_iter().skip(keep) {
-        if now.duration_since(at).is_ok_and(|age| age >= min_age) {
+    let mut bytes: u64 = 0;
+    for (i, (at, len, p)) in done.into_iter().enumerate() {
+        bytes = bytes.saturating_add(len);
+        if (i >= keep || bytes > max_bytes)
+            && now.duration_since(at).is_ok_and(|age| age >= min_age)
+        {
             let _ = std::fs::remove_file(p);
         }
     }
@@ -153,9 +164,9 @@ pub async fn prune_caches(svc: &ProjectService) {
         dir.join("cache").join("reversed"),
     );
     tokio::task::spawn_blocking(move || {
-        prune(&reversed, "mp4", KEEP, Duration::ZERO, &names);
-        prune(&speed, "wav", KEEP, MIN_AGE, &names);
-        prune(&speed, "mkv", KEEP, MIN_AGE, &names);
+        prune(&reversed, "mp4", KEEP, u64::MAX, Duration::ZERO, &names);
+        prune(&speed, "wav", KEEP, u64::MAX, MIN_AGE, &names);
+        prune(&speed, "mkv", KEEP, KEEP_MKV_BYTES, MIN_AGE, &names);
     })
     .await
     .ok();
@@ -513,7 +524,7 @@ mod tests {
         }
         let used: HashSet<OsString> = ["a.wav".into()].into();
         // a is the oldest but in use; of the rest the two newest (c, f) stay.
-        prune(&d, "wav", 2, Duration::from_secs(10), &used);
+        prune(&d, "wav", 2, u64::MAX, Duration::from_secs(10), &used);
         let mut left: Vec<String> = std::fs::read_dir(&d)
             .unwrap()
             .flatten()
@@ -522,11 +533,38 @@ mod tests {
         left.sort();
         assert_eq!(left, ["a.wav", "c.wav", "d.mkv", "e.part-1.wav", "f.wav"]);
         // Nothing is deleted while every file is younger than the minimum age.
-        prune(&d, "wav", 0, Duration::from_secs(100_000), &used);
+        prune(&d, "wav", 0, u64::MAX, Duration::from_secs(100_000), &used);
         assert!(d.join("c.wav").is_file());
-        prune(&d, "wav", 0, Duration::ZERO, &used);
+        prune(&d, "wav", 0, u64::MAX, Duration::ZERO, &used);
         assert!(d.join("a.wav").is_file());
         assert!(!d.join("c.wav").is_file() && d.join("d.mkv").is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Reversed intermediates without NVENC are lossless and big: the newest are kept by total size too.
+    #[test]
+    fn prune_keeps_the_newest_files_within_a_total_size() {
+        let d = std::env::temp_dir().join(format!("ovs-prune-bytes-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let t0 = SystemTime::now() - Duration::from_secs(1000);
+        for (i, n) in ["a.mkv", "b.mkv", "c.mkv", "d.mkv"].iter().enumerate() {
+            std::fs::write(d.join(n), [0u8; 10]).unwrap();
+            let f = std::fs::File::options()
+                .write(true)
+                .open(d.join(n))
+                .unwrap();
+            f.set_modified(t0 + Duration::from_secs(i as u64)).unwrap();
+        }
+        let used: HashSet<OsString> = ["a.mkv".into()].into();
+        // Ten kept by count, but 25 bytes: the two newest of the others (d, c) fit; b goes; a is in use.
+        prune(&d, "mkv", 10, 25, Duration::from_secs(10), &used);
+        let mut left: Vec<String> = std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .map(|e| file_name(&e.path()))
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.mkv", "c.mkv", "d.mkv"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
