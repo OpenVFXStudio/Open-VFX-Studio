@@ -121,8 +121,21 @@ describe('the Properties section', () => {
     expect(rule('.panel.props.shut')).toMatch(/flex-basis:\s*var\(--props-head\)/)
     // Only its body scrolls, never the card (its header stays).
     expect(rule('.panel.props')).toMatch(/overflow:\s*clip/)
+    // DESIGN.md, reused as it is (not a look of its own): the tabs' empty state (no smaller variant), the VFX panel's
+    // section headings, the compact buttons of lists, the Media list's quiet top-row buttons for the header action.
+    expect(css).toMatch(/\.tab-body:has\(\.empty-state\),\s*\.props-body:has\(\.empty-state\)\s*\{/)
+    expect(css).toMatch(/\.tab-body \.empty-state,\s*\.props-body \.empty-state\s*\{/)
+    expect(rule('.props-body .empty-icon')).toBe('')
+    expect(css).toMatch(/\.vfx-panel h3,\s*\.props-panel h3\s*\{/)
+    expect(css).toMatch(/\.tab-body li button:not\(\.primary\),\s*\.fx-at button:not\(\.fx-start\),/)
+    expect(css).toMatch(/\.media-head button,\s*\.props-section-head button\s*\{/)
+    // Folding shrinks back in the closing time (DESIGN.md §9: 120 ms), opening grows in 180 ms.
+    expect(rule('.panel.props.shut')).toMatch(/transition-duration:\s*var\(--dur-fast\)/)
     // The body fills the card to its bottom edge: no room kept for the agent orb (the user moves it), no band.
     expect(rule('.props-body')).toMatch(/--scroll-end:\s*0px/)
+    // The same room above the first section and below the last, on the spacing scale: 16 px, so the last row is clear of
+    // the card's rounded bottom edge (the owner: it ended tight against it).
+    expect(rule('.props-body')).toMatch(/--scroll-pad:\s*var\(--sp-4\)/)
     expect(rule('.panel.props')).not.toMatch(/padding-bottom/)
     // An effect card's rows are on the section's grid: its inset comes off the label and key columns.
     expect(rule('.fx-item')).toMatch(/--prop-inset:\s*var\(--sp-2\)/)

@@ -113,6 +113,18 @@ describe('Effects list', () => {
     expect(lastOp().patch.effects[1]!.settings).toEqual({ at: 30, length: 9, strength: 1, color: '#ffffff' })
   })
 
+  it('Add effect sits in the Effects header, before the list, so it is reached without scrolling past the effects', () => {
+    patchItem('clipB', { effects: [SHAKE, FLASH] })
+    render(<PropertiesPanel />)
+    const head = within(effects()).getByRole('heading', { name: 'Effects' }).parentElement!
+    expect(head.classList.contains('props-section-head')).toBe(true)
+    const add = within(head).getByRole('button', { name: 'Add effect' })
+    expect(within(effects()).getAllByRole('button', { name: 'Add effect' })).toHaveLength(1)
+    // Before the first card in the page's order.
+    const first = within(effects()).getAllByRole('listitem')[0]!
+    expect(add.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('shows each effect in order with its settings', () => {
     patchItem('clipB', { effects: [SHAKE, FLASH] })
     render(<PropertiesPanel />)

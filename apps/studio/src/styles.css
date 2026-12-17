@@ -529,6 +529,8 @@ textarea {
  * folded and the orb sits at the column's end (the room left is what stands above the header and the gap). */
 .props-body {
   --scroll-end: 0px;
+  /* 16 px above the first section and below the last (the scale's --sp-4), clear of the card's rounded edge. */
+  --scroll-pad: var(--sp-4);
 }
 .side-column.props-shut .tab-body {
   --scroll-end: max(0px, calc(var(--orb-top, 0px) - 16px - var(--props-head)));
@@ -2616,6 +2618,8 @@ button.primary:disabled {
 .panel.props.shut {
   flex-basis: var(--props-head);
   min-height: var(--props-head);
+  /* Closing shrinks back in the shorter time (DESIGN.md §9). */
+  transition-duration: var(--dur-fast);
 }
 .side-column.resizing .panel.props {
   transition: none;
@@ -2719,23 +2723,6 @@ button.primary:disabled {
   color: var(--ink-2);
   white-space: nowrap;
 }
-.props-body:has(.empty-state) {
-  display: flex;
-  flex-direction: column;
-}
-.props-body .empty-state {
-  margin-block: auto;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-}
-.props-body .empty-icon {
-  width: 44px;
-  height: 44px;
-}
-.props-body .empty-icon svg {
-  width: 22px;
-  height: 22px;
-}
 
 /* A row per value: label, slider, number field in the mono face with its unit, ‹ key diamond ›. Every row has the
  * same columns, so labels, sliders, fields and keys line up down the section (and in the effects' cards). */
@@ -2753,13 +2740,16 @@ button.primary:disabled {
   flex-direction: column;
   gap: var(--sp-1);
 }
-.props-panel h3 {
+/* A section's heading with an action at its right (Effects: Add effect), on one line. */
+.props-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
   margin: 0 0 var(--sp-1);
-  font-weight: 600;
-  font-size: var(--fs-small);
-  color: var(--ink-2);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+}
+.props-section-head h3 {
+  margin: 0;
 }
 .prop-row {
   display: grid;
@@ -2946,7 +2936,7 @@ button.primary:disabled {
   white-space: nowrap;
 }
 .fx-add {
-  align-self: flex-start;
+  flex: none;
 }
 
 /* The VFX tab. */
@@ -2956,8 +2946,10 @@ button.primary:disabled {
   gap: 14px;
   padding: 12px;
 }
-.vfx-panel h3 {
-  margin: 0 0 6px;
+/* A section's heading in a side panel (VFX, Properties): small, grey, capitals. */
+.vfx-panel h3,
+.props-panel h3 {
+  margin: 0 0 var(--sp-1);
   font-size: var(--fs-small);
   color: var(--ink-2);
   text-transform: uppercase;
@@ -4095,16 +4087,19 @@ button.primary:active:not(:disabled) {
 }
 /* In the middle of its tab, the same in every tab (DESIGN.md §8): the tab body and the panel in it become a column
  * the height of the tab, and the empty state takes the room left over, centred. */
-.tab-body:has(.empty-state) {
+.tab-body:has(.empty-state),
+.props-body:has(.empty-state) {
   display: flex;
   flex-direction: column;
 }
-.tab-body:has(.empty-state) > :has(.empty-state) {
+.tab-body:has(.empty-state) > :has(.empty-state),
+.props-body:has(.empty-state) > :has(.empty-state) {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
-.tab-body .empty-state {
+.tab-body .empty-state,
+.props-body .empty-state {
   margin-block: auto;
 }
 @keyframes empty-float {
@@ -4358,6 +4353,7 @@ button.link {
 }
 /* Buttons inside lists (media, history, the library's cards) are compact. */
 .tab-body li button:not(.primary),
+.fx-at button:not(.fx-start),
 .store-card button:not(.primary):not(.link) {
   min-height: 24px;
   padding: 2px 11px;
@@ -6229,7 +6225,8 @@ html[data-view='recorder'] #root {
   gap: 6px;
   margin: 0 0 6px;
 }
-.media-head button {
+.media-head button,
+.props-section-head button {
   min-height: 0;
   padding: 3px 10px;
   font-size: var(--fs-small);

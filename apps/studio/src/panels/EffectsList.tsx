@@ -1,9 +1,10 @@
 // The Effects section of the Properties section (stage 1 of Open-VFX-Studio-dev
 // specs/2026-12-17-effects-keyframes-speed-design.md): a clip's built-in effects (shake, zoom punch, push-in, flash)
 // in one list, in order: drag the handle (or use the arrow keys on it) to reorder, switch on and off, remove; each
-// effect's settings under it; Add effect at the end. An effect's defaults and keys always come from the core's one
-// generator (POST /api/presets/channels): adding one or changing a setting asks for them, then sends one setItem with
-// the whole new list, so every gesture is one undo step. Settings are plain numbers in stage 1 (no keys on them).
+// effect's settings under it; Add effect at the right of the section's heading. An effect's defaults and keys always
+// come from the core's one generator (POST /api/presets/channels): adding one or changing a setting asks for them,
+// then sends one setItem with the whole new list, so every gesture is one undo step. Settings are plain numbers in
+// stage 1 (no keys on them).
 // Stage 3 puts page effects (names with '/') in the same list, and "Describe a new effect…" at the end of Add effect.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { newId, PRESET_EFFECTS, type ClipItem, type Op, type PresetEffect } from '@ovs/project'
@@ -161,6 +162,25 @@ export function EffectsList(p: EffectsListProps) {
 
   return (
     <>
+      {/* The section's heading with Add effect at its right, so adding is never a scroll past every effect away (the
+          Media list's quiet top row, DESIGN.md §5). */}
+      <div className="props-section-head">
+        <h3>{m.title}</h3>
+        <button
+          ref={addRef}
+          type="button"
+          className="fx-add"
+          aria-haspopup="menu"
+          aria-expanded={menu !== null}
+          disabled={p.held}
+          onClick={() => {
+            const r = addRef.current!.getBoundingClientRect()
+            setMenu({ x: r.left, y: r.bottom + 4, back: addRef.current })
+          }}
+        >
+          {m.add}
+        </button>
+      </div>
       {list.length > 0 && (
         <ul className="fx-list" ref={listRef}>
           {list.map((fx, i) => {
@@ -309,20 +329,6 @@ export function EffectsList(p: EffectsListProps) {
           })}
         </ul>
       )}
-      <button
-        ref={addRef}
-        type="button"
-        className="fx-add"
-        aria-haspopup="menu"
-        aria-expanded={menu !== null}
-        disabled={p.held}
-        onClick={() => {
-          const r = addRef.current!.getBoundingClientRect()
-          setMenu({ x: r.left, y: r.bottom + 4, back: addRef.current })
-        }}
-      >
-        {m.add}
-      </button>
       <Leave>{menu && <ContextMenu at={menu} label={m.add} items={PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) }))} onClose={() => setMenu(null)} />}</Leave>
     </>
   )

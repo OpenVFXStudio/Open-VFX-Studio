@@ -130,9 +130,10 @@ export function PropertiesPanel() {
         </Section>
       )}
       {picture && item.type === 'clip' && (
-        <Section title={m.effects.title}>
+        // Its heading comes with the list (Add effect at its right).
+        <section aria-label={m.effects.title}>
           <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} held={held} onJump={jump} />
-        </Section>
+        </section>
       )}
       {sound && item.type === 'clip' && (
         <Section title={m.properties.sound}>
