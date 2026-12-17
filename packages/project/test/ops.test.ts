@@ -12,6 +12,11 @@ import {
   type Op,
   type OpState,
   type Sequence,
+  clipSpeedMap,
+  itemEnd,
+  keyTime,
+  roomAfter,
+  withSpeed,
 } from '../src/index.js'
 
 const human: Actor = { kind: 'human', name: 'josh' }
@@ -992,5 +997,236 @@ describe('colour, effects and linked copies (keyframes spec)', () => {
     const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { transform: { x: keys }, effects: [fx('e1')] })], human, noLocks))
     const r = ok(applyOps(r1.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 10, rightId: 'r' }], human, noLocks))
     for (const id of ['c1', 'r']) expect(find(r.state, b.seq, id)).toMatchObject({ transform: { x: keys }, effects: [{ id: 'e1' }] })
+  })
+})
+
+describe('clip speed (stage 2)', () => {
+  const set = (seq: string, item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: seq, item, patch }) as Op
+  const clipOf = (state: OpState, seq: string, id: string) => find(state, seq, id) as ClipItem
+  /** c1 [20,50) in 10..40 and c2 [200,230) on V1; a second 300-frame video a2 and a still `im`. */
+  const base = () => {
+    const s = setup()
+    s.state.project.assets.a2 = asset('a2', 300)
+    s.state.project.assets.im = { ...asset('im', 1), kind: 'image' }
+    const r = ok(
+      applyOps(
+        s.state,
+        [
+          { op: 'addItem', sequence: s.seq, track: s.v1, item: clip('c1', 20, 10, 40) },
+          { op: 'addItem', sequence: s.seq, track: s.v1, item: clip('c2', 200, 100, 130) },
+        ],
+        human,
+        noLocks,
+      ),
+    )
+    return { ...s, state: r.state }
+  }
+  /** base() with c1 at `speed` from `from` lasting `duration` (`in`/`out` filled in by the engine). */
+  const slow = (speed: number, from: number, duration: number) => {
+    const b = base()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed, speedFrom: from, duration })], human, noLocks))
+    return { ...b, state: r.state }
+  }
+  const pick = (c: ClipItem) => ({ start: c.start, in: c.in, out: c.out, speed: c.speed, speedFrom: c.speedFrom, speedCut: c.speedCut, duration: c.duration })
+
+  it('setItem sets the speed fields and in/out become the range the map shows', () => {
+    const b = base()
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5, speedFrom: 10, duration: 60, asset: 'a1', in: 10, out: 17 })], human, noLocks))
+    const c = clipOf(r.state, b.seq, 'c1')
+    expect(pick(c)).toEqual({ start: 20, in: 10, out: 40, speed: 0.5, speedFrom: 10, speedCut: undefined, duration: 60 })
+    expect('speedCut' in c).toBe(false)
+    expect(itemEnd(c)).toBe(80)
+    const back = ok(applyOps(r.state, r.inverse, human, noLocks))
+    expect(pick(clipOf(back.state, b.seq, 'c1'))).toEqual({ start: 20, in: 10, out: 40, speed: undefined, speedFrom: undefined, speedCut: undefined, duration: undefined })
+  })
+
+  it('trimming the end of a 0.5x clip changes its duration and the range it shows', () => {
+    const b = slow(0.5, 10, 60)
+    const r = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'end', to: 61 }], human, noLocks))
+    expect(pick(clipOf(r.state, b.seq, 'c1'))).toEqual({ start: 20, in: 10, out: 31, speed: 0.5, speedFrom: 10, speedCut: undefined, duration: 41 })
+  })
+
+  it('trimming the start of a 0.5x clip adds to speedCut and keeps every frame where it was', () => {
+    const b = slow(0.5, 10, 60)
+    const whole = clipSpeedMap(clipOf(b.state, b.seq, 'c1'))!
+    const r = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 35 }], human, noLocks))
+    const c = clipOf(r.state, b.seq, 'c1')
+    expect(pick(c)).toEqual({ start: 35, in: 17, out: 40, speed: 0.5, speedFrom: 10, speedCut: 15, duration: 45 })
+    for (let t = 0; t < 45; t++) expect(keyTime(clipSpeedMap(c)!, t)).toBe(keyTime(whole, 15 + t))
+  })
+
+  it('trimming the start back out past the map start makes speedCut negative', () => {
+    const b = slow(0.5, 10, 60)
+    const r = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 10 }], human, noLocks))
+    expect(pick(clipOf(r.state, b.seq, 'c1'))).toEqual({ start: 10, in: 5, out: 40, speed: 0.5, speedFrom: 10, speedCut: -10, duration: 70 })
+  })
+
+  it('a start trimmed back to where the map starts drops speedCut', () => {
+    const b = slow(0.5, 10, 60)
+    const r1 = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 35 }], human, noLocks))
+    const r2 = ok(applyOps(r1.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 20 }], human, noLocks))
+    const c = clipOf(r2.state, b.seq, 'c1')
+    expect('speedCut' in c).toBe(false)
+    expect(pick(c)).toEqual({ start: 20, in: 10, out: 40, speed: 0.5, speedFrom: 10, speedCut: undefined, duration: 60 })
+  })
+
+  it('a split of a 0.25x clip between two source frames is seamless', () => {
+    const b = slow(0.25, 10, 120)
+    const whole = clipSpeedMap(clipOf(b.state, b.seq, 'c1'))!
+    const r = ok(applyOps(b.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 41, rightId: 'r' }], human, noLocks))
+    const left = clipOf(r.state, b.seq, 'c1')
+    const right = clipOf(r.state, b.seq, 'r')
+    expect(pick(left)).toEqual({ start: 20, in: 10, out: 16, speed: 0.25, speedFrom: 10, speedCut: undefined, duration: 21 })
+    expect(pick(right)).toEqual({ start: 41, in: 15, out: 40, speed: 0.25, speedFrom: 10, speedCut: 21, duration: 99 })
+    for (let t = 0; t < 99; t++) expect(keyTime(clipSpeedMap(right)!, t)).toBe(keyTime(whole, 21 + t))
+  })
+
+  it('a reverse split is seamless', () => {
+    const b = slow(-0.5, 40, 60)
+    expect(pick(clipOf(b.state, b.seq, 'c1'))).toMatchObject({ in: 10, out: 40 })
+    const r = ok(applyOps(b.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 31, rightId: 'r' }], human, noLocks))
+    expect(pick(clipOf(r.state, b.seq, 'c1'))).toEqual({ start: 20, in: 34, out: 40, speed: -0.5, speedFrom: 40, speedCut: undefined, duration: 11 })
+    expect(pick(clipOf(r.state, b.seq, 'r'))).toEqual({ start: 31, in: 10, out: 35, speed: -0.5, speedFrom: 40, speedCut: 11, duration: 49 })
+  })
+
+  it('a ramp clip split keeps its keys on both pieces', () => {
+    const b = base()
+    const ramp = { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.5, ease: 'inOut' as const }] }
+    const w = withSpeed(clipOf(b.state, b.seq, 'c1'), ramp, roomAfter(b.state.sequences.get(b.seq)!, 'c1'))
+    const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: w.speed, speedFrom: w.speedFrom, duration: w.duration })], human, noLocks))
+    const r = ok(applyOps(r1.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 30, rightId: 'r' }], human, noLocks))
+    expect(clipOf(r.state, b.seq, 'c1').speed).toEqual(ramp)
+    expect(clipOf(r.state, b.seq, 'r').speed).toEqual(ramp)
+    expect(clipOf(r.state, b.seq, 'r').speedCut).toBe(10)
+  })
+
+  it('speed on an image clip is refused', () => {
+    const b = base()
+    const r0 = ok(applyOps(b.state, [{ op: 'addItem', sequence: b.seq, track: b.v1, item: clip('p', 100, 0, 30, 'im') }], human, noLocks))
+    const r = applyOps(r0.state, [set(b.seq, 'p', { speed: 0.5, speedFrom: 0, duration: 60 })], human, noLocks)
+    expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Invalid', 'p'])
+    expect(!r.ok && r.error.message).toMatch(/speed/)
+  })
+
+  it('a speed clip running into the next item is Overlap', () => {
+    const b = slow(0.5, 10, 60)
+    const r = applyOps(b.state, [set(b.seq, 'c1', { duration: 200 })], human, noLocks)
+    expect(!r.ok && r.error.code).toBe('Overlap')
+  })
+
+  it('an asset swap on a speed clip moves speedFrom with in, and must keep out - in', () => {
+    const b = slow(0.5, 10, 60)
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80 })], human, noLocks))
+    expect(clipOf(r.state, b.seq, 'c1')).toMatchObject({ asset: 'a2', in: 50, out: 80, speedFrom: 50, duration: 60 })
+    const bad = applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 81 })], human, noLocks)
+    expect(!bad.ok && bad.error.code).toBe('Invalid')
+    const given = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80, speedFrom: 52 })], human, noLocks))
+    expect(clipOf(given.state, b.seq, 'c1')).toMatchObject({ in: 52, out: 82, speedFrom: 52 })
+  })
+
+  it('speed null removes the group and keeps the range shown', () => {
+    const b = slow(0.5, 10, 60)
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: null })], human, noLocks))
+    const c = clipOf(r.state, b.seq, 'c1')
+    expect(pick(c)).toEqual({ start: 20, in: 10, out: 40, speed: undefined, speedFrom: undefined, speedCut: undefined, duration: undefined })
+    for (const k of ['speed', 'speedFrom', 'speedCut', 'duration']) expect(k in c).toBe(false)
+    const mixed = applyOps(b.state, [set(b.seq, 'c1', { speed: null, speedFrom: 12 })], human, noLocks)
+    expect(!mixed.ok && mixed.error.code).toBe('Invalid')
+  })
+
+  it('addItem with speed fields stores the range the map shows', () => {
+    const b = base()
+    const r = ok(applyOps(b.state, [{ op: 'addItem', sequence: b.seq, track: b.v1, item: { ...clip('n', 100, 0, 1), speed: 2, speedFrom: 50, duration: 10 } }], human, noLocks))
+    expect(pick(clipOf(r.state, b.seq, 'n'))).toEqual({ start: 100, in: 50, out: 69, speed: 2, speedFrom: 50, speedCut: undefined, duration: 10 })
+  })
+
+  it('roomAfter is the frames from the start to the next item on its track', () => {
+    const b = base()
+    const seq = b.state.sequences.get(b.seq)!
+    expect(roomAfter(seq, 'c1')).toBe(180)
+    expect(roomAfter(seq, 'c2')).toBeNull()
+    expect(roomAfter(seq, 'nope')).toBeNull()
+  })
+
+  describe('linked copies', () => {
+    /** base() plus track V2 holding k1, a Subject-on-top copy of c1 starting `offset` frames later (trimmed). */
+    const linked = (offset = 0) => {
+      const b = base()
+      const r = ok(
+        applyOps(
+          b.state,
+          [
+            { op: 'addTrack', sequence: b.seq, kind: 'video', name: 'Subject', id: 'v2' },
+            { op: 'addItem', sequence: b.seq, track: 'v2', item: { ...clip('k1', 20 + offset, 10 + offset, 40), linkedTo: 'c1', audio: false } },
+          ],
+          human,
+          noLocks,
+        ),
+      )
+      return { ...b, state: r.state }
+    }
+    const slowLinked = (offset = 0) => {
+      const b = linked(offset)
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5, speedFrom: 10, duration: 60 })], human, noLocks))
+      return { ...b, state: r.state, inverse: r.inverse, touched: r.touched }
+    }
+
+    it('a linked copy takes the original speed and map, and its length', () => {
+      const b = slowLinked()
+      expect(pick(clipOf(b.state, b.seq, 'k1'))).toEqual({ start: 20, in: 10, out: 40, speed: 0.5, speedFrom: 10, speedCut: undefined, duration: 60 })
+      expect(Object.keys(b.touched).sort()).toEqual(['c1', 'k1'])
+    })
+
+    it('a copy starting later takes speedCut + its offset and the original length less the offset', () => {
+      const b = slowLinked(10)
+      const k = clipOf(b.state, b.seq, 'k1')
+      expect(pick(k)).toEqual({ start: 30, in: 15, out: 40, speed: 0.5, speedFrom: 10, speedCut: 10, duration: 50 })
+      const c = clipOf(b.state, b.seq, 'c1')
+      for (let t = 0; t < 50; t++) expect(keyTime(clipSpeedMap(k)!, t)).toBe(keyTime(clipSpeedMap(c)!, 10 + t))
+    })
+
+    it('a copy with its own duration keeps it when the speed changes', () => {
+      const b = slowLinked()
+      const r1 = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'k1', edge: 'end', to: 60 }], human, noLocks))
+      const r = ok(applyOps(r1.state, [set(b.seq, 'c1', { speed: 0.25 })], human, noLocks))
+      expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual({ start: 20, in: 10, out: 20, speed: 0.25, speedFrom: 10, speedCut: undefined, duration: 40 })
+    })
+
+    it('undo of a speed change restores the copy', () => {
+      const b = slowLinked()
+      const back = ok(applyOps(b.state, b.inverse, human, noLocks))
+      for (const id of ['c1', 'k1']) expect(pick(clipOf(back.state, b.seq, id))).toMatchObject({ in: 10, out: 40, speed: undefined, duration: undefined })
+    })
+
+    it('a copy held by another run refuses the speed edit', () => {
+      const b = linked()
+      const r = applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5, speedFrom: 10, duration: 60 })], agent, new Map([['k1', human]]))
+      expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Locked', 'k1'])
+    })
+
+    it('trimming or splitting the original leaves a copy that already follows it', () => {
+      const b = slowLinked()
+      const k = clipOf(b.state, b.seq, 'k1')
+      for (const op of [
+        { op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 35 },
+        { op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'end', to: 61 },
+        { op: 'splitItem', sequence: b.seq, item: 'c1', at: 41, rightId: 'r' },
+      ] as Op[]) {
+        const r = ok(applyOps(b.state, [op], agent, new Map([['k1', human]])))
+        expect(clipOf(r.state, b.seq, 'k1')).toEqual(k)
+      }
+    })
+
+    it('an asset swap of the original moves the copy speedFrom', () => {
+      const b = slowLinked()
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80 })], human, noLocks))
+      expect(clipOf(r.state, b.seq, 'k1')).toMatchObject({ asset: 'a1', speedFrom: 50, in: 50, out: 80, duration: 60 })
+    })
+
+    it('the original losing its speed makes the copy lose it, keeping the range it showed', () => {
+      const b = slowLinked()
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: null })], human, noLocks))
+      expect(pick(clipOf(r.state, b.seq, 'k1'))).toEqual({ start: 20, in: 10, out: 40, speed: undefined, speedFrom: undefined, speedCut: undefined, duration: undefined })
+    })
   })
 })

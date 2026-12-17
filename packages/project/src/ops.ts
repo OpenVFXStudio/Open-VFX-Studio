@@ -1,4 +1,4 @@
-// Versioned, lock-aware edit operations. Pure and browser-safe: imports only ./schema.
+// Versioned, lock-aware edit operations. Pure and browser-safe: imports only ./schema and ./timemap.
 import {
   AssetSchema,
   CommentSchema,
@@ -30,6 +30,7 @@ import {
   type PresetEffect,
 } from './schema.js'
 import type { Keyed } from './keys.js'
+import { withShownRange } from './timemap.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -374,6 +375,9 @@ function checkSource(d: Draft, seqId: string, item: Item) {
       need(m.role === 'mask', `asset ${item.mask.asset} is not a mask`, item.id)
       need(m.of === item.asset, `mask ${item.mask.asset} belongs to another source than ${item.asset}`, item.id)
     }
+    // Speed is for footage and sound; a still shows the same picture at any speed.
+    if (item.speed !== undefined)
+      need(a.kind === 'video' || a.kind === 'audio', `clip ${item.id} has speed, but ${a.id} is a still image (speed is for video and audio clips)`, item.id)
     // Stills have no intrinsic length and may be held for any duration.
     if (a.kind !== 'image') {
       need(item.out <= a.durationFrames, `clip ${item.id} out (${item.out}) is past the end of ${a.id} (${a.durationFrames})`, item.id)
@@ -406,31 +410,96 @@ function checkKind(item: Item, track: Track) {
   need(TRACK_KINDS[item.type].includes(track.kind), `a ${item.type} item cannot go on ${track.kind} track ${track.id}`, item.id)
 }
 
-/** Clip fields a Subject-on-top copy takes from its original (stage 2 adds `speed`). */
-export const LINKED_FIELDS = ['transform', 'color', 'effects'] as const
+/** A clip's speed fields (timemap.ts): `speed`, `speedFrom` and `duration` together (`speedCut` optional), or none. */
+const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration'] as const
 
-/** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields (absent stays absent).
- * A clip linked to itself is not its own copy. */
+const LOOK_FIELDS = ['transform', 'color', 'effects'] as const
+
+/** Clip fields a Subject-on-top copy takes from its original: the look as it is, and the speed group by the
+ *  linked-copy rule (`speedMirrored`). */
+export const LINKED_FIELDS = [...LOOK_FIELDS, ...SPEED_GROUP] as const
+
+/** A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
+ *  Other items, and clips without speed, come back as they are. Runs before validation, so it takes raw input. */
+function inStep(raw: Record<string, unknown>): Record<string, unknown> {
+  if (raw.type !== 'clip' || raw.speed === undefined || raw.speedFrom === undefined) return raw
+  const next = { ...raw }
+  if (next.speedCut === 0) delete next.speedCut
+  try {
+    return withShownRange(next as ClipItem) as Record<string, unknown>
+  } catch {
+    return next // a malformed speed: the schema check names it
+  }
+}
+
+/** The clip with its map started `cut` speed frames before its first frame (0 is written as absent). */
+function withSpeedCut(c: ClipItem, cut: number): ClipItem {
+  const { speedCut: _old, ...rest } = c
+  return cut === 0 ? rest : { ...rest, speedCut: cut }
+}
+
+/** A linked copy with its original's speed (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
+ *  the original's `speed` and `speedFrom`, its `speedCut` plus how much later the copy starts, and the copy's own
+ *  `duration` (the original's less that offset when it had none), so the copy shows the original's source frame on
+ *  every timeline frame. An original without speed takes the group off the copy, which keeps the range it showed
+ *  (`in`/`out`), as the original does. `in`/`out` are set by `inStep`. */
+function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem {
+  const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, ...plain } = copy
+  if (original.speed === undefined || original.speedFrom === undefined) return plain
+  const offset = copy.start - original.start
+  const duration = copy.duration ?? Math.max(1, (original.duration ?? original.out - original.in) - offset)
+  return withSpeedCut({ ...plain, speed: original.speed, speedFrom: original.speedFrom, duration }, (original.speedCut ?? 0) + offset)
+}
+
+/** Whether two clips agree on every field the speed rule writes. */
+const sameSpeed = (a: ClipItem, b: ClipItem): boolean =>
+  JSON.stringify([a.speed, a.speedFrom, a.speedCut, a.duration, a.in, a.out]) === JSON.stringify([b.speed, b.speedFrom, b.speedCut, b.duration, b.in, b.out])
+
+/** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the look
+ *  fields as they are (absent stays absent), every copy replaced. `speed`: the speed group by `speedMirrored`, and a
+ *  copy it leaves as it is is not touched (a trim or split of the original changes no copy that follows it). Every
+ *  copy to change is checked (locks) before any is. A clip linked to itself is not its own copy. */
 function mirrorToCopies(
   ctx: Ctx,
   seqId: string,
   original: ClipItem,
   replace: (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>) => Item,
+  what: { look: boolean; speed: boolean },
 ) {
-  const copies: Item[] = []
+  const changes: Array<{ copy: Item; next: Record<string, unknown> }> = []
   for (const t of ctx.d.seq(seqId).tracks) {
-    for (const it of t.items) if (it.type === 'clip' && it.linkedTo === original.id && it.id !== original.id) copies.push(it)
-  }
-  for (const copy of copies) checkAccess({}, copy, ctx.actor, ctx.locks)
-  for (const copy of copies) {
-    const found = ctx.d.locate(seqId, copy.id)!
-    const next: Record<string, unknown> = { ...found.item }
-    for (const k of LINKED_FIELDS) {
-      if (k in original) next[k] = original[k]
-      else delete next[k]
+    for (const it of t.items) {
+      if (it.type !== 'clip' || it.linkedTo !== original.id || it.id === original.id) continue
+      let next: Record<string, unknown> = { ...it }
+      if (what.look)
+        for (const k of LOOK_FIELDS) {
+          if (k in original) next[k] = original[k]
+          else delete next[k]
+        }
+      if (what.speed) {
+        next = inStep(speedMirrored(next as ClipItem, original))
+        if (!what.look && sameSpeed(next as ClipItem, it)) continue
+      }
+      changes.push({ copy: it, next })
     }
+  }
+  for (const { copy } of changes) checkAccess({}, copy, ctx.actor, ctx.locks)
+  for (const { copy, next } of changes) {
+    const found = ctx.d.locate(seqId, copy.id)!
     replace(seqId, found.track, found.item, next)
   }
+}
+
+/** Frames from the item's start to the start of the next item on its track (how long it may grow without running
+ *  into it), or null when nothing follows it or the item is not in the sequence. */
+export function roomAfter(seq: Sequence, itemId: string): number | null {
+  for (const t of seq.tracks) {
+    const i = t.items.findIndex((x) => x.id === itemId)
+    if (i < 0) continue
+    const next = t.items[i + 1]
+    return next === undefined ? null : next.start - t.items[i]!.start
+  }
+  return null
 }
 
 /** Pre-batch snapshot of an item the batch touched; `before: null` means the batch created it. */
@@ -452,7 +521,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
 
   // Replace an item with a changed copy: version+1, re-validated, re-inserted at its (possibly new) place.
   const replace = (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>, toTrack = fromTrack.id): Item => {
-    const item = validItem({ ...next, id: old.id, version: old.version + 1 }, old.id)
+    const item = validItem(inStep({ ...next, id: old.id, version: old.version + 1 }), old.id)
     checkSource(d, seqId, item)
     if (toTrack !== fromTrack.id) checkKind(item, d.track(seqId, toTrack))
     note(seqId, old.id, { track: fromTrack.id, item: old })
@@ -504,7 +573,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const id = op.item.id ?? newId('i')
       need(isStr(id), 'item id must be a non-empty string')
       if (d.itemIdTaken(id)) fail('Invalid', `item id ${id} already exists`, id)
-      const item = validItem({ ...op.item, id, version: 1 }, id)
+      const item = validItem(inStep({ ...op.item, id, version: 1 }), id)
       checkKind(item, t)
       checkSource(d, s.id, item)
       note(s.id, id, null)
@@ -572,18 +641,24 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       need(isInt(op.to), `to must be an integer frame`, item.id)
       need(op.to >= 0, `cannot trim ${item.id} to frame ${op.to}: before the timeline start`, item.id)
       const end = itemEnd(item)
+      // A clip with speed keeps its map: a trim changes its length, and a start trim the speed frames before its first
+      // frame (`speedCut`), never its keys; `replace` then sets the range it shows.
+      const sped = item.type === 'clip' && item.speed !== undefined
       let next: Item
       if (op.edge === 'start') {
         need(op.to < end, `trim would leave ${item.id} empty`, item.id)
-        if (item.type === 'clip' || item.type === 'sequence') next = { ...item, start: op.to, in: item.in + (op.to - item.start) }
+        if (item.type === 'clip' && sped) next = withSpeedCut({ ...item, start: op.to, duration: end - op.to }, (item.speedCut ?? 0) + (op.to - item.start))
+        else if (item.type === 'clip' || item.type === 'sequence') next = { ...item, start: op.to, in: item.in + (op.to - item.start) }
         else if (item.type === 'scene') next = withSceneIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
         else next = { ...item, start: op.to, duration: end - op.to }
       } else {
         need(op.to > item.start, `trim would leave ${item.id} empty`, item.id)
-        if (item.type === 'clip' || item.type === 'sequence') next = { ...item, out: item.in + (op.to - item.start) }
+        if (item.type === 'clip' && sped) next = { ...item, duration: op.to - item.start }
+        else if (item.type === 'clip' || item.type === 'sequence') next = { ...item, out: item.in + (op.to - item.start) }
         else next = { ...item, duration: op.to - item.start }
       }
-      replace(op.sequence, track, item, next)
+      const trimmed = replace(op.sequence, track, item, next)
+      if (sped) mirrorToCopies(ctx, op.sequence, trimmed as ClipItem, replace, { look: false, speed: true })
       return []
     }
     case 'splitItem': {
@@ -596,7 +671,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       if (d.itemIdTaken(rightId)) fail('Invalid', `item id ${rightId} already exists`, rightId)
       let left: Item
       let right: Item
-      if (item.type === 'clip' || item.type === 'sequence') {
+      const sped = item.type === 'clip' && item.speed !== undefined
+      if (item.type === 'clip' && sped) {
+        // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
+        left = { ...item, duration: op.at - item.start }
+        right = withSpeedCut({ ...item, id: rightId, start: op.at, duration: end - op.at }, (item.speedCut ?? 0) + (op.at - item.start))
+      } else if (item.type === 'clip' || item.type === 'sequence') {
         const cut = item.in + (op.at - item.start)
         left = { ...item, out: cut }
         right = { ...item, id: rightId, start: op.at, in: cut }
@@ -607,11 +687,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         left = { ...item, duration: op.at - item.start }
         right = { ...item, id: rightId, start: op.at, duration: end - op.at }
       }
-      replace(op.sequence, track, item, left)
-      const r = validItem({ ...right, version: 1 }, rightId)
+      const kept = replace(op.sequence, track, item, left)
+      const r = validItem(inStep({ ...right, version: 1 }), rightId)
       note(op.sequence, rightId, null)
       d.insertItem(op.sequence, track.id, r)
       touched[rightId] = 1
+      if (sped) mirrorToCopies(ctx, op.sequence, kept as ClipItem, replace, { look: false, speed: true })
       return []
     }
     case 'deleteItem': {
@@ -625,7 +706,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'speedFrom'],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', ...SPEED_GROUP],
         scene: ['transform', 'props', 'in'],
         caption: ['text', 'style'],
         sequence: [],
@@ -647,15 +728,35 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
             need(isObj(v), 'color patch must be an object or null', item.id)
             next.color = { ...(item as ClipItem).color, ...v }
           }
-        } else if (v === null && (k === 'mask' || k === 'linkedTo')) delete next[k]
+        } else if (v === null && (k === 'mask' || k === 'linkedTo' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
       }
+      if (item.type === 'clip') {
+        const p = op.patch as Record<string, unknown>
+        // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`).
+        if (p.speed === null) {
+          need(SPEED_GROUP.every((k) => p[k] === undefined || p[k] === null), 'speed null removes speedFrom, speedCut and duration too: leave them out', item.id)
+          for (const k of SPEED_GROUP) delete next[k]
+        }
+        // A new source for a clip with speed: the map moves with the range (`speedFrom` by `in - old in`) unless the
+        // patch sets `speedFrom` itself, and the range keeps its length (the map shows as many frames of it).
+        if (sourceKeys === 3 && item.speedFrom !== undefined && next.speed !== undefined && !('speedFrom' in p)) {
+          need(isInt(p.in) && isInt(p.out), 'in and out must be integer frames', item.id)
+          need(p.out - p.in === item.out - item.in, `clip ${item.id} has speed: its new source range must keep its length (out - in = ${item.out - item.in})`, item.id)
+          next.speedFrom = item.speedFrom + (p.in - item.in)
+        }
+      }
       const changed = replace(op.sequence, track, item, next)
-      // Subject on top: a copy follows its original's look. The mirror is part of this edit, so a copy held by
-      // someone else refuses the whole edit, exactly as editing that copy would.
-      if (item.type === 'clip' && LINKED_FIELDS.some((k) => k in op.patch)) mirrorToCopies(ctx, op.sequence, changed as ClipItem, replace)
+      // Subject on top: a copy follows its original's look and speed. The mirror is part of this edit, so a copy held
+      // by someone else refuses the whole edit, exactly as editing that copy would.
+      if (item.type === 'clip') {
+        const look = LOOK_FIELDS.some((k) => k in op.patch)
+        const hadOrHas = item.speed !== undefined || (changed as ClipItem).speed !== undefined
+        const speed = hadOrHas && [...SPEED_GROUP, 'asset', 'in', 'out'].some((k) => k in op.patch)
+        if (look || speed) mirrorToCopies(ctx, op.sequence, changed as ClipItem, replace, { look, speed })
+      }
       return []
     }
     case 'addMarker': {

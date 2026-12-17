@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
-import { shownRange, speedLength } from '../packages/project/src/timemap.js'
+import { shownRange, speedLength, withSpeed } from '../packages/project/src/timemap.js'
 import {
   jsonify,
   runHistoryCase,
@@ -815,6 +815,76 @@ function keyOps() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// ops: clip speed (stage 2). Trims and splits keep a clip's map (speedCut, duration; never its keys) and the engine
+// sets in/out to the range the map shows; linked copies follow by the rule in Open-VFX-Studio-dev
+// plans/2026-12-17-clip-speed ("Linked copies").
+
+function speedOps() {
+  const F = 'speed'
+  const set = (item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: SEQ, item, patch }) as Op
+  const trim = (item: string, edge: 'start' | 'end', to: number): Op => ({ op: 'trimItem', sequence: SEQ, item, edge, to })
+  const cut = (item: string, at: number, rightId: string): Op => ({ op: 'splitItem', sequence: SEQ, item, at, rightId })
+  /** c1 [20,50) in 10..40 and c2 [200,230) on V1; a second video a2 and a still im. */
+  const base = build(emptyState(), [
+    { op: 'addAsset', asset: asset('a2', 300) },
+    { op: 'addAsset', asset: asset('im', 1, { kind: 'image', path: 'media/im.png' }) },
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 20, 10, 40) },
+    { op: 'addItem', sequence: SEQ, track: V1, item: clip('c2', 200, 100, 130) },
+  ])
+  const sped = (speed: number, from: number, duration: number) => build(base, [set('c1', { speed, speedFrom: from, duration })])
+
+  const s05 = ops(F, 'set speed 0.5 by setItem', base, [set('c1', { speed: 0.5, speedFrom: 10, duration: 60, asset: 'a1', in: 10, out: 17 })])
+  ops(F, 'undo of set speed 0.5', after(s05), inverseOf(s05))
+  const half = after(s05)
+  ops(F, 'trim end of a 0.5x clip', half, [trim('c1', 'end', 61)])
+  ops(F, 'trim start of a 0.5x clip adds to speedCut', half, [trim('c1', 'start', 35)])
+  ops(F, 'trim start back out past the map start', half, [trim('c1', 'start', 10)])
+  ops(F, 'a start trimmed back to the map start drops speedCut', build(half, [trim('c1', 'start', 35)]), [trim('c1', 'start', 20)])
+  ops(F, 'trim end of a reversed clip past the source start is Invalid', sped(-0.5, 40, 60), [trim('c1', 'end', 120)], { want: 'Invalid' })
+  const quarter = ops(F, 'split of a 0.25x clip between source frames is seamless', sped(0.25, 10, 120), [cut('c1', 41, 'r')])
+  ops(F, 'undo of the 0.25x split', after(quarter), inverseOf(quarter))
+  ops(F, 'reverse split is seamless', sped(-0.5, 40, 60), [cut('c1', 31, 'r')])
+  ops(F, 'trim start of a reversed clip adds to speedCut', sped(-0.5, 40, 60), [trim('c1', 'start', 31)])
+  const ramp = withSpeed({ ...clip('c1', 20, 10, 40), version: 1 }, { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.5, ease: 'inOut' }] }, 180)
+  const ramped = build(base, [set('c1', { speed: ramp.speed, speedFrom: ramp.speedFrom, duration: ramp.duration })])
+  ops(F, 'a ramp clip split keeps its keys', ramped, [cut('c1', 30, 'r')])
+  ops(F, 'a ramp clip trimmed at its start keeps its keys', ramped, [trim('c1', 'start', 27)])
+  ops(F, 'addItem with speed fields stores the range the map shows', base, [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('n', 100, 0, 1), speed: 2, speedFrom: 50, duration: 10 } }])
+
+  ops(F, 'speed on an image clip is refused', build(base, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('p', 100, 0, 30, 'im') }]), [set('p', { speed: 0.5, speedFrom: 0, duration: 60 })], { want: 'Invalid' })
+  ops(F, 'a speed clip running into the next is Overlap', half, [set('c1', { duration: 200 })], { want: 'Overlap' })
+  ops(F, 'asset swap on a speed clip moves speedFrom', half, [set('c1', { asset: 'a2', in: 50, out: 80 })])
+  ops(F, 'asset swap on a speed clip must keep out - in', half, [set('c1', { asset: 'a2', in: 50, out: 81 })], { want: 'Invalid' })
+  ops(F, 'asset swap with speedFrom given takes it as given', half, [set('c1', { asset: 'a2', in: 50, out: 80, speedFrom: 52 })])
+  const off = ops(F, 'speed null removes the group', build(half, [trim('c1', 'start', 35)]), [set('c1', { speed: null })])
+  ops(F, 'undo of speed null', after(off), inverseOf(off))
+  ops(F, 'speed null with another speed field is Invalid', half, [set('c1', { speed: null, speedFrom: 12 })], { want: 'Invalid' })
+  ops(F, 'speedCut null removes it', build(half, [trim('c1', 'start', 35)]), [set('c1', { speedCut: null })])
+
+  // Subject on top: k1 on track v2 is a copy of c1 (the whole of it, or starting 10 frames later).
+  const linked = (offset: number) =>
+    build(base, [
+      { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Subject', id: 'v2' },
+      { op: 'addItem', sequence: SEQ, track: 'v2', item: { ...clip('k1', 20 + offset, 10 + offset, 40), linkedTo: 'c1', audio: false } },
+    ])
+  const speedSet = set('c1', { speed: 0.5, speedFrom: 10, duration: 60 })
+  const follow = ops(F, 'linked copy follows speed', linked(0), [speedSet])
+  ops(F, 'undo of a speed change restores the copy', after(follow), inverseOf(follow))
+  ops(F, 'a linked copy starting later takes speedCut plus its offset', linked(10), [speedSet])
+  ops(F, 'a copy held by another run refuses the speed edit', linked(0), [speedSet], { actor: agent, locks: { k1: human }, want: 'Locked' })
+  const both = after(follow)
+  ops(F, 'a linked copy with its own duration keeps it when the speed changes', build(both, [trim('k1', 'end', 60)]), [set('c1', { speed: 0.25 })])
+  const held = { actor: agent, locks: { k1: human } }
+  ops(F, 'trim start of original with speed keeps copy', both, [trim('c1', 'start', 35)], held)
+  ops(F, 'trim end of original with speed keeps copy', both, [trim('c1', 'end', 61)], held)
+  ops(F, 'split of original with speed keeps copy', both, [cut('c1', 41, 'r')], held)
+  const swap = ops(F, 'asset swap of original with speed moves the copy speedFrom', both, [set('c1', { asset: 'a2', in: 50, out: 80 })])
+  ops(F, 'undo of the asset swap restores the copy', after(swap), inverseOf(swap))
+  ops(F, 'the original losing speed takes it off the copy', both, [set('c1', { speed: null })])
+  ops(F, 'a copy without speed takes it from a trimmed original', build(linked(0), [trim('c1', 'start', 25)]), [set('c1', { speed: 0.5, speedFrom: 15, duration: 50 })])
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // history: undo plans
 
 function history() {
@@ -1429,6 +1499,7 @@ function main() {
     context()
     inverses()
     keyOps()
+    speedOps()
     scale()
     trackSwitch()
     blurs()
