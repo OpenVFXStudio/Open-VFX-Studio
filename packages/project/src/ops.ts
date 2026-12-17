@@ -443,12 +443,12 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
  *  `speedCut` and `duration`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
  *  `duration - offset`; `in`/`out` are then set by `inStep`. An original without speed gives the copy its range from
  *  the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where its
- *  original has ended cannot follow it (Invalid). */
-function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem {
+ *  original has ended cannot follow it: null. */
+function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem | null {
   const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, ...plain } = copy
   const offset = copy.start - original.start
   const len = (original.duration ?? original.out - original.in) - offset
-  need(len >= 1, `linked copy ${copy.id} starts after ${original.id} ends, so it cannot follow its speed`, copy.id)
+  if (len < 1) return null
   if (original.speed === undefined || original.speedFrom === undefined) return { ...plain, in: original.in + offset, out: original.out }
   return withSpeedCut({ ...plain, speed: original.speed, speedFrom: original.speedFrom, duration: len }, (original.speedCut ?? 0) + offset)
 }
@@ -459,8 +459,9 @@ const sameSpeed = (a: ClipItem, b: ClipItem): boolean =>
 
 /** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the look
  *  fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by `speedMirrored`
- *  (a copy whose own source cannot show that range refuses the edit), and a copy it leaves as it is is not touched.
- *  Every copy to change is checked (locks) before any is. A clip linked to itself is not its own copy. */
+ *  (a copy that starts after the original ends, or whose own source cannot show that range, refuses the edit), and a
+ *  copy it leaves as it is is not touched. Every copy to change is lock-checked first, then each one's range, in track
+ *  order, before any is replaced, so a held copy refuses as Locked. A clip linked to itself is not its own copy. */
 function mirrorToCopies(
   ctx: Ctx,
   seqId: string,
@@ -468,31 +469,35 @@ function mirrorToCopies(
   replace: (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>) => Item,
   what: { look: boolean; speed: boolean },
 ) {
-  const changes: Array<{ copy: Item; next: Record<string, unknown> }> = []
+  const changes: Array<{ copy: ClipItem; next: Record<string, unknown> | null }> = []
   for (const t of ctx.d.seq(seqId).tracks) {
     for (const it of t.items) {
       if (it.type !== 'clip' || it.linkedTo !== original.id || it.id === original.id) continue
-      let next: Record<string, unknown> = { ...it }
+      let next: Record<string, unknown> | null = { ...it }
       if (what.look)
         for (const k of LOOK_FIELDS) {
           if (k in original) next[k] = original[k]
           else delete next[k]
         }
       if (what.speed) {
-        next = inStep(speedMirrored(next as ClipItem, original))
-        if (!what.look && sameSpeed(next as ClipItem, it)) continue
-        const m = next as ClipItem
-        const a = ctx.d.project.assets[it.asset]
-        if (a !== undefined && a.kind !== 'image')
-          need(m.in >= 0 && m.out <= a.durationFrames, `linked copy ${it.id} cannot follow the speed of ${original.id}: it would show frames ${m.in} to ${m.out} of ${a.id}, which has ${a.durationFrames}`, it.id)
+        const mirrored = speedMirrored(next as ClipItem, original)
+        next = mirrored === null ? null : inStep(mirrored)
+        if (!what.look && next !== null && sameSpeed(next as ClipItem, it)) continue
       }
       changes.push({ copy: it, next })
     }
   }
   for (const { copy } of changes) checkAccess({}, copy, ctx.actor, ctx.locks)
   for (const { copy, next } of changes) {
+    need(next !== null, `linked copy ${copy.id} starts after ${original.id} ends, so it cannot follow its speed`, copy.id)
+    const m = next as ClipItem
+    const a = ctx.d.project.assets[copy.asset]
+    if (what.speed && a !== undefined && a.kind !== 'image')
+      need(m.in >= 0 && m.out <= a.durationFrames, `linked copy ${copy.id} cannot follow the speed of ${original.id}: it would show frames ${m.in} to ${m.out} of ${a.id}, which has ${a.durationFrames}`, copy.id)
+  }
+  for (const { copy, next } of changes) {
     const found = ctx.d.locate(seqId, copy.id)!
-    replace(seqId, found.track, found.item, next)
+    replace(seqId, found.track, found.item, next!)
   }
 }
 
@@ -759,7 +764,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       if (item.type === 'clip') {
         const look = LOOK_FIELDS.some((k) => k in op.patch)
         const hadOrHas = item.speed !== undefined || (changed as ClipItem).speed !== undefined
-        const speed = hadOrHas && SPEED_GROUP.some((k) => k in op.patch)
+        // A new source (asset, in, out) is not a speed edit, even with speedFrom given (Remove object sends it).
+        const speed = hadOrHas && sourceKeys !== 3 && SPEED_GROUP.some((k) => k in op.patch)
         if (look || speed) mirrorToCopies(ctx, op.sequence, changed as ClipItem, replace, { look, speed })
       }
       return []

@@ -846,7 +846,9 @@ function speedOps() {
   ops(F, 'undo of the 0.25x split', after(quarter), inverseOf(quarter))
   ops(F, 'reverse split is seamless', sped(-0.5, 40, 60), [cut('c1', 31, 'r')])
   ops(F, 'trim start of a reversed clip adds to speedCut', sped(-0.5, 40, 60), [trim('c1', 'start', 31)])
-  const ramp = withSpeed({ ...clip('c1', 20, 10, 40), version: 1 }, { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.5, ease: 'inOut' }] }, 180)
+  ops(F, 'trim end of a reversed clip', sped(-0.5, 40, 60), [trim('c1', 'end', 61)])
+  ops(F, 'trim start of a reversed clip back out past the map start', sped(-0.5, 40, 60), [trim('c1', 'start', 10)])
+  const ramp = withSpeed({ ...clip('c1', 20, 10, 40), version: 1 }, { keys: [{ f: 0, v: 1, ease: 'inOut' }, { f: 20, v: 0.5 }] }, 180)
   const ramped = build(base, [set('c1', { speed: ramp.speed, speedFrom: ramp.speedFrom, duration: ramp.duration })])
   ops(F, 'a ramp clip split keeps its keys', ramped, [cut('c1', 30, 'r')])
   ops(F, 'a ramp clip trimmed at its start keeps its keys', ramped, [trim('c1', 'start', 27)])
@@ -861,6 +863,8 @@ function speedOps() {
   ops(F, 'undo of speed null', after(off), inverseOf(off))
   ops(F, 'speed null with another speed field is Invalid', half, [set('c1', { speed: null, speedFrom: 12 })], { want: 'Invalid' })
   ops(F, 'speedCut null removes it', build(half, [trim('c1', 'start', 35)]), [set('c1', { speedCut: null })])
+  ops(F, 'setItem speedCut 0 is written as absent', build(half, [trim('c1', 'start', 35)]), [set('c1', { speedCut: 0 })])
+  ops(F, 'addItem with speedCut 0 writes it as absent', base, [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('n', 100, 50, 60), speed: 0.5, speedFrom: 50, speedCut: 0, duration: 20 } }])
 
   // Subject on top: k1 on track v2 is a copy of c1 (the whole of it, or starting later). A speed edit gives the copy
   // the original's timing; trims, splits and a new source of the original leave it.
@@ -883,6 +887,18 @@ function speedOps() {
   ops(F, 'trim end of original with speed keeps copy', both, [trim('c1', 'end', 61)], held)
   ops(F, 'split of original with speed keeps copy', both, [cut('c1', 41, 'r')], held)
   const swap = ops(F, 'asset swap of original with speed leaves the copy', both, [set('c1', { asset: 'a2', in: 50, out: 80 })], held)
+  ops(F, 'asset swap with speedFrom of the original leaves the copy', both, [set('c1', { asset: 'a2', in: 50, out: 80, speedFrom: 50 })], held)
+  ops(F, 'a speed patch that leaves a held copy in step does not touch it', both, [set('c1', { speed: 0.5 })], held)
+  // Two copies: k1 on v2, k2 on v3. Every copy's lock is checked before any copy's range.
+  const twoCopies = (asset1: string, asset2: string) =>
+    build(linked(0, asset1), [
+      { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Subject 2', id: 'v3' },
+      { op: 'addItem', sequence: SEQ, track: 'v3', item: { ...clip('k2', 20, 10, 40, asset2), linkedTo: 'c1', audio: false } },
+    ])
+  const fast = set('c1', { speed: 2, speedFrom: 10, duration: 30 })
+  ops(F, 'a held copy refuses as Locked before another copy that cannot follow', twoCopies('s40', 'a1'), [fast], { actor: agent, locks: { k2: human }, want: 'Locked' })
+  ops(F, 'of two copies that cannot follow the first in track order is named', twoCopies('s40', 's40'), [fast], { want: 'Invalid' })
+  ops(F, 'two copies both follow a speed edit', twoCopies('a1', 'a1'), [fast])
   ops(F, 'undo of the asset swap of the original', after(swap), inverseOf(swap))
   ops(F, 'the original losing speed takes it off the copy', both, [set('c1', { speed: null })])
   ops(F, 'a copy starting later ends with its original when the original loses speed', build(linked(10), [speedSet]), [set('c1', { speed: null })])

@@ -1082,6 +1082,29 @@ describe('clip speed (stage 2)', () => {
     for (let t = 0; t < 99; t++) expect(keyTime(clipSpeedMap(right)!, t)).toBe(keyTime(whole, 21 + t))
   })
 
+  it('trimming the end of a reversed clip shows less of the start of its range', () => {
+    const b = slow(-0.5, 40, 60)
+    const r = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'end', to: 61 }], human, noLocks))
+    expect(pick(clipOf(r.state, b.seq, 'c1'))).toEqual({ start: 20, in: 19, out: 40, speed: -0.5, speedFrom: 40, speedCut: undefined, duration: 41 })
+  })
+
+  it('a reversed clip trimmed back out past the map start shows frames after speedFrom', () => {
+    const b = slow(-0.5, 40, 60)
+    const r = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 10 }], human, noLocks))
+    expect(pick(clipOf(r.state, b.seq, 'c1'))).toEqual({ start: 10, in: 10, out: 45, speed: -0.5, speedFrom: 40, speedCut: -10, duration: 70 })
+  })
+
+  it('a speedCut of 0 is dropped by setItem and addItem', () => {
+    const b = slow(0.5, 10, 60)
+    const r1 = ok(applyOps(b.state, [{ op: 'trimItem', sequence: b.seq, item: 'c1', edge: 'start', to: 35 }], human, noLocks))
+    const r = ok(applyOps(r1.state, [set(b.seq, 'c1', { speedCut: 0 })], human, noLocks))
+    const c = clipOf(r.state, b.seq, 'c1')
+    expect('speedCut' in c).toBe(false)
+    expect(pick(c)).toEqual({ start: 35, in: 10, out: 33, speed: 0.5, speedFrom: 10, speedCut: undefined, duration: 45 })
+    const a = ok(applyOps(b.state, [{ op: 'addItem', sequence: b.seq, track: b.v1, item: { ...clip('n', 100, 50, 60), speed: 0.5, speedFrom: 50, speedCut: 0, duration: 20 } }], human, noLocks))
+    expect('speedCut' in clipOf(a.state, b.seq, 'n')).toBe(false)
+  })
+
   it('a reverse split is seamless', () => {
     const b = slow(-0.5, 40, 60)
     expect(pick(clipOf(b.state, b.seq, 'c1'))).toMatchObject({ in: 10, out: 40 })
@@ -1092,7 +1115,7 @@ describe('clip speed (stage 2)', () => {
 
   it('a ramp clip split keeps its keys on both pieces', () => {
     const b = base()
-    const ramp = { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.5, ease: 'inOut' as const }] }
+    const ramp = { keys: [{ f: 0, v: 1, ease: 'inOut' as const }, { f: 20, v: 0.5 }] }
     const w = withSpeed(clipOf(b.state, b.seq, 'c1'), ramp, roomAfter(b.state.sequences.get(b.seq)!, 'c1'))
     const r1 = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: w.speed, speedFrom: w.speedFrom, duration: w.duration })], human, noLocks))
     const r = ok(applyOps(r1.state, [{ op: 'splitItem', sequence: b.seq, item: 'c1', at: 30, rightId: 'r' }], human, noLocks))
@@ -1231,6 +1254,49 @@ describe('clip speed (stage 2)', () => {
         const r = ok(applyOps(b.state, [op], agent, new Map([['k1', human]])))
         expect(clipOf(r.state, b.seq, 'k1')).toEqual(k)
       }
+    })
+
+    it('an asset swap with speedFrom given is not a speed edit: it leaves the copy', () => {
+      const b = slowLinked()
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80, speedFrom: 50 })], agent, new Map([['k1', human]])))
+      expect(clipOf(r.state, b.seq, 'k1')).toEqual(clipOf(b.state, b.seq, 'k1'))
+    })
+
+    it('a speed patch that leaves a held copy in step succeeds without touching it', () => {
+      const b = slowLinked()
+      const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5 })], agent, new Map([['k1', human]])))
+      expect(clipOf(r.state, b.seq, 'k1').version).toBe(clipOf(b.state, b.seq, 'k1').version)
+      expect(Object.keys(r.touched)).toEqual(['c1'])
+    })
+
+    /** linked() plus k2, a second copy of c1 on track v3, on `asset2`; k1 on `asset1`. */
+    const twoCopies = (asset1: string, asset2: string) => {
+      const b = linked(0, asset1)
+      const r = ok(
+        applyOps(
+          b.state,
+          [
+            { op: 'addTrack', sequence: b.seq, kind: 'video', name: 'Subject 2', id: 'v3' },
+            { op: 'addItem', sequence: b.seq, track: 'v3', item: { ...clip('k2', 20, 10, 40, asset2), linkedTo: 'c1', audio: false } },
+          ],
+          human,
+          noLocks,
+        ),
+      )
+      return { ...b, state: r.state }
+    }
+    const fast = (seq: string) => set(seq, 'c1', { speed: 2, speedFrom: 10, duration: 30 })
+
+    it('every copy is lock-checked before any copy range: a held copy refuses as Locked', () => {
+      const b = twoCopies('s40', 'a1')
+      const r = applyOps(b.state, [fast(b.seq)], agent, new Map([['k2', human]]))
+      expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Locked', 'k2'])
+    })
+
+    it('of two copies that cannot follow, the first in track order is named', () => {
+      const b = twoCopies('s40', 's40')
+      const r = applyOps(b.state, [fast(b.seq)], human, noLocks)
+      expect(!r.ok && [r.error.code, r.error.item]).toEqual(['Invalid', 'k1'])
     })
 
     it('an asset swap of the original leaves the copy (its own asset and frames)', () => {
