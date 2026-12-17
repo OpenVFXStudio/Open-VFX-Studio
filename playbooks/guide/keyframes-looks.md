@@ -45,7 +45,10 @@ takes the speed away. It works on clips of video or audio, not on scenes, captio
   last it holds. A ramp cannot cross 0: it stays forward or stays backwards (split the clip to go from forward to
   backwards).
 - A ramp into a moment (a hit at 4 s: normal, slowing to a fifth just before it, back to normal): `[{atSec: 2, value: 1},
-  {atSec: 3.5, value: 0.2, ease: "out"}, {atSec: 4.5, value: 0.2}, {atSec: 5, value: 1}]`.
+  {atSec: 3.5, value: 0.2, ease: "out"}, {atSec: 4.5, value: 0.2}, {atSec: 5, value: 1}]`. The keys are timeline
+  seconds of the clip as it is, but the slow stretch pushes what comes after it later, the hit too: read `get_timeline`
+  again after setting the ramp, find where the hit is now (`get_frame` around it), and give the keys again around that
+  time.
 - Two keys on one frame are refused. Giving keys again replaces the ramp, and the picture does not jump when the new ramp
   goes the same way as the old one.
 - A copy made by `subject_on_top` follows its original's speed.

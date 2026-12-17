@@ -43,6 +43,22 @@ async fn lists_the_topics_and_gives_one() {
     );
 }
 
+/// Ramp keys are timeline seconds of the clip as it is, but the ramp itself moves the moment it was aimed at (a slowed
+/// stretch pushes what follows later): the example says to read get_timeline again and adjust the keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_ramp_example_says_to_find_the_moment_again() {
+    let core = Core::boot().await;
+    let t = core.get("/api/guide/keyframes-looks").await.json();
+    let text = t["text"].as_str().unwrap().replace("\r\n", "\n");
+    let at = text.find("A ramp into a moment").expect("the ramp example");
+    let end = text[at..].find("\n- ").map_or(text.len(), |e| at + e);
+    let example = &text[at..end];
+    assert!(
+        example.contains("get_timeline") && example.contains("again"),
+        "{example}"
+    );
+}
+
 /// Bringing a Hugging Face model in: agents without skills read it as a guide topic, Claude Code as the ovs-models
 /// skill. One text: the skill's body is the topic's text (then the `pipelines` topic's), and it names the tool for each
 /// step.
