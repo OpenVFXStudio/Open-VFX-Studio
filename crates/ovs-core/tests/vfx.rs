@@ -1977,3 +1977,116 @@ async fn subject_on_top_copy_carries_colour_and_effects() {
     assert_eq!(copy["effects"][0]["effect"], "shake");
     assert_eq!(copy["effects"], original["effects"]);
 }
+
+// --- clip speed (stage 2, task 3) -----------------------------------------------------------------------------
+
+/// Adds clip `c2` on V1 at 200: source `in..out` of a1 played at half speed (its timeline length twice its range).
+async fn add_slow_clip(s: &Setup, r#in: i64, out: i64, cut: Option<i64>) {
+    let mut c = json!({"id": "c2", "type": "clip", "asset": "a1", "start": 200, "in": r#in, "out": out, "volumeDb": 0,
+        "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1},
+        "speed": 0.5, "speedFrom": r#in, "duration": 2 * (out - r#in)});
+    if let Some(cut) = cut {
+        c["speedCut"] = json!(cut);
+    }
+    s.ops(json!([{"op": "addItem", "sequence": s.seq, "track": s.v1, "item": c}]))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn replace_background_under_a_slowed_clip_lasts_its_timeline_length() {
+    let s = setup().await;
+    add_slow_clip(&s, 0, 30, None).await;
+    s.ops(json!([{"op": "addAsset", "asset": {"id": "bg", "path": "media/sky.png", "kind": "image", "durationFrames": 0, "srcFps": null,
+        "width": 1920, "height": 1080, "hasAudio": false, "vfr": false, "proxy": null, "meta": {}}},
+        {"op": "addAsset", "asset": {"id": "bgv", "path": "media/sea.mp4", "kind": "video", "durationFrames": 45, "srcFps": 30,
+        "width": 1920, "height": 1080, "hasAudio": false, "vfr": false, "proxy": null, "meta": {}}}]))
+        .await;
+    effect(
+        &s,
+        "/api/vfx/replace-background",
+        json!({"item": "c2", "asset": "bg", "actor": human()}),
+    )
+    .await;
+    let bg = |t: &[Value]| {
+        t.iter()
+            .flat_map(|x| x["items"].as_array().unwrap().clone())
+            .filter(|i| i["start"] == 200 && i["id"] != "c2")
+            .map(|i| {
+                (
+                    i["asset"].as_str().unwrap().to_string(),
+                    i["in"].as_i64().unwrap(),
+                    i["out"].as_i64().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bg(&tracks(&s).await), [("bg".to_string(), 0, 60)]);
+    undo_last(&s).await;
+    // A video background is capped to its own length.
+    effect(
+        &s,
+        "/api/vfx/replace-background",
+        json!({"item": "c2", "asset": "bgv", "actor": human()}),
+    )
+    .await;
+    assert_eq!(bg(&tracks(&s).await), [("bgv".to_string(), 0, 45)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subject_on_top_of_a_slowed_clip_copies_its_speed() {
+    let s = setup().await;
+    add_slow_clip(&s, 30, 60, Some(3)).await;
+    effect(
+        &s,
+        "/api/vfx/subject-on-top",
+        json!({"item": "c2", "actor": human()}),
+    )
+    .await;
+    let copy = tracks(&s)
+        .await
+        .iter()
+        .flat_map(|x| x["items"].as_array().unwrap().clone())
+        .find(|i| i["linkedTo"] == "c2")
+        .unwrap();
+    let fields = |c: &Value| {
+        [
+            "start",
+            "in",
+            "out",
+            "speed",
+            "speedFrom",
+            "speedCut",
+            "duration",
+        ]
+        .map(|k| c[k].clone())
+    };
+    assert_eq!(fields(&copy), fields(&s.clip("c2").await), "{copy}");
+    assert_eq!(copy["speedCut"], 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remove_object_on_a_slowed_clip_moves_its_map_with_its_range() {
+    let s = setup().await;
+    real_source(&s);
+    // Source 3–5 s at half speed: the cleaned file starts at 2 s (the 1 s handle), so source frames move by 60.
+    add_slow_clip(&s, 90, 150, None).await;
+    let j = effect(
+        &s,
+        "/api/vfx/remove-object",
+        json!({"item": "c2", "target": {"box": {"x": 0.4, "y": 0.4, "w": 0.2, "h": 0.2}}, "actor": human()}),
+    )
+    .await;
+    assert_eq!(j["result"]["applied"], true, "{j}");
+    let c = s.clip("c2").await;
+    assert_ne!(c["asset"], "a1");
+    assert_eq!(
+        (
+            c["in"].as_i64(),
+            c["out"].as_i64(),
+            c["speedFrom"].as_i64(),
+            c["duration"].as_i64()
+        ),
+        (Some(30), Some(90), Some(30), Some(120)),
+        "{c}"
+    );
+}

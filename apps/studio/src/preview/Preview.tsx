@@ -11,16 +11,9 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, shownPicture, type Picture, type PlayerLayer } from './player'
+import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, sequenceEnd, shownPicture, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
-
-/** Frame count of the current sequence (end of the last item), used to stop playback at the end. */
-function sequenceEnd(seq: { tracks: { items: { start: number; type: string; duration?: number; in?: number; out?: number }[] }[] } | undefined): number {
-  let end = 0
-  for (const t of seq?.tracks ?? []) for (const it of t.items) end = Math.max(end, it.start + (it.type === 'clip' || it.type === 'sequence' ? (it.out ?? 0) - (it.in ?? 0) : (it.duration ?? 0)))
-  return end
-}
 
 /** Placement of a layer from its values at the frame (as the render places it): the box, and the flipped element
  *  inside it that holds the media (the box crops it after the flip). */
@@ -336,7 +329,7 @@ export function Preview() {
   useEffect(() => {
     if (Math.floor(pos.current) !== playhead) pos.current = playhead
   }, [playhead])
-  const end = useMemo(() => sequenceEnd(sequences.get(currentSequence ?? '') as never), [sequences, currentSequence])
+  const end = useMemo(() => sequenceEnd(sequences.get(currentSequence ?? '')), [sequences, currentSequence])
   const fps = project?.fps ?? 30
   useEffect(() => {
     if (rate === 0) return

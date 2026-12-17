@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { clipLength, speedIssues } from './timemap.js'
+import { FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
 /**
@@ -127,8 +127,8 @@ export const ClipItemSchema = z
      *  the speed frames before the clip's first frame (absent = 0) and the clip's length on the timeline. `speed`,
      *  `speedFrom` and `duration` come together; `in`/`out` are then the source range the clip shows. */
     speed: keyedSchema().optional(),
-    speedFrom: frame.optional(),
-    speedCut: int.optional(),
+    speedFrom: frame.max(FRAME_LIMIT).optional(),
+    speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).optional(),
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })

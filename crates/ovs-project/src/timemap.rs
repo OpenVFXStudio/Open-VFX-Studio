@@ -12,6 +12,10 @@ use crate::schema::{ClipItem, num};
 pub const SPEED_MIN: f64 = 0.1;
 pub const SPEED_MAX: f64 = 16.0;
 
+/// The largest frame number (either sign) a speed key, `speedFrom` or `speedCut` may hold: beyond it a double loses
+/// whole frames, and sums of frames could overflow. The TS `FRAME_LIMIT`.
+pub const FRAME_LIMIT: i64 = 1 << 53;
+
 /// The longest ramp (first key to last) the table is built for: four hours at 240 fps.
 pub const MAX_RAMP_SPAN: i64 = 4 * 3600 * 240;
 
@@ -73,11 +77,17 @@ impl SpeedMap {
                     ));
                 }
                 let (a, b) = (keys[0].f, keys[keys.len() - 1].f);
-                if b - a > MAX_RAMP_SPAN {
-                    return Err(format!(
-                        "A speed ramp can span at most {MAX_RAMP_SPAN} frames (four hours at 240 fps), but this one spans {}.",
-                        b - a
-                    ));
+                match b.checked_sub(a) {
+                    Some(span) if span <= MAX_RAMP_SPAN => {}
+                    span => {
+                        return Err(format!(
+                            "A speed ramp can span at most {MAX_RAMP_SPAN} frames (four hours at 240 fps), but this one spans {}.",
+                            span.map_or_else(
+                                || (b as i128 - a as i128).to_string(),
+                                |s| s.to_string()
+                            )
+                        ));
+                    }
                 }
                 let n = (b - a + 1) as usize;
                 let mut p = vec![0.0; n];
@@ -237,8 +247,8 @@ pub fn speed_range_message() -> String {
 }
 
 /// Why a speed cannot be used, as (path under the clip's `speed`, message): a size outside
-/// [`SPEED_MIN`]..[`SPEED_MAX`], a ramp across 0, a ramp longer than [`MAX_RAMP_SPAN`] (so a checked clip's map always
-/// prepares). [`Keyed::check`] (keys non-empty, frames strictly increasing) is not repeated. The TS `speedIssues`.
+/// [`SPEED_MIN`]..[`SPEED_MAX`], a key frame beyond [`FRAME_LIMIT`], a ramp across 0, a ramp longer than
+/// [`MAX_RAMP_SPAN`] (so a checked clip's map always prepares). Never overflows, whatever the frames. [`Keyed::check`] (keys non-empty, frames strictly increasing) is not repeated. The TS `speedIssues`.
 pub fn speed_issues(speed: &Keyed) -> Vec<(String, String)> {
     let ok = |v: f64| v.abs() >= SPEED_MIN && v.abs() <= SPEED_MAX;
     let mut out = Vec::new();
@@ -252,6 +262,18 @@ pub fn speed_issues(speed: &Keyed) -> Vec<(String, String)> {
         Keyed::Keys { keys } => keys,
     };
     for (i, k) in keys.iter().enumerate() {
+        if k.f < -FRAME_LIMIT {
+            out.push((
+                format!("keys.{i}.f"),
+                format!("Number must be greater than or equal to {}", -FRAME_LIMIT),
+            ));
+        }
+        if k.f > FRAME_LIMIT {
+            out.push((
+                format!("keys.{i}.f"),
+                format!("Number must be less than or equal to {FRAME_LIMIT}"),
+            ));
+        }
         if !ok(k.v) {
             out.push((format!("keys.{i}.v"), speed_range_message()));
         }
@@ -260,7 +282,10 @@ pub fn speed_issues(speed: &Keyed) -> Vec<(String, String)> {
         out.push(("keys".into(), "a speed ramp cannot cross 0".into()));
     }
     if let (Some(first), Some(last)) = (keys.first(), keys.last())
-        && last.f - first.f > MAX_RAMP_SPAN
+        && last
+            .f
+            .checked_sub(first.f)
+            .is_none_or(|span| span > MAX_RAMP_SPAN)
     {
         out.push((
             "keys".into(),
@@ -301,9 +326,9 @@ impl ClipItem {
     /// The clip at a new speed (`room`: frames from its start to the next item on its track, `None` for none), or why
     /// the speed cannot be used. Its length becomes what passes its source range (`out - in`) at that speed, cut to
     /// the room; `in`/`out` become the range it shows (a fast speed drops frames it never shows, and they do not come
-    /// back). A keyed speed in the same direction keeps the map's start (`speed_from`, `speed_cut`), so editing a ramp
-    /// key does not move the picture. A constant speed, a first speed or a switch of direction starts the map again at
-    /// the range (`speed_from` = `in`, or `out` when reversed), its keys moved by the old `-speed_cut` so they stay on
+    /// back). A ramp edited into another ramp in the same direction keeps the map's start (`speed_from`, `speed_cut`),
+    /// so editing a ramp key does not move the picture. Anything else (a constant speed before or after, a first speed,
+    /// a switch of direction) starts the map again at the range (`speed_from` = `in`, or `out` when reversed), its keys moved by the old `-speed_cut` so they stay on
     /// their timeline frames. A plain 1 removes all four fields. TS `withSpeed`; see "Calls made in this plan" in
     /// Open-VFX-Studio-dev (plans/2026-12-17-clip-speed).
     pub fn try_with_speed(&self, speed: Keyed, room: Option<i64>) -> Result<ClipItem, String> {
@@ -318,7 +343,10 @@ impl ClipItem {
         if matches!(&speed, Keyed::Keys { keys } if keys.is_empty()) {
             return Err("a speed ramp needs at least one key".into());
         }
-        let frames = self.out - self.r#in;
+        let frames = self
+            .out
+            .checked_sub(self.r#in)
+            .ok_or("the clip's source range is too long")?;
         let fit = |len: i64| room.map_or(len, |r| len.min(r)).max(1);
         let mut c = self.clone();
         (c.speed, c.speed_from, c.speed_cut, c.duration) = (None, None, None, None);
@@ -328,19 +356,30 @@ impl ClipItem {
         }
         let reverse = is_reverse(&speed);
         let map = match self.speed_map() {
-            Some(old) if speed.is_keyed() && is_reverse(&old.speed) == reverse => SpeedMap {
-                speed,
-                from: old.from,
-                cut: old.cut,
-            },
+            Some(old)
+                if old.speed.is_keyed()
+                    && speed.is_keyed()
+                    && is_reverse(&old.speed) == reverse =>
+            {
+                SpeedMap {
+                    speed,
+                    from: old.from,
+                    cut: old.cut,
+                }
+            }
             old => {
                 let cut = old.map_or(0, |o| o.cut);
                 let speed = match speed {
                     Keyed::Keys { keys } if cut != 0 => Keyed::Keys {
                         keys: keys
                             .into_iter()
-                            .map(|k| Key { f: k.f - cut, ..k })
-                            .collect(),
+                            .map(|k| {
+                                let f =
+                                    k.f.checked_sub(cut)
+                                        .ok_or("a speed key moved past the frame limit")?;
+                                Ok(Key { f, ..k })
+                            })
+                            .collect::<Result<_, String>>()?,
                     },
                     s => s,
                 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
-import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, shownPicture, type LayerSource } from '../src/preview/player'
+import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, type LayerSource } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -274,3 +274,16 @@ describe('player.sceneStandby', () => {
   })
 })
 
+
+describe('sequenceEnd', () => {
+  const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  const seq = (items: unknown[]) => ({ id: 'q', name: 'Main', tracks: [{ id: 't', kind: 'video', name: 'V1', muted: false, items }], markers: [], comments: [] }) as never
+  it('ends at a slowed clip last on the timeline (its duration, not its source range)', () => {
+    const slow = { id: 'c2', type: 'clip', start: 30, version: 1, asset: 'a', in: 0, out: 30, volumeDb: 0, transform: T, speed: 0.5, speedFrom: 0, duration: 60 }
+    const plain = { id: 'c1', type: 'clip', start: 0, version: 1, asset: 'a', in: 10, out: 40, volumeDb: 0, transform: T }
+    expect(sequenceEnd(seq([plain, slow]))).toBe(90)
+    expect(sequenceEnd(seq([plain]))).toBe(30)
+    expect(sequenceEnd(seq([{ id: 'n', type: 'sequence', start: 5, version: 1, sequence: 'x', in: 2, out: 12 }]))).toBe(15)
+    expect(sequenceEnd(undefined)).toBe(0)
+  })
+})

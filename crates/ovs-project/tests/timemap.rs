@@ -143,6 +143,49 @@ fn a_constant_speed_after_a_start_trim_starts_the_map_again_at_in() {
 }
 
 #[test]
+fn a_ramp_after_a_constant_speed_starts_the_map_again_at_in_its_keys_moved_by_minus_speed_cut() {
+    let trimmed = clip(
+        json!({"in": 5, "out": 30, "speed": 0.5, "speedFrom": 0, "speedCut": 10, "duration": 50}),
+    );
+    let r = trimmed.with_speed(
+        keyed(json!({"keys": [{"f": 10, "v": 0.5}, {"f": 40, "v": 0.25}]})),
+        None,
+    );
+    assert_eq!(
+        (&r.speed, r.speed_from, r.speed_cut, r.r#in),
+        (
+            &Some(keyed(
+                json!({"keys": [{"f": 0, "v": 0.5}, {"f": 30, "v": 0.25}]})
+            )),
+            Some(5),
+            None,
+            5
+        )
+    );
+}
+
+#[test]
+fn extreme_frames_are_refused_never_overflowed() {
+    let c = clip(json!({}));
+    let wide = keyed(json!({"keys": [{"f": i64::MIN, "v": 1}, {"f": i64::MAX, "v": 2}]}));
+    assert!(c.try_with_speed(wide.clone(), None).is_err());
+    let map = SpeedMap {
+        speed: wide,
+        from: 0,
+        cut: 0,
+    };
+    assert!(map.try_prepare().is_err());
+    // A clip that never passed the schema check: switching direction moves keys by -speedCut, which would overflow.
+    let mut odd = clip(json!({"speed": 0.5, "speedFrom": 0, "duration": 60}));
+    odd.speed_cut = Some(i64::MIN);
+    let back = keyed(json!({"keys": [{"f": 5, "v": -1}]}));
+    assert!(odd.try_with_speed(back, None).is_err());
+    let mut huge = clip(json!({}));
+    (huge.r#in, huge.out) = (i64::MIN, i64::MAX);
+    assert!(huge.try_with_speed(Keyed::Num(2.0), None).is_err());
+}
+
+#[test]
 fn refuses_a_speed_the_schema_refuses() {
     let c = clip(json!({}));
     assert!(

@@ -823,8 +823,15 @@ impl Schema for Item {
                 if let Some(s) = &c.speed {
                     s.check(is, &sp, None, None);
                 }
+                use crate::timemap::FRAME_LIMIT;
+                let at_most = format!("Number must be less than or equal to {FRAME_LIMIT}");
                 if let Some(f) = c.speed_from {
                     is.min(f, 0, &join(path, "speedFrom"));
+                    is.check(f <= FRAME_LIMIT, &join(path, "speedFrom"), &at_most);
+                }
+                if let Some(cut) = c.speed_cut {
+                    is.min(cut, -FRAME_LIMIT, &join(path, "speedCut"));
+                    is.check(cut <= FRAME_LIMIT, &join(path, "speedCut"), &at_most);
                 }
                 if let Some(d) = c.duration {
                     is.min(d, 1, &join(path, "duration"));

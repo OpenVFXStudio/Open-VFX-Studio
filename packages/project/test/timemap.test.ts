@@ -132,6 +132,15 @@ describe('clip speed', () => {
     const trimmed = clip({ in: 5, out: 30, speed: 0.5, speedFrom: 0, speedCut: 10, duration: 50 })
     expect(withSpeed(trimmed, 0.25, null)).toEqual({ ...clip({ in: 5, out: 30 }), speed: 0.25, speedFrom: 5, duration: 100 })
   })
+  it('a ramp after a constant speed starts the map again at in, its keys moved by -speedCut', () => {
+    const trimmed = clip({ in: 5, out: 30, speed: 0.5, speedFrom: 0, speedCut: 10, duration: 50 })
+    const r = withSpeed(trimmed, { keys: [{ f: 10, v: 0.5 }, { f: 40, v: 0.25 }] }, null)
+    expect(speedFields(r)).toEqual({ speed: { keys: [{ f: 0, v: 0.5 }, { f: 30, v: 0.25 }] }, speedFrom: 5, speedCut: undefined, duration: r.duration })
+    expect(r.in).toBe(5)
+  })
+  it('refuses key frames beyond 2^53 instead of losing them', () => {
+    expect(() => withSpeed(clip(), { keys: [{ f: -9e18, v: 1 }, { f: 9e18, v: 2 }] }, null)).toThrow(/9007199254740992/)
+  })
   it('refuses a speed the schema refuses', () => {
     expect(() => withSpeed(clip(), 0, null)).toThrow(/0.1 to 16/)
     expect(() => withSpeed(clip(), { keys: [{ f: 0, v: 1 }, { f: 5, v: -1 }] }, null)).toThrow(/cannot cross 0/)

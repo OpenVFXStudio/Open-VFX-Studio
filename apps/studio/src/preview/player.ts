@@ -4,7 +4,7 @@
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerValuesAt, type FrameValues } from '@ovs/project/values'
-import type { Blend, Color, Project, Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type Color, type Project, type Sequence } from '@ovs/project'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -272,4 +272,12 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
     }
   }
   return out
+}
+
+/** Frame count of a sequence (end of its last item; a clip with speed ends after its `duration`), used to stop
+ *  playback at the end. */
+export function sequenceEnd(seq: Sequence | undefined): number {
+  let end = 0
+  for (const t of seq?.tracks ?? []) for (const it of t.items) end = Math.max(end, itemEnd(it))
+  return end
 }

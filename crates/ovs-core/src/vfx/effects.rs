@@ -78,6 +78,19 @@ fn on_top_ops(svc: &ProjectService, f: &Found, mask_asset: &str) -> ApiResult<Ve
     if let Some(effects) = &c.effects {
         copy["effects"] = json!(effects);
     }
+    // And its speed: the same map and length, so it shows the same source frame on every timeline frame.
+    if let Some(speed) = &c.speed {
+        copy["speed"] = json!(speed);
+    }
+    for (k, v) in [
+        ("speedFrom", c.speed_from),
+        ("speedCut", c.speed_cut),
+        ("duration", c.duration),
+    ] {
+        if let Some(v) = v {
+            copy[k] = json!(v);
+        }
+    }
     let mut ops = vec![
         // An empty track between, for titles and scenes behind the subject (a new track elsewhere goes on top).
         json!({ "op": "addTrack", "sequence": f.sequence, "kind": "video", "name": "Behind subject", "id": behind, "index": ti + 1 }),
@@ -108,7 +121,8 @@ fn background_ops(
     }
     let ti = track_index(svc, f)?;
     let track = ovs_project::new_id("t");
-    let len = f.clip.out - f.clip.r#in;
+    // The clip's length on the timeline (a slowed clip lasts longer than its source range).
+    let len = f.clip.len();
     let out = if a.kind == AssetKind::Image {
         len
     } else {
@@ -334,6 +348,10 @@ pub fn remove_object(
         let c = &now.clip;
         let shift = if f.src_kind == AssetKind::Image { 0 } else { (from * f.fps).round() as i64 };
         let mut patch = json!({ "asset": new.id, "in": c.r#in - shift, "out": c.out - shift });
+        // A clip with speed: its map starts at a source frame of the old file too.
+        if let Some(from) = c.speed_from {
+            patch["speedFrom"] = json!(from - shift);
+        }
         let mut ops = vec![];
         if let Some(m) = &c.mask {
             // The mask comes along (a background replaced stays replaced): the cleaned video has the same picture, so

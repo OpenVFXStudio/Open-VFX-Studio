@@ -1148,6 +1148,7 @@ impl Ctx<'_> {
                 "out",
                 "audio",
                 "linkedTo",
+                "speedFrom",
             ],
             Item::Scene(_) => &["transform", "props", "in"],
             Item::Caption(_) => &["text", "style"],

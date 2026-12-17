@@ -612,6 +612,29 @@ fn refuses_speeds_out_of_range_a_ramp_across_0_and_fields_without_the_others() {
         clip_issues(clip_with(json!({"speedCut": 3}), json!({}))),
         ["speedCut: speedCut needs speed"]
     );
+    let big = "Number must be less than or equal to 9007199254740992";
+    let small = "Number must be greater than or equal to -9007199254740992";
+    assert_eq!(
+        sped(
+            json!({"keys": [{"f": -9_000_000_000_000_000_000_i64, "v": 1}, {"f": 9_000_000_000_000_000_000_i64, "v": 2}]})
+        ),
+        [
+            format!("speed.keys.0.f: {small}"),
+            format!("speed.keys.1.f: {big}"),
+            "speed.keys: a speed ramp can span at most 3456000 frames (four hours at 240 fps)"
+                .into()
+        ]
+    );
+    // i64's own ends: the checks never overflow.
+    assert!(!sped(json!({"keys": [{"f": i64::MIN, "v": 1}, {"f": i64::MAX, "v": 2}]})).is_empty());
+    assert_eq!(
+        clip_issues(clip_with(
+            json!({"speed": 0.5, "speedFrom": 100_000_000_000_000_000_i64, "speedCut": -100_000_000_000_000_000_i64,
+                "duration": 20}),
+            json!({})
+        )),
+        [format!("speedFrom: {big}"), format!("speedCut: {small}")]
+    );
     assert_eq!(
         clip_issues(clip_with(
             json!({"speed": 0.5, "speedFrom": -1, "duration": 0}),

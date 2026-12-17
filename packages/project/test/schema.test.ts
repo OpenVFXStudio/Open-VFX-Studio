@@ -266,6 +266,14 @@ describe('clip speed fields', () => {
     expect(issues(clip({ speed: 0.5, speedFrom: 0 }))).toEqual(['duration: speed, speedFrom and duration are set together'])
     expect(issues(clip({ duration: 20 }))).toEqual(['speed: speed, speedFrom and duration are set together', 'speedFrom: speed, speedFrom and duration are set together'])
     expect(issues(clip({ speedCut: 3 }))).toEqual(['speedCut: speedCut needs speed'])
+    const big = 'Number must be less than or equal to 9007199254740992'
+    const small = 'Number must be greater than or equal to -9007199254740992'
+    expect(issues(sped({ keys: [{ f: -9e18, v: 1 }, { f: 9e18, v: 2 }] }))).toEqual([
+      `speed.keys.0.f: ${small}`,
+      `speed.keys.1.f: ${big}`,
+      'speed.keys: a speed ramp can span at most 3456000 frames (four hours at 240 fps)',
+    ])
+    expect(issues(clip({ speed: 0.5, speedFrom: 1e17, speedCut: -1e17, duration: 20 }))).toEqual([`speedFrom: ${big}`, `speedCut: ${small}`])
     expect(issues(clip({ speed: 0.5, speedFrom: -1, duration: 0 }))).toEqual(['speedFrom: Number must be greater than or equal to 0', 'duration: Number must be greater than or equal to 1'])
   })
 })
