@@ -4,7 +4,6 @@
 // click on the header folds the card to that header and opens it again. The gap above it resizes it (SideColumn).
 import { useEffect, useId, useState } from 'react'
 import { itemEnd } from '@ovs/project'
-import { itemKeyFrame } from '@ovs/project/resolve'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { useStudio } from '../store'
@@ -28,11 +27,8 @@ function useShown(): { name: string; on: boolean } | null {
   const on = useStudio((s) => {
     const item = shownItem(s)
     if (!item) return false
-    const f = itemKeyFrame(item, s.playhead - item.start)
-    // Between the key times of both ends, whichever is lower: a reversed clip's run backwards.
-    const a = itemKeyFrame(item, 0)
-    const b = itemKeyFrame(item, itemEnd(item) - item.start - 1)
-    return f >= Math.min(a, b) && f <= Math.max(a, b)
+    // In timeline frames: frames just off a slowed clip round to its end key times.
+    return s.playhead >= item.start && s.playhead < itemEnd(item)
   })
   return name === null ? null : { name, on }
 }

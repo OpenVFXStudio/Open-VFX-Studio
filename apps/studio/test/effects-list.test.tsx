@@ -321,9 +321,31 @@ describe('Effects list', () => {
     fireEvent.click(start)
     expect(useStudio.getState().playhead).toBe(115)
     cleanup()
+    // A start the clip never shows says on which side of the clip it is, and is no jump.
     patchItem('clipB', { effects: [{ ...SHAKE, settings: { ...SHAKE.settings, at: 10 } }] })
     render(<PropertiesPanel />)
     expect(screen.queryByRole('button', { name: /^Starts at/ })).toBeNull()
+    expect(screen.getByText('Starts before the clip')).toBeTruthy()
+    cleanup()
+    patchItem('clipB', { effects: [{ ...SHAKE, settings: { ...SHAKE.settings, at: 400 } }] })
+    render(<PropertiesPanel />)
+    expect(screen.getByText('Starts after the clip')).toBeTruthy()
+    cleanup()
+    // Reversed (source 329 down to 30): a start past its range comes before it on the timeline.
+    patchItem('clipB', { speed: -1, speedFrom: 330, duration: 300, out: 330 })
+    render(<PropertiesPanel />)
+    expect(screen.getByText('Starts before the clip')).toBeTruthy()
+  })
+
+  it('on a slowed clip, Move to playhead waits one frame before its start and at its end', () => {
+    // clipB at 0.5x: timeline 100..699; frames 99 and 700 round to its end key times but are not on it.
+    patchItem('clipB', { speed: 0.5, speedFrom: 30, duration: 600, effects: [SHAKE] })
+    for (const [playhead, off] of [[99, true], [100, false], [700, true]] as const) {
+      useStudio.setState({ playhead })
+      render(<PropertiesPanel />)
+      expect((screen.getByRole('button', { name: 'Move to playhead' }) as HTMLButtonElement).disabled).toBe(off)
+      cleanup()
+    }
   })
 
   it('while an agent works, the list waits', () => {

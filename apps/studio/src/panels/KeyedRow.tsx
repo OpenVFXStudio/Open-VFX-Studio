@@ -17,8 +17,11 @@ export type KeyedRowProps = {
   keyed: Keyed
   /** The item's key time at the playhead. */
   keyFrame: number
-  /** The key times the item shows on the timeline (inclusive); the playhead is on the item when `keyFrame` is in it. */
+  /** The key times the item shows on the timeline (inclusive, lowest first): the keys the arrows step to. */
   range: { from: number; to: number }
+  /** The playhead is on the item, decided in timeline frames: with speed, frames just off a slowed clip round to its
+   *  end key times, so `keyFrame` inside `range` does not say it. */
+  onItem: boolean
   unit?: string
   /** Shown = stored × factor (100 for a stored 0..1 shown in %). */
   factor?: number
@@ -44,7 +47,6 @@ export type KeyedRowProps = {
 }
 
 const sameRange = (a: KeyedRowProps['range'], b: KeyedRowProps['range']) => a.from === b.from && a.to === b.to
-const onItemOf = (p: KeyedRowProps) => p.keyFrame >= p.range.from && p.keyFrame <= p.range.to
 
 /** Whether a row would draw and act the same with `b` as with `a` (React.memo's check). A keyed row follows the
  *  playhead every frame; a plain one with `keyFrameNow` only when it goes on or off the item (its diamond). */
@@ -60,8 +62,8 @@ export function keyedRowPropsEqual(a: KeyedRowProps, b: KeyedRowProps): boolean 
     if (token && typeof b[k] === 'function') continue
     if (a[k] !== b[k]) return false
   }
-  if (isKeyed(b.keyed) || !b.keyFrameNow) return a.keyFrame === b.keyFrame
-  return onItemOf(a) === onItemOf(b)
+  // A plain row with keyFrameNow re-renders only when `onItem` changes (compared above).
+  return isKeyed(b.keyed) || !b.keyFrameNow ? a.keyFrame === b.keyFrame : true
 }
 
 const decimals = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2)
@@ -93,7 +95,8 @@ function KeyedRowView(p: KeyedRowProps) {
     if (editAtRef.current === null) setEditAt(p.keyFrameNow?.() ?? p.keyFrame)
   }
   const at = editAt ?? p.keyFrame
-  const onItem = within(at)
+  // An edit begun on the item keeps its key time; otherwise the playhead decides.
+  const onItem = editAt !== null ? within(editAt) : p.onItem
   const shown = valueAt(p.keyed, at) * factor
   const frames = keyFrames(p.keyed).filter(within)
   const keyHere = keyed && keyFrames(p.keyed).includes(p.keyFrame)
@@ -126,9 +129,10 @@ function KeyedRowView(p: KeyedRowProps) {
   }, [locked])
 
   const commit = (shownNext: number) => {
-    const f = editAtRef.current ?? p.keyFrame
+    const began = editAtRef.current
+    const f = began ?? p.keyFrame
     setEditAt(null)
-    if (!Number.isFinite(shownNext) || p.held || (keyed && !within(f))) return
+    if (!Number.isFinite(shownNext) || p.held || (keyed && !(began !== null ? within(began) : p.onItem))) return
     const lo = p.lo ?? p.min
     const hi = p.hi ?? p.max
     const v = Math.min(hi, Math.max(lo, shownNext)) / factor
@@ -222,7 +226,7 @@ function KeyedRowView(p: KeyedRowProps) {
             aria-pressed={keyHere}
             aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
             title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
-            disabled={p.held || !within(p.keyFrame)}
+            disabled={p.held || !p.onItem}
             onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrameNow?.() ?? p.keyFrame))}
           >
             <svg viewBox="0 0 12 12" aria-hidden="true">

@@ -572,6 +572,9 @@ export const en = {
     length: 'Length',
     colour: 'Colour',
     startsAt: (time: string) => `Starts at ${time}`,
+    /** An effect whose start a clip with speed never shows. */
+    startsBefore: 'Starts before the clip',
+    startsAfter: 'Starts after the clip',
     moveToPlayhead: 'Move to playhead',
     unit: { px: 'px', percent: '%', perSecond: '/s', seconds: 's' },
     addFailed: (why: string) => `Could not add the effect: ${why}`,

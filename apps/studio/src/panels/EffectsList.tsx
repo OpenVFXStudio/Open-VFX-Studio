@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { newId, PRESET_EFFECTS, type ClipItem, type Op, type PresetEffect } from '@ovs/project'
 import { itemTimelineFrame } from '@ovs/project/resolve'
+import { clipSpeedMap, isReverse } from '@ovs/project/timemap'
 import { api, ApiError } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
@@ -50,9 +51,11 @@ export type EffectsListProps = {
   sequence: string
   item: ClipItem
   fps: number
-  /** The clip's key time at the playhead, and the key times it shows on the timeline (inclusive). */
+  /** The clip's key time at the playhead, and the key times it shows on the timeline (inclusive, lowest first). */
   keyFrame: number
   range: { from: number; to: number }
+  /** The playhead is on the clip (in timeline frames: frames just off a slowed clip round to its end key times). */
+  onClip: boolean
   /** Edits wait (an agent is working). */
   held: boolean
   /** Moves the playhead to a key time of the clip. */
@@ -158,7 +161,9 @@ export function EffectsList(p: EffectsListProps) {
     if (move(i, to)) refocus.current = { id, order: next.join(' ') }
   }
 
-  const onClip = p.keyFrame >= p.range.from && p.keyFrame <= p.range.to
+  const onClip = p.onClip
+  const map = clipSpeedMap(p.item)
+  const reversed = map !== null && isReverse(map.speed)
 
   return (
     <>
@@ -188,9 +193,10 @@ export function EffectsList(p: EffectsListProps) {
             const name = m.name[fx.effect]
             const strength = STRENGTH_LIMITS[fx.effect]
             const lo = minFrames(fx.effect)
-            // A clip with speed may never show the effect's start (null): it then has no start time to jump to.
+            // A clip with speed may never show the effect's start (null): it then says on which side of the clip it is.
             const startFrame = itemTimelineFrame(p.item, s.at)
             const start = startFrame === null ? null : t.preview.timecode(startFrame, p.fps)
+            const before = reversed ? s.at > p.range.to : s.at < p.range.from
             const cls = ['fx-item', fx.on ? '' : 'is-off', over === fx.id ? 'is-over' : ''].filter(Boolean).join(' ')
             return (
               <li
@@ -267,6 +273,7 @@ export function EffectsList(p: EffectsListProps) {
                   keys={false}
                   keyFrame={0}
                   range={{ from: 0, to: 0 }}
+                  onItem
                   min={strength.min}
                   max={strength.max}
                   step={1}
@@ -284,6 +291,7 @@ export function EffectsList(p: EffectsListProps) {
                     keys={false}
                     keyFrame={0}
                     range={{ from: 0, to: 0 }}
+                    onItem
                     min={SPEED_LIMITS.min}
                     max={SPEED_LIMITS.max}
                     step={1}
@@ -300,6 +308,7 @@ export function EffectsList(p: EffectsListProps) {
                   keys={false}
                   keyFrame={0}
                   range={{ from: 0, to: 0 }}
+                  onItem
                   factor={1 / p.fps}
                   min={0.1}
                   max={5}
@@ -319,10 +328,12 @@ export function EffectsList(p: EffectsListProps) {
                   </div>
                 )}
                 <div className="fx-at">
-                  {start !== null && (
+                  {start !== null ? (
                     <button type="button" className="fx-start" title={m.startsAt(start)} onClick={() => p.onJump(s.at)}>
                       {m.startsAt(start)}
                     </button>
+                  ) : (
+                    <span className="fx-start">{before ? m.startsBefore : m.startsAfter}</span>
                   )}
                   <button type="button" disabled={p.held || !onClip || s.at === p.keyFrame} onClick={() => set(fx, { at: p.keyFrame })}>
                     {m.moveToPlayhead}

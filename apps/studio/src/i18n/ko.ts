@@ -544,6 +544,8 @@ export const ko: Messages = {
     length: '길이',
     colour: '색',
     startsAt: (time: string) => `시작: ${time}`,
+    startsBefore: '시작: 클립 앞',
+    startsAfter: '시작: 클립 뒤',
     moveToPlayhead: '재생 헤드로 옮기기',
     unit: { px: 'px', percent: '%', perSecond: '/초', seconds: '초' },
     addFailed: (why: string) => `효과를 추가하지 못했어요: ${why}`,

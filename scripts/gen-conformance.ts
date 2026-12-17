@@ -1338,6 +1338,18 @@ function resolves() {
     const trimmed = speedClip(base, 0.5, 7)
     res(F, 'a 0.5x clip trimmed at its start adds its speedCut', project, [mk([T('v', 'video', [trimmed])])], { start: 0, end: 300 })
     res(F, 'a 0.5x clip trimmed at its start and cut by the range', project, [mk([T('v', 'video', [trimmed])])], { start: 20, end: 40 })
+    // Start trimmed back out past the map's start: a negative speedCut.
+    res(F, 'a 0.5x clip with a negative speedCut', project, [mk([T('v', 'video', [speedClip(base, 0.5, -6)])])], { start: 0, end: 300 })
+    res(F, 'a 0.5x clip with a negative speedCut cut by the range', project, [mk([T('v', 'video', [speedClip(base, 0.5, -6)])])], { start: 9, end: 40 })
+    // An audio asset: on a video track and on an audio track; a silent sped clip gives no audio layer.
+    const wav = vitem('w', 10, 30, { asset: 'm1', in: 20, out: 50 })
+    res(F, 'a 0.5x audio asset on a video track', project, [mk([T('v', 'video', [speedClip(wav, 0.5)])])], { start: 0, end: 300 })
+    res(F, 'a reversed audio asset on an audio track cut by the range', project, [mk([T('a', 'audio', [speedClip(wav, -2)])])], { start: 12, end: 300 })
+    res(F, 'a silent 0.5x clip has only its video layer', project, [mk([T('v', 'video', [{ ...speedClip(base, 0.5), audio: false } as Item])])], { start: 0, end: 300 })
+    // A mask rides next to the map (its seconds are the mask's own; the map reads it, also reversed).
+    const masked = { ...base, mask: { asset: 'k1', invert: false, feather: 2, grow: 0 } } as Item
+    res(F, 'a masked 0.5x clip carries its mask and its map', masks, [mk([T('v', 'video', [speedClip(masked, 0.5)])])], { start: 0, end: 300 })
+    res(F, 'a masked reversed clip cut by the range carries its mask and its map', masks, [mk([T('v', 'video', [speedClip(masked, -1)])])], { start: 15, end: 300 })
     res(F, 'a 0.5x clip inside a nested sequence', project, [
       mk([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 100, version: 1, sequence: 'child', in: 15, out: 60 } as Item])]),
       mk([T('ct', 'video', [speedClip(base, 0.5)])], 'child'),

@@ -60,7 +60,7 @@ describe('editKeyed and toggleKey', () => {
 
 describe('KeyedRow re-renders only when what it shows or does changes', () => {
   const base: KeyedRowProps = {
-    id: 'x', label: 'X', keyed: 5, keyFrame: 80, range: { from: 30, to: 329 }, min: 0, max: 10, step: 1, held: false,
+    id: 'x', label: 'X', keyed: 5, keyFrame: 80, range: { from: 30, to: 329 }, onItem: true, min: 0, max: 10, step: 1, held: false,
     edits: 'q1 c1 1', keyFrameNow: () => 80, onChange: () => undefined, onJump: () => undefined,
   }
   const eq = (over: Partial<KeyedRowProps>) => keyedRowPropsEqual(base, { ...base, ...over })
@@ -68,7 +68,7 @@ describe('KeyedRow re-renders only when what it shows or does changes', () => {
     expect(eq({ keyFrame: 81, range: { from: 30, to: 329 } })).toBe(true)
     expect(eq({ keyFrame: 81, keyed: { keys: [{ f: 30, v: 1 }] } })).toBe(false)
     // Off the item, the diamond turns off: that shows.
-    expect(eq({ keyFrame: 400 })).toBe(false)
+    expect(eq({ keyFrame: 400, onItem: false })).toBe(false)
   })
   it('new handlers count only when the edits token changes', () => {
     expect(eq({ onChange: () => 1, onJump: () => 1, keyFrameNow: () => 1 })).toBe(true)
@@ -211,6 +211,19 @@ describe('Properties section', () => {
     render(<PropertiesPanel />)
     expect(field('x').disabled).toBe(false)
     expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('a slowed clip is off just before its start and at its end, though those frames round to its end key times', () => {
+    // clipB at 0.5x: timeline 100..699 shows source 30..329; frame 99 reads key time 30, frame 700 key time 330.
+    patchItem('clipB', { speed: 0.5, speedFrom: 30, duration: 600, transform: { ...T, x: { keys: [{ f: 40, v: 0 }, { f: 120, v: 10 }] } } })
+    for (const [playhead, off] of [[99, true], [100, false], [699, false], [700, true]] as const) {
+      useStudio.setState({ playhead })
+      render(<PropertiesPanel />)
+      expect(field('x').disabled).toBe(off)
+      expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(off)
+      expect((screen.getByTestId('prop-y-key') as HTMLButtonElement).disabled).toBe(off)
+      cleanup()
+    }
   })
 
   it('a keyed value waits for the playhead to be on the clip; a plain one does not', () => {

@@ -45,6 +45,8 @@ export function PropertiesPanel() {
   // The key times of both ends, lowest first: a reversed clip's run backwards.
   const ends = [itemKeyFrame(item, 0), itemKeyFrame(item, itemEnd(item) - item.start - 1)]
   const range = { from: Math.min(...ends), to: Math.max(...ends) }
+  // On the item is decided in timeline frames: frames just off a slowed clip round to its end key times.
+  const onItem = playhead >= item.start && playhead < itemEnd(item)
   const send = (patch: Record<string, unknown>) =>
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: seq.id, item: item.id, patch, expect: item.version } as Op])
   // A key time the clip never shows (speed) has no frame to jump to.
@@ -67,6 +69,7 @@ export function PropertiesPanel() {
       keyed={keyed}
       keyFrame={keyFrame}
       range={range}
+      onItem={onItem}
       min={spec.min}
       max={spec.max}
       step={spec.step}
@@ -144,7 +147,7 @@ export function PropertiesPanel() {
       {picture && item.type === 'clip' && (
         // Its heading comes with the list (Add effect at its right).
         <section aria-label={m.effects.title}>
-          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} held={held} onJump={jump} />
+          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} />
         </section>
       )}
       {sound && item.type === 'clip' && (

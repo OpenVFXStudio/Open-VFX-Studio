@@ -63,6 +63,20 @@ describe('the Properties section', () => {
     expect(within(card()).queryByText('Playhead not on it')).toBeNull()
   })
 
+  it('a slowed clip is off one frame before its start and at its end', () => {
+    // clipB at 0.5x: timeline 100..699; frames 99 and 700 round to its end key times but are not on it.
+    const st = useStudio.getState()
+    const seq = st.sequences.get(st.currentSequence!)!
+    const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === 'clipB' ? { ...i, speed: 0.5, speedFrom: 30, duration: 600 } : i)) }))
+    useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks }]]), selection: ['clipB'], playhead: 99 })
+    render(<Layout />)
+    expect(within(card()).getByText('Playhead not on it')).toBeTruthy()
+    act(() => useStudio.setState({ playhead: 700 }))
+    expect(within(card()).getByText('Playhead not on it')).toBeTruthy()
+    act(() => useStudio.setState({ playhead: 699 }))
+    expect(within(card()).queryByText('Playhead not on it')).toBeNull()
+  })
+
   it('collapses to its header and opens again; the choice is kept', () => {
     vi.useFakeTimers()
     useStudio.setState({ selection: ['clipB'] })
