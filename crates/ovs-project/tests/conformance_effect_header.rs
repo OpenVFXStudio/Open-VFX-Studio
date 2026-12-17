@@ -7,6 +7,35 @@ use std::path::PathBuf;
 use ovs_project::effect_page::parse_effect_header;
 use serde_json::Value;
 
+/// What is wrong with one case, if anything.
+fn check(case: &Value) -> Option<String> {
+    let page = case["page"].as_str().unwrap();
+    let expect = &case["expect"];
+    let got = parse_effect_header(page);
+    if let Some(header) = expect.get("header") {
+        return match got {
+            Err(e) => Some(format!("refused: {e}")),
+            Ok(h) => {
+                let h = serde_json::to_value(&h).unwrap();
+                (&h != header).then(|| format!("parsed as {h}"))
+            }
+        };
+    }
+    let Err(e) = got else {
+        return Some("parsed; a refusal was expected".into());
+    };
+    if let Some(error) = expect.get("error") {
+        return (e != error.as_str().unwrap()).then(|| format!("{e:?} is not {error}"));
+    }
+    expect["errorContains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().unwrap())
+        .find(|p| !e.contains(p))
+        .map(|p| format!("{e:?} lacks {p:?}"))
+}
+
 #[test]
 fn effect_header_corpus_matches() {
     let path =
@@ -15,24 +44,13 @@ fn effect_header_corpus_matches() {
     let cases: Vec<Value> = serde_json::from_str(&text).expect("parse headers.json");
     assert!(cases.len() >= 100, "{} cases", cases.len());
     let mut names = HashSet::new();
+    let mut wrong = Vec::new();
     for case in &cases {
         let name = case["name"].as_str().unwrap();
         assert!(names.insert(name), "two cases named {name}");
-        let page = case["page"].as_str().unwrap();
-        let expect = &case["expect"];
-        let got = parse_effect_header(page);
-        if let Some(header) = expect.get("header") {
-            let h = got.unwrap_or_else(|e| panic!("{name}: refused: {e}"));
-            assert_eq!(&serde_json::to_value(&h).unwrap(), header, "{name}");
-        } else if let Some(error) = expect.get("error") {
-            let e = got.expect_err(name);
-            assert_eq!(e, error.as_str().unwrap(), "{name}");
-        } else {
-            let e = got.expect_err(name);
-            for part in expect["errorContains"].as_array().unwrap() {
-                let part = part.as_str().unwrap();
-                assert!(e.contains(part), "{name}: {e:?} lacks {part:?}");
-            }
+        if let Some(why) = check(case) {
+            wrong.push(format!("{name}: {why}"));
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -213,3 +213,14 @@ same thing in their words, and the case pins the parts both share. Unlike the fi
 these expectations: `scripts/gen-effect-headers.mjs` holds them, written by hand from the Rust messages, and writes the
 file (`node scripts/gen-effect-headers.mjs`). A key given twice in one object keeps the
 last in both (Rust reads the text into a JSON value first, as `JSON.parse` does).
+
+Where the two languages differ by nature, one rule is pinned for both:
+
+- Spaces: Rust's whitespace (Unicode White_Space: U+0085 is one, U+FEFF is not) wherever the header is trimmed (the
+  first line, after `<!--`, around the JSON, an empty title); only leading byte order marks are dropped.
+- Numbers in messages are written as JavaScript's `String(n)` writes them (`0.5`, `1e+21`, `1e-7`).
+- Korean label keys that JavaScript lists first whatever the text's order (array indices: `0`, or digits without a
+  leading zero up to 4294967294) never name a setting: they are refused first, the smallest named. The other keys
+  keep the text's order in both (serde_json is built with `preserve_order`).
+- JSON nesting: serde_json reads at most 127 levels (the header object is the first); the TS parser refuses deeper
+  too, as it refuses numbers out of range and lone surrogates (what `JSON.parse` takes and serde_json does not).

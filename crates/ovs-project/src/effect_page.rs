@@ -116,13 +116,48 @@ pub fn parse_effect_header(text: &str) -> Result<EffectHeader, String> {
     Ok(h)
 }
 
-/// A number as JS writes it (`1`, not `1.0`), for messages.
+/// A number as JS's `String(v)` writes it, for messages: `1` (not `1.0`), `0.5`, `1e+21`, `1e-7`; the TS header
+/// parser writes the same. The shortest digits that read back as `v` (Rust's `{:e}`), placed by ECMAScript's
+/// Number::toString rule.
 fn js(v: f64) -> String {
-    if v.is_finite() && v.fract() == 0.0 && v.abs() < 9e15 {
-        format!("{}", v as i64)
-    } else {
-        format!("{v}")
+    if v.is_nan() {
+        return "NaN".into();
     }
+    if v.is_infinite() {
+        return if v > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    if v == 0.0 {
+        return "0".into();
+    }
+    let e = format!("{:e}", v.abs());
+    let (mantissa, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let k = digits.len() as i32;
+    // The decimal point sits after `n` digits.
+    let n = exp.parse::<i32>().unwrap_or(0) + 1;
+    let body = if k <= n && n <= 21 {
+        format!("{digits}{}", "0".repeat((n - k) as usize))
+    } else if 0 < n && n <= 21 {
+        format!("{}.{}", &digits[..n as usize], &digits[n as usize..])
+    } else if -6 < n && n <= 0 {
+        format!("0.{}{digits}", "0".repeat((-n) as usize))
+    } else {
+        let m = if k == 1 {
+            digits.clone()
+        } else {
+            format!("{}.{}", &digits[..1], &digits[1..])
+        };
+        format!("{m}e{}{}", if n > 0 { '+' } else { '-' }, (n - 1).abs())
+    };
+    if v < 0.0 { format!("-{body}") } else { body }
+}
+
+/// True when JS takes `key` for an array index (`0`, or digits without a leading zero up to 2^32 − 2): an object
+/// lists those keys first, in number order, whatever the text's order.
+fn is_array_index(key: &str) -> bool {
+    (key == "0"
+        || (!key.starts_with('0') && !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit())))
+        && key.parse::<u64>().is_ok_and(|n| n <= 4_294_967_294)
 }
 
 fn is_hex_color(s: &str) -> bool {
@@ -324,6 +359,18 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
     if let Some(ko) = &h.ko {
         check_title(&ko.title, "Korean title")?;
         check_text(&ko.about, "Korean about")?;
+        // A key JS lists first (an array index) names no setting (names start with a letter or _): refused first, the
+        // smallest named, so both languages name the same key whatever order the text has.
+        if let Some(index) = ko
+            .labels
+            .keys()
+            .filter(|k| is_array_index(k))
+            .min_by_key(|k| k.parse::<u64>().unwrap_or(u64::MAX))
+        {
+            return Err(format!(
+                "the Korean label {index:?} names no setting of this effect"
+            ));
+        }
         for (name, label) in &ko.labels {
             check_text(label, &format!("Korean label of {name:?}"))?;
         }

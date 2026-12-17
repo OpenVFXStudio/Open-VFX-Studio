@@ -212,6 +212,36 @@ err(
   `the effect header's Korean label of "mode" is longer than 400 characters`,
 )
 
+// --- spaces: Rust's White_Space (U+0085 is one, U+FEFF is not; only leading byte order marks are dropped) --------
+ok('a title of U+FEFF is not empty', over({ title: '﻿', ko: null }), written({ ...glow, settings: glow.settings.map(flat), title: '﻿', ko: null }))
+err('a title of U+0085 is empty', over({ title: '\u0085' }), "the effect header's title is empty")
+err('a Korean title of U+0085 and U+3000 is empty', over({ ko: { title: '\u0085　', about: '' } }), "the effect header's Korean title is empty")
+ok('U+0085 before the comment', `\u0085${line({ title: 'Plain', about: '' })}`, written({ title: 'Plain', about: '' }))
+ok('U+2028 and U+3000 around the line', ` ${line({ title: 'Plain', about: '' })}　`, written({ title: 'Plain', about: '' }))
+err('U+FEFF after the comment', `${line({ title: 'Plain', about: '' })}﻿`, `the effect header ends with --> on the page's first line: ${FORM}`)
+ok('U+0085 around the JSON', '<!--\u0085ovs-effect:\u0085{"title":"Plain","about":""}\u0085-->', written({ title: 'Plain', about: '' }))
+
+// --- numbers in messages: as JavaScript writes them --------------------------------------------------------------
+err('a default of 1e21', one(num({ default: 1e21 })), 'setting "amount": default 1e+21 is outside 0..1')
+err('a default of 1e-7', one(num({ min: 0.5, default: 1e-7 })), 'setting "amount": default 1e-7 is outside 0.5..1')
+err('a default of 0.000001', one(num({ min: 0.5, default: 0.000001 })), 'setting "amount": default 0.000001 is outside 0.5..1')
+err('a negative tiny default', one(num({ default: -1.5e-10 })), 'setting "amount": default -1.5e-10 is outside 0..1')
+err('a min of 20 digits', one(num({ min: 123456789012345680000, max: 0, default: 0 })), 'setting "amount": min 123456789012345680000 is more than max 0')
+err('a min of 1.5e300', one(num({ min: 1.5e300, max: 0, default: 0 })), 'setting "amount": min 1.5e+300 is more than max 0')
+err('a default past 2^53', one(num({ default: 9007199254740993 })), 'setting "amount": default 9007199254740992 is outside 0..1')
+
+// --- Korean label keys that JavaScript orders first (array indices) are refused first, the smallest named ---------
+err('an index-like Korean label is named first', '<!-- ovs-effect: {"title":"G","about":"","ko":{"title":"지","about":"","labels":{"zz":"x","7":"y","3":"z"}}} -->', 'the Korean label "3" names no setting of this effect')
+err('an index-like Korean label before a long one', `<!-- ovs-effect: {"title":"G","about":"","settings":[{"name":"strength","kind":"toggle","default":true}],"ko":{"title":"지","about":"","labels":{"strength":"${'가'.repeat(401)}","1":"x"}}} -->`, 'the Korean label "1" names no setting of this effect')
+err('a key past the last index keeps its place', '<!-- ovs-effect: {"title":"G","about":"","ko":{"title":"지","about":"","labels":{"zz":"x","4294967295":"y"}}} -->', 'the Korean label "zz" names no setting of this effect')
+err('a key with a leading zero keeps its place', '<!-- ovs-effect: {"title":"G","about":"","ko":{"title":"지","about":"","labels":{"zz":"x","01":"y"}}} -->', 'the Korean label "zz" names no setting of this effect')
+err('the last index', '<!-- ovs-effect: {"title":"G","about":"","ko":{"title":"지","about":"","labels":{"zz":"x","4294967294":"y"}}} -->', 'the Korean label "4294967294" names no setting of this effect')
+
+// --- nesting: serde_json reads at most 127 levels -----------------------------------------------------------------
+ok('127 levels of JSON', `<!-- ovs-effect: {"title":"a","about":"","x":${'['.repeat(126)}${']'.repeat(126)}} -->`, written({ title: 'a', about: '' }))
+has('128 levels of JSON', `<!-- ovs-effect: {"title":"a","about":"","x":${'['.repeat(127)}${']'.repeat(127)}} -->`, ['the effect header is not JSON (recursion limit exceeded'])
+has('deep objects', `<!-- ovs-effect: {"title":"a","about":"","x":${'{"a":'.repeat(200)}1${'}'.repeat(200)}} -->`, ['the effect header is not JSON (recursion limit exceeded'])
+
 const names = new Set()
 for (const c of cases) {
   if (names.has(c.name)) throw new Error(`two cases named ${c.name}`)

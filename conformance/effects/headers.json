@@ -1748,5 +1748,218 @@
     "expect": {
       "error": "the effect header's Korean label of \"mode\" is longer than 400 characters"
     }
+  },
+  {
+    "name": "a title of U+FEFF is not empty",
+    "page": "<!-- ovs-effect: {\"title\":\"﻿\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "header": {
+        "title": "﻿",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true
+      }
+    }
+  },
+  {
+    "name": "a title of U+0085 is empty",
+    "page": "<!-- ovs-effect: {\"title\":\"\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}} -->",
+    "expect": {
+      "error": "the effect header's title is empty"
+    }
+  },
+  {
+    "name": "a Korean title of U+0085 and U+3000 is empty",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"　\",\"about\":\"\"}} -->",
+    "expect": {
+      "error": "the effect header's Korean title is empty"
+    }
+  },
+  {
+    "name": "U+0085 before the comment",
+    "page": "<!-- ovs-effect: {\"title\":\"Plain\",\"about\":\"\"} -->",
+    "expect": {
+      "header": {
+        "title": "Plain",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "U+2028 and U+3000 around the line",
+    "page": " <!-- ovs-effect: {\"title\":\"Plain\",\"about\":\"\"} -->　",
+    "expect": {
+      "header": {
+        "title": "Plain",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "U+FEFF after the comment",
+    "page": "<!-- ovs-effect: {\"title\":\"Plain\",\"about\":\"\"} -->﻿",
+    "expect": {
+      "error": "the effect header ends with --> on the page's first line: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} -->"
+    }
+  },
+  {
+    "name": "U+0085 around the JSON",
+    "page": "<!--ovs-effect:{\"title\":\"Plain\",\"about\":\"\"}-->",
+    "expect": {
+      "header": {
+        "title": "Plain",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "a default of 1e21",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":1e+21}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default 1e+21 is outside 0..1"
+    }
+  },
+  {
+    "name": "a default of 1e-7",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0.5,\"max\":1,\"default\":1e-7}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default 1e-7 is outside 0.5..1"
+    }
+  },
+  {
+    "name": "a default of 0.000001",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0.5,\"max\":1,\"default\":0.000001}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default 0.000001 is outside 0.5..1"
+    }
+  },
+  {
+    "name": "a negative tiny default",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":-1.5e-10}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default -1.5e-10 is outside 0..1"
+    }
+  },
+  {
+    "name": "a min of 20 digits",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":123456789012345680000,\"max\":0,\"default\":0}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": min 123456789012345680000 is more than max 0"
+    }
+  },
+  {
+    "name": "a min of 1.5e300",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":1.5e+300,\"max\":0,\"default\":0}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": min 1.5e+300 is more than max 0"
+    }
+  },
+  {
+    "name": "a default past 2^53",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"amount\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":9007199254740992}],\"alpha\":true,\"ko\":null} -->",
+    "expect": {
+      "error": "setting \"amount\": default 9007199254740992 is outside 0..1"
+    }
+  },
+  {
+    "name": "an index-like Korean label is named first",
+    "page": "<!-- ovs-effect: {\"title\":\"G\",\"about\":\"\",\"ko\":{\"title\":\"지\",\"about\":\"\",\"labels\":{\"zz\":\"x\",\"7\":\"y\",\"3\":\"z\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"3\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "an index-like Korean label before a long one",
+    "page": "<!-- ovs-effect: {\"title\":\"G\",\"about\":\"\",\"settings\":[{\"name\":\"strength\",\"kind\":\"toggle\",\"default\":true}],\"ko\":{\"title\":\"지\",\"about\":\"\",\"labels\":{\"strength\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\",\"1\":\"x\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"1\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "a key past the last index keeps its place",
+    "page": "<!-- ovs-effect: {\"title\":\"G\",\"about\":\"\",\"ko\":{\"title\":\"지\",\"about\":\"\",\"labels\":{\"zz\":\"x\",\"4294967295\":\"y\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"zz\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "a key with a leading zero keeps its place",
+    "page": "<!-- ovs-effect: {\"title\":\"G\",\"about\":\"\",\"ko\":{\"title\":\"지\",\"about\":\"\",\"labels\":{\"zz\":\"x\",\"01\":\"y\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"zz\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "the last index",
+    "page": "<!-- ovs-effect: {\"title\":\"G\",\"about\":\"\",\"ko\":{\"title\":\"지\",\"about\":\"\",\"labels\":{\"zz\":\"x\",\"4294967294\":\"y\"}}} -->",
+    "expect": {
+      "error": "the Korean label \"4294967294\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "127 levels of JSON",
+    "page": "<!-- ovs-effect: {\"title\":\"a\",\"about\":\"\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]} -->",
+    "expect": {
+      "header": {
+        "title": "a",
+        "about": "",
+        "settings": [],
+        "alpha": false
+      }
+    }
+  },
+  {
+    "name": "128 levels of JSON",
+    "page": "<!-- ovs-effect: {\"title\":\"a\",\"about\":\"\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON (recursion limit exceeded"
+      ]
+    }
+  },
+  {
+    "name": "deep objects",
+    "page": "<!-- ovs-effect: {\"title\":\"a\",\"about\":\"\",\"x\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header is not JSON (recursion limit exceeded"
+      ]
+    }
   }
 ]

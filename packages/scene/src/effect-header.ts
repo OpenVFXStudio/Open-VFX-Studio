@@ -123,8 +123,21 @@ export function debugStr(s: string): string {
   return out + '"'
 }
 
-/** A number as Rust's `js()` writes it in messages (as JS does for every number a header can hold). */
+/** A number in messages: JS's own `String(v)` (`1e+21`, `1e-7`); Rust `js()` writes the same. */
 const js = (v: number) => String(v)
+
+/**
+ * Rust's whitespace (the Unicode White_Space property). JS's `trim` differs: it takes U+FEFF and leaves U+0085.
+ * Everywhere the Rust parser trims, this does.
+ */
+const WS = '\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000'
+const LEADING_WS = new RegExp(`^[${WS}]+`)
+const TRAILING_WS = new RegExp(`[${WS}]+$`)
+export const rustTrimStart = (s: string) => s.replace(LEADING_WS, '')
+export const rustTrim = (s: string) => rustTrimStart(s).replace(TRAILING_WS, '')
+
+/** True when JS takes `key` for an array index (Rust `is_array_index`): objects list those keys first. */
+const isArrayIndex = (key: string) => /^(0|[1-9][0-9]*)$/.test(key) && Number(key) <= 4294967294
 /** Characters, as Rust counts them (code points, not UTF-16 units). */
 const chars = (s: string) => [...s].length
 const isHexColor = (s: string) => /^#[0-9A-Fa-f]{6}$/.test(s)
@@ -231,23 +244,27 @@ function readHeader(v: Obj): EffectHeader {
   return h
 }
 
+/** The deepest nesting of arrays and objects serde_json reads (its limit of 128 refuses the 128th level). */
+export const MAX_JSON_DEPTH = 127
+
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 /**
  * What JSON.parse takes and serde_json refuses, anywhere in the value (unknown fields too, as serde_json reads the
  * whole text first): numbers out of range (JSON.parse makes them Infinity) and strings with a lone surrogate escape.
  */
-function jsonIssue(v: unknown): string | null {
+function jsonIssue(v: unknown, depth = 1): string | null {
+  if (typeof v === 'object' && v !== null && depth > MAX_JSON_DEPTH) return 'recursion limit exceeded'
   if (typeof v === 'number') return Number.isFinite(v) ? null : 'number out of range'
   if (typeof v === 'string') return LONE_SURROGATE.test(v) ? 'lone surrogate in a string' : null
   if (Array.isArray(v)) {
     for (const x of v) {
-      const e = jsonIssue(x)
+      const e = jsonIssue(x, depth + 1)
       if (e) return e
     }
   } else if (isObj(v)) {
     for (const [k, x] of Object.entries(v)) {
-      const e = jsonIssue(k) ?? jsonIssue(x)
+      const e = jsonIssue(k) ?? jsonIssue(x, depth + 1)
       if (e) return e
     }
   }
@@ -257,7 +274,7 @@ function jsonIssue(v: unknown): string | null {
 // ---- the checks (Rust `check_header`, in its order) -------------------------------------------------------------
 
 function checkTitle(title: string, what: string): string | null {
-  if (title.trim() === '') return `the effect header's ${what} is empty`
+  if (rustTrim(title) === '') return `the effect header's ${what} is empty`
   if (chars(title) > MAX_TITLE) return `the effect header's ${what} is longer than ${MAX_TITLE} characters`
   return null
 }
@@ -315,7 +332,11 @@ function checkHeader(h: EffectHeader): string | null {
   if (h.ko) {
     const head = checkTitle(h.ko.title, 'Korean title') ?? checkText(h.ko.about, 'Korean about')
     if (head) return head
+    // JS lists array-index keys first, in number order; Rust refuses them first too, naming the smallest (they never
+    // name a setting), so both name the same key. The other keys keep the text's order in both.
     const labels = Object.entries(h.ko.labels)
+    const index = labels.find(([k]) => isArrayIndex(k))
+    if (index) return `the Korean label ${debugStr(index[0])} names no setting of this effect`
     for (const [name, label] of labels) {
       const e = checkText(label, `Korean label of ${debugStr(name)}`)
       if (e) return e
@@ -332,16 +353,16 @@ function checkHeader(h: EffectHeader): string | null {
  */
 export function parseEffectHeader(text: string): HeaderResult {
   const fail = (error: string): HeaderResult => ({ ok: false, error })
-  const line = (text.split('\n')[0] ?? '').replace(/^﻿+/, '').trim()
+  const line = rustTrim((text.split('\n')[0] ?? '').replace(/^﻿+/, ''))
   const firstLine = `the first line of an effect page is its header: ${HEADER_FORM}`
   if (!line.startsWith('<!--')) return fail(firstLine)
-  const rest = line.slice(4).trimStart()
+  const rest = rustTrimStart(line.slice(4))
   if (!rest.startsWith('ovs-effect:')) return fail(firstLine)
   const body = rest.slice('ovs-effect:'.length)
   if (!body.endsWith('-->')) return fail(`the effect header ends with --> on the page's first line: ${HEADER_FORM}`)
   let v: unknown
   try {
-    v = JSON.parse(body.slice(0, -3).trim())
+    v = JSON.parse(rustTrim(body.slice(0, -3)))
   } catch (e) {
     return fail(`the effect header is not JSON (${(e as Error).message}): ${HEADER_FORM}`)
   }
