@@ -60,6 +60,45 @@ describe('the virtual clock', () => {
     await expect(w.__ovs.seek(3)).rejects.toThrow(/forward/)
   })
 
+  it("the jump clock (effect pages) goes straight to any frame: due timers run, rAF once, the frame's own random", async () => {
+    const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true })
+    const w = dom.window as W
+    w.__OVS_CONFIG__ = { fps: 10, holdTimeoutMs: 2000 }
+    installHtmlRuntime(w, { clock: 'jump' })
+    w.eval(`
+      window.log = []
+      window.calls = 0
+      function loop(ts) { window.last = ts; window.calls++; requestAnimationFrame(loop) }
+      requestAnimationFrame(loop)
+      setTimeout(() => log.push('t250@' + performance.now()), 250)
+      setTimeout(() => log.push('t350@' + performance.now()), 350)
+      ovs.onFrame((f) => { window.drawn = f; window.r = Math.random() })
+    `)
+    expect(w.__ovs.forwardOnly).toBe(false)
+    await w.__ovs.ready
+    await w.__ovs.seek(3) // 300 ms at 10 fps: one rAF, the 250 ms timer, not the 350 ms one
+    expect([w.calls, w.last, w.drawn, w.log]).toEqual([1, 300, 3, ['t250@250']])
+    const at3 = w.r
+    await w.__ovs.seek(9)
+    expect([w.calls, w.last, w.drawn, w.log]).toEqual([2, 900, 9, ['t250@250', 't350@350']])
+    await w.__ovs.seek(3) // back: no forward-only error, no timer twice
+    expect([w.calls, w.last, w.drawn, w.performance.now()]).toEqual([3, 300, 3, 300])
+    expect(w.log).toHaveLength(2)
+    expect(w.r).toBe(at3)
+    await w.__ovs.seek(4)
+    expect(w.r).not.toBe(at3)
+    // An onFrame error fails that seek (the effect runtime reports it with the frame); the next one draws.
+    w.eval(`ovs.onFrame((f) => { if (f === 5) throw new Error('bad five') })`)
+    await expect(w.__ovs.seek(5)).rejects.toThrow(/bad five/)
+    await w.__ovs.seek(6)
+    expect(w.drawn).toBe(6)
+  })
+
+  it('a scene keeps the forward clock', async () => {
+    const w = page()
+    expect(w.__ovs.forwardOnly).toBe(true)
+  })
+
   it('an error in a timer still reaches the page as an uncaught error', async () => {
     const w = page()
     const errors: string[] = []

@@ -4,6 +4,8 @@
 // - pauses CSS animations and transitions and Web Animations at the scene time since each started;
 // - defines `window.ovs` (the animation kit plus frame, fps, props, hold and onFrame) and `window.__ovs` (the page
 //   protocol: ready, durationInFrames, seek, setProps, and forwardOnly: going back needs a fresh page).
+// Effect pages (effect-runtime.ts) install it with `clock: 'jump'`: a seek goes straight to its frame, forward or back
+// (the due timers run, rAF once, Math.random reseeded from the frame number), and an onFrame error fails the seek.
 import { Easing, cubicBezier, steps } from './easing'
 import { interpolate } from './interpolate'
 import { interpolateColors } from './color'
@@ -16,6 +18,7 @@ import { safeArea, fitText } from './layout'
 import { spring } from './spring'
 import { acquireHold, activeHolds, holdsIdle } from './holds'
 import { assetIn } from './asset'
+import { frameSeed } from './effect-protocol'
 
 /** What `Date.now()` reads at frame 0: fixed, so a scene that prints the date draws the same on every page. */
 export const EPOCH = Date.UTC(2026, 0, 1)
@@ -46,9 +49,20 @@ function mulberry32(seed: number): () => number {
   }
 }
 
-export function installHtmlRuntime(win: Win): void {
+export interface HtmlRuntimeOptions {
+  /**
+   * `forward` (scenes): the clock steps through every frame up to the one asked for, one rAF each, and never goes
+   * back. `jump` (effect pages, a pure function of input, props and frame): the clock goes straight to the frame,
+   * forward or back; the timers due by then run, rAF runs once, Math.random starts again from `frameSeed(frame)`,
+   * and an error in an onFrame callback fails the seek (the effect runtime reports it with the frame).
+   */
+  clock?: 'forward' | 'jump'
+}
+
+export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): void {
   // Once per page: a second install would wrap the clock and the animation hooks again.
   if (win.__ovs) return
+  const jump = options.clock === 'jump'
   const cfg = (): Config => win.__OVS_CONFIG__ ?? {}
   const fps = () => cfg().fps ?? 30
   const holdTimeoutMs = () => cfg().holdTimeoutMs ?? 30000
@@ -232,6 +246,21 @@ export function installHtmlRuntime(win: Win): void {
     }
   }
 
+  /** The jump clock: straight to `frame`, forward or back. Timers that fell due on the way run in order on their own
+   * times; going back runs none again (they ran or still wait for their time). */
+  const jumpTo = (frame: number) => {
+    win.Math.random = mulberry32(frameSeed(frame))
+    const t = frame * (1000 / fps())
+    if (t < now) now = t
+    runTimersUntil(t)
+    const batch = [...rafs.values()]
+    rafs.clear()
+    for (const cb of batch) call(cb as Timer['fn'], [now])
+    scanAnimations()
+    applyAnimations()
+    rendered = frame
+  }
+
   // ---- settling --------------------------------------------------------------------------------------------
   const realFrame = (): Promise<void> => new Promise((r) => (real.raf ? real.raf(() => r()) : real.setTimeout(r, 16)))
   const imagesLoaded = async () => {
@@ -281,14 +310,15 @@ export function installHtmlRuntime(win: Win): void {
     /** Run `cb(frame)` every time OVS shows a frame (after the clock and the animations have moved). */
     onFrame: (cb: (f: number) => void) => void frameCallbacks.push(cb),
   }
+  // `time` and `props` can be redefined: an effect page takes them from the host's frame message.
   Object.defineProperties(ovs, {
     frame: { get: () => frame, enumerable: true },
     fps: { get: fps, enumerable: true },
-    time: { get: () => frame / fps(), enumerable: true },
+    time: { get: () => frame / fps(), enumerable: true, configurable: true },
     width: { get: () => cfg().width ?? 1920, enumerable: true },
     height: { get: () => cfg().height ?? 1080, enumerable: true },
     durationInFrames: { get: () => cfg().durationInFrames ?? 1, enumerable: true },
-    props: { get: () => props ?? cfg().props ?? {}, enumerable: true },
+    props: { get: () => props ?? cfg().props ?? {}, enumerable: true, configurable: true },
   })
   win.ovs = ovs
 
@@ -300,7 +330,10 @@ export function installHtmlRuntime(win: Win): void {
   }
   const show = async (f: number) => {
     frame = f
-    for (const cb of frameCallbacks) call(cb as Timer['fn'], [f])
+    for (const cb of frameCallbacks) {
+      if (jump) cb.call(win, f)
+      else call(cb as Timer['fn'], [f])
+    }
     // What the frame callbacks started is held at the scene time too.
     scanAnimations()
     applyAnimations()
@@ -312,7 +345,7 @@ export function installHtmlRuntime(win: Win): void {
   })
 
   win.__ovs = {
-    forwardOnly: true,
+    forwardOnly: !jump,
     ready: enqueue(async () => {
       await loaded
       await settle()
@@ -323,11 +356,15 @@ export function installHtmlRuntime(win: Win): void {
     seek: (f: number) =>
       enqueue(async () => {
         const target = Math.round(f)
-        if (target < rendered) {
-          throw new Error(`OVS: this scene seeks only forward (at frame ${rendered}, asked for ${target}); load the page again to go back`)
+        if (jump) {
+          jumpTo(target)
+        } else {
+          if (target < rendered) {
+            throw new Error(`OVS: this scene seeks only forward (at frame ${rendered}, asked for ${target}); load the page again to go back`)
+          }
+          await stepTo(target)
+          applyAnimations()
         }
-        await stepTo(target)
-        applyAnimations()
         await show(target)
       }),
     setProps: (p: Record<string, unknown>) =>

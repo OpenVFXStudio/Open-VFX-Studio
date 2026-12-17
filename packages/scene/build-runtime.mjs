@@ -1,5 +1,6 @@
 // Builds dist/scene-runtime.js: React + react-dom + @ovs/scene (incl. the page protocol) as one IIFE, and
-// dist/scene-html-runtime.js: the animation kit and the virtual clock that HTML scenes get (no React), and
+// dist/scene-html-runtime.js: the animation kit and the virtual clock that HTML scenes get (no React),
+// dist/effect-runtime.js: the same on the jump clock plus ovs.input/output/props/shader, that effect pages get, and
 // dist/scene-libs/<name>.js: the checked libraries (three, lottie-web, d3, animejs, motion) as one ES module each, which
 // scenes use without installing anything (HTML scenes through an import map, React scenes through the bundler).
 import { build } from 'esbuild'
@@ -49,6 +50,19 @@ await writeFile(
 await build({
   entryPoints: [path.join(here, 'src', 'html-runtime-entry.ts')],
   outfile: path.join(dist, 'scene-html-runtime.js'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: 'chrome120',
+  minify: true,
+  legalComments: 'none',
+  logLevel: 'silent',
+  absWorkingDir: here,
+  tsconfigRaw: '{}',
+})
+await build({
+  entryPoints: [path.join(here, 'src', 'effect-runtime-entry.ts')],
+  outfile: path.join(dist, 'effect-runtime.js'),
   bundle: true,
   format: 'iife',
   platform: 'browser',

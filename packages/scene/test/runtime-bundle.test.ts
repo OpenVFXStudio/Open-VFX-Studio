@@ -67,6 +67,22 @@ describe('the HTML scene runtime bundle', () => {
   }, 60000)
 })
 
+describe('the effect page runtime bundle', () => {
+  it('is built next to the scene runtimes, installs ovs.shader on the jump clock and carries no React', async () => {
+    execFileSync(process.execPath, [path.join(root, 'build-runtime.mjs')], { cwd: root, stdio: 'pipe' })
+    const js = readFileSync(path.join(root, 'dist', 'effect-runtime.js'), 'utf8')
+    expect(js).not.toMatch(/react.production|__SECRET_INTERNALS/)
+    const { JSDOM } = await import('jsdom')
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true })
+    const w = dom.window as any
+    w.eval(js)
+    expect(typeof w.ovs.shader).toBe('function')
+    expect(typeof w.ovs.transition).toBe('function')
+    expect(w.ovs.output.tagName).toBe('CANVAS')
+    expect(w.__ovs.forwardOnly).toBe(false)
+  }, 60000)
+})
+
 describe('the checked scene libraries', () => {
   it('ship as one ES module each, with their licence notices and no GPL', () => {
     execFileSync(process.execPath, [path.join(root, 'build-runtime.mjs')], { cwd: root, stdio: 'pipe' })

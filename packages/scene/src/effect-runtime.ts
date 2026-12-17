@@ -1,0 +1,178 @@
+// The runtime injected into effect pages (stage 3): the HTML scene runtime (html-runtime.ts) on the jump clock, plus
+// what an effect reads and draws, talking to the effect host (effect-host.ts) by postMessage (effect-protocol.ts):
+// - `ovs.input` the clip's picture at the current frame (an ImageBitmap: drawable by canvas and WebGL),
+//   `ovs.output` the `w×h` canvas the host reads back, `ovs.props` the settings at the frame (keys worked out,
+//   defaults filled in), `ovs.frame`, `ovs.time`, `ovs.sourceFrame` (the clip's key time), and the kit, `onFrame`
+//   and `hold` of the scene runtime;
+// - `ovs.shader({glsl})` for the shader form: the page hands its GLSL to the host, which runs it as a program in its
+//   own WebGL2 context with `shaderPrelude` put first, and draws nothing itself.
+// A page is a pure function of (input, props, frame): the clock jumps to each frame the host asks for, and
+// Math.random starts again from the frame number; state kept between frames is not supported.
+// Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Calls made in this plan": What a page gets, Shader
+// contract, Host structure; Task 5).
+import { installHtmlRuntime } from './html-runtime'
+import type { EffectFrameIn, EffectInit, PageToHost } from './effect-protocol'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Win = any
+
+interface Parent {
+  postMessage(data: unknown, targetOrigin: string, transfer?: Transferable[]): void
+}
+
+export interface EffectRuntimeOptions {
+  /** Who the page talks to: the host (`window.parent`, the default). */
+  parent?: Parent
+}
+
+/** What `ovs.shader` takes: GLSL ES 3.00 fragment source with `void main()` writing `ovs_color`. */
+export interface ShaderSpec {
+  glsl: string
+}
+
+const messageOf = (e: unknown): string => {
+  if (typeof e === 'object' && e !== null && 'message' in e && typeof (e as Error).message === 'string') {
+    const err = e as Error
+    return err.name && err.name !== 'Error' ? `${err.name}: ${err.message}` : err.message
+  }
+  return String(e)
+}
+
+const close = (b: unknown) => {
+  try {
+    ;(b as { close?: () => void } | null)?.close?.()
+  } catch {
+    /* already closed */
+  }
+}
+
+const NO_VERSION =
+  'leave #version out of the GLSL given to ovs.shader: OVS puts #version 300 es, precision highp float, ovs_input, ' +
+  'ovs_size, ovs_time, ovs_frame, ovs_uv, ovs_color and one uniform per setting before it'
+
+export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {}): void {
+  // Once per page.
+  if (win.__ovsEffect) return
+  win.__ovsEffect = true
+  installHtmlRuntime(win, { clock: 'jump' })
+  const parent: Parent = options.parent ?? win.parent
+  const page = win.__ovs
+  const ovs = win.ovs
+
+  /** This page's place in the host's chain: known from `ovs:fx-init`; until then what it would post waits. */
+  let index: number | null = null
+  const waiting: PageToHost[] = []
+  const send = (msg: PageToHost, transfer?: Transferable[]) => {
+    if (index === null) return void waiting.push(msg)
+    parent.postMessage(msg, '*', transfer)
+  }
+  const fail = (message: string, frame?: number) =>
+    send({ type: 'ovs:fx-error', index: index ?? -1, ...(frame === undefined ? {} : { frame }), message })
+
+  // ---- what the page reads ---------------------------------------------------------------------------------
+  const cfg = win.__OVS_CONFIG__ ?? {}
+  const output: HTMLCanvasElement = win.document.createElement('canvas')
+  output.width = cfg.width ?? 1920
+  output.height = cfg.height ?? 1080
+  let input: unknown = null
+  let props: Record<string, unknown> = {}
+  let time: number | null = null
+  let sourceFrame = 0
+  Object.defineProperties(ovs, {
+    input: { get: () => input, enumerable: true },
+    output: { value: output, enumerable: true },
+    props: { get: () => props, enumerable: true },
+    time: { get: () => time ?? ovs.frame / ovs.fps, enumerable: true },
+    sourceFrame: { get: () => sourceFrame, enumerable: true },
+  })
+
+  // ---- the shader form -------------------------------------------------------------------------------------
+  let form: 'loading' | 'shader' | 'free' = 'loading'
+  let glsl: string | null = null
+  /** A bad ovs.shader call: the page is neither form and answers no frames. */
+  let broken = false
+  ovs.shader = (spec: ShaderSpec) => {
+    const g = (spec as Partial<ShaderSpec> | undefined)?.glsl
+    let why: string | null = null
+    if (form !== 'loading' || glsl !== null) {
+      why = 'ovs.shader is called once, while the page loads (take ovs.hold() if the GLSL comes later)'
+    } else if (typeof g !== 'string') why = 'ovs.shader takes {glsl}: GLSL ES 3.00 source with void main() that writes ovs_color'
+    else if (/^\s*#\s*version\b/.test(g)) why = NO_VERSION
+    else if (!/\bvoid\s+main\s*\(\s*(void\s*)?\)/.test(g)) why = 'the GLSL given to ovs.shader has no void main(): it writes ovs_color there'
+    if (why !== null) {
+      broken = true
+      return void fail(why)
+    }
+    glsl = g as string
+  }
+
+  // ---- errors ----------------------------------------------------------------------------------------------
+  /** The frame being drawn and the first error raised while it was (a timer's or rAF's, reaching the window). */
+  let drawing: number | null = null
+  let frameError: string | null = null
+  const uncaught = (e: unknown) => {
+    const m = messageOf(e)
+    if (drawing !== null) frameError ??= m
+    else fail(m)
+  }
+  win.addEventListener('error', (e: ErrorEvent) => uncaught(e.error ?? e.message))
+  win.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => uncaught(e.reason))
+
+  // ---- frames ----------------------------------------------------------------------------------------------
+  const draw = async (m: EffectFrameIn) => {
+    // A shader page draws nothing (the host runs its program); a broken one answers nothing more.
+    if (form !== 'free' || broken) return close(m.input)
+    if (input !== m.input) close(input)
+    input = m.input
+    props = m.props ?? {}
+    time = m.time
+    sourceFrame = m.sourceFrame
+    drawing = m.frame
+    frameError = null
+    try {
+      await page.seek(m.frame)
+    } catch (e) {
+      frameError ??= messageOf(e)
+    }
+    drawing = null
+    if (frameError !== null) return fail(frameError, m.frame)
+    let bitmap: ImageBitmap
+    try {
+      bitmap = await win.createImageBitmap(output)
+    } catch (e) {
+      return fail(messageOf(e), m.frame)
+    }
+    send({ type: 'ovs:fx-drawn', index: index!, frame: m.frame, output: bitmap }, [bitmap])
+  }
+
+  // Frames are drawn one after another, in the order they come.
+  let queue: Promise<void> = Promise.resolve()
+  const loaded: Promise<void> = page.ready.then(
+    () => {
+      if (broken) return
+      form = glsl !== null ? 'shader' : 'free'
+      if (glsl !== null) send({ type: 'ovs:fx-shader', index: index!, glsl })
+      else send({ type: 'ovs:fx-ready', index: index! })
+    },
+    (e: unknown) => {
+      broken = true
+      fail(messageOf(e))
+    },
+  )
+
+  win.addEventListener('message', (e: MessageEvent) => {
+    if (e.source !== parent) return
+    const m = e.data as EffectInit | EffectFrameIn | null
+    if (m?.type === 'ovs:fx-init') {
+      if (index !== null) return
+      index = m.index
+      win.__OVS_CONFIG__ = { ...(win.__OVS_CONFIG__ ?? {}), fps: m.fps, width: m.w, height: m.h }
+      if (output.width !== m.w) output.width = m.w
+      if (output.height !== m.h) output.height = m.h
+      // What came before the index (an error while loading; the answer, if the page settled first) goes now.
+      for (const msg of waiting.splice(0)) send({ ...msg, index: m.index })
+    } else if (m?.type === 'ovs:fx-frame') {
+      queue = queue.then(() => loaded).then(() => draw(m)).catch((err) => fail(messageOf(err), m.frame))
+    }
+  })
+}
