@@ -202,11 +202,12 @@ export function GradedMedia({
   const [gen, setGen] = useState(0)
   const [failed, setFailed] = useState(false)
   const on = enabled && !failed
-  const u = gradeUniforms(values)
+  // Off (most clips): no uniforms or key are worked out per frame.
+  const u = on ? gradeUniforms(values) : null
   const latest = useRef(u)
   latest.current = u
   // Uniforms that changed draw again; the same values (most frames of a clip) do not.
-  const key = JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes])
+  const key = u ? JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes]) : ''
 
   useEffect(() => {
     const c = canvas.current
@@ -221,7 +222,7 @@ export function GradedMedia({
     media.style.opacity = '0'
     let live = true
     const frame = () => {
-      if (live) g.draw(media, latest.current, true)
+      if (live && latest.current) g.draw(media, latest.current, true)
     }
     const v = media instanceof HTMLVideoElement ? media : null
     let frameCb = 0
@@ -251,7 +252,7 @@ export function GradedMedia({
 
   useEffect(() => {
     const cur = grader.current
-    if (cur) cur.g.draw(cur.media, latest.current, false)
+    if (cur && latest.current) cur.g.draw(cur.media, latest.current, false)
   }, [key])
 
   return (

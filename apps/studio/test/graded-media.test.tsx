@@ -113,6 +113,28 @@ describe('GradedMedia', () => {
     expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled()
   })
 
+  it('an all-zero colour block takes no WebGL context; a keyed one does', async () => {
+    withClipA((c) => (c.color = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, vibrance: 0 }))
+    const { container, unmount } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    expect(container.querySelector('canvas')).toBeNull()
+    expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled()
+    unmount()
+    // Keyed through 0 it still grades (it is 0 only for a moment).
+    withClipA((c) => (c.color = { exposure: { keys: [{ f: 0, v: 0 }, { f: 300, v: 0.5 }] } }))
+    const again = render(<Preview />)
+    await waitFor(() => expect(again.container.querySelector('canvas[data-testid="graded-clipA"]')).toBeTruthy())
+  })
+
+  it('while off it does no uniform or key work per frame', () => {
+    const spy = vi.spyOn(JSON, 'stringify')
+    const v = (exposure: number): FrameValues => ({ ...NEUTRAL, exposure })
+    const { rerender } = render(<GradedMedia values={v(0.1)} enabled={false}><video /></GradedMedia>)
+    for (let i = 2; i < 10; i++) rerender(<GradedMedia values={v(i / 10)} enabled={false}><video /></GradedMedia>)
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
   it("uniforms follow the frame's values", () => {
     const v = (over: Partial<FrameValues>): FrameValues => ({ ...NEUTRAL, ...over })
     const media = <video src="/x.mp4" />

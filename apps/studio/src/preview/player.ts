@@ -4,7 +4,7 @@
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerValuesAt, type FrameValues } from '@ovs/project/values'
-import type { Blend, Project, Sequence } from '@ovs/project'
+import type { Blend, Color, Project, Sequence } from '@ovs/project'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -28,8 +28,14 @@ type Common = Look & {
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
 type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is off (\`audio: false\`): its video plays muted. */ silent?: boolean }
-/** The clip has a colour block or a flash that is on: the preview draws it through the grade shader (GradedMedia). */
+/** The clip has a colour block that changes the picture or a flash that is on: the preview draws it through the grade
+ *  shader (GradedMedia). */
 type Graded = { graded?: boolean }
+
+/** A colour block that changes the picture: a value keyed or other than 0. An all-zero block takes no WebGL context. */
+function gradesColour(c: Color | undefined): boolean {
+  return !!c && [c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance].some((v) => v !== undefined && v !== 0)
+}
 export type PlayerLayer =
   | (Common & AssetRef & Masked & Graded & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
   | (Common & AssetRef & Masked & Graded & { type: 'image'; path: string })
@@ -253,7 +259,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const info = clipInfo(sequences.get(currentSequence), l.itemId)
       if (info?.linkedTo) extra.linkedTo = info.linkedTo
       if (info?.silent) extra.silent = true
-      const graded: Graded = l.color !== undefined || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
+      const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
       if (s.assetKind === 'image') out.push({ ...base, ...extra, ...graded, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file })
       else out.push({ ...base, ...ref, ...extra, ...graded, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
     } else if ('scene' in s) {
