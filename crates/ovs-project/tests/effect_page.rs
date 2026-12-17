@@ -193,6 +193,89 @@ fn defaults_and_ranges_are_checked() {
     assert!(e.contains("title"), "{e}");
 }
 
+#[test]
+fn a_header_has_bounds() {
+    let many: Vec<Value> = (0..65)
+        .map(|i| json!({"name": format!("s{i}"), "kind": "toggle", "default": true}))
+        .collect();
+    let e = refused(&header_json(json!({ "settings": many })));
+    assert!(e.contains("64") && e.contains("settings"), "{e}");
+    let ok: Vec<Value> = many[..64].to_vec();
+    assert_eq!(
+        parse_effect_header(&header_json(json!({ "settings": ok, "ko": null })))
+            .unwrap()
+            .settings
+            .len(),
+        64
+    );
+    let options: Vec<String> = (0..65).map(|i| format!("o{i}")).collect();
+    let e = refused(&header_json(
+        json!({"settings":[{"name":"mode","kind":"choice","options": options,"default":"o0"}]}),
+    ));
+    assert!(e.contains("mode") && e.contains("64"), "{e}");
+    let e = refused(&header_json(json!({ "title": "t".repeat(81) })));
+    assert!(e.contains("title") && e.contains("80"), "{e}");
+    let e = refused(&header_json(
+        json!({"ko": {"title": "가".repeat(81), "about": ""}}),
+    ));
+    assert!(e.contains("title") && e.contains("80"), "{e}");
+    assert!(parse_effect_header(&header_json(json!({ "title": "가".repeat(80) }))).is_ok());
+}
+
+#[test]
+fn choices_and_korean_labels_are_checked() {
+    let e = refused(&header_json(
+        json!({"settings":[{"name":"mode","kind":"choice","options":["a","b","a"],"default":"a"}]}),
+    ));
+    assert!(
+        e.contains("mode") && e.contains("\"a\"") && e.contains("twice"),
+        "{e}"
+    );
+    let e = refused(&header_json(
+        json!({"ko": {"title": "글로우", "about": "", "labels": {"strenght": "세기"}}}),
+    ));
+    assert!(e.contains("strenght") && e.contains("setting"), "{e}");
+}
+
+#[test]
+fn setting_names_that_glsl_keeps_are_refused() {
+    for bad in [
+        "main",
+        "float",
+        "int",
+        "bool",
+        "vec3",
+        "uniform",
+        "in",
+        "out",
+        "if",
+        "return",
+        "texture",
+        "sampler2D",
+        "precision",
+        "highp",
+        "discard",
+        "gl_FragColor",
+        "a__b",
+        "input",
+        "true",
+    ] {
+        let e = refused(&header_json(
+            json!({"settings":[{"name": bad,"kind":"toggle","default":true}]}),
+        ));
+        assert!(e.contains(bad) && e.contains("GLSL"), "{bad}: {e}");
+    }
+    for good in ["strength", "amount", "mainColor", "_x", "inner", "outside"] {
+        assert!(
+            parse_effect_header(&header_json(
+                json!({"settings":[{"name": good,"kind":"toggle","default":true}],"ko":null}),
+            ))
+            .is_ok(),
+            "{good}"
+        );
+    }
+}
+
 // --- settings against the header ------------------------------------------------------------------------------
 
 #[test]

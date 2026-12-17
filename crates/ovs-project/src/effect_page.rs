@@ -127,16 +127,103 @@ fn quoted(options: &[String]) -> String {
         .join(", ")
 }
 
-fn check_header(h: &EffectHeader) -> Result<(), String> {
-    if h.title.trim().is_empty() {
-        return Err("the effect header's title is empty".into());
+/// The most settings a header lists, and the most options a choice has.
+pub const MAX_SETTINGS: usize = 64;
+pub const MAX_OPTIONS: usize = 64;
+/// The longest title (characters), English or Korean.
+pub const MAX_TITLE: usize = 80;
+
+/// The words of GLSL ES 3.00 (keywords, reserved words, built-in types and functions) and `main`: a setting becomes a
+/// uniform of its name in a shader-form page, so none of these may be one (a uniform `length` would hide `length()`).
+#[rustfmt::skip]
+const GLSL_WORDS: &[&str] = &[
+    // keywords and types
+    "const", "uniform", "layout", "centroid", "flat", "smooth", "break", "continue", "do", "for", "while",
+    "switch", "case", "default", "if", "else", "in", "out", "inout", "float", "int", "void", "bool", "true",
+    "false", "invariant", "discard", "return", "mat2", "mat3", "mat4", "mat2x2", "mat2x3", "mat2x4", "mat3x2",
+    "mat3x3", "mat3x4", "mat4x2", "mat4x3", "mat4x4", "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "bvec2",
+    "bvec3", "bvec4", "uint", "uvec2", "uvec3", "uvec4", "lowp", "mediump", "highp", "precision", "sampler2D",
+    "sampler3D", "samplerCube", "sampler2DShadow", "samplerCubeShadow", "sampler2DArray", "sampler2DArrayShadow",
+    "isampler2D", "isampler3D", "isamplerCube", "isampler2DArray", "usampler2D", "usampler3D", "usamplerCube",
+    "usampler2DArray", "struct",
+    // reserved for later versions
+    "attribute", "varying", "coherent", "volatile", "restrict", "readonly", "writeonly", "resource", "atomic_uint",
+    "noperspective", "patch", "sample", "subroutine", "common", "partition", "active", "asm", "class", "union",
+    "enum", "typedef", "template", "this", "goto", "inline", "noinline", "public", "static", "extern", "external",
+    "interface", "long", "short", "double", "half", "fixed", "unsigned", "superp", "input", "output", "hvec2",
+    "hvec3", "hvec4", "dvec2", "dvec3", "dvec4", "fvec2", "fvec3", "fvec4", "sampler3DRect", "filter", "image1D",
+    "image2D", "image3D", "imageCube", "iimage1D", "iimage2D", "iimage3D", "iimageCube", "uimage1D", "uimage2D",
+    "uimage3D", "uimageCube", "image1DArray", "image2DArray", "iimage1DArray", "iimage2DArray", "uimage1DArray",
+    "uimage2DArray", "image1DShadow", "image2DShadow", "image1DArrayShadow", "image2DArrayShadow", "imageBuffer",
+    "iimageBuffer", "uimageBuffer", "sampler1D", "sampler1DShadow", "sampler1DArray", "sampler1DArrayShadow",
+    "isampler1D", "isampler1DArray", "usampler1D", "usampler1DArray", "sampler2DRect", "sampler2DRectShadow",
+    "isampler2DRect", "usampler2DRect", "samplerBuffer", "isamplerBuffer", "usamplerBuffer", "sampler2DMS",
+    "isampler2DMS", "usampler2DMS", "sampler2DMSArray", "isampler2DMSArray", "usampler2DMSArray", "sizeof", "cast",
+    "namespace", "using",
+    // built-in functions
+    "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh",
+    "atanh", "pow", "exp", "log", "exp2", "log2", "sqrt", "inversesqrt", "abs", "sign", "floor", "trunc", "round",
+    "roundEven", "ceil", "fract", "mod", "modf", "min", "max", "clamp", "mix", "step", "smoothstep", "isnan",
+    "isinf", "floatBitsToInt", "floatBitsToUint", "intBitsToFloat", "uintBitsToFloat", "packSnorm2x16",
+    "unpackSnorm2x16", "packUnorm2x16", "unpackUnorm2x16", "packHalf2x16", "unpackHalf2x16", "length", "distance",
+    "dot", "cross", "normalize", "faceforward", "reflect", "refract", "matrixCompMult", "outerProduct", "transpose",
+    "determinant", "inverse", "lessThan", "lessThanEqual", "greaterThan", "greaterThanEqual", "equal", "notEqual",
+    "any", "all", "not", "textureSize", "texture", "textureProj", "textureLod", "textureOffset", "texelFetch",
+    "texelFetchOffset", "textureProjOffset", "textureLodOffset", "textureProjLod", "textureProjLodOffset",
+    "textureGrad", "textureGradOffset", "textureProjGrad", "textureProjGradOffset", "dFdx", "dFdy", "fwidth",
+    // the shader's entry point
+    "main",
+];
+
+/// Why GLSL cannot take `name` as a uniform's name, if it cannot.
+fn glsl_name_issue(name: &str) -> Option<String> {
+    if GLSL_WORDS.contains(&name) {
+        Some(format!(
+            "{name} is a GLSL word: the shader gets a uniform of each setting's name; choose another name"
+        ))
+    } else if name.starts_with("gl_") {
+        Some(format!(
+            "{name}: GLSL keeps names starting gl_ for itself; choose another name"
+        ))
+    } else if name.contains("__") {
+        Some(format!(
+            "{name}: GLSL keeps names with __ for itself; choose another name"
+        ))
+    } else {
+        None
     }
+}
+
+fn check_title(title: &str, what: &str) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err(format!("the effect header's {what} is empty"));
+    }
+    if title.chars().count() > MAX_TITLE {
+        return Err(format!(
+            "the effect header's {what} is longer than {MAX_TITLE} characters"
+        ));
+    }
+    Ok(())
+}
+
+fn check_header(h: &EffectHeader) -> Result<(), String> {
+    check_title(&h.title, "title")?;
+    if h.settings.len() > MAX_SETTINGS {
+        return Err(format!(
+            "the effect header lists {} settings; at most {MAX_SETTINGS}",
+            h.settings.len()
+        ));
+    }
+    let mut names = std::collections::HashSet::new();
     for (i, s) in h.settings.iter().enumerate() {
         let name = &s.name;
         if let Some(m) = setting_name_issue(name) {
             return Err(format!("setting {i} ({name:?}): {m}"));
         }
-        if h.settings[..i].iter().any(|o| &o.name == name) {
+        if let Some(m) = glsl_name_issue(name) {
+            return Err(format!("setting {i} ({name:?}): {m}"));
+        }
+        if !names.insert(name.as_str()) {
             return Err(format!(
                 "setting {name:?} is listed twice: setting names are unique"
             ));
@@ -187,6 +274,18 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
                         "setting {name:?}: options must list at least one choice"
                     ));
                 }
+                if options.len() > MAX_OPTIONS {
+                    return Err(format!(
+                        "setting {name:?}: {} options; at most {MAX_OPTIONS}",
+                        options.len()
+                    ));
+                }
+                let mut seen = std::collections::HashSet::new();
+                if let Some(o) = options.iter().find(|o| !seen.insert(o.as_str())) {
+                    return Err(format!(
+                        "setting {name:?}: option {o:?} is listed twice: options are unique"
+                    ));
+                }
                 if !options.contains(default) {
                     return Err(format!(
                         "setting {name:?}: default {default:?} is not one of its options ({})",
@@ -194,6 +293,14 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
                     ));
                 }
             }
+        }
+    }
+    if let Some(ko) = &h.ko {
+        check_title(&ko.title, "Korean title")?;
+        if let Some(label) = ko.labels.keys().find(|l| !names.contains(l.as_str())) {
+            return Err(format!(
+                "the Korean label {label:?} names no setting of this effect"
+            ));
         }
     }
     Ok(())
