@@ -118,8 +118,27 @@ pub fn atempo_factors(s: f64) -> Vec<f64> {
 }
 
 /// `atempo`'s window at a sample rate: `rate / 24`, rounded up to a power of two (as ffmpeg's `yae_reset`).
-fn atempo_window(sr: u32) -> i64 {
+pub(crate) fn atempo_window(sr: u32) -> i64 {
     i64::from((sr / 24).max(1).next_power_of_two())
+}
+
+/// The filters that stretch sound at sample rate `sr` by `tempo` (source seconds per output second), its pitch kept:
+/// none at 1; else half of `atempo`'s window of silence, then the [`atempo_factors`]. `atempo` reads its first half
+/// window as lead-in, so that much silence in front of the chain lines its output up with its input. Measured on OVS's
+/// ffmpeg (clicks over noise and over silence): in front of the first stage only, a chain lands within about 20 ms of
+/// source; in front of every stage, later ones overshoot. The speed sound's pieces and the render graph's constant
+/// speeds both stretch with it.
+pub fn atempo_chain(tempo: f64, sr: u32) -> Vec<String> {
+    if same_tempo(tempo, 1.0) {
+        return vec![];
+    }
+    let mut c = vec![format!("adelay=delays={}S:all=1", atempo_window(sr) / 2)];
+    c.extend(
+        atempo_factors(tempo)
+            .into_iter()
+            .map(|f| format!("atempo={}", js_num(f))),
+    );
+    c
 }
 
 /// The timeline frame (fractional) at which `pos` source frames have been played.
@@ -270,22 +289,12 @@ fn plan(p: Piece, pcm_len: i64, sr: u32) -> Option<Render> {
 
 /// The filter graph that renders every piece and joins them end to end (raw, without crossfades) as `[out]`.
 fn pieces_graph(renders: &[Render], sr: u32) -> String {
-    let half = atempo_window(sr) / 2;
     let chain = |r: &Render| {
         let mut c = vec![
             format!("atrim=start_sample={}:end_sample={}", r.a, r.b),
             "asetpts=PTS-STARTPTS".to_string(),
         ];
-        let tempo = r.piece.tempo();
-        if !same_tempo(tempo, 1.0) {
-            // atempo reads its first half window as lead-in: that much silence in front of the chain lines its output
-            // up with its input. Measured on OVS's ffmpeg (clicks over noise and over silence): in front of the first
-            // stage only, a chain lands within about 20 ms of source; in front of every stage, later ones overshoot.
-            c.push(format!("adelay=delays={half}S:all=1"));
-            for f in atempo_factors(tempo) {
-                c.push(format!("atempo={}", js_num(f)));
-            }
-        }
+        c.extend(atempo_chain(r.piece.tempo(), sr));
         c.push(format!("apad=whole_len={}", r.len));
         c.push(format!("atrim=end_sample={}", r.len));
         c.join(",")
@@ -519,12 +528,9 @@ async fn ffmpeg(args: Vec<OsString>) -> Result<(), RenderError> {
     Ok(())
 }
 
-/// The clip's sound through its time map, as a 16-bit stereo WAV at `sample_rate`, exactly `len / fps` seconds long
-/// (to the sample), cached at `<project>/cache/speed/<hash>.wav` (the hash covers the source's path, size and time,
-/// the map, the length, fps, rate and range). The source's sound over the clip's range is decoded to raw PCM,
-/// reversed when the clip plays backwards, stretched in pieces (see the module) and padded with silence where the
-/// source has no more sound.
-pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, RenderError> {
+/// Where the sound of `req` is cached (`<project>/cache/speed/<hash>.wav`; the hash covers the source's path, size
+/// and time, the map, the length, fps, rate and range) and its prepared map; or why it cannot be made.
+fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), RenderError> {
     let SoundReq {
         src,
         map,
@@ -565,11 +571,38 @@ pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, 
         sr.to_string().as_bytes(),
         format!("{}-{}", range.0, range.1).as_bytes(),
     ]);
-    let cache = project_dir.join("cache").join("speed");
-    let dest = cache.join(format!("{hash}.wav"));
+    let dest = project_dir
+        .join("cache")
+        .join("speed")
+        .join(format!("{hash}.wav"));
+    Ok((dest, tm))
+}
+
+/// Whether the sound of `req` is in the cache already (making it would be no work).
+pub async fn speed_sound_cached(req: &SoundReq, project_dir: &Path) -> Result<bool, RenderError> {
+    let (dest, _) = sound_dest(req, project_dir)?;
+    Ok(tokio::fs::try_exists(&dest).await?)
+}
+
+/// The clip's sound through its time map, as a 16-bit stereo WAV at `sample_rate`, exactly `len / fps` seconds long
+/// (to the sample), cached at `<project>/cache/speed/<hash>.wav` ([`sound_dest`]). The source's sound over the clip's
+/// range is decoded to raw PCM, reversed when the clip plays backwards, stretched in pieces (see the module) and padded
+/// with silence where the source has no more sound.
+pub async fn speed_sound(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, RenderError> {
+    let (dest, tm) = sound_dest(req, project_dir)?;
     if tokio::fs::try_exists(&dest).await? {
         return Ok(dest);
     }
+    let SoundReq {
+        src,
+        len,
+        fps,
+        sample_rate: sr,
+        range,
+        ..
+    } = req;
+    let (len, fps, sr) = (*len, *fps, *sr);
+    let cache = project_dir.join("cache").join("speed");
     // Removed however this ends (done, failed, or the future dropped mid-run), also while a killed ffmpeg holds a file.
     let work = TempDir::new_in(&cache, "work").await?;
     let wd = work.path();

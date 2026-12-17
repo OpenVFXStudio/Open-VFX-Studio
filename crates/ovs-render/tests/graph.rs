@@ -21,6 +21,7 @@ fn opts() -> GraphOptions {
         only: None,
         alpha_files: Default::default(),
         speed_files: Default::default(),
+        speed_sounds: Default::default(),
     }
 }
 
@@ -1641,4 +1642,193 @@ fn a_masked_speed_layer_reads_its_mask_through_the_same_map() {
         g.inputs[1],
         ["-ss", "0", "-t", "0.266667", "-i", "rev mask.mkv"]
     );
+}
+
+// --- Clip speed (stage 2, Task 10): the sound of a clip with speed -------------------------------------------------
+
+/// An audio layer with speed over timeline frames `start..end`, its map starting at source frame `from`.
+fn sped_sound(speed: Keyed, from: i64, start: i64, end: i64) -> Layer {
+    let mut l = sped(speed, from, start, end);
+    l.kind = LayerKind::Audio;
+    l
+}
+
+fn speed_sound_of(file: &str, cut: i64) -> ovs_render::compose::graph::SpeedSound {
+    ovs_render::compose::graph::SpeedSound {
+        file: file.into(),
+        cut,
+    }
+}
+
+#[test]
+fn atempo_factors_are_the_fewest_equal_ones_within_half_and_double() {
+    use ovs_render::speed_sound::atempo_factors;
+    let close = |got: Vec<f64>, want: &[f64]| {
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-12, "{got:?} want {want:?}");
+        }
+    };
+    close(atempo_factors(0.1), &[0.1f64.powf(0.25); 4]);
+    close(atempo_factors(2.0), &[2.0]);
+    close(atempo_factors(16.0), &[2.0; 4]);
+    close(atempo_factors(0.5), &[0.5]);
+    close(atempo_factors(3.0), &[3f64.sqrt(); 2]);
+    for s in [0.1, 0.25, 0.3, 0.75, 1.5, 2.5, 7.0, 16.0] {
+        let f = atempo_factors(s);
+        assert!(f.iter().all(|x| (0.5..=2.0).contains(x)), "{s}: {f:?}");
+        assert!((f.iter().product::<f64>() - s).abs() < 1e-9, "{s}: {f:?}");
+    }
+}
+
+#[test]
+fn a_constant_forward_clip_reads_its_sources_span_through_atempo() {
+    // 2x from source frame 10, six frames from timeline frame 30: source frames 10..22 (0.333333..0.733333 s) play in
+    // 0.2 s. Two atempo windows of output (2 × 2048 samples at 48 kHz, 0.085333 s) are read on each side, 0.170667 s
+    // of source at 2x, and cut off again after the stretch.
+    let mut o = opts();
+    o.sample_rate = Some(48000.0);
+    let g = build_graph(&[sped_sound(Keyed::Num(2.0), 10, 30, 36)], &o).unwrap();
+    assert_eq!(
+        g.inputs[0],
+        ["-ss", "0.162667", "-t", "0.741333", "-i", "src.mp4"]
+    );
+    assert_eq!(
+        audio_filters(&g.filter, 0),
+        [
+            "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
+            "atrim=start=0:end=0.741333",
+            "asetpts=PTS-STARTPTS",
+            // atempo reads its first half window (2048 samples at 48 kHz) as lead-in: that much silence in front.
+            "adelay=delays=1024S:all=1",
+            "atempo=2",
+            "atrim=start=0.085333:end=0.285333",
+            "asetpts=PTS-STARTPTS",
+            // Into the mix to the sample.
+            "adelay=delays=48000S:all=1",
+        ]
+    );
+    // A chunk that starts inside the clip reads from the key time of its first frame (half speed: frame 3 of the
+    // clip is source 10 + 1.5, 0.383333 s), its margins 0.042667 s of source at 0.5x.
+    o.range = Range { start: 33, end: 90 };
+    let g = build_graph(&[sped_sound(Keyed::Num(0.5), 10, 30, 36)], &o).unwrap();
+    assert_eq!(
+        g.inputs[0],
+        ["-ss", "0.340667", "-t", "0.135333", "-i", "src.mp4"]
+    );
+    let chain = audio_filters(&g.filter, 0);
+    assert!(chain.contains(&"atempo=0.5".to_string()), "{chain:?}");
+    assert!(
+        chain.contains(&"atrim=start=0.085333:end=0.185333".to_string()),
+        "{chain:?}"
+    );
+    // No source before its start: a clip from source frame 1 at 2x reads from 0, its lead the 1/30 s there is.
+    let g = build_graph(&[sped_sound(Keyed::Num(2.0), 1, 0, 6)], &opts()).unwrap();
+    assert_eq!(arg_after(&g.inputs[0], "-ss"), "0");
+    assert!(
+        g.filter.contains("atrim=start=0.016667:end=0.216667"),
+        "{}",
+        g.filter
+    );
+    // Slower than half: the fewest equal factors.
+    let g = build_graph(&[sped_sound(Keyed::Num(0.1), 10, 30, 36)], &o).unwrap();
+    let f = js_num_of(0.1f64.powf(0.25));
+    assert_eq!(
+        g.filter.matches(&format!("atempo={f}")).count(),
+        4,
+        "{}",
+        g.filter
+    );
+    // A clip with speed 1 (written out) reads at its key time and needs no atempo, nor margins.
+    let g = build_graph(&[sped_sound(Keyed::Num(1.0), 10, 30, 36)], &o).unwrap();
+    assert!(!g.filter.contains("atempo"), "{}", g.filter);
+    assert_eq!(
+        g.inputs[0],
+        ["-ss", "0.433333", "-t", "0.1", "-i", "src.mp4"]
+    );
+}
+
+fn js_num_of(v: f64) -> String {
+    ovs_render::js_num(v)
+}
+
+#[test]
+fn a_ramp_or_reversed_clip_reads_its_speed_sound_from_its_place_in_the_clip() {
+    let mut o = opts();
+    o.range = Range { start: 32, end: 90 };
+    for speed in [
+        Keyed::Num(-1.0),
+        Keyed::Keys {
+            keys: vec![key(0, 1.0, None), key(4, 0.5, None)],
+        },
+    ] {
+        let l = sped_sound(speed, 40, 30, 36);
+        assert!(
+            build_graph(std::slice::from_ref(&l), &o).is_err(),
+            "a clip whose sound is made through its map is refused without it"
+        );
+        let mut o = o.clone();
+        o.speed_sounds
+            .insert("sp".into(), speed_sound_of("소리 sound.wav", 0));
+        let g = build_graph(std::slice::from_ref(&l), &o).unwrap();
+        // The WAV starts at the clip's first frame; this chunk starts two frames in, for four frames.
+        assert_eq!(
+            g.inputs[0],
+            ["-ss", "0.066667", "-t", "0.133333", "-i", "소리 sound.wav"]
+        );
+        let chain = audio_filters(&g.filter, 0);
+        assert!(!chain.iter().any(|c| c.contains("atempo")), "{chain:?}");
+        assert_eq!(chain[1], "atrim=start=0:end=0.133333");
+        // A layer of the clip cut later (a split's second piece or a sequence item's window: its map's cut is
+        // larger than the clip's) reads further in.
+        let mut later = l.clone();
+        later.speed.as_mut().unwrap().cut = 5;
+        o.speed_sounds
+            .insert("sp".into(), speed_sound_of("소리 sound.wav", 2));
+        let g = build_graph(&[later], &o).unwrap();
+        assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.166667");
+    }
+}
+
+#[test]
+fn a_speed_clips_keyed_volume_follows_its_sound_in_timeline_time() {
+    // Volume keys are in source frames (key time): at 2x the fade over source frames 10..40 lasts 15 timeline
+    // frames.
+    let mut l = sped_sound(Keyed::Num(2.0), 10, 0, 30);
+    l.volume_db = keys(vec![key(10, -30.0, None), key(40, 0.0, None)]);
+    let mut o = opts();
+    o.sample_rate = Some(48000.0);
+    let g = build_graph(std::slice::from_ref(&l), &o).unwrap();
+    let chain = audio_filters(&g.filter, 0);
+    let at = chain
+        .iter()
+        .position(|c| c == "asetnsamples=n=480:p=0")
+        .unwrap_or_else(|| panic!("{chain:?}"));
+    // The commands come after the stretch, in a straight line to their gain: their times are timeline times.
+    assert!(chain[..at].contains(&"atempo=2".to_string()), "{chain:?}");
+    assert_eq!(chain[at - 1], "asetpts=PTS-STARTPTS");
+    assert!(chain[at + 1].starts_with("asendcmd=c="), "{chain:?}");
+    assert!(chain[at + 2].starts_with("volume@g0="), "{chain:?}");
+    let text = unescape(&unescape(
+        chain[at + 1].strip_prefix("asendcmd=c=").unwrap(),
+    ));
+    let iv = intervals(&text);
+    // 0.5 s of fade in 10 ms blocks; the last change is near 0.5 s of the timeline, not 1 s.
+    let last: f64 = iv.last().unwrap().0.parse().unwrap();
+    assert!((last - 0.495).abs() < 0.011, "{last}");
+}
+
+#[test]
+fn no_speed_sounds_keep_todays_text() {
+    // An audio layer without speed is untouched by the field (conformance_graph pins the whole corpus).
+    let l = {
+        let mut l = layer(LayerKind::Audio, vsrc("tone.wav", None));
+        l.start = 30;
+        l
+    };
+    let mut o = opts();
+    let plain = build_graph(std::slice::from_ref(&l), &o).unwrap();
+    o.speed_sounds
+        .insert("x".into(), speed_sound_of("other.wav", 0));
+    assert_eq!(build_graph(&[l], &o).unwrap(), plain);
 }

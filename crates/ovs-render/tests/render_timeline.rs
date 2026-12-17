@@ -863,6 +863,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             only: None,
             alpha_files: Default::default(),
             speed_files: Default::default(),
+            speed_sounds: Default::default(),
         },
     )
     .unwrap();
@@ -1133,6 +1134,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             only: Some(ovs_render::compose::graph::Only::Video),
             alpha_files: Default::default(),
             speed_files: Default::default(),
+            speed_sounds: Default::default(),
         },
     )
     .unwrap();
@@ -1271,6 +1273,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             only: Some(ovs_render::compose::graph::Only::Video),
             alpha_files: Default::default(),
             speed_files: Default::default(),
+            speed_sounds: Default::default(),
         },
     )
     .unwrap();
@@ -1416,6 +1419,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             only: Some(ovs_render::compose::graph::Only::Video),
             alpha_files: Default::default(),
             speed_files: Default::default(),
+            speed_sounds: Default::default(),
         },
     )
     .unwrap();
@@ -2076,6 +2080,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             only: Some(ovs_render::compose::graph::Only::Audio),
             alpha_files: Default::default(),
             speed_files: Default::default(),
+            speed_sounds: Default::default(),
         },
     )
     .unwrap();
@@ -2724,4 +2729,329 @@ async fn a_keyed_move_from_a_24_fps_source_in_a_30_fps_project_is_frame_exact() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keyed_move_from_a_25_fps_source_in_a_60_fps_project_is_frame_exact() {
     keyed_move_from_another_rate(25, 60).await;
+}
+
+// --- Clip speed (stage 2, Task 10): the render's sound keeps its pitch and its place ------------------------------
+
+/// A stereo 48 kHz sound of `secs` seconds from an `aevalsrc` expression; with `picture`, a 320×180 grey video of the
+/// same length around it (a video clip with sound).
+async fn sound_source(tmp: &TempDir, name: &str, expr: &str, secs: u32, picture: bool) -> String {
+    let out = tmp.0.join(name);
+    let sound = format!("aevalsrc='{expr}':s=48000:c=stereo:d={secs}");
+    let mut args: Vec<String> = vec![];
+    if picture {
+        args.extend(
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=gray:s=320x180:r=30:d={secs}"),
+            ]
+            .map(String::from),
+        );
+    }
+    args.extend(["-f", "lavfi", "-i", &sound].map(String::from));
+    if picture {
+        args.extend(["-c:v", "ffv1"].map(String::from));
+    }
+    args.extend(["-c:a", "pcm_s16le"].map(String::from));
+    ffmpeg_make(&args.iter().map(String::as_str).collect::<Vec<_>>(), &out).await;
+    out.to_string_lossy().into_owned()
+}
+
+/// One 10 ms burst of 1 kHz at 1.0 s of the source.
+const CLICK_AT_1S: &str = "if(between(t,1,1.01),0.9*sin(2*PI*1000*t),0)";
+
+/// A project (320×180, 30 fps, 48 kHz) of `assets` with each of `tracks`' clips on an audio track of its own (or on
+/// V1 when the clip's asset is a video).
+fn sound_built(tmp: TempDir, assets: Vec<Asset>, tracks: Vec<ClipItem>) -> Built {
+    let project_dir = tmp.0.join("소리 project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let (mut project, mut sequence) = project_320();
+    for a in assets {
+        project.assets.insert(a.id.clone(), a);
+    }
+    for (k, c) in tracks.into_iter().enumerate() {
+        if project.assets[&c.asset].kind == AssetKind::Video {
+            sequence.tracks[0].items.push(Item::Clip(c));
+        } else {
+            sequence
+                .tracks
+                .push(audio_track(&format!("s{k}"), vec![Item::Clip(c)]));
+        }
+    }
+    let seq_id = sequence.id.clone();
+    Built {
+        tmp,
+        project_dir,
+        state: State::new(project, vec![sequence]),
+        seq_id,
+    }
+}
+
+fn sound_asset(id: &str, path: &str, secs: i64) -> Asset {
+    asset(id, path, AssetKind::Audio, secs * 30)
+}
+
+/// Renders `b` with `render_timeline` in `chunk_sec` chunks and reads the render's own sound (the joined slices,
+/// before the loudness pass and AAC, so levels are the mix's): the left channel at 48 kHz.
+async fn render_joined_sound(b: &Built, chunk_sec: f64) -> Vec<f32> {
+    let out = b.project_dir.join("결과 out.mp4");
+    render(b, &out, chunk_sec).await.unwrap();
+    let joined = b.render_dir().join("audio-joined.wav");
+    let r = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&joined)
+        .args(["-ac", "2", "-ar", "48000", "-f", "f32le", "-"])
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    r.stdout
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|s| f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+        .collect()
+}
+
+/// The loud part (above half the loudest sample) of `s` between `a` and `b` seconds: (first, last, loudest) in
+/// seconds.
+fn burst_in(s: &[f32], (a, b): (f64, f64)) -> (f64, f64, f64) {
+    let (i0, i1) = (
+        (a * 48000.0) as usize,
+        ((b * 48000.0) as usize).min(s.len()),
+    );
+    let part = &s[i0..i1];
+    let (peak_at, peak) =
+        part.iter().enumerate().fold(
+            (0, 0f32),
+            |m, (i, v)| if v.abs() > m.1 { (i, v.abs()) } else { m },
+        );
+    assert!(peak > 0.1, "no burst in {a}..{b} s (loudest {peak})");
+    let first = part.iter().position(|v| v.abs() > peak / 2.0).unwrap();
+    let last = part.iter().rposition(|v| v.abs() > peak / 2.0).unwrap();
+    let sec = |i: usize| (i0 + i) as f64 / 48000.0;
+    (sec(first), sec(last), sec(peak_at))
+}
+
+/// The timeline time (seconds) at which clip `c` plays source time `src_sec`, by its time map.
+fn when_played(c: &ClipItem, src_sec: f64) -> f64 {
+    let tm = c.speed_map().unwrap().prepare();
+    let k = src_sec * 30.0;
+    let ahead = |t: f64| {
+        if tm.reverse() {
+            tm.key_time(t) + 1.0 <= k
+        } else {
+            tm.key_time(t) >= k
+        }
+    };
+    let (mut lo, mut hi) = (0.0, c.len() as f64);
+    assert!(ahead(hi), "the clip never plays {src_sec} s");
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0;
+        if ahead(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    (c.start as f64 + hi) / 30.0
+}
+
+/// A ramp from 1x to 0.5x that starts at timeline frame 40, rendered in two-second chunks (a boundary at frame 60
+/// between the clip's start and the click), mixed with a quiet tone on another track: the click of source 1.0 s lands
+/// within a frame of the timeline time the map plays it, and the tone goes on under it.
+#[tokio::test(flavor = "multi_thread")]
+async fn ramp_sound_click_lands_on_its_frame() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    // The click over a quiet 1.5 kHz tone, which the ramp plays on at its pitch.
+    let under = format!("{CLICK_AT_1S}+0.1*sin(2*PI*1500*t)");
+    let click = sound_source(&tmp, "딸깍 click.wav", &under, 3, false).await;
+    let hum = sound_source(&tmp, "hum 낮은.wav", "0.05*sin(2*PI*300*t)", 5, false).await;
+    let ramp_clip = speed_clip("ramp", 40, "c", (0, 90), ramp(1.0, 0.5, 40));
+    let Item::Clip(bed) = clip("bed", 0, "h", 150) else {
+        unreachable!()
+    };
+    let want = when_played(&ramp_clip, 1.005);
+    assert!(
+        want > 2.2,
+        "the click comes after the chunk boundary: {want}"
+    );
+    let b = sound_built(
+        tmp,
+        vec![sound_asset("c", &click, 3), sound_asset("h", &hum, 5)],
+        vec![ramp_clip, bed],
+    );
+    let s = render_joined_sound(&b, 2.0).await;
+    let (first, last, _) = burst_in(&s, (1.4, 4.0));
+    let centre = (first + last) / 2.0;
+    assert!(
+        (centre - want).abs() < 1.0 / 30.0,
+        "click at {centre} s, the map plays it at {want} s"
+    );
+    // Stretched (0.5x-ish there) and smeared by atempo's windows (about 43 ms), but not past two frames.
+    assert!(last - first < 2.0 / 30.0, "{first}..{last}");
+    // The bed plays on beside it, at its level, on both sides of the chunk boundary.
+    for t in [0.5, 1.9, 2.1, 4.5] {
+        let a = amplitude(window(&s, t), 300.0);
+        assert!((a - 0.05).abs() < 0.005, "300 Hz at {t} s: {a}");
+    }
+    // The ramp's own sound runs on across the boundaries at 2 s and 4 s: its slices of the speed sound join.
+    for t in [1.99, 1.995, 2.0, 2.01, 3.99, 3.995, 4.0, 4.01] {
+        let a = amplitude(window(&s, t), 1500.0);
+        assert!((a - 0.1).abs() < 0.01, "1.5 kHz at {t} s: {a}");
+    }
+}
+
+/// A video clip with sound, played backwards at 1x from timeline frame 30 (a chunk boundary at frame 60 inside it): a
+/// burst that swells over source 1.0..1.2 s is heard fading, at the timeline time the map plays it.
+#[tokio::test(flavor = "multi_thread")]
+async fn reverse_sound_plays_backwards() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let swell = "if(between(t,1,1.2),4*(t-1)*sin(2*PI*1000*t),0)";
+    let src = sound_source(&tmp, "거꾸로 swell.mkv", swell, 3, true).await;
+    let mut v = asset("v", &src, AssetKind::Video, 90);
+    v.has_audio = true;
+    let rev = speed_clip("rev", 30, "v", (0, 90), Keyed::Num(-1.0));
+    let (a, b_) = (when_played(&rev, 1.2), when_played(&rev, 1.0));
+    assert!(a < b_ && a > 2.0, "{a} {b_}");
+    let b = sound_built(tmp, vec![v], vec![rev]);
+    let s = render_joined_sound(&b, 2.0).await;
+    let (first, last, loudest) = burst_in(&s, (1.5, 4.0));
+    // Backwards: loudest first, then fading.
+    assert!(
+        loudest < (first + last) / 2.0,
+        "loudest at {loudest} s in {first}..{last}"
+    );
+    assert!((first - a).abs() < 1.0 / 30.0, "starts {first}, want {a}");
+    assert!(last < b_ + 1.0 / 30.0, "ends {last}, want before {b_}");
+}
+
+/// Constant speeds through `atempo`: a 1 kHz tone at 2x (its volume keyed in source frames) keeps its pitch, its
+/// fade lands on its timeline times and it ends with the clip; a click at 0.5x after it lands where the map plays it,
+/// across a chunk boundary; a 3 kHz tone on another track plays on, untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn constant_speed_sound_keeps_its_pitch_length_and_place() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let tone_src = sound_source(&tmp, "음 tone.wav", "0.3*sin(2*PI*1000*t)", 3, false).await;
+    let click = sound_source(&tmp, "딸깍 click.wav", CLICK_AT_1S, 3, false).await;
+    let other = sound_source(&tmp, "다른 other.wav", "0.1*sin(2*PI*3000*t)", 6, false).await;
+    let hum = sound_source(&tmp, "긴 hum.wav", "0.2*sin(2*PI*1500*t)", 3, false).await;
+    // 2x over the tone's 90 frames: 45 frames; its volume −30 → 0 dB over source frames 0..60 (the first second).
+    let mut fast = speed_clip("fast", 0, "t", (0, 90), Keyed::Num(2.0));
+    fast.volume_db = linear(-30.0, 0.0, 60);
+    assert_eq!(fast.len(), 45);
+    let slow = speed_clip("slow", 45, "c", (0, 60), Keyed::Num(0.5));
+    let want_click = when_played(&slow, 1.005);
+    assert!((want_click - (1.5 + 2.01)).abs() < 1e-6, "{want_click}");
+    let Item::Clip(bed) = clip("bed", 0, "o", 165) else {
+        unreachable!()
+    };
+    // A 1.5 kHz tone at half speed from frame 30 to 150, over the chunk boundaries at 2 s and 4 s.
+    let long = speed_clip("long", 30, "h", (0, 60), Keyed::Num(0.5));
+    let b = sound_built(
+        tmp,
+        vec![
+            sound_asset("t", &tone_src, 3),
+            sound_asset("c", &click, 3),
+            sound_asset("o", &other, 6),
+            sound_asset("h", &hum, 3),
+        ],
+        vec![fast, slow, bed, long],
+    );
+    let s = render_joined_sound(&b, 2.0).await;
+    // Pitch kept: 1 kHz, not 2 kHz, at full level once the fade is over (timeline 1.0..1.5 s is source 60..90).
+    for t in [1.05, 1.25, 1.45] {
+        let w = window(&s, t);
+        let (a1, a2) = (amplitude(w, 1000.0), amplitude(w, 2000.0));
+        assert!((a1 - 0.3).abs() < 0.02, "1 kHz at {t} s: {a1}");
+        assert!(a2 < 0.01, "2 kHz at {t} s: {a2}");
+    }
+    // The fade, keyed in source frames, at 2x: source frame 2t (timeline frame t).
+    for (t, want) in [(0.25, -22.5), (0.5, -15.0), (0.75, -7.5)] {
+        let got = db(amplitude(window(&s, t), 1000.0) / 0.3);
+        assert!(
+            (got - want).abs() < 0.5,
+            "1 kHz at {t} s: {got} dB, want {want}"
+        );
+    }
+    // It ends with the clip (1.5 s), not with the source (3 s).
+    let after = amplitude(window(&s, 1.55), 1000.0);
+    assert!(after < 0.01, "1 kHz after the clip: {after}");
+    // The click at half speed: on its place, longer (atempo's windows smear it, within two frames), still 1 kHz.
+    let (first, last, _) = burst_in(&s, (1.6, 5.4));
+    let centre = (first + last) / 2.0;
+    assert!(
+        (centre - want_click).abs() < 1.0 / 30.0,
+        "click at {centre} s, want {want_click} s"
+    );
+    assert!(
+        (0.012..2.0 / 30.0).contains(&(last - first)),
+        "{first}..{last}"
+    );
+    let w = window(&s, centre - 0.005);
+    let (a1, a05) = (amplitude(w, 1000.0), amplitude(w, 500.0));
+    assert!(a1 > 0.2 && a1 > 5.0 * a05, "1 kHz {a1}, 500 Hz {a05}");
+    // The half-speed tone runs on across each chunk boundary: no dip where one slice ends and the next begins. (Its
+    // first 50 ms swell in: the source starts there, and atempo starts from silence.)
+    for t in [
+        1.06, 1.98, 1.99, 1.995, 2.0, 2.01, 2.5, 3.99, 3.995, 4.0, 4.01, 4.9,
+    ] {
+        let a = amplitude(window(&s, t), 1500.0);
+        assert!((a - 0.2).abs() < 0.01, "1.5 kHz at {t} s: {a}");
+    }
+    // The other track, on both sides of every boundary.
+    for t in [0.3, 1.45, 1.55, 1.99, 2.01, 3.0, 5.0] {
+        let a = amplitude(window(&s, t), 3000.0);
+        assert!((a - 0.1).abs() < 0.005, "3 kHz at {t} s: {a}");
+    }
+}
+
+/// Making a ramp's sound moves the bar in the speed stage (after the scenes, before the video); once it is in the cache
+/// the stage is no work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_speed_sound_is_work_on_the_bar_once() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let click = sound_source(&tmp, "딸깍 click.wav", CLICK_AT_1S, 3, false).await;
+    let ramp_clip = speed_clip("ramp", 0, "c", (0, 90), ramp(1.0, 0.5, 40));
+    let b = sound_built(tmp, vec![sound_asset("c", &click, 3)], vec![ramp_clip]);
+    let run = |name: &'static str| {
+        let (r, mut rx) = req(&b, &b.project_dir.join(name), 60.0);
+        let seen = tokio::spawn(async move {
+            let mut seen = vec![];
+            while let Some(p) = rx.recv().await {
+                seen.push(p);
+            }
+            seen
+        });
+        async move {
+            let _permit = RENDERS.acquire().await.unwrap();
+            render_timeline(r).await.unwrap();
+            seen.await.unwrap()
+        }
+    };
+    let speed_of = |seen: &[Progress]| -> Vec<f64> {
+        seen.iter()
+            .filter(|p| p.stage == RenderStage::Speed)
+            .map(|p| p.overall)
+            .collect()
+    };
+    let seen = run("first.mp4").await;
+    let speed = speed_of(&seen);
+    assert!(
+        speed.last().unwrap() > speed.first().unwrap(),
+        "the sound is work on the bar: {speed:?}"
+    );
+    let stage_at = |s: RenderStage| seen.iter().position(|p| p.stage == s).unwrap();
+    assert!(stage_at(RenderStage::Speed) > stage_at(RenderStage::Scenes));
+    assert!(stage_at(RenderStage::Speed) < stage_at(RenderStage::Video));
+    let again = speed_of(&run("second.mp4").await);
+    assert!(
+        again.iter().all(|o| *o == again[0]),
+        "cached: no work {again:?}"
+    );
 }

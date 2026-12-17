@@ -1,6 +1,7 @@
 //! Chunked, resumable timeline render. Port of `packages/render/src/renderTimeline.ts`.
 //!
-//! Stages: scenes (rendered once each through the scene cache) -> speed media (reversed clips' intermediates) ->
+//! Stages: scenes (rendered once each through the scene cache) -> speed media (reversed clips' intermediates, and the
+//! sounds of ramped or reversed clips) ->
 //! video-only chunks -> audio (per-slice PCM WAV,
 //! joined losslessly, two-pass loudnorm to -14 LUFS / -1 dBTP once over the joined WAV, R22) -> concat + mux.
 //!
@@ -21,7 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::compose::graph::{GraphOptions, Only, Reversed, SpeedFiles, build_graph};
+use crate::compose::graph::{
+    GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, reads_speed_sound,
+};
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
 use crate::js::{js_num, js_round};
@@ -31,12 +34,13 @@ use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
 };
 use crate::speed_media::{ReverseRun, reversed_cached, reversed_file_run};
+use crate::speed_sound::{SoundReq, speed_sound, speed_sound_cached};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RenderStage {
     Scenes,
-    /// Speed media: reversed clips' intermediates.
+    /// Speed media: reversed clips' intermediates, and the sounds of ramped or reversed clips.
     Speed,
     Video,
     Audio,
@@ -620,6 +624,91 @@ async fn speed_files(
     Ok(out)
 }
 
+/// One speed sound a render makes ([`GraphOptions::speed_sounds`]): the clip's sound through its whole map.
+struct SoundJob {
+    item: String,
+    /// The clip's `speedCut`, where its sound starts in its map.
+    cut: i64,
+    req: SoundReq,
+}
+
+/// Speed sounds to make: for each clip whose sound layer reads one ([`reads_speed_sound`]: a ramp or a reverse) in
+/// some chunk, from its source over its whole length, at the project's sample rate. A layer whose source has no sound
+/// needs none (the graph skips it). One whose clip cannot be found, or that has no media file, is refused by name.
+fn sound_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SoundJob>, RenderError> {
+    let mut layers: Vec<&Layer> = chunks
+        .iter()
+        .flat_map(|c| &c.audio)
+        .filter(|l| reads_speed_sound(l))
+        .collect();
+    layers.sort_by(|a, b| a.item_id.cmp(&b.item_id));
+    layers.dedup_by(|a, b| a.item_id == b.item_id);
+    let mut jobs = vec![];
+    for l in layers {
+        let LayerSource::File {
+            file, has_audio, ..
+        } = &l.source
+        else {
+            return Err(RenderError::BadRequest(format!(
+                "the clip {} with speed has no media file to take its sound from",
+                l.item_id
+            )));
+        };
+        if !has_audio {
+            continue;
+        }
+        let Some((c, map)) = find_clip(state, &l.item_id).and_then(|c| Some((c, c.speed_map()?)))
+        else {
+            return Err(RenderError::BadRequest(format!(
+                "the clip {} with speed is not in the project",
+                l.item_id
+            )));
+        };
+        jobs.push(SoundJob {
+            item: l.item_id.clone(),
+            cut: map.cut,
+            req: SoundReq {
+                src: PathBuf::from(file),
+                map,
+                len: c.len(),
+                fps: state.project.fps,
+                sample_rate: u32::try_from(state.project.sample_rate).unwrap_or(48000),
+                range: (c.r#in, c.out),
+            },
+        });
+    }
+    Ok(jobs)
+}
+
+/// Makes the speed sounds (or finds them in the cache), sound `j` being speed media `first + j` of the progress.
+async fn speed_sounds(
+    jobs: &[SoundJob],
+    first: usize,
+    project_dir: &Path,
+    cancel: &CancellationToken,
+    prog: &Prog,
+) -> Result<HashMap<String, SpeedSound>, RenderError> {
+    let mut out = HashMap::new();
+    for (j, job) in jobs.iter().enumerate() {
+        check(cancel)?;
+        prog.speed(first + j, 0.0);
+        // Dropping the future on cancel kills its ffmpeg and removes its work folder.
+        let file = tokio::select! {
+            f = speed_sound(&job.req, project_dir) => f?,
+            () = cancel.cancelled() => return Err(RenderError::Cancelled),
+        };
+        prog.speed(first + j, 1.0);
+        out.insert(
+            job.item.clone(),
+            SpeedSound {
+                file: path_string(file),
+                cut: job.cut,
+            },
+        );
+    }
+    Ok(out)
+}
+
 fn path_string(p: PathBuf) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -718,6 +807,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         speed_cached
             .push(reversed_cached(Path::new(&r.src), r.range, fps, r.alpha, &project_dir).await?);
     }
+    // Then the speed sounds, after the reverses in the stage's numbering.
+    let reverses = speed_cached.len();
+    let sounds = sound_jobs(&plan.chunks, &state)?;
+    for s in &sounds {
+        speed_cached.push(speed_sound_cached(&s.req, &project_dir).await?);
+    }
     let n = chunk_count as f64;
 
     // Every scene is bundled and checked against the cache first, so the work left (the scenes the cache lacks) is
@@ -729,6 +824,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             .flat_map(SpeedJob::reverses)
             .map(ReverseJob::frames)
             .collect(),
+        sound_frames: sounds.iter().map(|s| s.req.len.max(0) as u64).collect(),
         chunks: plan
             .chunks
             .iter()
@@ -826,6 +922,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     // 1b. Speed media (before the chunks, which read it).
     prog.emit(0.0, RenderStage::Speed);
     let speed_files = speed_files(&speed, fps, &project_dir, &cancel, &prog).await?;
+    let speed_sounds = speed_sounds(&sounds, reverses, &project_dir, &cancel, &prog).await?;
     prog.emit(1.0, RenderStage::Speed);
 
     // I7: one work dir per (output, sequence, preset); content is covered by the per-chunk/slice hashes.
@@ -856,6 +953,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 only: Some(only),
                 alpha_files: alpha_files.clone(),
                 speed_files: speed_files.clone(),
+                speed_sounds: speed_sounds.clone(),
             },
         )
     };
@@ -961,16 +1059,31 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let sr = sample_rate.to_string();
     prog.emit(0.0, RenderStage::Audio);
     let mut slices = manifest.audio_slices.take().unwrap_or_default();
-    let mut slice_hashes: Vec<&str> = vec![];
+    let mut slice_hashes: Vec<String> = vec![];
     for (i, c) in plan.chunks.iter().enumerate() {
         let i = i as u32;
         check(&cancel)?;
-        slice_hashes.push(&c.audio_hash);
+        // A slice with a sound of a clip with speed: how it is made ("speed-sound-1", so slices made before speed had
+        // its sound are not reused) and the speed sounds it reads, as the chunks do their reversed intermediates. Only
+        // then, so a slice without speed keeps its hash (and an earlier render's file).
+        let slice_hash = if c.audio.iter().any(|l| l.speed.is_some()) {
+            let sounds_used: Vec<(String, Option<String>)> = c
+                .audio
+                .iter()
+                .filter(|l| reads_speed_sound(l))
+                .filter_map(|l| speed_sounds.get(&l.item_id))
+                .map(|s| (s.file.clone(), crate::scene::file_stamp(Path::new(&s.file))))
+                .collect();
+            let used = serde_json::to_string(&sounds_used).unwrap_or_default();
+            hash(&[&c.audio_hash, "speed-sound-1", &used])
+        } else {
+            c.audio_hash.clone()
+        };
         let file = dir.join(slice_name(i));
-        let fresh = Manifest::find(&slices, i).is_some_and(|p| p.done && p.hash == c.audio_hash)
+        let fresh = Manifest::find(&slices, i).is_some_and(|p| p.done && p.hash == slice_hash)
             && exists(&file).await;
         if !fresh {
-            Manifest::begin(&mut slices, i, c.audio_hash.clone());
+            Manifest::begin(&mut slices, i, slice_hash.clone());
             manifest.audio_slices = Some(slices.clone());
             save_manifest(&manifest_file, &manifest).await?;
             let g = graph(&c.audio, c.range, 16.0, 16.0, Only::Audio)?;
@@ -996,6 +1109,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             manifest.audio_slices = Some(slices.clone());
             save_manifest(&manifest_file, &manifest).await?;
         }
+        slice_hashes.push(slice_hash);
         prog.emit((i + 1) as f64 / n * 0.5, RenderStage::Audio);
     }
     manifest.audio_slices = Some(slices);
@@ -1192,6 +1306,49 @@ mod tests {
         assert_eq!(
             e.to_string(),
             "the reversed clip gone is not in the project"
+        );
+    }
+
+    #[test]
+    fn speed_sounds_are_planned_for_ramps_and_reverses_only() {
+        let (project, sequence) = ovs_project::create_project("t", Default::default());
+        let state = State::new(project, vec![sequence]);
+        let sound = |id: &str, speed: serde_json::Value, has_audio: bool| -> Layer {
+            serde_json::from_value(serde_json::json!({
+                "kind": "audio", "z": 0, "start": 0, "end": 10, "itemId": id,
+                "source": {"file": "a.wav", "assetId": "a", "proxy": null, "inSec": 0, "hasAudio": has_audio, "assetKind": "audio"},
+                "transform": ovs_project::DEFAULT_TRANSFORM, "volumeDb": 0,
+                "speed": {"speed": speed, "from": 10, "cut": 0}
+            }))
+            .unwrap()
+        };
+        let chunk = |audio: Vec<Layer>| ChunkPlan {
+            range: Range { start: 0, end: 10 },
+            video: vec![],
+            video_key: Default::default(),
+            audio,
+            audio_hash: String::new(),
+        };
+        // A constant forward speed is stretched in the graph; a source without sound needs none.
+        let jobs = sound_jobs(
+            &[chunk(vec![
+                sound("fwd", serde_json::json!(2), true),
+                sound("mute", serde_json::json!(-1), false),
+            ])],
+            &state,
+        )
+        .unwrap();
+        assert!(jobs.is_empty());
+        // A reversed clip that is not in the project is refused by name.
+        let Err(e) = sound_jobs(
+            &[chunk(vec![sound("gone", serde_json::json!(-1), true)])],
+            &state,
+        ) else {
+            panic!("refused")
+        };
+        assert_eq!(
+            e.to_string(),
+            "the clip gone with speed is not in the project"
         );
     }
 
