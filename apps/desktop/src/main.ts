@@ -9,7 +9,7 @@ import { chooseCore, ovsHome, pidAlive, sessionFile, type CoreSession } from './
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL } from './pickers.js'
 import { materialFor, parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
-import { startUpdates } from './updater.js'
+import { prepareCore, startUpdates } from './updater.js'
 import { startRecorder, type Recorder } from './recorder.js'
 import { isLive, needsStop } from './recorderIpc.js'
 import { runRecorderSmoke } from './recorderSmoke.js'
@@ -517,6 +517,8 @@ async function startChild(): Promise<CoreChild> {
 
 async function boot(): Promise<void> {
   if (!smoke) openSplash()
+  // An update that did not finish may have left no ovs.exe: the retired core goes back before anything starts one.
+  prepareCore()
   // How an agent opens this window when OVS is closed (it no longer starts a hidden core).
   if (!smoke) {
     try {
@@ -546,7 +548,7 @@ async function boot(): Promise<void> {
   handlePickers()
   handleTheme()
   handleWindowButtons()
-  startUpdates(() => win)
+  startUpdates(() => win, words, ovsHome)
   handleLanguage()
   handleUiPrefs()
   openWindow(studioUrl(session))

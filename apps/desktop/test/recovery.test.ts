@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { appLaunch, lastProject, restartAllowed, watchProcess, writeAppFile, windowCrashReport, writeCrashReport } from '../src/recovery.js'
+import { appLaunch, lastProject, restartAllowed, setAppFileAside, watchProcess, writeAppFile, windowCrashReport, writeCrashReport } from '../src/recovery.js'
 
 describe('restartAllowed', () => {
   it('restarts a dead core, but not a fourth time within a minute (a crash loop)', () => {
@@ -83,5 +83,20 @@ describe('app.json (how an agent opens OVS when it is closed)', () => {
     const home = await mkdtemp(path.join(os.tmpdir(), 'ovs-desk-app-'))
     writeAppFile(home, dev)
     expect(JSON.parse(await readFile(path.join(home, 'app.json'), 'utf8'))).toEqual(dev)
+  })
+
+  it('before an update runs, app.json is set aside (agents then do not reopen OVS from the folder being replaced)', async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), 'ovs-desk-app-'))
+    writeAppFile(home, { command: 'C:\\Apps\\Open VFX Studio\\Open VFX Studio.exe', args: [] })
+    setAppFileAside(home)
+    expect((await readdir(home)).sort()).toEqual(['app.json.updating'])
+    expect(() => setAppFileAside(path.join(home, 'missing'))).not.toThrow()
+  })
+
+  it('a start after an update drops the copy the installer set aside (installer.nsh: agents do not reopen OVS mid-update)', async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), 'ovs-desk-app-'))
+    await writeFile(path.join(home, 'app.json.updating'), '{"command":"old","args":[]}')
+    writeAppFile(home, { command: 'C:\\Apps\\Open VFX Studio\\Open VFX Studio.exe', args: [] })
+    expect((await readdir(home)).sort()).toEqual(['app.json'])
   })
 })

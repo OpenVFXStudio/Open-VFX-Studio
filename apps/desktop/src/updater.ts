@@ -1,16 +1,20 @@
 // In-app updates, wired to Electron and electron-updater (the pure logic is in updates.ts). Windows, installed app only
 // (macOS needs a signed, notarized app to update itself; in dev there is nothing to update). OVS_UPDATE_FEED points the
 // updater at a generic feed (a folder served over HTTP) to check the flow without a GitHub release.
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import electronUpdater from 'electron-updater'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import type { ShellText } from './language.js'
+import { setAppFileAside } from './recovery.js'
 import {
   cleanupOldCore,
   nextState,
   notesText,
   parseUpdatesFile,
+  restoreCore,
   retireRunningCore,
+  retireStamp,
   UPDATE_CHECK_CHANNEL,
   UPDATE_GET_CHANNEL,
   UPDATE_INSTALL_CHANNEL,
@@ -33,6 +37,24 @@ const realFs: CoreFs = {
   exists: (p) => existsSync(p),
   rename: (a, b) => renameSync(a, b),
   remove: (p) => rmSync(p, { force: true }),
+  copy: (a, b) => copyFileSync(a, b),
+  mkdir: (p) => mkdirSync(p, { recursive: true }),
+  list: (p) => (existsSync(p) ? readdirSync(p) : []),
+}
+
+/** Where a running core goes before an update: out of the install folder, on the user's drive (updates.ts). */
+const retiredDir = () => path.join(app.getPath('userData'), 'retired-core')
+/** Set by prepareCore: the last update gave up and the retired core was put back. */
+let coreRestored = false
+
+/**
+ * On start, before the core starts (installed app only): an update that did not finish may have left no ovs.exe; the
+ * retired one goes back (the user is told in startUpdates). Then retired cores nothing uses any more are removed.
+ */
+export function prepareCore(): void {
+  if (!app.isPackaged) return
+  coreRestored = restoreCore(process.resourcesPath, retiredDir(), realFs)
+  cleanupOldCore(process.resourcesPath, retiredDir(), realFs)
 }
 
 const file = () => path.join(app.getPath('userData'), 'updates.json')
@@ -52,17 +74,18 @@ function save(f: UpdatesFile): void {
 }
 
 /** Starts the updater and answers the studio. `window()` is the studio window (or null while there is none). */
-export function startUpdates(window: () => BrowserWindow | null): void {
+export function startUpdates(window: () => BrowserWindow | null, words: () => ShellText, home: () => string): void {
   const feed = process.env.OVS_UPDATE_FEED
   const enabled = (app.isPackaged && process.platform === 'win32') || !!feed
   const resources = process.resourcesPath
-  if (app.isPackaged) cleanupOldCore(resources, realFs)
 
   let kept = load()
-  // What's new: shown once on the first start of the version whose notes were saved before the update.
+  // What's new: shown once on the first start of the version whose notes were saved before the update. Notes of a newer
+  // version (or a core put back by prepareCore): that update did not finish; the user is told and can try again.
   const news = whatsNew(app.getVersion(), kept.notes)
-  const reopen = news.show ? kept.reopen : null
-  kept = { ...kept, notes: news.keep, reopen: news.keep ? kept.reopen : null }
+  const unfinished = news.failed !== null || coreRestored
+  const reopen = news.show || unfinished ? kept.reopen : null
+  kept = { ...kept, notes: null, reopen: null }
   save(kept)
   let pending = news.show
   let reopenOnce = reopen
@@ -86,6 +109,8 @@ export function startUpdates(window: () => BrowserWindow | null): void {
     autoUpdater.allowPrerelease = kept.beta
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null
+    // Install into the folder this app runs from (not only where the registry says OVS was last installed).
+    if (app.isPackaged) (autoUpdater as unknown as { installDirectory?: string }).installDirectory = path.dirname(process.execPath)
     if (feed) {
       autoUpdater.forceDevUpdateConfig = true
       autoUpdater.setFeedURL({ provider: 'generic', url: feed })
@@ -109,7 +134,10 @@ export function startUpdates(window: () => BrowserWindow | null): void {
   const beforeInstall = (reopenDir: string | null) => {
     if (!downloaded) return
     save({ ...load(), notes: downloaded, reopen: reopenDir })
-    if (app.isPackaged) retireRunningCore(resources, realFs)
+    if (app.isPackaged) {
+      retireRunningCore(resources, retiredDir(), realFs, retireStamp(new Date()))
+      setAppFileAside(home())
+    }
   }
   app.on('before-quit', () => {
     if (state.kind === 'ready') beforeInstall(load().reopen)
@@ -136,4 +164,24 @@ export function startUpdates(window: () => BrowserWindow | null): void {
   ipcMain.on(UPDATE_SEEN_CHANNEL, () => {
     pending = null
   })
+
+  if (unfinished) {
+    // Once the window is up: say so plainly; Try again checks now, and the ready strip offers Restart to update.
+    setTimeout(() => {
+      const w = words()
+      const win = window()
+      const opts = {
+        type: 'warning' as const,
+        title: 'Open VFX Studio',
+        message: w.updateUnfinished,
+        detail: w.updateUnfinishedDetail.replace('{version}', app.getVersion()),
+        buttons: [w.tryAgain, w.later],
+        defaultId: 0,
+        cancelId: 1,
+      }
+      void (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)).then((r) => {
+        if (r.response === 0) check()
+      })
+    }, 1500)
+  }
 }

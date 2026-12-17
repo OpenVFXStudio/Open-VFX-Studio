@@ -53,47 +53,167 @@ export function parsePrefs(text: string | null): UpdatePrefs {
   }
 }
 
-/** The file operations the core rename needs (node:fs in the app, a fake in tests). */
-export type CoreFs = { exists(p: string): boolean; rename(from: string, to: string): void; remove(p: string): void }
+/** The file operations making room for the new core needs (node:fs in the app, a fake in tests). */
+export type CoreFs = {
+  exists(p: string): boolean
+  rename(from: string, to: string): void
+  remove(p: string): void
+  copy(from: string, to: string): void
+  mkdir(p: string): void
+  /** The names in a folder; none when it is missing. */
+  list(dir: string): string[]
+}
 
 const core = (dir: string) => `${dir}/ovs.exe`
 const old = (dir: string) => `${dir}/ovs.exe.old`
-
-/**
- * Before the installer runs: an `ovs mcp` started by a connected agent session may keep `ovs.exe` in use, and Windows
- * will not let the installer overwrite it, but it does let it be renamed. So it becomes `ovs.exe.old` and the installer
- * writes a fresh `ovs.exe`. Best effort: when anything fails the installer still tries.
- */
-export function retireRunningCore(dir: string, fs: CoreFs): void {
+/** A retired core in the retired folder: `ovs-<stamp>.exe`, stamps sorting oldest first. */
+const RETIRED = /^ovs-.+\.exe$/
+const retiredCores = (retiredDir: string, fs: CoreFs): string[] => {
   try {
-    if (fs.exists(old(dir))) fs.remove(old(dir))
+    return fs
+      .list(retiredDir)
+      .filter((n) => RETIRED.test(n))
+      .sort()
+      .map((n) => `${retiredDir}/${n}`)
   } catch {
-    /* still in use from an earlier update: renaming over it fails below, and the installer reports it */
-  }
-  try {
-    if (fs.exists(core(dir))) fs.rename(core(dir), old(dir))
-  } catch {
-    /* nothing to rename, or not allowed: the installer tries anyway */
+    return []
   }
 }
 
-/** On a later start: the old core goes once nothing uses it (an agent session may still run it: then next time). */
-export function cleanupOldCore(dir: string, fs: CoreFs): void {
+/** Moves `from` into the retired folder as `ovs-<stamp>.exe`; null when it cannot (another drive, no folder). */
+function moveOut(from: string, retiredDir: string, name: string, fs: CoreFs): string | null {
   try {
-    if (fs.exists(old(dir))) fs.remove(old(dir))
+    fs.mkdir(retiredDir)
+    const to = `${retiredDir}/${name}`
+    fs.rename(from, to)
+    return to
   } catch {
-    /* still in use */
+    return null
   }
+}
+
+/**
+ * Before the installer runs: an `ovs mcp` started by a connected agent session may keep `ovs.exe` in use. Windows will
+ * not let anything overwrite or delete it, but it lets it be renamed, also into another folder of the same drive. The
+ * update runs the old version's uninstaller first, which moves every file of the install folder away and gives up
+ * (and with it the whole update) when one cannot move; so the core leaves the install folder for `retiredDir`
+ * (`<userData>/retired-core`) and the installer writes a fresh `ovs.exe`. When that folder is on another drive the
+ * core is renamed in place to `ovs.exe.old`, as before (the installer then installs over what it could not remove).
+ * Best effort: when everything fails the installer still tries. Returns where the core went.
+ */
+export function retireRunningCore(dir: string, retiredDir: string, fs: CoreFs, stamp: string): string | null {
+  try {
+    // An earlier update's leftover: gone if free, else moved out of the way too.
+    if (fs.exists(old(dir))) {
+      try {
+        fs.remove(old(dir))
+      } catch {
+        moveOut(old(dir), retiredDir, `ovs-${stamp}-old.exe`, fs)
+      }
+    }
+  } catch {
+    /* the installer tries anyway */
+  }
+  try {
+    if (!fs.exists(core(dir))) return null
+  } catch {
+    return null
+  }
+  const moved = moveOut(core(dir), retiredDir, `ovs-${stamp}.exe`, fs)
+  if (moved) return moved
+  try {
+    fs.rename(core(dir), old(dir))
+    return old(dir)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * On start, before the core starts: an update that did not finish can leave the install folder without `ovs.exe`
+ * (it was retired, the installer then gave up). The newest retired core is copied back, so OVS starts on the version it
+ * had. True when it put one back.
+ */
+export function restoreCore(dir: string, retiredDir: string, fs: CoreFs): boolean {
+  try {
+    if (fs.exists(core(dir))) return false
+  } catch {
+    return false
+  }
+  // Newest first; an earlier update's leftovers (older still) last.
+  const all = retiredCores(retiredDir, fs).reverse()
+  const leftover = (p: string) => p.endsWith('-old.exe')
+  for (const from of [...all.filter((p) => !leftover(p)), old(dir), ...all.filter(leftover)]) {
+    try {
+      if (!fs.exists(from)) continue
+      fs.copy(from, core(dir))
+      return true
+    } catch {
+      /* the next one */
+    }
+  }
+  return false
+}
+
+/** On a later start: retired cores go once nothing uses them (an agent session may still run one: then next time). */
+export function cleanupOldCore(dir: string, retiredDir: string, fs: CoreFs): void {
+  for (const p of [old(dir), ...retiredCores(retiredDir, fs)]) {
+    try {
+      if (fs.exists(p)) fs.remove(p)
+    } catch {
+      /* still in use */
+    }
+  }
+}
+
+/** A sortable stamp for a retired core's name: 20261217-201500-123. */
+export function retireStamp(d: Date): string {
+  const p = (n: number, w = 2) => String(n).padStart(w, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}`
 }
 
 /** Release notes saved before an update, to show once after it. */
 export type SavedNotes = { version: string; notes: string }
 
-/** On start: the notes to show (the update to `current` ran) and what to keep (the update has not run yet). */
-export function whatsNew(current: string, saved: SavedNotes | null): { show: SavedNotes | null; keep: SavedNotes | null } {
-  if (!saved) return { show: null, keep: null }
-  if (saved.version === current) return { show: saved, keep: null }
-  return { show: null, keep: saved }
+/** Semver order of two versions (`0.1.10` after `0.1.9`; a pre-release before its release). */
+export function compareVersions(a: string, b: string): number {
+  const split = (v: string) => {
+    const plain = v.split('+')[0] ?? ''
+    const dash = plain.indexOf('-')
+    const main = dash < 0 ? plain : plain.slice(0, dash)
+    const pre = dash < 0 ? '' : plain.slice(dash + 1)
+    return { nums: main.split('.').map((n) => Number(n) || 0), pre: pre ? pre.split('.') : [] }
+  }
+  const x = split(a)
+  const y = split(b)
+  for (let i = 0; i < 3; i++) {
+    const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0)
+    if (d) return Math.sign(d)
+  }
+  if (!x.pre.length || !y.pre.length) return x.pre.length === y.pre.length ? 0 : x.pre.length ? -1 : 1
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i]
+    const q = y.pre[i]
+    if (p === undefined) return -1
+    if (q === undefined) return 1
+    const pn = /^\d+$/.test(p)
+    const qn = /^\d+$/.test(q)
+    if (pn && qn && Number(p) !== Number(q)) return Math.sign(Number(p) - Number(q))
+    if (pn !== qn) return pn ? -1 : 1
+    if (p !== q) return p < q ? -1 : 1
+  }
+  return 0
+}
+
+/**
+ * On start, from the notes saved just before an update ran: what's new to show (the update to `current` ran), or the
+ * version an update was going to install but did not (notes of a newer version: the installer gave up). Either way the
+ * notes have done their job and are not kept.
+ */
+export function whatsNew(current: string, saved: SavedNotes | null): { show: SavedNotes | null; failed: string | null } {
+  if (!saved) return { show: null, failed: null }
+  if (saved.version === current) return { show: saved, failed: null }
+  return { show: null, failed: compareVersions(saved.version, current) > 0 ? saved.version : null }
 }
 
 /** The release notes electron-updater gives (HTML from GitHub, or per-version notes) as plain text. */

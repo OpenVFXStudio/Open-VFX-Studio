@@ -35,6 +35,42 @@ describe('installer layout', () => {
     expect(nsh).toMatch(/ReadEnvStr \$R9 OVS_HOME/)
     expect(nsh).toMatch(/MB_YESNO[^\n]*\/SD IDNO/)
   })
+
+  it('an update installs even when the old uninstaller could not remove every file, instead of quitting with nothing done', () => {
+    const nsh = readFileSync(path.join(here, 'installer.nsh'), 'utf8')
+    // electron-builder runs this in place of its "uninstall failed: quit" when the old version's uninstaller fails.
+    expect(nsh).toMatch(/!macro customUnInstallCheck\b[\s\S]*?ClearErrors[\s\S]*?!macroend/)
+    expect(nsh).not.toMatch(/!macro customUnInstallCheck\b[^!]*\bQuit\b/)
+  })
+
+  it('closes what runs from the install folder before the old uninstaller moves it (except ovs.exe: agent sessions keep theirs)', () => {
+    const nsh = readFileSync(path.join(here, 'installer.nsh'), 'utf8')
+    const check = /!macro customCheckAppRunning\b([\s\S]*?)!macroend/.exec(nsh)?.[1] ?? ''
+    // electron-builder's check filters on $_.Path, which Get-CimInstance objects lack in Windows PowerShell 5.1: it
+    // never finds anything. This one goes by ExecutablePath, never kills itself, and never quits the install.
+    expect(check).toMatch(/\$\$_\.ExecutablePath\.StartsWith\('\$INSTDIR\\'/)
+    expect(check).not.toMatch(/\$\$_\.Path\b/)
+    expect(check).toMatch(/\$\$_\.Name -ne 'ovs\.exe'/)
+    expect(check).toMatch(/GetCurrentProcessId/)
+    expect(check).toMatch(/Stop-Process/)
+    expect(check).toMatch(/\$\{ifNot\} \$\{Silent\}[\s\S]*?\$\(appRunning\)/)
+  })
+
+  it('while an update runs, agents do not reopen OVS from the folder being replaced (app.json is set aside, then put back)', () => {
+    const nsh = readFileSync(path.join(here, 'installer.nsh'), 'utf8')
+    expect(nsh).toMatch(/!macro ovsAppJsonAside\b[\s\S]*?Rename "\$R9\\app\.json" "\$R9\\app\.json\.updating"[\s\S]*?!macroend/)
+    expect(nsh).toMatch(/!macro customInit\b[\s\S]*?\$\{isUpdated\}[\s\S]*?!insertmacro ovsAppJsonAside[\s\S]*?!macroend/)
+    // Again on each look for running copies: an OVS reopened before the installer started writes app.json back.
+    expect(nsh).toMatch(/!macro customCheckAppRunning\b[\s\S]*?!insertmacro ovsAppJsonAside[\s\S]*?!macroend/)
+    expect(nsh).toMatch(/!macro customInstall\b[\s\S]*?Rename "\$R9\\app\.json\.updating" "\$R9\\app\.json"[\s\S]*?!macroend/)
+  })
+
+  it("an update lands in the running app's folder: the updater's quoted /D= (a path with spaces) is read without its quote", () => {
+    const nsh = readFileSync(path.join(here, 'installer.nsh'), 'utf8')
+    expect(nsh).toMatch(/!macro customInit\b[\s\S]*?StrCpy \$0 \$INSTDIR 1 -1[\s\S]*?StrCpy \$INSTDIR \$INSTDIR -1[\s\S]*?!macroend/)
+    const updater = readFileSync(path.join(here, 'src', 'updater.ts'), 'utf8')
+    expect(updater).toMatch(/installDirectory = path\.dirname\(process\.execPath\)/)
+  })
 })
 
 describe('releases (in-app updates)', () => {

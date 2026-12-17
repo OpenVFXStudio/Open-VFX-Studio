@@ -50,6 +50,10 @@ const EN = {
   recordingRunning: 'A recording is running. Stop and save it?',
   stopAndSave: 'Stop and save',
   keepRecording: 'Keep recording',
+  updateUnfinished: 'The update did not finish',
+  updateUnfinishedDetail: 'OVS is still on version {version} and works as before. Try again gets the update again; when it is ready, choose Restart to update.',
+  tryAgain: 'Try again',
+  later: 'Later',
 }
 
 const KO: typeof EN = {
@@ -73,6 +77,10 @@ const KO: typeof EN = {
   recordingRunning: '녹화 중이에요. 멈추고 저장할까요?',
   stopAndSave: '멈추고 저장',
   keepRecording: '계속 녹화',
+  updateUnfinished: '업데이트를 마치지 못했어요',
+  updateUnfinishedDetail: "OVS는 그대로 {version} 버전이고 전처럼 쓸 수 있어요. 다시 시도를 누르면 업데이트를 다시 받아요. 준비되면 '지금 업데이트'를 누르세요.",
+  tryAgain: '다시 시도',
+  later: '나중에',
 }
 
 export type ShellText = typeof EN

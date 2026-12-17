@@ -2,7 +2,7 @@
 // process that died, and finding the project to reopen. Reports use the core's shape (crates/ovs-core/src/crash.rs)
 // and folder (<OVS home>/crashes), so the studio lists them all the same way. They stay on this computer.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 /** At most this many core restarts within RESTART_WINDOW_MS; more is a crash loop, and the shell stops trying. */
@@ -97,9 +97,20 @@ export function appLaunch(o: { packaged: boolean; execPath: string; appPath: str
 /**
  * <OVS home>/app.json: an agent that needs OVS while it is closed opens this window with it (`ovs mcp`, open_ovs in
  * crates/ovs-core/src/spawn_core.rs) instead of starting a hidden core. Rewritten on every start, so it names the
- * app that ran last.
+ * app that ran last. An update sets it aside as app.json.updating while it runs (installer.nsh), so agents do not reopen
+ * OVS from the folder being replaced; a start drops what an update that gave up left.
  */
 export function writeAppFile(home: string, launch: AppLaunch): void {
   mkdirSync(home, { recursive: true })
   writeFileSync(path.join(home, 'app.json'), JSON.stringify(launch, null, 2))
+  rmSync(path.join(home, 'app.json.updating'), { force: true })
+}
+
+/** Before an update runs: app.json goes aside (as installer.nsh does), so agents do not reopen OVS meanwhile. */
+export function setAppFileAside(home: string): void {
+  try {
+    renameSync(path.join(home, 'app.json'), path.join(home, 'app.json.updating'))
+  } catch {
+    /* none: nothing to set aside */
+  }
 }
