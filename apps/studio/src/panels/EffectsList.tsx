@@ -1,9 +1,9 @@
 // The Effects section of the Properties tab (stage 1 of Open-VFX-Studio-dev
 // specs/2026-12-17-effects-keyframes-speed-design.md): a clip's built-in effects (shake, zoom punch, push-in, flash)
 // in one list, in order: drag the handle (or use the arrow keys on it) to reorder, switch on and off, remove; each
-// effect's settings under it; Add effect at the end. An effect's keys always come from the core's one generator
-// (POST /api/presets/channels): adding one or changing a setting asks for them, then sends one setItem with the whole
-// new list, so every gesture is one undo step. Settings are plain numbers in stage 1 (no keys on them).
+// effect's settings under it; Add effect at the end. An effect's defaults and keys always come from the core's one
+// generator (POST /api/presets/channels): adding one or changing a setting asks for them, then sends one setItem with
+// the whole new list, so every gesture is one undo step. Settings are plain numbers in stage 1 (no keys on them).
 // Stage 3 puts page effects (names with '/') in the same list, and "Describe a new effect…" at the end of Add effect.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { newId, PRESET_EFFECTS, type ClipItem, type Op, type PresetEffect } from '@ovs/project'
@@ -19,32 +19,18 @@ type Kind = PresetEffect['effect']
 type Settings = PresetEffect['settings']
 type Channels = PresetEffect['channels']
 
-/** The settings an effect starts with at key frame `at`: the numbers of `default_settings` in
- *  crates/ovs-project/src/presets.rs, which the agent's add_effect starts from too. */
-export function defaultSettings(kind: Kind, at: number, fps: number): Settings {
-  const frames = (sec: number) => Math.max(1, Math.round(sec * fps))
-  switch (kind) {
-    case 'shake':
-      return { at, length: frames(0.5), strength: 20, speed: 12, seed: 1 }
-    case 'zoomPunch':
-      return { at, length: frames(0.4), strength: 0.2 }
-    case 'pushIn':
-      return { at, length: frames(2), strength: 0.15 }
-    case 'flash':
-      return { at, length: frames(0.3), strength: 1, color: '#ffffff' }
-  }
-}
-
-/** A shake's speed when its settings have none (presets.rs `DEFAULT_SPEED`). */
-const DEFAULT_SPEED = 12
-
-/** Strength as shown: the slider's ends are the generator's limits (presets.rs), so a typed value is held to them. */
-const STRENGTH: Record<Kind, { min: number; max: number; factor?: number; unit: 'px' | 'percent' }> = {
+/** Strength as shown: the slider's ends are the generator's limits (presets.rs `in_range`, pinned by a test), so a
+ *  typed value is held to them. Shown = stored × factor. */
+export const STRENGTH_LIMITS: Record<Kind, { min: number; max: number; factor?: number; unit: 'px' | 'percent' }> = {
   shake: { min: 1, max: 200, unit: 'px' },
   zoomPunch: { min: 1, max: 200, factor: 100, unit: 'percent' },
   pushIn: { min: -90, max: 200, factor: 100, unit: 'percent' },
   flash: { min: 0, max: 100, factor: 100, unit: 'percent' },
 }
+
+/** A shake's speed per second, and the speed of one saved without it (presets.rs `DEFAULT_SPEED`); pinned by the
+ *  same test. */
+export const SPEED_LIMITS = { min: 1, max: 30, unset: 12 }
 
 /** A zoom punch of one frame has no peak (presets.rs), so it is at least two. */
 const minFrames = (kind: Kind) => (kind === 'zoomPunch' ? 2 : 1)
@@ -54,6 +40,10 @@ const same = (a: Settings, b: Settings) => {
   const rb = b as Record<string, unknown>
   return Object.keys({ ...a, ...b }).every((k) => ra[k] === rb[k])
 }
+
+/** The newest ask to the core per clip and effect (`<clip> <effect>`). Module-wide, so an answer to an ask made by a
+ *  panel since closed cannot overwrite a newer edit made after the panel was opened again. */
+const asks = new Map<string, number>()
 
 export type EffectsListProps = {
   sequence: string
@@ -75,7 +65,6 @@ export function EffectsList(p: EffectsListProps) {
   // Settings sent to the core and not yet back: shown meanwhile. The newest ask per effect wins; an older answer that
   // comes later is dropped.
   const [pending, setPending] = useState<Record<string, Settings>>({})
-  const asked = useRef(new Map<string, number>())
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const addRef = useRef<HTMLButtonElement>(null)
   const dragging = useRef<string | null>(null)
@@ -104,31 +93,32 @@ export function EffectsList(p: EffectsListProps) {
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: p.sequence, item: base.id, patch: { effects }, expect: base.version } as Op])
   const toast = (msg: string) => useStudio.getState().showToast(msg)
   const why = (e: unknown) => (e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
-  const channelsFor = async (effect: Kind, settings: Settings) =>
-    (await api.post<{ channels: Channels }>('/api/presets/channels', { effect, settings, fps: p.fps })).channels
+  type Answer = { settings: Settings; channels: Channels }
+  const ask = (body: { effect: Kind; settings: Settings } | { effect: Kind; at: number }) =>
+    api.post<Answer>('/api/presets/channels', { ...body, fps: p.fps })
 
   const add = async (kind: Kind) => {
-    // At the playhead; off the clip, at its nearest end.
+    // The core's defaults, at the playhead; off the clip, at its nearest end.
     const at = Math.min(p.range.to, Math.max(p.range.from, p.keyFrame))
-    const settings = defaultSettings(kind, at, p.fps)
-    let channels: Channels
+    let answer: Answer
     try {
-      channels = await channelsFor(kind, settings)
+      answer = await ask({ effect: kind, at })
     } catch (e) {
       toast(m.addFailed(why(e)))
       return
     }
     const now = latest()
-    if (now) write(now, [...(now.effects ?? []), { id: newId('e'), effect: kind, on: true, settings, channels }])
+    if (now) write(now, [...(now.effects ?? []), { id: newId('e'), effect: kind, on: true, settings: answer.settings, channels: answer.channels }])
   }
 
   const change = async (fx: PresetEffect, settings: Settings) => {
-    const n = (asked.current.get(fx.id) ?? 0) + 1
-    asked.current.set(fx.id, n)
-    const newest = () => asked.current.get(fx.id) === n
+    const key = `${p.item.id} ${fx.id}`
+    const n = (asks.get(key) ?? 0) + 1
+    asks.set(key, n)
+    const newest = () => asks.get(key) === n
     setPending((ps) => ({ ...ps, [fx.id]: settings }))
     try {
-      const channels = await channelsFor(fx.effect, settings)
+      const { channels } = await ask({ effect: fx.effect, settings })
       if (!newest()) return
       const now = latest()
       const effects = now?.effects ?? []
@@ -176,7 +166,7 @@ export function EffectsList(p: EffectsListProps) {
           {list.map((fx, i) => {
             const s = pending[fx.id] ?? fx.settings
             const name = m.name[fx.effect]
-            const strength = STRENGTH[fx.effect]
+            const strength = STRENGTH_LIMITS[fx.effect]
             const lo = minFrames(fx.effect)
             const start = t.preview.timecode(itemTimelineFrame(p.item, s.at), p.fps)
             const cls = ['fx-item', fx.on ? '' : 'is-off', over === fx.id ? 'is-over' : ''].filter(Boolean).join(' ')
@@ -268,12 +258,12 @@ export function EffectsList(p: EffectsListProps) {
                   <KeyedRow
                     id={`${fx.id}-speed`}
                     label={m.speed}
-                    keyed={s.speed ?? DEFAULT_SPEED}
+                    keyed={s.speed ?? SPEED_LIMITS.unset}
                     keys={false}
                     keyFrame={0}
                     range={{ from: 0, to: 0 }}
-                    min={1}
-                    max={30}
+                    min={SPEED_LIMITS.min}
+                    max={SPEED_LIMITS.max}
                     step={1}
                     unit={m.unit.perSecond}
                     held={p.held}

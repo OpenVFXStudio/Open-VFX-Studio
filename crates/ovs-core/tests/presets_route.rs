@@ -49,7 +49,6 @@ async fn channels_route_answers_and_refuses() {
 async fn settings_must_be_an_object() {
     let core = Core::boot().await;
     for body in [
-        json!({"effect": "flash", "fps": 30}),
         json!({"effect": "flash", "fps": 30, "settings": 5}),
         json!({"effect": "flash", "fps": 30, "settings": null}),
     ] {
@@ -57,4 +56,59 @@ async fn settings_must_be_an_object() {
         assert_eq!(r.status, 400, "{}", r.text());
         assert_eq!(r.json()["error"]["message"], "settings must be an object.");
     }
+    // No settings and no key frame to start the defaults at.
+    let r = core
+        .post(
+            "/api/presets/channels",
+            json!({"effect": "flash", "fps": 30}),
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert_eq!(
+        r.json()["error"]["message"],
+        "Give settings, or at (a key frame) to start from the defaults."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_settings_starts_from_the_defaults_at_the_given_frame() {
+    let core = Core::boot().await;
+    let r = core
+        .post(
+            "/api/presets/channels",
+            json!({"effect": "shake", "fps": 30, "at": 80}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    // default_settings(Shake, 80, 30): 0.5 s is 15 frames.
+    assert_eq!(
+        r.json()["settings"],
+        json!({"at": 80, "length": 15, "strength": 20, "speed": 12, "seed": 1})
+    );
+    let x = r.json()["channels"]["x"].as_array().cloned().unwrap();
+    assert_eq!(x.first().unwrap()["f"], 80);
+    assert_eq!(x.last().unwrap()["f"], 95);
+
+    let flash = core
+        .post(
+            "/api/presets/channels",
+            json!({"effect": "flash", "fps": 30, "at": 30}),
+        )
+        .await;
+    assert_eq!(
+        flash.json()["settings"],
+        json!({"at": 30, "length": 9, "strength": 1, "color": "#ffffff"})
+    );
+    // Given settings come back as they were sent.
+    let given = core
+        .post(
+            "/api/presets/channels",
+            json!({"effect": "pushIn", "fps": 30,
+                   "settings": {"at": 5, "length": 60, "strength": 0.3}}),
+        )
+        .await;
+    assert_eq!(
+        given.json()["settings"],
+        json!({"at": 5, "length": 60, "strength": 0.3})
+    );
 }

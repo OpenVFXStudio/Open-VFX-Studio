@@ -1,24 +1,31 @@
 // The Effects section of the Properties tab (stage 1 of Open-VFX-Studio-dev
 // specs/2026-12-17-effects-keyframes-speed-design.md): the built-in presets in one list, their settings as controls,
 // and Add effect. Channels always come from the core (POST /api/presets/channels); each gesture is one setItem.
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Item, Op, PresetEffect } from '@ovs/project'
+import { SPEED_LIMITS, STRENGTH_LIMITS } from '../src/panels/EffectsList'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
-type Call = { url: string; body: { effect: string; settings: Record<string, unknown>; fps: number } }
+type Call = { url: string; body: { effect: string; settings?: Record<string, unknown>; at?: number; fps: number } }
 let applied: Op[][] = []
 let calls: Call[] = []
 /** What the core answers next: channels, or an error. */
 let reply: { status: number; body: unknown } = { status: 200, body: { channels: { x: [{ f: 80, v: 0 }], y: [{ f: 80, v: 0 }] } } }
+/** The defaults the core answers with when the studio adds an effect (no settings sent). */
+let defaults: Record<string, unknown> = { at: 80, length: 15, strength: 20, speed: 12, seed: 1 }
 const realApply = useStudio.getState().applyLocal
 
 beforeEach(() => {
   applied = []
   calls = []
   reply = { status: 200, body: { channels: { x: [{ f: 80, v: 0 }], y: [{ f: 80, v: 0 }] } } }
+  defaults = { at: 80, length: 15, strength: 20, speed: 12, seed: 1 }
   const fx = buildFixture()
   // clipB: start 100, in 30, out 330 (on the timeline 100..400); playhead 150 is its key frame 80. 30 fps.
   useStudio.setState({
@@ -35,8 +42,11 @@ beforeEach(() => {
     },
   })
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    calls.push({ url: String(url), body: JSON.parse(String(init?.body)) })
-    return new Response(JSON.stringify(reply.body), { status: reply.status })
+    const body = JSON.parse(String(init?.body)) as Call['body']
+    calls.push({ url: String(url), body })
+    // The core answers the settings it used: those sent, or its defaults.
+    const out = reply.status === 200 ? { settings: body.settings ?? defaults, ...(reply.body as object) } : reply.body
+    return new Response(JSON.stringify(out), { status: reply.status })
   })
 })
 afterEach(() => {
@@ -80,8 +90,8 @@ describe('Effects list', () => {
     expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Shake', 'Zoom punch', 'Push-in', 'Flash'])
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Shake' }))
     await waitFor(() => expect(applied).toHaveLength(1))
-    // The settings a shake starts with, at the playhead's key frame (source frame 80); 0.5 s is 15 frames at 30 fps.
-    expect(calls).toEqual([{ url: '/api/presets/channels', body: { effect: 'shake', settings: { at: 80, length: 15, strength: 20, speed: 12, seed: 1 }, fps: 30 } }])
+    // The core starts it from its defaults at the playhead's key frame (source frame 80), and says what they are.
+    expect(calls).toEqual([{ url: '/api/presets/channels', body: { effect: 'shake', at: 80, fps: 30 } }])
     const op = lastOp()
     expect(op).toMatchObject({ op: 'setItem', item: 'clipB', expect: 1 })
     expect(op.patch.effects).toHaveLength(1)
@@ -93,12 +103,14 @@ describe('Effects list', () => {
   it('a new effect goes after the others; one added off the clip starts at its nearest edge', async () => {
     patchItem('clipB', { effects: [SHAKE] })
     useStudio.setState({ playhead: 20 })
+    defaults = { at: 30, length: 9, strength: 1, color: '#ffffff' }
     render(<PropertiesPanel />)
     fireEvent.click(within(effects()).getByRole('button', { name: 'Add effect' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Flash' }))
     await waitFor(() => expect(applied).toHaveLength(1))
-    expect(calls[0]!.body).toEqual({ effect: 'flash', settings: { at: 30, length: 9, strength: 1, color: '#ffffff' }, fps: 30 })
+    expect(calls[0]!.body).toEqual({ effect: 'flash', at: 30, fps: 30 })
     expect(lastOp().patch.effects.map((e) => e.effect)).toEqual(['shake', 'flash'])
+    expect(lastOp().patch.effects[1]!.settings).toEqual({ at: 30, length: 9, strength: 1, color: '#ffffff' })
   })
 
   it('shows each effect in order with its settings', () => {
@@ -174,6 +186,54 @@ describe('Effects list', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(applied).toHaveLength(1)
     expect(lastOp().patch.effects[0]!.settings.strength).toBe(40)
+  })
+
+  it('an old answer that comes after the panel was opened again is dropped too', async () => {
+    patchItem('clipB', { effects: [SHAKE] })
+    const answers: ((r: Response) => void)[] = []
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+      return new Promise<Response>((resolve) => answers.push(resolve))
+    })
+    render(<PropertiesPanel />)
+    fireEvent.change(field('e1-strength'), { target: { value: '30' } })
+    fireEvent.keyDown(field('e1-strength'), { key: 'Enter' })
+    // Another clip is chosen and this one again: a new panel.
+    cleanup()
+    render(<PropertiesPanel />)
+    fireEvent.change(field('e1-strength'), { target: { value: '40' } })
+    fireEvent.keyDown(field('e1-strength'), { key: 'Enter' })
+    expect(calls).toHaveLength(2)
+    const answer = (n: number) => new Response(JSON.stringify({ settings: { ...SHAKE.settings, strength: n }, channels: { x: [{ f: 60, v: n }] } }), { status: 200 })
+    await act(async () => answers[1]!(answer(40)))
+    await waitFor(() => expect(applied).toHaveLength(1))
+    await act(async () => answers[0]!(answer(30)))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(applied).toHaveLength(1)
+    expect(lastOp().patch.effects[0]!.settings.strength).toBe(40)
+  })
+
+  it('the strength and speed limits are the generator\'s (presets.rs)', () => {
+    const dir = dirname(fileURLToPath(import.meta.url))
+    const rs = readFileSync(join(dir, '../../../crates/ovs-project/src/presets.rs'), 'utf8')
+    const arms = [...rs.matchAll(/PresetKind::(\w+) => \{([\s\S]*?)(?=PresetKind::\w+ => \{|$)/g)].filter((a) => a[2]!.includes('in_range('))
+    const camel = (k: string) => k[0]!.toLowerCase() + k.slice(1)
+    const range = (body: string, what: string) => {
+      const m = body.match(new RegExp(`in_range\\(\\s*kind,\\s*"${what}",\\s*\\w+,\\s*(-?[\\d.]+),\\s*(-?[\\d.]+)`))
+      return m ? [Number(m[1]), Number(m[2])] : null
+    }
+    const seen: string[] = []
+    for (const [, kind, body] of arms) {
+      const k = camel(kind!) as keyof typeof STRENGTH_LIMITS
+      const lim = STRENGTH_LIMITS[k]
+      const factor = lim.factor ?? 1
+      expect([lim.min / factor, lim.max / factor], k).toEqual(range(body!, 'strength'))
+      const speed = range(body!, 'speed')
+      if (speed) expect([SPEED_LIMITS.min, SPEED_LIMITS.max], k).toEqual(speed)
+      seen.push(k)
+    }
+    expect(seen.sort()).toEqual(Object.keys(STRENGTH_LIMITS).sort())
+    expect(rs).toMatch(new RegExp(`const DEFAULT_SPEED: f64 = ${SPEED_LIMITS.unset}\\.0;`))
   })
 
   it('what the core refuses is said plainly and nothing changes', async () => {
