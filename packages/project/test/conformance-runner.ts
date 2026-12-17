@@ -1,10 +1,10 @@
 // Runs one conformance case through the TypeScript implementation and returns what the case file's
 // `expect` must contain. Used by scripts/gen-conformance.ts (to write expectations) and by
 // conformance.test.ts (to check the committed files). Everything in and out is plain JSON data.
-import { applyOps, History, type Actor, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
+import { applyOps, History, type Actor, type ClipItem, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
 import { valueAt, type Keyed } from '../src/keys.js'
 import { resolveTimeline, type Layer } from '../src/resolve.js'
-import { isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedLength, timelineOfKey, type SpeedMap } from '../src/timemap.js'
+import { isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedLength, timelineOfKey, withSpeed, type SpeedMap } from '../src/timemap.js'
 import { layerValuesAt, type FrameValues } from '../src/values.js'
 
 export type WireState = { project: Project; sequences: Sequence[] }
@@ -81,6 +81,18 @@ export function runTimeMapCase(c: Omit<TimeMapCase, 'expect'>): TimeMapCase['exp
     length: speedLength(c.map, c.source),
     range: shownRange(c.map, c.len),
     timeline: c.keys.map((f) => timelineOfKey(c.map, c.len, f)),
+  }
+}
+
+/** conformance/keys/timemap.json, the cases with a `clip`: a clip put at a new speed (`withSpeed`, the Rust
+ *  `try_with_speed`), with the room before the next item (null for none). A speed it refuses expects `{ error: true }`. */
+export type WithSpeedCase = { name: string; clip: ClipItem; speed: Keyed; room: number | null; expect: { clip: ClipItem } | { error: true } }
+
+export function runWithSpeedCase(c: Omit<WithSpeedCase, 'expect'>): WithSpeedCase['expect'] {
+  try {
+    return { clip: jsonify(withSpeed(structuredClone(c.clip), structuredClone(c.speed), c.room)) as ClipItem }
+  } catch {
+    return { error: true }
   }
 }
 

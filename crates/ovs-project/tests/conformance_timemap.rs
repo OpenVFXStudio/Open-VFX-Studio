@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use ovs_project::timemap::{MAX_RAMP_SPAN, SpeedMap, is_reverse};
-use ovs_project::{Key, Keyed};
+use ovs_project::{Item, Key, Keyed, parse_json};
 use serde_json::Value;
 
 fn f64s(v: &Value) -> Vec<f64> {
@@ -20,8 +20,10 @@ fn timemap_corpus_matches_exactly() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/keys/timemap.json");
     let text = std::fs::read_to_string(&path).expect("read timemap.json");
     let cases: Vec<Value> = serde_json::from_str(&text).expect("parse timemap.json");
+    // The cases with a `clip` are `try_with_speed` cases (below).
+    let cases: Vec<&Value> = cases.iter().filter(|c| c.get("clip").is_none()).collect();
     assert_eq!(cases.len(), 30);
-    for case in &cases {
+    for case in cases {
         let name = case["name"].as_str().unwrap();
         let map: SpeedMap =
             serde_json::from_value(case["map"].clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -67,6 +69,56 @@ fn timemap_corpus_matches_exactly() {
             .map(Value::as_i64)
             .collect();
         assert_eq!(timeline, want, "{name} timeline");
+    }
+}
+
+/// Semantic JSON equality (numbers as f64, key order ignored).
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q))
+        }
+        _ => a == b,
+    }
+}
+
+/// The cases of timemap.json with a `clip`: `ClipItem::try_with_speed` gives the clip TS `withSpeed` gives, and
+/// refuses what it refuses (the studio uses one, the tools the other).
+#[test]
+fn with_speed_corpus_matches() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/keys/timemap.json");
+    let text = std::fs::read_to_string(&path).expect("read timemap.json");
+    let cases: Vec<Value> = serde_json::from_str(&text).expect("parse timemap.json");
+    let cases: Vec<&Value> = cases.iter().filter(|c| c.get("clip").is_some()).collect();
+    assert!(cases.len() >= 10, "{} withSpeed cases", cases.len());
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let Item::Clip(clip) =
+            parse_json::<Item>(case["clip"].clone()).unwrap_or_else(|e| panic!("{name}: {e}"))
+        else {
+            panic!("{name}: not a clip");
+        };
+        let speed: Keyed =
+            serde_json::from_value(case["speed"].clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let room = case["room"].as_i64();
+        let got = clip.try_with_speed(speed, room);
+        let want = &case["expect"];
+        if want.get("error").is_some() {
+            assert!(got.is_err(), "{name}: expected a refusal, got {got:?}");
+            continue;
+        }
+        let got = serde_json::to_value(Item::Clip(got.unwrap_or_else(|e| panic!("{name}: {e}"))))
+            .unwrap();
+        assert!(
+            same(&got, &want["clip"]),
+            "{name}: {got} != {}",
+            want["clip"]
+        );
     }
 }
 

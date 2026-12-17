@@ -10,7 +10,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
-import { shownRange, speedLength, withSpeed } from '../packages/project/src/timemap.js'
+import { shownRange, speedLength, withShownRange, withSpeed } from '../packages/project/src/timemap.js'
+import type { ClipItem } from '../packages/project/src/schema.js'
+import type { Keyed } from '../packages/project/src/keys.js'
 import {
   jsonify,
   runHistoryCase,
@@ -18,6 +20,7 @@ import {
   runResolveCase,
   runScalarCase,
   runTimeMapCase,
+  runWithSpeedCase,
   runValuesCase,
   toOpState,
   toWire,
@@ -27,6 +30,7 @@ import {
   type ResolveCase,
   type ScalarCase,
   type TimeMapCase,
+  type WithSpeedCase,
   type ValuesCase,
   type WireState,
 } from '../packages/project/test/conformance-runner.js'
@@ -140,7 +144,7 @@ type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid
 const opsFiles = new Map<string, OpsCase[]>()
 const histFiles = new Map<string, HistoryCase[]>()
 const resFiles = new Map<string, ResolveCase[]>()
-const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase>>()
+const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase | WithSpeedCase>>()
 const names = new Set<string>()
 
 function uniq(kind: string, name: string) {
@@ -1576,6 +1580,41 @@ function timemap(name: string, map: MapIn, o: { frames?: number[]; source?: numb
   scalarFiles.set('timemap', arr)
 }
 
+/** A clip put at a new speed (`withSpeed` / Rust `try_with_speed`): what the studio and the tools each use. */
+function speedCase(name: string, c: ClipItem, speed: Keyed, room: number | null, want: 'ok' | 'error' = 'ok') {
+  uniq('timemap', name)
+  const input = { name, clip: c, speed, room }
+  const expect = runWithSpeedCase(structuredClone(input))
+  if (('error' in expect ? 'error' : 'ok') !== want) throw new Error(`withSpeed case "${name}": wanted ${want}`)
+  const arr = scalarFiles.get('timemap') ?? []
+  arr.push({ ...input, expect })
+  scalarFiles.set('timemap', arr)
+}
+
+function withSpeedCases() {
+  // A plain clip [0,30) showing source 10..40.
+  const plain = { ...clip('c1', 0, 10, 40), version: 1 } as ClipItem
+  speedCase('withSpeed: 0.5x doubles the length', plain, 0.5, null)
+  speedCase('withSpeed: 2x halves it', plain, 2, null)
+  speedCase('withSpeed: 0.5x cut to the room before the next item', plain, 0.5, 45)
+  speedCase('withSpeed: 16x of a short range is at least one frame', { ...plain, out: 14 }, 16, null)
+  speedCase('withSpeed: reverse starts the map at out', plain, -1, null)
+  speedCase('withSpeed: a ramp on a plain clip', plain, { keys: [{ f: 0, v: 1, ease: 'inOut' }, { f: 20, v: 0.25 }] }, null)
+  const slow = withSpeed(plain, 0.5, null)
+  speedCase('withSpeed: 1 takes the speed off', slow, 1, null)
+  speedCase('withSpeed: 1 takes the speed off and ends at the room', { ...plain, out: 70, ...{ speed: 0.5, speedFrom: 10, duration: 120 } } as ClipItem, 1, 40)
+  const ramp = withSpeed(plain, { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.5 }] }, null)
+  const cutRamp = { ...ramp, start: 5, speedCut: 5, duration: (ramp.duration ?? 0) - 5 } as ClipItem
+  speedCase('withSpeed: a ramp edited into a ramp keeps the map start', withShownRange(cutRamp), { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.25, ease: 'out' }] }, null)
+  speedCase('withSpeed: a constant after a cut ramp restarts the map', withShownRange(cutRamp), 0.5, null)
+  speedCase('withSpeed: a ramp after a cut constant moves its keys by the cut', withShownRange({ ...slow, speedCut: 6, start: 6, duration: (slow.duration ?? 0) - 6 } as ClipItem), { keys: [{ f: 10, v: 0.5 }, { f: 30, v: 2 }] }, null)
+  speedCase('withSpeed: a reversed ramp after a forward ramp restarts the map', withShownRange(cutRamp), { keys: [{ f: 0, v: -1 }, { f: 10, v: -0.5 }] }, null)
+  speedCase('withSpeed: 0 is refused', plain, 0, null, 'error')
+  speedCase('withSpeed: past 16 is refused', plain, 20, null, 'error')
+  speedCase('withSpeed: a ramp with no keys is refused', plain, { keys: [] }, null, 'error')
+  speedCase('withSpeed: a ramp crossing 0 is refused', plain, { keys: [{ f: 0, v: 1 }, { f: 10, v: -1 }] }, null, 'error')
+}
+
 function timemaps() {
   for (const s of [0.1, 0.25, 0.5, 1.5, 2, 3, 16]) timemap(`plain ${s}x forward`, { speed: s, from: 10, cut: 0 })
   for (const s of [-1, -0.5, -4]) timemap(`plain ${s}x reverse`, { speed: s, from: 30, cut: 0 })
@@ -1648,6 +1687,7 @@ function main() {
     resolves()
     scalars()
     timemaps()
+    withSpeedCases()
     values()
   } finally {
     Math.random = realRandom

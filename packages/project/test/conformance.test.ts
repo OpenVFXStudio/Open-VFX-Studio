@@ -12,12 +12,14 @@ import {
   runScalarCase,
   runTimeMapCase,
   runValuesCase,
+  runWithSpeedCase,
   type HistoryCase,
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
   type TimeMapCase,
   type ValuesCase,
+  type WithSpeedCase,
 } from './conformance-runner.js'
 
 const ROOT = fileURLToPath(new URL('../../../conformance/', import.meta.url))
@@ -37,7 +39,9 @@ const historyCases = load<HistoryCase>('history')
 const resolveCases = load<ResolveCase>('resolve')
 const scalarCases = load<ScalarCase>('keys', 'scalar.json')
 const valuesCases = load<ValuesCase>('keys', 'values.json')
-const timemapCases = load<TimeMapCase>('keys', 'timemap.json')
+const timemapAll = load<TimeMapCase | WithSpeedCase>('keys', 'timemap.json')
+const timemapCases = timemapAll.filter((x): x is { file: string; c: TimeMapCase } => !('clip' in x.c))
+const withSpeedCases = timemapAll.filter((x): x is { file: string; c: WithSpeedCase } => 'clip' in x.c)
 
 describe('corpus shape', () => {
   it('is big enough and has unique case names per folder', () => {
@@ -157,10 +161,22 @@ describe('keys timemap cases', () => {
       expect(input).toStrictEqual(before)
     })
   }
+  it('has withSpeed cases, refusals among them', () => {
+    expect(withSpeedCases.length).toBeGreaterThanOrEqual(10)
+    expect(withSpeedCases.some((x) => 'error' in x.c.expect)).toBe(true)
+    const names = timemapAll.map((x) => x.c.name)
+    expect(new Set(names).size).toBe(names.length)
+  })
+  for (const { file, c } of withSpeedCases) {
+    it(`${file}: withSpeed ${c.name}`, () => {
+      const { expect: want, ...input } = c
+      expect(runWithSpeedCase(input)).toStrictEqual(want)
+    })
+  }
 })
 
 describe('plain JSON', () => {
   it('survives a stringify/parse round trip unchanged (no undefined, NaN or Infinity anywhere)', () => {
-    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases, ...valuesCases, ...timemapCases]) expect(jsonify(c)).toStrictEqual(c)
+    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases, ...valuesCases, ...timemapAll]) expect(jsonify(c)).toStrictEqual(c)
   })
 })
