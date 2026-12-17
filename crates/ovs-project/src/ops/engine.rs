@@ -166,6 +166,9 @@ fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     }
 }
 
+/// Clip fields a Subject-on-top copy takes from its original (stage 2 adds `speed`).
+const LINKED_FIELDS: [&str; 3] = ["transform", "color", "effects"];
+
 /// `insertAt`: validates an optional insert index for a list of `len`.
 fn insert_at(index: Option<&Value>, len: usize) -> R<usize> {
     let Some(v) = index else { return Ok(len) };
@@ -1137,6 +1140,8 @@ impl Ctx<'_> {
             Item::Clip(_) => &[
                 "volumeDb",
                 "transform",
+                "color",
+                "effects",
                 "mask",
                 "asset",
                 "in",
@@ -1178,6 +1183,22 @@ impl Ctx<'_> {
                     .unwrap_or_default();
                 t.extend(tp.iter().map(|(k, v)| (k.clone(), v.clone())));
                 next.insert("transform".into(), Value::Object(t));
+            } else if k == "color" {
+                // An object merged shallowly into the current colour block; null removes the block.
+                if v.is_null() {
+                    next.remove("color");
+                } else {
+                    let Some(cp) = v.as_object() else {
+                        return Err(invalid("color patch must be an object or null", Some(&id)));
+                    };
+                    let mut c = next
+                        .get("color")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    c.extend(cp.iter().map(|(k, v)| (k.clone(), v.clone())));
+                    next.insert("color".into(), Value::Object(c));
+                }
             } else if v.is_null()
                 && (k == "mask" || k == "linkedTo" || (k == "in" && matches!(item, Item::Scene(_))))
             {
@@ -1189,8 +1210,50 @@ impl Ctx<'_> {
         }
         next.insert("version".into(), Value::from(item.version() + 1));
         let parsed = item_from(next, &id)?;
-        self.replace(&seq, ti, item, parsed, ti)?;
+        let is_clip = matches!(item, Item::Clip(_));
+        let changed = self.replace(&seq, ti, item, parsed, ti)?;
+        // Subject on top: a copy follows its original's look. The mirror is part of this edit, so a copy held
+        // by someone else refuses the whole edit, exactly as editing that copy would.
+        if is_clip && LINKED_FIELDS.iter().any(|k| patch.contains_key(*k)) {
+            self.mirror_to_copies(&seq, &changed)?;
+        }
         Ok(vec![])
+    }
+
+    /// Gives every clip of the sequence that is `linkedTo` the original the original's linked fields (absent
+    /// stays absent). A clip linked to itself is not its own copy.
+    fn mirror_to_copies(&mut self, seq: &str, original: &Item) -> R<()> {
+        let oid = original.id();
+        let copies: Vec<Item> = self
+            .seq(seq)
+            .tracks
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .filter(|it| {
+                matches!(it, Item::Clip(c) if c.linked_to.as_deref() == Some(oid)) && it.id() != oid
+            })
+            .cloned()
+            .collect();
+        for copy in &copies {
+            self.check_access(None, copy)?;
+        }
+        let source = to_map(original);
+        for copy in copies {
+            let cid = copy.id().to_string();
+            let Some((ti, _)) = self.locate(seq, &cid) else {
+                continue;
+            };
+            let mut next = to_map(&copy);
+            for k in LINKED_FIELDS {
+                match source.get(k) {
+                    Some(v) => next.insert(k.to_string(), v.clone()),
+                    None => next.remove(k),
+                };
+            }
+            let parsed = item_from(next, &cid)?;
+            self.replace(seq, ti, copy, parsed, ti)?;
+        }
+        Ok(())
     }
 
     fn add_marker(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {

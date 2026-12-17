@@ -68,13 +68,21 @@ fn on_top_ops(svc: &ProjectService, f: &Found, mask_asset: &str) -> ApiResult<Ve
     let track = ovs_project::new_id("t");
     let behind = ovs_project::new_id("t");
     let c = &f.clip;
+    let mut copy = json!({
+        "type": "clip", "asset": c.asset, "start": c.start, "in": c.r#in, "out": c.out, "volumeDb": c.volume_db,
+        "transform": c.transform, "mask": mask_json(f, mask_asset), "audio": false, "linkedTo": c.id });
+    // The copy looks like the original: colour and preset effects too (later edits follow through the link).
+    if let Some(color) = &c.color {
+        copy["color"] = json!(color);
+    }
+    if let Some(effects) = &c.effects {
+        copy["effects"] = json!(effects);
+    }
     let mut ops = vec![
         // An empty track between, for titles and scenes behind the subject (a new track elsewhere goes on top).
         json!({ "op": "addTrack", "sequence": f.sequence, "kind": "video", "name": "Behind subject", "id": behind, "index": ti + 1 }),
         json!({ "op": "addTrack", "sequence": f.sequence, "kind": "video", "name": "Subject", "id": track, "index": ti + 2 }),
-        json!({ "op": "addItem", "sequence": f.sequence, "track": track, "item": {
-            "type": "clip", "asset": c.asset, "start": c.start, "in": c.r#in, "out": c.out, "volumeDb": c.volume_db,
-            "transform": c.transform, "mask": mask_json(f, mask_asset), "audio": false, "linkedTo": c.id } }),
+        json!({ "op": "addItem", "sequence": f.sequence, "track": track, "item": copy }),
     ];
     if c.mask.is_some() {
         ops.push(json!({ "op": "setItem", "sequence": f.sequence, "item": c.id, "patch": { "mask": null } }));

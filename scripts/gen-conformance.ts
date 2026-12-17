@@ -787,6 +787,7 @@ function keyOps() {
   ops(F, 'an edit on the linked copy leaves the original', linked, [set('c2', { transform: { x: 40 }, color: { exposure: 1 } })])
   ops(F, 'a linked copy held by another run refuses the whole edit', linked, [set('c1', { transform: { x: 40 } })], { actor: agent, locks: { c2: human }, want: 'Locked' })
   ops(F, 'a linked copy held by the same run is edited with its original', linked, [set('c1', { transform: { x: 40 } })], { actor: agent, locks: { c2: agent } })
+  ops(F, 'a clip linked to itself is edited once, not mirrored onto itself', build(two, [set('c1', { linkedTo: 'c1' })]), [set('c1', { transform: { x: 40 } })])
 
   // Keys live in the item's own key time (source frames), so cuts rewrite none.
   const withKeys = build(two, [set('c1', { transform: { x: xKeys }, color: { exposure: { keys: [{ f: 0, v: 0 }, { f: 25, v: 1 }] } }, effects: [flash('e1')] })])

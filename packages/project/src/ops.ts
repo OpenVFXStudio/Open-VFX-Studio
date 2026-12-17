@@ -404,7 +404,8 @@ function checkKind(item: Item, track: Track) {
 /** Clip fields a Subject-on-top copy takes from its original (stage 2 adds `speed`). */
 export const LINKED_FIELDS = ['transform', 'color', 'effects'] as const
 
-/** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields (absent stays absent). */
+/** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields (absent stays absent).
+ * A clip linked to itself is not its own copy. */
 function mirrorToCopies(
   ctx: Ctx,
   seqId: string,
@@ -413,7 +414,7 @@ function mirrorToCopies(
 ) {
   const copies: Item[] = []
   for (const t of ctx.d.seq(seqId).tracks) {
-    for (const it of t.items) if (it.type === 'clip' && it.linkedTo === original.id) copies.push(it)
+    for (const it of t.items) if (it.type === 'clip' && it.linkedTo === original.id && it.id !== original.id) copies.push(it)
   }
   for (const copy of copies) checkAccess({}, copy, ctx.actor, ctx.locks)
   for (const copy of copies) {

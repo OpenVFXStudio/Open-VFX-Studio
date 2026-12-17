@@ -1951,3 +1951,29 @@ async fn a_vfx_job_parks_the_engine_first() {
         s.engine.calls.lock().unwrap()
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subject_on_top_copy_carries_colour_and_effects() {
+    let s = setup().await;
+    let shake = json!({"id": "e1", "effect": "shake", "on": true,
+        "settings": {"at": 0, "length": 6, "strength": 12.0},
+        "channels": {"x": [{"f": 0, "v": 0}, {"f": 3, "v": 12}, {"f": 6, "v": 0}]}});
+    s.ops(json!([{"op": "setItem", "sequence": s.seq, "item": "c1",
+        "patch": {"color": {"exposure": 0.5}, "effects": [shake]}}]))
+        .await;
+    effect(
+        &s,
+        "/api/vfx/subject-on-top",
+        json!({"item": "c1", "actor": human()}),
+    )
+    .await;
+    let t = tracks(&s).await;
+    let vi = t.iter().position(|x| x["id"] == s.v1).unwrap();
+    let copy = &t[vi + 2]["items"][0];
+    let original = s.clip("c1").await;
+    assert_eq!(copy["linkedTo"], "c1");
+    assert_eq!(copy["color"], json!({"exposure": 0.5}));
+    assert_eq!(copy["color"], original["color"]);
+    assert_eq!(copy["effects"][0]["effect"], "shake");
+    assert_eq!(copy["effects"], original["effects"]);
+}
