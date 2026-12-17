@@ -192,10 +192,12 @@ impl TimeMap {
         let n = len.max(1);
         let first = self.shown_frame(0.0);
         let last = self.shown_frame((n - 1) as f64);
+        // Saturating: a map from unchecked input (the ops engine sets the range before the schema check) may reach
+        // past i64; the range is then refused as past the source's end instead of overflowing.
         if self.reverse {
-            (last, first + 1)
+            (last, first.saturating_add(1))
         } else {
-            (first, last + 1)
+            (first, last.saturating_add(1))
         }
     }
 

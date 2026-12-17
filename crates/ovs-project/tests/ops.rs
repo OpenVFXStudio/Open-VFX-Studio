@@ -1645,3 +1645,99 @@ fn a_failed_batch_that_replaced_a_technique_pin_leaves_the_pins_serialised_as_be
         assert_eq!(serde_json::to_string(&t.project).unwrap(), before);
     }
 }
+
+// --- clip speed (stage 2) ------------------------------------------------------------------------------
+// The behaviour is pinned by conformance/ops/speed.json; these cover what the corpus cannot: the Rust-only API
+// (`room_after`, the typed patch) and outside input that must be refused, never panic.
+
+#[test]
+fn room_after_is_the_frames_to_the_next_item_on_the_track() {
+    let s = with_two_clips();
+    let seq = &s.state.sequences[&s.seq];
+    assert_eq!(ovs_project::room_after(seq, "c1"), Some(30));
+    assert_eq!(ovs_project::room_after(seq, "c2"), None);
+    assert_eq!(ovs_project::room_after(seq, "nope"), None);
+}
+
+#[test]
+fn a_typed_speed_patch_sets_and_removes_the_speed_fields() {
+    use ovs_project::{ItemPatch, Keyed, Op};
+    let s = with_two_clips();
+    let (state, _) = ok(run(
+        &s.state,
+        json!([{ "op": "moveItem", "sequence": s.seq, "item": "c2", "start": 100 }]),
+        &human(),
+    ));
+    let set = |patch: ItemPatch| Op::SetItem {
+        sequence: s.seq.clone(),
+        item: "c1".into(),
+        patch: Box::new(patch),
+        expect: None,
+    };
+    let mut slow = state.clone();
+    let patch = ItemPatch {
+        speed: Some(Some(Keyed::Num(0.5))),
+        speed_from: Some(Some(0)),
+        duration: Some(Some(60)),
+        ..Default::default()
+    };
+    apply(&mut slow, &human(), &[set(patch)], ApplyOpts::default()).expect("speed set");
+    assert_match(
+        find(&slow, &s.seq, "c1"),
+        json!({ "speed": 0.5, "speedFrom": 0, "duration": 60, "in": 0, "out": 30 }),
+    );
+    let mut back = slow.clone();
+    let off = ItemPatch {
+        speed: Some(None),
+        ..Default::default()
+    };
+    apply(&mut back, &human(), &[set(off)], ApplyOpts::default()).expect("speed removed");
+    let c1 = serde_json::to_value(find(&back, &s.seq, "c1").unwrap()).unwrap();
+    for k in ["speed", "speedFrom", "speedCut", "duration"] {
+        assert!(c1.get(k).is_none(), "{k} left on {c1}");
+    }
+}
+
+#[test]
+fn speed_fields_out_of_range_are_refused_without_panicking() {
+    let s = setup();
+    let base = |extra: Value| {
+        let mut c = clip("c1", 0, 0, 30);
+        c.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        c
+    };
+    let cases = [
+        json!({ "speed": 16, "speedFrom": 0, "duration": i64::MAX }),
+        json!({ "speed": -16, "speedFrom": i64::MAX, "duration": 10 }),
+        json!({ "speed": 0.5, "speedFrom": 0, "speedCut": i64::MAX, "duration": 10 }),
+        json!({ "speed": -0.5, "speedFrom": 10, "speedCut": i64::MIN, "duration": i64::MAX }),
+        json!({ "speed": { "keys": [{ "f": 0, "v": 2 }, { "f": i64::MAX, "v": 4 }] }, "speedFrom": 0, "duration": 10 }),
+    ];
+    for extra in cases {
+        let add = json!([{ "op": "addItem", "sequence": s.seq, "track": s.v1, "item": base(extra.clone()) }]);
+        assert_eq!(
+            err(run(&s.state, add, &human())).code,
+            "Invalid",
+            "addItem {extra}"
+        );
+    }
+    let with_c1 = ok(run(
+        &s.state,
+        json!([{ "op": "addItem", "sequence": s.seq, "track": s.v1, "item": clip("c1", 0, 0, 30) }]),
+        &human(),
+    ))
+    .0;
+    for patch in [
+        json!({ "speed": 16, "speedFrom": 0, "duration": i64::MAX }),
+        json!({ "speed": 2, "speedFrom": i64::MAX, "duration": 5 }),
+    ] {
+        let set = json!([{ "op": "setItem", "sequence": s.seq, "item": "c1", "patch": patch }]);
+        assert_eq!(
+            err(run(&with_c1, set, &human())).code,
+            "Invalid",
+            "setItem {patch}"
+        );
+    }
+}

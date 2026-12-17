@@ -9,8 +9,8 @@ use super::types::*;
 use crate::error::{OpError, codes};
 use crate::ids::new_id;
 use crate::schema::{
-    Asset, Comment, Item, LookPin, Marker, Schema, Sequence, StylePin, TechniquePin, Track,
-    TrackKind, parse_json,
+    Asset, AssetKind, ClipItem, Comment, Item, LookPin, Marker, Schema, Sequence, StylePin,
+    TechniquePin, Track, TrackKind, parse_json,
 };
 
 /// Applies a batch of typed ops all-or-nothing (see [`apply_json`]).
@@ -166,8 +166,130 @@ fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     }
 }
 
-/// Clip fields a Subject-on-top copy takes from its original (stage 2 adds `speed`).
-const LINKED_FIELDS: [&str; 3] = ["transform", "color", "effects"];
+/// A clip's speed fields ([`crate::timemap`]): `speed`, `speedFrom` and `duration` together (`speedCut` optional), or
+/// none.
+const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
+
+/// The look a Subject-on-top copy takes from its original as it is. With [`SPEED_GROUP`], taken by the linked-copy
+/// rule ([`speed_mirrored`]), these are the TS `LINKED_FIELDS`.
+const LOOK_FIELDS: [&str; 3] = ["transform", "color", "effects"];
+
+/// A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
+/// Other items, and clips without speed, come back as they are. TS `inStep`: runs before validation, so it takes raw
+/// input, and a map the schema will refuse leaves `in`/`out` for the schema check to name.
+fn in_step(mut raw: Map<String, Value>) -> Map<String, Value> {
+    if raw.get("type").and_then(Value::as_str) != Some("clip")
+        || !raw.contains_key("speed")
+        || !raw.contains_key("speedFrom")
+    {
+        return raw;
+    }
+    if raw.get("speedCut").and_then(Value::as_f64) == Some(0.0) {
+        raw.remove("speedCut");
+    }
+    // The range is what is being set, so the given one (even a malformed one) does not stop the map being read.
+    let mut probe = raw.clone();
+    probe.insert("in".into(), Value::from(0));
+    probe.insert("out".into(), Value::from(1));
+    if let Ok(Item::Clip(c)) = serde_json::from_value::<Item>(Value::Object(probe))
+        && c.duration.is_some()
+    {
+        let c = c.with_shown_range();
+        raw.insert("in".into(), Value::from(c.r#in));
+        raw.insert("out".into(), Value::from(c.out));
+    }
+    raw
+}
+
+/// [`in_step`] for a clip already read.
+fn in_step_clip(mut c: ClipItem) -> ClipItem {
+    if c.speed.is_none() || c.speed_from.is_none() {
+        return c;
+    }
+    if c.speed_cut == Some(0) {
+        c.speed_cut = None;
+    }
+    // Without a duration the schema check refuses the clip ("set together"); its range is not read.
+    if c.duration.is_some() {
+        c = c.with_shown_range();
+    }
+    c
+}
+
+/// [`in_step`] for an item already read.
+fn in_step_item(item: Item) -> Item {
+    match item {
+        Item::Clip(c) => Item::Clip(in_step_clip(c)),
+        other => other,
+    }
+}
+
+/// `cut` as a clip's `speed_cut` (0 is written as absent).
+fn speed_cut_of(cut: i64) -> Option<i64> {
+    (cut != 0).then_some(cut)
+}
+
+/// A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
+/// a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speed_from`,
+/// `speed_cut` and `duration`, shifted by how much later the copy starts (normally 0): `speed_cut + offset`,
+/// `duration - offset`; `in`/`out` are then set by [`in_step_clip`]. An original without speed gives the copy its range
+/// from the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where
+/// its original has ended cannot follow it: `None`. TS `speedMirrored`.
+fn speed_mirrored(copy: &ClipItem, original: &ClipItem) -> Option<ClipItem> {
+    let offset = copy.start - original.start;
+    let len = original.len().saturating_sub(offset);
+    if len < 1 {
+        return None;
+    }
+    let mut c = copy.clone();
+    match (&original.speed, original.speed_from) {
+        (Some(speed), Some(from)) => {
+            c.speed = Some(speed.clone());
+            c.speed_from = Some(from);
+            c.speed_cut = speed_cut_of(original.speed_cut.unwrap_or(0).saturating_add(offset));
+            c.duration = Some(len);
+        }
+        _ => {
+            (c.speed, c.speed_from, c.speed_cut, c.duration) = (None, None, None, None);
+            (c.r#in, c.out) = (original.r#in.saturating_add(offset), original.out);
+        }
+    }
+    Some(c)
+}
+
+/// Whether two clips agree on every field the speed rule writes. TS `sameSpeed`.
+fn same_speed(a: &ClipItem, b: &ClipItem) -> bool {
+    (
+        &a.speed,
+        a.speed_from,
+        a.speed_cut,
+        a.duration,
+        a.r#in,
+        a.out,
+    ) == (
+        &b.speed,
+        b.speed_from,
+        b.speed_cut,
+        b.duration,
+        b.r#in,
+        b.out,
+    )
+}
+
+/// Frames from the item's start to the start of the next item on its track (how long it may grow without running
+/// into it), or `None` when nothing follows it or the item is not in the sequence. TS `roomAfter`.
+pub fn room_after(seq: &Sequence, item: &str) -> Option<i64> {
+    for t in &seq.tracks {
+        let Some(i) = t.items.iter().position(|x| x.id() == item) else {
+            continue;
+        };
+        return t
+            .items
+            .get(i + 1)
+            .map(|next| next.start() - t.items[i].start());
+    }
+    None
+}
 
 /// `insertAt`: validates an optional insert index for a list of `len`.
 fn insert_at(index: Option<&Value>, len: usize) -> R<usize> {
@@ -619,8 +741,17 @@ impl Ctx<'_> {
                         c.asset
                     );
                 }
+                // Speed is for footage and sound; a still shows the same picture at any speed.
+                if c.speed.is_some() {
+                    need!(
+                        matches!(a.kind, AssetKind::Video | AssetKind::Audio),
+                        Some(id),
+                        "clip {id} has speed, but {} is a still image (speed is for video and audio clips)",
+                        a.id
+                    );
+                }
                 // Stills have no intrinsic length and may be held for any duration.
-                if a.kind != crate::schema::AssetKind::Image {
+                if a.kind != AssetKind::Image {
                     need!(
                         c.out <= a.duration_frames,
                         Some(id),
@@ -678,11 +809,12 @@ impl Ctx<'_> {
     }
 
     /// Replaces an item with a changed copy: version+1, re-validated, re-inserted at its (possibly new) place.
+    /// A clip with speed gets the range its map shows first ([`in_step_item`]).
     fn replace(&mut self, seq: &str, from: usize, old: Item, mut next: Item, to: usize) -> R<Item> {
         let id = old.id().to_string();
         next.set_id(id.clone());
         next.set_version(old.version() + 1);
-        let item = validated(next, &id)?;
+        let item = validated(in_step_item(next), &id)?;
         self.check_source(seq, &item)?;
         if to != from {
             let t = &self.seq(seq).tracks[to];
@@ -873,7 +1005,7 @@ impl Ctx<'_> {
         let mut m = raw.clone();
         m.insert("id".into(), Value::String(id.clone()));
         m.insert("version".into(), Value::from(1));
-        let item = item_from(m, &id)?;
+        let item = item_from(in_step(m), &id)?;
         let t = &self.seq(&seq).tracks[ti];
         check_kind(&item, t.kind, &t.id)?;
         self.check_source(&seq, &item)?;
@@ -1040,9 +1172,15 @@ impl Ctx<'_> {
         );
         let end = item.end();
         let mut next = item.clone();
+        // A clip with speed keeps its map: a trim changes its length, and a start trim the speed frames before its
+        // first frame (`speed_cut`), never its keys; `replace` then sets the range it shows.
         if edge == Some("start") {
             need!(to < end, Some(&id), "trim would leave {id} empty");
             match &mut next {
+                Item::Clip(c) if c.speed.is_some() => {
+                    let cut = c.speed_cut.unwrap_or(0).saturating_add(to - c.start);
+                    (c.start, c.duration, c.speed_cut) = (to, Some(end - to), speed_cut_of(cut));
+                }
                 Item::Clip(c) => (c.r#in, c.start) = (c.r#in + (to - c.start), to),
                 Item::Sequence(c) => (c.r#in, c.start) = (c.r#in + (to - c.start), to),
                 // Keeps its place in the scene; trimmed back past the scene's beginning, it starts there.
@@ -1055,6 +1193,7 @@ impl Ctx<'_> {
         } else {
             need!(to > item.start(), Some(&id), "trim would leave {id} empty");
             match &mut next {
+                Item::Clip(c) if c.speed.is_some() => c.duration = Some(to - c.start),
                 Item::Clip(c) => c.out = c.r#in + (to - c.start),
                 Item::Sequence(c) => c.out = c.r#in + (to - c.start),
                 Item::Scene(c) => c.duration = to - c.start,
@@ -1096,6 +1235,12 @@ impl Ctx<'_> {
         let mut left = item.clone();
         let mut right = item.clone();
         match (&mut left, &mut right) {
+            // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
+            (Item::Clip(l), Item::Clip(r)) if l.speed.is_some() => {
+                let cut = l.speed_cut.unwrap_or(0).saturating_add(at - l.start);
+                l.duration = Some(at - l.start);
+                (r.start, r.duration, r.speed_cut) = (at, Some(end - at), speed_cut_of(cut));
+            }
             (Item::Clip(l), Item::Clip(r)) => {
                 let cut = l.r#in + (at - l.start);
                 l.out = cut;
@@ -1123,7 +1268,7 @@ impl Ctx<'_> {
         right.set_id(right_id.clone());
         right.set_version(1);
         self.replace(&seq, ti, item, left, ti)?;
-        let r = validated(right, &right_id)?;
+        let r = validated(in_step_item(right), &right_id)?;
         self.note(&seq, &right_id, None);
         self.insert_item(&seq, ti, r)?;
         self.touched.insert(right_id, 1);
@@ -1148,7 +1293,10 @@ impl Ctx<'_> {
                 "out",
                 "audio",
                 "linkedTo",
+                "speed",
                 "speedFrom",
+                "speedCut",
+                "duration",
             ],
             Item::Scene(_) => &["transform", "props", "in"],
             Item::Caption(_) => &["text", "style"],
@@ -1201,7 +1349,10 @@ impl Ctx<'_> {
                     next.insert("color".into(), Value::Object(c));
                 }
             } else if v.is_null()
-                && (k == "mask" || k == "linkedTo" || (k == "in" && matches!(item, Item::Scene(_))))
+                && (k == "mask"
+                    || k == "linkedTo"
+                    || (k == "in" && matches!(item, Item::Scene(_)))
+                    || SPEED_GROUP.contains(&k.as_str()))
             {
                 // null takes an optional field away (a scene's in point: back to its beginning).
                 next.remove(k);
@@ -1209,50 +1360,132 @@ impl Ctx<'_> {
                 next.insert(k.clone(), v.clone());
             }
         }
+        if let Item::Clip(old) = &item {
+            // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`).
+            if patch.get("speed").is_some_and(Value::is_null) {
+                need!(
+                    SPEED_GROUP.iter().all(|k| nullish(patch.get(*k))),
+                    Some(&id),
+                    "speed null removes speedFrom, speedCut and duration too: leave them out"
+                );
+                for k in SPEED_GROUP {
+                    next.remove(k);
+                }
+            }
+            // A new source for a clip with speed: the map moves with the range (`speedFrom` by `in - old in`) unless
+            // the patch sets `speedFrom` itself, and the range keeps its length (the map shows as many frames of it).
+            if let Some(from) = old.speed_from
+                && source_keys == 3
+                && next.contains_key("speed")
+                && !patch.contains_key("speedFrom")
+            {
+                let (Some(p_in), Some(p_out)) = (
+                    patch.get("in").and_then(int_of),
+                    patch.get("out").and_then(int_of),
+                ) else {
+                    return Err(invalid("in and out must be integer frames", Some(&id)));
+                };
+                let frames = old.out - old.r#in;
+                need!(
+                    p_out as i128 - p_in as i128 == frames as i128,
+                    Some(&id),
+                    "clip {id} has speed: its new source range must keep its length (out - in = {frames})"
+                );
+                let moved = from as i128 + (p_in as i128 - old.r#in as i128);
+                let moved = moved.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+                next.insert("speedFrom".into(), Value::from(moved));
+            }
+        }
         next.insert("version".into(), Value::from(item.version() + 1));
-        let parsed = item_from(next, &id)?;
-        let is_clip = matches!(item, Item::Clip(_));
+        let parsed = item_from(in_step(next), &id)?;
+        let had_speed = matches!(&item, Item::Clip(c) if c.speed.is_some());
         let changed = self.replace(&seq, ti, item, parsed, ti)?;
-        // Subject on top: a copy follows its original's look. The mirror is part of this edit, so a copy held
-        // by someone else refuses the whole edit, exactly as editing that copy would.
-        if is_clip && LINKED_FIELDS.iter().any(|k| patch.contains_key(*k)) {
-            self.mirror_to_copies(&seq, &changed)?;
+        // Subject on top: a copy follows its original's look, and its timing on a speed edit (not on a trim, a split
+        // or a new source: the copy keeps its own asset and the frames it shows). The mirror is part of this edit, so
+        // a copy held by someone else refuses the whole edit, exactly as editing that copy would.
+        if let Item::Clip(changed) = &changed {
+            let look = LOOK_FIELDS.iter().any(|k| patch.contains_key(*k));
+            // A new source (asset, in, out) is not a speed edit, even with speedFrom given (Remove object sends it).
+            let speed = (had_speed || changed.speed.is_some())
+                && source_keys != 3
+                && SPEED_GROUP.iter().any(|k| patch.contains_key(*k));
+            if look || speed {
+                self.mirror_to_copies(&seq, changed, look, speed)?;
+            }
         }
         Ok(vec![])
     }
 
-    /// Gives every clip of the sequence that is `linkedTo` the original the original's linked fields (absent
-    /// stays absent). A clip linked to itself is not its own copy.
-    fn mirror_to_copies(&mut self, seq: &str, original: &Item) -> R<()> {
-        let oid = original.id();
-        let copies: Vec<Item> = self
-            .seq(seq)
-            .tracks
-            .iter()
-            .flat_map(|t| t.items.iter())
-            .filter(|it| {
-                matches!(it, Item::Clip(c) if c.linked_to.as_deref() == Some(oid)) && it.id() != oid
-            })
-            .cloned()
-            .collect();
-        for copy in &copies {
-            self.check_access(None, copy)?;
+    /// Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the
+    /// look fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by
+    /// [`speed_mirrored`] (a copy that starts after the original ends, or whose own source cannot show that range,
+    /// refuses the edit), and a copy it leaves as it is is not touched. Every copy to change is lock-checked first,
+    /// then each one's range, in track order, before any is replaced, so a held copy refuses as Locked. A clip linked
+    /// to itself is not its own copy. TS `mirrorToCopies`.
+    fn mirror_to_copies(
+        &mut self,
+        seq: &str,
+        original: &ClipItem,
+        look: bool,
+        speed: bool,
+    ) -> R<()> {
+        let oid = original.id.as_str();
+        let mut changes: Vec<(ClipItem, Option<ClipItem>)> = Vec::new();
+        for it in self.seq(seq).tracks.iter().flat_map(|t| t.items.iter()) {
+            let Item::Clip(copy) = it else { continue };
+            if copy.linked_to.as_deref() != Some(oid) || copy.id == oid {
+                continue;
+            }
+            let mut n = copy.clone();
+            if look {
+                n.transform = original.transform.clone();
+                n.color = original.color.clone();
+                n.effects = original.effects.clone();
+            }
+            let next = if speed {
+                speed_mirrored(&n, original).map(in_step_clip)
+            } else {
+                Some(n)
+            };
+            if speed && !look && next.as_ref().is_some_and(|n| same_speed(n, copy)) {
+                continue;
+            }
+            changes.push((copy.clone(), next));
         }
-        let source = to_map(original);
-        for copy in copies {
-            let cid = copy.id().to_string();
-            let Some((ti, _)) = self.locate(seq, &cid) else {
+        for (copy, _) in &changes {
+            self.check_access(None, &Item::Clip(copy.clone()))?;
+        }
+        for (copy, next) in &changes {
+            let cid = copy.id.as_str();
+            let Some(m) = next else {
+                return Err(invalid(
+                    format!(
+                        "linked copy {cid} starts after {oid} ends, so it cannot follow its speed"
+                    ),
+                    Some(cid),
+                ));
+            };
+            if speed
+                && let Some(a) = self.st.project.assets.get(&copy.asset)
+                && a.kind != AssetKind::Image
+            {
+                need!(
+                    m.r#in >= 0 && m.out <= a.duration_frames,
+                    Some(cid),
+                    "linked copy {cid} cannot follow the speed of {oid}: it would show frames {} to {} of {}, which has {}",
+                    m.r#in,
+                    m.out,
+                    a.id,
+                    a.duration_frames
+                );
+            }
+        }
+        for (copy, next) in changes {
+            let Some((ti, _)) = self.locate(seq, &copy.id) else {
                 continue;
             };
-            let mut next = to_map(&copy);
-            for k in LINKED_FIELDS {
-                match source.get(k) {
-                    Some(v) => next.insert(k.to_string(), v.clone()),
-                    None => next.remove(k),
-                };
-            }
-            let parsed = item_from(next, &cid)?;
-            self.replace(seq, ti, copy, parsed, ti)?;
+            let Some(next) = next else { continue };
+            self.replace(seq, ti, Item::Clip(copy), Item::Clip(next), ti)?;
         }
         Ok(())
     }

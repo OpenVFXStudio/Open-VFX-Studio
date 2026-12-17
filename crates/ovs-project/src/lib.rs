@@ -23,7 +23,7 @@ pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, NewComment, NewItem, NewMarker, Op, RestoreEntry, RestorePut,
     State, Touched, TrackPatch, TransformPatch, apply, apply_json, inverse_phase, is_internal_op,
-    with_ids,
+    room_after, with_ids,
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{

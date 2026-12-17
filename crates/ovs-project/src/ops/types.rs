@@ -96,7 +96,8 @@ fn some_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`, scene `transform`/`props`, caption `text`/`style`.
+/// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`/`color`/`effects` and the speed fields, scene
+/// `transform`/`props`, caption `text`/`style`, blur `region`/`kind`/`strength`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemPatch {
@@ -132,6 +133,32 @@ pub struct ItemPatch {
         serialize_with = "num::ser_opt"
     )]
     pub strength: Option<f64>,
+    /// A clip's speed fields ([`crate::timemap`], `ClipItem::try_with_speed`); `Some(None)` (JSON null) removes one,
+    /// and a null `speed` removes all four.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub speed: Option<Option<Keyed>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub speed_from: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub speed_cut: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub duration: Option<Option<i64>>,
 }
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio).

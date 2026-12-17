@@ -10,5 +10,5 @@
 mod engine;
 mod types;
 
-pub use engine::{apply, apply_json, with_ids};
+pub use engine::{apply, apply_json, room_after, with_ids};
 pub use types::*;
