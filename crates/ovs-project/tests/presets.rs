@@ -162,3 +162,60 @@ fn defaults_follow_the_pinned_values() {
         assert!(preset_channels(kind, &default_settings(kind, 0, 30.0), 30.0).is_ok());
     }
 }
+
+#[test]
+fn an_oversized_length_or_position_is_refused() {
+    let e = preset_channels(
+        PresetKind::Shake,
+        &shake(0, 4 * 3600 * 30 + 1, 20.0, 12.0, 1),
+        30.0,
+    )
+    .unwrap_err();
+    assert!(e.contains("4 hours") && e.ends_with('.'), "{e}");
+    assert!(preset_channels(PresetKind::PushIn, &plain(0, i64::MAX, 0.1), 30.0).is_err());
+    let e = preset_channels(PresetKind::PushIn, &plain(i64::MAX, 10, 0.1), 30.0).unwrap_err();
+    assert!(e.ends_with('.'), "{e}");
+    assert!(preset_channels(PresetKind::Flash, &plain(i64::MIN, 10, 0.5), 30.0).is_err());
+    // The limit itself is allowed (a 4-hour push-in).
+    assert!(preset_channels(PresetKind::PushIn, &plain(0, 4 * 3600 * 30, 0.1), 30.0).is_ok());
+}
+
+#[test]
+fn flash_at_frame_zero_starts_at_minus_one() {
+    let k = preset_channels(PresetKind::Flash, &plain(0, 9, 1.0), 30.0)
+        .unwrap()
+        .wash
+        .unwrap();
+    assert_eq!(frames(&k), vec![-1, 0, 9]);
+}
+
+#[test]
+fn every_kind_round_trips_as_a_clip_effect_through_the_schema() {
+    use ovs_project::{PresetEffect, Schema, parse_json};
+    for (kind, name) in [
+        (PresetKind::Shake, "shake"),
+        (PresetKind::ZoomPunch, "zoomPunch"),
+        (PresetKind::PushIn, "pushIn"),
+        (PresetKind::Flash, "flash"),
+    ] {
+        for at in [0, 17] {
+            let settings = default_settings(kind, at, 30.0);
+            let channels = preset_channels(kind, &settings, 30.0).unwrap();
+            let effect = PresetEffect {
+                id: "fx1".into(),
+                effect: kind,
+                on: true,
+                settings,
+                channels,
+            };
+            effect
+                .validate()
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let json = serde_json::to_value(&effect).unwrap();
+            let back: PresetEffect =
+                parse_json(json.clone()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert_eq!(back, effect, "{name}");
+            assert_eq!(json["effect"], name);
+        }
+    }
+}

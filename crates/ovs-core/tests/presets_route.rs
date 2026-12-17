@@ -44,3 +44,17 @@ async fn channels_route_answers_and_refuses() {
         .await;
     assert_eq!(unknown.status, 400);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_must_be_an_object() {
+    let core = Core::boot().await;
+    for body in [
+        json!({"effect": "flash", "fps": 30}),
+        json!({"effect": "flash", "fps": 30, "settings": 5}),
+        json!({"effect": "flash", "fps": 30, "settings": null}),
+    ] {
+        let r = core.post("/api/presets/channels", body).await;
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert_eq!(r.json()["error"]["message"], "settings must be an object.");
+    }
+}

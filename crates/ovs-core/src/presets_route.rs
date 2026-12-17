@@ -27,10 +27,11 @@ async fn channels(Body(b): Body) -> ApiResult<Json<Value>> {
         .get("fps")
         .and_then(Value::as_f64)
         .ok_or_else(|| ApiError::invalid("fps must be a number."))?;
-    let settings: PresetSettings =
-        serde_json::from_value(b.get("settings").cloned().unwrap_or(Value::Null)).map_err(|e| {
-            ApiError::invalid(format!("{effect}: the settings are not valid ({e})."))
-        })?;
+    if !b.get("settings").is_some_and(Value::is_object) {
+        return Err(ApiError::invalid("settings must be an object."));
+    }
+    let settings: PresetSettings = serde_json::from_value(b["settings"].clone())
+        .map_err(|e| ApiError::invalid(format!("{effect}: the settings are not valid ({e}).")))?;
     let channels = preset_channels(kind, &settings, fps).map_err(ApiError::invalid)?;
     Ok(Json(json!({ "channels": channels })))
 }

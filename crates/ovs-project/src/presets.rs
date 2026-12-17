@@ -99,7 +99,20 @@ pub fn preset_channels(kind: PresetKind, s: &PresetSettings, fps: f64) -> Result
             return Err(refuse(kind, "color must look like #rrggbb"));
         }
     }
+    let max_len = (4.0 * 3600.0 * fps).round() as i64;
+    if s.length > max_len {
+        return Err(refuse(
+            kind,
+            &format!(
+                "length must be at most 4 hours ({max_len} frames at {fps} fps), not {} frames",
+                s.length
+            ),
+        ));
+    }
+    let too_far = || refuse(kind, "at is too far from frame 0");
     let (at, len, strength) = (s.at, s.length, s.strength);
+    let end = at.checked_add(len).ok_or_else(too_far)?;
+    at.checked_sub(1).ok_or_else(too_far)?;
     let mut out = Channels::default();
     match kind {
         PresetKind::Shake => {
@@ -109,11 +122,11 @@ pub fn preset_channels(kind: PresetKind, s: &PresetSettings, fps: f64) -> Result
             let step = ((fps / speed).round() as i64).max(1);
             let mut frames = Vec::new();
             let mut f = at;
-            while f < at + len {
+            while f < end {
                 frames.push(f);
                 f += step;
             }
-            frames.push(at + len);
+            frames.push(end);
             let mut rng = Mulberry32(s.seed.unwrap_or(DEFAULT_SEED) as u32);
             let last = frames.len() - 1;
             let (mut xs, mut ys) = (Vec::new(), Vec::new());
@@ -134,14 +147,14 @@ pub fn preset_channels(kind: PresetKind, s: &PresetSettings, fps: f64) -> Result
         PresetKind::ZoomPunch => {
             in_range(kind, "strength", strength, 0.01, 2.0, "")?;
             // The peak is a quarter in, but never on or past the last frame; a 1-frame preset is one key.
-            let peak = (at + ((len as f64 / 4.0).round() as i64).max(1)).min(at + len - 1);
+            let peak = (at + ((len as f64 / 4.0).round() as i64).max(1)).min(end - 1);
             out.scale = Some(if len == 1 {
                 vec![key(at, 1.0, None)]
             } else {
                 vec![
                     key(at, 1.0, None),
                     key(peak, 1.0 + strength, Some(Ease::Out)),
-                    key(at + len, 1.0, None),
+                    key(end, 1.0, None),
                 ]
             });
         }
@@ -149,7 +162,7 @@ pub fn preset_channels(kind: PresetKind, s: &PresetSettings, fps: f64) -> Result
             in_range(kind, "strength", strength, -0.9, 2.0, "")?;
             out.scale = Some(vec![
                 key(at, 1.0, Some(Ease::InOut)),
-                key(at + len, 1.0 + strength, None),
+                key(end, 1.0 + strength, None),
             ]);
         }
         PresetKind::Flash => {
@@ -157,7 +170,7 @@ pub fn preset_channels(kind: PresetKind, s: &PresetSettings, fps: f64) -> Result
             out.wash = Some(vec![
                 key(at - 1, 0.0, Some(Ease::Hold)),
                 key(at, strength, Some(Ease::Out)),
-                key(at + len, 0.0, None),
+                key(end, 0.0, None),
             ]);
         }
     }
