@@ -509,6 +509,43 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub linked_to: Option<String>,
+    /// Clip speed (stage 2, [`crate::timemap`]): a number or keys in speed frames; negative plays backwards.
+    /// `speed`, `speed_from` and `duration` come together; `in`/`out` are then the source range the clip shows.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub speed: Option<Keyed>,
+    /// The source frame where the map starts (speed frame 0); reversed: the exclusive end of the range.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub speed_from: Option<i64>,
+    /// Speed frames before the clip's first frame (absent = 0; negative once a start is trimmed back out).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub speed_cut: Option<i64>,
+    /// The clip's length on the timeline, set with `speed`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub duration: Option<i64>,
+}
+
+impl ClipItem {
+    /// The clip's length on the timeline: its `duration` when it has speed, else its source range. TS `clipLength`.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> i64 {
+        self.duration.unwrap_or(self.out - self.r#in)
+    }
 }
 
 /// A clip's mask: a mask asset (white = keep) and how it is applied.
@@ -647,6 +684,9 @@ pub struct BlurItem {
 }
 
 /// A timeline item, tagged by `type`.
+// A clip is the largest item (its speed fields put it past clippy's line); boxing it would change every place that
+// builds or matches one, for a few hundred bytes per item.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Item {
@@ -725,7 +765,7 @@ impl Item {
     /// TS `itemEnd`: first frame after the item.
     pub fn end(&self) -> i64 {
         match self {
-            Item::Clip(i) => i.start + (i.out - i.r#in),
+            Item::Clip(i) => i.start + i.len(),
             Item::Sequence(i) => i.start + (i.out - i.r#in),
             Item::Scene(i) => i.start + i.duration,
             Item::Caption(i) => i.start + i.duration,
@@ -779,10 +819,51 @@ impl Schema for Item {
                         "Number must be less than or equal to 20",
                     );
                 }
+                let sp = join(path, "speed");
+                if let Some(s) = &c.speed {
+                    s.check(is, &sp, None, None);
+                }
+                if let Some(f) = c.speed_from {
+                    is.min(f, 0, &join(path, "speedFrom"));
+                }
+                if let Some(d) = c.duration {
+                    is.min(d, 1, &join(path, "duration"));
+                }
                 is.check(
                     c.out > c.r#in,
                     &join(path, "out"),
                     "clip out must be greater than in",
+                );
+                // As the TS refinement after `out > in`: speed's size, sign and span, and the fields that come
+                // together.
+                if let Some(s) = &c.speed {
+                    for (sub, message) in crate::timemap::speed_issues(s) {
+                        let p = if sub.is_empty() {
+                            sp.clone()
+                        } else {
+                            join(&sp, &sub)
+                        };
+                        is.check(false, &p, &message);
+                    }
+                }
+                if c.speed.is_some() || c.speed_from.is_some() || c.duration.is_some() {
+                    let fields = [
+                        ("speed", c.speed.is_some()),
+                        ("speedFrom", c.speed_from.is_some()),
+                        ("duration", c.duration.is_some()),
+                    ];
+                    for (name, set) in fields {
+                        is.check(
+                            set,
+                            &join(path, name),
+                            "speed, speedFrom and duration are set together",
+                        );
+                    }
+                }
+                is.check(
+                    c.speed_cut.is_none() || c.speed.is_some(),
+                    &join(path, "speedCut"),
+                    "speedCut needs speed",
                 );
             }
             Item::Scene(s) => {
@@ -1217,8 +1298,8 @@ pub struct CreateProjectOpts {
 
 /// A new project with one sequence ("Main") holding V1, A1 and CC tracks.
 /// The project file versions this OVS reads: 1 when the project uses nothing of stage 1 (keyed numbers, colour,
-/// effects, width/height scale, crop, anchor, flip, blend), so it stays byte-identical and opens in OVS 0.1.5 and
-/// older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save.
+/// effects, width/height scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS
+/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save.
 pub const SCHEMA_VERSIONS: [i64; 2] = [1, 2];
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
@@ -1253,6 +1334,10 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
                     || c.volume_db.is_keyed()
                     || c.color.is_some()
                     || c.effects.is_some()
+                    || c.speed.is_some()
+                    || c.speed_from.is_some()
+                    || c.speed_cut.is_some()
+                    || c.duration.is_some()
             }
             Item::Scene(s) => uses(&s.transform),
             _ => false,

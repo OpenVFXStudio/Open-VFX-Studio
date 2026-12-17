@@ -24,6 +24,7 @@ function checkShape(o: any, path = 'root'): void {
     'RationalTime.1': ['rate', 'value'],
     'TimeRange.1': ['start_time', 'duration'],
     'Marker.2': ['name', 'marked_range', 'color', 'metadata'],
+    'LinearTimeWarp.1': ['name', 'effect_name', 'time_scalar', 'metadata'],
   }
   expect(req[o.OTIO_SCHEMA], `${path}: unknown schema ${o.OTIO_SCHEMA}`).toBeDefined()
   for (const k of req[o.OTIO_SCHEMA]!) expect(o, `${path}.${k}`).toHaveProperty(k)
@@ -61,6 +62,21 @@ describe('toOtio', () => {
     const t: any = toOtio(project, sequences, sequence.id, { sceneFiles: {} })
     expect(t.tracks.children[0].children[0].metadata.ovs.volumeDb).toBe(-6)
   })
+  it('a constant speed is a LinearTimeWarp over (in, duration); a ramp keeps its fields in metadata.ovs', () => {
+    const { project, sequence, sequences, v1 } = setup()
+    const ramp = { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.5 }] }
+    v1.items.push({ ...clip('c1', 0, 10, 40), speed: 0.5, speedFrom: 10, duration: 60 } as Item, { ...clip('c2', 60, 0, 30), speed: ramp, speedFrom: 0, speedCut: 3, duration: 40 } as Item)
+    const t: any = toOtio(project, sequences, sequence.id, { sceneFiles: {} })
+    const [c1, c2] = t.tracks.children[0].children
+    expect([c1.source_range.start_time.value, c1.source_range.duration.value]).toEqual([10, 60])
+    expect(c1.effects).toEqual([{ OTIO_SCHEMA: 'LinearTimeWarp.1', name: '', effect_name: 'LinearTimeWarp', time_scalar: 0.5, metadata: {} }])
+    expect(c1.metadata.ovs).toEqual({ item: 'c1', volumeDb: 0 })
+    expect([c2.source_range.start_time.value, c2.source_range.duration.value]).toEqual([0, 40])
+    expect(c2.effects).toEqual([])
+    expect(c2.metadata.ovs).toEqual({ item: 'c2', volumeDb: 0, speed: ramp, speedFrom: 0, speedCut: 3 })
+    checkShape(t)
+  })
+
   it('adjacent clips have no gap; audio track is Audio; caption track is not a track', () => {
     const { project, sequence, sequences, v1, a1 } = setup()
     v1.items.push(clip('c1', 0, 0, 30), clip('c2', 30, 0, 30))

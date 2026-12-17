@@ -103,6 +103,10 @@ fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         mask: None,
         audio: None,
         linked_to: None,
+        speed: None,
+        speed_from: None,
+        speed_cut: None,
+        duration: None,
     })
 }
 

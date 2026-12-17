@@ -81,7 +81,7 @@ pub fn place_ops(st: &State, sequence: &str, placed: &[Placed]) -> Result<PlaceO
         .flat_map(|t| &t.items)
         .map(|it| {
             let len = match it {
-                Item::Clip(c) => c.out - c.r#in,
+                Item::Clip(c) => c.len(),
                 Item::Sequence(s) => s.out - s.r#in,
                 Item::Scene(s) => s.duration,
                 Item::Caption(c) => c.duration,

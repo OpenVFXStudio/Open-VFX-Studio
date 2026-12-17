@@ -521,3 +521,105 @@ fn schema_version_is_2_only_once_a_stage_1_field_is_used() {
         assert_eq!(schema_version([&seq_with(it.clone())]), 2, "{it}");
     }
 }
+
+// --- clip speed (stage 2) -------------------------------------------------------------------------------
+
+/// As packages/project/test/schema.test.ts `clip speed fields`: the zod-style issues of one clip.
+fn clip_issues(c: Value) -> Vec<String> {
+    match parse_json::<Item>(c) {
+        Ok(_) => Vec::new(),
+        Err(e) => e.0.split("; ").map(str::to_string).collect(),
+    }
+}
+
+#[test]
+fn a_clip_with_speed_round_trips_and_makes_schema_2() {
+    let c = clip_with(
+        json!({"speed": 0.5, "speedFrom": 0, "duration": 20}),
+        json!({}),
+    );
+    let seq = seq_with(c.clone());
+    let text = serde_json::to_string(&seq.tracks[0].items[0]).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), c);
+    assert!(
+        text.ends_with(r#""speed":0.5,"speedFrom":0,"duration":20}"#),
+        "{text}"
+    );
+    assert_eq!(schema_version([&seq]), 2);
+    assert_eq!(seq.tracks[0].items[0].end(), 20);
+    let ramp = clip_with(
+        json!({"speed": {"keys": [{"f": 0, "v": -1}, {"f": 9, "v": -0.25, "ease": "out"}]}, "speedFrom": 30,
+            "speedCut": -4, "duration": 50}),
+        json!({}),
+    );
+    let item = parse_json::<Item>(ramp.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&item).unwrap(), ramp);
+    assert_eq!(item.end(), 50);
+}
+
+#[test]
+fn a_clip_without_speed_keeps_schema_1_and_its_bytes() {
+    let c = clip_with(json!({}), json!({}));
+    let seq = seq_with(c.clone());
+    assert_eq!(schema_version([&seq]), 1);
+    let text = serde_json::to_string(&seq.tracks[0].items[0]).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), c);
+    for k in ["speed", "duration"] {
+        assert!(!text.contains(k), "{k} leaked into {text}");
+    }
+}
+
+#[test]
+fn refuses_speeds_out_of_range_a_ramp_across_0_and_fields_without_the_others() {
+    let range = "speed must be 0.1 to 16 in size (negative plays backwards)";
+    let sped = |speed: Value| {
+        clip_issues(clip_with(
+            json!({"speed": speed, "speedFrom": 0, "duration": 20}),
+            json!({}),
+        ))
+    };
+    assert!(sped(json!(0.5)).is_empty());
+    assert!(sped(json!(-16)).is_empty());
+    assert_eq!(sped(json!(20)), [format!("speed: {range}")]);
+    assert_eq!(sped(json!(0.05)), [format!("speed: {range}")]);
+    assert_eq!(sped(json!(0)), [format!("speed: {range}")]);
+    assert_eq!(
+        sped(json!({"keys": [{"f": 0, "v": 1}, {"f": 5, "v": 17}]})),
+        [format!("speed.keys.1.v: {range}")]
+    );
+    assert_eq!(
+        sped(json!({"keys": [{"f": 0, "v": 1}, {"f": 5, "v": -1}]})),
+        ["speed.keys: a speed ramp cannot cross 0"]
+    );
+    assert_eq!(
+        sped(json!({"keys": [{"f": 0, "v": 1}, {"f": 3_456_001, "v": 2}]})),
+        ["speed.keys: a speed ramp can span at most 3456000 frames (four hours at 240 fps)"]
+    );
+    assert!(!sped(json!({"keys": [{"f": 5, "v": 1}, {"f": 2, "v": 2}]})).is_empty());
+    let together = "speed, speedFrom and duration are set together";
+    assert_eq!(
+        clip_issues(clip_with(json!({"speed": 0.5, "speedFrom": 0}), json!({}))),
+        [format!("duration: {together}")]
+    );
+    assert_eq!(
+        clip_issues(clip_with(json!({"duration": 20}), json!({}))),
+        [
+            format!("speed: {together}"),
+            format!("speedFrom: {together}")
+        ]
+    );
+    assert_eq!(
+        clip_issues(clip_with(json!({"speedCut": 3}), json!({}))),
+        ["speedCut: speedCut needs speed"]
+    );
+    assert_eq!(
+        clip_issues(clip_with(
+            json!({"speed": 0.5, "speedFrom": -1, "duration": 0}),
+            json!({})
+        )),
+        [
+            "speedFrom: Number must be greater than or equal to 0",
+            "duration: Number must be greater than or equal to 1"
+        ]
+    );
+}

@@ -1,4 +1,4 @@
-//! Port of packages/project/test/otio.test.ts (6 cases).
+//! Port of packages/project/test/otio.test.ts (7 cases).
 use std::collections::HashMap;
 
 use ovs_project::{
@@ -111,6 +111,7 @@ fn check_shape(o: &Value, path: &str) {
         "RationalTime.1" => &["rate", "value"],
         "TimeRange.1" => &["start_time", "duration"],
         "Marker.2" => &["name", "marked_range", "color", "metadata"],
+        "LinearTimeWarp.1" => &["name", "effect_name", "time_scalar", "metadata"],
         other => panic!("{path}: unknown schema {other}"),
     };
     for k in req {
@@ -157,6 +158,42 @@ fn start_30_in_10_out_40_becomes_gap_30_then_clip_start_10_dur_30_at_rate_30() {
     assert_eq!(
         c["media_reference"]["target_url"],
         "file:///C:/proj/media/a.mp4"
+    );
+    check_shape(&t, "root");
+}
+
+#[test]
+fn a_constant_speed_is_a_linear_time_warp_over_in_duration_a_ramp_keeps_its_fields_in_metadata_ovs()
+{
+    let mut s = setup();
+    let ramp = json!({"keys": [{"f": 0, "v": 1}, {"f": 20, "v": 0.5}]});
+    let mut c1 = clip("c1", 0, 10, 40);
+    c1["speed"] = json!(0.5);
+    c1["speedFrom"] = json!(10);
+    c1["duration"] = json!(60);
+    let mut c2 = clip("c2", 60, 0, 30);
+    c2["speed"] = ramp.clone();
+    c2["speedFrom"] = json!(0);
+    c2["speedCut"] = json!(3);
+    c2["duration"] = json!(40);
+    s.push(s.v1, vec![c1, c2]);
+    let t = s.otio(&[], None).unwrap();
+    let kids = &t["tracks"]["children"][0]["children"];
+    let (c1, c2) = (&kids[0], &kids[1]);
+    assert_eq!(c1["source_range"]["start_time"]["value"], 10);
+    assert_eq!(c1["source_range"]["duration"]["value"], 60);
+    assert_eq!(
+        c1["effects"],
+        json!([{"OTIO_SCHEMA": "LinearTimeWarp.1", "name": "", "effect_name": "LinearTimeWarp", "time_scalar": 0.5,
+            "metadata": {}}])
+    );
+    assert_eq!(c1["metadata"]["ovs"], json!({"item": "c1", "volumeDb": 0}));
+    assert_eq!(c2["source_range"]["start_time"]["value"], 0);
+    assert_eq!(c2["source_range"]["duration"]["value"], 40);
+    assert_eq!(c2["effects"], json!([]));
+    assert_eq!(
+        c2["metadata"]["ovs"],
+        json!({"item": "c2", "volumeDb": 0, "speed": ramp, "speedFrom": 0, "speedCut": 3})
     );
     check_shape(&t, "root");
 }

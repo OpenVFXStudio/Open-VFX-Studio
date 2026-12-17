@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
 /**
@@ -122,8 +123,22 @@ export const ClipItemSchema = z
     audio: z.boolean().optional(),
     /** The item this one was made as a copy of (Subject on top). */
     linkedTo: z.string().optional(),
+    /** Clip speed (stage 2; timemap.ts): the speed (keys in speed frames), the source frame where the map starts,
+     *  the speed frames before the clip's first frame (absent = 0) and the clip's length on the timeline. `speed`,
+     *  `speedFrom` and `duration` come together; `in`/`out` are then the source range the clip shows. */
+    speed: keyedSchema().optional(),
+    speedFrom: frame.optional(),
+    speedCut: int.optional(),
+    duration: int.min(1).optional(),
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
+  .superRefine((c, ctx) => {
+    if (c.speed !== undefined) for (const i of speedIssues(c.speed)) ctx.addIssue({ code: 'custom', path: ['speed', ...i.path], message: i.message })
+    if (c.speed !== undefined || c.speedFrom !== undefined || c.duration !== undefined)
+      for (const k of ['speed', 'speedFrom', 'duration'] as const)
+        if (c[k] === undefined) ctx.addIssue({ code: 'custom', path: [k], message: 'speed, speedFrom and duration are set together' })
+    if (c.speedCut !== undefined && c.speed === undefined) ctx.addIssue({ code: 'custom', path: ['speedCut'], message: 'speedCut needs speed' })
+  })
 
 export const SceneItemSchema = z.object({
   ...itemBase,
@@ -273,8 +288,8 @@ export const StylePinSchema = z.object({
 export type StylePin = z.infer<typeof StylePinSchema>
 
 /** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
- *  scale, crop, anchor, flip, blend), so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when it does, so
- *  an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
+ *  scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when
+ *  it does, so an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
 export const SCHEMA_VERSIONS = [1, 2] as const
 
 export const ProjectSchema = z.object({
@@ -317,6 +332,7 @@ export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
     for (const track of seq.tracks) {
       for (const it of track.items) {
         if (it.type === 'clip' && (usesTransform(it.transform) || typeof it.volumeDb !== 'number' || it.color !== undefined || it.effects !== undefined)) return 2
+        if (it.type === 'clip' && (it.speed !== undefined || it.speedFrom !== undefined || it.speedCut !== undefined || it.duration !== undefined)) return 2
         if (it.type === 'scene' && usesTransform(it.transform)) return 2
       }
     }
@@ -327,6 +343,7 @@ export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
 export function itemEnd(item: Item): number {
   switch (item.type) {
     case 'clip':
+      return item.start + clipLength(item)
     case 'sequence':
       return item.start + (item.out - item.in)
     case 'scene':

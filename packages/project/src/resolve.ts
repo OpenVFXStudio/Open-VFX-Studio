@@ -1,6 +1,7 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
 import type { BlurRegion, Color, Item, PresetEffect, Project, Sequence, Transform } from './schema.js'
+import { clipLength } from './timemap.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
@@ -110,7 +111,7 @@ export function resolveTimeline(
     seq.tracks.forEach((track, ti) => {
       if (track.muted) return
       track.items.forEach((item, ii) => {
-        const len = item.type === 'clip' || item.type === 'sequence' ? item.out - item.in : item.duration
+        const len = item.type === 'clip' ? clipLength(item) : item.type === 'sequence' ? item.out - item.in : item.duration
         const s = item.start + shift
         const lo = Math.max(s, win.lo)
         const hi = Math.min(s + len, win.hi)

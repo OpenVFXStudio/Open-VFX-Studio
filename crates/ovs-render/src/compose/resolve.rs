@@ -210,7 +210,7 @@ impl Walker<'_> {
             }
             for (ii, item) in track.items.iter().enumerate() {
                 let len = match item {
-                    Item::Clip(c) => c.out - c.r#in,
+                    Item::Clip(c) => c.len(),
                     Item::Sequence(s) => s.out - s.r#in,
                     Item::Scene(s) => s.duration,
                     Item::Caption(c) => c.duration,

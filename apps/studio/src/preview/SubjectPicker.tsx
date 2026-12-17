@@ -7,6 +7,7 @@ import { getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { clipValuesAt } from '@ovs/project/values'
+import { clipLength } from '@ovs/project/timemap'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
 import { placeStyle } from './player'
 
@@ -58,7 +59,7 @@ export function SubjectPicker() {
   // Where the clip is on the frame it picks on (its values there, at the frame the core takes: clamped to the clip),
   // with its flips: the frame shown is placed as the preview draws the clip and where a click lands, as the core's
   // vfx::geometry maps it, so what is clicked is what is picked. Shown whole (no fade) and unblended.
-  const frame = placed ? Math.min(Math.max(Math.round(pick.atSec * project.fps), placed.start), placed.start + placed.out - placed.in - 1) : 0
+  const frame = placed ? Math.min(Math.max(Math.round(pick.atSec * project.fps), placed.start), placed.start + clipLength(placed) - 1) : 0
   const v = placed ? clipValuesAt(placed, frame) : null
   const flips = { ...(placed?.transform.flipX ? { flipX: true } : {}), ...(placed?.transform.flipY ? { flipY: true } : {}) }
   const at4 = v ? { ...v, opacity: 1, ...flips } : null

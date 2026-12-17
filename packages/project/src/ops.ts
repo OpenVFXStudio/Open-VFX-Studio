@@ -61,6 +61,11 @@ export type ItemPatch = Partial<{
   region: BlurRegion
   kind: BlurItem['kind']
   strength: number
+  /** A clip's speed fields (timemap.ts `withSpeed`); null removes one. */
+  speed: Keyed | null
+  speedFrom: number | null
+  speedCut: number | null
+  duration: number | null
 }>
 
 /** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). */

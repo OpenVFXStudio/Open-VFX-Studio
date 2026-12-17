@@ -2,7 +2,7 @@
 // timeline, also placed there, one after another from the drop point. The desktop shell says each file's path
 // (webUtils.getPathForFile); a browser has none, so a drop there does nothing.
 import { useEffect } from 'react'
-import type { Asset, Op, Sequence } from '@ovs/project'
+import { itemEnd, type Asset, type Op, type Sequence } from '@ovs/project'
 import { api, ApiError } from './api'
 import { t } from './i18n'
 import { addToTimelineOps } from './media'
@@ -45,7 +45,7 @@ export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at
       if (op.op === 'addItem') {
         const item = { ...op.item, id: `drop-${all.length}`, version: 1 } as Sequence['tracks'][number]['items'][number]
         tracks = tracks.map((tr) => (tr.id === op.track ? { ...tr, items: [...tr.items, item].sort((a, b) => a.start - b.start) } : tr))
-        at = (op.item as { start: number; out: number; in: number }).start + (op.item as { out: number }).out - (op.item as { in: number }).in
+        at = itemEnd(item)
       }
     }
     cur = { ...cur, tracks }

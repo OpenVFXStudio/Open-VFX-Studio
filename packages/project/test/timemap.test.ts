@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { valueAt, type Keyed } from '../src/keys.js'
-import { MAX_RAMP_SPAN, isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedDist, speedLength, timelineOfKey, type SpeedMap } from '../src/timemap.js'
+import type { ClipItem } from '../src/schema.js'
+import { MAX_RAMP_SPAN, clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedDist, speedLength, timelineOfKey, withShownRange, withSpeed, type SpeedMap } from '../src/timemap.js'
 
 const m = (speed: Keyed, from = 0, cut = 0): SpeedMap => ({ speed, from, cut })
 const shown = (map: SpeedMap, n: number) => Array.from({ length: n }, (_, t) => shownFrame(isReverse(map.speed), keyTime(map, t)))
@@ -68,5 +69,72 @@ describe('time map', () => {
     const long: Keyed = { keys: [{ f: 0, v: 1 }, { f: MAX_RAMP_SPAN + 1, v: 2 }] }
     expect(() => keyTime(m(long), 5)).toThrow(/at most .* frames/)
     expect(() => keyTime(m({ keys: [{ f: 0, v: 1 }, { f: MAX_RAMP_SPAN, v: 2 }] }), 5)).not.toThrow()
+  })
+})
+
+describe('clip speed', () => {
+  const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  const clip = (over: Partial<ClipItem> = {}): ClipItem => ({ type: 'clip', id: 'c1', start: 0, version: 1, asset: 'a1', in: 0, out: 30, volumeDb: 0, transform: T, ...over })
+  const speedFields = (c: ClipItem) => ({ speed: c.speed, speedFrom: c.speedFrom, speedCut: c.speedCut, duration: c.duration })
+
+  it('a clip without speed has no map and its source range as its length', () => {
+    expect(clipSpeedMap(clip())).toBeNull()
+    expect(clipLength(clip({ in: 5, out: 20 }))).toBe(15)
+    expect(withShownRange(clip({ in: 5, out: 20 }))).toEqual(clip({ in: 5, out: 20 }))
+  })
+  it('a clip with speed has its map (cut absent = 0) and its duration as its length', () => {
+    const c = clip({ speed: 0.5, speedFrom: 4, duration: 60 })
+    expect(clipSpeedMap(c)).toEqual({ speed: 0.5, from: 4, cut: 0 })
+    expect(clipSpeedMap({ ...c, speedCut: -3 })).toEqual({ speed: 0.5, from: 4, cut: -3 })
+    expect(clipLength(c)).toBe(60)
+    expect(withShownRange({ ...c, in: 0, out: 1 })).toEqual({ ...c, in: 4, out: 34 })
+  })
+  it('half speed doubles the length and keeps the range', () => {
+    const c = withSpeed(clip(), 0.5, null)
+    expect(c).toEqual({ ...clip(), speed: 0.5, speedFrom: 0, duration: 60 })
+    expect('speedCut' in c).toBe(false)
+  })
+  it('withSpeed stops at the room', () => {
+    expect(withSpeed(clip(), 0.5, 40)).toEqual({ ...clip(), speed: 0.5, speedFrom: 0, duration: 40, in: 0, out: 20 })
+  })
+  it('reverse starts its map at the end of the range', () => {
+    expect(withSpeed(clip({ in: 10, out: 20 }), -1, null)).toEqual({ ...clip({ in: 10, out: 20 }), speed: -1, speedFrom: 20, duration: 10 })
+  })
+  it('fast speed drops the frames it never shows', () => {
+    expect(withSpeed(clip({ out: 11 }), 3, null)).toMatchObject({ duration: 4, in: 0, out: 10 })
+    expect(withSpeed(clip({ out: 11 }), 2, null)).toMatchObject({ duration: 6, in: 0, out: 11 })
+  })
+  it('back to a plain 100 % removes all four fields', () => {
+    const slow = withSpeed(clip(), 0.5, null)
+    expect(slow.duration).toBe(60)
+    const back = withSpeed({ ...slow, speedCut: 4 }, 1, null)
+    expect(back).toEqual(clip())
+    expect(Object.keys(back)).toEqual(Object.keys(clip()))
+  })
+  it('a key edit on a ramp keeps speedFrom and speedCut', () => {
+    const ramp = { keys: [{ f: 0, v: 1 }, { f: 40, v: 0.5 }] }
+    const c = clip({ in: 12, out: 30, speed: ramp, speedFrom: 2, speedCut: 10, duration: 24 })
+    const edited = withSpeed(c, { keys: [{ f: 0, v: 1 }, { f: 40, v: 0.25 }] }, null)
+    expect(speedFields(edited)).toMatchObject({ speedFrom: 2, speedCut: 10, speed: { keys: [{ f: 0, v: 1 }, { f: 40, v: 0.25 }] } })
+    const map = clipSpeedMap(edited)!
+    expect(edited.duration).toBe(speedLength(map, 18))
+    expect(withShownRange(edited)).toEqual(edited)
+  })
+  it('switching direction starts the map again and moves keys by -speedCut', () => {
+    const c = clip({ in: 12, out: 30, speed: { keys: [{ f: 10, v: 1 }, { f: 40, v: 0.5 }] }, speedFrom: 2, speedCut: 10, duration: 24 })
+    const rev = withSpeed(c, { keys: [{ f: 10, v: -1 }, { f: 40, v: -0.5 }] }, null)
+    expect(rev.speed).toEqual({ keys: [{ f: 0, v: -1 }, { f: 30, v: -0.5 }] })
+    expect(rev.speedFrom).toBe(30)
+    expect('speedCut' in rev).toBe(false)
+    expect(withShownRange(rev)).toEqual(rev)
+  })
+  it('a constant speed after a start trim starts the map again at in (the first frame stays)', () => {
+    const trimmed = clip({ in: 5, out: 30, speed: 0.5, speedFrom: 0, speedCut: 10, duration: 50 })
+    expect(withSpeed(trimmed, 0.25, null)).toEqual({ ...clip({ in: 5, out: 30 }), speed: 0.25, speedFrom: 5, duration: 100 })
+  })
+  it('refuses a speed the schema refuses', () => {
+    expect(() => withSpeed(clip(), 0, null)).toThrow(/0.1 to 16/)
+    expect(() => withSpeed(clip(), { keys: [{ f: 0, v: 1 }, { f: 5, v: -1 }] }, null)).toThrow(/cannot cross 0/)
+    expect(() => withSpeed(clip(), { keys: [{ f: 5, v: 1 }, { f: 2, v: 2 }] }, null)).toThrow(/must be in order/)
   })
 })

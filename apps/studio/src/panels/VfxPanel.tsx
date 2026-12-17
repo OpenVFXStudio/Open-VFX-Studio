@@ -8,7 +8,7 @@ import { displayName } from '../media'
 import { agentBusy, HUMAN, useStudio, type FrameBox } from '../store'
 import { cropStyle, removeTarget, startPick } from '../vfx'
 import { addBlurOps, middleRegion } from '../blur'
-import type { BlurItem } from '@ovs/project'
+import { clipLength, type BlurItem } from '@ovs/project'
 import { EmptyState } from './EmptyState'
 import { Thumb } from './MediaPanel'
 
@@ -244,7 +244,7 @@ export function VfxPanel() {
 
   /** A blur item over the clip's time, in the middle of the frame; selected, so the preview shows its box. */
   function hideArea(kind: BlurItem['kind']) {
-    const { ops, id } = addBlurOps(s.currentSequence ?? '', seq?.tracks ?? [], { start: clip.start, duration: clip.out - clip.in }, middleRegion(project), kind, 'Blur')
+    const { ops, id } = addBlurOps(s.currentSequence ?? '', seq?.tracks ?? [], { start: clip.start, duration: clipLength(clip) }, middleRegion(project), kind, 'Blur')
     void s.applyLocal(ops)
     s.setSelection([id])
   }

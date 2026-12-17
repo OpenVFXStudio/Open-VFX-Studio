@@ -4,8 +4,9 @@
 // order, and both are pinned by conformance/keys/timemap.json. Only + - * / and floor/ceil/abs are used (no pow, sin or
 // exp), and a ramp is a per-frame sum, never an integral. See "Clip speed" in the stage 2 spec and plan, in
 // Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design, 2026-12-17-clip-speed).
-// Runtime imports: keys.ts only.
+// Runtime imports: keys.ts only (schema.ts for types).
 import { isKeyed, valueAt, type Key, type Keyed } from './keys.js'
+import type { ClipItem } from './schema.js'
 
 export const SPEED_MIN = 0.1
 export const SPEED_MAX = 16
@@ -133,4 +134,89 @@ export function timelineOfKey(map: SpeedMap, len: number, f: number): number | n
     else lo = mid + 1
   }
   return lo
+}
+
+export const SPEED_RANGE_MESSAGE = `speed must be ${SPEED_MIN} to ${SPEED_MAX} in size (negative plays backwards)`
+
+/** Why a speed cannot be used, as zod-style issues under the clip's `speed` (`path` relative to it): a size outside
+ *  SPEED_MIN..SPEED_MAX, a ramp across 0, a ramp longer than MAX_RAMP_SPAN (so a checked clip's map never throws).
+ *  Keyed's own checks (keys non-empty, frames strictly increasing) are not repeated. The Rust `speed_issues`. */
+export function speedIssues(speed: Keyed): { path: (string | number)[]; message: string }[] {
+  const out: { path: (string | number)[]; message: string }[] = []
+  const ok = (v: number): boolean => Math.abs(v) >= SPEED_MIN && Math.abs(v) <= SPEED_MAX
+  if (!isKeyed(speed)) {
+    if (!ok(speed)) out.push({ path: [], message: SPEED_RANGE_MESSAGE })
+    return out
+  }
+  const keys = speed.keys
+  keys.forEach((k, i) => {
+    if (!ok(k.v)) out.push({ path: ['keys', i, 'v'], message: SPEED_RANGE_MESSAGE })
+  })
+  if (keys.some((k) => k.v > 0) && keys.some((k) => k.v < 0)) out.push({ path: ['keys'], message: 'a speed ramp cannot cross 0' })
+  const first = keys[0]
+  const last = keys[keys.length - 1]
+  if (first !== undefined && last !== undefined && last.f - first.f > MAX_RAMP_SPAN)
+    out.push({ path: ['keys'], message: `a speed ramp can span at most ${MAX_RAMP_SPAN} frames (four hours at 240 fps)` })
+  return out
+}
+
+/** A clip's time map (`speedCut` absent = 0), or null for a clip without speed. */
+export function clipSpeedMap(c: ClipItem): SpeedMap | null {
+  if (c.speed === undefined || c.speedFrom === undefined) return null
+  return { speed: c.speed, from: c.speedFrom, cut: c.speedCut ?? 0 }
+}
+
+/** A clip's length on the timeline: its `duration` when it has speed, else its source range. */
+export function clipLength(c: ClipItem): number {
+  return c.duration ?? c.out - c.in
+}
+
+/** The clip with `in`/`out` set to the source range its map shows; a clip without speed (or with a map the schema
+ *  refuses) comes back unchanged. */
+export function withShownRange(c: ClipItem): ClipItem {
+  const map = clipSpeedMap(c)
+  if (map === null) return c
+  let range: { in: number; out: number }
+  try {
+    range = shownRange(map, clipLength(c))
+  } catch {
+    return c
+  }
+  return { ...c, in: range.in, out: range.out }
+}
+
+/** The clip without its four speed fields. */
+function withoutSpeed(c: ClipItem): ClipItem {
+  const { speed: _speed, speedFrom: _from, speedCut: _cut, duration: _duration, ...rest } = c
+  return rest
+}
+
+/** The clip at a new speed (`room`: frames from `c.start` to the next item on its track, null for none). Its length
+ *  becomes what passes its source range (`out - in`) at that speed, cut to the room; `in`/`out` become the range it
+ *  shows (a fast speed drops frames it never shows, and they do not come back). A keyed speed in the same direction
+ *  keeps the map's start (`speedFrom`, `speedCut`), so editing a ramp key does not move the picture. A constant speed,
+ *  a first speed or a switch of direction starts the map again at the range (`speedFrom` = `in`, or `out` when
+ *  reversed), its keys moved by the old `-speedCut` so they stay on their timeline frames. A plain 1 removes all four
+ *  fields. Throws for a speed the schema refuses. See "Calls made in this plan" in Open-VFX-Studio-dev
+ *  (plans/2026-12-17-clip-speed). The Rust `ClipItem::with_speed`. */
+export function withSpeed(c: ClipItem, speed: Keyed, room: number | null): ClipItem {
+  const bad = speedIssues(speed)
+  if (bad.length > 0) throw new Error(bad.map((i) => i.message).join('; '))
+  if (isKeyed(speed) && speed.keys.length === 0) throw new Error('a speed ramp needs at least one key')
+  const frames = c.out - c.in
+  const fit = (len: number): number => Math.max(1, room === null ? len : Math.min(len, room))
+  const plain = withoutSpeed(c)
+  if (!isKeyed(speed) && speed === 1) return { ...plain, out: plain.in + fit(frames) }
+  const old = clipSpeedMap(c)
+  const rev = isReverse(speed)
+  let map: SpeedMap
+  if (old !== null && isKeyed(speed) && isReverse(old.speed) === rev) map = { speed, from: old.from, cut: old.cut }
+  else {
+    const cut = old?.cut ?? 0
+    const moved = isKeyed(speed) && cut !== 0 ? { keys: speed.keys.map((k) => ({ ...k, f: k.f - cut })) } : speed
+    map = { speed: moved, from: rev ? c.out : c.in, cut: 0 }
+  }
+  const duration = fit(speedLength(map, frames))
+  const range = shownRange(map, duration)
+  return { ...plain, in: range.in, out: range.out, speed: map.speed, speedFrom: map.from, ...(map.cut !== 0 ? { speedCut: map.cut } : {}), duration }
 }

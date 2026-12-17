@@ -126,7 +126,7 @@ fn timeline(state: &ovs_project::State) -> Value {
                             .and_then(|a| a.src_fps)
                             .filter(|f| *f > 0.0)
                             .unwrap_or(project.fps);
-                        clip_secs.push((c.out - c.r#in).max(0) as f64 / fps);
+                        clip_secs.push(c.len().max(0) as f64 / fps);
                     }
                     Item::Scene(s) => {
                         scenes += 1;

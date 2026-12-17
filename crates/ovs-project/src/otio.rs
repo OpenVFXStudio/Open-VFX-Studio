@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use crate::keys::Keyed;
 use crate::ops::State;
-use crate::schema::{Item, MarkerKind, Sequence, Track, TrackKind};
+use crate::schema::{ClipItem, Item, MarkerKind, Sequence, Track, TrackKind};
 
 #[derive(Debug, Clone, Default)]
 pub struct OtioOptions {
@@ -106,6 +107,26 @@ fn reference(target: &str, available: Value) -> Value {
     json!({ "OTIO_SCHEMA": "ExternalReference.1", "name": "", "target_url": file_url(target), "available_range": available, "metadata": {} })
 }
 
+/// A clip's speed in OTIO, as (effects, fields for `metadata.ovs`): a constant speed is a LinearTimeWarp; a ramp has
+/// no OTIO form, so its fields stay in `metadata.ovs`. TS `speedOf`; see "Calls made in this plan" in
+/// Open-VFX-Studio-dev (plans/2026-12-17-clip-speed).
+fn speed_of(c: &ClipItem) -> (Value, Vec<(&'static str, Value)>) {
+    match &c.speed {
+        None => (json!([]), Vec::new()),
+        Some(Keyed::Num(s)) => (
+            json!([{ "OTIO_SCHEMA": "LinearTimeWarp.1", "name": "", "effect_name": "LinearTimeWarp", "time_scalar": num(*s), "metadata": {} }]),
+            Vec::new(),
+        ),
+        Some(ramp) => {
+            let mut ovs = vec![("speed", json!(ramp)), ("speedFrom", json!(c.speed_from))];
+            if let Some(cut) = c.speed_cut {
+                ovs.push(("speedCut", json!(cut)));
+            }
+            (json!([]), ovs)
+        }
+    }
+}
+
 fn last_segment(p: &str) -> String {
     slashes(p).rsplit('/').next().unwrap_or("").to_string()
 }
@@ -190,7 +211,12 @@ impl Ctx<'_> {
                 } else {
                     Value::Null
                 };
-                json!({ "OTIO_SCHEMA": "Clip.1", "name": last_segment(&asset.path), "source_range": tr(c.r#in, c.out - c.r#in, rate), "media_reference": reference(&p, avail), "effects": [], "markers": [], "enabled": true, "metadata": { "ovs": { "item": c.id, "volumeDb": num(c.volume_db.value()) } } })
+                let (effects, speed) = speed_of(c);
+                let mut ovs = json!({ "item": c.id, "volumeDb": num(c.volume_db.value()) });
+                for (k, v) in speed {
+                    ovs[k] = v;
+                }
+                json!({ "OTIO_SCHEMA": "Clip.1", "name": last_segment(&asset.path), "source_range": tr(c.r#in, c.len(), rate), "media_reference": reference(&p, avail), "effects": effects, "markers": [], "enabled": true, "metadata": { "ovs": ovs } })
             }
             Item::Scene(s) => {
                 let Some(file) = self

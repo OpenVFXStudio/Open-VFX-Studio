@@ -117,7 +117,7 @@ impl Found {
     /// The timeline frame of a timeline time on this clip (clamped to the clip); none = its middle.
     fn frame_at(&self, at_sec: Option<f64>) -> i64 {
         let c = &self.clip;
-        let len = c.out - c.r#in;
+        let len = c.len();
         let frame = at_sec
             .map(|s| (s * self.fps).round() as i64)
             .unwrap_or(c.start + len / 2);

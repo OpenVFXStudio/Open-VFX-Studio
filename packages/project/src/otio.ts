@@ -1,7 +1,8 @@
 // OpenTimelineIO export (pure, browser-safe: no node imports). Schema names follow OTIO's JSON serialization;
 // markers use Marker.2 (current OTIO). Times are RationalTime at the project fps.
-import { plainValue } from './keys.js'
-import { itemEnd, type Item, type Project, type Sequence, type Track } from './schema.js'
+import { isKeyed, plainValue } from './keys.js'
+import { itemEnd, type ClipItem, type Item, type Project, type Sequence, type Track } from './schema.js'
+import { clipLength } from './timemap.js'
 
 export type OtioOptions = {
   /** Rendered .mov per scene: keyed by scene item id (preferred) or by scene src. Absolute paths or URLs. */
@@ -37,6 +38,14 @@ function reference(target: string, available: Json | null): Json {
   return { OTIO_SCHEMA: 'ExternalReference.1', name: '', target_url: fileUrl(target), available_range: available, metadata: {} }
 }
 
+/** A clip's speed in OTIO: a constant speed is a LinearTimeWarp; a ramp has no OTIO form, so its fields stay in
+ *  `metadata.ovs`. See "Calls made in this plan" in Open-VFX-Studio-dev (plans/2026-12-17-clip-speed). */
+function speedOf(c: ClipItem): { effects: Json[]; ovs: Json } {
+  if (c.speed === undefined) return { effects: [], ovs: {} }
+  if (!isKeyed(c.speed)) return { effects: [{ OTIO_SCHEMA: 'LinearTimeWarp.1', name: '', effect_name: 'LinearTimeWarp', time_scalar: c.speed, metadata: {} }], ovs: {} }
+  return { effects: [], ovs: { speed: c.speed, speedFrom: c.speedFrom, ...(c.speedCut !== undefined ? { speedCut: c.speedCut } : {}) } }
+}
+
 function sequenceMarkers(seq: Sequence, rate: number): Json[] {
   const out: Json[] = seq.markers.map((m) => marker(m.label, m.at, 0, rate, m.kind === 'chapter' ? 'GREEN' : 'RED', m.kind))
   for (const t of seq.tracks) {
@@ -66,7 +75,8 @@ function itemOf(project: Project, sequences: Map<string, Sequence>, item: Item, 
       const p = isAbs(asset.path) || isUrl(asset.path) || !opts.projectDir ? asset.path : slashes(opts.projectDir).replace(/[/]+$/, '') + '/' + slashes(asset.path)
       if (asset.durationFrames > 0 && item.out > asset.durationFrames) throw new Error(`clip ${item.id} out (${item.out}) exceeds asset ${item.asset} length (${asset.durationFrames})`)
       const avail = asset.durationFrames > 0 ? tr(0, asset.durationFrames, rate) : null
-      return { OTIO_SCHEMA: 'Clip.1', name: slashes(asset.path).split('/').pop() ?? item.id, source_range: tr(item.in, item.out - item.in, rate), media_reference: reference(p, avail), ...base, metadata: { ovs: { item: item.id, volumeDb: plainValue(item.volumeDb) } } }
+      const speed = speedOf(item)
+      return { OTIO_SCHEMA: 'Clip.1', name: slashes(asset.path).split('/').pop() ?? item.id, source_range: tr(item.in, clipLength(item), rate), media_reference: reference(p, avail), ...base, effects: speed.effects, metadata: { ovs: { item: item.id, volumeDb: plainValue(item.volumeDb), ...speed.ovs } } }
     }
     case 'scene': {
       const file = opts.sceneFiles[item.id] ?? opts.sceneFiles[item.src]

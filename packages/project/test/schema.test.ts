@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ProjectSchema, SequenceSchema, createProject, itemEnd, newId, schemaVersion } from '../src/index.js'
+import { ClipItemSchema, ProjectSchema, SequenceSchema, createProject, itemEnd, newId, schemaVersion } from '../src/index.js'
 
 describe('createProject', () => {
   it('builds a default project with one sequence and three tracks', () => {
@@ -221,5 +221,51 @@ describe('schema version', () => {
       scene({ flipX: true }),
     ]
     for (const it of uses) expect(schemaVersion([seq(it)]), JSON.stringify(it)).toBe(2)
+  })
+})
+
+describe('clip speed fields', () => {
+  const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  // In the order the schema writes, so the written text can be compared.
+  const clip = (over: Record<string, unknown> = {}) => ({ id: 'c1', start: 0, version: 1, type: 'clip', asset: 'a1', in: 0, out: 30, volumeDb: 0, transform: T, ...over })
+  const issues = (c: unknown): string[] => {
+    const r = ClipItemSchema.safeParse(c)
+    return r.success ? [] : r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`)
+  }
+
+  it('a clip with speed round-trips and makes schema 2', () => {
+    const c = clip({ speed: 0.5, speedFrom: 0, duration: 20 })
+    const { sequence } = createProject('Demo')
+    const seq = SequenceSchema.parse({ ...sequence, tracks: [{ ...sequence.tracks[0]!, items: [c] }] })
+    expect(JSON.stringify(seq.tracks[0]!.items[0])).toBe(JSON.stringify(c))
+    expect(schemaVersion([seq])).toBe(2)
+    const ramp = clip({ speed: { keys: [{ f: 0, v: -1 }, { f: 9, v: -0.25, ease: 'out' }] }, speedFrom: 30, speedCut: -4, duration: 50 })
+    expect(JSON.stringify(ClipItemSchema.parse(ramp))).toBe(JSON.stringify(ramp))
+    expect(itemEnd(ClipItemSchema.parse(c))).toBe(20)
+  })
+
+  it('a project without speed keeps schema 1 and its bytes', () => {
+    const { sequence } = createProject('Demo')
+    const seq = SequenceSchema.parse({ ...sequence, tracks: [{ ...sequence.tracks[0]!, items: [clip()] }] })
+    expect(schemaVersion([seq])).toBe(1)
+    expect(JSON.stringify(seq.tracks[0]!.items[0])).toBe(JSON.stringify(clip()))
+  })
+
+  it('refuses speeds out of range, a ramp across 0, and fields without the others', () => {
+    const range = 'speed must be 0.1 to 16 in size (negative plays backwards)'
+    const sped = (speed: unknown) => clip({ speed, speedFrom: 0, duration: 20 })
+    expect(issues(sped(0.5))).toEqual([])
+    expect(issues(sped(-16))).toEqual([])
+    expect(issues(sped(20))).toEqual([`speed: ${range}`])
+    expect(issues(sped(0.05))).toEqual([`speed: ${range}`])
+    expect(issues(sped(0))).toEqual([`speed: ${range}`])
+    expect(issues(sped({ keys: [{ f: 0, v: 1 }, { f: 5, v: 17 }] }))).toEqual([`speed.keys.1.v: ${range}`])
+    expect(issues(sped({ keys: [{ f: 0, v: 1 }, { f: 5, v: -1 }] }))).toEqual(['speed.keys: a speed ramp cannot cross 0'])
+    expect(issues(sped({ keys: [{ f: 0, v: 1 }, { f: 3456001, v: 2 }] }))).toEqual(['speed.keys: a speed ramp can span at most 3456000 frames (four hours at 240 fps)'])
+    expect(issues(sped({ keys: [{ f: 5, v: 1 }, { f: 2, v: 2 }] }))).not.toEqual([])
+    expect(issues(clip({ speed: 0.5, speedFrom: 0 }))).toEqual(['duration: speed, speedFrom and duration are set together'])
+    expect(issues(clip({ duration: 20 }))).toEqual(['speed: speed, speedFrom and duration are set together', 'speedFrom: speed, speedFrom and duration are set together'])
+    expect(issues(clip({ speedCut: 3 }))).toEqual(['speedCut: speedCut needs speed'])
+    expect(issues(clip({ speed: 0.5, speedFrom: -1, duration: 0 }))).toEqual(['speedFrom: Number must be greater than or equal to 0', 'duration: Number must be greater than or equal to 1'])
   })
 })
