@@ -55,6 +55,12 @@ describe('toOtio', () => {
     checkShape(t)
   })
 
+  it('a keyed volume is written as its first value, a number', () => {
+    const { project, sequence, sequences, v1 } = setup()
+    v1.items.push({ ...clip('c1', 0, 0, 30), volumeDb: { keys: [{ f: 0, v: -6 }, { f: 10, v: 0 }] } } as Item)
+    const t: any = toOtio(project, sequences, sequence.id, { sceneFiles: {} })
+    expect(t.tracks.children[0].children[0].metadata.ovs.volumeDb).toBe(-6)
+  })
   it('adjacent clips have no gap; audio track is Audio; caption track is not a track', () => {
     const { project, sequence, sequences, v1, a1 } = setup()
     v1.items.push(clip('c1', 0, 0, 30), clip('c2', 30, 0, 30))

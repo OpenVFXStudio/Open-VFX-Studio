@@ -1,5 +1,6 @@
 // OpenTimelineIO export (pure, browser-safe: no node imports). Schema names follow OTIO's JSON serialization;
 // markers use Marker.2 (current OTIO). Times are RationalTime at the project fps.
+import { plainValue } from './keys.js'
 import { itemEnd, type Item, type Project, type Sequence, type Track } from './schema.js'
 
 export type OtioOptions = {
@@ -65,7 +66,7 @@ function itemOf(project: Project, sequences: Map<string, Sequence>, item: Item, 
       const p = isAbs(asset.path) || isUrl(asset.path) || !opts.projectDir ? asset.path : slashes(opts.projectDir).replace(/[/]+$/, '') + '/' + slashes(asset.path)
       if (asset.durationFrames > 0 && item.out > asset.durationFrames) throw new Error(`clip ${item.id} out (${item.out}) exceeds asset ${item.asset} length (${asset.durationFrames})`)
       const avail = asset.durationFrames > 0 ? tr(0, asset.durationFrames, rate) : null
-      return { OTIO_SCHEMA: 'Clip.1', name: slashes(asset.path).split('/').pop() ?? item.id, source_range: tr(item.in, item.out - item.in, rate), media_reference: reference(p, avail), ...base, metadata: { ovs: { item: item.id, volumeDb: item.volumeDb } } }
+      return { OTIO_SCHEMA: 'Clip.1', name: slashes(asset.path).split('/').pop() ?? item.id, source_range: tr(item.in, item.out - item.in, rate), media_reference: reference(p, avail), ...base, metadata: { ovs: { item: item.id, volumeDb: plainValue(item.volumeDb) } } }
     }
     case 'scene': {
       const file = opts.sceneFiles[item.id] ?? opts.sceneFiles[item.src]

@@ -1,5 +1,5 @@
 // Hand-edit logic for the timeline: pure op builders, drag locking and undo/redo. No DOM here.
-import { itemEnd, type Actor, type Item, type Op, type Track } from '@ovs/project'
+import { isKeyed, itemEnd, type Actor, type Item, type Op, type Track } from '@ovs/project'
 import type { Api } from '../api'
 import { ApiError } from '../api'
 import type { HistoryEntry } from '../store'
@@ -71,10 +71,10 @@ export function deleteOps(sequence: string, tracks: readonly Track[], selection:
   return selectedItems(tracks, selection).map((it): Op => ({ op: 'deleteItem', sequence, item: it.id, expect: it.version }))
 }
 
-/** Volume slider: only clips carry volumeDb. */
+/** Volume slider: only clips carry volumeDb; a keyed volume is left alone (the slider would flatten its keys). */
 export function volumeOps(sequence: string, tracks: readonly Track[], selection: readonly string[], volumeDb: number): Op[] {
   return selectedItems(tracks, selection)
-    .filter((it) => it.type === 'clip')
+    .filter((it) => it.type === 'clip' && !isKeyed(it.volumeDb))
     .map((it): Op => ({ op: 'setItem', sequence, item: it.id, patch: { volumeDb }, expect: it.version }))
 }
 

@@ -105,6 +105,12 @@ describe('keyboard / popover op builders', () => {
     const t = [track('t1', [clip('c1', 0, 100, 2), { id: 'cap', type: 'caption', start: 0, version: 1, duration: 10, text: 'x', style: 'default' }])]
     expect(volumeOps(SEQ, t, ['c1', 'cap'], -6)).toEqual([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 }, expect: 2 }])
   })
+  it('leaves the volume of a keyed clip untouched', () => {
+    const keyed = { ...clip('k', 0, 100, 3), volumeDb: { keys: [{ f: 0, v: -6 }, { f: 10, v: 0 }] } } as Item
+    const t = [track('t1', [clip('c1', 0, 100, 2), keyed])]
+    expect(volumeOps(SEQ, t, ['c1', 'k'], -3).map((o) => (o as { item: string }).item)).toEqual(['c1'])
+    expect(volumeOps(SEQ, t, ['k'], -3)).toEqual([])
+  })
   it('only allows dropping on a compatible track kind (R16)', () => {
     expect(canDropOn(clip('c', 0), 'audio')).toBe(true)
     expect(canDropOn(clip('c', 0), 'caption')).toBe(false)

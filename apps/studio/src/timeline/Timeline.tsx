@@ -1,6 +1,6 @@
 // Canvas timeline: draws the visible window, hit-tests pointer input and turns hand edits into ops (applyLocal).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { itemEnd, plainValue, type Track } from '@ovs/project'
+import { isKeyed, itemEnd, plainValue, type Track } from '@ovs/project'
 import { api, assetUrl, getMediaToken, mediaUrl } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
@@ -372,12 +372,13 @@ export function Timeline() {
     return tracks.flatMap((t) => t.items).filter((i) => want.has(i.id) && i.type === 'clip')
   }, [tracks, selection])
   const volume = selectedClips[0]?.type === 'clip' ? plainValue(selectedClips[0].volumeDb) : 0
+  const volumeKeyed = selectedClips.some((c) => c.type === 'clip' && isKeyed(c.volumeDb))
   const [draftVolume, setDraftVolume] = useState<number | null>(null)
   // While an agent works, the slider waits with the other edits.
   const held = useStudio(agentBusy)
   const commitVolume = (db: number) => {
     setDraftVolume(null)
-    if (db === volume) return
+    if (volumeKeyed || db === volume) return
     const ops = volumeOps(sequence?.id ?? '', tracks, selection, db)
     if (ops.length) void useStudio.getState().applyLocal(ops)
   }
@@ -461,7 +462,7 @@ export function Timeline() {
                 step={0.5}
                 value={draftVolume ?? volume}
                 data-testid="volume-slider"
-                disabled={held}
+                disabled={held || volumeKeyed}
                 onChange={(e) => setDraftVolume(Number(e.target.value))}
                 onPointerUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
                 onKeyUp={(e) => commitVolume(Number((e.target as HTMLInputElement).value))}
