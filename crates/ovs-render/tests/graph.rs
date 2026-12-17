@@ -988,9 +988,64 @@ fn chain_filters(filter: &str, idx: usize) -> Vec<String> {
     split_unescaped(&body, ',')
 }
 
-/// The sendcmd text of the layer whose chain ends in `[l{idx}]`, unescaped, if it has one.
+/// The sendcmd text of the layer whose chain ends in `[l{idx}]`, unescaped, if it has one: its chain's commands and its
+/// overlay's (which ride on the overlay's generated input: `[vc{idx}]`, `[c{idx}]` or `[k{idx}]`, see
+/// [`overlay_sendcmd_of`]), merged into one text by time, the overlay's last in each interval.
 fn sendcmd_of(filter: &str, idx: usize) -> Option<String> {
-    chain_filters(filter, idx)
+    let own = chain_filters(filter, idx)
+        .into_iter()
+        .find_map(|f| f.strip_prefix("sendcmd=c=").map(|c| unescape(&unescape(c))));
+    let parse = |t: &str| -> Vec<(String, String)> {
+        t.split(';')
+            .map(|i| {
+                let (at, rest) = i.split_once(' ').unwrap();
+                (at.to_string(), rest.to_string())
+            })
+            .collect()
+    };
+    let mut merged = own.as_deref().map(parse).unwrap_or_default();
+    for (at, rest) in overlay_sendcmd_of(filter, idx)
+        .as_deref()
+        .map(parse)
+        .unwrap_or_default()
+    {
+        match merged.iter_mut().find(|(t, _)| *t == at) {
+            Some((_, r)) => *r = format!("{r}, {rest}"),
+            None => merged.push((at, rest)),
+        }
+    }
+    merged.sort_by(|a, b| {
+        a.0.parse::<f64>()
+            .unwrap()
+            .total_cmp(&b.0.parse::<f64>().unwrap())
+    });
+    (!merged.is_empty()).then(|| {
+        merged
+            .into_iter()
+            .map(|(t, r)| format!("{t} {r}"))
+            .collect::<Vec<_>>()
+            .join(";")
+    })
+}
+
+/// The sendcmd text on the generated input of layer `idx`'s overlay (the black base, its canvas or its blend canvas),
+/// unescaped, if it has one.
+fn overlay_sendcmd_of(filter: &str, idx: usize) -> Option<String> {
+    let labels = [
+        format!("[vc{idx}]"),
+        format!("[c{idx}]"),
+        format!("[k{idx}]"),
+    ];
+    let part = split_unescaped(filter, ';').into_iter().find_map(|p| {
+        let l = labels.iter().find(|l| p.ends_with(l.as_str()))?;
+        Some(p[..p.len() - l.len()].to_string())
+    })?;
+    // Without its input label (`[v0]`), if it has one.
+    let body = match part.strip_prefix('[') {
+        Some(r) => r.split_once(']').unwrap().1.to_string(),
+        None => part,
+    };
+    split_unescaped(&body, ',')
         .into_iter()
         .find_map(|f| f.strip_prefix("sendcmd=c=").map(|c| unescape(&unescape(c))))
 }
@@ -1098,8 +1153,20 @@ fn a_moving_layer_is_drawn_on_its_own_canvas() {
         .unwrap()
         .filter;
     let parts = split_unescaped(&f, ';');
+    // The overlay's commands ride on the canvas (a generator, made a frame at a time as the overlay asks), not in
+    // the layer's chain, whose frames can queue at the overlay.
+    let canvas = parts.iter().find(|p| p.ends_with("[c1]")).unwrap();
+    assert!(
+        canvas.starts_with("color=c=black@0:s=1920x1080:r=30:d=3,format=rgba,sendcmd=c="),
+        "{canvas}"
+    );
+    assert!(
+        !chain_filters(&f, 1)
+            .iter()
+            .any(|c| c.starts_with("sendcmd")),
+        "{f}"
+    );
     for p in [
-        "color=c=black@0:s=1920x1080:r=30:d=3,format=rgba[c1]",
         "[c1][l1]overlay@v1=x=0:y=0:eval=frame:format=rgb:eof_action=pass:enable='between(n,0,89)'[p1]",
         "[v1][p1]overlay=x=0:y=0:eof_action=pass:enable='between(n,0,89)'[v2]",
     ] {
@@ -1118,9 +1185,10 @@ fn a_moving_layer_is_drawn_on_its_own_canvas() {
     l.z = 0;
     let f = build_graph(&[l], &opts()).unwrap().filter;
     assert!(!f.contains("[c0]"), "{f}");
+    assert!(f.contains("[v0]sendcmd=c="), "{f}");
     assert!(
         f.contains(
-            "[v0][l0]overlay@v0=x=0:y=0:eval=frame:eof_action=pass:enable='between(n,0,89)'[v1]"
+            "[vc0][l0]overlay@v0=x=0:y=0:eval=frame:eof_action=pass:enable='between(n,0,89)'[v1]"
         ),
         "{f}"
     );
@@ -1144,12 +1212,19 @@ fn a_masked_layer_takes_its_commands_after_alphamerge() {
     let mut l = masked(0.0, 0.0, false, 0.0, 0.0);
     l.key_from = Some(0);
     l.transform.x = keys(vec![key(0, 0.0, None), key(30, 60.0, None)]);
+    l.transform.opacity = keys(vec![key(0, 1.0, None), key(30, 0.5, None)]);
     let f = build_graph(&[l], &opts()).unwrap().filter;
     let parts = split_unescaped(&f, ';');
     let source = parts.iter().find(|p| p.ends_with("[s0]")).unwrap();
     assert!(!source.contains("sendcmd"), "{source}");
     let own = parts.iter().find(|p| p.ends_with("[l0]")).unwrap();
     assert!(own.starts_with("[am0]sendcmd=c="), "{own}");
+    // The chain's own targets there; the overlay's on its generated input.
+    assert!(!own.contains("overlay@v0"), "{own}");
+    assert!(
+        overlay_sendcmd_of(&f, 0).is_some_and(|t| t.contains("overlay@v0 x")),
+        "{f}"
+    );
 }
 
 #[test]
@@ -1182,7 +1257,7 @@ fn keyed_order_is_opacity_rotate_scale_overlay() {
     );
     // The animated scale evaluates per frame and is the last filter before the overlay.
     assert!(filters.last().unwrap().ends_with(":eval=frame"), "{f}");
-    assert!(f.contains("[v0][l0]overlay@v0=x="), "{f}");
+    assert!(f.contains("[vc0][l0]overlay@v0=x="), "{f}");
     let text = sendcmd_of(&f, 0).unwrap();
     let targets: std::collections::HashSet<(String, String)> = intervals(&text)
         .into_iter()

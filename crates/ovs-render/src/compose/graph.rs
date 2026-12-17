@@ -612,9 +612,11 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             // sits where no sync point lies between it and its targets: a branch that runs ahead of one (a slow mask
             // into alphamerge) would send a frame's values before the frames before it are drawn.
             //
-            // A clip with speed is the exception for its overlay: its `fps` sends frames in bursts (every repeat of a
-            // slowed frame at once, and all that is left when its file ends), which queue at the overlay; there the
-            // overlay would take the commands of frames still to come. The overlay's own commands go on its other
+            // The overlay is the exception: it is a sync point itself. The layer's `fps` sends frames in bursts (a
+            // 24 fps source in a 30 fps project repeats a frame in every four; a slowed clip repeats each frame at
+            // once, and flushes all that is left when its file ends), and they queue at the overlay, which would
+            // take the commands of frames still to come (measured: 7-13 of 60 frames a frame early at 24 -> 30 over
+            // a slow lower layer, up to 37 frames on a 0.25x ramp). So the overlay's own commands go on its other
             // input, the black base or its canvas, which a generator makes one frame at a time as the overlay asks
             // for it ([`overlay_cmd`]); the commands of the filters in the layer's own chain stay in it.
             let overlay_name = format!("overlay@v{idx}");
@@ -624,14 +626,10 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     .filter(|t| !t.is_empty())
                     .map(|t| format!("sendcmd=c={}", escape_filter_text(&t)))
             };
-            let (sendcmd, overlay_cmd) = if mapped.is_some() {
-                (
-                    cmd(&|t: &str| t != overlay_name),
-                    cmd(&|t: &str| t == overlay_name),
-                )
-            } else {
-                (cmd(&|_: &str| true), None)
-            };
+            let (sendcmd, overlay_cmd) = (
+                cmd(&|t: &str| t != overlay_name),
+                cmd(&|t: &str| t == overlay_name),
+            );
             // `,sendcmd=…` for the overlay's generated input, or nothing.
             let on_main = overlay_cmd.map_or(String::new(), |c| format!(",{c}"));
             if l.mask.is_none()

@@ -1392,7 +1392,7 @@ fn video_track(id: &str, items: Vec<Item>) -> Track {
     }
 }
 
-/// Renders the sequence's picture at the project size (320×180, 30 fps) through the real graph, losslessly (FFV1),
+/// Renders the sequence's picture at the project size (320×180, at the project's rate) through the real graph, losslessly (FFV1),
 /// so pixels read back are the graph's own.
 async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -> PathBuf {
     let range = Range {
@@ -1403,7 +1403,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
     let g = build_graph(
         &layers,
         &GraphOptions {
-            fps: 30.0,
+            fps: state.project.fps,
             width: 320.0,
             height: 180.0,
             range,
@@ -2658,4 +2658,70 @@ async fn a_ramp_clip_with_a_keyed_move_is_frame_exact() {
         .filter(|(_, w, got)| got.is_none_or(|g| (g as f64 - w).abs() > 1.5))
         .collect();
     assert!(bad.is_empty(), "(frame, want left edge, got): {bad:?}");
+}
+
+/// A keyed move on a clip whose source rate is not the project's, over a lower picture slow to draw: the layer's `fps`
+/// repeats source frames in bursts that queue at the overlay, and its position must still land on every frame (the
+/// overlay's commands ride on its canvas, not in the layer's chain). `src_fps` into a project at `fps`; the square
+/// moves 2 px a frame.
+async fn keyed_move_from_another_rate(src_fps: u32, fps: u32) {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let src = tmp.0.join(format!("네모 square {src_fps}.mkv"));
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!(
+                "color=black:s=320x180:r={src_fps},drawbox=x=144:y=74:w=32:h=32:color=white:t=fill"
+            ),
+            "-t",
+            "3",
+            "-c:v",
+            "ffv1",
+        ],
+        &src,
+    )
+    .await;
+    let slow = slow_png(&tmp, "slow 느림.png", false).await;
+    let (mut project, mut sequence) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(fps as f64),
+            width: Some(320),
+            height: Some(180),
+        },
+    );
+    let n = fps as i64;
+    let mut a = asset("q", &src.to_string_lossy(), AssetKind::Video, 3 * n);
+    a.src_fps = Some(src_fps as f64);
+    project.assets.insert("q".into(), a);
+    project.assets.insert("s".into(), image_asset("s", &slow));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("under", 0, "s", n, |_| {}));
+    let Item::Clip(mut top) = clip("move", 0, "q", n) else {
+        unreachable!()
+    };
+    top.transform.x = linear(0.0, 2.0 * (n - 1) as f64, n - 1);
+    sequence
+        .tracks
+        .insert(1, video_track("tv2", vec![Item::Clip(top)]));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, n).await;
+    let edges = left_edges(&grey_frames(&out).await);
+    let want: Vec<Option<usize>> = (0..n as usize).map(|t| Some(144 + 2 * t)).collect();
+    assert_eq!(edges, want);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keyed_move_from_a_24_fps_source_in_a_30_fps_project_is_frame_exact() {
+    keyed_move_from_another_rate(24, 30).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keyed_move_from_a_25_fps_source_in_a_60_fps_project_is_frame_exact() {
+    keyed_move_from_another_rate(25, 60).await;
 }
