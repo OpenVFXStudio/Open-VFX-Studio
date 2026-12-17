@@ -4,7 +4,8 @@
 //
 // The media element stays where it is, invisible: a <video> keeps the clock, the sound and a linked copy's sync. A
 // canvas over the same box draws its picture, graded, on each new video frame, after a seek and when the values change.
-// No WebGL, or a lost context: the plain element shows again.
+// A lost context gets a fresh canvas and context; no WebGL at all: the plain element shows again. Each context is
+// given back when its clip leaves the screen.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { FrameValues } from '@ovs/project/values'
 import gradeFrag from './grade.frag?raw'
@@ -37,7 +38,9 @@ function rgb01(c: string): [number, number, number] {
 
 /** The shader's uniforms for a frame's values: the colour block as it is, up to four washes. */
 export function gradeUniforms(v: FrameValues): GradeUniforms {
-  const washes = v.washes.slice(0, MAX_WASHES)
+  // Only washes that show draw (the render leaves out one at 0 too), so a flash beyond the fourth still shows while
+  // the others rest.
+  const washes = v.washes.filter((w) => w.amount > 0).slice(0, MAX_WASHES)
   const uWashColor = new Float32Array(MAX_WASHES * 3)
   const uWashAmount = new Float32Array(MAX_WASHES)
   washes.forEach((w, i) => {
@@ -58,7 +61,14 @@ export function gradeUniforms(v: FrameValues): GradeUniforms {
 
 type Media = HTMLVideoElement | HTMLImageElement
 
-type Grader = { draw(media: Media, u: GradeUniforms): void; dispose(): void }
+type Grader = {
+  /** Draws `media` graded with `u`; `upload` takes its current picture first (a new frame), else the last one. */
+  draw(media: Media, u: GradeUniforms, upload: boolean): void
+  /** Frees the GL objects and the context itself. */
+  dispose(): void
+}
+
+const UNIFORMS = ['uImage', 'uExposure', 'uContrast', 'uSaturation', 'uTemperature', 'uVibrance', 'uWashColor', 'uWashAmount', 'uWashes'] as const
 
 /** grade.frag on a canvas, or null when there is no WebGL (or the shader does not build). */
 function createGrader(canvas: HTMLCanvasElement): Grader | null {
@@ -71,21 +81,37 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
   }
   if (!gl) return null
   const g = gl
+  // Gives the context back at once: Chromium holds only a few per page, and a montage of graded clips cut on the
+  // timeline would otherwise pile them up until garbage collection.
+  const release = () => (g.getExtension('WEBGL_lose_context') as WEBGL_lose_context | null)?.loseContext()
+  const shaders: WebGLShader[] = []
   const shader = (type: number, src: string): WebGLShader | null => {
     const s = g.createShader(type)
     if (!s) return null
+    shaders.push(s)
     g.shaderSource(s, src)
     g.compileShader(s)
-    return g.getShaderParameter(s, g.COMPILE_STATUS) ? s : null
+    if (g.getShaderParameter(s, g.COMPILE_STATUS)) return s
+    console.warn('grade shader did not compile:', g.getShaderInfoLog(s))
+    return null
   }
-  const vs = shader(g.VERTEX_SHADER, VERT)
-  const fs = shader(g.FRAGMENT_SHADER, gradeFrag)
   const prog = g.createProgram()
-  if (!vs || !fs || !prog) return null
+  const vs = shader(g.VERTEX_SHADER, VERT)
+  const fs = vs && shader(g.FRAGMENT_SHADER, gradeFrag)
+  const fail = () => {
+    for (const s of shaders) g.deleteShader(s)
+    if (prog) g.deleteProgram(prog)
+    release()
+    return null
+  }
+  if (!vs || !fs || !prog) return fail()
   g.attachShader(prog, vs)
   g.attachShader(prog, fs)
   g.linkProgram(prog)
-  if (!g.getProgramParameter(prog, g.LINK_STATUS)) return null
+  if (!g.getProgramParameter(prog, g.LINK_STATUS)) {
+    console.warn('grade shader did not link:', g.getProgramInfoLog(prog))
+    return fail()
+  }
   g.useProgram(prog)
   const buf = g.createBuffer()
   g.bindBuffer(g.ARRAY_BUFFER, buf)
@@ -104,29 +130,30 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
     g.texParameteri(g.TEXTURE_2D, k, v)
   // The picture's own levels, untouched by colour management: the render works on them.
   g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE)
-  const loc = (n: string) => g.getUniformLocation(prog, n)
+  const loc = Object.fromEntries(UNIFORMS.map((n) => [n, g.getUniformLocation(prog, n)])) as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>
+  g.uniform1i(loc.uImage, 0)
   let hasPicture = false
   return {
-    draw(media, u) {
-      const video = media instanceof HTMLVideoElement
-      const w = video ? media.videoWidth : media.naturalWidth
-      const h = video ? media.videoHeight : media.naturalHeight
-      const ready = (video ? media.readyState >= 2 : media.complete) && w > 0 && h > 0
-      if (ready) {
-        if (canvas.width !== w) canvas.width = w
-        if (canvas.height !== h) canvas.height = h
-        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, media)
-        hasPicture = true
+    draw(media, u, upload) {
+      if (upload || !hasPicture) {
+        const video = media instanceof HTMLVideoElement
+        const w = video ? media.videoWidth : media.naturalWidth
+        const h = video ? media.videoHeight : media.naturalHeight
+        if ((video ? media.readyState >= 2 : media.complete) && w > 0 && h > 0) {
+          if (canvas.width !== w) canvas.width = w
+          if (canvas.height !== h) canvas.height = h
+          g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, media)
+          hasPicture = true
+        }
       }
-      g.uniform1i(loc('uImage'), 0)
-      g.uniform1f(loc('uExposure'), u.uExposure)
-      g.uniform1f(loc('uContrast'), u.uContrast)
-      g.uniform1f(loc('uSaturation'), u.uSaturation)
-      g.uniform1f(loc('uTemperature'), u.uTemperature)
-      g.uniform1f(loc('uVibrance'), u.uVibrance)
-      g.uniform3fv(loc('uWashColor'), u.uWashColor)
-      g.uniform1fv(loc('uWashAmount'), u.uWashAmount)
-      g.uniform1i(loc('uWashes'), u.uWashes)
+      g.uniform1f(loc.uExposure, u.uExposure)
+      g.uniform1f(loc.uContrast, u.uContrast)
+      g.uniform1f(loc.uSaturation, u.uSaturation)
+      g.uniform1f(loc.uTemperature, u.uTemperature)
+      g.uniform1f(loc.uVibrance, u.uVibrance)
+      g.uniform3fv(loc.uWashColor, u.uWashColor)
+      g.uniform1fv(loc.uWashAmount, u.uWashAmount)
+      g.uniform1i(loc.uWashes, u.uWashes)
       if (!hasPicture) return
       g.viewport(0, 0, canvas.width, canvas.height)
       g.drawArrays(g.TRIANGLE_STRIP, 0, 4)
@@ -137,6 +164,7 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
       g.deleteProgram(prog)
       g.deleteShader(vs)
       g.deleteShader(fs)
+      release()
     },
   }
 }
@@ -145,14 +173,35 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
 const CANVAS: CSSProperties = { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none' }
 
 /**
- * Wraps a layer's media element (`<video>` or `<img>`, its only one) and draws it graded with `values`. `source`
- * names the media (its URL): a new one sets the drawing up again.
+ * The box of a layer's media element (`<video>` or `<img>`, its only child element), which draws it graded with
+ * `values` while `enabled`. The box is always there, so turning grading on or off keeps the same media element (no
+ * reload). `source` names the media (its URL): a new one gets a fresh canvas. A lost context gets a fresh canvas and
+ * context too; only when one cannot be built does the plain element show.
  */
-export function GradedMedia({ values, source, id, children }: { values: FrameValues; source?: string; /** The item, for tests. */ id?: string; children: ReactNode }) {
+export function GradedMedia({
+  values,
+  enabled = true,
+  source,
+  id,
+  style,
+  children,
+}: {
+  values: FrameValues
+  enabled?: boolean
+  source?: string
+  /** The item, for tests. */
+  id?: string
+  /** The box's own style (it is the layer's inner box). */
+  style?: CSSProperties
+  children: ReactNode
+}) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const grader = useRef<{ g: Grader; media: Media } | null>(null)
-  const [lost, setLost] = useState(false)
+  // Bumped when a context is lost: a new canvas, a new context.
+  const [gen, setGen] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const on = enabled && !failed
   const u = gradeUniforms(values)
   const latest = useRef(u)
   latest.current = u
@@ -162,53 +211,53 @@ export function GradedMedia({ values, source, id, children }: { values: FrameVal
   useEffect(() => {
     const c = canvas.current
     const media = wrap.current?.querySelector('video, img') as Media | null
-    if (lost || !c || !media) return
+    if (!on || !c || !media) return
     const g = createGrader(c)
     if (!g) {
-      setLost(true)
+      setFailed(true)
       return
     }
     grader.current = { g, media }
     media.style.opacity = '0'
     let live = true
-    const draw = () => {
-      if (live) g.draw(media, latest.current)
+    const frame = () => {
+      if (live) g.draw(media, latest.current, true)
     }
     const v = media instanceof HTMLVideoElement ? media : null
     let frameCb = 0
     const onFrame = () => {
-      draw()
+      frame()
       if (live && v) frameCb = v.requestVideoFrameCallback(onFrame)
     }
     if (v && typeof v.requestVideoFrameCallback === 'function') frameCb = v.requestVideoFrameCallback(onFrame)
     const events = v ? ['seeked', 'loadeddata'] : ['load']
-    for (const e of events) media.addEventListener(e, draw)
+    for (const e of events) media.addEventListener(e, frame)
     const onLost = (e: Event) => {
       e.preventDefault()
-      setLost(true)
+      setGen((n) => n + 1)
     }
     c.addEventListener('webglcontextlost', onLost)
-    draw()
+    frame()
     return () => {
       live = false
       if (v && frameCb && typeof v.cancelVideoFrameCallback === 'function') v.cancelVideoFrameCallback(frameCb)
-      for (const e of events) media.removeEventListener(e, draw)
+      for (const e of events) media.removeEventListener(e, frame)
       c.removeEventListener('webglcontextlost', onLost)
       media.style.opacity = ''
       grader.current = null
       g.dispose()
     }
-  }, [lost, source])
+  }, [on, source, gen])
 
   useEffect(() => {
     const cur = grader.current
-    if (cur) cur.g.draw(cur.media, latest.current)
+    if (cur) cur.g.draw(cur.media, latest.current, false)
   }, [key])
 
   return (
-    <div ref={wrap} style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div ref={wrap} style={{ position: 'relative', width: '100%', height: '100%', ...style }}>
       {children}
-      {!lost && <canvas ref={canvas} data-testid={id ? `graded-${id}` : undefined} style={CANVAS} />}
+      {on && <canvas key={`${source ?? ''}#${gen}`} ref={canvas} data-testid={id ? `graded-${id}` : undefined} style={CANVAS} />}
     </div>
   )
 }

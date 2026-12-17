@@ -1,7 +1,7 @@
 // The preview grades a clip's colour and draws its flash through one WebGL shader (grade.frag), keeping the plain
 // <video> in place (invisible) for its clock and sound. WebGL is mocked: jsdom has none.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { Preview } from '../src/preview/Preview'
 import { GradedMedia } from '../src/preview/GradedMedia'
@@ -21,6 +21,7 @@ function fakeGl(calls: Call[]): WebGLRenderingContext {
       return (...args: unknown[]) => {
         calls.push([k, ...args])
         if (k === 'getUniformLocation') return args[1]
+        if (k === 'getExtension') return args[0] === 'WEBGL_lose_context' ? { loseContext: () => calls.push(['loseContext']) } : null
         if (k === 'getAttribLocation') return 0
         if (k === 'getShaderParameter' || k === 'getProgramParameter') return true
         if (k === 'isContextLost') return false
@@ -125,15 +126,96 @@ describe('GradedMedia', () => {
     expect([...(u.uWashColor as Float32Array)].slice(0, 6)).toEqual([1, 128 / 255, 0, 1, 1, 1].map(Math.fround))
     expect([...(u.uWashAmount as Float32Array)].slice(0, 2)).toEqual([0.4, 1].map(Math.fround))
     expect(calls.filter(([k]) => k === 'drawArrays').length).toBeGreaterThan(draws)
+    // A change of values draws again from the picture it has: no second upload of the same frame.
+    expect(calls.filter(([k]) => k === 'texImage2D')).toHaveLength(1)
+    // The uniforms are looked up once, when the shader is built.
+    expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(9)
   })
 
-  it('a lost context shows the plain element again', async () => {
+  it('a fifth flash shows while the first four rest', () => {
+    const rest = { color: '#ffffff', amount: 0 }
+    render(<GradedMedia values={{ ...NEUTRAL, washes: [rest, rest, rest, rest, { color: '#ff0000', amount: 0.5 }] }}><video src="/x.mp4" /></GradedMedia>)
+    const u = uniforms(calls)
+    expect(u.uWashes).toBe(1)
+    expect([...(u.uWashColor as Float32Array)].slice(0, 3)).toEqual([1, 0, 0])
+    expect((u.uWashAmount as Float32Array)[0]).toBe(0.5)
+  })
+
+  it('leaving the screen gives the context back and leaves the video as it was', () => {
+    const cancel = vi.fn()
+    const proto = HTMLVideoElement.prototype as unknown as Record<string, unknown>
+    proto.requestVideoFrameCallback = vi.fn(() => 7)
+    proto.cancelVideoFrameCallback = cancel
+    try {
+      const removed: string[] = []
+      const { container, unmount } = render(<GradedMedia values={{ ...NEUTRAL, exposure: 1 }}><video src="/x.mp4" /></GradedMedia>)
+      const video = container.querySelector('video')!
+      const remove = video.removeEventListener.bind(video)
+      video.removeEventListener = ((type: string, fn: EventListener) => {
+        removed.push(type)
+        remove(type, fn)
+      }) as typeof video.removeEventListener
+      expect(video.style.opacity).toBe('0')
+      unmount()
+      expect(cancel).toHaveBeenCalledWith(7)
+      expect(removed.sort()).toEqual(['loadeddata', 'seeked'])
+      expect(video.style.opacity).toBe('')
+      expect(calls.some(([k]) => k === 'loseContext')).toBe(true)
+      expect(calls.some(([k]) => k === 'deleteProgram')).toBe(true)
+    } finally {
+      delete proto.requestVideoFrameCallback
+      delete proto.cancelVideoFrameCallback
+    }
+  })
+
+  it('a lost context comes back on a fresh canvas', async () => {
     const { container } = render(<GradedMedia values={{ ...NEUTRAL, exposure: 1 }}><video src="/x.mp4" /></GradedMedia>)
     const canvas = container.querySelector('canvas')!
+    const contexts = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    await waitFor(() => expect(container.querySelector('canvas')).not.toBe(canvas))
+    expect(container.querySelector('canvas')).toBeTruthy()
+    expect(vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length).toBeGreaterThan(contexts)
     expect(container.querySelector('video')!.style.opacity).toBe('0')
-    const e = new Event('webglcontextlost', { cancelable: true })
-    canvas.dispatchEvent(e)
+  })
+
+  it('no context to be had shows the plain element', async () => {
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null)
+    const { container } = render(<GradedMedia values={{ ...NEUTRAL, exposure: 1 }}><video src="/x.mp4" /></GradedMedia>)
     await waitFor(() => expect(container.querySelector('canvas')).toBeNull())
     expect(container.querySelector('video')!.style.opacity).toBe('')
+  })
+
+  it('a shader that does not build says why, frees what it made and shows the plain element', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((() => {
+      const gl = fakeGl(calls) as unknown as Record<string, unknown>
+      return new Proxy(gl, { get: (t, k) => (k === 'getShaderParameter' ? () => false : k === 'getShaderInfoLog' ? () => 'ERROR: 0:1' : t[k as string]) })
+    }) as never)
+    const { container } = render(<GradedMedia values={{ ...NEUTRAL, exposure: 1 }}><video src="/x.mp4" /></GradedMedia>)
+    await waitFor(() => expect(container.querySelector('canvas')).toBeNull())
+    expect(warn).toHaveBeenCalledWith('grade shader did not compile:', 'ERROR: 0:1')
+    expect(calls.some(([k]) => k === 'deleteShader')).toBe(true)
+    expect(calls.some(([k]) => k === 'deleteProgram')).toBe(true)
+    expect(calls.some(([k]) => k === 'loseContext')).toBe(true)
+  })
+
+  it('turning grading on and off keeps the same video element', async () => {
+    withClipA(() => undefined)
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const before = container.querySelectorAll('video')[0]!
+    const seqs = structuredClone(useStudio.getState().sequences)
+    const clip = seqs.get(useStudio.getState().currentSequence!)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    clip.color = { exposure: 0.5 }
+    act(() => useStudio.setState({ sequences: seqs }))
+    await waitFor(() => expect(container.querySelector('canvas[data-testid="graded-clipA"]')).toBeTruthy())
+    expect(container.querySelectorAll('video')[0]).toBe(before)
+    const off = structuredClone(seqs)
+    delete (off.get(useStudio.getState().currentSequence!)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any).color
+    act(() => useStudio.setState({ sequences: off }))
+    await waitFor(() => expect(container.querySelector('canvas')).toBeNull())
+    expect(container.querySelectorAll('video')[0]).toBe(before)
+    expect(before.style.opacity).toBe('')
   })
 })

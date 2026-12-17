@@ -220,18 +220,12 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
-  const el = <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} onSize={setMedia} />
   return (
     <div style={box}>
-      <div style={inner}>
-        {layer.graded ? (
-          <GradedMedia values={layer.values} source={url} id={layer.itemId}>
-            {el}
-          </GradedMedia>
-        ) : (
-          el
-        )}
-      </div>
+      {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). */}
+      <GradedMedia style={inner} enabled={!!layer.graded} values={layer.values} source={url} id={layer.itemId}>
+        <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} onSize={setMedia} />
+      </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
   )
@@ -283,22 +277,16 @@ function ImageLayer({ layer, mt, W, H }: { layer: Extract<PlayerLayer, { type: '
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
   const url = path ? `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}` : assetUrl(layer.assetId, layer.variant, mt)
-  const el = path ? (
-    <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-  ) : (
-    <img src={url} alt="" onLoad={(e) => setMedia(sizeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-  )
   return (
     <div style={box}>
-      <div style={inner}>
-        {layer.graded ? (
-          <GradedMedia values={layer.values} source={url} id={layer.itemId}>
-            {el}
-          </GradedMedia>
+      {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
+      <GradedMedia style={inner} enabled={!!layer.graded} values={layer.values} source={url} id={layer.itemId}>
+        {path ? (
+          <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
-          el
+          <img src={url} alt="" onLoad={(e) => setMedia(sizeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         )}
-      </div>
+      </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
   )
