@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
+import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
 /**
@@ -129,7 +129,7 @@ export const ClipItemSchema = z
     speed: keyedSchema().optional(),
     speedFrom: frame.max(FRAME_LIMIT).optional(),
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
-    duration: int.min(1).optional(),
+    duration: int.min(1).max(DURATION_MAX).optional(),
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
   .superRefine((c, ctx) => {

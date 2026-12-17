@@ -18,6 +18,9 @@ pub const FRAME_LIMIT: i64 = 1 << 53;
 
 /// The longest ramp (first key to last) the table is built for: four hours at 240 fps.
 pub const MAX_RAMP_SPAN: i64 = 4 * 3600 * 240;
+/// The longest clip with speed (its `duration`): four hours at 240 fps too, so a hand-made file cannot make the render
+/// plan or the speed sound for a length nobody can play. TS `DURATION_MAX`.
+pub const DURATION_MAX: i64 = MAX_RAMP_SPAN;
 
 /// `speed` is in speed frames; `from` is the source frame where speed frame 0 starts (reverse: the exclusive end of the
 /// range); `cut` is the speed frames before the clip's first frame.

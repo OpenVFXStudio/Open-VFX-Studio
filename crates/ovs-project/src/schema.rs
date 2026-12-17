@@ -834,7 +834,13 @@ impl Schema for Item {
                     is.check(cut <= FRAME_LIMIT, &join(path, "speedCut"), &at_most);
                 }
                 if let Some(d) = c.duration {
+                    use crate::timemap::DURATION_MAX;
                     is.min(d, 1, &join(path, "duration"));
+                    is.check(
+                        d <= DURATION_MAX,
+                        &join(path, "duration"),
+                        &format!("Number must be less than or equal to {DURATION_MAX}"),
+                    );
                 }
                 is.check(
                     c.out > c.r#in,

@@ -858,6 +858,11 @@ function speedOps() {
   ops(F, 'a ramp clip split keeps its keys', ramped, [cut('c1', 30, 'r')])
   ops(F, 'a ramp clip trimmed at its start keeps its keys', ramped, [trim('c1', 'start', 27)])
   ops(F, 'addItem with speed fields stores the range the map shows', base, [{ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('n', 100, 0, 1), speed: 2, speedFrom: 50, duration: 10 } }])
+  // A clip with speed is at most four hours at 240 fps long (3,456,000 frames), however long its source.
+  const long = build(base, [{ op: 'addAsset', asset: asset('long', 400000) }])
+  const tenth = (duration: number): Op => ({ op: 'addItem', sequence: SEQ, track: V1, item: { ...clip('n', 300, 0, 1, 'long'), speed: 0.1, speedFrom: 0, duration } })
+  ops(F, 'a speed clip of four hours at 240 fps is allowed', long, [tenth(3456000)], { probe: ['n'] })
+  ops(F, 'a speed clip one frame longer than four hours at 240 fps is Invalid', long, [tenth(3456001)], { want: 'Invalid' })
 
   ops(F, 'speed on an image clip is refused', build(base, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('p', 100, 0, 30, 'im') }]), [set('p', { speed: 0.5, speedFrom: 0, duration: 60 })], { want: 'Invalid' })
   ops(F, 'a speed clip running into the next is Overlap', half, [set('c1', { duration: 200 })], { want: 'Overlap' })

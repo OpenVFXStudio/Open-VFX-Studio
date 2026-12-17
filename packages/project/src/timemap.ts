@@ -26,6 +26,9 @@ const rate = (speed: Keyed, i: number): number => Math.abs(valueAt(speed, i))
 
 /** The longest ramp (first key to last) the table is built for: four hours at 240 fps. */
 export const MAX_RAMP_SPAN = 4 * 3600 * 240
+/** The longest clip with speed (its `duration`): four hours at 240 fps too, so a hand-made file cannot make the render
+ *  plan or the speed sound for a length nobody can play. */
+export const DURATION_MAX = MAX_RAMP_SPAN
 
 // Keyed values are copy-on-write everywhere (a key array is never edited in place), so a table cached per array stays right.
 const tables = new WeakMap<Key[], Float64Array>()
