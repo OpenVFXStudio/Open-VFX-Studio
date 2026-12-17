@@ -197,6 +197,13 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
   ctx.fillStyle = pal.bg
   ctx.fillRect(0, 0, width, height)
 
+  // Rows, items and track names stay under the ruler: it is see-through glass, so drawing it last does not hide what a
+  // scrolled row would put under it.
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, RULER_H, width, Math.max(0, height - RULER_H))
+  ctx.clip()
+
   // Track rows (clipped to the canvas).
   for (let i = 0; i < tracks.length; i++) {
     const top = RULER_H + i * TRACK_H - view.scrollY
@@ -232,6 +239,8 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
     ctx.fillStyle = track.muted ? pal.labelMuted : pal.label
     ctx.fillText(name, 8 + SWITCH_W, top + TRACK_H - 17, w - 8 - SWITCH_W)
   }
+
+  ctx.restore()
 
   // Ruler (drawn after items so scrolled rows never cover it).
   ctx.fillStyle = pal.ruler

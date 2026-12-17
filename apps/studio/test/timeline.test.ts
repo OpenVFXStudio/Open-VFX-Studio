@@ -232,6 +232,31 @@ describe('draw', () => {
     expect(await smallPicture(img, 56)).toBe(img)
     vi.unstubAllGlobals()
   })
+  // Seen in the app: with the tracks scrolled down, clips and name pills showed over the ruler (it is see-through
+  // glass, so drawing it last did not hide what lay under it).
+  it('keeps rows, clips and track names below the ruler when the tracks are scrolled', () => {
+    const shapes: { kind: string; y: number; clipTop: number | null }[] = []
+    let rect: number | null = null
+    let clipTop: number | null = null
+    const stack: (number | null)[] = []
+    const { ctx } = spyCtx()
+    const c = ctx as unknown as Record<string, unknown>
+    c.save = () => void stack.push(clipTop)
+    c.restore = () => void (clipTop = stack.pop() ?? null)
+    c.rect = (_x: number, y: number) => void (rect = y)
+    c.clip = () => void (clipTop = rect)
+    c.roundRect = (_x: number, y: number) => void shapes.push({ kind: 'round', y, clipTop })
+    c.fillRect = (_x: number, y: number) => void shapes.push({ kind: 'fill', y, clipTop })
+    // Scrolled 20 px: the first row starts 2 px under the window's top, under the ruler.
+    draw(ctx, view({ scrollY: 20 }), [track('V1', [clip('c1', 0, 300)]), track('V2', [clip('c2', 0, 300)])], { width: 400, height: 200, fps: 30 })
+    const underRuler = shapes.filter((s) => s.y < RULER_H && s.y > 0)
+    expect(underRuler.length).toBeGreaterThan(0) // the scrolled first row, its clip and its name
+    for (const s of underRuler) expect(s.clipTop).toBe(RULER_H)
+    // The ruler itself is drawn unclipped, over the top.
+    expect(shapes.filter((s) => s.kind === 'fill' && s.y === 0).at(-1)).toEqual({ kind: 'fill', y: 0, clipTop: null })
+    expect(stack).toEqual([])
+  })
+
   it('labels clips by file name and each track by its name (an off track by its switch, not words)', () => {
     const texts: string[] = []
     const { ctx } = spyCtx()

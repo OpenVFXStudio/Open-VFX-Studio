@@ -148,10 +148,16 @@ export function Timeline() {
           row = Math.max(0, Math.min(tracks.length - 1, trackIndexAt(view, d.y0 + d.dy)))
         } else if (d.hit.zone === 'startEdge') l += d.dx
         else r += d.dx
+        // Under the ruler, as the rows are (draw.ts).
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, RULER_H, size.w, Math.max(0, size.h - RULER_H))
+        ctx.clip()
         ctx.strokeStyle = palette.selection
         ctx.setLineDash([5, 3])
         ctx.strokeRect(l, RULER_H + row * TRACK_H - view.scrollY + 2, Math.max(1, r - l), TRACK_H - 5)
         ctx.setLineDash([])
+        ctx.restore()
       }
     })
     return () => cancelAnimationFrame(raf.current)
