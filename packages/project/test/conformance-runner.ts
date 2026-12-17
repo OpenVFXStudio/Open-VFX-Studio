@@ -4,6 +4,7 @@
 import { applyOps, History, type Actor, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
 import { valueAt, type Keyed } from '../src/keys.js'
 import { resolveTimeline, type Layer } from '../src/resolve.js'
+import { isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedLength, timelineOfKey, type SpeedMap } from '../src/timemap.js'
 import { layerValuesAt, type FrameValues } from '../src/values.js'
 
 export type WireState = { project: Project; sequences: Sequence[] }
@@ -47,6 +48,40 @@ export type ScalarCase = { name: string; keyed: Keyed; frames: number[]; expect:
 /** conformance/keys/scalar.json: the value of a keyed number at each frame (exact f64). */
 export function runScalarCase(c: Omit<ScalarCase, 'expect'>): { values: number[] } {
   return { values: c.frames.map((f) => valueAt(c.keyed, f)) }
+}
+
+export type TimeMapCase = {
+  name: string
+  map: SpeedMap
+  /** Query frames from the clip's start; may be fractional. */
+  frames: number[]
+  /** The clip's length, for `range` and `timeline`. */
+  len: number
+  /** Source frames to pass, for `length`. */
+  source: number
+  /** Source frames of source-time keys, for `timeline`. */
+  keys: number[]
+  expect: {
+    keyTimes: number[]
+    shown: number[]
+    keyFrames: number[]
+    length: number
+    range: { in: number; out: number }
+    timeline: (number | null)[]
+  }
+}
+
+/** conformance/keys/timemap.json: the clip speed time map (exact f64). */
+export function runTimeMapCase(c: Omit<TimeMapCase, 'expect'>): TimeMapCase['expect'] {
+  const rev = isReverse(c.map.speed)
+  return {
+    keyTimes: c.frames.map((t) => keyTime(c.map, t)),
+    shown: c.frames.map((t) => shownFrame(rev, keyTime(c.map, t))),
+    keyFrames: c.frames.map((t) => keyFrameAt(c.map, t)),
+    length: speedLength(c.map, c.source),
+    range: shownRange(c.map, c.len),
+    timeline: c.keys.map((f) => timelineOfKey(c.map, c.len, f)),
+  }
 }
 
 export type ValuesCase = { name: string; layer: Layer; frames: number[]; expect: { values: FrameValues[] } }

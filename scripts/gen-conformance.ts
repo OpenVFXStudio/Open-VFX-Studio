@@ -10,12 +10,14 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
+import { speedLength } from '../packages/project/src/timemap.js'
 import {
   jsonify,
   runHistoryCase,
   runOpsCase,
   runResolveCase,
   runScalarCase,
+  runTimeMapCase,
   runValuesCase,
   toOpState,
   toWire,
@@ -24,6 +26,7 @@ import {
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
+  type TimeMapCase,
   type ValuesCase,
   type WireState,
 } from '../packages/project/test/conformance-runner.js'
@@ -137,7 +140,7 @@ type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid
 const opsFiles = new Map<string, OpsCase[]>()
 const histFiles = new Map<string, HistoryCase[]>()
 const resFiles = new Map<string, ResolveCase[]>()
-const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase>>()
+const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase>>()
 const names = new Set<string>()
 
 function uniq(kind: string, name: string) {
@@ -1345,6 +1348,44 @@ function scalars() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// keys (timemap)
+
+type MapIn = TimeMapCase['map']
+function timemap(name: string, map: MapIn, o: { frames?: number[]; source?: number; keyOffsets?: number[] } = {}) {
+  uniq('timemap', name)
+  const source = o.source ?? 24
+  const frames = o.frames ?? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 33]
+  const keys = (o.keyOffsets ?? [-2, -1, 0, 1, 2, 3, 4, 5, 7, 10, 15, 25, 40, 60]).map((d) => map.from + d)
+  const len = speedLength(map, source)
+  const input = { name, map, frames, len, source, keys }
+  const arr = scalarFiles.get('timemap') ?? []
+  arr.push({ ...input, expect: runTimeMapCase(structuredClone(input)) })
+  scalarFiles.set('timemap', arr)
+}
+
+function timemaps() {
+  for (const s of [0.1, 0.25, 0.5, 1.5, 2, 3, 16]) timemap(`plain ${s}x forward`, { speed: s, from: 10, cut: 0 })
+  for (const s of [-1, -0.5, -4]) timemap(`plain ${s}x reverse`, { speed: s, from: 30, cut: 0 })
+  for (const cut of [5, -3]) {
+    timemap(`0.25x cut at ${cut}`, { speed: 0.25, from: 10, cut })
+    timemap(`reverse 0.5x cut at ${cut}`, { speed: -0.5, from: 30, cut })
+    timemap(`3x cut at ${cut}`, { speed: 3, from: 10, cut })
+  }
+  timemap('ramp 1 to 0.25 inOut', { speed: { keys: [{ f: 0, v: 1, ease: 'inOut' }, { f: 20, v: 0.25 }] }, from: 4, cut: 0 }, { frames: [0, 1, 2, 5, 10, 15, 19, 20, 21, 30, 45], source: 18 })
+  timemap('ramp 0.25 to 4 with three keys', { speed: { keys: [{ f: 0, v: 0.25 }, { f: 12, v: 1, ease: 'in' }, { f: 24, v: 4, ease: 'out' }] }, from: 0, cut: 0 }, { frames: [0, 1, 6, 11, 12, 13, 18, 23, 24, 25, 40], source: 40 })
+  timemap('reversed ramp -2 to -0.5', { speed: { keys: [{ f: 0, v: -2 }, { f: 16, v: -0.5, ease: 'out' }] }, from: 60, cut: 0 }, { frames: [0, 1, 4, 8, 15, 16, 17, 30], source: 40 })
+  timemap('ramp whose first key is after frame 0', { speed: { keys: [{ f: 8, v: 2 }, { f: 16, v: 0.5 }] }, from: 3, cut: 0 }, { frames: [0, 1, 7, 8, 9, 12, 16, 17, 25], source: 30 })
+  timemap('ramp with a cut inside it', { speed: { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.25, ease: 'inOut' }] }, from: 4, cut: 7 }, { frames: [0, 1, 2, 5, 10, 13, 14, 25], source: 12 })
+  timemap('ten tenths', { speed: { keys: [{ f: 0, v: 0.1 }, { f: 40, v: 0.1 }] }, from: 0, cut: 0 }, { frames: [0, 1, 5, 9, 10, 11, 20, 30, 40, 50], source: 6 })
+  timemap('fractional frames, 0.5x', { speed: 0.5, from: 10, cut: 0 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
+  timemap('fractional frames, reverse 0.25x with a cut', { speed: -0.25, from: 30, cut: 3 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
+  timemap('fractional frames in a ramp', { speed: { keys: [{ f: 0, v: 1, ease: 'inOut' }, { f: 10, v: 3 }] }, from: 2, cut: 0 }, { frames: [2.5, 7.25, 9.5, 10.5, 12.75] })
+  timemap('fractional frames before a late first key', { speed: { keys: [{ f: 6, v: 2 }, { f: 12, v: 1 }] }, from: 2, cut: 0 }, { frames: [0.5, 5.5, 6.5, 11.75, 13.5] })
+  timemap('frames near one hundred thousand, 0.1x', { speed: 0.1, from: 100000, cut: 99990 }, { frames: [0, 1, 9, 10, 99999, 100000, 100001], source: 20, keyOffsets: [-1, 0, 1, 2, 3, 5] })
+  timemap('frames near one hundred thousand, reverse ramp', { speed: { keys: [{ f: 99990, v: -4 }, { f: 100010, v: -0.5, ease: 'inOut' }] }, from: 400000, cut: 99985 }, { frames: [0, 1, 5, 6, 20, 25, 26, 100000], source: 40, keyOffsets: [-5, -1, 0, 1, 5, -20, -100, -200] })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // write
 
 function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
@@ -1390,6 +1431,7 @@ function main() {
     history()
     resolves()
     scalars()
+    timemaps()
     values()
   } finally {
     Math.random = realRandom

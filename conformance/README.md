@@ -12,6 +12,7 @@ conformance/
   graph/graph.json filter graphs    -> buildGraph          (Rust task 7; frozen, see below)
   keys/scalar.json keyed numbers    -> valueAt             (keyframes stage 1; TS keys.ts, Rust keys.rs)
   keys/values.json a layer per frame -> layerValuesAt      (keyframes stage 1; TS values.ts, Rust compose/values.rs)
+  keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
 ```
 
 Every file is a JSON array of cases. A case's `name` is unique within its folder. Files are committed and are the
@@ -159,3 +160,30 @@ Values compare as exact f64: both implementations use the same operations in the
 polynomials using only + − × ÷; see `packages/project/src/keys.ts`), so no tolerance is allowed. Before the first key
 the first value holds; at or after the last key the last value holds; `hold` keeps the segment's start value until the
 next key.
+
+## `keys/timemap.json`: clip speed time map cases
+
+```jsonc
+{
+  "name": "…",
+  "map": { "speed": 0.5 | { "keys": [ … ] }, "from": 10, "cut": 0 },  // speed (keys in speed frames), map start, speed frames cut off the start
+  "frames": [ 0, 1, 2.5, … ],   // timeline frames from the clip's start; may be fractional
+  "len": 24,                    // the clip's length in frames (for range and timeline)
+  "source": 24,                 // source frames to pass (for length)
+  "keys": [ 8, 10, … ],         // source frames of source-time keys (for timeline)
+  "expect": {
+    "keyTimes": [ … ],          // keyTime(map, t): forward from + dist(cut + t); reverse from - dist(cut + t) - 1
+    "shown": [ … ],             // the source frame shown: forward floor(kt + 1e-9), reverse ceil(kt - 1e-9)
+    "keyFrames": [ … ],         // floor(kt + 0.5): the frame a key at that timeline frame is stored on
+    "length": 24,               // the smallest len >= 1 with dist(cut + len) - dist(cut) >= source - 1e-9
+    "range": { "in": 10, "out": 34 },   // the first and last shown frame over `len`, out exclusive
+    "timeline": [ 0, null, … ]  // for each of keys: the first timeline frame whose rounded key time reaches it, or null
+  }
+}
+```
+
+`r(i) = |valueAt(speed, i)|`. A plain speed `s` gives `D(m) = m * |s|`. Keys with first frame `a` and last `b` use the
+per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for integer `m <= a`, `P(m)` inside,
+`P(b) + (m - b) * r(b)` for `m >= b`; a fractional `m` is `D(floor m) + (m - floor m) * r(floor m)`.
+`dist(m) = D(m) - D(0)`. Values compare as exact f64: no `pow`, `sin` or `exp` anywhere (see
+`packages/project/src/timemap.ts`).

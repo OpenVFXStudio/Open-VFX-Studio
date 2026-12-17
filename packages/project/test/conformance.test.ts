@@ -10,11 +10,13 @@ import {
   runOpsCase,
   runResolveCase,
   runScalarCase,
+  runTimeMapCase,
   runValuesCase,
   type HistoryCase,
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
+  type TimeMapCase,
   type ValuesCase,
 } from './conformance-runner.js'
 
@@ -35,6 +37,7 @@ const historyCases = load<HistoryCase>('history')
 const resolveCases = load<ResolveCase>('resolve')
 const scalarCases = load<ScalarCase>('keys', 'scalar.json')
 const valuesCases = load<ValuesCase>('keys', 'values.json')
+const timemapCases = load<TimeMapCase>('keys', 'timemap.json')
 
 describe('corpus shape', () => {
   it('is big enough and has unique case names per folder', () => {
@@ -140,8 +143,24 @@ describe('keys values cases', () => {
   }
 })
 
+describe('keys timemap cases', () => {
+  it('has cases with unique names', () => {
+    expect(timemapCases.length).toBeGreaterThanOrEqual(20)
+    const names = timemapCases.map((x) => x.c.name)
+    expect(new Set(names).size).toBe(names.length)
+  })
+  for (const { file, c } of timemapCases) {
+    it(`${file}: ${c.name}`, () => {
+      const { expect: want, ...input } = c
+      const before = structuredClone(input)
+      expect(runTimeMapCase(input)).toStrictEqual(want)
+      expect(input).toStrictEqual(before)
+    })
+  }
+})
+
 describe('plain JSON', () => {
   it('survives a stringify/parse round trip unchanged (no undefined, NaN or Infinity anywhere)', () => {
-    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases, ...valuesCases]) expect(jsonify(c)).toStrictEqual(c)
+    for (const { c } of [...opsCases, ...historyCases, ...resolveCases, ...scalarCases, ...valuesCases, ...timemapCases]) expect(jsonify(c)).toStrictEqual(c)
   })
 })
