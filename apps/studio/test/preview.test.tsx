@@ -3,6 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Preview } from '../src/preview/Preview'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
+import { withSpeed } from '@ovs/project/timemap'
+import type { Keyed } from '@ovs/project/keys'
+import type { ClipItem } from '@ovs/project'
 
 afterEach(() => {
   cleanup()
@@ -448,5 +451,139 @@ describe('Preview', () => {
     const { container } = render(<Preview />)
     await waitFor(() => expect(container.querySelector('video[src^="/media/cache/masked/i.webm"]')).toBeTruthy())
     expect(container.querySelector('img[src*="variant=original"]')).toBeNull()
+  })
+  describe('speed (clip speed, stage 2)', () => {
+    // clipB: asset b (with sound), from timeline frame 100, source 30..330; the playhead is at 150.
+    function withClipB(speed: Keyed, answers: Record<string, unknown> = {}) {
+      const fx = buildFixture()
+      const seqs = structuredClone(fx.sequences)
+      const track = seqs.get(fx.seqId)!.tracks.find((t) => t.items.some((i) => i.id === 'clipB'))!
+      const at = track.items.findIndex((i) => i.id === 'clipB')
+      track.items[at] = withSpeed(track.items[at] as ClipItem, speed, null)
+      useStudio.setState({ project: fx.project, sequences: seqs, currentSequence: fx.seqId, playhead: 150 })
+      const asked: string[] = []
+      vi.stubGlobal('fetch', async (url: string) => {
+        const u = String(url)
+        const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+        if (u === '/api/session') return ok({ mediaToken: 'tok en' })
+        const route = u.split('?')[0]!
+        if (route.startsWith('/api/speed/')) {
+          asked.push(u)
+          return ok(answers[route] ?? { state: 'making', job: 'j', path: 'cache/x' })
+        }
+        return ok({ jobs: [], comments: [], history: { entries: [], runs: [] }, agents: [] })
+      })
+      return asked
+    }
+    /** Records which media elements were told to play. */
+    function playSpy(): Set<HTMLMediaElement> {
+      const played = new Set<HTMLMediaElement>()
+      HTMLMediaElement.prototype.play = async function (this: HTMLMediaElement) {
+        played.add(this)
+      }
+      return played
+    }
+    const videoB = (c: HTMLElement) => [...c.querySelectorAll('video')].find((v) => /\/media\/(asset\/b|cache\/reversed)/.test(v.getAttribute('src') ?? '')) as HTMLVideoElement | undefined
+
+    it('a reversed clip without its proxy seeks frame by frame', async () => {
+      const asked = withClipB(-1)
+      const played = playSpy()
+      const frames: FrameRequestCallback[] = []
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)).toBeTruthy())
+      const v = videoB(container)!
+      // Not made yet: the original, at the frame under the playhead (50 frames in: source 330 - 1 - 50).
+      expect(v.getAttribute('src')).toBe('/media/asset/b?variant=original&mt=tok%20en')
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(279 / 30, 6))
+      expect(asked[0]).toBe('/api/speed/reversed?asset=b&in=30&out=330')
+      fireEvent.click(screen.getByTestId('btn-play'))
+      const t0 = performance.now()
+      for (let k = 1; k <= 6; k++) {
+        act(() => void frames.shift()!(t0 + 34 * k))
+        expect(useStudio.getState().playhead).toBe(150 + k)
+        expect(v.currentTime).toBeCloseTo((279 - k) / 30, 6)
+      }
+      expect(played.has(v)).toBe(false)
+    })
+
+    it('a reversed clip whose proxy cannot be made shows the frame under the playhead, asked once', async () => {
+      const asked = withClipB(-1, { '/api/speed/reversed': { state: 'unavailable', message: 'no encoder' } })
+      const played = playSpy()
+      vi.stubGlobal('requestAnimationFrame', () => 1)
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 6))
+      fireEvent.click(screen.getByTestId('btn-play'))
+      await new Promise((r) => setTimeout(r, 1200))
+      expect(played.has(videoB(container)!)).toBe(false)
+      expect(asked.filter((u) => u.startsWith('/api/speed/reversed'))).toHaveLength(1)
+    })
+
+    it('a reversed clip plays its reversed proxy once it is made, counted in that file', async () => {
+      withClipB(-1, { '/api/speed/reversed': { state: 'ready', path: 'cache/reversed/r 1.mp4' } })
+      const played = playSpy()
+      vi.stubGlobal('requestAnimationFrame', () => 1)
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)?.getAttribute('src')).toBe('/media/cache/reversed/r%201.mp4?mt=tok%20en'))
+      const v = videoB(container)!
+      // Source 279 is the reversed file's frame 330 - 1 - 279 = 50.
+      await waitFor(() => expect(v.currentTime).toBeCloseTo(50 / 30, 6))
+      // It plays forward at the clip's rate, with no sound of its own (the WAV carries it).
+      fireEvent.click(screen.getByTestId('btn-play'))
+      await waitFor(() => expect(played.has(v)).toBe(true))
+      expect(v.playbackRate).toBe(1)
+      expect(v.muted).toBe(true)
+    })
+
+    it('playbackRate is the clip rate times the transport rate, capped at 16', async () => {
+      withClipB(4)
+      vi.stubGlobal('requestAnimationFrame', () => 1)
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)).toBeTruthy())
+      const v = videoB(container)!
+      const root = screen.getByTestId('preview')
+      fireEvent.keyDown(root, { key: 'l' })
+      await waitFor(() => expect(v.playbackRate).toBe(4))
+      fireEvent.keyDown(root, { key: 'l' })
+      await waitFor(() => expect(v.playbackRate).toBe(8))
+      fireEvent.keyDown(root, { key: 'l' })
+      await waitFor(() => expect(v.playbackRate).toBe(16))
+      fireEvent.keyDown(root, { key: 'l' }) // 8x of a 4x clip
+      await new Promise((r) => setTimeout(r, 20))
+      expect(v.playbackRate).toBe(16)
+      // The clip without speed plays at the transport rate.
+      const a = container.querySelector('video[src^="/media/asset/a"]') as HTMLVideoElement
+      expect(a.playbackRate).toBe(8)
+    })
+
+    it('preservesPitch stays on', async () => {
+      withClipB(0.5)
+      vi.stubGlobal('requestAnimationFrame', () => 1)
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(videoB(container)).toBeTruthy())
+      const v = videoB(container)!
+      fireEvent.click(screen.getByTestId('btn-play'))
+      await waitFor(() => expect(v.playbackRate).toBe(0.5))
+      expect((v as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch).toBe(true)
+      // Its own sound plays: no WAV.
+      expect(v.muted).toBe(false)
+      expect(container.querySelector('audio')).toBeNull()
+    })
+
+    it('a ramp plays its sound from the speed WAV, timed to the timeline, and its video muted', async () => {
+      const asked = withClipB({ keys: [{ f: 0, v: 0.5 }, { f: 60, v: 2 }] }, { '/api/speed/sound': { state: 'ready', path: 'cache/speed/w.wav' } })
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(container.querySelector('audio')).toBeTruthy())
+      const a = container.querySelector('audio')!
+      expect(a.getAttribute('src')).toBe('/media/cache/speed/w.wav?mt=tok%20en')
+      await waitFor(() => expect(a.currentTime).toBeCloseTo(50 / 30, 6))
+      expect(asked).toContain(`/api/speed/sound?sequence=${encodeURIComponent(useStudio.getState().currentSequence!)}&item=clipB`)
+      await waitFor(() => expect(videoB(container)!.muted).toBe(true))
+    })
   })
 })

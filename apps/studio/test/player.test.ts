@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
-import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, type LayerSource } from '../src/preview/player'
+import { withSpeed } from '@ovs/project/timemap'
+import type { Keyed } from '@ovs/project/keys'
+import type { ClipItem } from '@ovs/project'
+import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -285,5 +288,70 @@ describe('sequenceEnd', () => {
     expect(sequenceEnd(seq([plain]))).toBe(30)
     expect(sequenceEnd(seq([{ id: 'n', type: 'sequence', start: 5, version: 1, sequence: 'x', in: 2, out: 12 }]))).toBe(15)
     expect(sequenceEnd(undefined)).toBe(0)
+  })
+})
+
+describe('speed in the preview (clip speed, stage 2)', () => {
+  // clipB: asset b (with sound), from timeline frame 100, source 30..330, at 30 fps.
+  function sped(speed: Keyed, edit?: (c: any) => void): LayerSource {
+    const f = buildFixture()
+    const seqs = structuredClone(f.sequences)
+    const track = seqs.get(f.seqId)!.tracks.find((t) => t.items.some((i) => i.id === 'clipB'))!
+    const at = track.items.findIndex((i) => i.id === 'clipB')
+    const clip = withSpeed(track.items[at] as ClipItem, speed, null) as any
+    edit?.(clip)
+    track.items[at] = clip
+    return { project: f.project, sequences: seqs, currentSequence: f.seqId }
+  }
+  const of = (ls: PlayerLayer[], type: string) => ls.filter((l) => l.itemId === 'clipB' && l.type === type)
+
+  it('a 0.5x clip shows the frame its time map gives and plays at half rate, its own sound', () => {
+    const ls = layersAt(103, sped(0.5))
+    const [v] = of(ls, 'video')
+    // Timeline frame 3 of the clip is key time 30 + 1.5: source frame 31.
+    expect(v).toMatchObject({ type: 'video', mediaSec: 31 / 30, rate: 0.5, speed: { reverse: false, ramp: false, item: 'clipB', asset: 'b', in: 30, out: 330, wav: false } })
+    // The <video> carries its own sound (pitch kept), so there is no WAV layer.
+    expect(of(ls, 'audio')).toEqual([])
+  })
+
+  it('a clip without speed plays at rate 1', () => {
+    const [b] = of(layersAt(150, src), 'video')
+    expect(b).toMatchObject({ rate: 1 })
+    expect(b!.type === 'video' && b!.speed).toBeUndefined()
+  })
+
+  it('a ramp changes its rate with the frame, plays the WAV for its sound and its video muted', () => {
+    const s = sped({ keys: [{ f: 0, v: 0.5 }, { f: 60, v: 2 }] })
+    const at = (frame: number) => layersAt(frame, s)
+    const [v0] = of(at(100), 'video')
+    const [v1] = of(at(130), 'video')
+    expect(v0).toMatchObject({ rate: 0.5, speed: { ramp: true, reverse: false, wav: true } })
+    expect(v1!.type === 'video' && v1!.rate).toBeCloseTo(1.25)
+    const [a] = of(at(130), 'audio')
+    // The WAV is timed to the clip on the timeline: 30 frames in.
+    expect(a).toMatchObject({ type: 'audio', speedSound: { sequence: s.currentSequence, item: 'clipB' }, mediaSec: 1, rate: 1 })
+    expect(speedRequest(a!)).toBe(`/api/speed/sound?sequence=${encodeURIComponent(s.currentSequence!)}&item=clipB`)
+  })
+
+  it('a reversed clip asks for its reversed proxy and counts its media time in that file', () => {
+    const s = sped(-1)
+    const [v0] = of(layersAt(100, s), 'video')
+    const [v1] = of(layersAt(110, s), 'video')
+    // Frame 0 shows source 329 (the range's last frame), the reversed file's first.
+    expect(v0).toMatchObject({ mediaSec: 0, rate: 1, speed: { reverse: true, asset: 'b', in: 30, out: 330, wav: true, sourceSec: 329 / 30 } })
+    expect(v1).toMatchObject({ mediaSec: 10 / 30, speed: { sourceSec: 319 / 30 } })
+    expect(speedRequest(v0!)).toBe('/api/speed/reversed?asset=b&in=30&out=330')
+    expect(of(layersAt(110, s), 'audio')).toHaveLength(1)
+    // A forward clip asks for nothing.
+    expect(speedRequest(of(layersAt(103, sped(0.5)), 'video')[0]!)).toBeNull()
+  })
+
+  it('a masked clip with speed keeps nothing outside its mask range, read through the time map', () => {
+    const s = sped(0.5, (c) => (c.mask = { asset: 'kb', invert: false, feather: 0, grow: 0 }))
+    s.project!.assets.kb = { ...s.project!.assets.b!, id: 'kb', path: 'generated/j/mask.mkv', proxy: null, hasAudio: false, role: 'mask', of: 'b', maskFromSec: 2, maskToSec: 3 }
+    // Frame 150 is 50 frames in: source 30 + 25 = 55 (1.83 s), before the mask's range; read linearly it would be 2.67 s.
+    expect(of(layersAt(150, s), 'video')).toEqual([])
+    // Frame 170: source 65 (2.17 s), inside.
+    expect(of(layersAt(170, s), 'video')).toHaveLength(1)
   })
 })

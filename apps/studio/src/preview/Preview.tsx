@@ -11,9 +11,16 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, sequenceEnd, shownPicture, type Picture, type PlayerLayer } from './player'
+import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedRequest, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
+/** The playback rates a media element takes (Chromium refuses others): a clip's speed times the transport's rate is
+ *  kept inside them. */
+const MEDIA_RATE_MIN = 0.0625
+const MEDIA_RATE_MAX = 16
+
+/** A project file served under /media with the media token. */
+const mediaUrl = (path: string, mt: string): string => `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`
 
 /** Placement of a layer from its values at the frame (as the render places it): the box, and the flipped element
  *  inside it that holds the media (the box crops it after the flip). */
@@ -22,8 +29,9 @@ function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = 
   return { box: { ...box, zIndex: l.z, pointerEvents: 'none' }, inner }
 }
 
-/** Playing video elements by item id, so a linked copy can follow its original's clock. */
-const videoEls = new Map<string, { el: HTMLVideoElement; shift: number }>()
+/** Playing video elements by item id, so a linked copy can follow its original's clock. `sourceClock`: the element's
+ *  time plus `shift` is source time (not a reversed proxy's), so a copy may follow it. */
+const videoEls = new Map<string, { el: HTMLVideoElement; shift: number; sourceClock: boolean }>()
 
 /** Masked preview proxies already made, by request. */
 const maskedReady = new Map<string, string>()
@@ -63,39 +71,97 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
   return { path, making: !!q && !path }
 }
 
+/** Speed media already made, by request (and, for a WAV, the clip's map): its path. */
+const speedReady = new Map<string, string>()
+
+type SpeedMedia = { path: string | null; state: 'none' | 'making' | 'ready' | 'unavailable' }
+
+/**
+ * A clip's speed media (`/api/speed/*`, Task 11): a reversed clip's reversed proxy or a clip's speed WAV. Asks the
+ * core, then again each second while it is being made. `unavailable` (no H.264 encoder, a picture with transparency,
+ * or a refused request): the preview does without it.
+ */
+function useSpeedMedia(request: string | null, version = ''): SpeedMedia {
+  const key = request ? `${request}\n${version}` : ''
+  const known = (): SpeedMedia => {
+    if (!key) return { path: null, state: 'none' }
+    const path = speedReady.get(key)
+    return path ? { path, state: 'ready' } : { path: null, state: 'making' }
+  }
+  const [media, setMedia] = useState<SpeedMedia>(known)
+  useEffect(() => {
+    setMedia(known())
+    if (!request || speedReady.has(key)) return
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // Unavailable is asked again only when the clip comes back on screen (or is edited): it is not kept.
+    const without = () => live && setMedia({ path: null, state: 'unavailable' })
+    const ask = () =>
+      api
+        .get<{ state: string; path: string }>(request)
+        .then((r) => {
+          if (!live) return
+          if (r.state === 'ready') {
+            speedReady.set(key, r.path)
+            setMedia({ path: r.path, state: 'ready' })
+          } else if (r.state === 'making') timer = setTimeout(ask, 1000)
+          else without()
+        })
+        .catch(without)
+    void ask()
+    return () => {
+      live = false
+      if (timer) clearTimeout(timer)
+    }
+    // `key` holds the request and the version.
+  }, [key])
+  return media
+}
+
 /** A loaded picture's own size (a video's after autorotation), or null when it has none yet. */
 const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, h } : null)
 
-function Media({ layer, url, fps, rate, shift = 0, onSize }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; fps: number; rate: number; shift?: number; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void }) {
+/**
+ * One <video>/<audio>. `at`: the second of its file to show at the playhead (the layer's `mediaSec`, less `shift`
+ * for a masked proxy, or a reversed clip's source second). `shift`: the file's time plus it is source time, unless
+ * `sourceClock` is false (a reversed proxy). `stepped`: it never plays, it is seeked to the frame under the playhead
+ * on every frame (a reversed clip with no reversed proxy).
+ */
+function Media({ layer, url, at, fps, rate, shift = 0, sourceClock = true, stepped = false, onSize }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; fps: number; rate: number; shift?: number; sourceClock?: boolean; stepped?: boolean; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   const previewVolume = usePreviewPrefs((s) => s.volume)
   const previewMuted = usePreviewPrefs((s) => s.muted)
   useEffect(() => {
     const el = ref.current
     if (!el || layer.type !== 'video') return
-    videoEls.set(layer.itemId, { el, shift })
+    videoEls.set(layer.itemId, { el, shift, sourceClock })
     return () => {
       if (videoEls.get(layer.itemId)?.el === el) videoEls.delete(layer.itemId)
     }
-  }, [layer.itemId, layer.type, shift])
+  }, [layer.itemId, layer.type, shift, sourceClock])
   useEffect(() => {
     const el = ref.current
     if (!el) return
     // The clip's own volume, times how loud the user wants the preview (the transport's volume control).
     el.volume = layer.volume * previewVolume
-    // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original.
-    el.muted = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent))
-    const playing = rate > 0
-    const target = layer.mediaSec - shift
-    // While playing, only fix drift larger than a frame; when paused or scrubbing, land on the exact frame.
-    if (playing ? needsResync(el.currentTime, target, fps) : Math.abs(el.currentTime - target) > 1e-3) el.currentTime = target
-    // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame.
-    const orig = layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
-    if (playing && orig) {
+    // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp
+    // or a reversed clip plays muted too: its sound is its speed WAV.
+    el.muted = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
+    const playing = rate > 0 && !stepped
+    // While playing, only fix drift larger than a frame (of the clip's media: a fast clip runs that many frames per
+    // frame of the playhead); when paused, scrubbing or stepping, land on the exact frame.
+    const k = Math.max(1, layer.rate)
+    if (playing ? needsResync(el.currentTime / k, at / k, fps) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = at
+    // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
+    // the same source time (a copy has its original's time map).
+    const orig = playing && sourceClock && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
+    if (orig?.sourceClock) {
       const t = followLinked(el.currentTime + shift, orig.el.currentTime + orig.shift, fps)
       if (t !== null) el.currentTime = t - shift
     }
-    el.playbackRate = playing ? rate : 1
+    // Speed changes the tempo, never the pitch.
+    el.preservesPitch = true
+    el.playbackRate = playing ? Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, rate * layer.rate)) : 1
     if (playing && el.paused) void Promise.resolve(el.play?.()).catch(() => undefined)
     else if (!playing && !el.paused) el.pause?.()
   })
@@ -205,11 +271,21 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   )
 }
 
-/** A video layer; a masked one plays its masked preview proxy (made by the core) once it is ready. */
+/**
+ * A video layer; a masked one plays its masked preview proxy (made by the core) once it is ready. A reversed clip
+ * plays its reversed proxy forward once the core has made it; until then, when it cannot be made, and always when it
+ * is masked (no reversed masked proxy), it shows the frame under the playhead.
+ */
 function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; fps: number; rate: number }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
-  const url = path ? `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}` : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
+  const reverse = layer.speed?.reverse ? layer.speed : null
+  const reversed = useSpeedMedia(reverse && !layer.mask ? speedRequest(layer) : null).path
+  const file = reversed ?? path
+  const url = file ? mediaUrl(file, mt) : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
+  const shift = !reversed && path && layer.mask ? layer.mask.fromSec : 0
+  // The reversed proxy counts its own time (mediaSec); without it a reversed clip seeks to its source frame.
+  const at = reversed ? layer.mediaSec : (reverse ? reverse.sourceSec : layer.mediaSec) - shift
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
@@ -217,11 +293,18 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
     <div style={box}>
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). */}
       <GradedMedia style={inner} enabled={!!layer.graded} values={layer.values} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} onSize={setMedia} />
+        <Media layer={layer} url={url} at={at} fps={fps} rate={rate} shift={shift} sourceClock={!reversed} stepped={!!reverse && !reversed} onSize={setMedia} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
   )
+}
+
+/** A sound layer: the clip's own file, or its speed WAV once the core has made it (nothing until then). */
+function AudioLayer({ layer, mt, fps, rate }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; fps: number; rate: number }) {
+  const wav = useSpeedMedia(speedRequest(layer), layer.speedSound?.version).path
+  if (layer.speedSound && !wav) return null
+  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} fps={fps} rate={rate} />
 }
 
 /**
@@ -269,7 +352,7 @@ function ImageLayer({ layer, mt, W, H }: { layer: Extract<PlayerLayer, { type: '
   // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
-  const url = path ? `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}` : assetUrl(layer.assetId, layer.variant, mt)
+  const url = path ? mediaUrl(path, mt) : assetUrl(layer.assetId, layer.variant, mt)
   return (
     <div style={box}>
       {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
@@ -419,7 +502,8 @@ export function Preview() {
                 case 'video':
                   return <VideoLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} fps={fps} rate={rate} />
                 case 'audio':
-                  return <Media key={l.itemId} layer={l} url={assetUrl(l.assetId, l.variant, mt)} fps={fps} rate={rate} />
+                  // Its own key: a ramp's or a reversed clip's WAV plays beside its video, under the same item id.
+                  return <AudioLayer key={`${l.itemId}:sound`} layer={l} mt={mt} fps={fps} rate={rate} />
                 case 'image':
                   return <ImageLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} />
                 case 'scene':

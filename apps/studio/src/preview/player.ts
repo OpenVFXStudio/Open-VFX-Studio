@@ -4,7 +4,9 @@
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerValuesAt, type FrameValues } from '@ovs/project/values'
-import { itemEnd, type Blend, type Color, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type ClipItem, type Color, type Project, type Sequence } from '@ovs/project'
+import { isKeyed, valueAt } from '@ovs/project/keys'
+import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -36,10 +38,33 @@ type Graded = { graded?: boolean }
 function gradesColour(c: Color | undefined): boolean {
   return !!c && [c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance].some((v) => v !== undefined && v !== 0)
 }
+/**
+ * A clip with speed (spec "Clip speed", stage 2, and plan 2026-12-17-clip-speed Task 12, in Open-VFX-Studio-dev). The
+ * layer's `mediaSec` is the source frame its time map shows; reversed, it counts in the clip's reversed proxy (the
+ * source's `[in, out)` backwards), so the proxy plays forward. `wav` (a ramp or reverse): its sound comes from the
+ * clip's speed WAV (an audio layer with `speedSound`) and its video plays muted.
+ */
+export type LayerSpeed = {
+  reverse: boolean
+  ramp: boolean
+  item: string
+  asset: string
+  /** The source range the clip shows (`out` exclusive): the reversed proxy's range. */
+  in: number
+  out: number
+  wav: boolean
+  /** The shown source frame in seconds of the source: what the preview seeks to while it has no reversed proxy. */
+  sourceSec: number
+}
+/** The rate a clip's media plays at: `|speed|` at the frame, 1 without speed (times the transport's rate). */
+type Rated = { rate: number; speed?: LayerSpeed }
 export type PlayerLayer =
-  | (Common & AssetRef & Masked & Graded & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
+  | (Common & AssetRef & Masked & Graded & Rated & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
   | (Common & AssetRef & Masked & Graded & { type: 'image'; path: string })
-  | (Common & AssetRef & { type: 'audio'; path: string; mediaSec: number; volume: number })
+  /** `speedSound`: the clip's speed WAV (sequence and item of the clip) plays instead of `path`, timed to the clip on
+   *  the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). `version` names the clip's map: a new
+   *  map is a new WAV. */
+  | (Common & AssetRef & Rated & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; version: string } })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
   | (Common & { type: 'caption'; text: string; style: string })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
@@ -73,6 +98,47 @@ function clipInfo(seq: Sequence | undefined, itemId: string): { linkedTo?: strin
     links.set(seq, m)
   }
   return m.get(itemId)
+}
+
+/** Clip id → the clip and the id of the sequence it is on, per sequence object. */
+const clipsBySeq = new WeakMap<Sequence, Map<string, ClipItem>>()
+/** A clip and its sequence: the current sequence first, then the others (a clip inside a nested sequence). */
+function findClip(sequences: Map<string, Sequence>, current: string, itemId: string): { sequence: string; clip: ClipItem } | null {
+  const ids = [current, ...[...sequences.keys()].filter((k) => k !== current)]
+  for (const id of ids) {
+    const seq = sequences.get(id)
+    if (!seq) continue
+    let m = clipsBySeq.get(seq)
+    if (!m) {
+      m = new Map()
+      for (const t of seq.tracks) for (const i of t.items) if (i.type === 'clip') m.set(i.id, i)
+      clipsBySeq.set(seq, m)
+    }
+    const clip = m.get(itemId)
+    if (clip) return { sequence: id, clip }
+  }
+  return null
+}
+
+/** What a clip's speed WAV is made from (the render's cache key: source, range, map, length), per clip object. */
+const soundVersions = new WeakMap<ClipItem, string>()
+function soundVersion(c: ClipItem): string {
+  let v = soundVersions.get(c)
+  if (v === undefined) {
+    v = JSON.stringify([c.asset, c.in, c.out, c.speed, c.speedFrom, c.speedCut ?? 0, c.duration])
+    soundVersions.set(c, v)
+  }
+  return v
+}
+
+/**
+ * What the preview asks the core for a layer with speed: a reversed clip's reversed proxy, a speed WAV layer's sound
+ * (`/api/speed/*`, Task 11). Null for anything else.
+ */
+export function speedRequest(l: PlayerLayer): string | null {
+  if (l.type === 'audio' && l.speedSound) return `/api/speed/sound?sequence=${encodeURIComponent(l.speedSound.sequence)}&item=${encodeURIComponent(l.speedSound.item)}`
+  if (l.type === 'video' && l.speed?.reverse) return `/api/speed/reversed?asset=${encodeURIComponent(l.speed.asset)}&in=${l.speed.in}&out=${l.speed.out}`
+  return null
 }
 
 let memo: { project: Project; sequences: Map<string, Sequence>; seq: string; lo: number; hi: number; layers: Layer[] } | null = null
@@ -242,26 +308,48 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const path = s.proxy ?? s.file
       const made = s.proxy ? project.assets[s.assetId]?.meta?.proxyHeight : undefined
       const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
-      const mediaSec = s.inSec + (frame - l.start) / fps
+      // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
+      const map = l.speed
+      const found = map ? findClip(sequences, currentSequence, l.itemId) : null
+      let sourceSec = s.inSec + (frame - l.start) / fps
+      let mediaSec = sourceSec
+      const rated: Rated = { rate: 1 }
+      if (map && found) {
+        const t = frame - l.start
+        const reverse = isReverse(map.speed)
+        const shown = shownFrame(reverse, keyTime(map, t))
+        const { clip } = found
+        const ramp = isKeyed(map.speed)
+        sourceSec = shown / fps
+        mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
+        rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
+        rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec }
+      }
       // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
       const volume = dbToVolume(base.values.volumeDb)
       if (l.kind === 'audio') {
+        if (map && found && rated.speed?.wav) {
+          // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
+          const intoClip = map.cut - (found.clip.speedCut ?? 0) + (frame - l.start)
+          out.push({ ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, version: soundVersion(found.clip) } })
+          continue
+        }
         if (videoItems.has(l.itemId)) continue // the <video> element carries its own audio
-        out.push({ ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec, volume })
+        out.push({ ...base, ...ref, ...rated, type: 'audio', picture: null, bounds: null, path, mediaSec, volume })
         continue
       }
       const asset = project.assets[s.assetId]
       const picture = asset?.width && asset.height ? { w: asset.width, h: asset.height } : null
       const bounds = boundsOf(base.values, picture?.w ?? W, picture?.h ?? H, W, H)
       // Outside its mask's range a masked clip keeps nothing (as in the render).
-      if (l.mask && s.assetKind !== 'image' && (mediaSec < l.mask.fromSec || mediaSec >= l.mask.toSec)) continue
+      if (l.mask && s.assetKind !== 'image' && (sourceSec < l.mask.fromSec || sourceSec >= l.mask.toSec)) continue
       const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
       const info = clipInfo(sequences.get(currentSequence), l.itemId)
       if (info?.linkedTo) extra.linkedTo = info.linkedTo
       if (info?.silent) extra.silent = true
       const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
       if (s.assetKind === 'image') out.push({ ...base, ...extra, ...graded, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file })
-      else out.push({ ...base, ...ref, ...extra, ...graded, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
+      else out.push({ ...base, ...ref, ...extra, ...graded, ...rated, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
     } else if ('scene' in s) {
       out.push({ ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {
