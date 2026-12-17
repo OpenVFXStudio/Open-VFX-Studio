@@ -293,3 +293,42 @@ fn only_vp9_alpha_files_are_decoded_with_libvpx() {
     // Their alpha proxies are VP9 WebM.
     assert!(files.contains("C:/p/cache/proxies/p.webm"));
 }
+
+#[test]
+fn a_speed_map_that_does_not_prepare_is_refused_never_a_panic() {
+    // Keys out of order never pass the schema check, but resolve may be handed such a state.
+    let (mut st, q) = setup();
+    let mut c = clip("c1", 0, 60, "a1");
+    if let Item::Clip(c) = &mut c {
+        c.speed = Some(
+            serde_json::from_value(
+                serde_json::json!({"keys": [{"f": 5, "v": 1}, {"f": 2, "v": 2}]}),
+            )
+            .unwrap(),
+        );
+        (c.speed_from, c.duration) = (Some(0), Some(60));
+    }
+    st.sequences.get_mut(&q).unwrap().tracks[0].items.push(c);
+    let e = resolve_timeline(&st, &q, r(0, 60), "").unwrap_err();
+    assert_eq!(e.code(), "Invalid");
+    assert!(e.to_string().contains("in order"), "{e}");
+}
+
+#[test]
+fn a_sped_layer_keeps_its_prepared_map_and_reads_it_again_after_a_round_trip() {
+    let (mut st, q) = setup();
+    let mut c = clip("c1", 0, 60, "a1");
+    if let Item::Clip(c) = &mut c {
+        (c.speed, c.speed_from, c.duration) =
+            (Some(ovs_project::Keyed::Num(0.5)), Some(0), Some(120));
+    }
+    st.sequences.get_mut(&q).unwrap().tracks[0].items.push(c);
+    let layers = resolve_timeline(&st, &q, r(10, 120), "").unwrap();
+    let l = &layers[0];
+    // Cut 10 by the range: timeline 10 is key time 5.
+    assert_eq!(l.time_map().unwrap().key_time(0.0), 5.0);
+    // The cache is not part of the value: a layer read back from JSON is equal and prepares its own map.
+    let back: Layer = serde_json::from_value(serde_json::to_value(l).unwrap()).unwrap();
+    assert_eq!(&back, l);
+    assert_eq!(back.time_map().unwrap().key_time(4.0), 7.0);
+}

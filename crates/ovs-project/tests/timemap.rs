@@ -202,3 +202,38 @@ fn refuses_a_speed_the_schema_refuses() {
     let unordered = keyed(json!({"keys": [{"f": 5, "v": 1}, {"f": 2, "v": 2}]}));
     assert!(c.try_with_speed(unordered, None).is_err());
 }
+
+#[test]
+fn shown_frame_at_reads_through_the_map() {
+    // No speed: the in point plus the frames from the start.
+    assert_eq!(clip(json!({"in": 5, "out": 20})).shown_frame_at(4), 9);
+    // Half speed from source frame 10: every source frame shows twice.
+    let half = clip(json!({"in": 10, "out": 40, "speed": 0.5, "speedFrom": 10, "duration": 60}));
+    let shown: Vec<i64> = (0..6).map(|t| half.shown_frame_at(t)).collect();
+    assert_eq!(shown, [10, 10, 11, 11, 12, 12]);
+    // Trimmed at its start by 6 speed frames: its first frame shows source frame 13.
+    let mut trimmed = half.clone();
+    (trimmed.speed_cut, trimmed.r#in) = (Some(6), 13);
+    assert_eq!(trimmed.shown_frame_at(0), 13);
+    // Reversed from the end of 10..40: 39, 38, ...
+    let back = clip(json!({"in": 10, "out": 40, "speed": -1, "speedFrom": 40, "duration": 30}));
+    assert_eq!((back.shown_frame_at(0), back.shown_frame_at(4)), (39, 35));
+    // A map that never passed the schema check (keys out of order) does not panic: the plain mapping.
+    let mut odd = half.clone();
+    odd.speed = Some(keyed(json!({"keys": [{"f": 5, "v": 1}, {"f": 2, "v": 2}]})));
+    assert_eq!(odd.shown_frame_at(4), 14);
+}
+
+#[test]
+fn a_clips_key_frame_is_its_map_key_time_rounded_half_up() {
+    use ovs_project::{clip_key_frame, item_key_frame};
+    let half = clip(json!({"in": 10, "out": 40, "speed": 0.5, "speedFrom": 10, "duration": 60}));
+    // Key time 10 + 3 * 0.5 = 11.5 rounds to 12; 10.5 to 11.
+    assert_eq!(item_key_frame(&Item::Clip(half.clone()), 3), 12);
+    assert_eq!(clip_key_frame(&half, 1), 11);
+    // Reversed at half speed from 40: key time 40 - 0.5 - 1 = 38.5 rounds to 39.
+    let back = clip(json!({"in": 10, "out": 40, "speed": -0.5, "speedFrom": 40, "duration": 60}));
+    assert_eq!(clip_key_frame(&back, 1), 39);
+    // Without speed: the in point plus the cut, as before.
+    assert_eq!(clip_key_frame(&clip(json!({"in": 5, "out": 20})), 3), 8);
+}

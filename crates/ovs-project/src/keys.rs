@@ -79,8 +79,9 @@ pub fn keys_at(keys: &[Key], f: f64) -> f64 {
     k0.v + (k1.v - k0.v) * ease_at(k0.ease.unwrap_or(Ease::Linear), t)
 }
 
-/// The item's own key time `cut` frames after its start on the timeline: a clip's source frames, a scene's scene
-/// frames. The one place this mapping lives in Rust (`itemKeyFrame` in `packages/project/src/resolve.ts`).
+/// The item's own key time `cut` frames after its start on the timeline: a clip's source frames (through its time map
+/// when it has speed, see [`clip_key_frame`]), a scene's scene frames. The one place this mapping lives in Rust
+/// (`itemKeyFrame` in `packages/project/src/resolve.ts`).
 pub fn item_key_frame(item: &Item, cut: i64) -> i64 {
     match item {
         Item::Clip(c) => clip_key_frame(c, cut),
@@ -89,9 +90,14 @@ pub fn item_key_frame(item: &Item, cut: i64) -> i64 {
     }
 }
 
-/// [`item_key_frame`] of a clip, for places that hold the clip itself.
+/// [`item_key_frame`] of a clip, for places that hold the clip itself. A clip with speed: the key time its map gives
+/// `cut` frames after its start, rounded half up (`TimeMap::key_frame_at`). A map the schema refuses (input never
+/// checked) gives `in + cut` instead of a panic.
 pub fn clip_key_frame(c: &ClipItem, cut: i64) -> i64 {
-    c.r#in + cut
+    match c.speed_map().and_then(|m| m.try_prepare().ok()) {
+        Some(tm) => tm.key_frame_at(cut as f64),
+        None => c.r#in + cut,
+    }
 }
 
 /// True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on.

@@ -1,8 +1,10 @@
 //! Flattens a sequence (recursing into nested sequence items) into positioned layers. Port of
 //! `packages/project/src/resolve.ts`.
+use std::sync::{Arc, OnceLock};
+
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, Color, DEFAULT_TRANSFORM, Item, Keyed, PresetEffect, State,
-    TrackKind, Transform, item_key_frame, item_uses_keys,
+    AssetKind, BlurKind, BlurRegion, Color, DEFAULT_TRANSFORM, Item, Keyed, PresetEffect, SpeedMap,
+    State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -84,15 +86,53 @@ pub struct Layer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<LayerMask>,
     /// The item's own key time at the layer's first frame (a clip's source frames, a scene's scene frames); present
-    /// when the item has keys, a colour block or an effect that is on. Keys are read at `key_from + (frame - start)`.
+    /// when the item has keys, a colour block or an effect that is on, and never on a layer with `speed`. Keys are
+    /// read at `key_from + (frame - start)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_from: Option<i64>,
+    /// A clip with speed (every layer of it): its time map, `cut` being the clip's `speedCut` plus the frames the
+    /// layer starts after the clip. Timeline frame `start + t` shows key time `key_time(t)` (where its keys are read)
+    /// and the source frame `shown_frame(t)`; `source.in_sec` is the frame shown at `start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<SpeedMap>,
+    /// `speed` prepared once ([`Layer::time_map`]); not part of the layer's value. Set `speed` before the first use.
+    #[serde(skip)]
+    pub prepared: Prepared,
     /// A clip's colour grade (video layers only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
     /// A clip's preset effects that are on (video layers only); absent when none are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<PresetEffect>,
+}
+
+/// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
+/// layer, not per call). Equal to any other: it only caches `Layer::speed`.
+#[derive(Debug, Clone, Default)]
+pub struct Prepared(OnceLock<Option<Arc<TimeMap>>>);
+
+impl Prepared {
+    fn of(tm: Arc<TimeMap>) -> Self {
+        Prepared(OnceLock::from(Some(tm)))
+    }
+}
+
+impl PartialEq for Prepared {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Layer {
+    /// The layer's prepared time map, or `None` for a layer without speed (or with a map that does not prepare, which
+    /// a resolved layer never has: resolve refuses it).
+    pub fn time_map(&self) -> Option<&TimeMap> {
+        let speed = self.speed.as_ref()?;
+        self.prepared
+            .0
+            .get_or_init(|| speed.try_prepare().ok().map(Arc::new))
+            .as_deref()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -223,7 +263,25 @@ impl Walker<'_> {
                     continue;
                 }
                 let cut = lo - s;
-                let key_from = item_uses_keys(item).then(|| item_key_frame(item, cut));
+                // A clip with speed carries its map (cut by the window) instead of key_from: its keys are read
+                // through the map. Input that never passed the schema check is refused here, never a panic.
+                let speed = match item {
+                    Item::Clip(c) => c.speed_map().map(|m| SpeedMap {
+                        cut: m.cut.saturating_add(cut),
+                        ..m
+                    }),
+                    _ => None,
+                };
+                let time_map = match &speed {
+                    Some(m) => {
+                        Some(Arc::new(m.try_prepare().map_err(|e| {
+                            ResolveError(format!("{e} (item {})", item.id()))
+                        })?))
+                    }
+                    None => None,
+                };
+                let key_from =
+                    (speed.is_none() && item_uses_keys(item)).then(|| item_key_frame(item, cut));
                 let mut key = prefix.to_vec();
                 key.extend([ti, ii]);
                 let mk = |kind, source, transform, volume_db| Layer {
@@ -237,6 +295,8 @@ impl Walker<'_> {
                     volume_db,
                     mask: None,
                     key_from,
+                    speed: speed.clone(),
+                    prepared: time_map.clone().map(Prepared::of).unwrap_or_default(),
                     color: None,
                     effects: vec![],
                 };
@@ -257,7 +317,11 @@ impl Walker<'_> {
                                 .as_deref()
                                 .filter(|p| !p.is_empty())
                                 .map(|p| join_path(self.project_dir, p)),
-                            in_sec: (c.r#in + cut) as f64 / self.fps,
+                            in_sec: time_map
+                                .as_ref()
+                                .map_or(c.r#in + cut, |tm| tm.shown_frame(0.0))
+                                as f64
+                                / self.fps,
                             has_audio: asset.has_audio,
                             asset_kind: asset.kind,
                         };

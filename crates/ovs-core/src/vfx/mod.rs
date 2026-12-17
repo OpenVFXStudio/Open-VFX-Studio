@@ -124,10 +124,12 @@ impl Found {
         frame.clamp(c.start, c.start + len - 1)
     }
 
-    /// Source seconds of a timeline time on this clip (clamped to the clip); none = its middle.
+    /// Source seconds of a timeline time on this clip (clamped to the clip); none = its middle. The source frame the
+    /// clip shows there ([`ClipItem::shown_frame_at`], through its time map when it has speed): picking, masks,
+    /// finding and guide references all read the source at this time.
     pub fn source_sec(&self, at_sec: Option<f64>) -> f64 {
         let c = &self.clip;
-        (c.r#in + self.frame_at(at_sec) - c.start) as f64 / self.fps
+        c.shown_frame_at(self.frame_at(at_sec) - c.start) as f64 / self.fps
     }
 
     /// The source seconds a mask of this clip covers.
@@ -881,6 +883,25 @@ mod tests {
             src_duration_sec: 10.0,
             dir: ".".into(),
         }
+    }
+
+    #[test]
+    fn a_sped_clip_is_read_at_the_source_frame_its_map_shows() {
+        // Half speed: timeline frame 4 of the clip (30 + 4) shows source frame in + 2. Picking, masks, finding and
+        // guide references all load the frame at this time.
+        let mut f = found(
+            serde_json::json!({"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}),
+            serde_json::json!([]),
+        );
+        (f.clip.speed, f.clip.speed_from, f.clip.duration) =
+            (Some(ovs_project::Keyed::Num(0.5)), Some(10), Some(120));
+        assert_eq!(f.source_sec(Some(34.0 / 30.0)), 12.0 / 30.0);
+        // Reversed: its first frame shows the last of its range (out - 1).
+        (f.clip.speed, f.clip.speed_from, f.clip.duration) =
+            (Some(ovs_project::Keyed::Num(-1.0)), Some(70), Some(60));
+        assert_eq!(f.source_sec(Some(1.0)), 69.0 / 30.0);
+        // The middle (no time given) is the clip's middle on the timeline: frame 30 of 60 shows 70 - 30 - 1.
+        assert_eq!(f.source_sec(None), 39.0 / 30.0);
     }
 
     fn source_of(f: &super::Found, pt: (f64, f64), at_sec: f64) -> Option<(f64, f64)> {

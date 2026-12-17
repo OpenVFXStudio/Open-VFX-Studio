@@ -310,6 +310,16 @@ impl ClipItem {
         }
     }
 
+    /// The source frame the clip shows `t` frames after its start: `in + t`, or through its time map when it has
+    /// speed. Picking, masks, finding and guide references read the source here. A map the schema refuses (input
+    /// never checked) gives `in + t` instead of a panic.
+    pub fn shown_frame_at(&self, t: i64) -> i64 {
+        match self.speed_map().and_then(|m| m.try_prepare().ok()) {
+            Some(tm) => tm.shown_frame(t as f64),
+            None => self.r#in + t,
+        }
+    }
+
     /// The clip with `in`/`out` set to the source range its map shows; a clip without speed (or with a map the
     /// schema refuses) comes back unchanged. TS `withShownRange`.
     pub fn with_shown_range(mut self) -> ClipItem {

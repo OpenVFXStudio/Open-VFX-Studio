@@ -88,9 +88,14 @@ pub const NEUTRAL: FrameValues = FrameValues {
 };
 
 /// The layer's values at timeline `frame` (may be fractional, for audio): keys are read at
-/// `key_from + (frame - start)`.
+/// `key_from + (frame - start)`, or for a layer with speed at the key time its map gives there
+/// (`key_time(frame - start)`, its table built once per layer).
 pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
-    let k = layer.key_from.unwrap_or(0) as f64 + (frame - layer.start as f64);
+    let t = frame - layer.start as f64;
+    let k = match layer.time_map() {
+        Some(tm) => tm.key_time(t),
+        None => layer.key_from.unwrap_or(0) as f64 + t,
+    };
     values_of(
         &layer.transform,
         layer.color.as_ref(),
@@ -101,10 +106,16 @@ pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
 }
 
 /// A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
-/// (`clip_key_frame`), the effects that are on. The studio's `clipValuesAt` (`packages/project/src/values.ts`); the
-/// core's picking geometry places the clip with it, so a click lands where the preview and the render draw.
+/// (`clip_key_frame`, or through its time map when it has speed), the effects that are on. The studio's
+/// `clipValuesAt` (`packages/project/src/values.ts`); the core's picking geometry places the clip with it, so a click
+/// lands where the preview and the render draw.
 pub fn clip_values_at(clip: &ClipItem, frame: f64) -> FrameValues {
-    let k = clip_key_frame(clip, 0) as f64 + (frame - clip.start as f64);
+    let t = frame - clip.start as f64;
+    // A map the schema refuses (input never checked) is read as no speed rather than panic.
+    let k = match clip.speed_map().and_then(|m| m.try_prepare().ok()) {
+        Some(tm) => tm.key_time(t),
+        None => clip_key_frame(clip, 0) as f64 + t,
+    };
     let on = clip.effects.iter().flatten().filter(|e| e.on);
     values_of(&clip.transform, clip.color.as_ref(), &clip.volume_db, on, k)
 }
@@ -199,5 +210,17 @@ mod tests {
         // Timeline 10 is source frame 20.
         let v = clip_values_at(&clip(), 10.0);
         assert_eq!((v.x, v.y), (4.0, -2.0));
+    }
+
+    #[test]
+    fn a_sped_clips_values_are_read_at_its_map_key_time() {
+        // Half speed from source frame 20: timeline 30 (20 frames in) is key time 30, x 50 plus the shake's -4.
+        let mut c = clip();
+        (c.speed, c.speed_from, c.duration) = (Some(Keyed::Num(0.5)), Some(20), Some(120));
+        let v = clip_values_at(&c, 30.0);
+        assert_eq!((v.x, v.y), (46.0, 2.0));
+        // Timeline 11 is key time 20.5: x 100 * 0.5 / 20 = 2.5, plus the shake's 4 - 8 * 0.05 = 3.6.
+        let v = clip_values_at(&c, 11.0);
+        assert!((v.x - 6.1).abs() < 1e-9, "{}", v.x);
     }
 }
