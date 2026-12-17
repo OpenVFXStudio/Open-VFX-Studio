@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { valueAt, type Keyed } from '../src/keys.js'
-import { isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedDist, speedLength, timelineOfKey, type SpeedMap } from '../src/timemap.js'
+import { MAX_RAMP_SPAN, isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedDist, speedLength, timelineOfKey, type SpeedMap } from '../src/timemap.js'
 
 const m = (speed: Keyed, from = 0, cut = 0): SpeedMap => ({ speed, from, cut })
 const shown = (map: SpeedMap, n: number) => Array.from({ length: n }, (_, t) => shownFrame(isReverse(map.speed), keyTime(map, t)))
@@ -59,5 +59,10 @@ describe('time map', () => {
     const ramp: Keyed = { keys: [{ f: 4, v: 2 }, { f: 8, v: 1 }] }
     expect(speedDist(ramp, 0)).toBe(0)
     expect(speedDist(ramp, 2)).toBe(4)
+  })
+  it('refuses a ramp longer than the cap instead of building a huge table', () => {
+    const long: Keyed = { keys: [{ f: 0, v: 1 }, { f: MAX_RAMP_SPAN + 1, v: 2 }] }
+    expect(() => keyTime(m(long), 5)).toThrow(/at most .* frames/)
+    expect(() => keyTime(m({ keys: [{ f: 0, v: 1 }, { f: MAX_RAMP_SPAN, v: 2 }] }), 5)).not.toThrow()
   })
 })

@@ -23,12 +23,17 @@ export function isReverse(speed: Keyed): boolean {
 
 const rate = (speed: Keyed, i: number): number => Math.abs(valueAt(speed, i))
 
+/** The longest ramp (first key to last) the table is built for: four hours at 240 fps. */
+export const MAX_RAMP_SPAN = 4 * 3600 * 240
+
+// Keyed values are copy-on-write everywhere (a key array is never edited in place), so a table cached per array stays right.
 const tables = new WeakMap<Key[], Float64Array>()
 
 /** P over a..=b: P(a) = 0, P(i + 1) = P(i) + r(i). Cached per keys array. */
 function tableOf(speed: { keys: Key[] }, a: number, b: number): Float64Array {
   const hit = tables.get(speed.keys)
   const n = b - a + 1
+  if (!(b - a <= MAX_RAMP_SPAN)) throw new Error(`A speed ramp can span at most ${MAX_RAMP_SPAN} frames (four hours at 240 fps), but this one spans ${b - a}.`)
   if (hit !== undefined && hit.length === n) return hit
   const p = new Float64Array(n)
   for (let j = 0; j + 1 < n; j++) p[j + 1] = (p[j] as number) + rate(speed, a + j)

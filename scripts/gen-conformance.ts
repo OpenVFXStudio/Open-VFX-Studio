@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
-import { speedLength } from '../packages/project/src/timemap.js'
+import { shownRange, speedLength } from '../packages/project/src/timemap.js'
 import {
   jsonify,
   runHistoryCase,
@@ -1351,12 +1351,14 @@ function scalars() {
 // keys (timemap)
 
 type MapIn = TimeMapCase['map']
-function timemap(name: string, map: MapIn, o: { frames?: number[]; source?: number; keyOffsets?: number[] } = {}) {
+function timemap(name: string, map: MapIn, o: { frames?: number[]; source?: number } = {}) {
   uniq('timemap', name)
   const source = o.source ?? 24
   const frames = o.frames ?? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 33]
-  const keys = (o.keyOffsets ?? [-2, -1, 0, 1, 2, 3, 4, 5, 7, 10, 15, 25, 40, 60]).map((d) => map.from + d)
   const len = speedLength(map, source)
+  // Source keys aimed at what the clip shows: a few outside each end, the ends, and points inside (both directions).
+  const r = shownRange(map, len)
+  const keys = [...new Set([r.in - 2, r.in - 1, r.in, r.in + 1, r.in + 2, ...[1, 2, 3, 4, 5, 6, 7].map((i) => r.in + Math.floor(((r.out - r.in) * i) / 8)), r.out - 2, r.out - 1, r.out, r.out + 1])].sort((a, b) => a - b)
   const input = { name, map, frames, len, source, keys }
   const arr = scalarFiles.get('timemap') ?? []
   arr.push({ ...input, expect: runTimeMapCase(structuredClone(input)) })
@@ -1379,10 +1381,12 @@ function timemaps() {
   timemap('ten tenths', { speed: { keys: [{ f: 0, v: 0.1 }, { f: 40, v: 0.1 }] }, from: 0, cut: 0 }, { frames: [0, 1, 5, 9, 10, 11, 20, 30, 40, 50], source: 6 })
   timemap('fractional frames, 0.5x', { speed: 0.5, from: 10, cut: 0 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
   timemap('fractional frames, reverse 0.25x with a cut', { speed: -0.25, from: 30, cut: 3 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
+  timemap('fractional frames in a reverse ramp', { speed: { keys: [{ f: 0, v: -2, ease: 'in' }, { f: 12, v: -0.5 }] }, from: 50, cut: 0 }, { frames: [0.5, 3.25, 7.75, 11.5, 12.5, 20.25], source: 30 })
+  timemap('fractional frames in a ramp with a cut', { speed: { keys: [{ f: 0, v: 0.5 }, { f: 16, v: 3, ease: 'inOut' }] }, from: 6, cut: 5 }, { frames: [0.5, 3.25, 7.75, 11.5, 12.5, 20.25], source: 30 })
   timemap('fractional frames in a ramp', { speed: { keys: [{ f: 0, v: 1, ease: 'inOut' }, { f: 10, v: 3 }] }, from: 2, cut: 0 }, { frames: [2.5, 7.25, 9.5, 10.5, 12.75] })
   timemap('fractional frames before a late first key', { speed: { keys: [{ f: 6, v: 2 }, { f: 12, v: 1 }] }, from: 2, cut: 0 }, { frames: [0.5, 5.5, 6.5, 11.75, 13.5] })
-  timemap('frames near one hundred thousand, 0.1x', { speed: 0.1, from: 100000, cut: 99990 }, { frames: [0, 1, 9, 10, 99999, 100000, 100001], source: 20, keyOffsets: [-1, 0, 1, 2, 3, 5] })
-  timemap('frames near one hundred thousand, reverse ramp', { speed: { keys: [{ f: 99990, v: -4 }, { f: 100010, v: -0.5, ease: 'inOut' }] }, from: 400000, cut: 99985 }, { frames: [0, 1, 5, 6, 20, 25, 26, 100000], source: 40, keyOffsets: [-5, -1, 0, 1, 5, -20, -100, -200] })
+  timemap('frames near one hundred thousand, 0.1x', { speed: 0.1, from: 100000, cut: 99990 }, { frames: [0, 1, 9, 10, 99999, 100000, 100001], source: 20 })
+  timemap('frames near one hundred thousand, reverse ramp', { speed: { keys: [{ f: 99990, v: -4 }, { f: 100010, v: -0.5, ease: 'inOut' }] }, from: 400000, cut: 99985 }, { frames: [0, 1, 5, 6, 20, 25, 26, 100000], source: 40 })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
