@@ -18,8 +18,15 @@ import { blockLocalWeb } from './net.js'
 import { resolveResources } from './resources.js'
 import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref } from './uiPrefs.js'
 import { splashHold, splashMedia, splashOptions, splashPage } from './splash.js'
-import { onSecondInstance, projectArg } from './instance.js'
+import { devUserDataDir, onSecondInstance, projectArg } from './instance.js'
 import { ChildStartError, coreHealth, startCoreChild, type CoreChild } from './spawnCore.js'
+
+// A run from the source tree has the installed app's name, so it would share its settings folder and its
+// single-instance lock (and hand its launch to the installed OVS): it gets its own folder before anything reads either.
+if (!app.isPackaged) {
+  const dev = devUserDataDir(process.argv, app.getPath('appData'))
+  if (dev) app.setPath('userData', dev)
+}
 
 /** The core this shell started (stopped on quit); null when a running core is reused (left running on quit). */
 let core: CoreChild | null = null
@@ -520,7 +527,9 @@ async function boot(): Promise<void> {
   // An update that did not finish may have left no ovs.exe: the retired core goes back before anything starts one.
   prepareCore()
   // How an agent opens this window when OVS is closed (it no longer starts a hidden core).
-  if (!smoke) {
+  // Only the installed app, or a dev run with its own OVS_HOME: with the default home it would repoint the installed
+  // app's app.json at the source tree.
+  if (!smoke && (app.isPackaged || process.env.OVS_HOME)) {
     try {
       writeAppFile(ovsHome(), appLaunch({ packaged: app.isPackaged, execPath: process.execPath, appPath: app.getAppPath() }))
     } catch {

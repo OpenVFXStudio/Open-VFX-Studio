@@ -1,7 +1,8 @@
 // One OVS at a time: launching it again (the shortcut, or an agent opening OVS) brings the open window forward and
 // opens the project it was given, instead of a second window on the same core.
 import { describe, expect, it } from 'vitest'
-import { onSecondInstance, projectArg } from '../src/instance.js'
+import path from 'node:path'
+import { devUserDataDir, onSecondInstance, projectArg } from '../src/instance.js'
 
 describe('projectArg', () => {
   it('the first argument that is not a flag, after the app (packaged) or electron and the app folder (dev)', () => {
@@ -46,5 +47,16 @@ describe('onSecondInstance', () => {
   it('no window yet (still starting): nothing to bring forward', () => {
     const opened: string[] = []
     expect(() => onSecondInstance(null, ['OVS.exe'], true, (d) => opened.push(d))).not.toThrow()
+  })
+})
+
+describe('devUserDataDir (a source-tree run must not share the installed app\'s settings or its single-instance lock)', () => {
+  it('is its own folder next to the installed one', () => {
+    expect(devUserDataDir(['electron.exe', '.'], 'C:/Users/me/AppData/Roaming')).toBe(path.join('C:/Users/me/AppData/Roaming', 'desktop-dev'))
+  })
+
+  it('keeps a --user-data-dir the launch was given', () => {
+    expect(devUserDataDir(['electron.exe', '.', '--user-data-dir=D:/x'], 'C:/a')).toBeNull()
+    expect(devUserDataDir(['electron.exe', '.', '--user-data-dir', 'D:/x'], 'C:/a')).toBeNull()
   })
 })

@@ -21,3 +21,11 @@ export function onSecondInstance(win: Focusable | null, argv: string[], packaged
   const dir = projectArg(argv, packaged)
   if (dir) open(path.resolve(dir))
 }
+
+/** Where a run from the source tree keeps its settings: its own folder, so it neither reads nor writes the installed
+ * app's (both are named "desktop") and takes a different single-instance lock. Null when the launch chose its own
+ * `--user-data-dir`. */
+export function devUserDataDir(argv: string[], appData: string): string | null {
+  if (argv.some((a) => a === '--user-data-dir' || a.startsWith('--user-data-dir='))) return null
+  return path.join(appData, 'desktop-dev')
+}

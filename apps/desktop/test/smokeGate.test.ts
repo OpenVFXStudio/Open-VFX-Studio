@@ -23,3 +23,11 @@ describe('the smokes', () => {
     expect(script).toMatch(/OVS_RECORDER_SMOKE project /)
   })
 })
+
+describe('a source-tree run', () => {
+  it('sets its own userData before the lock is taken, and leaves app.json to the installed app', () => {
+    expect(main).toMatch(/if \(!app\.isPackaged\) \{\s*const dev = devUserDataDir\(process\.argv, app\.getPath\('appData'\)\)\s*if \(dev\) app\.setPath\('userData', dev\)/)
+    expect(main.indexOf("app.setPath('userData', dev)")).toBeLessThan(main.indexOf('app.requestSingleInstanceLock()'))
+    expect(main).toContain('if (!smoke && (app.isPackaged || process.env.OVS_HOME))')
+  })
+})
