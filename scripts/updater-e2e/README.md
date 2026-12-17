@@ -28,9 +28,25 @@ uninstall and delete everything they made at the end. They never touch an instal
    ```
 
    `in-app` drives the installed app over CDP (port 9361, or `OVS_E2E_CDP_PORT`). `heal` leaves a dialog on screen
-   for a few seconds: check it reads "The update did not finish". `--keep` leaves the installs and folders for a look.
+   for a few seconds: check it reads "The update did not finish".
 
 What each scenario does is at the top of `run.mjs`. The app installs the update on quit there (the Later path):
 after Restart to update the installer reopens OVS through Explorer, which drops `OVS_HOME`, so that OVS would use the
 real `~/.ovs` of an OVS you run. As a guard, every run watches `~/.ovs/app.json` and `session.json` and stops (and fails)
 on any change, putting back a change that names its own folder or core.
+
+## Left-over test installs
+
+A run uninstalls what it installed on every way out (the end, Ctrl+C, the guard). `--keep` leaves the installs and
+their folder (`%TEMP%\ovs-updater-e2e\<scenario>-<time>`) installed and registered as "OVS Update Test", for a look;
+so can a crash or a killed terminal. Remove a leftover with its own uninstaller and the run's temp home, never
+without it:
+
+```
+set OVS_HOME=%TEMP%\ovs-updater-e2e\<run>\ovs home
+"%TEMP%\ovs-updater-e2e\<run>\설치 폴더\OVS Update Test\Uninstall Open VFX Studio.exe" /S
+```
+
+Test builds from `build.mjs` remove nothing from any OVS home on uninstall (`test-include.mjs`), but an install from
+an older test build may still clear `<OVS_HOME or ~/.ovs>\runtime`, `engine`, `agents` and `tmp`: set `OVS_HOME`
+first. Then delete the run's folder, `%APPDATA%\ovs-update-test` and `%LOCALAPPDATA%\ovs-update-test-updater`.

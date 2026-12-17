@@ -238,6 +238,33 @@ const feedFolder = (installer) => {
   return dir
 }
 
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+/**
+ * Stops what this run started, uninstalls its installs with their own uninstaller (with the temp OVS_HOME) and deletes
+ * its folders. On every way out: the end of the run (unless --keep), the guard, Ctrl+C. A test install left registered
+ * is removed the next time any test build is installed, or by hand (README).
+ */
+let cleanedUp = false
+function cleanUp() {
+  if (cleanedUp) return
+  cleanedUp = true
+  stopMine()
+  sleepSync(2000)
+  for (const dir of [inst, instA]) {
+    const un = existsSync(dir) ? readdirSync(dir).find((n) => n.startsWith('Uninstall')) : null
+    if (un) spawnSync(path.join(dir, un), [`/S _?=${dir}`], { windowsVerbatimArguments: true, env })
+  }
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+  for (const d of [path.join(process.env.APPDATA, 'ovs-update-test'), path.join(process.env.LOCALAPPDATA, 'ovs-update-test-updater')]) rmSync(d, { recursive: true, force: true })
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+  process.on(signal, () => {
+    console.log(`stopped (${signal}): cleaning up`)
+    if (!cleanedUp && realHomeChanged() && changedByUs()) putRealHomeBack()
+    cleanUp()
+    process.exit(130)
+  })
+}
 const watch = setInterval(() => {
   if (!realHomeChanged()) return
   // Any change stops the run. Only a change that names this run's folder or core is put back: the user's own OVS
@@ -246,6 +273,7 @@ const watch = setInterval(() => {
   console.log(`FAIL  the real ~/.ovs (app.json or session.json) changed${ours ? ' (by this run): putting them back' : ' (not by this run: left as is)'}; stopping`)
   stopMine()
   if (ours) putRealHomeBack()
+  cleanUp()
   process.exit(3)
 }, 300)
 try {
@@ -346,16 +374,12 @@ try {
   const changed = realHomeChanged()
   check(!changed, 'the real ~/.ovs app.json and session.json are byte-identical to before the run')
   if (changed && changedByUs()) putRealHomeBack()
-  stopMine()
-  await sleep(2000)
-  if (!flags.has('--keep')) {
-    for (const dir of [inst, instA]) {
-      const un = existsSync(dir) ? readdirSync(dir).find((n) => n.startsWith('Uninstall')) : null
-      if (un) spawnSync(path.join(dir, un), [`/S _?=${dir}`], { windowsVerbatimArguments: true, env })
-    }
+  if (flags.has('--keep')) {
+    stopMine()
+    console.log(`kept: ${work} (still installed and registered; remove it as the README says)`)
+  } else {
+    cleanUp()
     check(registryLocation() === '', 'test registry entry removed')
-    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
-    for (const d of [path.join(process.env.APPDATA, 'ovs-update-test'), path.join(process.env.LOCALAPPDATA, 'ovs-update-test-updater')]) rmSync(d, { recursive: true, force: true })
   }
   console.log(failed ? `${failed} check(s) failed` : 'all checks passed')
   process.exit(failed ? 1 : 0)
