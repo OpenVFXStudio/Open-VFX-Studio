@@ -59,6 +59,12 @@ function idsWritten(e: Entry): string[] {
   return ids
 }
 
+/** The version an entry found an item at (its inverse's `put`), or undefined when it made the item. */
+function foundVersion(e: Entry, id: string): number | undefined {
+  for (const op of e.inverse) if (op.op === 'restoreItems') for (const r of op.items) if (r.id === id) return r.put?.item.version
+  return undefined
+}
+
 export class History {
   private readonly list: Entry[]
   private readonly runList: Run[]
@@ -197,15 +203,41 @@ export class History {
 
     // Any other entry that wrote the item after the target first touched it is someone else's edit,
     // even if versions happen to line up again (an id deleted and re-added restarts at version 1).
+    // Except a cancelled pair: an edit E that is undone together with the entry U that undid it (Ctrl+Z twice on one
+    // clip), when E found the item where we expect it and U put it back at the version E left. Pairs nest (E2, E3,
+    // U3, U2); the version we expect moves on to the version U left.
     const inChain = new Set(chain)
     const from = Math.min(...[...trails.values()].map((t) => t.firstIndex))
+    const pairs = new Map<string, { cur: number | undefined; open: { undoer: Entry }[] }>()
     for (let i = from + 1; i < this.list.length; i++) {
       const e = this.list[i]!
       if (inChain.has(e)) continue
-      for (const id of idsWritten(e)) {
+      for (const id of new Set(idsWritten(e))) {
         const t = trails.get(id)
-        if (t && i > t.firstIndex) t.interfered = true
+        if (!t || i <= t.firstIndex || t.interfered) continue
+        let p = pairs.get(id)
+        if (!p) pairs.set(id, (p = { cur: t.last, open: [] }))
+        const found = foundVersion(e, id)
+        const left = e.touched[id]
+        const ok = p.cur !== undefined && found === p.cur && left !== undefined
+        const top = p.open.at(-1)
+        const undoer = e.undone ? this.undoerOf(e, i) : undefined
+        if (ok && undoer && !undoer.undone) {
+          p.open.push({ undoer })
+          p.cur = left
+        } else if (ok && top && top.undoer === e) {
+          while (p.open.at(-1)?.undoer === e) p.open.pop()
+          if (p.open.some((o) => o.undoer === e)) t.interfered = true
+          p.cur = left
+        } else t.interfered = true
       }
+    }
+    for (const [id, p] of pairs) {
+      const t = trails.get(id)!
+      if (p.open.length) t.interfered = true
+      if (t.interfered) continue
+      t.last = p.cur
+      t.maxVersion = Math.max(t.maxVersion, p.cur ?? 0)
     }
 
     const items: RestoreEntry[] = []
@@ -365,6 +397,15 @@ export class History {
     const e = this.byId.get(target.entryId)
     if (!e) throw new Error(`entry ${target.entryId} not found`)
     return [e]
+  }
+
+  /** The entry that undid `e` (at `index`): the first later entry whose `undoOf` covers it. */
+  private undoerOf(e: Entry, index: number): Entry | undefined {
+    for (let i = index + 1; i < this.list.length; i++) {
+      const u = this.list[i]!.undoOf
+      if (u && ('entryId' in u ? u.entryId === e.id : e.runId === u.runId)) return this.list[i]
+    }
+    return undefined
   }
 
   private undoesAny(undoOf: UndoTarget, ids: Set<string>): boolean {

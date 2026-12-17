@@ -269,6 +269,15 @@ struct ItemTrail {
 }
 
 /// Item ids an entry wrote: its `touched` plus every id its inverse restores (covers deletes).
+/// The version an entry found an item at (its inverse's `put`), or `None` when it made the item.
+fn found_version(e: &Entry, id: &str) -> Option<i64> {
+    e.inverse
+        .iter()
+        .flat_map(restore_entries)
+        .find(|r| str_at(r, "id") == id)
+        .and_then(put_version)
+}
+
 fn ids_written(e: &Entry) -> Vec<&str> {
     let mut ids: Vec<&str> = e.touched.keys().map(String::as_str).collect();
     for op in &e.inverse {
@@ -501,21 +510,62 @@ impl History {
         }
 
         // Any other entry that wrote the item after the target first touched it is someone else's edit, even if
-        // versions happen to line up again (an id deleted and re-added restarts at version 1).
+        // versions happen to line up again (an id deleted and re-added restarts at version 1). Except a cancelled
+        // pair: an edit E that is undone together with the entry U that undid it (Ctrl+Z twice on one clip), when E
+        // found the item where we expect it and U put it back at the version E left. Pairs nest (E2, E3, U3, U2); the
+        // version we expect moves on to the version U left. See `history.ts`.
         let in_chain: HashSet<usize> = chain.iter().copied().collect();
+        // Per item: the version expected now, and the undoers of the open pairs (innermost last).
+        let mut pairs: IndexMap<String, (Option<i64>, Vec<usize>)> = IndexMap::new();
         if let Some(from) = trails.values().map(|t| t.first_index).min() {
             for (i, e) in self.list.iter().enumerate().skip(from + 1) {
                 if in_chain.contains(&i) {
                     continue;
                 }
+                let mut seen: HashSet<&str> = HashSet::new();
                 for id in ids_written(e) {
-                    if let Some(t) = trails.get_mut(id)
-                        && i > t.first_index
-                    {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                    let Some(t) = trails.get_mut(id) else {
+                        continue;
+                    };
+                    if i <= t.first_index || t.interfered {
+                        continue;
+                    }
+                    let (cur, open) = pairs
+                        .entry(id.to_string())
+                        .or_insert_with(|| (t.last, Vec::new()));
+                    let left = e.touched.get(id).copied();
+                    let ok = cur.is_some() && found_version(e, id) == *cur && left.is_some();
+                    let undoer = if e.undone { self.undoer_of(e, i) } else { None };
+                    if ok && let Some(u) = undoer.filter(|&u| !self.list[u].undone) {
+                        open.push(u);
+                        *cur = left;
+                    } else if ok && open.last() == Some(&i) {
+                        while open.last() == Some(&i) {
+                            open.pop();
+                        }
+                        if open.contains(&i) {
+                            t.interfered = true;
+                        }
+                        *cur = left;
+                    } else {
                         t.interfered = true;
                     }
                 }
             }
+        }
+        for (id, (cur, open)) in pairs {
+            let t = trails.get_mut(&id).expect("pairs are of trailed items");
+            if !open.is_empty() {
+                t.interfered = true;
+            }
+            if t.interfered {
+                continue;
+            }
+            t.last = cur;
+            t.max_version = t.max_version.max(cur.unwrap_or(0));
         }
 
         let mut items: Vec<Value> = Vec::new();
@@ -827,6 +877,15 @@ impl History {
                 .map(|&i| vec![i])
                 .ok_or_else(|| HistoryError::EntryNotFound(entry_id.clone())),
         }
+    }
+
+    /// The entry that undid `e` (at `index`): the first later entry whose `undo_of` covers it.
+    fn undoer_of(&self, e: &Entry, index: usize) -> Option<usize> {
+        (index + 1..self.list.len()).find(|&i| match &self.list[i].undo_of {
+            Some(UndoTarget::Entry { entry_id }) => *entry_id == e.id,
+            Some(UndoTarget::Run { run_id }) => e.run_id.as_ref() == Some(run_id),
+            None => false,
+        })
     }
 
     fn undoes_any(&self, undo_of: &UndoTarget, ids: &HashSet<&str>) -> bool {

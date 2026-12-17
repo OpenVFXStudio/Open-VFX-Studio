@@ -238,13 +238,14 @@ class World {
     this.state = r.state
   }
 
-  /** Performs an undo the way the core does: plan, apply, record an `Undo:` entry, mark the target undone. */
-  undo(target: HistoryCase['target']) {
+  /** Performs an undo the way the core does: plan, apply, record an `Undo:` entry, mark the target undone. With
+   * `force` the conflicting items are left out, as the core's forced undo does. */
+  undo(target: HistoryCase['target'], force = false) {
     const h = new History(structuredClone(this.entries), structuredClone(this.runs))
     const versions = new Map<string, number>()
     for (const s of this.state.sequences.values()) for (const t of s.tracks) for (const it of t.items) versions.set(it.id, it.version)
     const plan = h.undoPlan(target, (id) => versions.get(id), this.state)
-    if (plan.conflicts.length) throw new Error('world undo has conflicts')
+    if (plan.conflicts.length && !force) throw new Error('world undo has conflicts')
     const desc = 'runId' in target ? this.runs.find((r) => r.id === target.runId)!.description : this.entries.find((e) => e.id === target.entryId)!.description
     this.apply(plan.ops, human, `Undo: ${desc}`, null, { undoOf: target })
     for (const e of h.markUndone(target)) this.entries.find((x) => x.id === e.id)!.undone = true
@@ -1039,6 +1040,45 @@ function history() {
     // redo = undo of the undo entry
     const undoEntry = w.entries.at(-1)!
     hist(F, 'undoing the undo entry (redo) restores the run result', w, { entryId: undoEntry.id }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    // Ctrl+Z twice on one clip: the second undo is not refused by the first edit's own undone pair.
+    const quieter = (v: number): Op => ({ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: v } })
+    const louder2 = (v: number): Op => ({ op: 'setItem', sequence: SEQ, item: 'c2', patch: { volumeDb: v } })
+    const w = new World()
+    const a = w.apply([quieter(-3)], human, 'quieter c1', null)
+    const b = w.apply([quieter(-6)], human, 'quieter c1 again', null)
+    w.undo({ entryId: b.id })
+    hist(F, 'edit, edit, undo, undo: the second undo of one clip is conflict free', w, { entryId: a.id }, { check: (e) => assertEq(e.conflicts, []) })
+    // Three deep: each undo's pair sits inside the next one.
+    const w3 = new World()
+    const e1 = w3.apply([quieter(-1)], human, 'c1 -1', null)
+    const e2 = w3.apply([quieter(-2)], human, 'c1 -2', null)
+    const e3 = w3.apply([quieter(-3)], human, 'c1 -3', null)
+    w3.undo({ entryId: e3.id })
+    w3.undo({ entryId: e2.id })
+    hist(F, 'three edits undone in turn: the third undo of one clip is conflict free', w3, { entryId: e1.id }, { check: (e) => assertEq(e.conflicts, []) })
+    // A redo brings the later edit back: undoing the earlier one would lose it.
+    const wr = new World()
+    const ra = wr.apply([quieter(-3)], human, 'edit A', null)
+    const rb = wr.apply([quieter(-6)], human, 'edit B', null)
+    wr.undo({ entryId: rb.id })
+    wr.undo({ entryId: wr.entries.at(-1)!.id })
+    hist(F, 'edit A, edit B, undo B, redo B: undoing A still conflicts', wr, { entryId: ra.id }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+    // A forced undo that left the clip out did not undo the later edit on it.
+    const wf = new World()
+    const fa = wf.apply([quieter(-3)], human, 'edit A', null)
+    const fb = wf.apply([quieter(-6), louder2(2)], human, 'edit B', null)
+    wf.unrecorded([quieter(-9)])
+    wf.undo({ entryId: fb.id }, true)
+    hist(F, 'a forced undo that skipped the clip is not a cancelled pair', wf, { entryId: fa.id }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+    // The same forced undo is a pair for the clip it did restore.
+    const wp = new World()
+    const pa = wp.apply([quieter(-3)], human, 'edit A', null)
+    const pb = wp.apply([quieter(-6), louder2(2)], human, 'edit B', null)
+    wp.apply([louder2(4)], agent, 'louder c2', null)
+    wp.undo({ entryId: pb.id }, true)
+    hist(F, 'a forced undo is a cancelled pair for the clip it restored', wp, { entryId: pa.id }, { check: (e) => assertEq(e.conflicts, []) })
   }
   {
     const w = new World()
