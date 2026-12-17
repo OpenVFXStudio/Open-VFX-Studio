@@ -10,7 +10,7 @@ const STALE_TEXT = 'The user changed or is holding this item; call get_timeline 
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
   'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'add_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_track', 'add_blur', 'set_blur',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'add_effect', 'set_effect', 'remove_effect', 'set_track', 'add_blur', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -180,6 +180,29 @@ describe('mcp: editing tools convert seconds to frames', () => {
     // Edits show up for the human with the agent as actor, named after the MCP client.
     const hist = (await core.api('GET', '/api/history?summary=1')).json.entries
     expect(hist.some((e: any) => e.actor.kind === 'agent' && e.actor.name === 'contract-agent')).toBe(true)
+  })
+})
+
+describe('mcp: keys and built-in looks', () => {
+  it('set_keys, set_transform, add_effect, set_effect and remove_effect write what the core accepts', async () => {
+    const c = (await ok('add_clip', { asset: 'av', track: v1, startSec: 200, inSec: 2, outSec: 6 })).json()
+    const [id] = Object.keys(c.touched)
+    // 30 fps: the clip starts at frame 6000 and its footage at frame 60; second 201 is footage frame 90.
+    await ok('set_keys', { item: id, property: 'transform.scale', keys: [{ atSec: 201, value: 1.4, ease: 'out' }, { atSec: 200, value: 1 }] })
+    expect((await humanItem(id!)).transform.scale).toEqual({ keys: [{ f: 60, v: 1 }, { f: 90, v: 1.4, ease: 'out' }] })
+    await ok('set_keys', { item: id, property: 'color.exposure', keys: 0.5 })
+    await ok('set_keys', { item: id, property: 'volumeDb', keys: [{ atSec: 200, value: 0 }, { atSec: 201, value: -20 }] })
+    await ok('set_transform', { item: id, cropLeft: 0.1, flipX: true, blend: 'screen' })
+    expect(await humanItem(id!)).toMatchObject({ color: { exposure: 0.5 }, volumeDb: { keys: [{ f: 60, v: 0 }, { f: 90, v: -20 }] }, transform: { cropLeft: 0.1, flipX: true, blend: 'screen' } })
+    const twice = await call('set_keys', { item: id, property: 'transform.x', keys: [{ atSec: 200, value: 0 }, { atSec: 200, value: 5 }] })
+    expect(twice.r.isError).toBe(true)
+    const added = await ok('add_effect', { item: id, effect: 'flash', settings: { atSec: 202, lengthSec: 0.5, color: '#ff0000' } })
+    const fx = JSON.parse(added.r.content[added.r.content.length - 1]!.text!).effect as string
+    expect((await humanItem(id!)).effects).toEqual([expect.objectContaining({ id: fx, effect: 'flash', on: true, settings: expect.objectContaining({ at: 120, length: 15, color: '#ff0000' }) })])
+    await ok('set_effect', { item: id, id: fx, on: false, settings: { strength: 0.5 } })
+    expect((await humanItem(id!)).effects[0]).toMatchObject({ id: fx, on: false, settings: { strength: 0.5 } })
+    await ok('remove_effect', { item: id, id: fx })
+    expect((await humanItem(id!)).effects ?? []).toEqual([])
   })
 })
 

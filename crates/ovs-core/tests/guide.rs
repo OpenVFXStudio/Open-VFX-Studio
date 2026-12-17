@@ -21,6 +21,7 @@ async fn lists_the_topics_and_gives_one() {
         "bring-models-in",
         "addons",
         "vfx",
+        "keyframes-looks",
         "recording",
         "pipelines",
         "styles",

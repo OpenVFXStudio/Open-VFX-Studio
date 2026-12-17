@@ -17,6 +17,8 @@ struct FakeCore {
     techniques: Arc<Mutex<Option<Value>>>,
     /// `GET /api/sequence/…` answers this when set.
     sequence: Arc<Mutex<Option<Value>>>,
+    /// `GET /api/item/…` answers this item (its version set to the current one) when set.
+    item: Arc<Mutex<Option<Value>>>,
 }
 
 impl FakeCore {
@@ -221,7 +223,16 @@ impl Core for FakeCore {
                 ],
                 "best": "q4", "license": "other", "commercial": null, "gated": true
             }),
-            p if p.starts_with("/api/item/") => json!({"item": {"id": "c1", "version": *v}}),
+            p if p.starts_with("/api/item/") => {
+                let mut it = self
+                    .item
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_else(|| json!({"id": "c1"}));
+                it["version"] = json!(*v);
+                json!({"item": it})
+            }
             "/api/ops" => {
                 *v += 1;
                 // The core sends the applied ops back too (with whole items and the ids it made): agents get only
@@ -3096,5 +3107,278 @@ async fn set_blur_sends_only_what_it_changes_with_the_seen_version() {
             "patch": {"kind": "pixelate", "region": {"x": 0, "y": 0, "w": 5, "h": 6}}})
     );
     let r = s.call(&core, "set_blur", args(json!({"item": "b1"}))).await;
+    assert_eq!(r.is_error, Some(true));
+}
+
+// --- keyframes and native looks (stage 1) ---
+
+fn clip_json(start: i64, r#in: i64) -> Value {
+    json!({"type": "clip", "id": "c1", "start": start, "version": 4, "asset": "a1", "in": r#in, "out": r#in + 300,
+        "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}})
+}
+
+fn scene_json(start: i64, r#in: i64) -> Value {
+    json!({"type": "scene", "id": "c1", "start": start, "version": 4, "duration": 90, "src": "scenes/a.html",
+        "in": r#in, "props": {}, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}})
+}
+
+fn patch_of(core: &FakeCore) -> Value {
+    core.ops_bodies().last().unwrap()["ops"][0].clone()
+}
+
+#[tokio::test]
+async fn set_keys_turns_seconds_into_source_frames() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(
+                json!({"item": "c1", "property": "transform.scale", "keys": [
+                {"atSec": 3, "value": 1.5, "ease": "out"}, {"atSec": 2, "value": 1}]}),
+            ),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    // atSec 2 -> in 60 + round(2*30) - start 30 = 90; atSec 3 -> 120; sorted.
+    assert_eq!(
+        patch_of(&core),
+        json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"transform": {"scale":
+            {"keys": [{"f": 90, "v": 1.0}, {"f": 120, "v": 1.5, "ease": "out"}]}}}})
+    );
+}
+
+#[tokio::test]
+async fn set_keys_on_a_scene_counts_in_scene_frames_and_colour_goes_on_a_clip() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    s.call(
+        &core,
+        "set_keys",
+        args(json!({"item": "c1", "property": "color.exposure", "keys": [{"atSec": 0, "value": 0}, {"atSec": 1, "value": -1}]})),
+    )
+    .await;
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"color": {"exposure": {"keys": [{"f": 0, "v": 0.0}, {"f": 30, "v": -1.0}]}}})
+    );
+    s.call(
+        &core,
+        "set_keys",
+        args(json!({"item": "c1", "property": "volumeDb", "keys": [{"atSec": 1, "value": -6}]})),
+    )
+    .await;
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"volumeDb": {"keys": [{"f": 30, "v": -6.0}]}})
+    );
+    // A scene trimmed at its start (in 20): second 1 at start 10 is scene frame 20 + 30 - 10.
+    *core.item.lock().unwrap() = Some(scene_json(10, 20));
+    s.call(
+        &core,
+        "set_keys",
+        args(json!({"item": "c1", "property": "transform.x", "keys": [{"atSec": 1, "value": 5}]})),
+    )
+    .await;
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"transform": {"x": {"keys": [{"f": 40, "v": 5.0}]}}})
+    );
+}
+
+#[tokio::test]
+async fn set_keys_with_a_number_clears_keys() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.opacity", "keys": 0.5})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"transform": {"opacity": 0.5}})
+    );
+}
+
+#[tokio::test]
+async fn set_keys_refuses_two_keys_on_one_frame() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.x", "keys": [
+                {"atSec": 1, "value": 1}, {"atSec": 1.01, "value": 2}]})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    let text = format!("{r:?}");
+    assert!(
+        text.contains('1') && text.contains("1.01") && text.contains("frame"),
+        "{text}"
+    );
+    assert!(core.ops_bodies().is_empty());
+}
+
+#[tokio::test]
+async fn set_keys_refuses_colour_on_a_scene() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(scene_json(0, 0));
+    let s = ToolSession::new("external");
+    for p in ["color.contrast", "volumeDb"] {
+        let r = s
+            .call(
+                &core,
+                "set_keys",
+                args(json!({"item": "c1", "property": p, "keys": 0.2})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{p}");
+    }
+    assert!(core.ops_bodies().is_empty());
+}
+
+#[tokio::test]
+async fn set_transform_sets_crop_and_blend() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_transform",
+            args(json!({"item": "c1", "cropLeft": 0.1, "scaleX": 1.2, "anchorY": -40, "flipX": true, "blend": "screen"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"transform": {"scaleX": 1.2, "anchorY": -40, "cropLeft": 0.1, "flipX": true, "blend": "screen"}})
+    );
+    let r = s
+        .call(
+            &core,
+            "set_transform",
+            args(json!({"item": "c1", "blend": "overlay"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn add_effect_writes_channels_and_set_effect_rewrites_them() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "zoomPunch", "settings": {"atSec": 2, "lengthSec": 0.5, "strength": 0.3}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let patch = patch_of(&core)["patch"].clone();
+    let fx = &patch["effects"][0];
+    assert_eq!(fx["effect"], "zoomPunch");
+    assert_eq!(fx["on"], true);
+    assert_eq!(fx["settings"]["at"], 90);
+    assert_eq!(fx["settings"]["length"], 15);
+    assert_eq!(fx["settings"]["strength"], 0.3);
+    assert!(fx["id"].as_str().is_some_and(|i| !i.is_empty()));
+    assert_eq!(fx["channels"]["scale"][0]["f"], 90);
+    // Defaults: no settings -> the clip's first frame (in 60) and the preset's own length.
+    s.call(
+        &core,
+        "add_effect",
+        args(json!({"item": "c1", "effect": "flash"})),
+    )
+    .await;
+    let fx = patch_of(&core)["patch"]["effects"][0].clone();
+    assert_eq!(fx["settings"]["at"], 60);
+    assert_eq!(fx["settings"]["color"], "#ffffff");
+    assert!(fx["channels"]["wash"].is_array());
+    // set_effect: new settings are merged and the channels worked out again.
+    let mut clip = clip_json(30, 60);
+    clip["effects"] = json!([fx.clone()]);
+    *core.item.lock().unwrap() = Some(clip);
+    let id = fx["id"].as_str().unwrap();
+    let r = s
+        .call(&core, "set_effect", args(json!({"item": "c1", "id": id, "settings": {"color": "#ff0000", "strength": 0.5}, "on": false})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let ne = patch_of(&core)["patch"]["effects"][0].clone();
+    assert_eq!(ne["id"], id);
+    assert_eq!(ne["on"], false);
+    assert_eq!(ne["settings"]["color"], "#ff0000");
+    assert_eq!(ne["settings"]["at"], 60);
+    assert_ne!(ne["channels"], fx["channels"]);
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "nope", "on": true})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "shake", "settings": {"strength": 900}})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn remove_effect_takes_it_off() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    s.call(
+        &core,
+        "add_effect",
+        args(json!({"item": "c1", "effect": "pushIn"})),
+    )
+    .await;
+    s.call(
+        &core,
+        "add_effect",
+        args(json!({"item": "c1", "effect": "shake"})),
+    )
+    .await;
+    let a = patch_of(&core)["patch"]["effects"][0].clone();
+    let mut clip = clip_json(0, 0);
+    clip["effects"] = json!([a.clone(), {"id": "fxkeep", "effect": "flash", "on": true,
+        "settings": {"at": 0, "length": 9, "strength": 1, "color": "#ffffff"}, "channels": {"wash": []}}]);
+    *core.item.lock().unwrap() = Some(clip);
+    let r = s
+        .call(
+            &core,
+            "remove_effect",
+            args(json!({"item": "c1", "id": a["id"]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let list = patch_of(&core)["patch"]["effects"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["id"], "fxkeep");
+    let r = s
+        .call(
+            &core,
+            "remove_effect",
+            args(json!({"item": "c1", "id": "gone"})),
+        )
+        .await;
     assert_eq!(r.is_error, Some(true));
 }

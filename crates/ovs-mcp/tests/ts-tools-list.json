@@ -362,7 +362,7 @@
     },
     {
       "name": "get_guide",
-      "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+      "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, the colour grade and the built-in shake, zoom punch, push-in and flash), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -604,7 +604,7 @@
     },
     {
       "name": "level_audio",
-      "description": "Evens out sound: sets each clip's volume so it plays at one loudness (targetLufs, default -20 LUFS; its peak kept under -1.5 dBTP), measured over the part each clip plays. Use it when the user says lines are too quiet or too loud, or after adding voice lines made at different times (generated voices can come out 20 dB apart). Give items (clip ids) or a track (id or name, e.g. the narration track). One edit (one undo); the files are not changed. Answers what it set ({levelled: [{item, fromLufs, volumeDb}], skipped}), then the edit.",
+      "description": "Evens out sound: sets each clip's volume so it plays at one loudness (targetLufs, default -20 LUFS; its peak kept under -1.5 dBTP), measured over the part each clip plays. Use it when the user says lines are too quiet or too loud, or after adding voice lines made at different times (generated voices can come out 20 dB apart). Give items (clip ids) or a track (id or name, e.g. the narration track). A clip whose volume has keys (a fade) keeps its fade: every key moves by the same number of dB, so it is levelled, never flattened to one number. One edit (one undo); the files are not changed. Answers what it set ({levelled: [{item, fromLufs, volumeDb}], skipped}), then the edit.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -646,7 +646,7 @@
     },
     {
       "name": "set_transform",
-      "description": "Sets position (x, y), scale, rotation (degrees) and/or opacity (0..1) of an item. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Sets position (x, y), scale, rotation (degrees), opacity (0..1) and more of an item's transform, all optional: scaleX and scaleY (extra multipliers of scale, default 1; they stretch the picture along the frame's own axes), anchorX and anchorY (project pixels from the picture's centre that rotate and scale turn around; moving the anchor alone moves nothing), cropLeft, cropRight, cropTop and cropBottom (0..1 of the picture as shown, after flip), flipX and flipY, and blend (normal, add, screen or multiply: how the picture mixes with what is below it). A number given here replaces any keys that field had; to change a field over time use set_keys. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -671,6 +671,53 @@
             "minimum": 0,
             "maximum": 1
           },
+          "scaleX": {
+            "type": "number"
+          },
+          "scaleY": {
+            "type": "number"
+          },
+          "anchorX": {
+            "type": "number"
+          },
+          "anchorY": {
+            "type": "number"
+          },
+          "cropLeft": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "cropRight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "cropTop": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "cropBottom": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "flipX": {
+            "type": "boolean"
+          },
+          "flipY": {
+            "type": "boolean"
+          },
+          "blend": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "add",
+              "screen",
+              "multiply"
+            ]
+          },
           "sequence": {
             "type": "string",
             "description": "Sequence id (default: the main sequence)"
@@ -683,6 +730,294 @@
         },
         "required": [
           "item"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_keys",
+      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral) or volumeDb (clips only). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused. The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "property": {
+            "type": "string",
+            "enum": [
+              "transform.x",
+              "transform.y",
+              "transform.scale",
+              "transform.scaleX",
+              "transform.scaleY",
+              "transform.rotation",
+              "transform.opacity",
+              "transform.anchorX",
+              "transform.anchorY",
+              "transform.cropLeft",
+              "transform.cropRight",
+              "transform.cropTop",
+              "transform.cropBottom",
+              "color.exposure",
+              "color.contrast",
+              "color.saturation",
+              "color.temperature",
+              "color.vibrance",
+              "volumeDb"
+            ],
+            "description": "What changes over time."
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "type": "number",
+                "description": "A plain number: removes the keys and sets this value."
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "atSec": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Where on the timeline, in seconds."
+                    },
+                    "value": {
+                      "type": "number",
+                      "description": "The value at that moment."
+                    },
+                    "ease": {
+                      "type": "string",
+                      "enum": [
+                        "linear",
+                        "hold",
+                        "in",
+                        "out",
+                        "inOut"
+                      ],
+                      "description": "How the value moves from this key to the next (default linear)."
+                    }
+                  },
+                  "required": [
+                    "atSec",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ],
+            "description": "A plain number, or a list of keys {atSec, value, ease?}."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "property",
+          "keys"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "add_effect",
+      "description": "Adds a built-in look to a clip: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default). Each is its own entry in the clip's effects, with its own keys, so it never overwrites the keys you set with set_keys, and several can be stacked. Only these four exist for now, and they act on clips; effects on a scene or on a page come later. Answers the edit and then {effect: id}; use that id with set_effect and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "shake",
+              "zoomPunch",
+              "pushIn",
+              "flash"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "atSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Where the effect starts, in timeline seconds (default: the start of the clip)."
+              },
+              "lengthSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "How long it lasts, in seconds (default: shake 0.5, zoomPunch 0.4, pushIn 2, flash 0.3)."
+              },
+              "strength": {
+                "type": "number",
+                "description": "shake: pixels of movement (1..200, default 20); zoomPunch: extra zoom (default 0.2 = 20%); pushIn: total zoom-in (default 0.15); flash: how white or coloured the peak is (0..1, default 1)."
+              },
+              "speed": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 30,
+                "description": "shake only: jolts per second (default 12)."
+              },
+              "seed": {
+                "type": "integer",
+                "description": "shake only: another number gives another shake pattern (default 1)."
+              },
+              "color": {
+                "type": "string",
+                "description": "flash only: the colour as #rrggbb (default #ffffff)."
+              }
+            },
+            "additionalProperties": false
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "effect"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_effect",
+      "description": "Changes an effect on a clip made with add_effect: its settings (only the ones you give change; the effect's keys are worked out again), whether it is on (false switches it off without losing it) and/or its place in the effects list (index, 0 first). Effects on a scene or on a page come later. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The effect's id (add_effect answered it; get_timeline lists it)."
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "atSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Where the effect starts, in timeline seconds (default: the start of the clip)."
+              },
+              "lengthSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "How long it lasts, in seconds (default: shake 0.5, zoomPunch 0.4, pushIn 2, flash 0.3)."
+              },
+              "strength": {
+                "type": "number",
+                "description": "shake: pixels of movement (1..200, default 20); zoomPunch: extra zoom (default 0.2 = 20%); pushIn: total zoom-in (default 0.15); flash: how white or coloured the peak is (0..1, default 1)."
+              },
+              "speed": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 30,
+                "description": "shake only: jolts per second (default 12)."
+              },
+              "seed": {
+                "type": "integer",
+                "description": "shake only: another number gives another shake pattern (default 1)."
+              },
+              "color": {
+                "type": "string",
+                "description": "flash only: the colour as #rrggbb (default #ffffff)."
+              }
+            },
+            "additionalProperties": false
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The place in the list, 0 first."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "remove_effect",
+      "description": "Takes an effect off a clip (an effect made with add_effect). To keep it but not show it use set_effect with on false. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The effect's id."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "id"
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"

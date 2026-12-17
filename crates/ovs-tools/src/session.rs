@@ -1646,6 +1646,261 @@ impl ToolSession {
         }
     }
 
+    /// The item as the core has it, for the tools that need its timing: `(item, version to expect)`. The version is the
+    /// last one this connection saw, as in [`Self::expected_version`].
+    async fn item_for_keys<C: Core>(
+        &self,
+        c: &C,
+        seq: &str,
+        id: &str,
+    ) -> Result<Result<(ovs_project::Item, Value), CallToolResult>, ClientError> {
+        let r = c
+            .request(
+                "GET",
+                &format!("/api/item/{}?sequence={}", enc(id), enc(seq)),
+                None,
+            )
+            .await?;
+        let version = self
+            .seen
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| r["item"]["version"].clone());
+        match ovs_project::schema::parse_json::<ovs_project::Item>(r["item"].clone()) {
+            Ok(item) => Ok(Ok((item, version))),
+            Err(e) => Ok(Err(fail(format!(
+                "Invalid: item {id} could not be read: {e}"
+            )))),
+        }
+    }
+
+    /// `set_keys`: one property of a clip or scene over time. Timeline seconds become the item's own key frames
+    /// (`ovs_project::item_key_frame`, the one mapping), so keys follow the picture through trims and splits.
+    async fn set_keys<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (fps, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let property = arg_str(a, "property").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        let is_clip = matches!(item, ovs_project::Item::Clip(_));
+        if !is_clip && !matches!(item, ovs_project::Item::Scene(_)) {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip or a scene; only those have keys."
+            )));
+        }
+        let (group, field) = match property.split_once('.') {
+            Some((g, f)) => (g.to_string(), f.to_string()),
+            None => (String::new(), property.clone()),
+        };
+        if !is_clip && (group == "color" || property == "volumeDb") {
+            return Ok(fail(format!(
+                "Invalid: {property} is for clips; {id} is a scene (a scene has transform keys only)."
+            )));
+        }
+        let value = match a.get("keys") {
+            Some(n) if n.is_number() => n.clone(),
+            Some(Value::Array(list)) => {
+                let mut keys: Vec<(i64, f64, Value)> = Vec::new();
+                for k in list {
+                    let (Some(at), Some(v)) = (k["atSec"].as_f64(), k["value"].as_f64()) else {
+                        return Ok(fail("Invalid: every key needs atSec and value (numbers)."));
+                    };
+                    let f = ovs_project::item_key_frame(&item, frames(at, fps) - item.start());
+                    let mut key = json!({"f": f, "v": v});
+                    if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
+                        key["ease"] = e.clone();
+                    }
+                    if let Some((_, _, _)) = keys.iter().find(|(g, _, _)| *g == f) {
+                        let other = list
+                            .iter()
+                            .filter_map(|o| o["atSec"].as_f64())
+                            .find(|o| {
+                                *o != at
+                                    && ovs_project::item_key_frame(
+                                        &item,
+                                        frames(*o, fps) - item.start(),
+                                    ) == f
+                            })
+                            .unwrap_or(at);
+                        return Ok(fail(format!(
+                            "Invalid: keys at {other} s and {at} s are on the same picture frame; give each key its own frame (at {fps} fps a frame lasts {:.4} s).",
+                            1.0 / fps
+                        )));
+                    }
+                    keys.push((f, v, key));
+                }
+                if keys.is_empty() {
+                    return Ok(fail("Invalid: give at least one key, or a plain number."));
+                }
+                keys.sort_by_key(|(f, _, _)| *f);
+                json!({"keys": keys.into_iter().map(|(_, _, k)| k).collect::<Vec<_>>()})
+            }
+            _ => {
+                return Ok(fail(
+                    "Invalid: keys is a number or a list of {atSec, value, ease?}.",
+                ));
+            }
+        };
+        let patch = match group.as_str() {
+            "transform" | "color" => json!({ group.as_str(): { field.as_str(): value } }),
+            _ => json!({ field.as_str(): value }),
+        };
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": patch, "expect": version});
+        self.apply(c, a, vec![op]).await
+    }
+
+    /// `add_effect`, `set_effect` and `remove_effect`: the four built-in presets in a clip's effects list. The
+    /// channels come from the one generator in `ovs_project::presets`.
+    async fn effect_tool<C: Core>(
+        &self,
+        name: &str,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        use ovs_project::schema::{PresetKind, PresetSettings};
+        let (fps, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        let ovs_project::Item::Clip(clip) = &item else {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip. Effects act on clips for now; effects on scenes and pages come later."
+            )));
+        };
+        let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let at_of = |sec: f64| ovs_project::item_key_frame(&item, frames(sec, fps) - item.start());
+        // The given settings on top of `base`; seconds become key frames.
+        let overlay = |base: &mut Value| {
+            let Some(g) = a.get("settings").and_then(Value::as_object) else {
+                return;
+            };
+            if let Some(s) = g.get("atSec").and_then(Value::as_f64) {
+                base["at"] = json!(at_of(s));
+            }
+            if let Some(s) = g.get("lengthSec").and_then(Value::as_f64) {
+                base["length"] = json!(frames(s, fps).max(1));
+            }
+            for k in ["strength", "speed", "seed", "color"] {
+                if let Some(v) = g.get(k).filter(|v| !v.is_null()) {
+                    base[k] = v.clone();
+                }
+            }
+        };
+        let settings_of = |v: Value, kind: PresetKind| -> Result<(PresetSettings, Value), String> {
+            let s: PresetSettings =
+                serde_json::from_value(v).map_err(|e| format!("Invalid: settings: {e}"))?;
+            let ch = ovs_project::presets::preset_channels(kind, &s, fps)?;
+            let ch = serde_json::to_value(ch).map_err(|e| e.to_string())?;
+            Ok((s, ch))
+        };
+        let extra = match name {
+            "add_effect" => {
+                let Ok(kind) = serde_json::from_value::<PresetKind>(arg(a, "effect")) else {
+                    return Ok(fail(
+                        "Invalid: effect is shake, zoomPunch, pushIn or flash.",
+                    ));
+                };
+                let mut base = serde_json::to_value(ovs_project::presets::default_settings(
+                    kind,
+                    ovs_project::item_key_frame(&item, 0),
+                    fps,
+                ))
+                .unwrap_or_default();
+                overlay(&mut base);
+                let (s, ch) = match settings_of(base, kind) {
+                    Ok(x) => x,
+                    Err(e) => {
+                        return Ok(fail(if e.starts_with("Invalid") {
+                            e
+                        } else {
+                            format!("Invalid: {e}")
+                        }));
+                    }
+                };
+                let fx_id = ovs_project::new_id("fx");
+                list.push(
+                    json!({"id": fx_id, "effect": kind, "on": true, "settings": s, "channels": ch}),
+                );
+                json!({"effect": fx_id})
+            }
+            "set_effect" => {
+                let fx_id = arg_str(a, "id").unwrap_or_default();
+                let Some(pos) = list.iter().position(|e| e["id"] == fx_id.as_str()) else {
+                    return Ok(fail(format!(
+                        "Invalid: {id} has no effect {fx_id}. Its effects: {}.",
+                        list.iter()
+                            .filter_map(|e| e["id"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                };
+                let mut fx = list[pos].clone();
+                let Ok(kind) = serde_json::from_value::<PresetKind>(fx["effect"].clone()) else {
+                    return Ok(fail(format!(
+                        "Invalid: effect {fx_id} is not one of the built-in looks; this tool cannot change it."
+                    )));
+                };
+                if a.get("settings").is_some() {
+                    let mut base = fx["settings"].clone();
+                    overlay(&mut base);
+                    match settings_of(base, kind) {
+                        Ok((s, ch)) => {
+                            fx["settings"] = json!(s);
+                            fx["channels"] = ch;
+                        }
+                        Err(e) => {
+                            return Ok(fail(if e.starts_with("Invalid") {
+                                e
+                            } else {
+                                format!("Invalid: {e}")
+                            }));
+                        }
+                    }
+                }
+                if let Some(on) = a.get("on").and_then(Value::as_bool) {
+                    fx["on"] = json!(on);
+                }
+                list[pos] = fx.clone();
+                if let Some(i) = arg_num(a, "index") {
+                    let fx = list.remove(pos);
+                    let at = (i as usize).min(list.len());
+                    list.insert(at, fx);
+                }
+                json!({"effect": fx_id})
+            }
+            _ => {
+                let fx_id = arg_str(a, "id").unwrap_or_default();
+                let before = list.len();
+                list.retain(|e| e["id"] != fx_id.as_str());
+                if list.len() == before {
+                    return Ok(fail(format!("Invalid: {id} has no effect {fx_id}.")));
+                }
+                json!({"removed": fx_id})
+            }
+        };
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"effects": list}, "expect": version});
+        let mut r = self.apply(c, a, vec![op]).await?;
+        if r.is_error != Some(true) {
+            r.content.push(ContentBlock::text(pretty(&extra)));
+        }
+        Ok(r)
+    }
+
     async fn item_tool<C: Core>(
         &self,
         c: &C,
@@ -1998,7 +2253,10 @@ impl ToolSession {
             "set_transform" => {
                 self.item_tool(c, a, |seq, v, _| {
                     let mut t = Map::new();
-                    for k in ["x", "y", "scale", "rotation", "opacity"] {
+                    for k in [
+                        "x", "y", "scale", "rotation", "opacity", "scaleX", "scaleY", "anchorX", "anchorY", "cropLeft",
+                        "cropRight", "cropTop", "cropBottom", "flipX", "flipY", "blend",
+                    ] {
                         if let Some(n) = a.get(k) {
                             t.insert(k.into(), n.clone());
                         }
@@ -2008,6 +2266,8 @@ impl ToolSession {
                 })
                 .await
             }
+            "set_keys" => self.set_keys(c, a).await,
+            "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
             "set_track" => {
                 // `hidden` (video, caption) and `muted` (audio) are the same switch: the track's `muted`.
                 let off = match (
