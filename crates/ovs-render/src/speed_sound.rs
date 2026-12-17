@@ -618,6 +618,11 @@ fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), 
     Ok((dest, tm))
 }
 
+/// Where the sound of `req` is (or will be) cached: `<project>/cache/speed/<hash>.wav`.
+pub fn speed_sound_path(req: &SoundReq, project_dir: &Path) -> Result<PathBuf, RenderError> {
+    Ok(sound_dest(req, project_dir)?.0)
+}
+
 /// Whether the sound of `req` is in the cache already (making it would be no work).
 pub async fn speed_sound_cached(req: &SoundReq, project_dir: &Path) -> Result<bool, RenderError> {
     let (dest, _) = sound_dest(req, project_dir)?;

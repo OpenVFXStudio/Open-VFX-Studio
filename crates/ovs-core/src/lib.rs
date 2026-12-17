@@ -53,6 +53,7 @@ pub mod service;
 pub mod session;
 pub mod settings;
 pub mod spawn_core;
+pub mod speed_routes;
 pub mod status;
 pub mod styles;
 pub mod techniques;

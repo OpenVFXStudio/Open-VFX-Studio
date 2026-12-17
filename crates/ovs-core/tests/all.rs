@@ -54,6 +54,7 @@ mod scene_examples;
 mod scene_packages;
 mod scene_page;
 mod server;
+mod speed_routes;
 mod status;
 mod styles;
 mod styles_share;
