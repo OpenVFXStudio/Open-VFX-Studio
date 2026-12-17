@@ -7,8 +7,9 @@
 // loaded and settled, it answers `ovs:fx-shader` (a shader-form page: the host runs that GLSL as a program in its own
 // WebGL2 context, after `shaderPrelude`, and sends the page no frames) or `ovs:fx-ready` (a free-form page). The host
 // then posts `ovs:fx-frame` per frame to a free-form page, which answers `ovs:fx-drawn` (its `ovs.output` as a bitmap)
-// or `ovs:fx-error` (with the frame). An `ovs:fx-error` without a frame is the page failing outside a frame (while
-// loading, or a bad `ovs.shader` call).
+// or `ovs:fx-error` (see `EffectFailed` for which errors are fatal). A page draws one frame at a time and keeps at most
+// one waiting: a newer frame replaces the waiting one (its input closed, no answer), so a host sending faster than the
+// page draws gets the latest.
 export {
   parseEffectHeader,
   type SettingSpec,
@@ -62,13 +63,26 @@ export interface EffectFrameOut {
   output: ImageBitmap
 }
 
-/** Page → host: the page failed; at `frame` when drawing one. */
-export interface EffectFailed {
-  type: 'ovs:fx-error'
-  index: number
-  frame?: number
-  message: string
+/**
+ * Page → host: the page failed. One rule: an error without a frame is fatal (`fatal: true`: the page failed while
+ * loading, in `ovs.shader`, or outside any frame, and draws nothing more); an error with a frame failed that frame
+ * only, unless it is marked fatal too, which is how a broken page answers every later frame. Every frame a page
+ * takes up is answered (a waiting frame a newer one replaced is not taken up). Make them with `effectError`.
+ */
+export type EffectFailed =
+  | { type: 'ovs:fx-error'; index: number; frame: number; message: string; fatal?: true }
+  | { type: 'ovs:fx-error'; index: number; frame?: undefined; message: string; fatal: true }
+
+/** An `ovs:fx-error` by the rule above: without a frame always fatal; with one, fatal when `fatal` says so. */
+export function effectError(index: number, message: string, frame?: number, fatal = false): EffectFailed {
+  if (frame === undefined) return { type: 'ovs:fx-error', index, message, fatal: true }
+  return fatal
+    ? { type: 'ovs:fx-error', index, frame, message, fatal: true }
+    : { type: 'ovs:fx-error', index, frame, message }
 }
+
+/** True when the page that sent `e` draws nothing more (the host stops sending it frames and reports it). */
+export const isFatal = (e: EffectFailed): boolean => e.fatal === true
 
 export type HostToPage = EffectInit | EffectFrameIn
 export type PageToHost = EffectShader | EffectReady | EffectFrameOut | EffectFailed

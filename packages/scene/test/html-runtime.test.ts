@@ -92,6 +92,25 @@ describe('the virtual clock', () => {
     await expect(w.__ovs.seek(5)).rejects.toThrow(/bad five/)
     await w.__ovs.seek(6)
     expect(w.drawn).toBe(6)
+    // A timer's error fails the seek it fired in, and is not raised again later (outside any frame).
+    const errors: string[] = []
+    w.addEventListener('error', (e: { message: string }) => errors.push(e.message))
+    w.eval(`setTimeout(() => { throw new Error('timer broke') }, 50)`)
+    await expect(w.__ovs.seek(7)).rejects.toThrow(/timer broke/)
+    await sleep(40)
+    expect(errors).toEqual([])
+  })
+
+  it('the jump clock settles without real frames (a hidden frame never runs rAF)', async () => {
+    const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true })
+    const w = dom.window as W
+    w.requestAnimationFrame = () => 0
+    w.__OVS_CONFIG__ = { fps: 10, holdTimeoutMs: 2000 }
+    installHtmlRuntime(w, { clock: 'jump' })
+    w.eval(`ovs.onFrame((f) => { window.drawn = f })`)
+    await w.__ovs.ready
+    await w.__ovs.seek(4)
+    expect(w.drawn).toBe(4)
   })
 
   it('a scene keeps the forward clock', async () => {

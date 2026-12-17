@@ -11,7 +11,7 @@
 // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Calls made in this plan": What a page gets, Shader
 // contract, Host structure; Task 5).
 import { installHtmlRuntime } from './html-runtime'
-import type { EffectFrameIn, EffectInit, PageToHost } from './effect-protocol'
+import { effectError, type EffectFrameIn, type EffectInit, type PageToHost } from './effect-protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any
@@ -66,8 +66,14 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
     if (index === null) return void waiting.push(msg)
     parent.postMessage(msg, '*', transfer)
   }
-  const fail = (message: string, frame?: number) =>
-    send({ type: 'ovs:fx-error', index: index ?? -1, ...(frame === undefined ? {} : { frame }), message })
+  /** Why the page draws nothing more, once it has failed outside a frame (fatal: see `EffectFailed`). */
+  let broken: string | null = null
+  const fatal = (message: string) => {
+    if (broken !== null) return
+    broken = message
+    send(effectError(index ?? -1, message))
+  }
+  const frameFailed = (message: string, frame: number) => send(effectError(index ?? -1, message, frame))
 
   // ---- what the page reads ---------------------------------------------------------------------------------
   const cfg = win.__OVS_CONFIG__ ?? {}
@@ -89,39 +95,44 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
   // ---- the shader form -------------------------------------------------------------------------------------
   let form: 'loading' | 'shader' | 'free' = 'loading'
   let glsl: string | null = null
-  /** A bad ovs.shader call: the page is neither form and answers no frames. */
-  let broken = false
   ovs.shader = (spec: ShaderSpec) => {
     const g = (spec as Partial<ShaderSpec> | undefined)?.glsl
     let why: string | null = null
     if (form !== 'loading' || glsl !== null) {
       why = 'ovs.shader is called once, while the page loads (take ovs.hold() if the GLSL comes later)'
     } else if (typeof g !== 'string') why = 'ovs.shader takes {glsl}: GLSL ES 3.00 source with void main() that writes ovs_color'
-    else if (/^\s*#\s*version\b/.test(g)) why = NO_VERSION
+    else if (/^\s*#\s*version\b/m.test(g)) why = NO_VERSION
     else if (!/\bvoid\s+main\s*\(\s*(void\s*)?\)/.test(g)) why = 'the GLSL given to ovs.shader has no void main(): it writes ovs_color there'
-    if (why !== null) {
-      broken = true
-      return void fail(why)
-    }
+    if (why !== null) return void fatal(why)
     glsl = g as string
   }
 
   // ---- errors ----------------------------------------------------------------------------------------------
-  /** The frame being drawn and the first error raised while it was (a timer's or rAF's, reaching the window). */
+  /**
+   * The frame being drawn and the first error that reached the window while it was (an image's load handler, a
+   * rejected promise; timer and rAF errors fail the seek itself). Outside a frame an error is fatal.
+   */
   let drawing: number | null = null
   let frameError: string | null = null
   const uncaught = (e: unknown) => {
     const m = messageOf(e)
     if (drawing !== null) frameError ??= m
-    else fail(m)
+    else fatal(m)
   }
   win.addEventListener('error', (e: ErrorEvent) => uncaught(e.error ?? e.message))
   win.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => uncaught(e.reason))
 
   // ---- frames ----------------------------------------------------------------------------------------------
+  /** Draws one frame and answers it: drawn, or an error for that frame (never no answer). */
   const draw = async (m: EffectFrameIn) => {
-    // A shader page draws nothing (the host runs its program); a broken one answers nothing more.
-    if (form !== 'free' || broken) return close(m.input)
+    if (broken !== null) {
+      close(m.input)
+      return send(effectError(index ?? -1, broken, m.frame, true))
+    }
+    if (form === 'shader') {
+      close(m.input)
+      return frameFailed('a shader-form page draws no frames: the host runs its GLSL', m.frame)
+    }
     if (input !== m.input) close(input)
     input = m.input
     props = m.props ?? {}
@@ -135,30 +146,43 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
       frameError ??= messageOf(e)
     }
     drawing = null
-    if (frameError !== null) return fail(frameError, m.frame)
+    if (frameError !== null) return frameFailed(frameError, m.frame)
     let bitmap: ImageBitmap
     try {
       bitmap = await win.createImageBitmap(output)
     } catch (e) {
-      return fail(messageOf(e), m.frame)
+      return frameFailed(messageOf(e), m.frame)
     }
     send({ type: 'ovs:fx-drawn', index: index!, frame: m.frame, output: bitmap }, [bitmap])
   }
 
-  // Frames are drawn one after another, in the order they come.
-  let queue: Promise<void> = Promise.resolve()
   const loaded: Promise<void> = page.ready.then(
     () => {
-      if (broken) return
+      if (broken !== null) return
       form = glsl !== null ? 'shader' : 'free'
       if (glsl !== null) send({ type: 'ovs:fx-shader', index: index!, glsl })
       else send({ type: 'ovs:fx-ready', index: index! })
     },
-    (e: unknown) => {
-      broken = true
-      fail(messageOf(e))
-    },
+    (e: unknown) => fatal(messageOf(e)),
   )
+
+  // One frame drawn at a time and at most one waiting: a newer frame replaces the waiting one (latest wins).
+  let next: EffectFrameIn | null = null
+  let pumping = false
+  const pump = async () => {
+    if (pumping) return
+    pumping = true
+    try {
+      while (next) {
+        const m = next
+        next = null
+        await loaded
+        await draw(m).catch((err) => frameFailed(messageOf(err), m.frame))
+      }
+    } finally {
+      pumping = false
+    }
+  }
 
   win.addEventListener('message', (e: MessageEvent) => {
     if (e.source !== parent) return
@@ -172,7 +196,9 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
       // What came before the index (an error while loading; the answer, if the page settled first) goes now.
       for (const msg of waiting.splice(0)) send({ ...msg, index: m.index })
     } else if (m?.type === 'ovs:fx-frame') {
-      queue = queue.then(() => loaded).then(() => draw(m)).catch((err) => fail(messageOf(err), m.frame))
+      if (next) close(next.input)
+      next = m
+      void pump()
     }
   })
 }

@@ -17,6 +17,24 @@ export function acquireHold(label: string): () => void {
   }
 }
 
+/** A mark before a frame is made: `releaseHoldsFrom(mark)` lets go of every hold taken after it. */
+export function holdMark(): number {
+  return nextId
+}
+
+/** Lets go of the holds taken since `mark` (a frame that failed: the next one must not wait for them). */
+export function releaseHoldsFrom(mark: number): void {
+  let released = false
+  for (const id of [...active.keys()]) {
+    if (id >= mark) released = active.delete(id) || released
+  }
+  if (released && active.size === 0) {
+    const w = waiters
+    waiters = []
+    w.forEach((fn) => fn())
+  }
+}
+
 export function activeHolds(): string[] {
   return [...active.values()]
 }

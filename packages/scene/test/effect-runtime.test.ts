@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { JSDOM } from 'jsdom'
 import { installEffectRuntime } from '../src/effect-runtime'
-import { frameSeed, shaderPrelude, uniformValues, type SettingSpec } from '../src/effect-protocol'
+import { effectError, frameSeed, isFatal, shaderPrelude, uniformValues, type SettingSpec } from '../src/effect-protocol'
 
 type W = any
 type Sent = { data: any; origin: string; transfer?: unknown[] }
@@ -12,12 +12,14 @@ type Sent = { data: any; origin: string; transfer?: unknown[] }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** An effect page in jsdom under a fake host: what the page posts to its parent lands in `sent`. */
-function page(script = '') {
+function page(script = '', { stallRaf = false } = {}) {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
     runScripts: 'outside-only',
     pretendToBeVisual: true,
   })
   const w = dom.window as W
+  // A hidden cross-origin frame: the browser never runs its rAF callbacks.
+  if (stallRaf) w.requestAnimationFrame = () => 0
   const sent: Sent[] = []
   const parent = { postMessage: (data: unknown, origin: string, transfer?: unknown[]) => sent.push({ data, origin, transfer }) }
   // jsdom has no ImageBitmap: a stand-in that remembers what it was made of.
@@ -58,22 +60,24 @@ const frameMsg = (index: number, frame: number, extra: Record<string, unknown> =
 const GLSL = 'void main() {\n  ovs_color = texture(ovs_input, ovs_uv);\n}\n'
 
 describe('a shader-form page', () => {
-  it('hands its GLSL to the host, without the prelude, and draws nothing per frame', async () => {
+  it('hands its GLSL to the host, without the prelude, and draws no frames itself', async () => {
     const p = page(`ovs.shader({ glsl: ${JSON.stringify(GLSL)} })`)
     p.post(init(2))
     await p.until(() => p.sent.length > 0)
     expect(p.sent).toEqual([{ data: { type: 'ovs:fx-shader', index: 2, glsl: GLSL }, origin: '*', transfer: undefined }])
+    // A frame sent to it anyway (a host mistake) is answered, never left without a reply.
     const input = frameMsg(2, 0)
     p.post(input)
-    await sleep(80)
-    expect(p.sent).toHaveLength(1)
+    await p.until(() => p.sent.length > 1)
+    expect(p.sent[1]!.data).toEqual({ type: 'ovs:fx-error', index: 2, frame: 0, message: expect.stringMatching(/shader/) })
     expect(input.input.closed).toBe(true)
   })
 
-  it('refuses GLSL without main, with #version, or given twice, naming why', async () => {
+  it('refuses GLSL without main, with #version, or given twice: fatal, and every later frame says so', async () => {
     for (const [script, why] of [
       [`ovs.shader({ glsl: 'float f() { return 1.0; }' })`, /void main\(\)/],
       [`ovs.shader({ glsl: '#version 300 es\\nvoid main() {}' })`, /#version/],
+      [`ovs.shader({ glsl: '// glow\\n  #version 300 es\\nvoid main() {}' })`, /#version/],
       [`ovs.shader({})`, /glsl/],
       [`ovs.shader({ glsl: 'void main() {}' }); ovs.shader({ glsl: 'void main() {}' })`, /once/],
     ] as const) {
@@ -81,10 +85,12 @@ describe('a shader-form page', () => {
       p.post(init(1))
       await p.until(() => p.of('ovs:fx-error').length > 0)
       await sleep(30)
-      expect(p.of('ovs:fx-error')[0]!.data.message, script).toMatch(why)
-      expect(p.of('ovs:fx-error')[0]!.data.index).toBe(1)
-      expect(p.of('ovs:fx-error')[0]!.data).not.toHaveProperty('frame')
+      const first = p.of('ovs:fx-error')[0]!.data
+      expect(first, script).toEqual({ type: 'ovs:fx-error', index: 1, fatal: true, message: expect.stringMatching(why) })
       expect(p.of('ovs:fx-shader').length + p.of('ovs:fx-ready').length, script).toBe(0)
+      p.post(frameMsg(1, 6))
+      await p.until(() => p.of('ovs:fx-error').length > 1)
+      expect(p.of('ovs:fx-error')[1]!.data).toEqual({ ...first, frame: 6 })
     }
   })
 })
@@ -153,8 +159,10 @@ describe('a free-form page', () => {
       const p = page(`ovs.onFrame(() => { window.r = [Math.random(), Math.random()] })`)
       p.post(init())
       await p.until(() => p.of('ovs:fx-ready').length > 0)
-      for (const f of [...before, 7]) p.post(frameMsg(0, f))
-      await p.until(() => p.of('ovs:fx-drawn').length === before.length + 1)
+      for (const [i, f] of [...before, 7].entries()) {
+        p.post(frameMsg(0, f))
+        await p.until(() => p.of('ovs:fx-drawn').length === i + 1)
+      }
       return p.w.r as number[]
     }
     const a = await at7([])
@@ -167,6 +175,82 @@ describe('a free-form page', () => {
     p.post(frameMsg(0, 8))
     await p.until(() => p.of('ovs:fx-drawn').length === 1)
     expect(p.w.r).not.toBe(a[0])
+  })
+
+  it('Math.random at a frame does not depend on how many timers ran before it', async () => {
+    const at7 = async (before: number[]) => {
+      const p = page(`
+        setInterval(() => Math.random(), 100)
+        ovs.onFrame(() => { window.r = Math.random() })
+      `)
+      p.post(init())
+      await p.until(() => p.of('ovs:fx-ready').length > 0)
+      for (const [i, f] of [...before, 7].entries()) {
+        p.post(frameMsg(0, f))
+        await p.until(() => p.of('ovs:fx-drawn').length === i + 1)
+      }
+      return p.w.r as number
+    }
+    const a = await at7([])
+    expect(await at7([2])).toBe(a) // the interval ran 2 times, then 5
+    expect(await at7([12])).toBe(a) // 12 times, then none (going back)
+    expect(await at7([6])).toBe(a) // 6 times, then once
+  })
+
+  it('a page in a hidden frame, whose rAF never runs, still loads and draws', async () => {
+    const p = page(`ovs.onFrame((f) => { window.drawn = f })`, { stallRaf: true })
+    p.post(init())
+    await p.until(() => p.of('ovs:fx-ready').length > 0)
+    p.post(frameMsg(0, 5))
+    await p.until(() => p.of('ovs:fx-drawn').length > 0)
+    expect(p.w.drawn).toBe(5)
+  })
+
+  it('keeps one frame waiting: a newer frame replaces the waiting one, whose input is let go', async () => {
+    const p = page(`
+      window.log = []
+      ovs.onFrame((f) => { log.push(f); if (f === 1) window.release = ovs.hold('slow') })
+    `)
+    p.post(init())
+    await p.until(() => p.of('ovs:fx-ready').length > 0)
+    const [one, two, three] = [frameMsg(0, 1), frameMsg(0, 2), frameMsg(0, 3)]
+    p.post(one)
+    await p.until(() => p.w.log.length === 1)
+    p.post(two)
+    p.post(three)
+    expect(two.input.closed).toBe(true)
+    p.w.release()
+    await p.until(() => p.of('ovs:fx-drawn').length === 2)
+    expect(p.of('ovs:fx-drawn').map((s) => s.data.frame)).toEqual([1, 3])
+    expect(p.w.log).toEqual([1, 3])
+  })
+
+  it("a throw in onFrame lets go of that frame's holds: the next frame does not wait for them", async () => {
+    const p = page(`ovs.onFrame((f) => { if (f === 3) { ovs.hold('never released'); throw new Error('broke') } })`)
+    p.post(init())
+    await p.until(() => p.of('ovs:fx-ready').length > 0)
+    p.post(frameMsg(0, 3))
+    await p.until(() => p.of('ovs:fx-error').length > 0)
+    expect(p.of('ovs:fx-error')[0]!.data).toMatchObject({ frame: 3, message: 'broke' })
+    // Held on, frame 4 would wait for the hold timeout (2 s) and fail.
+    const t = Date.now()
+    p.post(frameMsg(0, 4))
+    await p.until(() => p.sent.length > 2)
+    expect(p.of('ovs:fx-drawn').map((s) => s.data.frame)).toEqual([4])
+    expect(Date.now() - t).toBeLessThan(1000)
+  })
+
+  it('an error outside a frame is fatal; every later frame is answered with it', async () => {
+    const p = page(`ovs.onFrame(() => {})`)
+    p.post(init(3))
+    await p.until(() => p.of('ovs:fx-ready').length > 0)
+    p.w.dispatchEvent(new p.w.ErrorEvent('error', { error: new p.w.Error('lost the socket'), message: 'lost the socket' }))
+    await p.until(() => p.of('ovs:fx-error').length > 0)
+    expect(p.of('ovs:fx-error')[0]!.data).toEqual({ type: 'ovs:fx-error', index: 3, fatal: true, message: 'lost the socket' })
+    p.post(frameMsg(3, 8))
+    await p.until(() => p.of('ovs:fx-error').length > 1)
+    expect(p.of('ovs:fx-error')[1]!.data).toEqual({ type: 'ovs:fx-error', index: 3, frame: 8, fatal: true, message: 'lost the socket' })
+    expect(p.of('ovs:fx-drawn')).toHaveLength(0)
   })
 
   it('a throw in onFrame posts ovs:fx-error with the frame, and the next frame draws', async () => {
@@ -256,6 +340,14 @@ describe('the protocol helpers', () => {
       { name: 'mode', type: 'int', value: 1 },
     ])
     expect(uniformValues(specs, {}).map((u) => u.value)).toEqual([0.5, true, [1, 128 / 255, 0], 1])
+  })
+
+  it('effectError: without a frame it is fatal; with one only when asked', () => {
+    const lost = effectError(2, 'lost')
+    expect(lost).toEqual({ type: 'ovs:fx-error', index: 2, fatal: true, message: 'lost' })
+    expect(effectError(2, 'boom', 7)).toEqual({ type: 'ovs:fx-error', index: 2, frame: 7, message: 'boom' })
+    expect(effectError(2, 'lost', 7, true)).toEqual({ ...lost, frame: 7 })
+    expect([isFatal(lost), isFatal(effectError(2, 'boom', 7)), isFatal(effectError(2, 'lost', 7, true))]).toEqual([true, false, true])
   })
 
   it('frameSeed is a 32-bit seed of its own per frame', () => {

@@ -5,7 +5,8 @@
 // - defines `window.ovs` (the animation kit plus frame, fps, props, hold and onFrame) and `window.__ovs` (the page
 //   protocol: ready, durationInFrames, seek, setProps, and forwardOnly: going back needs a fresh page).
 // Effect pages (effect-runtime.ts) install it with `clock: 'jump'`: a seek goes straight to its frame, forward or back
-// (the due timers run, rAF once, Math.random reseeded from the frame number), and an onFrame error fails the seek.
+// (the due timers run, rAF once, Math.random reseeded from the frame number), a callback's error fails the seek, and
+// it settles without waiting for real frames (see HtmlRuntimeOptions).
 import { Easing, cubicBezier, steps } from './easing'
 import { interpolate } from './interpolate'
 import { interpolateColors } from './color'
@@ -16,7 +17,7 @@ import { transition } from './transition'
 import { drawOn, morph, circleReveal } from './path'
 import { safeArea, fitText } from './layout'
 import { spring } from './spring'
-import { acquireHold, activeHolds, holdsIdle } from './holds'
+import { acquireHold, activeHolds, holdMark, holdsIdle, releaseHoldsFrom } from './holds'
 import { assetIn } from './asset'
 import { frameSeed } from './effect-protocol'
 
@@ -53,8 +54,11 @@ export interface HtmlRuntimeOptions {
   /**
    * `forward` (scenes): the clock steps through every frame up to the one asked for, one rAF each, and never goes
    * back. `jump` (effect pages, a pure function of input, props and frame): the clock goes straight to the frame,
-   * forward or back; the timers due by then run, rAF runs once, Math.random starts again from `frameSeed(frame)`,
-   * and an error in an onFrame callback fails the seek (the effect runtime reports it with the frame).
+   * forward or back; the timers due by then run, rAF runs once, Math.random starts again from `frameSeed(frame)`
+   * (after the timers too, so rAF and onFrame see the same values however many timers ran); an error in a timer, rAF
+   * or onFrame callback fails the seek (the effect runtime reports it with the frame) and lets go of the holds taken
+   * for that frame; and a frame settles without real frames (a hidden frame never runs rAF): holds, images, fonts
+   * and one task.
    */
   clock?: 'forward' | 'jump'
 }
@@ -83,10 +87,13 @@ export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): 
   /** How deep in timer callbacks we are: like browsers, timeouts nested 5 deep wait at least 4 ms. */
   let nesting = 0
   const toFn = (fn: unknown) => (typeof fn === 'function' ? fn : () => win.eval(String(fn))) as Timer['fn']
+  /** The jump clock's errors of the frame being made (its seek fails with the first); otherwise errors are raised. */
+  let caught: unknown[] | null = null
   const call = (fn: (...a: unknown[]) => void, args: unknown[]) => {
     try {
       fn.apply(win, args)
     } catch (e) {
+      if (caught) return void caught.push(e)
       raise(e)
     }
   }
@@ -247,12 +254,14 @@ export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): 
   }
 
   /** The jump clock: straight to `frame`, forward or back. Timers that fell due on the way run in order on their own
-   * times; going back runs none again (they ran or still wait for their time). */
+   * times; going back runs none again (they ran or still wait for their time). Math.random starts from the frame's
+   * seed for the timers, and again for rAF and onFrame, so their values do not depend on how many timers ran. */
   const jumpTo = (frame: number) => {
     win.Math.random = mulberry32(frameSeed(frame))
     const t = frame * (1000 / fps())
     if (t < now) now = t
     runTimersUntil(t)
+    win.Math.random = mulberry32(frameSeed(frame))
     const batch = [...rafs.values()]
     rafs.clear()
     for (const cb of batch) call(cb as Timer['fn'], [now])
@@ -262,6 +271,7 @@ export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): 
   }
 
   // ---- settling --------------------------------------------------------------------------------------------
+  const realTask = (): Promise<void> => new Promise((r) => real.setTimeout(r, 0))
   const realFrame = (): Promise<void> => new Promise((r) => (real.raf ? real.raf(() => r()) : real.setTimeout(r, 16)))
   const imagesLoaded = async () => {
     const pending = Array.from(win.document.images as ArrayLike<HTMLImageElement>).filter((img) => !img.complete)
@@ -287,8 +297,14 @@ export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): 
       await holdsIdle(holdTimeoutMs(), real)
       await imagesLoaded()
       if (win.document.fonts?.ready) await win.document.fonts.ready
-      await realFrame()
-      await realFrame()
+      if (jump) {
+        // An effect page may sit in a hidden frame, where rAF never runs; a page drawing to its own canvas needs no
+        // paint. One task lets what the frame started (an image's load handler, a rejected promise) land in it.
+        await realTask()
+      } else {
+        await realFrame()
+        await realFrame()
+      }
       if (activeHolds().length === 0) return
     }
     throw new Error(`seek did not settle; holds still appearing: ${activeHolds().join(', ')}`)
@@ -334,6 +350,8 @@ export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): 
       if (jump) cb.call(win, f)
       else call(cb as Timer['fn'], [f])
     }
+    // The jump clock: a timer's or rAF's error fails the frame before it settles.
+    if (caught?.length) throw caught[0]
     // What the frame callbacks started is held at the scene time too.
     scanAnimations()
     applyAnimations()
@@ -357,14 +375,25 @@ export function installHtmlRuntime(win: Win, options: HtmlRuntimeOptions = {}): 
       enqueue(async () => {
         const target = Math.round(f)
         if (jump) {
-          jumpTo(target)
-        } else {
-          if (target < rendered) {
-            throw new Error(`OVS: this scene seeks only forward (at frame ${rendered}, asked for ${target}); load the page again to go back`)
+          // A frame that fails lets go of the holds taken for it, so the next frame does not wait for them.
+          const mark = holdMark()
+          caught = []
+          try {
+            jumpTo(target)
+            await show(target)
+          } catch (e) {
+            releaseHoldsFrom(mark)
+            throw e
+          } finally {
+            caught = null
           }
-          await stepTo(target)
-          applyAnimations()
+          return
         }
+        if (target < rendered) {
+          throw new Error(`OVS: this scene seeks only forward (at frame ${rendered}, asked for ${target}); load the page again to go back`)
+        }
+        await stepTo(target)
+        applyAnimations()
         await show(target)
       }),
     setProps: (p: Record<string, unknown>) =>
