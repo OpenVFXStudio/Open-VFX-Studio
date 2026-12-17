@@ -716,6 +716,77 @@ async fn a_masked_clip_gives_a_frame_anywhere_on_it() {
     }
 }
 
+/// A frame of a reversed clip with speed (clip speed, stage 2) is the one source frame its time map shows there, read
+/// straight from the source: no reversed intermediate is made for one frame.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_of_a_reversed_clip_is_the_source_frame_its_map_shows() {
+    let ffmpeg = ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let core = Core::boot().await;
+    let (dir, seq, v1) = korean_project(&core, "Speed 속도", json!({})).await;
+    let vd = dir.join("generated").join("v");
+    std::fs::create_dir_all(&vd).unwrap();
+    // Frame N is N in binary: six bands from the top, band b light when bit b is set.
+    let ok = std::process::Command::new(&ffmpeg)
+        .args(["-nostdin", "-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+        .arg("color=black:s=320x180:r=30,format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'")
+        .args(["-frames:v", "64", "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p"])
+        .arg(vd.join("코드 coded.mp4"))
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let imp = core
+        .post(
+            "/api/import",
+            json!({ "paths": ["generated/v/코드 coded.mp4"] }),
+        )
+        .await;
+    assert_eq!(imp.status, 200, "{}", imp.text());
+    let aid = imp.json()["assets"][0]["id"].as_str().unwrap().to_string();
+    // Backwards at 1x over source 0..64: timeline frame t shows source frame 63 - t.
+    let mut item = clip(&seq, &v1, "rev", &aid, 0, 64);
+    item["item"]["speed"] = json!(-1);
+    item["item"]["speedFrom"] = json!(64);
+    item["item"]["duration"] = json!(64);
+    let add = core
+        .post("/api/ops", json!({ "actor": human(), "ops": [item] }))
+        .await;
+    assert_eq!(add.status, 200, "{}", add.text());
+    let tmp = core.tmp.path().join("frames");
+    std::fs::create_dir_all(&tmp).unwrap();
+    for at in [0i64, 5, 40, 63] {
+        let f = core
+            .get(&format!("/api/frame?sequence={seq}&at={at}&width=320"))
+            .await;
+        assert_eq!(f.status, 200, "frame {at}: {}", f.text());
+        let png = tmp.join(format!("{at}.png"));
+        std::fs::write(&png, &f.body).unwrap();
+        let raw = std::process::Command::new(&ffmpeg)
+            .args(["-v", "error", "-i"])
+            .arg(&png)
+            .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(raw.len(), 320 * 180);
+        let shown: i64 = (0..6)
+            .filter(|b| {
+                let rows = b * 30 + 8..b * 30 + 22;
+                let sum: f64 = rows
+                    .flat_map(|y| raw[y * 320 + 100..y * 320 + 220].iter().map(|&v| v as f64))
+                    .sum();
+                sum / (14.0 * 120.0) > 137.0
+            })
+            .map(|b| 1 << b)
+            .sum();
+        assert_eq!(shown, 63 - at, "frame {at}");
+    }
+    let speed_cache = dir.join("cache").join("speed");
+    assert!(
+        !speed_cache.exists() || std::fs::read_dir(&speed_cache).unwrap().next().is_none(),
+        "no reversed intermediate for single frames"
+    );
+}
+
 /// What an agent's level_audio sets clip volumes from: each clip's loudness over the part it plays (by item, or a
 /// whole track), with its true peak and current volume; what has no sound is skipped with why.
 #[tokio::test(flavor = "multi_thread")]

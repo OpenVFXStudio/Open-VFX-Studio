@@ -862,6 +862,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             font_file: None,
             only: None,
             alpha_files: Default::default(),
+            speed_files: Default::default(),
         },
     )
     .unwrap();
@@ -1131,6 +1132,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             font_file: None,
             only: Some(ovs_render::compose::graph::Only::Video),
             alpha_files: Default::default(),
+            speed_files: Default::default(),
         },
     )
     .unwrap();
@@ -1268,6 +1270,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             font_file: None,
             only: Some(ovs_render::compose::graph::Only::Video),
             alpha_files: Default::default(),
+            speed_files: Default::default(),
         },
     )
     .unwrap();
@@ -1412,6 +1415,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             font_file: None,
             only: Some(ovs_render::compose::graph::Only::Video),
             alpha_files: Default::default(),
+            speed_files: Default::default(),
         },
     )
     .unwrap();
@@ -2071,6 +2075,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             font_file: None,
             only: Some(ovs_render::compose::graph::Only::Audio),
             alpha_files: Default::default(),
+            speed_files: Default::default(),
         },
     )
     .unwrap();
@@ -2223,4 +2228,305 @@ async fn volume_fades_in_a_mix_land_on_their_samples() {
             "2 kHz at {t} s: {got} dB, want {want}"
         );
     }
+}
+
+// --- Clip speed (stage 2, Task 9): every rendered frame is the frame the time map shows --------------------------
+
+/// A 320×180 video of `frames` (at most 64) frames at 30 fps whose frame N is N in binary: six bands from the top,
+/// band b light when bit b of N is set and dark grey (never black) when not. Bands survive the lossy encoders a render
+/// goes through (grey levels a few steps apart did not).
+async fn coded_source(tmp: &TempDir, name: &str, frames: i64) -> String {
+    let out = tmp.0.join(name);
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=320x180:r=30,format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'",
+            "-frames:v",
+            &frames.to_string(),
+            "-c:v",
+            "ffv1",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// A mask of `frames` frames: frame N white on its left half when `N + first` is even, on its right half when odd.
+async fn parity_mask(tmp: &TempDir, name: &str, frames: i64, first: i64) -> String {
+    let out = tmp.0.join(name);
+    let lum = format!("lum='if(eq(mod(N+{first},2),0),if(lt(X,160),255,0),if(lt(X,160),0,255))'");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("color=black:s=320x180:r=30,format=gray,geq={lum}"),
+            "-frames:v",
+            &frames.to_string(),
+            "-c:v",
+            "ffv1",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// A clip of source frames `in..out` from `start`, at `speed` (its length and shown range worked out as an edit does).
+fn speed_clip(id: &str, start: i64, asset: &str, range: (i64, i64), speed: Keyed) -> ClipItem {
+    let Item::Clip(mut c) = clip(id, start, asset, range.1) else {
+        unreachable!()
+    };
+    c.r#in = range.0;
+    c.try_with_speed(speed, None).unwrap()
+}
+
+fn ramp(a: f64, b: f64, last: i64) -> Keyed {
+    linear(a, b, last)
+}
+
+/// A project (320×180, 30 fps) with the coded source `src` and `clips` on V2, over the slow noise picture on V1 when
+/// `under`. The V2 clips play one after another.
+async fn speed_project(
+    tmp: &TempDir,
+    clips: Vec<ClipItem>,
+    under: bool,
+    mask: Option<Asset>,
+) -> Built {
+    let project_dir = tmp.0.join("속도 project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let src = coded_source(tmp, "원본 coded.mkv", 64).await;
+    let (mut project, mut sequence) = project_320();
+    project
+        .assets
+        .insert("src".into(), asset("src", &src, AssetKind::Video, 64));
+    let total: i64 = clips.iter().map(|c| c.start + c.len()).max().unwrap();
+    if under {
+        let slow = slow_png(tmp, "slow 느림.png", false).await;
+        project.assets.insert("s".into(), image_asset("s", &slow));
+        sequence.tracks[0]
+            .items
+            .push(image_clip("under", 0, "s", total, |_| {}));
+    }
+    if let Some(m) = mask {
+        project.assets.insert(m.id.clone(), m);
+    }
+    let items = clips.into_iter().map(Item::Clip).collect();
+    sequence.tracks.insert(1, video_track("tv2", items));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    Built {
+        // The caller's temp folder holds everything; this one is never made.
+        tmp: TempDir(tmp.0.join("unused")),
+        project_dir,
+        state,
+        seq_id,
+    }
+}
+
+/// Renders `b` with `render_timeline` (preview preset) and reads every frame back at 320×180 in grey.
+async fn render_speed(b: &Built, chunk_sec: f64) -> Vec<Vec<u8>> {
+    let out = b.project_dir.join("결과 out.mp4");
+    render(b, &out, chunk_sec).await.unwrap();
+    let r = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args([
+            "-vf",
+            "scale=320:180",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+            "-",
+        ])
+        .output()
+        .unwrap();
+    r.stdout.chunks(320 * 180).map(<[u8]>::to_vec).collect()
+}
+
+/// The mean grey level of `x0..x1` × `y0..y1` of a 320×180 frame.
+fn mean(f: &[u8], (x0, x1): (usize, usize), (y0, y1): (usize, usize)) -> f64 {
+    let mut s = 0.0;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            s += f[y * 320 + x] as f64;
+        }
+    }
+    s / ((x1 - x0) * (y1 - y0)) as f64
+}
+
+/// The coded source frame shown in `x0..x1` × `y0..y1` of a 320×180 frame (the clip's six bands fill `y0..y1`), or
+/// `None` where nothing of it shows (black).
+fn coded(f: &[u8], x: (usize, usize), (y0, y1): (usize, usize)) -> Option<i64> {
+    let band = (y1 - y0) / 6;
+    let means: Vec<f64> = (0..6)
+        .map(|b| {
+            let top = y0 + b * band;
+            mean(f, x, (top + band / 4, top + band - band / 4))
+        })
+        .collect();
+    if means.iter().all(|&m| m < 15.0) {
+        return None;
+    }
+    Some(
+        means
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| **m > 137.0)
+            .map(|(b, _)| 1 << b)
+            .sum(),
+    )
+}
+
+/// Every timeline frame's source frame, by the time map, for clips on one track.
+fn want_frames(clips: &[ClipItem]) -> Vec<i64> {
+    let mut want = vec![];
+    for c in clips {
+        assert_eq!(c.start, want.len() as i64, "clips follow one another");
+        want.extend((0..c.len()).map(|t| c.shown_frame_at(t)));
+    }
+    want
+}
+
+/// The source frames of the middle of the picture, where a clip at half size sits.
+fn middle_frames(frames: &[Vec<u8>]) -> Vec<i64> {
+    frames
+        .iter()
+        .map(|f| coded(f, (120, 200), (45, 135)).unwrap_or(-1))
+        .collect()
+}
+
+fn half(mut c: ClipItem) -> ClipItem {
+    c.transform.scale = Keyed::Num(0.5);
+    c
+}
+
+/// Every frame of clips at 0.5x, 2x, 3x, 0.1x, -1x and -0.5x, over a lower picture that is slow to draw, is the
+/// source frame the time map shows (reversed ones read their reversed intermediate; 2x, 3x and -1x end on the
+/// source's last frame).
+#[tokio::test(flavor = "multi_thread")]
+async fn speed_frames_match_the_time_map() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let cases: [(f64, (i64, i64)); 6] = [
+        (0.5, (5, 45)),
+        (2.0, (0, 64)),
+        (3.0, (0, 64)),
+        (0.1, (20, 26)),
+        (-1.0, (0, 64)),
+        (-0.5, (10, 40)),
+    ];
+    let mut clips = vec![];
+    let mut start = 0;
+    for (k, (s, range)) in cases.into_iter().enumerate() {
+        let c = half(speed_clip(
+            &format!("s{k}"),
+            start,
+            "src",
+            range,
+            Keyed::Num(s),
+        ));
+        start += c.len();
+        clips.push(c);
+    }
+    let want = want_frames(&clips);
+    let b = speed_project(&tmp, clips, true, None).await;
+    let got = middle_frames(&render_speed(&b, 60.0).await);
+    assert_eq!(got.len(), want.len());
+    let bad: Vec<(usize, i64, i64)> = (0..want.len())
+        .filter(|&t| got[t] != want[t])
+        .map(|t| (t, want[t], got[t]))
+        .collect();
+    assert!(bad.is_empty(), "(frame, want, got): {bad:?}");
+}
+
+/// A ramp from 1x to 0.25x (and the same backwards) in one-second chunks: the source frames across every chunk
+/// boundary are the ones the map shows, as in one chunk.
+#[tokio::test(flavor = "multi_thread")]
+async fn ramp_across_chunks_matches_the_time_map() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let fwd = half(speed_clip("up", 0, "src", (0, 60), ramp(1.0, 0.25, 40)));
+    let back = half(speed_clip(
+        "down",
+        fwd.len(),
+        "src",
+        (0, 60),
+        ramp(-1.0, -0.25, 40),
+    ));
+    assert!(fwd.len() > 60 && back.len() > 60, "{}", fwd.len());
+    let clips = vec![fwd, back];
+    let want = want_frames(&clips);
+    let b = speed_project(&tmp, clips, true, None).await;
+    let got = middle_frames(&render_speed(&b, 1.0).await);
+    assert_eq!(got, want);
+}
+
+/// A mask whose frames alternate halves by source frame keeps, on every frame of a slowed and of two reversed clips,
+/// the half of the source frame shown (its level there), and nothing where the mask does not reach (source frames
+/// before 16).
+#[tokio::test(flavor = "multi_thread")]
+async fn masked_speed_clip_mask_follows_the_time_map() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    // The mask covers source frames 16..64: its frame N is source frame N + 16.
+    let mask_file = parity_mask(&tmp, "마스크 mask.mkv", 48, 16).await;
+    let mut k = asset("k", &mask_file, AssetKind::Video, 48);
+    k.role = Some("mask".into());
+    k.of = Some("src".into());
+    k.mask_from_sec = Some(16.0 / 30.0);
+    k.mask_to_sec = Some(64.0 / 30.0);
+    let masked = |mut c: ClipItem| {
+        c.mask = Some(ovs_project::Mask {
+            asset: "k".into(),
+            invert: false,
+            feather: 0.0,
+            grow: 0.0,
+        });
+        c
+    };
+    let a = masked(speed_clip("slow", 0, "src", (10, 30), Keyed::Num(0.5)));
+    let b = masked(speed_clip(
+        "back",
+        a.len(),
+        "src",
+        (20, 40),
+        Keyed::Num(-0.5),
+    ));
+    let c = masked(speed_clip(
+        "back2",
+        a.len() + b.len(),
+        "src",
+        (8, 24),
+        Keyed::Num(-1.0),
+    ));
+    let clips = vec![a, b, c];
+    let want = want_frames(&clips);
+    let built = speed_project(&tmp, clips, false, Some(k)).await;
+    let frames = render_speed(&built, 60.0).await;
+    assert_eq!(frames.len(), want.len());
+    let mut bad = vec![];
+    for (t, f) in frames.iter().enumerate() {
+        let (l, r) = (
+            coded(f, (40, 120), (0, 180)),
+            coded(f, (200, 280), (0, 180)),
+        );
+        let s = want[t];
+        let kept = match s {
+            ..16 => (None, None),
+            _ if s % 2 == 0 => (Some(s), None),
+            _ => (None, Some(s)),
+        };
+        if (l, r) != kept {
+            bad.push((t, s, l, r));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "(frame, source frame, left, right): {bad:?}"
+    );
 }

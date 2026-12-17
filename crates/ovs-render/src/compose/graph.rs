@@ -9,6 +9,7 @@ use super::chain::{self, ChunkUse};
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::values::{FrameValues, values_at};
 use crate::js::{js_num, js_round};
+use crate::speed_media::frame_pts;
 
 /// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
 fn without_look(v: &mut FrameValues) {
@@ -55,6 +56,28 @@ pub struct GraphOptions {
     /// Files whose picture is VP9 with alpha: decoded with libvpx so the transparency survives.
     #[serde(default)]
     pub alpha_files: std::collections::HashSet<String>,
+    /// The reversed intermediates of reversed clips with speed, by item id (the render makes them before its chunks).
+    /// A reversed layer that shows more than one frame reads its picture (and mask) there.
+    #[serde(default)]
+    pub speed_files: HashMap<String, SpeedFiles>,
+}
+
+/// A reversed intermediate: its file frame `j` is source frame `end - 1 - j` (it reverses a range ending at `end`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reversed {
+    pub file: String,
+    pub end: i64,
+}
+
+/// A reversed clip's intermediates: its picture's (its shown range `in..out`) and its mask's (the part of that range
+/// the mask covers; absent when the clip has no mask or the mask does not reach the range).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedFiles {
+    pub clip: Reversed,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Reversed>,
 }
 
 /// `inputs` are the FFmpeg argument groups (one per `-i`), `filter` the `-/filter_complex` text, and the two
@@ -72,6 +95,8 @@ pub struct Graph {
 pub enum GraphError {
     #[error("no rendered scene file for {item} ({scene})")]
     MissingSceneFile { item: String, scene: String },
+    #[error("no reversed intermediate for {item}{what}")]
+    MissingSpeedFile { item: String, what: &'static str },
 }
 
 /// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
@@ -91,6 +116,73 @@ pub fn escape_filter_text(s: &str) -> String {
         l2.push(c);
     }
     l2
+}
+
+/// A file read through a clip's time map: file frames `first..first + span` (and two more, as any clip reads), file
+/// frame `first + k` going to output frame `pts[k]` ([`frame_pts`]).
+struct Mapped {
+    file: String,
+    first: i64,
+    span: i64,
+    pts: Vec<i64>,
+}
+
+impl Mapped {
+    /// `files[t]`: the file frame output frame `t` shows (never decreasing; at least one).
+    fn new(file: &str, files: &[i64]) -> Mapped {
+        let first = files[0];
+        Mapped {
+            file: file.to_string(),
+            first,
+            span: files[files.len() - 1] - first + 1,
+            pts: frame_pts(files, first),
+        }
+    }
+
+    fn input(&self, fps: f64) -> Vec<String> {
+        [
+            "-ss",
+            &sec(self.first as f64 / fps),
+            "-t",
+            &sec((self.span + 2) as f64 / fps),
+            "-i",
+            &self.file,
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
+    /// The file frames on a frame grid from 0 (one clone after the last, so a file that ends on the last frame shown
+    /// still holds it until the next output frame), each given its output frame by `setpts` named `name` through
+    /// `sendcmd` (a command where the output frame changes, half a frame before the file frame it is for), and `fps`
+    /// repeating frames for slow motion and keeping the later of two on one output frame. Rust works out every number;
+    /// `sendcmd` sits straight before its `setpts`, so no sync point lets a command run ahead of its frame.
+    fn filters(&self, name: &str, fps_s: &str, fps: f64) -> Vec<String> {
+        let commands: Vec<String> = (1..self.pts.len())
+            .filter(|&k| self.pts[k] != self.pts[k - 1])
+            .map(|k| {
+                format!(
+                    "{} [enter] {name} expr {}/({fps_s}*TB)",
+                    sec((k as f64 - 0.5) / fps),
+                    self.pts[k]
+                )
+            })
+            .collect();
+        let mut f = vec![
+            format!("fps={fps_s}"),
+            "setpts=PTS-STARTPTS".into(),
+            "tpad=stop_mode=clone:stop=1".into(),
+        ];
+        if !commands.is_empty() {
+            f.push(format!(
+                "sendcmd=c={}",
+                escape_filter_text(&commands.join(";"))
+            ));
+        }
+        f.push(format!("{name}=expr={}/({fps_s}*TB)", self.pts[0]));
+        f.push(format!("fps={fps_s}"));
+        f
+    }
 }
 
 /// The overlay of the layer drawn onto picture `vi` goes straight onto it only when that is the black base (it never
@@ -413,6 +505,44 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 }
                 LayerSource::Text { .. } | LayerSource::Blur { .. } => continue,
             };
+            // A clip with speed: the source frame each of its frames here shows, through its time map (Clip speed,
+            // stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed). More than one frame reads the span they
+            // come from, each file frame put on its output frame ([`Mapped`]); a reversed clip reads its reversed
+            // intermediate. One frame (a frame preview) reads that source frame directly: no filters, no intermediate.
+            let t0 = start + range.start - l.start;
+            let shown: Option<Vec<i64>> = match (&l.source, l.time_map()) {
+                (LayerSource::File { .. }, Some(tm)) if !image => Some(
+                    (t0..t0 + end - start)
+                        .map(|t| tm.shown_frame(t as f64))
+                        .collect(),
+                ),
+                _ => None,
+            };
+            let reverse = l.time_map().is_some_and(|tm| tm.reverse());
+            let files =
+                if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
+                    Some(o.speed_files.get(&l.item_id).ok_or_else(|| {
+                        GraphError::MissingSpeedFile {
+                            item: l.item_id.clone(),
+                            what: "",
+                        }
+                    })?)
+                } else {
+                    None
+                };
+            let mapped = match (&shown, files) {
+                (Some(s), Some(f)) => Some(Mapped::new(
+                    &f.clip.file,
+                    &s.iter().map(|&n| f.clip.end - 1 - n).collect::<Vec<_>>(),
+                )),
+                (Some(s), None) if s.len() > 1 => Some(Mapped::new(&file, s)),
+                _ => None,
+            };
+            let (file, in_sec) = match (&mapped, &shown) {
+                (Some(m), _) => (m.file.clone(), in_sec),
+                (None, Some(s)) => (file, s[0] as f64 / fps),
+                (None, None) => (file, in_sec),
+            };
             let idx = inputs.len();
             let mut args: Vec<String> = if o.alpha_files.contains(&file) {
                 vec!["-c:v".into(), "libvpx-vp9".into()]
@@ -423,6 +553,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 ["-loop", "1", "-framerate", &fps_s, "-t", &dur, "-i", &file]
                     .map(String::from)
                     .to_vec()
+            } else if let Some(m) = &mapped {
+                m.input(fps)
             } else {
                 // Two frames past the window: a variable-frame-rate recording read for exactly the window's length
                 // can end a hair before its last frame; `enable` cuts what is extra.
@@ -467,7 +599,9 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             // Scene movies are rendered at the project fps already; the fps filter would also swallow a
             // one-frame file (R37 single-frame path).
             let mut chain: Vec<String> = vec![];
-            if !scene {
+            if let Some(m) = &mapped {
+                chain.extend(m.filters(&format!("setpts@p{idx}"), &fps_s, fps));
+            } else if !scene {
                 chain.push(format!("fps={fps_s}"));
             }
             // In frames over (fps*TB): setpts truncates, and seconds rounded to six places put 4486/30 at 4485.99999 → 4485, one
@@ -494,36 +628,82 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 chain.clear();
                 let mi = inputs.len();
                 let (dur_s, d) = ((end - start) as f64 / fps, &dur);
-                // Source time of the first frame shown, against the mask's own start.
-                let off = in_sec - m.from_sec;
-                let mut pad = 0.0;
-                inputs.push(if image {
-                    ["-loop", "1", "-framerate", &fps_s, "-t", d, "-i", &m.file]
-                        .map(String::from)
-                        .to_vec()
-                } else if off >= 0.0 {
-                    ["-ss", &sec(off), "-t", d, "-i", &m.file]
-                        .map(String::from)
-                        .to_vec()
+                if let (Some(_), Some(s)) = (&mapped, &shown) {
+                    // The mask through the same map: mask frame `n - from` for source frame `n` (a reversed clip's
+                    // from its own reversed intermediate), black where the mask does not reach. Source frames shown
+                    // never go back, so the frames the mask reaches are one run `ka..kb`.
+                    let from = js_round(m.from_sec * fps) as i64;
+                    let to = (m.to_sec > m.from_sec).then(|| js_round(m.to_sec * fps) as i64);
+                    let reaches = |n: i64| n >= from && to.is_none_or(|e| n < e);
+                    match s.iter().position(|&n| reaches(n)) {
+                        None => parts.push(format!(
+                            "color=c=black:s=16x16:r={fps_s}:d={d},format=gray,{setpts}[m{idx}]"
+                        )),
+                        Some(ka) => {
+                            let kb = ka + s[ka..].iter().take_while(|&&n| reaches(n)).count();
+                            let mm = match files {
+                                Some(f) => {
+                                    let rm = f.mask.as_ref().ok_or_else(|| {
+                                        GraphError::MissingSpeedFile {
+                                            item: l.item_id.clone(),
+                                            what: " (mask)",
+                                        }
+                                    })?;
+                                    let js: Vec<i64> =
+                                        s[ka..kb].iter().map(|&n| rm.end - 1 - n).collect();
+                                    Mapped::new(&rm.file, &js)
+                                }
+                                None => {
+                                    let js: Vec<i64> =
+                                        s[ka..kb].iter().map(|&n| n - from).collect();
+                                    Mapped::new(&m.file, &js)
+                                }
+                            };
+                            inputs.push(mm.input(fps));
+                            let mut mc = mask_filters(m.invert, m.feather, m.grow);
+                            mc.extend(mm.filters(&format!("setpts@q{idx}"), &fps_s, fps));
+                            // Its frames, then black before and after them.
+                            mc.push(format!("trim=end_frame={}", kb - ka));
+                            mc.push(format!(
+                                "tpad=start={ka}:stop_mode=add:stop_duration={d}:color=black"
+                            ));
+                            mc.push(format!("trim=duration={d}"));
+                            mc.push(setpts.clone());
+                            parts.push(format!("[{mi}:v]{}[m{idx}]", mc.join(",")));
+                        }
+                    }
                 } else {
-                    pad = -off;
-                    ["-t", &sec((dur_s + off).max(1.0 / fps)), "-i", &m.file]
-                        .map(String::from)
-                        .to_vec()
-                });
-                let mut mc = mask_filters(m.invert, m.feather, m.grow);
-                if !image {
-                    mc.push(format!("fps={fps_s}"));
+                    // Source time of the first frame shown, against the mask's own start.
+                    let off = in_sec - m.from_sec;
+                    let mut pad = 0.0;
+                    inputs.push(if image {
+                        ["-loop", "1", "-framerate", &fps_s, "-t", d, "-i", &m.file]
+                            .map(String::from)
+                            .to_vec()
+                    } else if off >= 0.0 {
+                        ["-ss", &sec(off), "-t", d, "-i", &m.file]
+                            .map(String::from)
+                            .to_vec()
+                    } else {
+                        pad = -off;
+                        ["-t", &sec((dur_s + off).max(1.0 / fps)), "-i", &m.file]
+                            .map(String::from)
+                            .to_vec()
+                    });
+                    let mut mc = mask_filters(m.invert, m.feather, m.grow);
+                    if !image {
+                        mc.push(format!("fps={fps_s}"));
+                    }
+                    mc.push("setpts=PTS-STARTPTS".into());
+                    // Outside the mask's range nothing is kept: black before and after it.
+                    mc.push(format!(
+                        "tpad=start_duration={}:stop_mode=add:stop_duration={d}:color=black",
+                        sec(pad)
+                    ));
+                    mc.push(format!("trim=duration={d}"));
+                    mc.push(setpts.clone());
+                    parts.push(format!("[{mi}:v]{}[m{idx}]", mc.join(",")));
                 }
-                mc.push("setpts=PTS-STARTPTS".into());
-                // Outside the mask's range nothing is kept: black before and after it.
-                mc.push(format!(
-                    "tpad=start_duration={}:stop_mode=add:stop_duration={d}:color=black",
-                    sec(pad)
-                ));
-                mc.push(format!("trim=duration={d}"));
-                mc.push(setpts.clone());
-                parts.push(format!("[{mi}:v]{}[m{idx}]", mc.join(",")));
                 parts.push(format!("[m{idx}][s{idx}]scale2ref[mr{idx}][sr{idx}]"));
                 parts.push(format!("[mr{idx}]format=gray[mg{idx}]"));
                 parts.push(format!("[sr{idx}][mg{idx}]alphamerge[am{idx}]"));

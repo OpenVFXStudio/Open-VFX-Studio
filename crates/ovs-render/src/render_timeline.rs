@@ -1,6 +1,7 @@
 //! Chunked, resumable timeline render. Port of `packages/render/src/renderTimeline.ts`.
 //!
-//! Stages: scenes (rendered once each through the scene cache) -> video-only chunks -> audio (per-slice PCM WAV,
+//! Stages: scenes (rendered once each through the scene cache) -> speed media (reversed clips' intermediates) ->
+//! video-only chunks -> audio (per-slice PCM WAV,
 //! joined losslessly, two-pass loudnorm to -14 LUFS / -1 dBTP once over the joined WAV, R22) -> concat + mux.
 //!
 //! I7: one work dir per (resolved output, sequence, preset): `<project>/cache/render/<sha>/` holding
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::compose::graph::{GraphOptions, Only, build_graph};
+use crate::compose::graph::{GraphOptions, Only, Reversed, SpeedFiles, build_graph};
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
 use crate::js::{js_num, js_round};
@@ -29,6 +30,7 @@ use crate::render_work::{ChunkWork, Meter, RenderWork};
 use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
 };
+use crate::speed_media::reversed_file;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -470,6 +472,87 @@ fn plan(
     })
 }
 
+/// A clip of the project by item id (any sequence).
+fn find_clip<'a>(state: &'a State, id: &str) -> Option<&'a ovs_project::ClipItem> {
+    state
+        .sequences
+        .values()
+        .flat_map(|q| &q.tracks)
+        .flat_map(|t| &t.items)
+        .find_map(|i| match i {
+            ovs_project::Item::Clip(c) if c.id == id => Some(c),
+            _ => None,
+        })
+}
+
+/// Speed media: the reversed intermediates the chunks read ([`GraphOptions::speed_files`]), made once each and cached
+/// ([`reversed_file`]): a reversed clip's shown range `in..out`, and the part of that range its mask covers, reversed
+/// with it. Only for clips that show more than one frame in some chunk (one frame is read from the source directly).
+async fn speed_files(
+    chunks: &[ChunkPlan],
+    state: &State,
+    project_dir: &Path,
+    cancel: &CancellationToken,
+) -> Result<HashMap<String, SpeedFiles>, RenderError> {
+    let fps = state.project.fps;
+    let mut layers: Vec<&Layer> = chunks
+        .iter()
+        .flat_map(|c| &c.video)
+        .filter(|l| l.end - l.start > 1 && l.time_map().is_some_and(|tm| tm.reverse()))
+        .collect();
+    layers.sort_by(|a, b| a.item_id.cmp(&b.item_id));
+    layers.dedup_by(|a, b| a.item_id == b.item_id);
+    let mut out = HashMap::new();
+    for l in layers {
+        check(cancel)?;
+        let (LayerSource::File { file, asset_id, .. }, Some(c)) =
+            (&l.source, find_clip(state, &l.item_id))
+        else {
+            continue;
+        };
+        let alpha = state
+            .project
+            .assets
+            .get(asset_id)
+            .is_some_and(|a| a.alpha == Some(true));
+        let reverse = |src: String, range: (i64, i64), alpha: bool| async move {
+            tokio::select! {
+                r = reversed_file(Path::new(&src), range, fps, alpha, project_dir) => r,
+                () = cancel.cancelled() => Err(RenderError::Cancelled),
+            }
+        };
+        let clip = Reversed {
+            file: path_string(reverse(file.clone(), (c.r#in, c.out), alpha).await?),
+            end: c.out,
+        };
+        // As the graph reads the mask: its frame `n - from` is source frame `n`, up to `to` when it has one.
+        let mask = match &l.mask {
+            Some(m) => {
+                let from = js_round(m.from_sec * fps) as i64;
+                let to = (m.to_sec > m.from_sec).then(|| js_round(m.to_sec * fps) as i64);
+                let (a, b) = (c.r#in.max(from), to.map_or(c.out, |t| c.out.min(t)));
+                if a < b {
+                    Some(Reversed {
+                        file: path_string(
+                            reverse(m.file.clone(), (a - from, b - from), false).await?,
+                        ),
+                        end: b,
+                    })
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        out.insert(l.item_id.clone(), SpeedFiles { clip, mask });
+    }
+    Ok(out)
+}
+
+fn path_string(p: PathBuf) -> String {
+    p.to_string_lossy().into_owned()
+}
+
 async fn read_manifest(file: &Path) -> Manifest {
     match tokio::fs::read(file).await {
         Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
@@ -654,6 +737,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     }
     prog.emit(1.0, RenderStage::Scenes);
 
+    // 1b. Speed media (before the chunks, which read it).
+    let speed_files = speed_files(&plan.chunks, &state, &project_dir, &cancel).await?;
+
     // I7: one work dir per (output, sequence, preset); content is covered by the per-chunk/slice hashes.
     let abs_out = resolve_abs(&out_file);
     let dir = project_dir.join("cache").join("render").join(hash(&[
@@ -681,6 +767,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 font_file: None,
                 only: Some(only),
                 alpha_files: alpha_files.clone(),
+                speed_files: speed_files.clone(),
             },
         )
     };
@@ -707,16 +794,35 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                     .map(|f| (f.clone(), crate::scene::file_stamp(Path::new(f))))
             })
             .collect();
-        let h = hash(&[
+        // Likewise the reversed intermediates it reads.
+        let speed_used: Vec<(String, Option<String>)> = c
+            .video
+            .iter()
+            .filter_map(|l| speed_files.get(&l.item_id))
+            .flat_map(|f| std::iter::once(&f.clip).chain(&f.mask))
+            .map(|r| (r.file.clone(), crate::scene::file_stamp(Path::new(&r.file))))
+            .collect();
+        let range_s = format!("{}-{}", c.range.start, c.range.end);
+        let (args_s, scenes_s) = (
+            video_args.join(" "),
+            serde_json::to_string(&scene_used).unwrap_or_default(),
+        );
+        let mut parts: Vec<&str> = vec![
             &c.video_key.0,
             &c.video_key.1,
-            &format!("{}-{}", c.range.start, c.range.end),
+            &range_s,
             preset.id,
             // The encoder's arguments, its quality among them: a chunk of another quality is not reused.
-            &video_args.join(" "),
+            &args_s,
             &size,
-            &serde_json::to_string(&scene_used).unwrap_or_default(),
-        ]);
+            &scenes_s,
+        ];
+        // Only when there are any, so a chunk without them keeps its hash (and an earlier render's file).
+        let speed_s = serde_json::to_string(&speed_used).unwrap_or_default();
+        if !speed_used.is_empty() {
+            parts.push(&speed_s);
+        }
+        let h = hash(&parts);
         let file = dir.join(chunk_name(i));
         if Manifest::find(&manifest.chunks, i).is_some_and(|p| p.done && p.hash == h)
             && exists(&file).await

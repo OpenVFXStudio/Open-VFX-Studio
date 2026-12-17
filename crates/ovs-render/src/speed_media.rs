@@ -91,6 +91,26 @@ pub async fn reversed_file(
     .map_err(RenderError::from)
 }
 
+/// The output frame of each file frame a clip with speed reads, for the render's `setpts` (and stage 3's pump).
+/// `shown[t]` is the file frame output frame `t` shows, never decreasing (a reversed clip's file is its reversed
+/// intermediate). For file frames `first..=last + 1` (`last` the last shown): the first `t` with `shown[t] >= j`, and
+/// past the last shown frame `shown.len()`. A frame never shown so shares the next shown one's output frame (`fps`
+/// keeps the later of two frames on one output frame), and the frame after the last puts it after the window.
+pub fn frame_pts(shown: &[i64], first: i64) -> Vec<i64> {
+    let Some(&last) = shown.last() else {
+        return vec![];
+    };
+    let mut out = Vec::with_capacity((last - first + 2).max(0) as usize);
+    let mut t = 0;
+    for j in first..=last + 1 {
+        while t < shown.len() && shown[t] < j {
+            t += 1;
+        }
+        out.push(t as i64);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

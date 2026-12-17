@@ -98,6 +98,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
             font_file: None,
             only: Some(Only::Video),
             alpha_files: ovs_render::compose::resolve::alpha_files(&o.state.project, &dir_str),
+            speed_files: Default::default(),
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;

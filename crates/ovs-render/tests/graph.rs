@@ -20,6 +20,7 @@ fn opts() -> GraphOptions {
         font_file: Some("C:/Windows/Fonts/malgun.ttf".into()),
         only: None,
         alpha_files: Default::default(),
+        speed_files: Default::default(),
     }
 }
 
@@ -1388,5 +1389,181 @@ fn a_clips_keyed_volume_reaches_its_sound_while_its_picture_stays_legacy() {
     assert!(
         chain.iter().any(|c| c.starts_with("volume@g1=")),
         "{chain:?}"
+    );
+}
+
+// --- Clip speed (stage 2, Task 9): the time map in the video graph -----------------------------------------------
+
+/// A video layer with speed over timeline frames `start..end`, its map starting at source frame `from`, its `in_sec`
+/// the frame it shows first (as resolve sets it).
+fn sped(speed: Keyed, from: i64, start: i64, end: i64) -> Layer {
+    let mut l = layer(LayerKind::Video, vsrc("src.mp4", None));
+    (l.start, l.end) = (start, end);
+    l.item_id = "sp".into();
+    l.speed = Some(ovs_project::SpeedMap {
+        speed,
+        from,
+        cut: 0,
+    });
+    let first = l.time_map().unwrap().shown_frame(0.0);
+    if let LayerSource::File { in_sec, .. } = &mut l.source {
+        *in_sec = first as f64 / 30.0;
+    }
+    l
+}
+
+fn reversed(file: &str, end: i64) -> ovs_render::compose::graph::Reversed {
+    ovs_render::compose::graph::Reversed {
+        file: file.into(),
+        end,
+    }
+}
+
+fn arg_after<'a>(args: &'a [String], flag: &str) -> &'a str {
+    &args[args.iter().position(|a| a == flag).unwrap() + 1]
+}
+
+#[test]
+fn frame_pts_puts_each_file_frame_on_the_first_output_frame_showing_it() {
+    use ovs_render::speed_media::frame_pts;
+    // Half speed: every frame twice.
+    assert_eq!(frame_pts(&[4, 4, 5, 5, 6, 6], 4), vec![0, 2, 4, 6]);
+    // Three times: the frames never shown share the next shown one's output frame (fps keeps the later).
+    assert_eq!(frame_pts(&[3, 6, 9], 3), vec![0, 1, 1, 1, 2, 2, 2, 3]);
+    // The frame past the last shown one lands after the window.
+    assert_eq!(frame_pts(&[7], 7), vec![0, 1]);
+    assert_eq!(frame_pts(&[], 0), Vec::<i64>::new());
+}
+
+#[test]
+fn a_speed_layer_reads_its_span_and_puts_every_file_frame_on_its_output_frame() {
+    // Half speed from source frame 10, six frames from timeline frame 30: 10, 10, 11, 11, 12, 12.
+    let g = build_graph(&[sped(Keyed::Num(0.5), 10, 30, 36)], &opts()).unwrap();
+    // Frames 10..=12 and two more.
+    assert_eq!(
+        g.inputs[0],
+        ["-ss", "0.333333", "-t", "0.166667", "-i", "src.mp4"]
+    );
+    let cmds = escape_filter_text(
+        "0.016667 [enter] setpts@p0 expr 2/(30*TB);0.05 [enter] setpts@p0 expr 4/(30*TB);0.083333 [enter] setpts@p0 expr 6/(30*TB)",
+    );
+    let want = format!(
+        "[0:v]fps=30,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=1,sendcmd=c={cmds},setpts@p0=expr=0/(30*TB),fps=30,setpts=PTS-STARTPTS+30/(30*TB),"
+    );
+    assert!(g.filter.contains(&want), "{}\nwant {want}", g.filter);
+    // Fast: one command per output frame, not per file frame (3x from 0 over 4 frames reads 0..=9).
+    let g = build_graph(&[sped(Keyed::Num(3.0), 0, 0, 4)], &opts()).unwrap();
+    assert_eq!(arg_after(&g.inputs[0], "-t"), "0.4");
+    assert_eq!(g.filter.matches(" expr ").count(), 4, "{}", g.filter);
+}
+
+#[test]
+fn a_reversed_layer_reads_its_reversed_intermediate() {
+    // Backwards at 1x from the range end 40: timeline frames 0..4 show 39, 38, 37, 36.
+    let l = sped(Keyed::Num(-1.0), 40, 0, 4);
+    let mut o = opts();
+    assert!(
+        build_graph(std::slice::from_ref(&l), &o).is_err(),
+        "a reversed clip without its intermediate is refused"
+    );
+    o.speed_files.insert(
+        "sp".into(),
+        ovs_render::compose::graph::SpeedFiles {
+            clip: reversed("거꾸로 rev.mkv", 50),
+            mask: None,
+        },
+    );
+    let g = build_graph(&[l], &o).unwrap();
+    // File frame j of the intermediate is source frame 49 - j: 39 is j 10.
+    assert_eq!(
+        g.inputs[0],
+        ["-ss", "0.333333", "-t", "0.2", "-i", "거꾸로 rev.mkv"]
+    );
+    assert!(
+        g.filter.contains("setpts@p0=expr=0/(30*TB)"),
+        "{}",
+        g.filter
+    );
+}
+
+#[test]
+fn one_frame_of_a_reversed_clip_needs_no_intermediate() {
+    // Half speed backwards from 40: timeline frame 7 shows key time 40 - 3.5 - 1 = 35.5, frame 36.
+    let l = sped(Keyed::Num(-0.5), 40, 0, 60);
+    let mut o = opts();
+    o.range = Range { start: 7, end: 8 };
+    let g = build_graph(&[l], &o).unwrap();
+    assert_eq!(g.inputs.len(), 1);
+    assert_eq!(arg_after(&g.inputs[0], "-i"), "src.mp4");
+    assert_eq!(arg_after(&g.inputs[0], "-ss"), "1.2");
+    assert!(
+        !g.filter.contains("setpts@") && !g.filter.contains("sendcmd"),
+        "{}",
+        g.filter
+    );
+    assert!(
+        g.filter
+            .contains("[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB)")
+    );
+}
+
+#[test]
+fn a_masked_speed_layer_reads_its_mask_through_the_same_map() {
+    // 2x from 0 over six frames: 0, 2, 4, 6, 8, 10. The mask starts at source frame 3: the first two frames have
+    // none (black), then mask frames 1, 3, 5, 7.
+    let mut l = sped(Keyed::Num(2.0), 0, 0, 6);
+    l.mask = Some(ovs_render::compose::resolve::LayerMask {
+        file: "mask.mkv".into(),
+        asset_id: "k1".into(),
+        from_sec: 0.1,
+        to_sec: 10.0,
+        invert: false,
+        feather: 0.0,
+        grow: 0.0,
+    });
+    let g = build_graph(std::slice::from_ref(&l), &opts()).unwrap();
+    assert_eq!(
+        g.inputs[1],
+        ["-ss", "0.033333", "-t", "0.3", "-i", "mask.mkv"]
+    );
+    // (The commands hold escaped `;`: the mask's chain is cut out by its labels.)
+    let mask = &g.filter[g.filter.find("[1:v]").unwrap()..g.filter.find("[m0]").unwrap() + 4];
+    assert!(mask.contains("setpts@q0=expr=0/(30*TB)"), "{mask}");
+    assert!(
+        mask.contains(",fps=30,trim=end_frame=4,tpad=start=2:stop_mode=add:stop_duration=0.2:color=black,trim=duration=0.2,setpts=PTS-STARTPTS+0/(30*TB)[m0]"),
+        "{mask}"
+    );
+    // A mask that reaches none of the frames shown (they are all before it) keeps nothing, and reads no file.
+    let mut early = l.clone();
+    if let Some(m) = early.mask.as_mut() {
+        m.from_sec = 1.0;
+    }
+    let g = build_graph(&[early], &opts()).unwrap();
+    assert_eq!(g.inputs.len(), 1);
+    assert!(
+        g.filter.contains(
+            "color=c=black:s=16x16:r=30:d=0.2,format=gray,setpts=PTS-STARTPTS+0/(30*TB)[m0]"
+        ),
+        "{}",
+        g.filter
+    );
+    // Reversed: the mask reads its own intermediate, its frame j being source frame end - 1 - j.
+    let mut r = sped(Keyed::Num(-1.0), 20, 0, 6);
+    r.mask = l.mask.clone();
+    let mut o = opts();
+    o.speed_files.insert(
+        "sp".into(),
+        ovs_render::compose::graph::SpeedFiles {
+            clip: reversed("rev.mkv", 20),
+            mask: None,
+        },
+    );
+    assert!(build_graph(std::slice::from_ref(&r), &o).is_err());
+    o.speed_files.get_mut("sp").unwrap().mask = Some(reversed("rev mask.mkv", 20));
+    let g = build_graph(&[r], &o).unwrap();
+    // Shown 19..14: mask intermediate frames 0..5.
+    assert_eq!(
+        g.inputs[1],
+        ["-ss", "0", "-t", "0.266667", "-i", "rev mask.mkv"]
     );
 }
