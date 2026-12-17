@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
-import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, type LayerSource } from '../src/preview/player'
+import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, shownPicture, type LayerSource } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -110,23 +110,56 @@ describe('player.placeStyle', () => {
     expect(box).toMatchObject({ left: '50%', top: '50%', transform: 'translate(-50%, -50%) scale(1, 1) rotate(0deg)' })
   })
 
-  it('width and height scale after rotation', () => {
-    const val = v({ x: 100, y: -40, scale: 2, scaleX: 1.5, scaleY: 0.75, rotation: 30, anchorX: 200, anchorY: 50 })
-    const { box } = placeStyle(val, {}, { w: 1280, h: 720 }, W, H)
-    // CSS applies the list right to left: turn first, then scale in frame axes (the render: rotate, then scale).
-    expect(box.transform).toBe('translate(-50%, -50%) scale(3, 1.5) rotate(30deg)')
-    // Where CSS puts the picture's centre: layout corner + origin + translate + S·R·(centre − origin).
+  /** Where CSS puts the picture's centre (layout corner + origin + translate + S·R·(centre − origin)), read back
+   *  from the style strings, and where the render's `place` (ovs-render compose/chain.rs) puts it: frame centre +
+   *  (x, y) + a − M·a, M = diag(sx, sy)·R. */
+  function centres(val: FrameValues, picture: { w: number; h: number }) {
+    const { box } = placeStyle(val, {}, picture, W, H)
+    const [sx, sy] = [val.scale * val.scaleX, val.scale * val.scaleY]
     const bw = pc(box.width) * W
     const bh = pc(box.height) * H
-    const [ox, oy] = String(box.transformOrigin).split(' ').map((s, i) => pc(s) * (i === 0 ? bw : bh)) as [number, number]
-    const a = (30 * Math.PI) / 180
+    const [ox, oy] = box.transformOrigin ? (String(box.transformOrigin).split(' ').map((s, i) => pc(s) * (i === 0 ? bw : bh)) as [number, number]) : [bw / 2, bh / 2]
+    const a = (val.rotation * Math.PI) / 180
     const turn = (x: number, y: number) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)] as const
     const [rx, ry] = turn(bw / 2 - ox, bh / 2 - oy)
-    const css = { x: pc(box.left) * W + ox - bw / 2 + 3 * rx, y: pc(box.top) * H + oy - bh / 2 + 1.5 * ry }
-    // The render's `place` (ovs-render compose/chain.rs): frame centre + (x, y) + a − M·a, M = diag(sx, sy)·R.
-    const [ax, ay] = turn(200, 50)
-    expect(css.x).toBeCloseTo(W / 2 + 100 + 200 - 3 * ax, 3)
-    expect(css.y).toBeCloseTo(H / 2 - 40 + 50 - 1.5 * ay, 3)
+    const css = { x: pc(box.left) * W + ox - bw / 2 + sx * rx, y: pc(box.top) * H + oy - bh / 2 + sy * ry }
+    const [ax, ay] = turn(val.anchorX, val.anchorY)
+    const render = { x: W / 2 + val.x + val.anchorX - sx * ax, y: H / 2 + val.y + val.anchorY - sy * ay }
+    return { box, css, render }
+  }
+
+  it('width and height scale after rotation', () => {
+    const val = v({ x: 100, y: -40, scale: 2, scaleX: 1.5, scaleY: 0.75, rotation: 30, anchorX: 200, anchorY: 50 })
+    const { box, css, render } = centres(val, { w: 1280, h: 720 })
+    // CSS applies the list right to left: turn first, then scale in frame axes (the render: rotate, then scale).
+    expect(box.transform).toBe('translate(-50%, -50%) scale(3, 1.5) rotate(30deg)')
+    expect(css.x).toBeCloseTo(render.x, 3)
+    expect(css.y).toBeCloseTo(render.y, 3)
+  })
+
+  it('anchor on a letterboxed picture: % of the fitted picture, not of the frame', () => {
+    // A 1000×1000 picture fits the 1920×1080 frame at 1.08: a 1080 × 1080 box, 56.25 % wide.
+    const val = v({ x: -30, y: 12, scale: 1.25, scaleX: 0.8, scaleY: 1.4, rotation: -20, anchorX: 40, anchorY: -20 })
+    const { box, css, render } = centres(val, { w: 1000, h: 1000 })
+    expect(box).toMatchObject({ width: '56.25%', height: '100%', transformOrigin: '53.703704% 48.148148%' })
+    expect(css.x).toBeCloseTo(render.x, 3)
+    expect(css.y).toBeCloseTo(render.y, 3)
+    // The anchor alone, on the letterboxed picture, still moves nothing.
+    const still = centres(v({ anchorX: 40, anchorY: -20 }), { w: 1000, h: 1000 })
+    expect(still.css.x).toBeCloseTo(W / 2, 3)
+    expect(still.css.y).toBeCloseTo(H / 2, 3)
+  })
+
+  it('the picture as shown: a turned phone video keeps its source pixels, the other way round', () => {
+    // The asset holds the coded size (1920×1080); the loaded media (autorotated, maybe a smaller proxy) is portrait.
+    expect(shownPicture({ w: 1920, h: 1080 }, { w: 608, h: 1080 })).toEqual({ w: 1080, h: 1920 })
+    // Same way round: the asset's own size (the render crops its source pixels, not the proxy's).
+    expect(shownPicture({ w: 1920, h: 1080 }, { w: 1280, h: 720 })).toEqual({ w: 1920, h: 1080 })
+    // Not loaded yet, or a square either side: the asset's; no asset size: the media's.
+    expect(shownPicture({ w: 1920, h: 1080 }, null)).toEqual({ w: 1920, h: 1080 })
+    expect(shownPicture({ w: 1000, h: 1000 }, { w: 500, h: 600 })).toEqual({ w: 1000, h: 1000 })
+    expect(shownPicture(null, { w: 1080, h: 1920 })).toEqual({ w: 1080, h: 1920 })
+    expect(shownPicture(null, { w: 0, h: 0 })).toBeNull()
   })
 
   it('crop is an inset outside the flipped picture (crop after flip, as the render)', () => {

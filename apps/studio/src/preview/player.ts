@@ -134,6 +134,19 @@ export function placeStyle(v: FrameValues, t: Look, picture: Picture | null, W: 
   return { box, inner }
 }
 
+/**
+ * The picture as shown, in the source pixels the render crops: the asset's size, the other way round when the loaded
+ * media is (a phone video keeps its coded size on the asset, ffprobe's width/height with only a `rotated` flag, while
+ * the browser and the render show it autorotated; a proxy is smaller but turned the same). No media size yet, or a
+ * square on either side: the asset's. No asset size: the media's own.
+ */
+export function shownPicture(asset: Picture | null, media: Picture | null): Picture | null {
+  const loaded = media && media.w > 0 && media.h > 0 ? media : null
+  if (!asset) return loaded
+  if (!loaded || asset.w === asset.h || loaded.w === loaded.h) return asset
+  return asset.w > asset.h !== loaded.w > loaded.h ? { w: asset.h, h: asset.w } : asset
+}
+
 /** The picture's on-screen box (0..1 of the frame), not turned: its centre where the render puts it (anchor included)
  *  and its fitted size times the width/height scale. Tells which layers a point or a region is over. */
 function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number): Bounds {

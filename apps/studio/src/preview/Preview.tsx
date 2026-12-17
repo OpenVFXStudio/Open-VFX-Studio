@@ -10,7 +10,7 @@ import { usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
-import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, type PlayerLayer } from './player'
+import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, shownPicture, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
 
@@ -23,8 +23,8 @@ function sequenceEnd(seq: { tracks: { items: { start: number; type: string; dura
 
 /** Placement of a layer from its values at the frame (as the render places it): the box, and the flipped element
  *  inside it that holds the media (the box crops it after the flip). */
-function boxStyle(l: PlayerLayer, W: number, H: number): { box: CSSProperties; inner: CSSProperties } {
-  const { box, inner } = placeStyle(l.values, l, l.picture, W, H)
+function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = null): { box: CSSProperties; inner: CSSProperties } {
+  const { box, inner } = placeStyle(l.values, l, shownPicture(l.picture, media), W, H)
   return { box: { ...box, zIndex: l.z, pointerEvents: 'none' }, inner }
 }
 
@@ -69,7 +69,10 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
   return { path, making: !!q && !path }
 }
 
-function Media({ layer, url, fps, rate, shift = 0 }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; fps: number; rate: number; shift?: number }) {
+/** A loaded picture's own size (a video's after autorotation), or null when it has none yet. */
+const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, h } : null)
+
+function Media({ layer, url, fps, rate, shift = 0, onSize }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; fps: number; rate: number; shift?: number; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   const previewVolume = usePreviewPrefs((s) => s.volume)
   const previewMuted = usePreviewPrefs((s) => s.muted)
@@ -103,7 +106,7 @@ function Media({ layer, url, fps, rate, shift = 0 }: { layer: Extract<PlayerLaye
     else if (!playing && !el.paused) el.pause?.()
   })
   if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" />
-  return <video ref={ref} src={url} preload="auto" playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+  return <video ref={ref} src={url} preload="auto" playsInline onLoadedMetadata={(e) => onSize?.(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
 }
 
 /** How long the playhead must rest after going back before a forward-only scene page is opened again. */
@@ -213,11 +216,13 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
   const m = useT()
   const { path, making } = useMaskedPath(layer)
   const url = path ? `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}` : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
-  const { box, inner } = boxStyle(layer, W, H)
+  // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
+  const [media, setMedia] = useState<Picture | null>(null)
+  const { box, inner } = boxStyle(layer, W, H, media)
   return (
     <div style={box}>
       <div style={inner}>
-        <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} />
+        <Media layer={layer} url={url} fps={fps} rate={rate} shift={path && layer.mask ? layer.mask.fromSec : 0} onSize={setMedia} />
       </div>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
     </div>
@@ -266,14 +271,16 @@ function BlurLayer({ layer, W, stageW }: { layer: Extract<PlayerLayer, { type: '
 function ImageLayer({ layer, mt, W, H }: { layer: Extract<PlayerLayer, { type: 'image' }>; mt: string; W: number; H: number }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
-  const { box, inner } = boxStyle(layer, W, H)
+  // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
+  const [media, setMedia] = useState<Picture | null>(null)
+  const { box, inner } = boxStyle(layer, W, H, media)
   return (
     <div style={box}>
       <div style={inner}>
         {path ? (
-          <video src={`/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`} muted playsInline preload="auto" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          <video src={`/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
-          <img src={assetUrl(layer.assetId, layer.variant, mt)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          <img src={assetUrl(layer.assetId, layer.variant, mt)} alt="" onLoad={(e) => setMedia(sizeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         )}
       </div>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}

@@ -392,6 +392,31 @@ describe('Preview', () => {
     expect(a.style.transformOrigin).toBe('')
   })
 
+  it('a turned phone video is placed and cropped as shown, once its media says which way round it is', async () => {
+    // Asset b is stored with its coded size, 1920×1080 (ffprobe's width/height; the rotation is only a flag), but
+    // plays autorotated as 1080×1920, as the render shows it.
+    const fx = buildFixture()
+    const project = structuredClone(fx.project)
+    project.assets.b = { ...project.assets.b!, width: 1920, height: 1080 }
+    const seqs = structuredClone(fx.sequences)
+    const clip = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as any
+    clip.transform = { ...clip.transform, cropLeft: 0.0032 }
+    useStudio.setState({ project, sequences: seqs, currentSequence: fx.seqId })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const video = container.querySelectorAll('video')[1]!
+    const box = video.parentElement!.parentElement!
+    // Before the media loads: the asset's size (6.144 of 1920 columns covers 7).
+    expect(box.style.width).toBe('100%')
+    expect(box.style.clipPath).toBe('inset(0% 0% 0% 0.364583%)')
+    Object.defineProperty(video, 'videoWidth', { value: 1080, configurable: true })
+    Object.defineProperty(video, 'videoHeight', { value: 1920, configurable: true })
+    fireEvent.loadedMetadata(video)
+    // Portrait: fitted 607.5 × 1080; the crop is of the 1080 shown columns (3.456 covers 4).
+    await waitFor(() => expect(box.style.width).toBe('31.640625%'))
+    expect(box.style.clipPath).toBe('inset(0% 0% 0% 0.37037%)')
+  })
+
   it('a silent clip plays no sound (Subject on top copy, final review)', async () => {
     const fx = buildFixture()
     const seqs = structuredClone(fx.sequences)
