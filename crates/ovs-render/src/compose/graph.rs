@@ -611,10 +611,29 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             // The commands, timed in the chunk's output time (after setpts). sendcmd fires as a frame passes it, so it
             // sits where no sync point lies between it and its targets: a branch that runs ahead of one (a slow mask
             // into alphamerge) would send a frame's values before the frames before it are drawn.
-            let sendcmd = full
-                .as_ref()
-                .filter(|(_, _, anim)| !anim.text.is_empty())
-                .map(|(_, _, anim)| format!("sendcmd=c={}", escape_filter_text(&anim.text)));
+            //
+            // A clip with speed is the exception for its overlay: its `fps` sends frames in bursts (every repeat of a
+            // slowed frame at once, and all that is left when its file ends), which queue at the overlay; there the
+            // overlay would take the commands of frames still to come. The overlay's own commands go on its other
+            // input, the black base or its canvas, which a generator makes one frame at a time as the overlay asks
+            // for it ([`overlay_cmd`]); the commands of the filters in the layer's own chain stay in it.
+            let overlay_name = format!("overlay@v{idx}");
+            let cmd = |keep: &dyn Fn(&str) -> bool| {
+                full.as_ref()
+                    .map(|(_, _, anim)| anim.text_for(keep))
+                    .filter(|t| !t.is_empty())
+                    .map(|t| format!("sendcmd=c={}", escape_filter_text(&t)))
+            };
+            let (sendcmd, overlay_cmd) = if mapped.is_some() {
+                (
+                    cmd(&|t: &str| t != overlay_name),
+                    cmd(&|t: &str| t == overlay_name),
+                )
+            } else {
+                (cmd(&|_: &str| true), None)
+            };
+            // `,sendcmd=…` for the overlay's generated input, or nothing.
+            let on_main = overlay_cmd.map_or(String::new(), |c| format!(",{c}"));
             if l.mask.is_none()
                 && let Some(s) = &sendcmd
             {
@@ -632,9 +651,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     // The mask through the same map: mask frame `n - from` for source frame `n` (a reversed clip's
                     // from its own reversed intermediate), black where the mask does not reach. Source frames shown
                     // never go back, so the frames the mask reaches are one run `ka..kb`.
-                    let from = js_round(m.from_sec * fps) as i64;
-                    let to = (m.to_sec > m.from_sec).then(|| js_round(m.to_sec * fps) as i64);
-                    let reaches = |n: i64| n >= from && to.is_none_or(|e| n < e);
+                    let win = m.window(fps);
+                    let reaches = |n: i64| win.reaches(n);
                     match s.iter().position(|&n| reaches(n)) {
                         None => parts.push(format!(
                             "color=c=black:s=16x16:r={fps_s}:d={d},format=gray,{setpts}[m{idx}]"
@@ -655,7 +673,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                                 }
                                 None => {
                                     let js: Vec<i64> =
-                                        s[ka..kb].iter().map(|&n| n - from).collect();
+                                        s[ka..kb].iter().map(|&n| n - win.from).collect();
                                     Mapped::new(&m.file, &js)
                                 }
                             };
@@ -750,17 +768,28 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 match blend {
                     // Straight onto the picture: a still overlay, or a moving one onto the black base, which a
                     // generator makes and so never lags behind the layer.
-                    None if !moves || direct => parts.push(format!(
-                        "[v{vi}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:{enable}[v{}]",
-                        vi + 1
-                    )),
+                    None if !moves || direct => {
+                        // Straight onto the black base, a generator: its commands ride on it.
+                        let main = if on_main.is_empty() {
+                            format!("v{vi}")
+                        } else {
+                            parts.push(format!("[v{vi}]{}[vc{idx}]", &on_main[1..]));
+                            format!("vc{idx}")
+                        };
+                        parts.push(format!(
+                            "[{main}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:{enable}[v{}]",
+                            vi + 1
+                        ))
+                    }
                     // A moving layer over other pictures is drawn onto a transparent canvas of its own, which then
                     // goes onto the picture at 0,0. The picture so far may lag behind the layer's branch (a lower
                     // clip decodes slower), and sendcmd fires as a frame passes it: an overlay waiting on that
                     // picture would take the commands of frames still to come. The canvas never lags. It costs a
                     // full-frame overlay (10 s of 1080p, keyed x: about 640 fps against 1070 straight on).
                     None => {
-                        parts.push(format!("color=c=black@0:{canvas_size},format=rgba[c{idx}]"));
+                        parts.push(format!(
+                            "color=c=black@0:{canvas_size},format=rgba{on_main}[c{idx}]"
+                        ));
                         parts.push(format!(
                             "[c{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:format=rgb:eof_action=pass:{enable}[p{idx}]"
                         ));
@@ -772,7 +801,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     // Drawn on a neutral canvas of its own (black adds nothing, white multiplies by one), which is
                     // then blended with the picture so far in full-range RGB.
                     Some((canvas, mode)) => {
-                        parts.push(format!("color=c={canvas}:{canvas_size}[k{idx}]"));
+                        parts.push(format!("color=c={canvas}:{canvas_size}{on_main}[k{idx}]"));
                         // Overlaid in planar RGB, so the layer's edges are not chroma-subsampled before the blend.
                         parts.push(format!(
                             "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{idx}]"

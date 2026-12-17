@@ -35,16 +35,22 @@ pub(crate) async fn made_or_cached<E>(dest: &Path, made: Result<(), E>) -> Resul
     }
 }
 
-/// The render's reversed intermediate of a clip's shown range `[in, out)` (frames at `fps`), cached at
-/// `<project>/cache/speed/<hash>.mkv`. Encoder as the effect cache: `utvideo` when the source has alpha or there is
-/// no NVENC, else `h264_nvenc` at high quality (`-cq 16`).
-pub async fn reversed_file(
+/// Where [`reversed_file`] keeps the reversed intermediate of `src`'s range `[in, out)` (frames at `fps`), and how it is
+/// encoded: `<project>/cache/speed/<hash>.mkv`; `utvideo` when the source has alpha or there is no NVENC, else
+/// `h264_nvenc` at high quality (`-cq 16`), as the effect cache.
+struct ReversedDest {
+    dest: PathBuf,
+    encoder: &'static str,
+    quality: &'static [&'static str],
+}
+
+async fn reversed_dest(
     src: &Path,
     range: (i64, i64),
     fps: f64,
     alpha: bool,
     project_dir: &Path,
-) -> Result<PathBuf, RenderError> {
+) -> Result<ReversedDest, RenderError> {
     if range.0 < 0 || range.1 <= range.0 || !(fps.is_finite() && fps > 0.0) {
         return Err(bad(format!(
             "a reversed clip needs a range with in < out and fps above 0, not {range:?} at {fps}"
@@ -76,6 +82,59 @@ pub async fn reversed_file(
         .join("cache")
         .join("speed")
         .join(format!("{hash}.mkv"));
+    Ok(ReversedDest {
+        dest,
+        encoder,
+        quality,
+    })
+}
+
+/// Whether [`reversed_file`] would find this intermediate in the cache (so making it is no work).
+pub async fn reversed_cached(
+    src: &Path,
+    range: (i64, i64),
+    fps: f64,
+    alpha: bool,
+    project_dir: &Path,
+) -> Result<bool, RenderError> {
+    let d = reversed_dest(src, range, fps, alpha, project_dir).await?;
+    Ok(tokio::fs::try_exists(&d.dest).await?)
+}
+
+/// The render's reversed intermediate of a clip's shown range `[in, out)` (frames at `fps`), cached at
+/// `<project>/cache/speed/<hash>.mkv` ([`reversed_dest`]). `run`'s cancel token stops it (nothing is left behind);
+/// its progress is called with 0..1 once per one-second piece.
+pub async fn reversed_file(
+    src: &Path,
+    range: (i64, i64),
+    fps: f64,
+    alpha: bool,
+    project_dir: &Path,
+) -> Result<PathBuf, RenderError> {
+    reversed_file_run(src, range, fps, alpha, project_dir, ReverseRun::default()).await
+}
+
+/// A cancel token and a progress callback for [`reversed_file_run`].
+#[derive(Default)]
+pub struct ReverseRun {
+    pub cancel: Option<ovs_media::CancellationToken>,
+    pub on_progress: Option<ovs_media::ProgressFn>,
+}
+
+/// [`reversed_file`] with a cancel token and progress.
+pub async fn reversed_file_run(
+    src: &Path,
+    range: (i64, i64),
+    fps: f64,
+    alpha: bool,
+    project_dir: &Path,
+    run: ReverseRun,
+) -> Result<PathBuf, RenderError> {
+    let ReversedDest {
+        dest,
+        encoder,
+        quality,
+    } = reversed_dest(src, range, fps, alpha, project_dir).await?;
     if tokio::fs::try_exists(&dest).await? {
         return Ok(dest);
     }
@@ -83,6 +142,8 @@ pub async fn reversed_file(
     opts.encoder = Some(encoder.to_string());
     opts.quality_args = quality.iter().map(|s| s.to_string()).collect();
     opts.alpha = alpha;
+    opts.cancel = run.cancel;
+    opts.on_progress = run.on_progress;
     made_or_cached(
         &dest,
         reverse_range(src, range.0, range.1 - range.0, &dest, opts).await,

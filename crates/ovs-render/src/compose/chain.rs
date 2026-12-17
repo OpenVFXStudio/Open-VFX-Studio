@@ -273,6 +273,26 @@ pub(crate) struct Animation {
     pub text: String,
     /// The filter instances that take a command.
     pub moving: HashSet<String>,
+    /// `text` by interval: its time and its `(target, command)` pairs ([`Animation::text_for`]).
+    intervals: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl Animation {
+    /// The `sendcmd` text of the commands whose target `keep` accepts (empty when none).
+    pub fn text_for(&self, keep: impl Fn(&str) -> bool) -> String {
+        self.intervals
+            .iter()
+            .filter_map(|(at, cmds)| {
+                let kept: Vec<&str> = cmds
+                    .iter()
+                    .filter(|(t, _)| keep(t))
+                    .map(|(_, c)| c.as_str())
+                    .collect();
+                (!kept.is_empty()).then(|| format!("{at} {}", kept.join(", ")))
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
 }
 
 /// See [`commands`]; `even` sends overlay positions for an overlay straight onto the yuv420p picture ([`drawn`]).
@@ -289,33 +309,36 @@ pub(crate) fn animate(
     used: ColorUse,
     even: bool,
 ) -> Animation {
-    let mut intervals: Vec<String> = vec![];
+    let mut intervals: Vec<(String, Vec<(String, String)>)> = vec![];
     let mut moving = HashSet::new();
     let mut prev: Option<Vec<Target>> = None;
     for (n, v) in per_frame {
         let cur = targets(v, idx, canvas, rotates, out, kx, ss, used, even);
         if let Some(prev) = &prev {
-            let changed: Vec<String> = cur
+            let changed: Vec<(String, String)> = cur
                 .iter()
                 .zip(prev)
                 .filter(|(a, b)| a != b)
                 .map(|((t, o, val), _)| {
                     moving.insert(t.clone());
-                    format!("[enter] {t} {o} {val}")
+                    (t.clone(), format!("[enter] {t} {o} {val}"))
                 })
                 .collect();
             if !changed.is_empty() {
                 // Half a frame before the frame's own time, so a time rounded to six places never misses it.
                 let at = (*n as f64 - 0.5).max(0.0) / fps;
-                intervals.push(format!("{} {}", sec(at), changed.join(", ")));
+                intervals.push((sec(at), changed));
             }
         }
         prev = Some(cur);
     }
-    Animation {
-        text: intervals.join(";"),
+    let mut a = Animation {
+        text: String::new(),
         moving,
-    }
+        intervals,
+    };
+    a.text = a.text_for(|_| true);
+    a
 }
 
 /// The `sendcmd` text for one layer over a chunk. `per_frame` holds the output frame (counted from the chunk's start,

@@ -30,12 +30,14 @@ use crate::render_work::{ChunkWork, Meter, RenderWork};
 use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
 };
-use crate::speed_media::reversed_file;
+use crate::speed_media::{ReverseRun, reversed_cached, reversed_file_run};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RenderStage {
     Scenes,
+    /// Speed media: reversed clips' intermediates.
+    Speed,
     Video,
     Audio,
     Mux,
@@ -155,6 +157,13 @@ impl Prog {
     }
     fn skip_chunk(&self, i: usize) {
         self.meter().skip_chunk(i);
+    }
+    fn speed(&self, k: usize, frac: f64) {
+        let p = self.meter().speed(k, frac);
+        self.send(p);
+    }
+    fn skip_speed(&self, k: usize) {
+        self.meter().skip_speed(k);
     }
     fn skip_scene(&self, k: usize) {
         self.meter().skip_scene(k);
@@ -485,15 +494,38 @@ fn find_clip<'a>(state: &'a State, id: &str) -> Option<&'a ovs_project::ClipItem
         })
 }
 
-/// Speed media: the reversed intermediates the chunks read ([`GraphOptions::speed_files`]), made once each and cached
-/// ([`reversed_file`]): a reversed clip's shown range `in..out`, and the part of that range its mask covers, reversed
-/// with it. Only for clips that show more than one frame in some chunk (one frame is read from the source directly).
-async fn speed_files(
-    chunks: &[ChunkPlan],
-    state: &State,
-    project_dir: &Path,
-    cancel: &CancellationToken,
-) -> Result<HashMap<String, SpeedFiles>, RenderError> {
+/// One reversed intermediate a render makes: frames `range` of `src` backwards, its file frame `j` being source frame
+/// `end - 1 - j`.
+struct ReverseJob {
+    src: String,
+    range: (i64, i64),
+    end: i64,
+    alpha: bool,
+}
+
+impl ReverseJob {
+    fn frames(&self) -> u64 {
+        (self.range.1 - self.range.0).max(0) as u64
+    }
+}
+
+/// A reversed clip's intermediates: its shown range `in..out`, and the part of it its mask covers, reversed with it.
+struct SpeedJob {
+    item: String,
+    clip: ReverseJob,
+    mask: Option<ReverseJob>,
+}
+
+impl SpeedJob {
+    fn reverses(&self) -> impl Iterator<Item = &ReverseJob> {
+        std::iter::once(&self.clip).chain(&self.mask)
+    }
+}
+
+/// Speed media to make ([`GraphOptions::speed_files`]): for each reversed clip that shows more than one frame in some
+/// chunk (one frame is read from the source directly). A reversed layer whose clip cannot be found, or that has no
+/// media file, is refused here rather than later as a missing intermediate.
+fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, RenderError> {
     let fps = state.project.fps;
     let mut layers: Vec<&Layer> = chunks
         .iter()
@@ -502,49 +534,88 @@ async fn speed_files(
         .collect();
     layers.sort_by(|a, b| a.item_id.cmp(&b.item_id));
     layers.dedup_by(|a, b| a.item_id == b.item_id);
+    layers
+        .into_iter()
+        .map(|l| {
+            let LayerSource::File { file, asset_id, .. } = &l.source else {
+                return Err(RenderError::BadRequest(format!(
+                    "the reversed clip {} has no media file to reverse",
+                    l.item_id
+                )));
+            };
+            let Some(c) = find_clip(state, &l.item_id) else {
+                return Err(RenderError::BadRequest(format!(
+                    "the reversed clip {} is not in the project",
+                    l.item_id
+                )));
+            };
+            let alpha = state
+                .project
+                .assets
+                .get(asset_id)
+                .is_some_and(|a| a.alpha == Some(true));
+            let mask = l.mask.as_ref().and_then(|m| {
+                let w = m.window(fps);
+                w.within((c.r#in, c.out)).map(|(a, b)| ReverseJob {
+                    src: m.file.clone(),
+                    range: (a - w.from, b - w.from),
+                    end: b,
+                    alpha: false,
+                })
+            });
+            Ok(SpeedJob {
+                item: l.item_id.clone(),
+                clip: ReverseJob {
+                    src: file.clone(),
+                    range: (c.r#in, c.out),
+                    end: c.out,
+                    alpha,
+                },
+                mask,
+            })
+        })
+        .collect()
+}
+
+/// Makes the speed media (or finds it in the cache), reverse `k` of all the jobs' reverses reporting its pieces as
+/// progress.
+async fn speed_files(
+    jobs: &[SpeedJob],
+    fps: f64,
+    project_dir: &Path,
+    cancel: &CancellationToken,
+    prog: &Prog,
+) -> Result<HashMap<String, SpeedFiles>, RenderError> {
     let mut out = HashMap::new();
-    for l in layers {
-        check(cancel)?;
-        let (LayerSource::File { file, asset_id, .. }, Some(c)) =
-            (&l.source, find_clip(state, &l.item_id))
-        else {
-            continue;
-        };
-        let alpha = state
-            .project
-            .assets
-            .get(asset_id)
-            .is_some_and(|a| a.alpha == Some(true));
-        let reverse = |src: String, range: (i64, i64), alpha: bool| async move {
-            tokio::select! {
-                r = reversed_file(Path::new(&src), range, fps, alpha, project_dir) => r,
-                () = cancel.cancelled() => Err(RenderError::Cancelled),
-            }
-        };
-        let clip = Reversed {
-            file: path_string(reverse(file.clone(), (c.r#in, c.out), alpha).await?),
-            end: c.out,
-        };
-        // As the graph reads the mask: its frame `n - from` is source frame `n`, up to `to` when it has one.
-        let mask = match &l.mask {
-            Some(m) => {
-                let from = js_round(m.from_sec * fps) as i64;
-                let to = (m.to_sec > m.from_sec).then(|| js_round(m.to_sec * fps) as i64);
-                let (a, b) = (c.r#in.max(from), to.map_or(c.out, |t| c.out.min(t)));
-                if a < b {
-                    Some(Reversed {
-                        file: path_string(
-                            reverse(m.file.clone(), (a - from, b - from), false).await?,
-                        ),
-                        end: b,
-                    })
-                } else {
-                    None
-                }
-            }
-            None => None,
-        };
-        out.insert(l.item_id.clone(), SpeedFiles { clip, mask });
+    let mut k = 0;
+    for job in jobs {
+        let mut made = vec![];
+        for r in job.reverses() {
+            check(cancel)?;
+            let p = prog.clone();
+            let run = ReverseRun {
+                cancel: Some(cancel.clone()),
+                on_progress: Some(Box::new(move |f| p.speed(k, f))),
+            };
+            let file =
+                reversed_file_run(Path::new(&r.src), r.range, fps, r.alpha, project_dir, run)
+                    .await?;
+            prog.speed(k, 1.0);
+            k += 1;
+            made.push(Reversed {
+                file: path_string(file),
+                end: r.end,
+            });
+        }
+        let mut made = made.into_iter();
+        let clip = made.next().expect("a job reverses its clip");
+        out.insert(
+            job.item.clone(),
+            SpeedFiles {
+                clip,
+                mask: made.next(),
+            },
+        );
     }
     Ok(out)
 }
@@ -640,12 +711,24 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         blocking(move || plan(&s, &q, &d, cs)).await??
     };
     let chunk_count = plan.chunks.len() as u32;
+    // Speed media to make, and which of it the cache already holds (no work).
+    let speed = speed_jobs(&plan.chunks, &state)?;
+    let mut speed_cached = vec![];
+    for r in speed.iter().flat_map(SpeedJob::reverses) {
+        speed_cached
+            .push(reversed_cached(Path::new(&r.src), r.range, fps, r.alpha, &project_dir).await?);
+    }
     let n = chunk_count as f64;
 
     // Every scene is bundled and checked against the cache first, so the work left (the scenes the cache lacks) is
     // known before any is drawn; bundling is counted, so a slow one still moves the bar.
     let work = RenderWork {
         scene_frames: plan.scenes.iter().map(|s| s.frames.max(0) as u64).collect(),
+        speed_frames: speed
+            .iter()
+            .flat_map(SpeedJob::reverses)
+            .map(ReverseJob::frames)
+            .collect(),
         chunks: plan
             .chunks
             .iter()
@@ -657,6 +740,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         total_frames: plan.total.max(0) as u64,
     };
     let prog = Prog(progress, Arc::new(Mutex::new(Meter::new(work))));
+    for (k, _) in speed_cached.iter().enumerate().filter(|(_, c)| **c) {
+        prog.skip_speed(k);
+    }
     prog.emit(0.0, RenderStage::Scenes);
     let mut prepared = Vec::with_capacity(plan.scenes.len());
     for (k, s) in plan.scenes.iter().enumerate() {
@@ -738,7 +824,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     prog.emit(1.0, RenderStage::Scenes);
 
     // 1b. Speed media (before the chunks, which read it).
-    let speed_files = speed_files(&plan.chunks, &state, &project_dir, &cancel).await?;
+    prog.emit(0.0, RenderStage::Speed);
+    let speed_files = speed_files(&speed, fps, &project_dir, &cancel, &prog).await?;
+    prog.emit(1.0, RenderStage::Speed);
 
     // I7: one work dir per (output, sequence, preset); content is covered by the per-chunk/slice hashes.
     let abs_out = resolve_abs(&out_file);
@@ -1078,6 +1166,33 @@ mod tests {
         );
         let empty: Value = serde_json::to_value(Manifest::default()).unwrap();
         assert_eq!(empty, serde_json::json!({"chunks": []}));
+    }
+
+    #[test]
+    fn a_reversed_layer_whose_clip_is_gone_is_refused_by_name() {
+        let (project, sequence) = ovs_project::create_project("t", Default::default());
+        let state = State::new(project, vec![sequence]);
+        let layer: Layer = serde_json::from_value(serde_json::json!({
+            "kind": "video", "z": 0, "start": 0, "end": 10, "itemId": "gone",
+            "source": {"file": "a.mp4", "assetId": "a", "proxy": null, "inSec": 0, "hasAudio": false, "assetKind": "video"},
+            "transform": ovs_project::DEFAULT_TRANSFORM, "volumeDb": 0,
+            "speed": {"speed": -1, "from": 10, "cut": 0}
+        }))
+        .unwrap();
+        let chunk = ChunkPlan {
+            range: Range { start: 0, end: 10 },
+            video: vec![layer],
+            video_key: Default::default(),
+            audio: vec![],
+            audio_hash: String::new(),
+        };
+        let Err(e) = speed_jobs(&[chunk], &state) else {
+            panic!("refused")
+        };
+        assert_eq!(
+            e.to_string(),
+            "the reversed clip gone is not in the project"
+        );
     }
 
     #[test]

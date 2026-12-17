@@ -2530,3 +2530,132 @@ async fn masked_speed_clip_mask_follows_the_time_map() {
         "(frame, source frame, left, right): {bad:?}"
     );
 }
+
+/// Making a reversed intermediate moves the bar piece by piece, in its own stage between the scenes and the video; a
+/// second render finds it in the cache and has no reversing to do.
+#[tokio::test(flavor = "multi_thread")]
+async fn progress_advances_while_a_clip_is_reversed() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    // Backwards over 64 frames: three one-second pieces.
+    let b = speed_project(
+        &tmp,
+        vec![speed_clip("rev", 0, "src", (0, 64), Keyed::Num(-1.0))],
+        false,
+        None,
+    )
+    .await;
+    let collect = |mut rx: mpsc::Receiver<Progress>| {
+        tokio::spawn(async move {
+            let mut seen = vec![];
+            while let Some(p) = rx.recv().await {
+                seen.push(p);
+            }
+            seen
+        })
+    };
+    let run = |name: &'static str| {
+        let (r, rx) = req(&b, &b.project_dir.join(name), 60.0);
+        let seen = collect(rx);
+        async move {
+            let _permit = RENDERS.acquire().await.unwrap();
+            render_timeline(r).await.unwrap();
+            seen.await.unwrap()
+        }
+    };
+    let seen = run("first.mp4").await;
+    for w in seen.windows(2) {
+        assert!(
+            w[1].overall + 1e-12 >= w[0].overall,
+            "{:?} after {:?}",
+            w[1],
+            w[0]
+        );
+    }
+    let speed: Vec<&Progress> = seen
+        .iter()
+        .filter(|p| p.stage == RenderStage::Speed)
+        .collect();
+    let inside: Vec<f64> = speed
+        .iter()
+        .map(|p| p.frac)
+        .filter(|f| *f > 0.0 && *f < 1.0)
+        .collect();
+    assert!(inside.len() >= 2, "pieces report progress: {speed:?}");
+    assert!(inside.windows(2).all(|w| w[1] > w[0]), "{inside:?}");
+    let (first, last) = (speed[0].overall, speed.last().unwrap().overall);
+    assert!(
+        last > first,
+        "the reverse is work on the bar: {first} -> {last}"
+    );
+    let stage_at = |s: RenderStage| seen.iter().position(|p| p.stage == s).unwrap();
+    assert!(stage_at(RenderStage::Speed) > stage_at(RenderStage::Scenes));
+    assert!(stage_at(RenderStage::Speed) < stage_at(RenderStage::Video));
+    // Cached now: the stage passes in one step, no pieces.
+    let again = run("second.mp4").await;
+    assert!(
+        again
+            .iter()
+            .filter(|p| p.stage == RenderStage::Speed)
+            .all(|p| p.frac == 0.0 || p.frac == 1.0),
+        "{again:?}"
+    );
+}
+
+/// A clip on a 1x → 0.25x ramp whose x is keyed (in source frames) over a lower picture slow to draw, then one whose
+/// left crop is keyed: on every frame the left edge is where the key time puts it (the overlay's position and a filter
+/// in the layer's own chain alike).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ramp_clip_with_a_keyed_move_is_frame_exact() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let white = tmp.0.join("흰색 white.mkv");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=white:s=320x180:r=30",
+            "-frames:v",
+            "64",
+            "-c:v",
+            "ffv1",
+        ],
+        &white,
+    )
+    .await;
+    let mut c = half(speed_clip("moving", 0, "w", (0, 60), ramp(1.0, 0.25, 40)));
+    // One project pixel a source frame. The render places the picture on whole pixels of its 960 px frame, read back
+    // at 320 px: within a pixel and a half.
+    c.transform.x = linear(0.0, 60.0, 60);
+    let mut d = half(speed_clip(
+        "cropped",
+        c.len(),
+        "w",
+        (0, 60),
+        ramp(1.0, 0.25, 40),
+    ));
+    // The picture is 160 px wide at half size: the same left edges by cropping 60 px of it away.
+    d.transform.crop_left = Some(linear(0.0, 60.0 / 160.0, 60));
+    let mut want: Vec<f64> = (0..c.len())
+        .map(|t| 80.0 + ovs_render::compose::values::clip_values_at(&c, t as f64).x)
+        .collect();
+    want.extend((0..d.len()).map(|t| {
+        80.0 + 160.0
+            * ovs_render::compose::values::clip_values_at(&d, (d.start + t) as f64).crop_left
+    }));
+    let mut b = speed_project(&tmp, vec![c, d], true, None).await;
+    b.state.project.assets.insert(
+        "w".into(),
+        asset("w", &white.to_string_lossy(), AssetKind::Video, 64),
+    );
+    let frames = render_speed(&b, 60.0).await;
+    assert_eq!(frames.len(), want.len());
+    let bad: Vec<(usize, f64, Option<usize>)> = frames
+        .iter()
+        .enumerate()
+        .map(|(t, f)| (t, want[t], (0..320).find(|&x| f[90 * 320 + x] > 160)))
+        .filter(|(_, w, got)| got.is_none_or(|g| (g as f64 - w).abs() > 1.5))
+        .collect();
+    assert!(bad.is_empty(), "(frame, want left edge, got): {bad:?}");
+}

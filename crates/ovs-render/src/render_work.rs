@@ -12,6 +12,9 @@ pub const SCENE_BUNDLE_SEC: f64 = 0.03;
 pub const SCENE_START_SEC: f64 = 1.5;
 /// Each frame of a scene drawn in the browser and encoded to ProRes.
 pub const SCENE_FRAME_SEC: f64 = 0.034;
+/// Each frame of a reversed intermediate (clip speed): its one-second pieces read, reversed and encoded (NVENC, 1080p:
+/// 0.011 s a frame, about four times a plain encode).
+pub const SPEED_FRAME_SEC: f64 = 0.011;
 /// Each frame of a video chunk (compose + H.264).
 pub const VIDEO_FRAME_SEC: f64 = 0.003;
 /// More for each frame of a chunk that composes a scene (decoding its ProRes 4444).
@@ -35,6 +38,9 @@ pub struct RenderWork {
     /// Frames of each scene of the plan, in order. A scene the cache holds is taken out with [`Meter::skip_scene`]
     /// once it is known.
     pub scene_frames: Vec<u64>,
+    /// Frames of each reversed intermediate the render makes (speed media), in order; one in the cache is taken out
+    /// with [`Meter::skip_speed`].
+    pub speed_frames: Vec<u64>,
     pub chunks: Vec<ChunkWork>,
     /// The sequence's length (the audio covers all of it).
     pub total_frames: u64,
@@ -49,13 +55,13 @@ fn chunk_cost(c: ChunkWork) -> f64 {
 }
 
 impl RenderWork {
-    /// The expected seconds of each stage (scenes, video, audio, mux), with every scene still to draw.
-    pub fn stage_secs(&self) -> [f64; 4] {
+    /// The expected seconds of each stage (scenes, speed media, video, audio, mux), with every scene still to draw.
+    pub fn stage_secs(&self) -> [f64; 5] {
         Meter::new(self.clone()).stage_secs()
     }
 
     /// Each stage's share of the whole render (sums to 1).
-    pub fn shares(&self) -> [f64; 4] {
+    pub fn shares(&self) -> [f64; 5] {
         let s = self.stage_secs();
         let total: f64 = s.iter().sum();
         s.map(|x| x / total)
@@ -69,6 +75,7 @@ impl RenderWork {
 pub struct Meter {
     work: RenderWork,
     scene_skipped: Vec<bool>,
+    speed_skipped: Vec<bool>,
     chunk_skipped: Vec<bool>,
 }
 
@@ -76,6 +83,7 @@ impl Meter {
     pub fn new(work: RenderWork) -> Self {
         Meter {
             scene_skipped: vec![false; work.scene_frames.len()],
+            speed_skipped: vec![false; work.speed_frames.len()],
             chunk_skipped: vec![false; work.chunks.len()],
             work,
         }
@@ -84,6 +92,13 @@ impl Meter {
     fn scene_at(&self, k: usize) -> f64 {
         match (self.work.scene_frames.get(k), self.scene_skipped.get(k)) {
             (Some(&f), Some(false)) => scene_cost(f),
+            _ => 0.0,
+        }
+    }
+
+    fn speed_at(&self, k: usize) -> f64 {
+        match (self.work.speed_frames.get(k), self.speed_skipped.get(k)) {
+            (Some(&f), Some(false)) => SPEED_FRAME_SEC * f as f64,
             _ => 0.0,
         }
     }
@@ -99,13 +114,16 @@ impl Meter {
         SCENE_BUNDLE_SEC * self.work.scene_frames.len() as f64
     }
 
-    /// The expected seconds of each stage still counted: scenes (bundling + drawing), video, audio, mux.
-    pub fn stage_secs(&self) -> [f64; 4] {
+    /// The expected seconds of each stage still counted: scenes (bundling + drawing), speed media, video, audio, mux.
+    pub fn stage_secs(&self) -> [f64; 5] {
         [
             self.bundles()
                 + (0..self.work.scene_frames.len())
                     .map(|k| self.scene_at(k))
                     .sum::<f64>(),
+            (0..self.work.speed_frames.len())
+                .map(|k| self.speed_at(k))
+                .sum(),
             (0..self.work.chunks.len()).map(|i| self.chunk_at(i)).sum(),
             AUDIO_START_SEC + AUDIO_FRAME_SEC * self.work.total_frames as f64,
             MUX_SEC,
@@ -158,14 +176,31 @@ impl Meter {
         }
     }
 
+    /// Reversed intermediate `k` (of [`RenderWork::speed_frames`]) at `frac` of its pieces.
+    pub fn speed(&self, k: usize, frac: f64) -> Progress {
+        let before_stage = self.stage_secs()[0];
+        let before = before_stage + (0..k).map(|j| self.speed_at(j)).sum::<f64>();
+        let (frac, overall) = self.at(
+            1,
+            before_stage,
+            before + self.speed_at(k) * frac.clamp(0.0, 1.0),
+        );
+        Progress {
+            stage: RenderStage::Speed,
+            frac,
+            overall,
+        }
+    }
+
     /// The start (`frac` 0) or end (1) of a stage, or a point inside one measured as a whole (audio).
     pub fn stage(&self, stage: RenderStage, frac: f64) -> Progress {
         let s = self.stage_secs();
         let i = match stage {
             RenderStage::Scenes => 0,
-            RenderStage::Video => 1,
-            RenderStage::Audio => 2,
-            RenderStage::Mux => 3,
+            RenderStage::Speed => 1,
+            RenderStage::Video => 2,
+            RenderStage::Audio => 3,
+            RenderStage::Mux => 4,
         };
         let before: f64 = s[..i].iter().sum();
         let (_, overall) = self.at(i, before, before + s[i] * frac.clamp(0.0, 1.0));
@@ -178,10 +213,11 @@ impl Meter {
 
     /// Chunk `i` at `frac`; `stage_frac` is the video stage's own fraction (what the render reported before).
     pub fn chunk(&self, i: usize, frac: f64, stage_frac: f64) -> Progress {
-        let before = self.stage_secs()[0] + (0..i).map(|j| self.chunk_at(j)).sum::<f64>();
-        let before_stage = self.stage_secs()[0];
+        let s = self.stage_secs();
+        let before_stage = s[0] + s[1];
+        let before = before_stage + (0..i).map(|j| self.chunk_at(j)).sum::<f64>();
         let (_, overall) = self.at(
-            1,
+            2,
             before_stage,
             before + self.chunk_at(i) * frac.clamp(0.0, 1.0),
         );
@@ -195,6 +231,13 @@ impl Meter {
     /// Scene `k` is in the cache: drawing it is no work.
     pub fn skip_scene(&mut self, k: usize) {
         if let Some(s) = self.scene_skipped.get_mut(k) {
+            *s = true;
+        }
+    }
+
+    /// Reversed intermediate `k` is in the cache: making it is no work.
+    pub fn skip_speed(&mut self, k: usize) {
+        if let Some(s) = self.speed_skipped.get_mut(k) {
             *s = true;
         }
     }
@@ -219,6 +262,7 @@ mod tests {
         scene_frames.extend([146, 156]);
         RenderWork {
             scene_frames,
+            speed_frames: vec![],
             chunks: vec![
                 ChunkWork {
                     frames: 1800,
@@ -245,6 +289,7 @@ mod tests {
     fn a_render_without_scenes_gives_the_video_most_of_the_bar() {
         let w = RenderWork {
             scene_frames: vec![],
+            speed_frames: vec![],
             chunks: vec![ChunkWork {
                 frames: 1862,
                 scene_frames: 0,
@@ -252,9 +297,9 @@ mod tests {
             total_frames: 1862,
         };
         let sh = w.shares();
-        assert_eq!(sh[0], 0.0);
+        assert_eq!((sh[0], sh[1]), (0.0, 0.0));
         // Measured: video 5.2 s, audio 2.9 s, mux 0.2 s.
-        assert!(sh[1] > 0.5 && sh[2] > 0.25 && sh[3] < 0.05, "{sh:?}");
+        assert!(sh[2] > 0.5 && sh[3] > 0.25 && sh[4] < 0.05, "{sh:?}");
     }
 
     #[test]
@@ -325,9 +370,53 @@ mod tests {
     }
 
     #[test]
+    fn reversing_moves_the_bar_between_the_scenes_and_the_video() {
+        let mut m = Meter::new(RenderWork {
+            scene_frames: vec![30],
+            // A 60-second reversed clip and its mask, and one already in the cache.
+            speed_frames: vec![1800, 1800, 900],
+            chunks: vec![ChunkWork {
+                frames: 1800,
+                scene_frames: 0,
+            }],
+            total_frames: 1800,
+        });
+        m.skip_speed(2);
+        let mut seen = vec![
+            m.stage(RenderStage::Scenes, 1.0),
+            m.stage(RenderStage::Speed, 0.0),
+        ];
+        for k in 0..3 {
+            seen.extend((0..=4).map(|q| m.speed(k, q as f64 / 4.0)));
+        }
+        seen.extend([
+            m.stage(RenderStage::Speed, 1.0),
+            m.stage(RenderStage::Video, 0.0),
+            m.chunk(0, 0.5, 0.5),
+        ]);
+        for w in seen.windows(2) {
+            assert!(
+                w[1].overall + 1e-12 >= w[0].overall,
+                "{:?} after {:?}",
+                w[1],
+                w[0]
+            );
+        }
+        // Each quarter of a reverse moves the bar, and the stage's own fraction with it.
+        let (a, b) = (m.speed(0, 0.25), m.speed(0, 0.5));
+        assert!(b.overall > a.overall && b.frac > a.frac, "{a:?} {b:?}");
+        assert_eq!(a.stage, RenderStage::Speed);
+        // The cached one is no work; the two reverses are most of this render (about 40 s against 5 s of video).
+        assert_eq!(m.speed(2, 0.0).overall, m.speed(2, 1.0).overall);
+        assert!(m.stage(RenderStage::Speed, 1.0).overall > 0.7);
+        assert!((m.speed(1, 1.0).overall - m.stage(RenderStage::Speed, 1.0).overall).abs() < 1e-12);
+    }
+
+    #[test]
     fn a_render_with_nothing_left_to_do_is_whole() {
         let mut m = Meter::new(RenderWork {
             scene_frames: vec![],
+            speed_frames: vec![],
             chunks: vec![ChunkWork {
                 frames: 30,
                 scene_frames: 0,

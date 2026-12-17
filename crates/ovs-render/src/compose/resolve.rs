@@ -147,6 +147,40 @@ pub struct LayerMask {
     pub grow: f64,
 }
 
+/// The source frames a mask covers ([`LayerMask::window`]): its frame `n - from` is source frame `n`, from `from` up to
+/// `to` (exclusive) when the mask has an end. The render reads a speed clip's mask through it (graph and the reversed
+/// intermediate of the mask alike).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaskWindow {
+    pub from: i64,
+    pub to: Option<i64>,
+}
+
+impl MaskWindow {
+    /// Whether the mask covers source frame `n`.
+    pub fn reaches(&self, n: i64) -> bool {
+        n >= self.from && self.to.is_none_or(|e| n < e)
+    }
+
+    /// The part of the source range `[a, b)` the mask covers, if any.
+    pub fn within(&self, (a, b): (i64, i64)) -> Option<(i64, i64)> {
+        let (lo, hi) = (a.max(self.from), self.to.map_or(b, |t| b.min(t)));
+        (lo < hi).then_some((lo, hi))
+    }
+}
+
+impl LayerMask {
+    /// The source frames the mask covers at `fps`: from `round(from_sec * fps)`, to `round(to_sec * fps)` when
+    /// `to_sec > from_sec` (a mask without an end runs to its file's end).
+    pub fn window(&self, fps: f64) -> MaskWindow {
+        MaskWindow {
+            from: crate::js::js_round(self.from_sec * fps) as i64,
+            to: (self.to_sec > self.from_sec)
+                .then(|| crate::js::js_round(self.to_sec * fps) as i64),
+        }
+    }
+}
+
 /// The TS `ResolveError`: code `Invalid`, message prefixed `Invalid: `.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("Invalid: {0}")]
