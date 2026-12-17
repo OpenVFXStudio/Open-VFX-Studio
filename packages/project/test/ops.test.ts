@@ -1032,7 +1032,10 @@ describe('clip speed (stage 2)', () => {
 
   it('setItem sets the speed fields and in/out become the range the map shows', () => {
     const b = base()
-    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5, speedFrom: 10, duration: 60, asset: 'a1', in: 10, out: 17 })], human, noLocks))
+    // A range the map would overwrite is refused with a sentence, not ignored.
+    const bad = applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5, speedFrom: 10, duration: 60, asset: 'a1', in: 10, out: 17 })], human, noLocks)
+    expect(!bad.ok && [bad.error.code, bad.error.message]).toEqual(['Invalid', 'op 0 (setItem): clip c1 has speed, so in and out are the range its speed shows (10 to 40 here), not 10 to 17: leave speedFrom out to move the map with in'])
+    const r = ok(applyOps(b.state, [set(b.seq, 'c1', { speed: 0.5, speedFrom: 10, duration: 60 })], human, noLocks))
     const c = clipOf(r.state, b.seq, 'c1')
     expect(pick(c)).toEqual({ start: 20, in: 10, out: 40, speed: 0.5, speedFrom: 10, speedCut: undefined, duration: 60 })
     expect('speedCut' in c).toBe(false)
@@ -1144,8 +1147,10 @@ describe('clip speed (stage 2)', () => {
     expect(clipOf(r.state, b.seq, 'c1')).toMatchObject({ asset: 'a2', in: 50, out: 80, speedFrom: 50, duration: 60 })
     const bad = applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 81 })], human, noLocks)
     expect(!bad.ok && bad.error.code).toBe('Invalid')
-    const given = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80, speedFrom: 52 })], human, noLocks))
+    const given = ok(applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 52, out: 82, speedFrom: 52 })], human, noLocks))
     expect(clipOf(given.state, b.seq, 'c1')).toMatchObject({ in: 52, out: 82, speedFrom: 52 })
+    const ignored = applyOps(b.state, [set(b.seq, 'c1', { asset: 'a2', in: 50, out: 80, speedFrom: 52 })], human, noLocks)
+    expect(!ignored.ok && ignored.error.code).toBe('Invalid')
   })
 
   it('speed null removes the group and keeps the range shown', () => {

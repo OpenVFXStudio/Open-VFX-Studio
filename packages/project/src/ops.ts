@@ -786,6 +786,15 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           need(p.out - p.in === item.out - item.in, `clip ${item.id} has speed: its new source range must keep its length (out - in = ${item.out - item.in})`, item.id)
           next.speedFrom = item.speedFrom + (p.in - item.in)
         }
+        // A clip with speed shows the range its map gives: an in/out the map would overwrite is refused, not ignored.
+        if (sourceKeys === 3 && next.speed !== undefined) {
+          const shown = inStep(next)
+          need(
+            shown.in === p.in && shown.out === p.out,
+            `clip ${item.id} has speed, so in and out are the range its speed shows (${String(shown.in)} to ${String(shown.out)} here), not ${String(p.in)} to ${String(p.out)}: leave speedFrom out to move the map with in`,
+            item.id,
+          )
+        }
       }
       const changed = replace(op.sequence, track, item, next)
       // Subject on top: a copy follows its original's look, and its timing on a speed edit (not on a trim, a split or a

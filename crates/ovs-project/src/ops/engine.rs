@@ -1473,8 +1473,21 @@ impl Ctx<'_> {
                 next.insert("speedFrom".into(), Value::from(moved));
             }
         }
+        let next = in_step(next);
+        // A clip with speed shows the range its map gives: an in/out the map would overwrite is refused, not ignored.
+        if matches!(item, Item::Clip(_)) && source_keys == 3 && next.contains_key("speed") {
+            let (want_in, want_out) = (js(patch.get("in")), js(patch.get("out")));
+            let (shown_in, shown_out) = (js(next.get("in")), js(next.get("out")));
+            need!(
+                patch.get("in").and_then(int_of) == next.get("in").and_then(int_of)
+                    && patch.get("out").and_then(int_of) == next.get("out").and_then(int_of),
+                Some(&id),
+                "clip {id} has speed, so in and out are the range its speed shows ({shown_in} to {shown_out} here), not {want_in} to {want_out}: leave speedFrom out to move the map with in"
+            );
+        }
+        let mut next = next;
         next.insert("version".into(), Value::from(item.version() + 1));
-        let parsed = item_from(in_step(next), &id)?;
+        let parsed = item_from(next, &id)?;
         let had_speed = matches!(&item, Item::Clip(c) if c.speed.is_some());
         let changed = self.replace(&seq, ti, item, parsed, ti)?;
         // Subject on top: a copy follows its original's look, and its timing on a speed edit (not on a trim, a split

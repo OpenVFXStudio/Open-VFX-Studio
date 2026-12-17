@@ -839,7 +839,7 @@ function speedOps() {
   ])
   const sped = (speed: number, from: number, duration: number) => build(base, [set('c1', { speed, speedFrom: from, duration })])
 
-  const s05 = ops(F, 'set speed 0.5 by setItem', base, [set('c1', { speed: 0.5, speedFrom: 10, duration: 60, asset: 'a1', in: 10, out: 17 })])
+  const s05 = ops(F, 'set speed 0.5 by setItem', base, [set('c1', { speed: 0.5, speedFrom: 10, duration: 60, asset: 'a1', in: 10, out: 40 })])
   ops(F, 'undo of set speed 0.5', after(s05), inverseOf(s05))
   const half = after(s05)
   ops(F, 'trim end of a 0.5x clip', half, [trim('c1', 'end', 61)])
@@ -868,7 +868,11 @@ function speedOps() {
   ops(F, 'a speed clip running into the next is Overlap', half, [set('c1', { duration: 200 })], { want: 'Overlap' })
   ops(F, 'asset swap on a speed clip moves speedFrom', half, [set('c1', { asset: 'a2', in: 50, out: 80 })])
   ops(F, 'asset swap on a speed clip must keep out - in', half, [set('c1', { asset: 'a2', in: 50, out: 81 })], { want: 'Invalid' })
-  ops(F, 'asset swap with speedFrom given takes it as given', half, [set('c1', { asset: 'a2', in: 50, out: 80, speedFrom: 52 })])
+  ops(F, 'asset swap with speedFrom given and the range it shows takes it', half, [set('c1', { asset: 'a2', in: 52, out: 82, speedFrom: 52 })])
+  // in/out of a clip with speed are the range its map shows: a range the map would overwrite is refused, not ignored.
+  ops(F, 'asset swap with speedFrom and another range is Invalid', half, [set('c1', { asset: 'a2', in: 50, out: 80, speedFrom: 52 })], { want: 'Invalid' })
+  ops(F, 'a range set with a new speed is Invalid', base, [set('c1', { asset: 'a1', in: 0, out: 30, speed: 0.5, speedFrom: 10, duration: 60 })], { want: 'Invalid' })
+  ops(F, 'a range set with speed null is kept', half, [set('c1', { asset: 'a1', in: 0, out: 20, speed: null })])
   const off = ops(F, 'speed null removes the group', build(half, [trim('c1', 'start', 35)]), [set('c1', { speed: null })])
   ops(F, 'undo of speed null', after(off), inverseOf(off))
   ops(F, 'speed null with another speed field is Invalid', half, [set('c1', { speed: null, speedFrom: 12 })], { want: 'Invalid' })
