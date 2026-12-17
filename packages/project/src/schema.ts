@@ -93,6 +93,45 @@ export const PresetEffectSchema = z.object({
 })
 export type PresetEffect = z.infer<typeof PresetEffectSchema>
 
+/** A page effect's setting name: a GLSL-safe identifier; names starting `ovs_` are the runtime's own. */
+export const EFFECT_SETTING_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/
+
+/** A page effect's setting on a clip: a number (keys in source frames, as every clip key), a colour or choice
+ *  (text) or a toggle (flag). The page's header says which; a setting absent from the clip takes the header's default. */
+export const SettingValueSchema = z.union([keyedSchema(), z.string(), z.boolean()])
+export type SettingValue = z.infer<typeof SettingValueSchema>
+
+const settingName = z
+  .string()
+  .regex(EFFECT_SETTING_NAME, 'setting names are 1-40 characters of A-Z a-z 0-9 _ and do not start with a digit')
+  .refine((n) => !n.startsWith('ovs_'), { message: 'setting names starting ovs_ are reserved' })
+
+/** The project path of an effect page: under `effects/`, a file or a folder, no `..` or `\`. Typed as such, so a
+ *  preset (whose name has no `/`) is never taken for a page by the type checker either. */
+const effectPath = z
+  .string()
+  .refine((p): p is `effects/${string}` => p.startsWith('effects/') && !p.endsWith('/') && !p.includes('\\') && !p.includes('..'), {
+    message: 'an effect page is a project path under effects/ (a file or a folder), without .. or \\',
+  })
+
+/** An HTML effect page on a clip (stage 3): `effect` is its project path, so it always contains `/`. */
+export const PageEffectSchema = z.object({
+  id: IdSchema,
+  effect: effectPath,
+  on: z.boolean(),
+  settings: z.record(settingName, SettingValueSchema),
+})
+export type PageEffect = z.infer<typeof PageEffectSchema>
+
+/** One entry of a clip's effects list: a built-in preset or an effect page. */
+export const ClipEffectSchema = z.union([PresetEffectSchema, PageEffectSchema])
+export type ClipEffect = PresetEffect | PageEffect
+
+/** A page effect names a project path (it contains `/`); a preset names one of PRESET_EFFECTS. */
+export function isPageEffect(e: ClipEffect): e is PageEffect {
+  return e.effect.includes('/')
+}
+
 const itemBase = { id: IdSchema, start: frame, version: int.min(1) }
 
 /** A clip's mask (VFX spec): a mask asset (white = keep) and how it is applied. */
@@ -115,7 +154,7 @@ export const ClipItemSchema = z
     transform: TransformSchema,
     color: ColorSchema.optional(),
     effects: z
-      .array(PresetEffectSchema)
+      .array(ClipEffectSchema)
       .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
       .optional(),
     mask: MaskSchema.optional(),

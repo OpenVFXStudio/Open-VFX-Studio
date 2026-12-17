@@ -7,7 +7,7 @@
 // stage 1 (no keys on them).
 // Stage 3 puts page effects (names with '/') in the same list, and "Describe a new effect…" at the end of Add effect.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { newId, PRESET_EFFECTS, type ClipItem, type Op, type PresetEffect } from '@ovs/project'
+import { isPageEffect, newId, PRESET_EFFECTS, type ClipEffect, type ClipItem, type Op, type PresetEffect } from '@ovs/project'
 import { itemTimelineFrame } from '@ovs/project/resolve'
 import { clipSpeedMap, isReverse } from '@ovs/project/timemap'
 import { api, ApiError } from '../api'
@@ -93,7 +93,7 @@ export function EffectsList(p: EffectsListProps) {
       .find((i) => i.id === p.item.id)
     return found?.type === 'clip' ? found : undefined
   }
-  const write = (base: ClipItem, effects: PresetEffect[]) =>
+  const write = (base: ClipItem, effects: ClipEffect[]) =>
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: p.sequence, item: base.id, patch: { effects }, expect: base.version } as Op])
   const toast = (msg: string) => useStudio.getState().showToast(msg)
   const why = (e: unknown) => (e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
@@ -189,14 +189,10 @@ export function EffectsList(p: EffectsListProps) {
       {list.length > 0 && (
         <ul className="fx-list" ref={listRef}>
           {list.map((fx, i) => {
-            const s = pending[fx.id] ?? fx.settings
-            const name = m.name[fx.effect]
-            const strength = STRENGTH_LIMITS[fx.effect]
-            const lo = minFrames(fx.effect)
-            // A clip with speed may never show the effect's start (null): it then says on which side of the clip it is.
-            const startFrame = itemTimelineFrame(p.item, s.at)
-            const start = startFrame === null ? null : t.preview.timecode(startFrame, p.fps)
-            const before = reversed ? s.at > p.range.to : s.at < p.range.from
+            // A page effect (stage 3) shows its file name and keeps its place, switch and remove; its settings come
+            // with the page settings panel.
+            const preset = isPageEffect(fx) ? null : fx
+            const name = preset ? m.name[preset.effect] : pageName(fx.effect)
             const cls = ['fx-item', fx.on ? '' : 'is-off', over === fx.id ? 'is-over' : ''].filter(Boolean).join(' ')
             return (
               <li
@@ -266,79 +262,7 @@ export function EffectsList(p: EffectsListProps) {
                     </svg>
                   </button>
                 </div>
-                <KeyedRow
-                  id={`${fx.id}-strength`}
-                  label={m.strength}
-                  keyed={s.strength}
-                  keys={false}
-                  keyFrame={0}
-                  range={{ from: 0, to: 0 }}
-                  onItem
-                  min={strength.min}
-                  max={strength.max}
-                  step={1}
-                  {...(strength.factor !== undefined ? { factor: strength.factor } : {})}
-                  unit={m.unit[strength.unit]}
-                  held={p.held}
-                  onChange={(v) => typeof v === 'number' && set(fx, { strength: v })}
-                  onJump={() => undefined}
-                />
-                {fx.effect === 'shake' && (
-                  <KeyedRow
-                    id={`${fx.id}-speed`}
-                    label={m.speed}
-                    keyed={s.speed ?? SPEED_LIMITS.unset}
-                    keys={false}
-                    keyFrame={0}
-                    range={{ from: 0, to: 0 }}
-                    onItem
-                    min={SPEED_LIMITS.min}
-                    max={SPEED_LIMITS.max}
-                    step={1}
-                    unit={m.unit.perSecond}
-                    held={p.held}
-                    onChange={(v) => typeof v === 'number' && set(fx, { speed: v })}
-                    onJump={() => undefined}
-                  />
-                )}
-                <KeyedRow
-                  id={`${fx.id}-length`}
-                  label={m.length}
-                  keyed={s.length}
-                  keys={false}
-                  keyFrame={0}
-                  range={{ from: 0, to: 0 }}
-                  onItem
-                  factor={1 / p.fps}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
-                  lo={lo / p.fps}
-                  hi={Infinity}
-                  unit={m.unit.seconds}
-                  held={p.held}
-                  // Seconds to whole frames; the core says so plainly if it is too long.
-                  onChange={(v) => typeof v === 'number' && set(fx, { length: Math.max(lo, Math.round(v)) })}
-                  onJump={() => undefined}
-                />
-                {fx.effect === 'flash' && (
-                  <div className="prop-row">
-                    <span className="prop-label">{m.colour}</span>
-                    <ColourField label={m.colour} value={s.color ?? '#ffffff'} disabled={p.held} onCommit={(c) => set(fx, { color: c })} />
-                  </div>
-                )}
-                <div className="fx-at">
-                  {start !== null ? (
-                    <button type="button" className="fx-start" title={m.startsAt(start)} onClick={() => p.onJump(s.at)}>
-                      {m.startsAt(start)}
-                    </button>
-                  ) : (
-                    <span className="fx-start">{before ? m.startsBefore : m.startsAfter}</span>
-                  )}
-                  <button type="button" disabled={p.held || !onClip || s.at === p.keyFrame} onClick={() => set(fx, { at: p.keyFrame })}>
-                    {m.moveToPlayhead}
-                  </button>
-                </div>
+                {preset && presetRows(preset)}
               </li>
             )
           })}
@@ -347,7 +271,98 @@ export function EffectsList(p: EffectsListProps) {
       <Leave>{menu && <ContextMenu at={menu} label={m.add} items={PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) }))} onClose={() => setMenu(null)} />}</Leave>
     </>
   )
+
+  /** A preset's settings under its head. */
+  function presetRows(fx: PresetEffect) {
+    const s = pending[fx.id] ?? fx.settings
+    const strength = STRENGTH_LIMITS[fx.effect]
+    const lo = minFrames(fx.effect)
+    // A clip with speed may never show the effect's start (null): it then says on which side of the clip it is.
+    const startFrame = itemTimelineFrame(p.item, s.at)
+    const start = startFrame === null ? null : t.preview.timecode(startFrame, p.fps)
+    const before = reversed ? s.at > p.range.to : s.at < p.range.from
+    return (
+      <>
+        <KeyedRow
+          id={`${fx.id}-strength`}
+          label={m.strength}
+          keyed={s.strength}
+          keys={false}
+          keyFrame={0}
+          range={{ from: 0, to: 0 }}
+          onItem
+          min={strength.min}
+          max={strength.max}
+          step={1}
+          {...(strength.factor !== undefined ? { factor: strength.factor } : {})}
+          unit={m.unit[strength.unit]}
+          held={p.held}
+          onChange={(v) => typeof v === 'number' && set(fx, { strength: v })}
+          onJump={() => undefined}
+        />
+        {fx.effect === 'shake' && (
+          <KeyedRow
+            id={`${fx.id}-speed`}
+            label={m.speed}
+            keyed={s.speed ?? SPEED_LIMITS.unset}
+            keys={false}
+            keyFrame={0}
+            range={{ from: 0, to: 0 }}
+            onItem
+            min={SPEED_LIMITS.min}
+            max={SPEED_LIMITS.max}
+            step={1}
+            unit={m.unit.perSecond}
+            held={p.held}
+            onChange={(v) => typeof v === 'number' && set(fx, { speed: v })}
+            onJump={() => undefined}
+          />
+        )}
+        <KeyedRow
+          id={`${fx.id}-length`}
+          label={m.length}
+          keyed={s.length}
+          keys={false}
+          keyFrame={0}
+          range={{ from: 0, to: 0 }}
+          onItem
+          factor={1 / p.fps}
+          min={0.1}
+          max={5}
+          step={0.05}
+          lo={lo / p.fps}
+          hi={Infinity}
+          unit={m.unit.seconds}
+          held={p.held}
+          // Seconds to whole frames; the core says so plainly if it is too long.
+          onChange={(v) => typeof v === 'number' && set(fx, { length: Math.max(lo, Math.round(v)) })}
+          onJump={() => undefined}
+        />
+        {fx.effect === 'flash' && (
+          <div className="prop-row">
+            <span className="prop-label">{m.colour}</span>
+            <ColourField label={m.colour} value={s.color ?? '#ffffff'} disabled={p.held} onCommit={(c) => set(fx, { color: c })} />
+          </div>
+        )}
+        <div className="fx-at">
+          {start !== null ? (
+            <button type="button" className="fx-start" title={m.startsAt(start)} onClick={() => p.onJump(s.at)}>
+              {m.startsAt(start)}
+            </button>
+          ) : (
+            <span className="fx-start">{before ? m.startsBefore : m.startsAfter}</span>
+          )}
+          <button type="button" disabled={p.held || !onClip || s.at === p.keyFrame} onClick={() => set(fx, { at: p.keyFrame })}>
+            {m.moveToPlayhead}
+          </button>
+        </div>
+      </>
+    )
+  }
 }
+
+/** A page effect's name in the list: its file or folder name without `.html`. */
+const pageName = (path: string) => (path.split('/').pop() ?? path).replace(/\.html$/i, '')
 
 /** A colour well that sends its colour once it is chosen (the picker's `change`), not on every move inside it. */
 function ColourField({ label, value, disabled, onCommit }: { label: string; value: string; disabled: boolean; onCommit(c: string): void }) {

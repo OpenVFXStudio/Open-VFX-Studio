@@ -27,7 +27,7 @@ import {
   type Track,
   type Transform,
   type Color,
-  type PresetEffect,
+  type ClipEffect,
 } from './schema.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
@@ -43,8 +43,8 @@ export type ItemPatch = Partial<{
   transform: Partial<Transform>
   /** Merged into a clip's colour block; null removes the block. */
   color: Partial<Color> | null
-  /** Replaces a clip's preset effects list. */
-  effects: PresetEffect[]
+  /** Replaces a clip's effects list (presets and pages). */
+  effects: ClipEffect[]
   /** Replaces the scene's props. */
   props: Record<string, unknown>
   text: string

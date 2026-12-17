@@ -1,6 +1,6 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import type { BlurRegion, ClipItem, Color, Item, PresetEffect, Project, Sequence, Transform } from './schema.js'
+import { isPageEffect, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 
 export type LayerSource =
@@ -23,8 +23,8 @@ export type Layer = {
   volumeDb: Keyed
   /**
    * The item's key frame at `start`: a clip's `in + cut`, a scene's `(in ?? 0) + cut`. Keys are in this time, so a
-   * trim or split rewrites none. Present only when the item has a keyed number, a colour block or an effect that is on,
-   * and never on a layer with `speed`.
+   * trim or split rewrites none. Present only when the item has a keyed number, a colour block or an effect (preset or
+   * page) that is on, and never on a layer with `speed`.
    */
   keyFrom?: number
   /**
@@ -35,8 +35,10 @@ export type Layer = {
   speed?: SpeedMap
   /** A clip's colour block (video layers). */
   color?: Color
-  /** A clip's effects that are on, in order (video layers); absent when none. */
+  /** A clip's preset effects that are on, in order (video layers); absent when none. */
   effects?: PresetEffect[]
+  /** A clip's page effects that are on, in order (video and image layers); absent when none. Stage 3. */
+  pages?: PageEffect[]
   /** A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied. */
   mask?: LayerMask
 }
@@ -175,7 +177,9 @@ export function resolveTimeline(
             // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
             const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
             const on = (item.effects ?? []).filter((e) => e.on)
-            const look = { ...(item.color ? { color: item.color } : {}), ...(on.length > 0 ? { effects: on } : {}) }
+            const presets = on.filter((e): e is PresetEffect => !isPageEffect(e))
+            const pages = on.filter(isPageEffect)
+            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
               if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
             } else {

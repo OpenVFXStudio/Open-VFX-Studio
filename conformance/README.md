@@ -11,7 +11,8 @@ conformance/
   resolve/*.json   resolve cases    -> resolveTimeline     (Rust task 7)
   graph/graph.json filter graphs    -> buildGraph          (Rust task 7; frozen, see below)
   keys/scalar.json keyed numbers    -> valueAt             (keyframes stage 1; TS keys.ts, Rust keys.rs)
-  keys/values.json a layer per frame -> layerValuesAt      (keyframes stage 1; TS values.ts, Rust compose/values.rs)
+  keys/values.json a layer per frame -> layerValuesAt, layerPagePropsAt (keyframes stage 1, effect pages stage 3;
+                                                         TS values.ts, Rust compose/values.rs)
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
 ```
 
@@ -143,7 +144,8 @@ phases).
 `Layer` is exactly the TS shape from `packages/project/src/resolve.ts` (`kind`, `z`, `start`, `end`, `itemId`,
 `source`, `transform`, `volumeDb`). `z` is the 0-based rank after sorting by (track index, item index) path through
 nested sequences. Paths join with `/` after converting `\` to `/`; absolute paths (drive letter, leading `/` or `\`)
-are returned untouched.
+are returned untouched. A clip's page effects that are on (stage 3) ride in `pages`, its presets that are on in
+`effects`; a `keys/values.json` case whose layer has `pages` also expects `pages`: each page's props at each frame.
 
 ## `keys/scalar.json`: keyed number cases
 

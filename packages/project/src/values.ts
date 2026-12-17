@@ -1,9 +1,10 @@
-// Plain numbers per frame for a resolved layer: its own keyed values, plus what its preset effects add.
+// Plain numbers per frame for a resolved layer: its own keyed values, plus what its preset effects add; and the props
+// its page effects get (stage 3).
 // Pure. The Rust `values_at` (ovs-render compose/values.rs) repeats this operation for operation and both are
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
-import type { ClipItem } from './schema.js'
+import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect } from './schema.js'
 import { clipSpeedMap, keyTime } from './timemap.js'
 
 export type Wash = { color: string; amount: number }
@@ -54,10 +55,16 @@ export const NEUTRAL: FrameValues = {
   washes: [],
 }
 
+/** The key time a layer reads its keys at on timeline `frame`: `keyFrom + (frame - start)`, or for a layer with speed
+ *  the key time its map gives there (`keyTime(speed, frame - start)`). */
+function layerKeyTime(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed'>, frame: number): number {
+  return layer.speed ? keyTime(layer.speed, frame - layer.start) : (layer.keyFrom ?? 0) + (frame - layer.start)
+}
+
 /** The layer's values at timeline `frame` (may be fractional, for audio): keys are read at `keyFrom + (frame - start)`,
  *  or for a layer with speed at the key time its map gives there (`keyTime(speed, frame - start)`). */
 export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'transform' | 'color' | 'volumeDb' | 'effects'>, frame: number): FrameValues {
-  const k = layer.speed ? keyTime(layer.speed, frame - layer.start) : (layer.keyFrom ?? 0) + (frame - layer.start)
+  const k = layerKeyTime(layer, frame)
   const t = layer.transform
   const c = layer.color
   const at = (v: Keyed | undefined, d: number): number => valueAt(v ?? d, k)
@@ -105,6 +112,27 @@ export function clipValuesAt(item: ClipItem, frame: number): FrameValues {
     transform: item.transform,
     volumeDb: item.volumeDb,
     ...(item.color ? { color: item.color } : {}),
-    effects: (item.effects ?? []).filter((e) => e.on),
+    effects: (item.effects ?? []).filter((e): e is PresetEffect => e.on && !isPageEffect(e)),
   }, frame)
+}
+
+/** A page effect's settings at a frame: what its page gets as `ovs.props` (stage 3). */
+export type PageProps = Record<string, number | string | boolean>
+
+/** A page effect's settings at key time `keyTime` (source frames, as `layerValuesAt` reads keys): numbers through
+ *  their keys (`valueAt`), text and flags as they are. A setting absent from the clip is absent here: the effect host
+ *  fills the header's defaults. The Rust `page_props_at`. */
+export function pagePropsAt(e: PageEffect, keyTime: number): PageProps {
+  const out: PageProps = {}
+  for (const [name, v] of Object.entries(e.settings)) out[name] = typeof v === 'string' || typeof v === 'boolean' ? v : valueAt(v, keyTime)
+  return out
+}
+
+/** The props of each of the layer's page effects at timeline `frame`, in order (empty when it has none), read at the
+ *  key time `layerValuesAt` reads its keys at. The Rust `page_props_at_layer`. */
+export function layerPagePropsAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'pages'>, frame: number): PageProps[] {
+  const pages = layer.pages ?? []
+  if (pages.length === 0) return []
+  const k = layerKeyTime(layer, frame)
+  return pages.map((e) => pagePropsAt(e, k))
 }

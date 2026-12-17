@@ -767,6 +767,7 @@ function keyOps() {
   const xKeys = { keys: [{ f: 0, v: 0 }, { f: 20, v: 100, ease: 'inOut' }] }
   const flash = (id: string) => ({ id, effect: 'flash', on: true, settings: { at: 0, length: 5, strength: 1, color: '#ffffff' }, channels: { wash: [{ f: 0, v: 1, ease: 'out' }, { f: 5, v: 0 }] } })
   const punch = (id: string) => ({ id, effect: 'zoomPunch', on: true, settings: { at: 4, length: 6, strength: 0.2 }, channels: { scale: [{ f: 4, v: 1 }, { f: 6, v: 1.2, ease: 'out' }, { f: 9, v: 1 }] } })
+  const glow = (id: string, over: Record<string, unknown> = {}) => ({ id, effect: 'effects/글로우 효과.html', on: true, settings: { strength: { keys: [{ f: 0, v: 0 }, { f: 10, v: 1 }] }, tint: '#ff0000', soft: true }, ...over })
 
   const keyed = ops(F, 'setItem sets keyed transform values', two, [set('c1', { transform: { x: xKeys, opacity: { keys: [{ f: 0, v: 0 }, { f: 10, v: 1 }] } } })])
   ops(F, 'undo of the keyed transform set', after(keyed), inverseOf(keyed))
@@ -792,6 +793,9 @@ function keyOps() {
   ops(F, 'undo of the linked colour edit restores both clips', after(lc), inverseOf(lc))
   const le = ops(F, 'linked copy follows an effects edit', linked, [set('c1', { effects: [flash('e1')] })])
   ops(F, 'undo of the linked effects edit restores both clips', after(le), inverseOf(le))
+  // Stage 3: a page effect rides in the same list, so the mirror copies it as it copies presets.
+  const lp = ops(F, 'linked copy follows a page effects edit', linked, [set('c1', { effects: [flash('e1'), glow('e2')] })])
+  ops(F, 'undo of the linked page effects edit restores both clips', after(lp), inverseOf(lp))
   const lr = ops(F, 'linked copy loses a colour block the original lost', build(linked, [set('c1', { color: { exposure: 1 } })]), [set('c1', { color: null })])
   ops(F, 'undo of the linked colour removal', after(lr), inverseOf(lr))
   ops(F, 'a linked edit that leaves the linked fields alone leaves the copy', linked, [set('c1', { volumeDb: -3 })])
@@ -815,6 +819,10 @@ function keyOps() {
   ops(F, 'two effects with one id are Invalid', two, [set('c1', { effects: [flash('e1'), punch('e1')] })], { want: 'Invalid' })
   ops(F, 'colour on a scene is Invalid', mixed(), [set('s1', { color: { exposure: 1 } })], { want: 'Invalid' })
   ops(F, 'effects on a scene are Invalid', mixed(), [set('s1', { effects: [flash('e1')] })], { want: 'Invalid' })
+  ops(F, 'a page effect outside effects/ is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'glow.html' })] })], { want: 'Invalid' })
+  ops(F, 'a page effect path with .. is Invalid', two, [set('c1', { effects: [glow('e1', { effect: 'effects/../glow.html' })] })], { want: 'Invalid' })
+  ops(F, 'a page effect setting named ovs_ is Invalid', two, [set('c1', { effects: [glow('e1', { settings: { ovs_time: 1 } })] })], { want: 'Invalid' })
+  ops(F, 'a page effect and a preset with one id are Invalid', two, [set('c1', { effects: [flash('e1'), glow('e1')] })], { want: 'Invalid' })
   ops(F, 'a colour value out of range is Invalid', two, [set('c1', { color: { exposure: 4 } })], { want: 'Invalid' })
   ops(F, 'a colour patch that is not an object is Invalid', two, [set('c1', { color: 5 })], { want: 'Invalid' })
 }
@@ -1528,6 +1536,50 @@ function keyScenarios(): KeyScenario[] {
     pick: lastLayer,
     frames: [0, 3.5, 10.25, 20.5, 29.75, 40],
   })
+  // Effect pages (stage 3): page effects that are on ride in `pages` (presets stay in `effects`); their number
+  // settings are read at the layer's key time, text and flags pass as they are, a setting the clip leaves out is absent.
+  // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages (Task 2).
+  const page = (id: string, effect: string, settings: Record<string, unknown>, on = true) => ({ id, effect, on, settings })
+  const glowKeys = { keys: [{ f: 20, v: 0 }, { f: 40, v: 1, ease: 'inOut' as const }, { f: 60, v: 0.25 }] }
+  out.push({
+    name: 'a clip with a page effect on and one off',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 10, 60, {
+      in: 20,
+      out: 80,
+      effects: [
+        preset('e1', 'shake', { channels: { x: [{ f: 20, v: 4 }, { f: 30, v: -4 }] } }),
+        page('e2', 'effects/glow.html', { strength: glowKeys, tint: '#ff0000', soft: true, amount: 3 }),
+        page('e3', 'effects/grain', { size: 2 }, false),
+      ],
+    })])])],
+    range: { start: 0, end: 100 },
+    pick: (l) => l[0]!,
+    frames: [10, 15, 20, 25.5, 30, 40, 50, 69],
+  })
+  out.push({
+    name: 'page effects alone carry keyFrom and leave settings the clip omits absent',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 30, 40, {
+      in: 5,
+      out: 45,
+      effects: [page('e1', 'effects/vignette.html', {}), page('e2', 'effects/글리치 효과', { amount: 0.5, mode: 'rgb' })],
+    })])])],
+    range: { start: 35, end: 100 },
+    pick: (l) => l[0]!,
+    frames: [35, 50, 69],
+  })
+  out.push({
+    name: 'a still image with a page effect',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('img', 0, 30, { asset: 'i1', effects: [page('e1', 'effects/glow.html', { strength: { keys: [{ f: 0, v: 1 }, { f: 30, v: 0 }] } })] })])])],
+    range: { start: 0, end: 30 },
+    pick: (l) => l[0]!,
+    frames: [0, 7.5, 15, 29],
+  })
+  const glowClip = (start: number, inF: number, out: number): Item => vitem('c', start, out - inF, { asset: 'v2', in: inF, out, effects: [page('e1', 'effects/glow.html', { strength: glowKeys, soft: false })] })
+  out.push({ name: 'page effect keys on a 0.5x clip', project, sequences: [mk([T('v', 'video', [speedClip(glowClip(100, 20, 50), 0.5)])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [100, 105, 110.5, 120, 139, 159] })
+  out.push({ name: 'page effect keys on a reversed ramped clip cut by the range', project, sequences: [mk([T('v', 'video', [speedClip(glowClip(100, 20, 60), { keys: [{ f: 0, v: -0.5 }, { f: 20, v: -2, ease: 'in' }] })])])], range: { start: 104, end: 300 }, pick: (l) => l[0]!, frames: [104, 108.25, 115, 125] })
   return out
 }
 
