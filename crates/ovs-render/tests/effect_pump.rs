@@ -1440,3 +1440,49 @@ async fn closing_the_rig_after_a_span_is_quick() {
     let took = t.elapsed();
     assert!(took < Duration::from_secs(3), "closing took {took:?}");
 }
+
+/// A span that needs room closes another chain's idle workers (together, so a late page close costs one wait, not one
+/// a page) and never goes over the budget. A guard: on this machine page closes answer at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn making_room_closes_other_chains_idle_workers() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let other = "effects/또 다른 identity.html";
+    std::fs::write(p.dir.join(other), shader_page("Other", json!([]), IDENTITY)).unwrap();
+    let a = with_page(clip("a", 0, "src", (0, 24)), EFFECT, json!({}));
+    let b = with_page(clip("b", 24, "src", (0, 24)), other, json!({}));
+    let state = p.state(&[a, b]);
+    let rig = rig_of(3);
+    pump(
+        &rig,
+        &p,
+        &state,
+        "a",
+        None,
+        3,
+        CancellationToken::new(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!((rig.workers_opened(), rig.pages_open()), (3, 3));
+    let t = std::time::Instant::now();
+    pump(
+        &rig,
+        &p,
+        &state,
+        "b",
+        None,
+        3,
+        CancellationToken::new(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!((rig.workers_opened(), rig.pages_open()), (6, 3));
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    close(rig).await;
+}

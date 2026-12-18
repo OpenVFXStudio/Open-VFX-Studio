@@ -248,9 +248,9 @@ impl EffectRig {
                     Some((got, need))
                 }
             };
-            for w in closed {
-                w.close().await;
-            }
+            // Closed together, never one after another: Chrome can answer a page's close late after drawing (5 s, the
+            // worker's timeout, in the app), so a span that makes room waits at most one such close.
+            futures::future::join_all(closed.into_iter().map(EffectWorker::close)).await;
             match got {
                 Some((got, need)) => {
                     break (
