@@ -40,10 +40,12 @@ class _Part:
     # Its weights were read memory-mapped and parking points them back at the file's pages: parked, it holds no copy
     # in RAM, so it does not count against the RAM ceiling (spec 2026-12-19-model-speed-design.md in ovs-dev).
     file_backed: bool = False
+    private_gb: float = 0.0  # what a file-backed part holds besides its file's pages (norms, tables made at load)
 
     def ram_gb(self) -> float:
-        """What it holds in RAM when parked."""
-        return 0.0 if self.file_backed else self.gb
+        """What it holds in RAM when parked: all of it, but for a file-backed part that is not block-offloaded (block
+        offloading copies each block back from the GPU into fresh RAM)."""
+        return self.private_gb if self.file_backed and not self.offloaded else self.gb
 
 
 class MemoryManager:
@@ -59,13 +61,17 @@ class MemoryManager:
         self._clock += 1
         return self._clock
 
-    def add(self, key: Hashable, obj: Any, gb: float, place: str, file_backed: bool = False) -> None:
+    def add(
+        self, key: Hashable, obj: Any, gb: float, place: str, file_backed: bool = False, private_gb: float = 0.0
+    ) -> None:
         """Records a loaded part that already sits at `place`; nothing moves. `file_backed`: parked, it holds no copy
         in RAM (its weights point back at the file it was read from, memory-mapped)."""
         if place not in PLACES:
             raise ValueError(f"place must be one of {PLACES}, not {place!r}")
         with self._lock:
-            self._parts[key] = _Part(obj, float(gb), place, self._tick(), file_backed=file_backed)
+            self._parts[key] = _Part(
+                obj, float(gb), place, self._tick(), file_backed=file_backed, private_gb=float(private_gb)
+            )
 
     def get(self, key: Hashable) -> Any | None:
         with self._lock:

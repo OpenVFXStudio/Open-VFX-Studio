@@ -597,6 +597,10 @@ class Engine:
         report.keys = dict(keys)
         report.places = dict(places)
         report.family_dir = spec.dir
+        # The run's add-ons are part of what a cached result depends on (a LoRA can change the text encoder).
+        report.addon_key = json.dumps(
+            sorted(json.dumps(a, sort_keys=True, default=str) for a in inputs.get("addons") or [])
+        )
         report.message(f"Engine source: {ENGINE_SOURCE}")  # which engine ran: the build's, or OVS_ENGINE's
         report.message(
             "Parts: "
@@ -641,7 +645,14 @@ class Engine:
             shared = files.get("shared")
             obj = families.load_part(spec, part, variants[part], files.get(part), self.mover, shared=shared)
             backed = families.file_backed(obj, variants[part])  # parked later, it points back at its file: no copy
-            self.mm.add(keys[part], obj, families.size_gb(infos[part], variants[part]), "ram", file_backed=backed)
+            self.mm.add(
+                keys[part],
+                obj,
+                families.size_gb(infos[part], variants[part]),
+                "ram",
+                file_backed=backed,
+                private_gb=float(getattr(obj, "_ovs_private_gb", 0.0)) if backed else 0.0,
+            )
 
         denoiser_offloaded = any(places[p] == "offload" and infos[p].get("role") == "denoiser" for p in pick)
         controlnets = [a for a in inputs.get("addons") or [] if a.get("kind") == "controlnet"]
@@ -805,7 +816,8 @@ class Engine:
             changed = (Path(where) / "family.py").stat().st_mtime_ns if where else 0
         except OSError:
             changed = 0
-        full = (str(where), changed, tuple(sorted(report.keys.items())), str(kind), tuple(key))
+        addons = getattr(report, "addon_key", "")
+        full = (str(where), changed, tuple(sorted(report.keys.items())), addons, str(kind), tuple(key))
         with self._cached_lock:
             if full in self._cached:
                 self._cached.move_to_end(full)

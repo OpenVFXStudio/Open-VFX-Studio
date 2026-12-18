@@ -143,6 +143,26 @@ def timed_report(clock: Clock):
     return engine.Report(fake_engine, "r1", threading.Event(), clock=clock), said
 
 
+class StepCallbackTest(unittest.TestCase):
+    def test_the_shared_step_callback_reports_each_step(self) -> None:
+        from ovs_engine import util
+
+        steps: list = []
+        report = types.SimpleNamespace(progress=lambda f: None, step=lambda: steps.append(1))
+        cb = util.step_callback(report, 4)
+        for i in range(4):
+            cb(None, i, None, {})
+        self.assertEqual(len(steps), 4)
+
+    def test_a_report_without_step_still_gets_progress(self) -> None:
+        from ovs_engine import util
+
+        seen: list = []
+        cb = util.step_callback(types.SimpleNamespace(progress=seen.append), 2)
+        cb(None, 0, None, {})
+        self.assertEqual(len(seen), 1)
+
+
 class TimingTest(unittest.TestCase):
     def test_timing_reports_phases_and_median_step(self) -> None:
         clock = Clock()

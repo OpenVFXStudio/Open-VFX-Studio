@@ -56,6 +56,16 @@ class QuantizeTest(unittest.TestCase):
         self.assertIsInstance(m.blocks[1].ff[2], fastlinear.Fp8Linear)
         self.assertEqual(m.blocks[0].to_q.weight.dtype, torch.float8_e4m3fn)
 
+    def test_skips_match_a_layers_own_name_not_its_path(self) -> None:
+        # FLUX's single blocks each hold a big `proj_out`: only the model's own first and last projections stay.
+        m = Model()
+        m.blocks[0].proj_out = nn.Linear(64, 64)
+        m.blocks[0].norm_q = nn.Linear(64, 64)  # a norm's own Linear is still a norm: kept
+        fastlinear.quantize(m, "fp8")
+        self.assertIsInstance(m.blocks[0].proj_out, fastlinear.Fp8Linear)
+        self.assertIsInstance(m.proj_out, nn.Linear)
+        self.assertIsInstance(m.blocks[0].norm_q, nn.Linear)
+
     def test_an_unknown_format_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             fastlinear.quantize(Model(), "fp4")
@@ -106,6 +116,43 @@ class Fp8LinearTest(unittest.TestCase):
         if torch.cuda.is_available():
             self.skipTest("this PC has CUDA")
         self.assertFalse(fastlinear.native("fp8"))
+
+
+class RowwiseTest(unittest.TestCase):
+    """The fp8 kernel's rowwise scales: an unsupported kernel turns them off, an out-of-memory error does not."""
+
+    def setUp(self) -> None:
+        fastlinear._ROWWISE = None
+        self.addCleanup(setattr, fastlinear, "_ROWWISE", None)
+        w = torch.randn(32, 64)
+        self.scale = w.abs().amax(dim=1) / 448.0
+        self.w8 = (w / self.scale[:, None]).to(torch.float8_e4m3fn)
+        self.x = torch.randn(4, 64, dtype=torch.bfloat16)
+
+    def test_out_of_memory_is_raised_and_rowwise_stays(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(torch, "_scaled_mm", side_effect=torch.OutOfMemoryError("CUDA out of memory")):
+            with self.assertRaises(torch.OutOfMemoryError):
+                fastlinear._fp8_mm(self.x, self.w8, self.scale, torch.bfloat16)
+        self.assertIsNot(fastlinear._ROWWISE, False)
+
+    def test_an_unsupported_rowwise_kernel_falls_back_to_unit_scales(self) -> None:
+        from unittest import mock
+
+        calls = []
+
+        def fake(a, b, scale_a, scale_b, out_dtype):
+            calls.append(tuple(scale_a.shape))
+            if scale_a.numel() > 1:
+                raise RuntimeError("Invalid scaling configuration")
+            return (a.float() @ b.float()).to(out_dtype)
+
+        with mock.patch.object(torch, "_scaled_mm", side_effect=fake):
+            out = fastlinear._fp8_mm(self.x, self.w8, self.scale, torch.bfloat16)
+        self.assertIs(fastlinear._ROWWISE, False)
+        self.assertEqual(out.shape, (4, 32))
+        self.assertEqual(out.dtype, torch.bfloat16)
 
 
 class LoadTest(unittest.TestCase):
@@ -183,6 +230,18 @@ class Int8Test(unittest.TestCase):
         x = torch.randn(4, 96)
         cos, _ = close(q(x.to(torch.bfloat16)), lin(x))
         self.assertGreaterEqual(cos, 0.999)
+
+    def test_merge_lora_on_int8_equals_runtime_lora(self) -> None:
+        lin = nn.Linear(512, 64)
+        down, up, scale = torch.randn(8, 512) * 0.1, torch.randn(64, 8) * 0.1, 0.5
+        x = torch.randn(16, 512)
+        runtime = lin(x) + scale * (x @ down.t() @ up.t())
+        q = fastlinear.Int8Linear.from_linear(lin)
+        fastlinear.merge_lora(q, down, up, scale)
+        self.assertEqual(q.weight.dtype, torch.int8)
+        cos, rel = close(q(x.to(torch.bfloat16)), runtime)
+        self.assertGreaterEqual(cos, 0.999)
+        self.assertLessEqual(rel, 0.02)
 
     def test_layer_takes_fp8_where_the_gpu_multiplies_fp8_else_int8(self) -> None:
         from unittest import mock

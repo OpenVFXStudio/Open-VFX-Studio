@@ -37,8 +37,12 @@ def dtype():
 def step_callback(report, steps: int, lo: float = 0.1, hi: float = 0.95):
     """A diffusers `callback_on_step_end` moving progress from `lo` to `hi` over `steps`."""
 
+    step = getattr(report, "step", None)  # timing (spec 2026-12-19-model-speed-design.md in ovs-dev)
+
     def cb(pipe, i, t, kw):  # noqa: ARG001 - diffusers' signature
         report.progress(lo + (hi - lo) * (i + 1) / max(1, steps))
+        if callable(step):
+            step()
         return kw
 
     return cb

@@ -172,20 +172,37 @@ def _class_ref(spec: FamilySpec, part: str) -> tuple[str, str]:
     return library, name
 
 
+def _on_file_pages(t: object) -> bool:
+    """Whether a CPU tensor's memory is a file's pages (memory-mapped, as `torch.from_numpy` of a GGUF reader's arrays
+    gives: storage torch did not allocate, which it cannot resize) rather than RAM torch allocated."""
+    try:
+        return not t.untyped_storage().resizable()  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def mark_file_backed(module: object) -> bool:
-    """Remembers where each of `module`'s weights lives in RAM now (read memory-mapped from its file, a GGUF), so that
-    parking it later points the weights back there instead of copying them from the GPU into fresh RAM
-    ([`restore_file_backed`]). False for an object that is not a torch module. Spec 2026-12-19-model-speed-design.md
-    in ovs-dev."""
+    """Remembers, for each of `module`'s weights that lives on its file's pages (a GGUF read memory-mapped), where
+    that is, so that parking it later points the weight back there instead of copying it from the GPU into fresh RAM
+    ([`restore_file_backed`]). Weights are followed by identity (a LoRA wrapper renaming a layer does not lose them);
+    what is not on file pages is counted in `_ovs_private_gb`. False when nothing is. Spec
+    2026-12-19-model-speed-design.md in ovs-dev."""
     state = getattr(module, "state_dict", None)
     if not callable(state):
         return False
-    masters = {
-        name: t.data
-        for name, t in state(keep_vars=True).items()
-        if t is not None and getattr(t, "device", None) is not None and t.device.type == "cpu"
-    }
+    masters: list = []
+    private = 0
+    seen: set = set()
+    for t in state(keep_vars=True).values():
+        if t is None or id(t) in seen or getattr(getattr(t, "device", None), "type", None) != "cpu":
+            continue
+        seen.add(id(t))
+        if _on_file_pages(t):
+            masters.append((t, t.data))
+        else:
+            private += t.numel() * t.element_size()
     module._ovs_masters = masters  # type: ignore[attr-defined]
+    module._ovs_private_gb = private / 1024**3  # type: ignore[attr-defined]
     return bool(masters)
 
 
@@ -197,35 +214,20 @@ def file_backed(obj: object, variant: dict) -> bool:
 
 
 def restore_file_backed(module: object) -> None:
-    """Points a marked module's weights back at the RAM they were read into ([`mark_file_backed`])."""
+    """Points a marked module's weights back at their file's pages ([`mark_file_backed`]). A weight changed since it
+    was loaded (another shape or type) is left alone."""
     masters = getattr(module, "_ovs_masters", None)
     if not masters:
         return
     import torch
 
-    current = module.state_dict(keep_vars=True)  # type: ignore[attr-defined]
-    for name, master in masters.items():
-        t = current.get(name)
-        if t is None or (t.device.type == "cpu" and t.data_ptr() == master.data_ptr()):
+    for t, master in masters:
+        if t.device.type == "cpu" and t.data_ptr() == master.data_ptr():
+            continue
+        if t.shape != master.shape or t.dtype != master.dtype:
             continue
         if torch._has_compatible_shallow_copy_type(t, master):
-            t.data = master  # the same Parameter object (its own attributes, a GGUF quant type, stay)
-            continue
-        owner_name, _, leaf = name.rpartition(".")
-        owner = module.get_submodule(owner_name) if owner_name else module  # type: ignore[attr-defined]
-        if isinstance(t, torch.nn.Parameter):
-            setattr(owner, leaf, torch.nn.Parameter(master, requires_grad=t.requires_grad))
-        else:
-            owner._buffers[leaf] = master
-
-
-def _fast_layers(model: object) -> bool:
-    """Turns `model`'s Linears into layers the GPU multiplies in: fp8 where it multiplies fp8 (RTX 40, 50), int8 where
-    it multiplies only int8 (RTX 30) ([`fastlinear.quantize`] "auto"); False (nothing changed) elsewhere. Spec
-    2026-12-19-model-speed-design.md in ovs-dev."""
-    from ovs_engine import fastlinear
-
-    return fastlinear.quantize(model, "auto") > 0
+            t.data = master  # the same object: its own attributes (a GGUF quant type) stay
 
 
 def _load_with_torch(spec: FamilySpec, part: str, variant: dict, path: str | None, shared: str | None = None) -> object:
@@ -253,8 +255,6 @@ def _load_with_torch(spec: FamilySpec, part: str, variant: dict, path: str | Non
             **local,
         )
     model = cls.from_pretrained(str(path), torch_dtype=dtype)
-    if _quantised(variant) and info.get("role") == "denoiser" and _fast_layers(model):
-        return model  # Linears the GPU multiplies in fp8 (or int8): the denoiser runs every step
     if _quantised(variant):  # fp8: stored in float8, computed in bfloat16
         if hasattr(model, "enable_layerwise_casting"):
             model.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)

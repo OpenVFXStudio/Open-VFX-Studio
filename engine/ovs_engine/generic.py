@@ -186,8 +186,12 @@ def _call_args(pipe: Any, wanted: dict, report: Any, steps: int) -> dict:
     args = {k: v for k, v in wanted.items() if takes_any or k in params}
     lo, hi = 0.05, 0.9
 
+    step = getattr(report, "step", None)  # timing (spec 2026-12-19-model-speed-design.md in ovs-dev)
+
     def at(i: int) -> None:
         report.progress(lo + (hi - lo) * (i + 1) / steps)
+        if callable(step):
+            step()
 
     if "callback_on_step_end" in params:
 

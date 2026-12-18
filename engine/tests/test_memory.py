@@ -48,6 +48,27 @@ class FileBackedTest(unittest.TestCase):
         self.assertEqual(places(mm), {"encoder": "ram", "transformer": "gpu"})
         self.assertNotIn(("drop", "E"), mover.calls)
 
+    def test_an_offloaded_file_backed_part_counts_its_size(self) -> None:
+        # Block offloading copies each block back from the GPU into fresh RAM: no longer the file's pages.
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=6, ram_gb=20, device=mover)
+        mm.add("transformer", "T", 16, "ram", file_backed=True)
+        mm.offload("transformer")
+        mm.add("encoder", "E", 9, "gpu")
+        mm.park(["encoder"])
+        self.assertIn(("drop", "T"), mover.calls, "16 + 9 GB pass the 20 GB ceiling: the part not asked for goes")
+
+    def test_a_file_backed_parts_private_tensors_count(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=40, ram_gb=10, device=mover)
+        mm.add("encoder", "E", 18, "gpu", file_backed=True, private_gb=1.5)
+        mm.add("other", "O", 9, "gpu")
+        mm.park(["encoder", "other"])
+        self.assertNotIn(("drop", "O"), mover.calls, "1.5 + 9 GB: over 10, but both were asked to park")
+        mm.add("third", "X", 9, "gpu")
+        mm.park(["third"])
+        self.assertIn(("drop", "O"), mover.calls)
+
     def test_a_private_copy_still_counts(self) -> None:
         mover = RecordingMover()
         mm = MemoryManager(vram_gb=30, ram_gb=10, device=mover)

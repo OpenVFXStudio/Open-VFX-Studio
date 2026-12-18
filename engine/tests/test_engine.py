@@ -210,6 +210,17 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([r["encoded"] for r in results], ["cond:a fox", "cond:a fox", "cond:a whale"])
         self.assertEqual(results[2]["encodes"] - results[0]["encodes"], 1, "the second fox came from the cache")
 
+    def test_a_run_with_other_addons_does_not_reuse_the_cache(self) -> None:
+        # A LoRA can carry text-encoder weights: the prompt encoded without it is not the one with it.
+        e = self.start()
+        lora = [{"id": "style", "kind": "lora", "strength": 0.8}]
+        results = []
+        for i, addons in enumerate([[], lora, lora]):
+            e.send(**self.run_msg(f"r{i}", {"cache": "a fox", "addons": addons}))
+            results.append(e.until(ends(f"r{i}"))[-1]["result"])
+        self.assertEqual(results[1]["encodes"] - results[0]["encodes"], 1)
+        self.assertEqual(results[2]["encodes"], results[1]["encodes"])
+
     def test_cache_keeps_eight_entries(self) -> None:
         e = self.start()
         counts = []

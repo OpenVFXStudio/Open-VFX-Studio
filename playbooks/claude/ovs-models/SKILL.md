@@ -145,9 +145,13 @@ downloads. Music, voice and other kinds that are not image or video go through `
     faster and lower quality.
   - Attention. Once the denoiser is on the GPU, call `report.attention("transformer", tokens)` with the run's token
     count (latent frames × latent height × latent width ÷ the patch size): it sets the fastest kernel this PC has.
-  - LoRAs. Merge a speed LoRA into the weights once (`fastlinear.merge_lora`), not as extra multiplies every step.
-  - The prompt. Encode it through `report.cached("prompt", (prompt, <picture hashes>), build)`: a retake or a new
-    seed skips the encoder. Keep the cached tensors on the CPU.
+  - LoRAs. Merge a speed LoRA into the weights once (`fastlinear.merge_lora`, on an fp8 or an int8 layer), not as
+    extra multiplies every step. The fast layers are not `nn.Linear`, so diffusers cannot add a user's LoRA add-on to
+    them: merge the run's LoRA add-ons into them yourself (and take them out again after the run), or load the
+    denoiser without fast layers when the run has add-ons.
+  - The prompt. Encode it through `report.cached("prompt", key, build)`, the key holding every input the encoder
+    reads (the prompt, a negative prompt, the length, hashes of input pictures); the engine adds the family, its parts
+    and the run's add-ons. A retake or a new seed skips the encoder. Keep the cached tensors on the CPU.
   - Time it. Call `report.phase("prompt")`, `report.phase("steps")` with `report.step()` after each denoiser step,
     and `report.phase("decode")`: the engine adds `timing` to the result and `list_models` shows `speed`. Compare
     seconds per step with ComfyUI's for the same model and size when you can, and tell the user if yours is slower.

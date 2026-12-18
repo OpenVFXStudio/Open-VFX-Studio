@@ -157,39 +157,14 @@ class StubbedTorchTest(unittest.TestCase):
         sys.modules["diffusers"].UNet2DConditionModel = _Model
         self.spec.module.CLASSES = {"unet": "diffusers:UNet2DConditionModel", "transformer": "diffusers:ZImageTransformer2DModel"}
         fp8 = {"id": "fp8", "precision": "fp8", "format": "safetensors"}
-        with mock.patch.object(families, "_fast_layers", return_value=False):  # a GPU that cannot multiply fp8
-            families.load_part(self.spec, "unet", fp8, "unet dir", None)
-            families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
-            families.load_part(self.spec, "unet", {"id": "bf16", "precision": "bf16", "format": "safetensors"}, "unet dir", None)
+        # Fast fp8 layers are a family's own choice (guide rule 4), not the engine's: they change the pictures a little
+        # and do not take LoRA add-ons, so the engine keeps casting until a side-by-side check says otherwise.
+        families.load_part(self.spec, "unet", fp8, "unet dir", None)
+        families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
+        families.load_part(self.spec, "unet", {"id": "bf16", "precision": "bf16", "format": "safetensors"}, "unet dir", None)
         both = {"storage_dtype": "float8_e4m3fn", "compute_dtype": "bfloat16"}
         self.assertEqual(casts, [both, both], "the two fp8 parts, not the bf16 one")
         self.assertEqual([c[2]["torch_dtype"] for c in _Model.calls], ["bfloat16"] * 3, "loaded in bfloat16 first")
-
-    def test_an_fp8_denoiser_multiplies_in_fp8_where_the_gpu_can(self) -> None:
-        # The denoiser runs every step: on a card that multiplies fp8 its Linears become fp8 layers instead of being
-        # cast to bfloat16 on every call. An encoder (run once per prompt) keeps the casting.
-        casts: list = []
-        _Model.enable_layerwise_casting = lambda self, **kw: casts.append(kw)
-        self.addCleanup(delattr, _Model, "enable_layerwise_casting")
-        sys.modules["diffusers"].T5EncoderModel = _Model
-        self.spec.module.CLASSES = {"transformer": "diffusers:ZImageTransformer2DModel", "text_encoder": "diffusers:T5EncoderModel"}
-        self.spec.data["parts"]["text_encoder"]["role"] = "encoder"
-        fp8 = {"id": "fp8", "precision": "fp8", "format": "safetensors"}
-        fast: list = []
-        with mock.patch.object(families, "_fast_layers", side_effect=lambda model: fast.append(model) or True):
-            families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
-            families.load_part(self.spec, "text_encoder", fp8, "encoder dir", None)
-        self.assertEqual(len(fast), 1, "the denoiser only")
-        self.assertEqual(len(casts), 1, "the encoder is still cast")
-
-    def test_an_fp8_denoiser_is_cast_where_the_gpu_cannot_multiply_fp8(self) -> None:
-        casts: list = []
-        _Model.enable_layerwise_casting = lambda self, **kw: casts.append(kw)
-        self.addCleanup(delattr, _Model, "enable_layerwise_casting")
-        fp8 = {"id": "fp8", "precision": "fp8", "format": "safetensors"}
-        with mock.patch.object(families, "_fast_layers", return_value=False):
-            families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
-        self.assertEqual(len(casts), 1)
 
     def test_a_gguf_part_without_a_shared_config_lets_diffusers_find_one(self) -> None:
         variant = self.spec.variant("transformer", "q4")
@@ -225,10 +200,14 @@ class FileBackedLoadTest(unittest.TestCase):
     """A GGUF part is read memory-mapped: the engine marks it so parking points it back at the file's pages."""
 
     def test_a_gguf_part_is_file_backed_and_others_are_not(self) -> None:
+        import numpy as np
         import torch
 
         gguf = {"id": "q4", "format": "gguf", "file": "t.gguf"}
-        self.assertTrue(families.file_backed(torch.nn.Linear(4, 4), gguf))
+        mapped = torch.nn.Linear(4, 4)
+        mapped.weight = torch.nn.Parameter(torch.from_numpy(np.ones((4, 4), dtype="float32")))  # as a GGUF reader gives
+        self.assertTrue(families.file_backed(mapped, gguf))
+        self.assertFalse(families.file_backed(torch.nn.Linear(4, 4), gguf), "nothing on file pages: a private copy")
         self.assertFalse(families.file_backed(torch.nn.Linear(4, 4), {"id": "bf16", "format": "diffusers"}))
         self.assertFalse(families.file_backed(object(), gguf), "not a torch module")
 

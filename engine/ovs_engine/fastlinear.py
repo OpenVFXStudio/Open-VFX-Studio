@@ -21,9 +21,10 @@ from torch import nn
 
 FP8 = torch.float8_e4m3fn
 FP8_MAX = 448.0
-# Layers kept as they are: the model's first and last projections, embeddings and norms (small, and the most
-# sensitive to rounding).
-SKIP = ("proj_in", "proj_out", "norm", "embed")
+# Layers kept as they are: the model's own first and last projections (by their full name: a block's `proj_out` is
+# quantized) and any layer whose own name says norm or embedding (small, and the most sensitive to rounding).
+SKIP_TOP = ("proj_in", "proj_out")
+SKIP_LEAF = ("norm", "embed")
 
 
 def native(fmt: str) -> bool:
@@ -109,12 +110,15 @@ def _fp8_mm(x: torch.Tensor, weight: torch.Tensor, w_scale: torch.Tensor, out_dt
             out = torch._scaled_mm(a8, b, scale_a=a_scale, scale_b=w_scale.view(1, -1), out_dtype=out_dtype)
             _ROWWISE = True
             return out
+        except torch.OutOfMemoryError:
+            raise  # the kernel works; the GPU is short now: the family's own retry decides
         except RuntimeError:
-            _ROWWISE = False
-    # Scales of one for the kernel, then each output scaled by its row's and column's own: the same product.
+            _ROWWISE = False  # this GPU's kernel takes no rowwise scales
+    # Scales of one for the kernel, then each output scaled by its row's and column's own, in place: the same product.
     one = torch.ones((), device=x.device, dtype=torch.float32)
     out = torch._scaled_mm(a8, b, scale_a=one, scale_b=one, out_dtype=torch.float32)
-    return (out * a_scale * w_scale.view(1, -1)).to(out_dtype)
+    out.mul_(a_scale).mul_(w_scale.view(1, -1))
+    return out.to(out_dtype)
 
 
 INT8_MAX = 127.0
@@ -214,9 +218,11 @@ def layer(weight_fp8: torch.Tensor, scale: torch.Tensor, bias: torch.Tensor | No
     return Fp8Linear(weight_fp8, scale, bias)
 
 
-def quantize(module: nn.Module, fmt: str, skip: tuple[str, ...] = SKIP) -> int:
-    """Replaces `module`'s Linear layers (but those whose name holds one of `skip`) with `fmt` layers ("fp8", "int8",
-    or "auto": fp8 where the GPU multiplies fp8, else int8 where it multiplies int8, else none); the count."""
+def quantize(module: nn.Module, fmt: str, skip_top: tuple[str, ...] = SKIP_TOP,
+             skip_leaf: tuple[str, ...] = SKIP_LEAF) -> int:
+    """Replaces `module`'s Linear layers with `fmt` layers ("fp8", "int8", or "auto": fp8 where the GPU multiplies
+    fp8, else int8 where it multiplies int8, else none), but those whose full name is one of `skip_top` or whose own
+    name holds one of `skip_leaf`; the count."""
     if fmt == "auto":
         fmt = "fp8" if native("fp8") else "int8" if native("int8") else ""
         if not fmt:
@@ -228,16 +234,29 @@ def quantize(module: nn.Module, fmt: str, skip: tuple[str, ...] = SKIP) -> int:
     for name, parent in list(module.named_modules()):
         for child_name, child in list(parent.named_children()):
             full = f"{name}.{child_name}" if name else child_name
-            if isinstance(child, nn.Linear) and not any(s in full for s in skip):
+            skipped = full in skip_top or any(s in child_name for s in skip_leaf)
+            if isinstance(child, nn.Linear) and not skipped:
                 setattr(parent, child_name, make(child))
                 done += 1
     return done
 
 
-def merge_lora(layer: Fp8Linear, down: torch.Tensor, up: torch.Tensor, scale: float) -> None:
-    """Folds a LoRA (`up @ down`, times `scale`) into `layer`'s weight once."""
+def merge_lora(layer: nn.Module, down: torch.Tensor, up: torch.Tensor, scale: float) -> None:
+    """Folds a LoRA (`up @ down`, times `scale`) into a fast layer's weight once (an Fp8Linear or an Int8Linear, whose
+    rotated weight takes the rotated change)."""
     w = layer.weight.float() * layer.scale[:, None]
-    w = w + float(scale) * (up.float().to(w.device) @ down.float().to(w.device))
+    delta = float(scale) * (up.float().to(w.device) @ down.float().to(w.device))
+    if isinstance(layer, Int8Linear):
+        if layer.h is not None:
+            delta = _rotate(delta, layer.h.float())
+        w = w + delta
+        s = (w.abs().amax(dim=1) / INT8_MAX).clamp(min=1e-12)
+        layer.weight = torch.round(w / s[:, None]).clamp(-INT8_MAX, INT8_MAX).to(torch.int8)
+        layer.scale = s
+        return
+    if not isinstance(layer, Fp8Linear):
+        raise TypeError(f"merge_lora takes an Fp8Linear or an Int8Linear, not {type(layer).__name__}")
+    w = w + delta
     s = _row_scale(w)
     layer.weight = (w / s[:, None]).clamp(-FP8_MAX, FP8_MAX).to(FP8)
     layer.scale = s

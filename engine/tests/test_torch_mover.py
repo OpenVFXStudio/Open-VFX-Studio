@@ -68,17 +68,62 @@ class FileBackedMoverTest(unittest.TestCase):
     def test_to_ram_of_a_file_backed_part_allocates_no_copy(self) -> None:
         from ovs_engine import families
 
+        import numpy as np
+
         torch = self.torch
-        part = torch.nn.Linear(64, 32)
+        part = torch.nn.Linear(64, 32, bias=False)
+        part.weight = torch.nn.Parameter(torch.from_numpy(np.random.rand(32, 64).astype("float32")))  # file pages
         self.assertTrue(families.mark_file_backed(part))
-        masters = {n: t.data_ptr() for n, t in part._ovs_masters.items()}
-        values = {n: t.clone() for n, t in part.state_dict().items()}
-        part.to("meta")  # stands in for the GPU: the CPU storage is no longer the part's
+        ptr, value = part.weight.data_ptr(), part.weight.detach().clone()
+        part.weight.data = part.weight.data.clone()  # stands in for the copy a GPU move leaves: not the file's pages
         self.mover.to_ram(part)
-        for name, t in part.state_dict().items():
-            self.assertEqual(t.device.type, "cpu")
-            self.assertEqual(t.data_ptr(), masters[name], f"{name} points at its file pages again")
-            self.assertTrue(torch.equal(t, values[name]))
+        self.assertEqual(part.weight.data_ptr(), ptr, "the weight points at its file pages again")
+        self.assertTrue(torch.equal(part.weight, value))
+
+
+class FileBackedIdentityTest(unittest.TestCase):
+    """Masters follow the weight objects, not their names, and keep only what lives on the file's pages."""
+
+    def setUp(self) -> None:
+        import numpy as np
+        import torch
+
+        self.torch = torch
+        self.mover = engine.TorchMover()
+        self.mover._torch = torch
+        self.part = torch.nn.Linear(64, 32)
+        # The weight comes from a file map (not resizable, as torch.from_numpy gives); the bias is a private tensor.
+        self.part.weight = torch.nn.Parameter(torch.from_numpy(np.random.rand(32, 64).astype("float32")))
+
+    def test_only_file_pages_are_kept_and_the_rest_is_counted(self) -> None:
+        from ovs_engine import families
+
+        self.assertTrue(families.mark_file_backed(self.part))
+        kept = [p is self.part.weight for p, _ in self.part._ovs_masters]
+        self.assertEqual(kept, [True], "the bias is not on the file's pages")
+        self.assertAlmostEqual(self.part._ovs_private_gb, 32 * 4 / 1024**3)
+
+    def test_a_renamed_weight_is_restored(self) -> None:
+        from ovs_engine import families
+
+        model = self.torch.nn.Module()
+        model.to_q = self.part
+        families.mark_file_backed(model)
+        ptr = self.part.weight.data_ptr()
+        wrapper = self.torch.nn.Module()
+        wrapper.base_layer = self.part  # what peft does to a layer it adds a LoRA to: to_q.weight is now
+        model.to_q = wrapper  # to_q.base_layer.weight
+        self.part.weight.data = self.part.weight.data.clone()  # moved away and back
+        self.mover.to_ram(model)
+        self.assertEqual(self.part.weight.data_ptr(), ptr, "restored by identity, whatever its name now")
+
+    def test_a_replaced_weight_is_left_alone(self) -> None:
+        from ovs_engine import families
+
+        families.mark_file_backed(self.part)
+        self.part.weight.data = self.torch.zeros(32, 16)  # a family changed it after load
+        families.restore_file_backed(self.part)
+        self.assertEqual(tuple(self.part.weight.shape), (32, 16))
 
 
 class _Limits:
