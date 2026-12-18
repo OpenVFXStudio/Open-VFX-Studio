@@ -96,10 +96,13 @@ export const dbToVolume = (db: number): number => Math.min(1, Math.max(0, 10 ** 
  *  audible click, and re-seeking on one frame made the preview crackle. */
 const PLAY_DRIFT_SEC = 0.15
 /** A playing <audio>/<video> is only re-seeked when it has really drifted: by more than 0.15 s, or a frame if longer.
- *  `silent`: a muted video whose sound is its speed WAV (a ramp, a reversed clip). Its re-seek makes no click, so it is
- *  kept within two frames of the playhead, where its sound is. */
-export const needsResync = (current: number, target: number, fps: number, silent = false): boolean =>
-  Math.abs(current - target) > (silent ? 2 / fps : Math.max(PLAY_DRIFT_SEC, 1 / fps))
+ *  `silent`: a muted video whose sound is its speed WAV (a ramp, a reversed clip), at `layerRate`. Its re-seek makes no
+ *  click, so it is re-seeked past two frames of the timeline and one frame of its own (`1 / layerRate` timeline
+ *  frames): while a ramp changes its rate every frame, Chromium reads its time out in steps, up to a frame of its own
+ *  behind the picture it shows (seen in the app: seeks every few frames of a 0.25x–1x ramp on a two-frame rule).
+ *  Smaller drift is nudged (`mediaStep`). */
+export const needsResync = (current: number, target: number, fps: number, silent = false, layerRate = 1): boolean =>
+  Math.abs(current - target) > (silent ? (2 + 1 / layerRate) / fps : Math.max(PLAY_DRIFT_SEC, 1 / fps))
 /** A linked copy (Subject on top) is moved onto its original's time when they drift apart by more than half a frame. */
 export const followLinked = (copy: number, original: number, fps: number): number | null => (Math.abs(copy - original) > 0.5 / fps ? original : null)
 
@@ -107,44 +110,94 @@ export const followLinked = (copy: number, original: number, fps: number): numbe
  *  kept inside them. Above the top one the element does not play: its picture steps (`scrub`). */
 const MEDIA_RATE_MIN = 0.0625
 const MEDIA_RATE_MAX = 16
+const mediaRate = (r: number): number => Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, r))
 /** A seek goes this far into its frame: Chromium keeps a seek in whole microseconds, cut down, and a frame's time
  *  rounded, so a seek to a frame's exact start (16 / 60 s) can land just before it and show the frame before. */
 export const SEEK_INTO_FRAME = 1e-5
 
+/**
+ * Rate nudges: playing media that is off the playhead by more than `NUDGE_START` timeline frames (but not enough to
+ * re-seek) plays a little faster or slower until it is within `NUDGE_STOP` of it, or past it: one rate change on and
+ * one off, no click (Chromium keeps the pitch). The nudge is the lag over `NUDGE_CATCH_UP_SEC` (it would be caught up
+ * in that much time at the transport's 1x), between 2 % and 10 %; it grows if the lag does while it runs.
+ */
+const NUDGE_START = 0.5
+const NUDGE_STOP = 0.1
+const NUDGE_CATCH_UP_SEC = 1
+const NUDGE_MIN = 0.02
+const NUDGE_MAX = 0.1
+
+/**
+ * The nudge (a factor on the media's rate, 1 for none) for media `lag` timeline seconds behind the clock (negative:
+ * ahead), given the nudge it plays with now.
+ */
+function nudgeFor(lag: number, now: number, fps: number): number {
+  const frames = lag * fps
+  const size = Math.min(NUDGE_MAX, Math.max(NUDGE_MIN, Math.abs(lag) / NUDGE_CATCH_UP_SEC))
+  if (now !== 1) {
+    const dir = now > 1 ? 1 : -1
+    // Under way and not yet caught up: kept (grown if it falls further behind).
+    if (frames * dir > NUDGE_STOP) return 1 + dir * Math.max(Math.abs(now - 1), size)
+  }
+  // Caught up (or none under way): none within half a frame, else a fresh one (the other way if it overshot).
+  if (Math.abs(frames) <= NUDGE_START) return 1
+  return 1 + Math.sign(frames) * size
+}
+
 /** What a media element should be told on a frame (`mediaStep`): a time to seek to (null: leave it), its playback
- *  rate, and whether to start or stop it (null: it already does what it should). `scrub`: the rate is above what the
- *  element can play, so its picture steps, paused and silent. */
-export type MediaStep = { seekTo: number | null; playbackRate: number; run: 'play' | 'pause' | null; scrub: boolean }
+ *  rate, and whether to start or stop it (null: it already does what it should). `nudge`: the factor on the media's
+ *  rate it plays with to catch up (1 none), for the next call. `scrub`: the rate is above what the element can play,
+ *  so its picture steps, paused and silent. */
+export type MediaStep = { seekTo: number | null; playbackRate: number; run: 'play' | 'pause' | null; nudge: number; scrub: boolean }
 
 /**
  * The preview's media clock, one rule for the clip's <video>/<audio> (Media) and the effect host's video: from the
- * element's time and whether it runs, and what the layer wants. `at`: the second of the file to show at the playhead;
- * `play`: the same before it is rounded to a frame, which playing media is kept to; `rate`: the transport's rate (0
- * paused); `layerRate`: the clip's `|speed|` there; `wavBacked`: a muted video whose sound is its speed WAV;
- * `stepped`: it never plays, it is seeked to the frame under the playhead on every frame (a reversed clip with no
- * reversed proxy).
+ * element's time, whether it runs and the nudge it plays with, and what the layer wants. `at`: the second of the file to
+ * show at the playhead; `play`: the same before it is rounded to a frame, which playing media is kept to; `past`: the
+ * fraction of a frame the transport's clock is past the playhead (`framesPast`), so media is kept to where the clock
+ * is; `rate`: the transport's rate (0 paused); `layerRate`: the clip's `|speed|` there; `wavBacked`: a muted video
+ * whose sound is its speed WAV; `stepped`: it never plays, it is seeked to the frame under the playhead on every frame
+ * (a reversed clip with no reversed proxy).
  *
- * While playing, only drift larger than a frame of the playhead is fixed; when paused, scrubbing or stepping, it lands
- * on the exact frame. Above Chromium's 16x (the clip's rate times the transport's) it cannot play: it steps the same
- * way, without sound, as a scrub does. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
- * its speed WAV can be re-seeked without a click, so it is kept within two frames at any speed; media playing its own
- * sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag). Speed changes
- * the tempo (the rate), never the pitch.
+ * Paused or stepped, it lands on the exact frame. Above Chromium's 16x (the clip's rate times the transport's) it
+ * cannot play: it steps the same way, without sound, as a scrub does. Playing, drift is measured in timeline time
+ * (media time / the clip's rate). Large drift is re-seeked: a muted video whose sound is its speed WAV past two frames
+ * at any speed (no click); media playing its own sound past `PLAY_DRIFT_SEC` of its own time or of the timeline,
+ * whichever is longer (each re-seek of sound clicks). Smaller drift is caught up with a rate nudge (`nudgeFor`), which
+ * keeps media, slowed clips with their own sound included, within a frame of the playhead. Speed changes the tempo
+ * (the rate), never the pitch.
  */
 export function mediaStep(
-  el: { currentTime: number; paused: boolean },
-  want: { at: number; play: number; fps: number; rate: number; layerRate: number; wavBacked: boolean; stepped: boolean },
+  el: { currentTime: number; paused: boolean; nudge?: number },
+  want: { at: number; play: number; past?: number; fps: number; rate: number; layerRate: number; wavBacked: boolean; stepped: boolean },
 ): MediaStep {
-  const scrub = want.rate > 0 && !want.stepped && want.rate * want.layerRate > MEDIA_RATE_MAX
-  const playing = want.rate > 0 && !want.stepped && !scrub
-  const k = want.wavBacked ? want.layerRate : Math.max(1, want.layerRate)
-  const off = playing ? needsResync(el.currentTime / k, want.play / k, want.fps, want.wavBacked) : Math.abs(el.currentTime - want.at) > 1e-3
-  return {
-    seekTo: off ? (playing ? want.play : want.at) + SEEK_INTO_FRAME : null,
-    playbackRate: playing ? Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, want.rate * want.layerRate)) : 1,
-    run: playing && el.paused ? 'play' : !playing && !el.paused ? 'pause' : null,
-    scrub,
+  const base = want.rate * want.layerRate
+  const scrub = want.rate > 0 && !want.stepped && base > MEDIA_RATE_MAX
+  if (want.rate <= 0 || want.stepped || scrub) {
+    const off = Math.abs(el.currentTime - want.at) > 1e-3
+    return { seekTo: off ? want.at + SEEK_INTO_FRAME : null, playbackRate: 1, run: el.paused ? null : 'pause', nudge: 1, scrub }
   }
+  const run: MediaStep['run'] = el.paused ? 'play' : null
+  const target = want.play + ((want.past ?? 0) * want.layerRate) / want.fps
+  const k = want.wavBacked ? want.layerRate : Math.max(1, want.layerRate)
+  const seek: MediaStep = { seekTo: target + SEEK_INTO_FRAME, playbackRate: mediaRate(base), run, nudge: 1, scrub: false }
+  if (needsResync(el.currentTime / k, target / k, want.fps, want.wavBacked, want.layerRate)) return seek
+  const lag = (target - el.currentTime) / want.layerRate
+  const nudge = nudgeFor(lag, el.nudge ?? 1, want.fps)
+  const playbackRate = mediaRate(base * nudge)
+  // At the edge of what the element plays (16x) a nudge cannot act: past a frame it is re-seeked.
+  if (playbackRate !== base * nudge && Math.abs(lag) * want.fps > 1) return seek
+  return { seekTo: null, playbackRate, run, nudge, scrub: false }
+}
+
+/** The transport's clock as the preview's playback tick last moved it: the timeline position in frames, with the
+ *  fraction the playhead (a whole frame) drops. */
+export const transportClock = { pos: 0 }
+/** How far (0..1 of a frame) the transport's clock is past `frame`, the playhead a layer was worked out at; 0 when the
+ *  clock is not on that frame. */
+export function framesPast(frame: number): number {
+  const d = transportClock.pos - frame
+  return d > 0 && d < 1 ? d : 0
 }
 
 /** How an element's time is source time: `base + sign * currentTime` (a masked proxy is shifted; a reversed proxy runs

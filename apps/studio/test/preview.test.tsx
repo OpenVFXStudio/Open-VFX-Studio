@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
+import { framesPast, transportClock } from '../src/preview/player'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 import { withSpeed } from '@ovs/project/timemap'
@@ -740,17 +741,44 @@ describe('Preview', () => {
       await waitFor(() => expect(v.currentTime).toBeCloseTo(25 / 30, 4))
     })
 
-    it('a slowed clip playing its own sound is not re-seeked for a lag under 0.15 s of its media', async () => {
+    it('a slowed clip playing its own sound is not re-seeked for a lag under 0.15 s of its media: it is nudged', async () => {
       withClipB(0.5)
       noClock()
       const { container } = render(<Preview />)
       await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(55 / 30, 4))
       const v = videoB(container)!
       fireEvent.click(screen.getByTestId('btn-play'))
+      await waitFor(() => expect(v.playbackRate).toBe(0.5))
+      // 0.1 s of its media ahead (0.2 s of timeline): no seek (a click), it plays 10 % slower until it is back.
       v.currentTime = 55 / 30 + 0.1
       fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
       await sleep(30)
       expect(v.currentTime).toBeCloseTo(55 / 30 + 0.1, 4)
+      await waitFor(() => expect(v.playbackRate).toBeCloseTo(2 * 0.5 * 0.9, 9))
+      // Back in step: its own rate again.
+      v.currentTime = 55 / 30
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'k' })
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+      await waitFor(() => expect(v.playbackRate).toBe(0.5))
+    })
+
+    it('the playback tick tells the media clock the fraction of a frame the playhead drops', async () => {
+      withClipB(0.5)
+      const frames: FrameRequestCallback[] = []
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      render(<Preview />)
+      fireEvent.click(screen.getByTestId('btn-play'))
+      const t0 = performance.now()
+      act(() => void frames.shift()!(t0 + 1000))
+      act(() => void frames.shift()!(t0 + 1050))
+      const ph = useStudio.getState().playhead
+      expect(transportClock.pos).toBeGreaterThan(ph)
+      expect(framesPast(ph)).toBeCloseTo(transportClock.pos - ph, 9)
+      // A playhead moved by hand puts the clock on it.
+      fireEvent.click(screen.getByTestId('btn-play'))
+      act(() => useStudio.getState().setPlayhead(120))
+      await waitFor(() => expect(transportClock.pos).toBe(120))
     })
   })
 })

@@ -3,7 +3,7 @@ import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { withSpeed } from '@ovs/project/timemap'
 import { valueAt, type Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
-import { effectCrop, effectStandby, effectTiming, layersAt, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { effectCrop, effectStandby, effectTiming, framesPast, layersAt, transportClock, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -205,11 +205,14 @@ describe('player helpers', () => {
     expect(needsResync(5.0, 5.18, 4)).toBe(false)
     expect(needsResync(5.0, 5.3, 4)).toBe(true)
   })
-  it('keeps a muted video whose sound is its speed WAV within two frames (a re-seek makes no click)', () => {
-    // 7-9 frames behind at 0.25x were seen with the 0.15 s tolerance; the picture must stay with its WAV.
-    expect(needsResync(5.0, 5.0 + 1.5 / 30, 30, true)).toBe(false)
-    expect(needsResync(5.0, 5.0 + 2.5 / 30, 30, true)).toBe(true)
-    expect(needsResync(5.0, 5.1, 30, true)).toBe(true)
+  it('re-seeks a muted video whose sound is its speed WAV past two frames and one of its own (a re-seek makes no click)', () => {
+    // 7-9 frames behind at 0.25x were seen with the 0.15 s tolerance; the picture must stay with its WAV. Its time is
+    // read in steps of its own frames while a ramp changes its rate: one of them (4 timeline frames at 0.25x) is not drift.
+    expect(needsResync(5.0, 5.0 + 2.5 / 30, 30, true)).toBe(false)
+    expect(needsResync(5.0, 5.0 + 3.5 / 30, 30, true)).toBe(true)
+    expect(needsResync(5.0, 5.0 + 5.5 / 30, 30, true, 0.25)).toBe(false)
+    expect(needsResync(5.0, 5.0 + 6.5 / 30, 30, true, 0.25)).toBe(true)
+    expect(needsResync(5.0, 5.15, 30, true)).toBe(true)
     // Media playing its own sound keeps the click-free tolerance.
     expect(needsResync(5.0, 5.1, 30)).toBe(false)
   })
@@ -375,30 +378,36 @@ describe('player.mediaStep (the media clock, one rule for Media and the effect f
   const want = (o: Partial<Parameters<typeof mediaStep>[1]> = {}) => ({ at: 5, play: 5, fps: 30, rate: 0, layerRate: 1, wavBacked: false, stepped: false, ...o })
 
   it('paused: off by 2 ms seeks just inside the frame; within 1 ms stays', () => {
-    expect(mediaStep({ currentTime: 5.002, paused: true }, want())).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: null, scrub: false })
-    expect(mediaStep({ currentTime: 5.0005, paused: true }, want())).toEqual({ seekTo: null, playbackRate: 1, run: null, scrub: false })
+    expect(mediaStep({ currentTime: 5.002, paused: true }, want())).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: null, nudge: 1, scrub: false })
+    expect(mediaStep({ currentTime: 5.0005, paused: true }, want())).toEqual({ seekTo: null, playbackRate: 1, run: null, nudge: 1, scrub: false })
     // A playing element is paused when the transport stops.
-    expect(mediaStep({ currentTime: 5, paused: false }, want())).toEqual({ seekTo: null, playbackRate: 1, run: 'pause', scrub: false })
+    expect(mediaStep({ currentTime: 5, paused: false }, want())).toEqual({ seekTo: null, playbackRate: 1, run: 'pause', nudge: 1, scrub: false })
   })
 
-  it('playing within the drift tolerance is left to run; beyond PLAY_DRIFT_SEC it seeks to `play`', () => {
-    expect(mediaStep({ currentTime: 5.1, paused: false }, want({ rate: 1, at: 5.2, play: 5.0 }))).toEqual({ seekTo: null, playbackRate: 1, run: null, scrub: false })
-    expect(mediaStep({ currentTime: 5.0, paused: false }, want({ rate: 1, at: 5.2, play: 5.2 }))).toEqual({ seekTo: 5.2 + 1e-5, playbackRate: 1, run: null, scrub: false })
+  it('playing in step is left to run; drifted beyond PLAY_DRIFT_SEC it seeks to `play`', () => {
+    expect(mediaStep({ currentTime: 5.005, paused: false }, want({ rate: 1, at: 5.2, play: 5.0 }))).toEqual({ seekTo: null, playbackRate: 1, run: null, nudge: 1, scrub: false })
+    expect(mediaStep({ currentTime: 5.0, paused: false }, want({ rate: 1, at: 5.2, play: 5.2 }))).toEqual({ seekTo: 5.2 + 1e-5, playbackRate: 1, run: null, nudge: 1, scrub: false })
     // Starting to play: the element is told to run.
-    expect(mediaStep({ currentTime: 5.0, paused: true }, want({ rate: 1 }))).toEqual({ seekTo: null, playbackRate: 1, run: 'play', scrub: false })
+    expect(mediaStep({ currentTime: 5.0, paused: true }, want({ rate: 1 }))).toEqual({ seekTo: null, playbackRate: 1, run: 'play', nudge: 1, scrub: false })
   })
 
-  it('a WAV-backed video at 0.25x is kept within two frames in timeline time; one playing its own sound is not', () => {
-    // 0.6 frame of media at 0.25x is 2.4 timeline frames.
+  it('a WAV-backed video at 0.25x is re-seeked past six frames in timeline time; one playing its own sound is nudged instead', () => {
+    // 1.8 frames of media at 0.25x is 7.2 timeline frames: the muted video is re-seeked.
+    const far = want({ rate: 1, layerRate: 0.25, play: 5 + 1.8 / 30, wavBacked: true })
+    expect(mediaStep({ currentTime: 5.0, paused: false }, far)).toEqual({ seekTo: 5 + 1.8 / 30 + 1e-5, playbackRate: 0.25, run: null, nudge: 1, scrub: false })
+    // 0.6 frame of media is 2.4 timeline frames (0.08 s): both catch up 8 % faster, never a click.
     const lag = { currentTime: 5.0, paused: false }
     const w = want({ rate: 1, layerRate: 0.25, play: 5 + 0.6 / 30 })
-    expect(mediaStep(lag, { ...w, wavBacked: true })).toEqual({ seekTo: 5 + 0.6 / 30 + 1e-5, playbackRate: 0.25, run: null, scrub: false })
-    expect(mediaStep(lag, w)).toEqual({ seekTo: null, playbackRate: 0.25, run: null, scrub: false })
+    expect(mediaStep(lag, { ...w, wavBacked: true }).nudge).toBeCloseTo(1.08, 9)
+    const s = mediaStep(lag, w)
+    expect(s.seekTo).toBeNull()
+    expect(s.nudge).toBeCloseTo(1.08, 9)
+    expect(s.playbackRate).toBeCloseTo(0.25 * 1.08, 9)
   })
 
   it('stepped (a reversed clip without its proxy) seeks every frame and never plays', () => {
     const s = mediaStep({ currentTime: 9, paused: true }, want({ rate: 1, at: 10.5, play: 11, stepped: true, layerRate: 1, wavBacked: true }))
-    expect(s).toEqual({ seekTo: 10.5 + 1e-5, playbackRate: 1, run: null, scrub: false })
+    expect(s).toEqual({ seekTo: 10.5 + 1e-5, playbackRate: 1, run: null, nudge: 1, scrub: false })
     expect(mediaStep({ currentTime: 10.5, paused: false }, want({ rate: 1, at: 10.5 + 1 / 30, stepped: true })).run).toBe('pause')
   })
 
@@ -409,15 +418,137 @@ describe('player.mediaStep (the media clock, one rule for Media and the effect f
   })
 })
 
+describe('player.mediaStep keeps slowed clips with the playhead (known issue: 0.5x ran ~80 ms behind)', () => {
+  const want = (o: Partial<Parameters<typeof mediaStep>[1]> = {}) => ({ at: 5, play: 5, fps: 30, rate: 1, layerRate: 1, wavBacked: false, stepped: false, ...o })
+  /** An element `frames` timeline frames behind `play` at the clip's `rate` (negative: ahead). */
+  const behind = (frames: number, rate: number, play = 5, nudge?: number) => ({ currentTime: play - (frames / 30) * rate, paused: false, ...(nudge ? { nudge } : {}) })
+
+  it('the lag seen in the app (3.2 frames at 0.5x, its own sound) is caught up by playing faster, not by a seek', () => {
+    const s = mediaStep(behind(3.2, 0.5), want({ layerRate: 0.5 }))
+    expect(s.seekTo).toBeNull()
+    // 0.107 s behind wants 10.7 % for a second: held to the largest nudge, 10 %.
+    expect(s.nudge).toBeCloseTo(1.1, 9)
+    expect(s.playbackRate).toBeCloseTo(0.55, 9)
+    // 5.3 frames at 0.25x (also seen) the same way.
+    const q = mediaStep(behind(5.3, 0.25), want({ layerRate: 0.25 }))
+    expect(q.seekTo).toBeNull()
+    expect(q.playbackRate).toBeCloseTo(0.275, 9)
+  })
+
+  it('media ahead of the playhead is slowed; within half a frame it plays at its rate', () => {
+    const s = mediaStep(behind(-1, 0.5), want({ layerRate: 0.5 }))
+    expect(s.nudge).toBeLessThan(1)
+    expect(s.nudge).toBeGreaterThanOrEqual(0.9)
+    expect(mediaStep(behind(0.4, 0.5), want({ layerRate: 0.5 }))).toMatchObject({ seekTo: null, nudge: 1, playbackRate: 0.5 })
+    expect(mediaStep(behind(-0.4, 0.5), want({ layerRate: 0.5 }))).toMatchObject({ seekTo: null, nudge: 1, playbackRate: 0.5 })
+  })
+
+  it('small nudges for small lags (at least 2 %), and one nudge is kept until it has caught up (one rate change each way)', () => {
+    // 0.6 frame behind: 2 %.
+    expect(mediaStep(behind(0.6, 0.5), want({ layerRate: 0.5 })).nudge).toBeCloseTo(1.02, 9)
+    // Under way at 5 % and still 0.3 frame behind: kept, though a fresh start would not nudge for so little.
+    expect(mediaStep(behind(0.3, 0.5, 5, 1.05), want({ layerRate: 0.5 })).nudge).toBe(1.05)
+    // Caught up (within 0.1 frame) or past: back to the clip's rate.
+    expect(mediaStep(behind(0.05, 0.5, 5, 1.05), want({ layerRate: 0.5 })).nudge).toBe(1)
+    expect(mediaStep(behind(-0.2, 0.5, 5, 1.05), want({ layerRate: 0.5 })).nudge).toBe(1)
+    // Falling further behind under way: the nudge grows, never shrinks while it runs.
+    expect(mediaStep(behind(2.4, 0.5, 5, 1.02), want({ layerRate: 0.5 })).nudge).toBeCloseTo(1.08, 9)
+  })
+
+  it('it is kept to where the clock is: `past` (the fraction of a frame the playhead drops) is not a lag', () => {
+    // The clock is 0.4 frame past the playhead's frame: media there is in step, media at `play` is 0.4 frame behind.
+    const at = { currentTime: 5 + (0.4 / 30) * 0.5, paused: false }
+    expect(mediaStep(at, want({ layerRate: 0.5, past: 0.4 })).nudge).toBe(1)
+    expect(mediaStep(behind(0.3, 0.5), want({ layerRate: 0.5, past: 0.4 })).nudge).toBeGreaterThan(1)
+    // A seek goes to where the clock is.
+    expect(mediaStep({ currentTime: 4, paused: false }, want({ past: 0.5 })).seekTo).toBeCloseTo(5 + 0.5 / 30 + 1e-5, 9)
+  })
+
+  it('framesPast: the fraction of a frame the transport clock is past a playhead frame, 0 off that frame', () => {
+    transportClock.pos = 150.4
+    expect(framesPast(150)).toBeCloseTo(0.4, 9)
+    expect(framesPast(149)).toBe(0)
+    expect(framesPast(151)).toBe(0)
+    transportClock.pos = 150
+    expect(framesPast(150)).toBe(0)
+  })
+
+  it('a seek starts afresh (no nudge), and a nudge never takes the rate outside 0.0625..16', () => {
+    expect(mediaStep({ currentTime: 4, paused: false, nudge: 1.1 }, want())).toMatchObject({ seekTo: 5 + 1e-5, nudge: 1, playbackRate: 1 })
+    expect(mediaStep(behind(0.8, 16), want({ layerRate: 16 }))).toMatchObject({ seekTo: null, playbackRate: 16 })
+    // At 16x it cannot play faster to catch up: past a frame behind it is re-seeked (a 16x clip started 2.3 frames late
+    // in the app and stayed so).
+    expect(mediaStep(behind(2.3, 16), want({ layerRate: 16 })).seekTo).toBeCloseTo(5 + 1e-5, 9)
+  })
+
+  /**
+   * Steady playback, one effect run per timeline frame (the Preview runs mediaStep when the playhead moves): the
+   * element plays at the rate it was given since the last run, and starts `start` frames behind (the app's startup).
+   * Returns the lag (timeline frames) at each run and the seeks.
+   */
+  function play(rateAt: (frame: number) => number, keyAt: (frame: number) => number, o: { start: number; frames: number; wavBacked?: boolean }) {
+    const fps = 30
+    const past = 0.25
+    let cur = keyAt(past) / fps - (o.start / fps) * rateAt(0)
+    let nudge = 1
+    let elRate = rateAt(0)
+    let seeks = 0
+    let changes = 0
+    const lags: number[] = []
+    for (let f = 0; f < o.frames; f++) {
+      const r = rateAt(f)
+      lags.push(((keyAt(f + past) / fps - cur) * fps) / r)
+      const s = mediaStep({ currentTime: cur, paused: false, nudge }, { at: Math.floor(keyAt(f)) / fps, play: keyAt(f) / fps, fps, rate: 1, layerRate: r, wavBacked: !!o.wavBacked, stepped: false, past })
+      if (s.seekTo !== null) {
+        seeks++
+        cur = s.seekTo
+      }
+      if (s.playbackRate !== elRate) changes++
+      nudge = s.nudge
+      elRate = s.playbackRate
+      // One timeline frame of wall time: the element runs at its rate (the clip's rate changes under it on a ramp).
+      cur += elRate / fps
+    }
+    return { lags, seeks, changes }
+  }
+  const settled = (lags: number[]) => Math.max(...lags.slice(60).map(Math.abs))
+
+  it('0.5x and 0.25x with their own sound: within one frame of the playhead after two seconds, no seek, few rate changes', () => {
+    for (const [rate, start] of [[0.5, 3.2], [0.25, 5.3]] as const) {
+      const r = play(() => rate, (f) => f * rate, { start, frames: 300 })
+      expect(r.seeks).toBe(0)
+      expect(settled(r.lags)).toBeLessThan(1)
+      // A nudge goes on and comes off; it does not hunt.
+      expect(r.changes).toBeLessThanOrEqual(4)
+    }
+  })
+
+  it('a ramp (its video muted, its sound the WAV) stays within one frame while its rate changes', () => {
+    // 0.25x to 1x over 240 frames, as the app's check clip: rate and key time from the map.
+    const map = { speed: { keys: [{ f: 0, v: 0.25 }, { f: 240, v: 1 }] }, from: 0, cut: 0 }
+    const rateAt = (f: number) => valueAt(map.speed, f)
+    let kt = 0
+    const keys = [0]
+    for (let f = 0; f < 400; f++) keys.push((kt += (rateAt(f) + rateAt(f + 1)) / 2))
+    const keyAt = (t: number) => {
+      const i = Math.floor(t)
+      return keys[i]! + (keys[i + 1]! - keys[i]!) * (t - i)
+    }
+    const r = play(rateAt, keyAt, { start: 1, frames: 390, wavBacked: true })
+    expect(r.seeks).toBe(0)
+    expect(settled(r.lags)).toBeLessThan(1)
+  })
+})
+
 describe('player.mediaStep above Chromium\'s 16x (known issue: it ran behind and re-seeked)', () => {
   const want = (o: Partial<Parameters<typeof mediaStep>[1]> = {}) => ({ at: 5, play: 5.01, fps: 30, rate: 1, layerRate: 1, wavBacked: false, stepped: false, ...o })
 
   it('above 16x the picture steps: seeked to the frame under the playhead, paused, without sound (a scrub)', () => {
     // A 4x clip at the transport's 8x is 32x.
     const s = mediaStep({ currentTime: 3, paused: false }, want({ rate: 8, layerRate: 4 }))
-    expect(s).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: 'pause', scrub: true })
+    expect(s).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: 'pause', nudge: 1, scrub: true })
     // On that frame already: left there.
-    expect(mediaStep({ currentTime: 5 + 1e-5, paused: true }, want({ rate: 1, layerRate: 20 }))).toEqual({ seekTo: null, playbackRate: 1, run: null, scrub: true })
+    expect(mediaStep({ currentTime: 5 + 1e-5, paused: true }, want({ rate: 1, layerRate: 20 }))).toEqual({ seekTo: null, playbackRate: 1, run: null, nudge: 1, scrub: true })
   })
 
   it('at 16x and below it plays as before, with its sound', () => {

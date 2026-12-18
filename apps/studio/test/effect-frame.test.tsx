@@ -188,7 +188,10 @@ describe('the effect frame', () => {
     expect(f0.clock).toEqual({ seek: l.playSec + SEEK_INTO_FRAME, rate: 0.5, play: true })
     rerender({ layer: layerOf(s, 21), rate: 1 })
     const [, f1] = frames(posted)
-    expect(f1).toMatchObject({ frame: 21, clock: { rate: 0.5, play: true } })
+    expect(f1).toMatchObject({ frame: 21, clock: { play: true } })
+    // The playhead moved a frame with no time passing: the video is a frame behind, caught up by a nudge (1/30 s
+    // behind: 1/30 faster), not a seek.
+    expect(f1.clock.rate).toBeCloseTo(0.5 * (1 + 1 / 30), 3)
     expect(f1.clock.seek).toBeUndefined()
     // The host says where its video really is: one that started late is behind, and is seeked to the clock again.
     answer(frame, { type: 'ovs:host-drawn', frame: 21, time: 0.7, picture: { w: 960, h: 540 }, mediaTime: 0.05 })

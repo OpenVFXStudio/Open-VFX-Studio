@@ -29,7 +29,7 @@ import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, 
 import { useStudio } from '../store'
 import gradeFrag from './grade.frag?raw'
 import { gradeUniforms } from './GradedMedia'
-import { effectCrop, effectTiming, followLinked, MAX_EFFECT_HOSTS, mediaStep, placeStyle, shownPicture, videoClocks, type Picture, type PlayerLayer } from './player'
+import { effectCrop, effectTiming, followLinked, framesPast, MAX_EFFECT_HOSTS, mediaStep, placeStyle, shownPicture, videoClocks, type Picture, type PlayerLayer } from './player'
 
 export { MAX_EFFECT_HOSTS }
 
@@ -248,6 +248,8 @@ export type EffectFrameProps = {
   /** The stage's width in CSS pixels: the W×H host is drawn to fit it. */
   stageW: number
   fps: number
+  /** The playhead the layer was worked out at (its host's video is kept to where the transport's clock is). */
+  frame?: number
   /** The transport's rate (0 paused). */
   rate: number
   /** On standby: loaded and drawn at the frame it shows first, not shown. */
@@ -459,7 +461,8 @@ export function EffectFrame(props: EffectFrameProps) {
   )
 }
 
-type Clock = { t: number; wall: number; rate: number; paused: boolean }
+/** The host video's clock as steered: `nudge` is the rate nudge it plays with (`mediaStep`), 1 for none. */
+type Clock = { t: number; wall: number; rate: number; paused: boolean; nudge: number }
 
 const pictureReady = (el: HTMLVideoElement | HTMLImageElement): boolean =>
   el instanceof HTMLVideoElement ? el.readyState >= 2 && el.videoWidth > 0 : el.complete && el.naturalWidth > 0
@@ -478,6 +481,7 @@ function HostFrame({
   H,
   stageW,
   fps,
+  frame,
   rate,
   hidden = false,
   mediaEl = null,
@@ -515,7 +519,7 @@ function HostFrame({
   /** The values last posted. */
   const sent = useRef<string | null>(null)
   /** The host video's clock as the studio has steered it (its time while paused; while playing, from when it was set). */
-  const clock = useRef<Clock>({ t: 0, wall: 0, rate: 1, paused: true })
+  const clock = useRef<Clock>({ t: 0, wall: 0, rate: 1, paused: true, nudge: 1 })
   /** The frames posted since the last seek: a drawn frame of one of them says where the video is now (one drawn before
    *  the seek landed says where it was). */
   const sinceSeek = useRef(new Set<number>())
@@ -536,8 +540,8 @@ function HostFrame({
   const [failed, setFailed] = useState(false)
   const [picture, setPicture] = useState<Picture | null>(null)
   const [error, setError] = useState<{ effect: number | null; message: string } | null>(null)
-  const latest = useRef({ layer, rate, hidden, mediaEl, retiring, onDrawn, onBroken })
-  latest.current = { layer, rate, hidden, mediaEl, retiring, onDrawn, onBroken }
+  const latest = useRef({ layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken })
+  latest.current = { layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken }
 
   const settle = () => {
     if (inflight.current) clearTimeout(inflight.current)
@@ -589,7 +593,7 @@ function HostFrame({
   pump.current = () => {
     const win = ref.current?.contentWindow
     if (!win || !ready.current || !alive.current || latest.current.retiring) return
-    const { layer: l, rate: r, hidden: off, mediaEl: el } = latest.current
+    const { layer: l, frame: at, rate: r, hidden: off, mediaEl: el } = latest.current
     let playing = r > 0 && !off
     const grade = l.graded ? gradeUniforms(l.values) : undefined
     const meta = { frame: l.clipFrame, time: l.clipFrame / fps, sourceFrame: l.sourceFrame, props: run.map((i) => l.pageProps?.[i] ?? {}) }
@@ -610,8 +614,8 @@ function HostFrame({
       const now = performance.now()
       const cur = c.paused ? c.t : c.t + ((now - c.wall) / 1000) * c.rate
       const step = mediaStep(
-        { currentTime: cur, paused: c.paused },
-        { at: t.at, play: t.play, fps, rate: playing ? r : 0, layerRate: l.type === 'video' ? l.rate : 1, wavBacked: l.type === 'video' && !!l.speed?.wav, stepped: t.stepped },
+        { currentTime: cur, paused: c.paused, nudge: c.nudge },
+        { at: t.at, play: t.play, past: playing && at !== undefined ? framesPast(at) : 0, fps, rate: playing ? r : 0, layerRate: l.type === 'video' ? l.rate : 1, wavBacked: l.type === 'video' && !!l.speed?.wav, stepped: t.stepped },
       )
       // Above 16x its video steps as a paused one does: a frame at a time, each drawn before the next.
       if (step.scrub) playing = false
@@ -627,7 +631,7 @@ function HostFrame({
       if (playing) {
         if (key === sent.current && seekTo === null && step.run === null && step.playbackRate === c.rate) return
         post({ clock: { ...seek, rate: step.playbackRate, play: true } }, false)
-        clock.current = { t: seekTo ?? cur, wall: now, rate: step.playbackRate, paused: false }
+        clock.current = { t: seekTo ?? cur, wall: now, rate: step.playbackRate, paused: false, nudge: step.nudge }
         sent.current = key
         settle()
         return
@@ -635,7 +639,7 @@ function HostFrame({
       if (inflight.current) return
       if (key === sent.current && seekTo === null && step.run === null) return
       post({ clock: { ...seek, rate: 1, play: false } }, true)
-      clock.current = { t: seekTo ?? cur, wall: now, rate: 1, paused: true }
+      clock.current = { t: seekTo ?? cur, wall: now, rate: 1, paused: true, nudge: 1 }
       sent.current = key
       wait()
       return
@@ -828,7 +832,7 @@ function HostFrame({
               loaded.current = true
               ready.current = false
               sent.current = null
-              clock.current = { t: 0, wall: 0, rate: 1, paused: true }
+              clock.current = { t: 0, wall: 0, rate: 1, paused: true, nudge: 1 }
               sinceSeek.current = new Set()
               pic.current.sent = -1
               settle()

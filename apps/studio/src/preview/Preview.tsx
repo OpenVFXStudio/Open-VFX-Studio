@@ -12,7 +12,7 @@ import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
-import { effectStandby, followLinked, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { effectStandby, followLinked, framesPast, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
 
@@ -134,8 +134,10 @@ const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, 
  * media is kept to. `clock`: how its time is source time (a linked copy follows its original's). `stepped`: it never
  * plays, it is seeked to the frame under the playhead on every frame (a reversed clip with no reversed proxy).
  */
-function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, onError, onSize, onElement }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void; /** The element, for the clip's effect frame (null when it goes); a stable function. */ onElement?: OnElement }) {
+function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, onError, onSize, onElement }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; /** The playhead the layer was worked out at. */ frame: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void; /** The element, for the clip's effect frame (null when it goes); a stable function. */ onElement?: OnElement }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
+  /** The rate nudge it plays with (`mediaStep`), 1 for none. */
+  const nudge = useRef(1)
   useEffect(() => {
     const el = ref.current
     if (!onElement || !el || layer.type !== 'video') return
@@ -155,8 +157,13 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    // The player model's clock: seek, rate, play or pause (`mediaStep`, shared with the effect frame).
-    const step = mediaStep(el, { at, play, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped })
+    // The player model's clock: seek, rate (nudged to keep up), play or pause (`mediaStep`, shared with the effect
+    // frame), kept to where the transport's clock is.
+    const step = mediaStep(
+      { currentTime: el.currentTime, paused: el.paused, nudge: nudge.current },
+      { at, play, past: rate > 0 ? framesPast(frame) : 0, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped },
+    )
+    nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
     // The clip's own volume, times how loud the user wants the preview (the transport's volume control).
     el.volume = layer.volume * previewVolume
@@ -297,7 +304,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
  * plays its reversed proxy forward once the core has made it; until then, when it cannot be made, and always when it
  * is masked (no reversed masked proxy), it shows the frame under the playhead.
  */
-function VideoLayer({ layer, mt, W, H, fps, rate, effect }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; fps: number; rate: number; effect?: EffectSlot }) {
+function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; frame: number; fps: number; rate: number; effect?: EffectSlot }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
@@ -315,7 +322,7 @@ function VideoLayer({ layer, mt, W, H, fps, rate, effect }: { layer: Extract<Pla
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
       <GradedMedia style={inner} enabled={!!layer.graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} at={at} play={play} fps={fps} rate={rate} clock={clock} stepped={stepped} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
+        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
       {/* A reversed clip shows the frame under the playhead until its reversed proxy is made: say so meanwhile. */}
@@ -325,11 +332,11 @@ function VideoLayer({ layer, mt, W, H, fps, rate, effect }: { layer: Extract<Pla
 }
 
 /** A sound layer: the clip's own file, or its speed WAV once the core has made it (nothing until then). */
-function AudioLayer({ layer, mt, fps, rate }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; fps: number; rate: number }) {
+function AudioLayer({ layer, mt, frame, fps, rate }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; frame: number; fps: number; rate: number }) {
   const sound = useSpeedMedia(speedRequest(layer), layer.speedSound?.version)
   const wav = sound.path
   if (layer.speedSound && !wav) return null
-  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} fps={fps} rate={rate} onError={wav ? sound.retry : undefined} />
+  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} onError={wav ? sound.retry : undefined} />
 }
 
 /**
@@ -479,8 +486,10 @@ export function Preview() {
   }, [layers, playhead, project, sequences, currentSequence])
 
   // Playback clock: the playhead advances in real time; J/K/L change the rate (negative = reverse, silent).
+  // The media clock reads where the transport is (`framesPast`): the playhead with the fraction of a frame it drops.
   useEffect(() => {
     if (Math.floor(pos.current) !== playhead) pos.current = playhead
+    transportClock.pos = pos.current
   }, [playhead])
   const end = useMemo(() => sequenceEnd(sequences.get(currentSequence ?? '')), [sequences, currentSequence])
   const fps = project?.fps ?? 30
@@ -499,6 +508,8 @@ export function Preview() {
         setRate(0)
         return
       }
+      // Before the playhead moves: the media of the frame it moves to is kept to this.
+      transportClock.pos = pos.current
       useStudio.getState().setPlayhead(Math.floor(pos.current))
       raf = requestAnimationFrame(tick)
     }
@@ -570,10 +581,10 @@ export function Preview() {
             layers.map((l) => {
               switch (l.type) {
                 case 'video':
-                  return <VideoLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} fps={fps} rate={rate} effect={slotOf(l.itemId)} />
+                  return <VideoLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} frame={playhead} fps={fps} rate={rate} effect={slotOf(l.itemId)} />
                 case 'audio':
                   // Its own key: a ramp's or a reversed clip's WAV plays beside its video, under the same item id.
-                  return <AudioLayer key={`${l.itemId}:sound`} layer={l} mt={mt} fps={fps} rate={rate} />
+                  return <AudioLayer key={`${l.itemId}:sound`} layer={l} mt={mt} frame={playhead} fps={fps} rate={rate} />
                 case 'image':
                   return <ImageLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
                 case 'scene':
@@ -595,7 +606,7 @@ export function Preview() {
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
-              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
+              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
             ))}
           {/* The effect frames' badges, one list so several clips' badges never cover each other. */}
           <div ref={setBadges} className="effect-badges" />
