@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { withSpeed } from '@ovs/project/timemap'
-import type { Keyed } from '@ovs/project/keys'
+import { valueAt, type Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
-import { effectCrop, effectStandby, layersAt, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { effectCrop, effectStandby, effectTiming, layersAt, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -501,5 +501,98 @@ describe('page effects in the player model (stage 3)', () => {
     expect(effectStandby(110, s).map((l) => l.itemId)).toEqual(['clipA'])
     expect(effectStandby(200, s)).toEqual([])
     expect(MAX_EFFECT_HOSTS).toBe(6)
+  })
+
+  it('the effect clip just behind the playhead stays on standby too, at its last frame (as scenes)', () => {
+    const s = paged()
+    const a = s.sequences.get(s.currentSequence!)!.tracks[0]!.items[0] as any
+    a.effects = [page({ id: 'fx2' })]
+    a.out = 60 // clipA covers frames 0..59
+    // At 105: clipB is on screen; clipA ended 46 frames ago, in the window: kept at its last frame.
+    const st = effectStandby(105, s)
+    expect(st.map((l) => [l.itemId, (l as any).clipFrame])).toEqual([['clipA', 59]])
+  })
+
+  it('sourceFrame is the key time the page props are read at, on a clip cut inside its speed map', () => {
+    // A 0.5x clip whose map starts 20 speed frames in (`speedCut`, as after a split): the page setting and the
+    // transform carry the same keys, so both read at one key time.
+    const keys = { keys: [{ f: 0, v: 0 }, { f: 200, v: 100 }] }
+    const s = paged((c) => {
+      Object.assign(c, withSpeed(c, 0.5, null))
+      c.speedCut = 20
+      c.transform = { ...c.transform, x: keys }
+      c.effects[1].settings = { amount: keys }
+    })
+    for (const f of [100, 113, 160]) {
+      const v = vid(layersAt(f, s))
+      expect(v.pageProps![0]!.amount).toBeCloseTo(valueAt(keys, v.sourceFrame), 9)
+      expect(v.values.x).toBeCloseTo(v.pageProps![0]!.amount as number, 9)
+    }
+    const uncut = paged((c) => Object.assign(c, withSpeed(c, 0.5, null)))
+    expect(vid(layersAt(100, s)).sourceFrame).not.toBe(vid(layersAt(100, uncut)).sourceFrame)
+  })
+
+  it('a reversed masked clip goes by bitmaps even once its masked proxy is known (that proxy runs forward)', () => {
+    maskedReady.clear()
+    const s = paged((c) => {
+      Object.assign(c, withSpeed(c, -1, null))
+      c.mask = { asset: 'kb', invert: false, feather: 0, grow: 0 }
+    })
+    s.project!.assets.kb = { ...s.project!.assets.b!, id: 'kb', path: 'generated/j/mask.mkv', proxy: null, hasAudio: false, role: 'mask', of: 'b', maskFromSec: 0, maskToSec: 20 }
+    const v = vid(layersAt(110, s))
+    maskedReady.set(maskRequest(v), 'cache/vfx/masked.webm')
+    expect(vid(layersAt(111, s)).effectSource).toEqual({ kind: 'bitmap' })
+    maskedReady.clear()
+  })
+})
+
+describe('media timing (one rule for the clip element and the effect host video)', () => {
+  const at = (s: LayerSource, f: number, id = 'clipB') => layersAt(f, s).find((l) => l.itemId === id && l.type === 'video') as Extract<PlayerLayer, { type: 'video' }>
+  const withClip = (edit: (c: any) => void): LayerSource => {
+    const f = buildFixture()
+    const seqs = structuredClone(f.sequences)
+    const t = seqs.get(f.seqId)!.tracks[1]!
+    const c = structuredClone(t.items[0]) as any
+    edit(c)
+    t.items[0] = c
+    return { project: structuredClone(f.project), sequences: seqs, currentSequence: f.seqId }
+  }
+
+  it('plain, masked (shifted), reversed (counted back from the last frame) and stepped', () => {
+    const plain = at(src, 150)
+    expect(mediaTiming(plain, 'asset', 30)).toEqual({ at: plain.mediaSec, play: plain.playSec, clock: { base: 0, sign: 1 }, stepped: false })
+    const masked = { ...plain, mask: { assetId: 'k', invert: false, feather: 0, grow: 0, fromSec: 2, toSec: 20 } } as any
+    expect(mediaTiming(masked, 'masked', 30)).toEqual({ at: plain.mediaSec - 2, play: plain.playSec - 2, clock: { base: 2, sign: 1 }, stepped: false })
+    // Without its masked proxy yet, a masked clip plays the asset at its own time.
+    expect(mediaTiming(masked, 'asset', 30).clock).toEqual({ base: 0, sign: 1 })
+    const rev = at(withClip((c) => Object.assign(c, withSpeed(c, -1, null))), 110)
+    expect(mediaTiming(rev, 'reversed', 30)).toEqual({ at: rev.mediaSec, play: rev.playSec, clock: { base: (rev.speed!.out - 1) / 30, sign: -1 }, stepped: false })
+    // No reversed proxy (yet): the asset, seeked to the source frame on every frame.
+    expect(mediaTiming(rev, 'asset', 30)).toEqual({ at: rev.speed!.sourceSec, play: rev.playSec, clock: { base: 0, sign: 1 }, stepped: true })
+  })
+
+  it("the effect host's video follows the file its effect source names", () => {
+    speedReady.clear()
+    const s = withClip((c) => {
+      Object.assign(c, withSpeed(c, -1, null))
+      c.effects = [{ id: 'fx', effect: 'effects/x.html', on: true, settings: {} }]
+    })
+    const v = at(s, 110)
+    expect(effectTiming(v, 30)).toBeNull() // bitmaps: the studio's own element is seeked
+    speedReady.set(speedKey(speedRequest(v)!, v.speed!.version), 'cache/speed/rev.mp4')
+    const r = at(s, 111)
+    expect(effectTiming(r, 30)).toEqual(mediaTiming(r, 'reversed', 30))
+    speedReady.clear()
+  })
+
+  it('made media is a version the preview memo listens to', () => {
+    const before = madeMedia()
+    let told = 0
+    const off = onMadeMedia(() => told++)
+    madeMediaChanged()
+    off()
+    madeMediaChanged()
+    expect(madeMedia()).toBe(before + 2)
+    expect(told).toBe(1)
   })
 })

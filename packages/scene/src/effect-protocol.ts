@@ -173,12 +173,17 @@ export interface HostReady {
   type: 'ovs:host-ready'
 }
 
-/** Host → studio: a frame is shown; `picture` is the source picture's own size (for the effect crop). */
+/**
+ * Host → studio: a frame is shown; `picture` is the source picture's own size (for the effect crop); in video mode
+ * `mediaTime` is where the video is (its `currentTime` once drawn), so the studio keeps it to the clock as it keeps the
+ * clip's own element (a video that started late, or stalled, runs behind).
+ */
 export interface HostDrawn {
   type: 'ovs:host-drawn'
   frame: number
   time: number
   picture: { w: number; h: number }
+  mediaTime?: number
 }
 
 /** Host → studio, once per failure: `effect` the index of the failing effect (it shows its input), null the host. */

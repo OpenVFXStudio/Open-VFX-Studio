@@ -621,8 +621,20 @@ describe('video mode', () => {
     expect(h.of('ovs:host-drawn')).toHaveLength(0)
     v.dispatchEvent(new h.w.Event('seeked'))
     await h.until(() => h.of('ovs:host-drawn').length > 0)
-    expect(h.of('ovs:host-drawn')).toEqual([{ type: 'ovs:host-drawn', frame: 5, time: 0.5, picture: { w: 1080, h: 1920 } }])
+    // The video's own time comes back with the frame: the studio keeps the video to its clock with it.
+    expect(h.of('ovs:host-drawn')).toEqual([{ type: 'ovs:host-drawn', frame: 5, time: 0.5, picture: { w: 1080, h: 1920 }, mediaTime: 0.5 }])
     expect(h.ops).toContainEqual(['p0', 'load', 'video', 1080, 1920])
+  })
+
+  it("a playing video's drawn frames say where the video is (a video that started late is behind its clock)", async () => {
+    const { h, v } = await ready()
+    has(v, 640, 360)
+    h.post('parent', hostFrame(1, { clock: { seek: 2, rate: 1, play: true } }))
+    await sleep(20)
+    v._ct = 1.75
+    v._vfc()
+    await h.until(() => h.of('ovs:host-drawn').length > 0)
+    expect(h.of('ovs:host-drawn')[0].mediaTime).toBe(1.75)
   })
 
   it('a frame wanted before the video has loaded is drawn once it has, with the latest values', async () => {

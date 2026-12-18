@@ -39,6 +39,9 @@ importers:
       '@ovs/project':
         specifier: workspace:*
         version: link:../../packages/project
+      '@ovs/scene':
+        specifier: workspace:*
+        version: link:../../packages/scene
       react:
         specifier: ^18.3.1
         version: 18.3.1

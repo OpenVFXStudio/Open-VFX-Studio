@@ -1599,6 +1599,14 @@ export const en = {
     preparingMask: 'Preparing mask…',
     /** A reversed clip while its reversed preview is made (until then it shows the frame under the playhead). */
     preparingReverse: 'Preparing reverse…',
+    /** A clip with page effects while its effect host and pages load (the clip's own picture shows meanwhile). */
+    loadingEffect: 'Loading effect…',
+    /** A page effect that failed in the preview: it is skipped (its input passes through); the message is the tooltip. */
+    effectFailed: (title: string) => `Effect failed: ${title}`,
+    /** The effect host itself cannot draw (no WebGL, its context lost twice): the clip shows without its effects. */
+    effectsUnavailable: 'Effects cannot be shown here',
+    /** Why (the badge's tooltip) when the effect host stopped answering: a page that never finishes a frame. */
+    effectHung: 'The effects stopped answering: one of them may never finish drawing a frame.',
     play: 'Play',
     pause: 'Pause',
     playback: 'Playback',

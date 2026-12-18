@@ -515,7 +515,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
       if (disposed) return
       starved = r.ok === 'nothing'
       if (r.ok === true) {
-        const drawn: HostDrawn = { type: 'ovs:host-drawn', frame: w.meta.frame, time: w.meta.time, picture: r.picture }
+        const drawn: HostDrawn = { type: 'ovs:host-drawn', frame: w.meta.frame, time: w.meta.time, picture: r.picture, ...(video ? { mediaTime: video.currentTime } : {}) }
         parent.postMessage(drawn, '*')
       }
     } catch (err) {

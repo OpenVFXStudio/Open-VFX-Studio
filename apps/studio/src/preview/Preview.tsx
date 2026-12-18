@@ -1,7 +1,7 @@
 // Live preview: stacks DOM layers for the frame under the playhead (proxy <video>s, scene iframes, captions),
 // plays/pauses with the store playhead as the clock, and hosts the draw-and-comment overlay.
 // It is a preview, not the render: the final export may differ (spec).
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
@@ -11,7 +11,8 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { followLinked, layersAt, maskedReady, maskRequest, mediaStep, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type Picture, type PlayerLayer } from './player'
+import { EffectFrame, pickEffectHosts, type EffectLayer } from './EffectFrame'
+import { effectStandby, followLinked, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type Clock, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
 
@@ -25,9 +26,6 @@ function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = 
   return { box: { ...box, zIndex: l.z, pointerEvents: 'none' }, inner }
 }
 
-/** How an element's time is source time: `base + sign * currentTime` (a masked proxy is shifted; a reversed proxy runs
- *  backwards from the range's last frame). */
-type Clock = { base: number; sign: 1 | -1 }
 /** Playing video elements by item id, so a linked copy can follow its original's clock. */
 const videoEls = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
 
@@ -52,6 +50,7 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
           if (!live) return
           if (r.state === 'ready') {
             maskedReady.set(q, r.path)
+            madeMediaChanged()
             setPath(r.path)
           } else timer = setTimeout(ask, 1000)
         })
@@ -104,6 +103,7 @@ function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { ret
           if (!live) return
           if (r.state === 'ready' && r.path) {
             speedReady.set(key, r.path)
+            madeMediaChanged()
             setMedia({ path: r.path, state: 'ready' })
           } else if (r.state === 'making') {
             if (job && r.job && r.job !== job) return without()
@@ -121,6 +121,7 @@ function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { ret
   }, [key, attempt])
   const retry = useCallback(() => {
     speedReady.delete(key)
+    madeMediaChanged()
     setAttempt((a) => a + 1)
   }, [key])
   return { ...media, retry }
@@ -135,8 +136,14 @@ const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, 
  * media is kept to. `clock`: how its time is source time (a linked copy follows its original's). `stepped`: it never
  * plays, it is seeked to the frame under the playhead on every frame (a reversed clip with no reversed proxy).
  */
-function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, onError, onSize }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void }) {
+function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, onError, onSize, onElement }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void; /** The element, for the clip's effect frame (null when it goes); a stable function. */ onElement?: OnElement }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!onElement || !el || layer.type !== 'video') return
+    onElement(layer.itemId, el)
+    return () => onElement(layer.itemId, null)
+  }, [onElement, layer.itemId, layer.type])
   const previewVolume = usePreviewPrefs((s) => s.volume)
   const previewMuted = usePreviewPrefs((s) => s.muted)
   useEffect(() => {
@@ -175,6 +182,15 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
   if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" onError={onError} />
   return <video ref={ref} src={url} preload="auto" playsInline onError={onError} onLoadedMetadata={(e) => onSize?.(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
 }
+
+/** Tells the preview a clip's own element (its effect frame's pictures, in bitmap mode); null when it goes. */
+type OnElement = (itemId: string, el: HTMLVideoElement | HTMLImageElement | null) => void
+/** A clip whose effect frame is mounted: whether the frame shows it (its own picture hides then) and where its element
+ *  goes. */
+type EffectSlot = { shown: boolean; onElement: OnElement }
+/** A clip's own box while its effect frame shows it: still there (sound, clock, a linked copy's sync, the pictures a
+ *  bitmap host takes), not seen. */
+const UNSEEN: CSSProperties = { opacity: 0 }
 
 /** How long the playhead must rest after going back before a forward-only scene page is opened again. */
 const BACK_SETTLE_MS = 150
@@ -283,7 +299,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
  * plays its reversed proxy forward once the core has made it; until then, when it cannot be made, and always when it
  * is masked (no reversed masked proxy), it shows the frame under the playhead.
  */
-function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; fps: number; rate: number }) {
+function VideoLayer({ layer, mt, W, H, fps, rate, effect }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; fps: number; rate: number; effect?: EffectSlot }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
@@ -291,21 +307,17 @@ function VideoLayer({ layer, mt, W, H, fps, rate }: { layer: Extract<PlayerLayer
   const reversed = proxy.path
   const file = reversed ?? path
   const url = file ? mediaUrl(file, mt) : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
-  const shift = !reversed && path && layer.mask ? layer.mask.fromSec : 0
-  // The reversed proxy counts its own time (mediaSec); without it a reversed clip seeks to its source frame.
-  const at = reversed ? layer.mediaSec : (reverse ? reverse.sourceSec : layer.mediaSec) - shift
-  const play = reversed ? layer.playSec : layer.playSec - shift
-  // Source time is the reversed proxy's time counted back from the range's last frame.
-  const base = reversed && reverse ? (reverse.out - 1) / fps : shift
-  const sign = reversed ? -1 : 1
+  // Where its element is kept, by the file it plays (the player model's rule, shared with the effect host's video).
+  const { at, play, clock, stepped } = mediaTiming(layer, reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
   return (
-    <div style={box}>
-      {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). */}
-      <GradedMedia style={inner} enabled={!!layer.graded} values={layer.values} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} at={at} play={play} fps={fps} rate={rate} clock={{ base, sign }} stepped={!!reverse && !reversed} onError={reversed ? proxy.retry : undefined} onSize={setMedia} />
+    <div style={effect?.shown ? { ...box, ...UNSEEN } : box}>
+      {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
+          grades a clip it shows itself. */}
+      <GradedMedia style={inner} enabled={!!layer.graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+        <Media layer={layer} url={url} at={at} play={play} fps={fps} rate={rate} clock={clock} stepped={stepped} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
       {/* A reversed clip shows the frame under the playhead until its reversed proxy is made: say so meanwhile. */}
@@ -361,17 +373,26 @@ function BlurLayer({ layer, W, stageW }: { layer: Extract<PlayerLayer, { type: '
 }
 
 /** An image layer; a masked one shows its masked preview (a one-second transparent video made by the core). */
-function ImageLayer({ layer, mt, W, H }: { layer: Extract<PlayerLayer, { type: 'image' }>; mt: string; W: number; H: number }) {
+function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, { type: 'image' }>; mt: string; W: number; H: number; effect?: EffectSlot }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
+  const wrap = useRef<HTMLDivElement>(null)
+  const onElement = effect?.onElement
+  // Its picture element (the image, or its masked preview), for its effect frame.
+  useEffect(() => {
+    const el = wrap.current?.querySelector('video, img') as HTMLVideoElement | HTMLImageElement | null
+    if (!onElement || !el) return
+    onElement(layer.itemId, el)
+    return () => onElement(layer.itemId, null)
+  }, [onElement, layer.itemId, path])
   // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
   const url = path ? mediaUrl(path, mt) : assetUrl(layer.assetId, layer.variant, mt)
   return (
-    <div style={box}>
+    <div ref={wrap} style={effect?.shown ? { ...box, ...UNSEEN } : box}>
       {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
-      <GradedMedia style={inner} enabled={!!layer.graded} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={!!layer.graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
         {path ? (
           <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
@@ -414,7 +435,35 @@ export function Preview() {
     return () => ro.disconnect()
   }, [hasProject])
 
-  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence }), [playhead, project, sequences, currentSequence])
+  // Made media (a masked or reversed proxy that became ready) changes where an effect frame reads its picture.
+  const made = useSyncExternalStore(onMadeMedia, madeMedia)
+  // `made` is read through the maps layersAt looks in.
+  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence }), [playhead, project, sequences, currentSequence, made])
+  // Effect frames (clips with page effects) on screen and on standby, within the context budget, in one list in a
+  // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
+  const onScreenFx = useMemo(() => layers.filter((l): l is EffectLayer => (l.type === 'video' || l.type === 'image') && !!l.pages), [layers])
+  const standbyFx = useMemo(() => effectStandby(playhead, { project, sequences, currentSequence }) as EffectLayer[], [playhead, project, sequences, currentSequence, made])
+  const effects = useMemo(() => {
+    const ids = pickEffectHosts(onScreenFx.map((l) => l.itemId), standbyFx.map((l) => l.itemId))
+    const on = onScreenFx.filter((l) => ids.includes(l.itemId)).map((l) => ({ l, hidden: false }))
+    const off = standbyFx.filter((l) => ids.includes(l.itemId) && !on.some((o) => o.l.itemId === l.itemId)).map((l) => ({ l, hidden: true }))
+    return [...on, ...off].sort((a, b) => (a.l.itemId < b.l.itemId ? -1 : a.l.itemId > b.l.itemId ? 1 : 0))
+  }, [onScreenFx, standbyFx])
+  const [fxEls, setFxEls] = useState<Record<string, HTMLVideoElement | HTMLImageElement>>({})
+  const [fxShown, setFxShown] = useState<Record<string, boolean>>({})
+  const onFxElement = useCallback<OnElement>((id, el) => {
+    setFxEls((old) => {
+      if (el ? old[id] === el : !(id in old)) return old
+      const next = { ...old }
+      if (el) next[id] = el
+      else delete next[id]
+      return next
+    })
+  }, [])
+  const onFxShown = useCallback((id: string, shown: boolean) => {
+    setFxShown((old) => (!!old[id] === shown ? old : { ...old, [id]: shown }))
+  }, [])
+  const slotOf = (id: string): EffectSlot | undefined => (effects.some((e) => !e.hidden && e.l.itemId === id) ? { shown: !!fxShown[id], onElement: onFxElement } : undefined)
   // Scene frames on screen and on standby (loaded, hidden) in one list in a fixed order: an iframe that moves in the
   // page reloads, so a scene keeps its place when it comes on screen. Stacking is by z-index.
   const scenes = useMemo(() => {
@@ -515,12 +564,12 @@ export function Preview() {
             layers.map((l) => {
               switch (l.type) {
                 case 'video':
-                  return <VideoLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} fps={fps} rate={rate} />
+                  return <VideoLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} fps={fps} rate={rate} effect={slotOf(l.itemId)} />
                 case 'audio':
                   // Its own key: a ramp's or a reversed clip's WAV plays beside its video, under the same item id.
                   return <AudioLayer key={`${l.itemId}:sound`} layer={l} mt={mt} fps={fps} rate={rate} />
                 case 'image':
-                  return <ImageLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} />
+                  return <ImageLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
@@ -537,6 +586,10 @@ export function Preview() {
             scenes.map(({ l, hidden }) => (
               // A new write of its file is a new frame (fresh page, fresh seek state).
               <SceneFrame key={`${l.itemId}:${sceneVersions[l.src] ?? ''}`} layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+            ))}
+          {mt &&
+            effects.map(({ l, hidden }) => (
+              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} />
             ))}
           <Overlay />
           <FoundBox />

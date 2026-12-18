@@ -32,6 +32,20 @@ export const LOOKS_EVENT = 'ovs:looks'
 export const TECHNIQUES_EVENT = 'ovs:techniques'
 /** Window event: the effects to choose from changed (an `effects` core event); whoever lists them reads them again. */
 export const EFFECTS_EVENT = 'ovs:effects'
+/** How long the files of one change to the effects (a folder effect's page, script and style written together) are
+ *  gathered before the preview reloads: one reload per effect, not one per file. */
+export const EFFECT_COALESCE_MS = 150
+
+/** The effect a file under `effects/` belongs to (`effects/<name>.html`, or the folder `effects/<name>` for any
+ *  file in it), or null for any other path. */
+export function effectOfFile(path: string): string | null {
+  const parts = path.split('/')
+  if (parts[0] !== 'effects' || parts.length < 2 || !parts[1]) return null
+  return parts.slice(0, 2).join('/')
+}
+/** Effect changes not yet told (effect → its newest file version), and the timer that tells them. */
+let effectChanges: Record<string, string> = {}
+let effectTimer: ReturnType<typeof setTimeout> | null = null
 /** The codes of a download Hugging Face refused for want of the account (connect, connect again, accept the terms,
  *  a token that cannot read gated models): connecting makes those answers stale. */
 export const ACCOUNT_REFUSALS = ['NeedsAccount', 'AcceptTerms', 'NoGatedAccess']
@@ -380,6 +394,9 @@ export interface StudioState {
   loadDeveloper(): Promise<void>
   /** The latest write of each scene file (`scenes/…`), so the preview reloads a scene written again. */
   sceneVersions: Record<string, string>
+  /** The latest change of each effect page (`effects/x.html`, or a folder effect `effects/x` for any of its files),
+   *  so a preview running it reloads it. */
+  effectVersions: Record<string, string>
   load(): Promise<void>
   applyLocal(ops: Op[]): Promise<void>
   handleEvent(e: CoreEvent): void
@@ -724,6 +741,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       control: NO_CONTROL,
       agentWork: NO_AGENT_WORK,
       sceneVersions: {},
+      effectVersions: {},
       developer: null,
       recording: null,
       recorderAvailable: false,
@@ -895,8 +913,19 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             // An effect page was written or copied in, an effect kept or removed: whoever lists them reads again.
             window.dispatchEvent(new Event(EFFECTS_EVENT))
             return
-          case 'effect':
-            return // the effect preview (stage 3, Task 13) reloads the effect it runs
+          case 'effect': {
+            // A preview running the effect reloads it once for a burst of its files (the watcher tells each file).
+            const effect = effectOfFile(e.path)
+            if (!effect) return
+            effectChanges[effect] = e.version
+            effectTimer ??= setTimeout(() => {
+              effectTimer = null
+              const changes = effectChanges
+              effectChanges = {}
+              set({ effectVersions: { ...get().effectVersions, ...changes } })
+            }, EFFECT_COALESCE_MS)
+            return
+          }
           case 'styles': {
             // Saved, edited, renamed, imported or removed (anyone): read again; whoever shows the styles follows the
             // store. An agent's change is told in a toast naming the style the event names (`style`, `what`), with

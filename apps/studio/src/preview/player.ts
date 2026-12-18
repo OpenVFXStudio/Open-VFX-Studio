@@ -143,6 +143,53 @@ export function mediaStep(
   }
 }
 
+/** How an element's time is source time: `base + sign * currentTime` (a masked proxy is shifted; a reversed proxy runs
+ *  backwards from the range's last frame). */
+export type Clock = { base: number; sign: 1 | -1 }
+
+/** Where a video layer's element is kept: `at` and `play` as `mediaStep` takes them, its `clock`, and `stepped`. */
+export type MediaTiming = { at: number; play: number; clock: Clock; stepped: boolean }
+
+/**
+ * The second of its file a video layer's element shows, for the file it plays: `asset` (the asset or its proxy),
+ * `masked` (the masked preview proxy, which starts at the mask's first second: shifted by it) or `reversed` (the
+ * reversed proxy, which counts its own time, `mediaSec`, back from the range's last frame). A reversed clip playing
+ * the asset (no reversed proxy yet, or masked) is `stepped`: seeked to its source frame on every frame, never played.
+ * One rule for the clip's own <video> (Preview's VideoLayer) and the effect host's video (`effectTiming`).
+ */
+export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'asset' | 'masked' | 'reversed', fps: number): MediaTiming {
+  const reverse = l.speed?.reverse ? l.speed : null
+  if (file === 'reversed' && reverse) return { at: l.mediaSec, play: l.playSec, clock: { base: (reverse.out - 1) / fps, sign: -1 }, stepped: false }
+  const shift = file === 'masked' && l.mask ? l.mask.fromSec : 0
+  return { at: (reverse ? reverse.sourceSec : l.mediaSec) - shift, play: l.playSec - shift, clock: { base: shift, sign: 1 }, stepped: !!reverse }
+}
+
+/**
+ * The timing of an effect host's own video (a page-effect layer whose `effectSource` is a file), by the file it names
+ * (`effectSourceOf`: a masked proxy, a reversed proxy or the asset's proxy); null when the host goes by bitmaps.
+ */
+export function effectTiming(l: PlayerLayer, fps: number): MediaTiming | null {
+  if (l.type !== 'video' || l.effectSource?.kind !== 'video') return null
+  return mediaTiming(l, l.mask ? 'masked' : l.speed?.reverse ? 'reversed' : 'asset', fps)
+}
+
+// The media the core has made (masked and reversed proxies, speed WAVs) as one version, so a layer's `effectSource`
+// follows a file that became ready while the playhead rests (Preview's memo listens).
+let made = 0
+const madeListeners = new Set<() => void>()
+/** The version of the made media: bumped whenever `maskedReady` or `speedReady` changes. */
+export const madeMedia = (): number => made
+/** Tells whoever listens that `maskedReady` or `speedReady` changed. */
+export function madeMediaChanged(): void {
+  made++
+  for (const l of [...madeListeners]) l()
+}
+/** Listens for made media (`useSyncExternalStore`); returns the way to stop. */
+export function onMadeMedia(listener: () => void): () => void {
+  madeListeners.add(listener)
+  return () => madeListeners.delete(listener)
+}
+
 /** Item id → the clip it is a linked copy of, and whether its sound is off, per sequence object. */
 const links = new WeakMap<Sequence, Map<string, { linkedTo?: string; silent: boolean }>>()
 function clipInfo(seq: Sequence | undefined, itemId: string): { linkedTo?: string; silent: boolean } | undefined {
@@ -217,11 +264,13 @@ export const speedReady = new Map<string, string>()
 export const speedKey = (request: string, version = ''): string => `${request}\n${version}`
 
 /** Where a page-effect layer's host reads its picture: the clip's reversed proxy once made (a reversed clip), its
- *  masked proxy once made (a masked clip), else the asset's proxy; bitmaps meanwhile, without one, and for images. */
+ *  masked proxy once made (a masked clip), else the asset's proxy; bitmaps meanwhile, without one, and for images. A
+ *  reversed masked clip goes by bitmaps: its masked proxy runs forward (the core makes it from the source as it is),
+ *  so the studio's own element, seeked frame by frame, has the picture. */
 function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, proxy: string | null): EffectSource {
   if (l.type === 'image') return { kind: 'bitmap' }
   let path: string | null | undefined
-  if (l.mask) path = maskedReady.get(maskRequest(l))
+  if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
   else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
   else path = proxy
   return path ? { kind: 'video', path } : { kind: 'bitmap' }
@@ -450,9 +499,10 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, vi
 export const MAX_EFFECT_HOSTS = 6
 
 /**
- * Clips with page effects ahead of the playhead in the resolved window, not on screen yet, nearest first, each at its
- * first frame there; at most `MAX_EFFECT_HOSTS`. The preview mounts their hosts hidden, as scenes keep standby pages,
- * so an effect shows at once when the playhead reaches it (loading a host and its pages takes a moment).
+ * Clips with page effects near the playhead in the resolved window that are not on screen, nearest first, each at the
+ * frame it will show first: its first frame when it is ahead, its last when it is behind (as `sceneStandby`); at most
+ * `MAX_EFFECT_HOSTS`. The preview mounts their hosts hidden, as scenes keep standby pages, so an effect shows at once
+ * when the playhead reaches it (loading a host and its pages takes a moment).
  */
 export function effectStandby(frame: number, src: LayerSource = useStudio.getState()): PlayerLayer[] {
   const { project, sequences, currentSequence } = src
@@ -463,14 +513,18 @@ export function effectStandby(frame: number, src: LayerSource = useStudio.getSta
   } catch {
     return []
   }
-  const out: PlayerLayer[] = []
+  const out: { l: PlayerLayer; gap: number }[] = []
   for (const l of all) {
     const s = l.source
-    if (!('file' in s) || l.kind !== 'video' || !l.pages || l.start <= frame) continue
-    const a = assetLayer(l, s, l.start, src, new Set())
-    if (a) out.push(a)
+    if (!('file' in s) || l.kind !== 'video' || !l.pages || (l.start <= frame && frame < l.end)) continue
+    const at = frame < l.start ? l.start : l.end - 1
+    const a = assetLayer(l, s, at, src, new Set())
+    if (a) out.push({ l: a, gap: Math.abs(at - frame) })
   }
-  return out.sort((a, b) => a.start - b.start).slice(0, MAX_EFFECT_HOSTS)
+  return out
+    .sort((a, b) => a.gap - b.gap)
+    .slice(0, MAX_EFFECT_HOSTS)
+    .map((o) => o.l)
 }
 
 /**
