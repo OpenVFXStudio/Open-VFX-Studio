@@ -25,7 +25,7 @@ import { useT } from '../i18n'
 import { assetName } from '../media'
 import { HUMAN, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
-import { ContextMenu, type MenuAt, type MenuItem } from '../ui/ContextMenu'
+import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
@@ -87,11 +87,10 @@ export function headerDefaults(specs: readonly SettingSpec[]): Record<string, Se
 }
 
 /** The project's effects that Add effect lists under In this project: not one whose header cannot be read (it cannot
- *  be added), and not a copy of a built-in or kept effect (the same name and header: using that one again reuses it). */
+ *  be added), and not an unchanged copy of a built-in or kept effect (`copyOf`: the core says so only while the bytes
+ *  are the same; that one is listed already, and using it again reuses the copy). An edited copy is listed. */
 export function projectChoices(c: EffectCatalog): EffectCard[] {
-  const same = (a: EffectCard, b: EffectCard) => a.name === b.name && a.title === b.title && JSON.stringify(a.settings) === JSON.stringify(b.settings)
-  const sources = [...c.builtin, ...c.kept]
-  return c.project.filter((p) => !p.error && !sources.some((s) => same(s, p)))
+  return c.project.filter((p) => !p.error && !p.copyOf)
 }
 
 export function EffectsList(p: EffectsListProps) {
@@ -263,10 +262,7 @@ export function EffectsList(p: EffectsListProps) {
           aria-haspopup="menu"
           aria-expanded={menu !== null}
           disabled={p.held}
-          onClick={() => {
-            const r = addRef.current!.getBoundingClientRect()
-            setMenu({ x: r.left, y: r.bottom + 4, back: addRef.current })
-          }}
+          onClick={() => setMenu(menuAtAnchor(addRef.current!))}
         >
           {m.add}
         </button>
@@ -309,6 +305,13 @@ export function EffectsList(p: EffectsListProps) {
                     if (!page) return
                     e.preventDefault()
                     openPageMenu({ x: e.clientX, y: e.clientY, back: e.currentTarget.querySelector<HTMLElement>('.fx-more') })
+                  }}
+                  // From the keyboard (Shift+F10, the menu key) on the card's handle, switch or buttons: at what has focus.
+                  onKeyDown={(e) => {
+                    if (!page || !isMenuKey(e)) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openPageMenu(menuAtElement(e.target as HTMLElement))
                   }}
                 >
                   <button
@@ -355,10 +358,7 @@ export function EffectsList(p: EffectsListProps) {
                       title={m.more(name)}
                       aria-haspopup="menu"
                       aria-expanded={pageMenu?.fx.id === fx.id}
-                      onClick={(e) => {
-                        const r = e.currentTarget.getBoundingClientRect()
-                        openPageMenu({ x: r.left, y: r.bottom + 4, back: e.currentTarget })
-                      }}
+                      onClick={(e) => openPageMenu(menuAtAnchor(e.currentTarget))}
                     >
                       <svg viewBox="0 0 16 16" aria-hidden="true">
                         <circle cx="3.5" cy="8" r="1.3" />

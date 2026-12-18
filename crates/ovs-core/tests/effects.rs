@@ -316,6 +316,45 @@ async fn a_kept_effect_is_used_in_another_project_with_the_same_bytes() {
     assert_eq!(r.status, 404, "{}", r.text());
 }
 
+/// The project card named `name` in the catalog now.
+async fn project_card(fx: &Fx, name: &str) -> Value {
+    named(&fx.catalog().await["project"], name).clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_copy_names_its_source_only_while_its_bytes_are_the_same() {
+    let fx = Fx::boot().await;
+    let dir = fx.project().await;
+    fx.use_effect("builtin:vignette").await;
+    fx.use_effect("builtin:grain").await;
+    assert_eq!(
+        project_card(&fx, "vignette").await["copyOf"],
+        "builtin:vignette"
+    );
+    assert_eq!(project_card(&fx, "grain").await["copyOf"], "builtin:grain");
+    // Edited in place, its header kept: no longer a copy.
+    let file = dir.join("effects").join("vignette.html");
+    std::fs::write(&file, format!("{VIGNETTE}<!-- edited -->\n")).unwrap();
+    let v = project_card(&fx, "vignette").await;
+    assert_eq!(v["title"], "Vignette", "the header is the same");
+    assert!(v.get("copyOf").is_none(), "{v}");
+    // A folder with one more file is not a copy either.
+    std::fs::write(dir.join("effects").join("grain").join("extra.js"), "x").unwrap();
+    assert!(project_card(&fx, "grain").await.get("copyOf").is_none());
+    // An effect kept from the project is the kept one's copy while unchanged.
+    let w = fx.write("물결", &page("Ripple")).await;
+    assert_eq!(w.status, 200, "{}", w.text());
+    assert!(project_card(&fx, "물결").await.get("copyOf").is_none());
+    let k = fx.keep("effects/물결.html", human()).await;
+    assert_eq!(
+        project_card(&fx, "물결").await["copyOf"],
+        format!("kept:{}", k["id"].as_str().unwrap())
+    );
+    // Built-in and kept cards are no copies.
+    let c = fx.catalog().await;
+    assert!(named(&c["builtin"], "vignette").get("copyOf").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_user_removes_a_kept_effect_and_its_id_is_never_given_again() {
     let fx = Fx::boot().await;

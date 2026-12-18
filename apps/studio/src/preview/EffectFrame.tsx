@@ -20,7 +20,7 @@
 // answer unanswered for HOST_HANG_MS (counted only while the window is shown) is taken for frozen: every host goes
 // down, the hosts running its set of pages stay down (badge) until that set changes, the others come back after
 // HOST_RESTART_MS in a fresh process.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { isPageEffect, type PageEffect } from '@ovs/project'
 import type { HostFrame, HostInit, HostToStudio } from '@ovs/scene/effect-protocol'
@@ -294,17 +294,23 @@ export function EffectFrame(props: EffectFrameProps) {
     restartHosts()
   }, [])
   /** The config of the host it runs now, if one runs: kept while the effects' headers are read again. */
-  const last = useRef<{ init: HostInit; key: string } | null>(null)
+  const last = useRef<{ init: HostInit; key: string; run: number[] } | null>(null)
   const source = layer.effectSource ?? { kind: 'bitmap' as const }
   // The asset's own proxy loads under its made height, as the clip's element does: a proxy made again is a new URL.
   const proxyV = layer.type === 'video' && source.kind === 'video' && source.path === layer.path && layer.version ? `&v=${enc(layer.version)}` : ''
   const sourceUrl = source.kind === 'video' ? fileUrl(source.path, mt) + proxyV : null
-  const titles = pages.map((p) => {
+  const allTitles = pages.map((p) => {
     const c = cards?.get(p.effect)
-    return (lang === 'ko' && c?.ko?.title) || c?.title || p.effect.split('/').pop() || p.effect
+    return (lang === 'ko' && c?.ko?.title) || c?.title || (p.effect.split('/').pop() ?? p.effect).replace(/\.html$/i, '')
   })
+  // A page the effects read for the effects as they are now does not have is not there: it is skipped (its input
+  // passes through) and said as a page that fails is said. The host runs the others; their props and the host's
+  // effect indices are theirs.
+  let run = pages.map((_, i) => i).filter((i) => !(cards && cardsFresh && !cards.has(pages[i]!.effect)))
+  const missing = pages.filter((_, i) => !run.includes(i))
   const badge = (text: string, title?: string, busy?: boolean) =>
     props.hidden ? null : <Badge text={text} title={title} busy={busy} z={layer.z} into={props.badges} />
+  const missingBadges = missing.map((p) => <Fragment key={p.id}>{badge(m.preview.effectFailed(allTitles[pages.indexOf(p)]!), m.preview.effectMissing(p.effect))}</Fragment>)
   // Down (blamed, or every host down for a restart): nothing runs, so nothing old may come back once it is up again.
   if (isBlamed) {
     last.current = null
@@ -317,7 +323,11 @@ export function EffectFrame(props: EffectFrameProps) {
 
   let init: HostInit
   let key: string
-  if (cards && cardsFresh) {
+  if (cards && cardsFresh && run.length === 0) {
+    // Nothing to run: the clip shows its own picture, and says why.
+    last.current = null
+    return <>{missingBadges}</>
+  } else if (cards && cardsFresh) {
     init = {
       type: 'ovs:host-init',
       config: {
@@ -325,21 +335,22 @@ export function EffectFrame(props: EffectFrameProps) {
         h: H,
         fps,
         input: source.kind,
-        effects: pages.map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect]), specs: cards.get(p.effect)?.settings ?? [] })),
+        effects: run.map((i) => pages[i]!).map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect]), specs: cards.get(p.effect)?.settings ?? [] })),
         ...(layer.graded ? { grade: { frag: gradeFrag } } : {}),
       },
       ...(sourceUrl ? { source: { url: sourceUrl } } : {}),
     }
     key = JSON.stringify([init.config.w, init.config.h, fps, init.config.input, init.config.effects, !!layer.graded, sourceUrl])
-    last.current = { init, key }
+    last.current = { init, key, run }
   } else if (last.current) {
     // The headers are being read again (an effect changed): the host that runs keeps what it ran until they are; a
     // failed read says so meanwhile.
-    ;({ init, key } = last.current)
+    ;({ init, key, run } = last.current)
   } else if (cardsError) {
     return badge(m.preview.effectsNotRead, cardsError)
   } else return badge(m.preview.loadingEffect, undefined, true)
-  const formPages = pages.map((p) => ({ path: p.effect, version: versions[p.effect] ?? '' }))
+  const titles = run.map((i) => allTitles[i]!)
+  const formPages = run.map((i) => pages[i]!).map((p) => ({ path: p.effect, version: versions[p.effect] ?? '' }))
   const onFailed = () => {
     // Failed as a whole and drew nothing since: one fresh try for what it runs.
     if (retried.get(layer.itemId) === key) return
@@ -348,7 +359,8 @@ export function EffectFrame(props: EffectFrameProps) {
   }
   return (
     <>
-      <HostFrame key={`${key}#${restarts}#${attempt}`} {...props} init={init} set={set} titles={titles} formPages={formPages} onHung={onHung} onFailed={onFailed} />
+      <HostFrame key={`${key}#${restarts}#${attempt}`} {...props} init={init} set={set} titles={titles} formPages={formPages} run={run} onHung={onHung} onFailed={onFailed} />
+      {missingBadges}
       {cardsError && !cardsFresh && badge(m.preview.effectsNotRead, cardsError)}
     </>
   )
@@ -366,6 +378,7 @@ function HostFrame({
   set,
   titles,
   formPages,
+  run,
   layer,
   mt,
   W,
@@ -379,7 +392,16 @@ function HostFrame({
   onHung,
   onFailed,
   badges,
-}: EffectFrameProps & { init: HostInit; set: string; titles: string[]; formPages: { path: string; version: string }[]; onHung: (loaded: boolean, set: string) => void; onFailed: () => void }) {
+}: EffectFrameProps & {
+  init: HostInit
+  set: string
+  titles: string[]
+  formPages: { path: string; version: string }[]
+  /** The indices (into the layer's pages) of the pages the host runs: each frame's props are theirs. */
+  run: number[]
+  onHung: (loaded: boolean, set: string) => void
+  onFailed: () => void
+}) {
   const m = useT()
   const ref = useRef<HTMLIFrameElement>(null)
   const ready = useRef(false)
@@ -465,7 +487,7 @@ function HostFrame({
     const { layer: l, rate: r, hidden: off, mediaEl: el } = latest.current
     const playing = r > 0 && !off
     const grade = l.graded ? gradeUniforms(l.values) : undefined
-    const meta = { frame: l.clipFrame, time: l.clipFrame / fps, sourceFrame: l.sourceFrame, props: l.pageProps ?? [] }
+    const meta = { frame: l.clipFrame, time: l.clipFrame / fps, sourceFrame: l.sourceFrame, props: run.map((i) => l.pageProps?.[i] ?? {}) }
     const key = JSON.stringify([meta.frame, meta.sourceFrame, meta.props, grade && [grade.uExposure, grade.uContrast, grade.uSaturation, grade.uTemperature, grade.uVibrance, [...grade.uWashColor], [...grade.uWashAmount], grade.uWashes]])
     /** `must`: the host answers this one (a drawn frame or an error); a playing video's values are drawn with its next
      *  frame, or not at all when a newer one comes first. */

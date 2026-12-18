@@ -284,6 +284,32 @@ describe('the effect frame', () => {
     expect(k.getByText(ko.preview.effectFailed('글리치'))).toBeTruthy()
   })
 
+  it('a page the effects read has not got is skipped and said as a failed one, not as loading', async () => {
+    // effects/gone.html is not in the project (CARDS has no such page); it comes first, with a setting.
+    const { frame, posted, getByText } = await mount(layerOf(paged(['effects/gone.html', 'effects/x.html']), 10))
+    act(() => frame.dispatchEvent(new Event('load')))
+    const init = posted.find((m) => m.type === 'ovs:host-init')
+    expect(init.config.effects.map((e: { url: string }) => e.url)).toEqual([expect.stringContaining('/effects/x.html?effect=1')])
+    const badge = getByText(en.preview.effectFailed('gone'))
+    expect(badge.getAttribute('title')).toBe(en.preview.effectMissing('effects/gone.html'))
+    // Each frame's props are the running pages' only.
+    answer(frame, { type: 'ovs:host-ready' })
+    expect(frames(posted)[0].props).toEqual([{}])
+    // The host's effect index is among the pages it runs.
+    answer(frame, { type: 'ovs:host-error', effect: 0, message: 'boom' })
+    expect(getByText(en.preview.effectFailed('X'))).toBeTruthy()
+  })
+
+  it('a clip whose every page is missing runs no host: its own picture shows, with the badge', async () => {
+    const r = render(<EffectFrame layer={layerOf(paged(['effects/gone.html']), 10)} mt="m" W={1920} H={1080} stageW={960} fps={30} rate={0} />)
+    await waitFor(() => expect(r.getByText(en.preview.effectFailed('gone'))).toBeTruthy())
+    expect(r.container.querySelector('iframe')).toBeNull()
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
+    // In Korean too.
+    act(() => useStudio.setState({ lang: 'ko' }))
+    expect(r.getByText(ko.preview.effectFailed('gone')).getAttribute('title')).toBe(ko.preview.effectMissing('effects/gone.html'))
+  })
+
   it('a host that stops answering (a page that never yields freezes it) is let go: the clip shows without effects', async () => {
     const { frame, container, queryByText } = await mount(layerOf(paged(['effects/x.html']), 10))
     vi.useFakeTimers()
@@ -748,7 +774,8 @@ describe('fix round 2: what the frames share stays with the project', () => {
     expect(effectContexts([page], {})).toBe(1)
     // Version 2 of the page is free-form: the old version's form goes.
     act(() => useStudio.setState({ effectVersions: { 'effects/x.html': 'v2' } }))
-    await waitFor(() => expect(container2()).toBeTruthy())
+    // The new host mounts once the effects are read again: under a full test run that can take past waitFor's second.
+    await waitFor(() => expect(container2()).toBeTruthy(), { timeout: 5000 })
     const f2 = container2()!
     act(() => f2.dispatchEvent(new Event('load')))
     answer(f2, { type: 'ovs:host-ready', forms: ['free'] })

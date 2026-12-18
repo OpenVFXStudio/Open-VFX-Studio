@@ -11,12 +11,14 @@ import { api } from './api'
 import { EFFECTS_EVENT, useStudio } from './store'
 
 /** An effect as the catalog lists it. `use` is what `POST /api/effects/use` takes (`builtin:<name>`, `kept:<id>`, or
- *  a project path); `path` a project effect's path; `id` a kept effect's id; `name` its file or folder name. */
+ *  a project path); `path` a project effect's path; `id` a kept effect's id; `name` its file or folder name;
+ *  `copyOf` the `use` of the built-in or kept effect a project effect holds the same bytes as (only while it does). */
 export type EffectCard = {
   use: string
   name?: string
   path?: string
   id?: string
+  copyOf?: string
   title: string
   about?: string
   settings: SettingSpec[]
@@ -119,21 +121,24 @@ export function useEffectCatalog(): CatalogState {
   const versions = useStudio((s) => s.effectVersions)
   const g = useSyncExternalStore(subscribe, () => gen)
   const key = keyOf(dir, versions, g)
-  type Got = { key: string; catalog: EffectCatalog | null; cards: ProjectCards | null; error: string | null }
+  /** `dir`: the project the read was for. */
+  type Got = { key: string; dir: string | null; catalog: EffectCatalog | null; cards: ProjectCards | null; error: string | null }
   const [got, setGot] = useState<Got>(() => {
     const r = current?.key === key ? current : null
-    return { key: r ? key : '', catalog: r?.catalog ?? null, cards: r?.cards ?? null, error: r?.error ?? null }
+    return { key: r ? key : '', dir, catalog: r?.catalog ?? null, cards: r?.cards ?? null, error: r?.error ?? null }
   })
   useEffect(() => {
     let live = true
     const r = read(key)
     void r.wait.then(() => {
-      if (live) setGot((old) => (r.catalog ? { key, catalog: r.catalog, cards: r.cards, error: null } : { ...old, key, error: r.error }))
+      if (live) setGot((old) => (r.catalog ? { key, dir, catalog: r.catalog, cards: r.cards, error: null } : { key, dir, catalog: old.dir === dir ? old.catalog : null, cards: old.dir === dir ? old.cards : null, error: r.error }))
     })
     return () => {
       live = false
     }
-  }, [key])
+  }, [key, dir])
+  // The last read is kept while the next is made only for the same project: another project's cards never show.
+  if (got.dir !== dir) return { catalog: null, cards: null, fresh: false, error: null }
   // A failed read is said until a read succeeds (the tries between do not turn it back into "loading").
   return { catalog: got.catalog, cards: got.cards, fresh: got.key === key && got.error === null && got.catalog !== null, error: got.error }
 }

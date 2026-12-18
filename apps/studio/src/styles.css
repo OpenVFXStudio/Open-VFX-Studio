@@ -4906,6 +4906,12 @@ input[type='range'] {
 .menu {
   background: color-mix(in srgb, var(--g2) 86%, transparent);
 }
+/* In a see-through window (Acrylic, vibrancy) the page itself is partly clear, so the backdrop a menu blurs is partly
+ * clear too. Chromium draws that blurred copy over the sharp original, which then reads through a thin fill. Menus
+ * there are nearly solid (measured in the dev app, 2026-12-18: at 97 % nothing behind is readable, in both themes). */
+html[data-material] .menu {
+  background: color-mix(in srgb, var(--g2) 97%, transparent);
+}
 
 /* Sliders (ui/rangeFill.ts marks --fill): a thin track, emerald up to the value, a small white glass knob. */
 input[type='range'] {

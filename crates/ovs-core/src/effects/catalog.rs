@@ -174,8 +174,10 @@ pub fn builtin_cards(playbooks: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// The open project's effects (`<project>/effects/`), each with `use` and `path` its project path.
-pub fn project_cards(project: &Path) -> Vec<Value> {
+/// The open project's effects (`<project>/effects/`), each with `use` and `path` its project path, and `copyOf` the
+/// `use` of the first of `sources` (built-in and kept effects, as `(use, entry)`) that holds the same bytes, while it
+/// does ([`same_content`]): a copy that was edited is no longer one.
+pub fn project_cards(project: &Path, sources: &[(String, Entry)]) -> Vec<Value> {
     let dir = project.join("effects");
     entries(&dir)
         .iter()
@@ -183,6 +185,12 @@ pub fn project_cards(project: &Path) -> Vec<Value> {
             let mut c = effect_card(&dir, &file_name(e));
             c["use"] = json!(e.project_path());
             c["path"] = json!(e.project_path());
+            if let Some((u, _)) = sources
+                .iter()
+                .find(|(_, s)| same_content(&s.abs, s.single, &e.abs, e.single))
+            {
+                c["copyOf"] = json!(u);
+            }
             c
         })
         .collect()

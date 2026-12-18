@@ -602,7 +602,7 @@ export const en = {
     keptDone: (name: string) => `Kept for every project: ${name}`,
     keepFailed: (why: string) => `Could not keep the effect: ${why}`,
     /** A kept effect's right-click menu in Add effect, and the question before it goes. */
-    removeKept: 'Remove from kept effects',
+    removeKept: 'Remove from kept effects…',
     removeKeptAsk: (name: string) => `Remove "${name}" from kept effects? Projects that use it keep their own copy.`,
     removeKeptOk: 'Remove',
     removeKeptFailed: (why: string) => `Could not remove the kept effect: ${why}`,
@@ -1629,6 +1629,8 @@ export const en = {
     loadingEffect: 'Loading effect…',
     /** A page effect that failed in the preview: it is skipped (its input passes through); the message is the tooltip. */
     effectFailed: (title: string) => `Effect failed: ${title}`,
+    /** Why (the badge's tooltip) a page effect whose file is not in the project is left out. */
+    effectMissing: (path: string) => `Effect page not found: ${path}`,
     /** The effect host itself cannot draw (no WebGL, its context lost twice): the clip shows without its effects. */
     effectsUnavailable: 'Effects cannot be shown here',
     /** The project's effects could not be read (their settings): it is tried again; the message is the tooltip. */

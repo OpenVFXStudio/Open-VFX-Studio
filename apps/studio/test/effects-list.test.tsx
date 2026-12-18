@@ -37,8 +37,9 @@ const CATALOG = {
   builtin: [card('builtin:glitch', 'glitch', 'Glitch', { ko: { title: '글리치', about: '', labels: {} } }), card('builtin:vignette', 'vignette', 'Vignette', { settings: VIGNETTE_SETTINGS, ko: HEADER.ko })],
   kept: [card('kept:soft-glow', 'soft-glow', 'Soft glow', { id: 'soft-glow' })],
   project: [
-    // A copy of the built-in vignette (same name and header): listed once, under Built in.
-    card('effects/vignette.html', 'vignette', 'Vignette', { path: 'effects/vignette.html', settings: VIGNETTE_SETTINGS, ko: HEADER.ko }),
+    // An unchanged copy of the built-in vignette (the core says copyOf while the bytes are the same): listed once,
+    // under Built in.
+    card('effects/vignette.html', 'vignette', 'Vignette', { path: 'effects/vignette.html', settings: VIGNETTE_SETTINGS, ko: HEADER.ko, copyOf: 'builtin:vignette' }),
     card('effects/물결.html', '물결', 'Ripple', { path: 'effects/물결.html' }),
     card('effects/broken.html', 'broken', 'broken', { path: 'effects/broken.html', error: 'the first line is not an ovs-effect header' }),
   ],
@@ -529,13 +530,83 @@ describe('Page effects in the list', () => {
     const menu = await openAdd()
     fireEvent.contextMenu(within(menu).getByRole('menuitem', { name: 'Soft glow' }))
     const kept = screen.getByRole('menu', { name: 'Soft glow' })
-    fireEvent.click(within(kept).getByRole('menuitem', { name: 'Remove from kept effects' }))
+    fireEvent.click(within(kept).getByRole('menuitem', { name: 'Remove from kept effects…' }))
     await waitFor(() => expect(useStudio.getState().confirm).not.toBeNull())
     expect(useStudio.getState().confirm!.text).toContain('Soft glow')
     expect(others).toEqual([])
     act(() => useStudio.getState().confirm!.resolve(true))
     await waitFor(() => expect(others).toEqual([{ method: 'DELETE', url: '/api/effects/kept/soft-glow', body: { actor: HUMAN } }]))
     expect(applied).toEqual([])
+  })
+
+  it('an edited copy of a built-in (no copyOf: its bytes differ) is listed under In this project', async () => {
+    // The same name, title and settings as the built-in, edited in place.
+    catalog.project[0] = { ...catalog.project[0], copyOf: undefined }
+    render(<PropertiesPanel />)
+    const menu = await openAdd()
+    const items = [...menu.querySelectorAll('.menu-heading, [role=menuitem]')].map((e) => e.textContent)
+    expect(items.slice(items.indexOf('In this project'))).toEqual(['In this project', 'Ripple', 'Vignette', 'Describe a new effect…'])
+    // Choosing it adds the project's own page.
+    fireEvent.click(within(menu).getAllByRole('menuitem', { name: 'Vignette' }).at(-1)!)
+    await waitFor(() => expect(applied).toHaveLength(1))
+    expect(others.at(-1)!.body).toEqual({ use: 'effects/vignette.html', actor: HUMAN })
+  })
+
+  it('after another project opens, the last one\'s effects are never listed', async () => {
+    useStudio.setState({ dir: 'C:/a' })
+    render(<PropertiesPanel />)
+    await openAdd()
+    // The next project's list is slow to come.
+    let release: () => void = () => undefined
+    vi.stubGlobal('fetch', async (url: string) => {
+      await new Promise<void>((r) => (release = r))
+      return new Response(JSON.stringify({ ...CATALOG, project: [] }), { status: url === '/api/effects' ? 200 : 404 })
+    })
+    act(() => void useStudio.setState({ dir: 'C:/b' }))
+    fireEvent.click(within(effects()).getByRole('button', { name: 'Add effect' }))
+    const menu = screen.getByRole('menu', { name: 'Add effect' })
+    expect(within(menu).queryByRole('menuitem', { name: 'Ripple' })).toBeNull()
+    expect(within(menu).queryByRole('menuitem', { name: 'Soft glow' })).toBeNull()
+    expect(within(menu).getByRole('menuitem', { name: 'Loading effects…' }).getAttribute('aria-disabled')).toBe('true')
+    await act(async () => release())
+    await waitFor(() => within(menu).getByRole('menuitem', { name: 'Soft glow' }))
+    expect(within(menu).queryByRole('menuitem', { name: 'Ripple' })).toBeNull()
+  })
+
+  it('the menus open from the keyboard too: Shift+F10 or the menu key on a card, and on a kept effect', async () => {
+    patchItem('clipB', { effects: [{ ...PAGE, effect: 'effects/vignette.html' }] })
+    render(<PropertiesPanel />)
+    const grip = await waitFor(() => screen.getByRole('button', { name: /^Move Vignette/ }))
+    grip.focus()
+    fireEvent.keyDown(grip, { key: 'F10', shiftKey: true })
+    let m = screen.getByRole('menu', { name: 'More for Vignette' })
+    expect(document.activeElement).toBe(within(m).getByRole('menuitem', { name: 'Keep for every project' }))
+    // Escape gives focus back to where it was.
+    fireEvent.keyDown(m, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'More for Vignette' })).toBeNull())
+    expect(document.activeElement).toBe(grip)
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Vignette on' }), { key: 'ContextMenu' })
+    m = screen.getByRole('menu', { name: 'More for Vignette' })
+    fireEvent.keyDown(m, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'More for Vignette' })).toBeNull())
+    // A preset's card has no menu.
+    cleanup()
+    patchItem('clipB', { effects: [SHAKE] })
+    render(<PropertiesPanel />)
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Move Shake/ }), { key: 'F10', shiftKey: true })
+    expect(screen.queryByRole('menu')).toBeNull()
+    // A kept effect in Add effect: its own menu, the Add menu closed.
+    const add = await openAdd()
+    const kept = within(add).getByRole('menuitem', { name: 'Soft glow' })
+    kept.focus()
+    fireEvent.keyDown(kept, { key: 'F10', shiftKey: true })
+    expect(screen.queryByRole('menu', { name: 'Add effect' })).toBeNull()
+    const own = screen.getByRole('menu', { name: 'Soft glow' })
+    expect(document.activeElement).toBe(within(own).getByRole('menuitem', { name: 'Remove from kept effects…' }))
+    fireEvent.keyDown(own, { key: 'Escape' })
+    await openAdd()
+    fireEvent.keyDown(within(screen.getByRole('menu', { name: 'Add effect' })).getByRole('menuitem', { name: 'Soft glow' }), { key: 'ContextMenu' })
+    expect(screen.getByRole('menu', { name: 'Soft glow' })).toBeTruthy()
   })
 
   it("a page row's menu keeps it for every project", async () => {
