@@ -80,3 +80,42 @@ async fn reversed_file_is_the_range_backwards_and_cached() {
     // A hit is not made again (the same bytes) but counts as a use: its time moves up, never back.
     assert!(std::fs::metadata(&rev).unwrap().modified().unwrap() >= before);
 }
+
+/// Pruning looks first (`prune_media_plan`, the times then), and removes each file it picked only if, at that moment,
+/// no use holds it and it was not touched since (a render or the preview found it in the cache meanwhile).
+#[test]
+fn pruning_leaves_speed_media_held_or_used_since_it_looked() {
+    use ovs_render::speed_media::{
+        MediaHold, media_held, prune_media, prune_media_plan, prune_media_remove, touch,
+    };
+    use std::collections::HashSet;
+    use std::time::{Duration, SystemTime};
+    let dir = tmp("prune-held").join("cache").join("speed");
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = SystemTime::now() - Duration::from_secs(5000);
+    let file = |n: &str| dir.join(format!("{n}.mkv"));
+    for n in ["a", "b", "c"] {
+        std::fs::write(file(n), [0u8; 10]).unwrap();
+        let f = std::fs::File::options().write(true).open(file(n)).unwrap();
+        f.set_modified(old).unwrap();
+    }
+    let age = Duration::from_secs(600);
+    // Every file is old and past a count of none: all three are picked.
+    let plan = prune_media_plan(&dir, "mkv", 0, u64::MAX, age, &HashSet::new());
+    assert_eq!(plan.len(), 3);
+    // Meanwhile a render holds a (named as the render names it: another spelling of the folder) and the preview
+    // finds b in the cache (touching it).
+    let mut hold = MediaHold::default();
+    let spelled = dir.join(".").join("a.mkv");
+    hold.hold(&spelled);
+    assert!(media_held(&file("a")));
+    touch(&file("b"));
+    prune_media_remove(plan);
+    let exists = |n: &str| file(n).exists();
+    assert!(exists("a") && exists("b") && !exists("c"));
+    // Let go, a goes like any other old file (b is young now).
+    drop(hold);
+    assert!(!media_held(&file("a")));
+    prune_media(&dir, "mkv", 0, u64::MAX, age, &HashSet::new());
+    assert!(!exists("a") && exists("b"));
+}

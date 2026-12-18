@@ -3163,6 +3163,72 @@ async fn a_speed_sound_is_work_on_the_bar_once() {
     );
 }
 
+/// Pruning the speed caches while a render runs (as if every file were old and unused, again and again) never takes a
+/// reversed intermediate or a speed sound the render is about to read: the render holds them from before it first
+/// looks them up until it ends, and pruning re-checks under the same lock. Once it has ended, they go like any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn pruning_during_a_render_leaves_its_speed_media() {
+    use ovs_render::speed_media::{media_held, prune_media};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let swell = "0.5*sin(2*PI*440*t)";
+    let src = sound_source(&tmp, "정리 원본 prune.mkv", swell, 3, true).await;
+    let mut v = asset("v", &src, AssetKind::Video, 90);
+    v.has_audio = true;
+    // Backwards (a reversed intermediate) with its sound (a speed WAV), in several chunks.
+    let rev = speed_clip("rev", 0, "v", (0, 64), Keyed::Num(-1.0));
+    let b = sound_built(tmp, vec![v], vec![rev]);
+    let speed = b.project_dir.join("cache").join("speed");
+    let prune_all = {
+        let speed = speed.clone();
+        move || {
+            for ext in ["mkv", "wav"] {
+                prune_media(&speed, ext, 0, 0, Duration::ZERO, &HashSet::new());
+            }
+        }
+    };
+    let done = Arc::new(AtomicBool::new(false));
+    let pruner = {
+        let (done, prune_all, speed) = (done.clone(), prune_all.clone(), speed.clone());
+        std::thread::spawn(move || {
+            let mut seen_held = false;
+            while !done.load(Ordering::SeqCst) {
+                if let Ok(rd) = std::fs::read_dir(&speed) {
+                    seen_held |= rd.flatten().any(|e| media_held(&e.path()));
+                }
+                prune_all();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            seen_held
+        })
+    };
+    let out = b.project_dir.join("정리 중 pruned.mp4");
+    let rendered = {
+        let _permit = RENDERS.acquire().await.unwrap();
+        let (r, rx) = req(&b, &out, 0.4);
+        drop(rx);
+        render_timeline(r).await
+    };
+    done.store(true, Ordering::SeqCst);
+    let seen_held = pruner.join().unwrap();
+    rendered.expect("the render keeps its speed media while pruning runs");
+    assert!((duration(&out).await - 64.0 / 30.0).abs() < 0.1);
+    assert!(seen_held, "the render held its speed media while it ran");
+    // Ended: nothing is held, and the files go like any other.
+    let left = || -> Vec<PathBuf> {
+        std::fs::read_dir(&speed)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "mkv" || e == "wav"))
+            .collect()
+    };
+    assert!(left().iter().all(|p| !media_held(p)));
+    prune_all();
+    assert_eq!(left(), Vec::<PathBuf>::new());
+}
+
 /// The largest step between two neighbouring samples of `s` within `half` samples of `n`, leaving out the three on
 /// each side of it; and the step at `n` itself.
 fn steps_around(s: &[f32], n: usize, half: usize) -> (f32, f32) {

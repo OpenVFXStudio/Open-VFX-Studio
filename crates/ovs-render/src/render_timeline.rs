@@ -38,8 +38,10 @@ use crate::render_work::{ChunkWork, Meter, RenderWork, SoundWork};
 use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
 };
-use crate::speed_media::{ReverseRun, reversed_cached, reversed_file_run};
-use crate::speed_sound::{SoundReq, speed_sound_cached, speed_sound_run};
+use crate::speed_media::{
+    MediaHold, ReverseRun, reversed_cached, reversed_file_run, reversed_path,
+};
+use crate::speed_sound::{SoundReq, speed_sound_cached, speed_sound_path, speed_sound_run};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -920,15 +922,20 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let chunk_count = plan.chunks.len() as u32;
     // Speed media to make, and which of it the cache already holds (no work).
     let speed = speed_jobs(&plan.chunks, &state)?;
+    // The speed media this render reads, held in use from before it is first looked up until the render ends (dropped
+    // with it): pruning leaves it alone.
+    let mut speed_held = MediaHold::default();
     let mut speed_cached = vec![];
     for r in speed.iter().flat_map(SpeedJob::reverses) {
-        speed_cached
-            .push(reversed_cached(Path::new(&r.src), r.range, fps, r.alpha, &project_dir).await?);
+        let src = Path::new(&r.src);
+        speed_held.hold(&reversed_path(src, r.range, fps, r.alpha, &project_dir).await?);
+        speed_cached.push(reversed_cached(src, r.range, fps, r.alpha, &project_dir).await?);
     }
     // Then the speed sounds, after the reverses in the stage's numbering.
     let reverses = speed_cached.len();
     let sounds = sound_jobs(&plan.chunks, &state)?;
     for s in &sounds {
+        speed_held.hold(&speed_sound_path(&s.req, &project_dir)?);
         speed_cached.push(speed_sound_cached(&s.req, &project_dir).await?);
     }
     let n = chunk_count as f64;

@@ -75,8 +75,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/speed/sound", get(sound))
 }
 
-/// Deletes all but the `keep` newest finished `.ext` files in `dir` that are not in `in_use` (by file name), and of
-/// those the older ones past `max_bytes` in all. A file being written, or younger than `min_age`, is left alone too.
+/// [`ovs_render::speed_media::prune_media`]: all but the `keep` newest finished `.ext` files in `dir` not in `in_use`
+/// go, and the older ones past `max_bytes`; never one younger than `min_age`, nor one a render holds.
 pub(crate) fn prune(
     dir: &Path,
     ext: &str,
@@ -85,41 +85,16 @@ pub(crate) fn prune(
     min_age: Duration,
     in_use: &HashSet<OsString>,
 ) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let suffix = format!(".{ext}");
-    let now = SystemTime::now();
-    let mut done: Vec<(SystemTime, u64, PathBuf)> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            let n = file_name(p);
-            n.ends_with(&suffix) && !n.contains(".part")
-        })
-        .filter(|p| p.file_name().is_some_and(|n| !in_use.contains(n)))
-        .filter_map(|p| {
-            let m = std::fs::metadata(&p).ok()?;
-            Some((m.modified().ok()?, m.len(), p))
-        })
-        .collect();
-    done.sort_by_key(|d| std::cmp::Reverse(d.0));
-    let mut bytes: u64 = 0;
-    for (i, (at, len, p)) in done.into_iter().enumerate() {
-        bytes = bytes.saturating_add(len);
-        if (i >= keep || bytes > max_bytes)
-            && now.duration_since(at).is_ok_and(|age| age >= min_age)
-        {
-            let _ = std::fs::remove_file(p);
-        }
-    }
+    ovs_render::speed_media::prune_media(dir, ext, keep, max_bytes, min_age, in_use);
 }
 
 /// Prunes the preview's and the render's speed caches: the newest [`KEEP`] of each kind stay, and so does everything a
 /// clip with speed in the project would use now. Then the effect cache (stage 3) by the same rules: the spans a clip
 /// with page effects on a sequence uses stay, the rest go least recently used first past its byte cap
 /// (`ovs_render::effects::prune_effect_cache`). Nothing is deleted while a render is live (it makes or reads these
-/// files for as long as it runs). Called when a project opens and when a render ends.
+/// files for as long as it runs); one that starts while this runs holds the files it reads before it looks them up,
+/// and each removal re-checks that hold and the file's time under one lock (`prune_media`), so a file it or the preview
+/// found meanwhile stays. Called when a project opens and when a render ends.
 pub async fn prune_caches(svc: &ProjectService) {
     if svc
         .jobs()

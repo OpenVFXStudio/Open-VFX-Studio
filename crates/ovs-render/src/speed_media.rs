@@ -1,8 +1,11 @@
 //! Speed media: the files a clip with speed is played from, made once and cached under `<project>/cache/speed/`:
 //! [`reversed_file`] here, the clip's sound in [`crate::speed_sound`]. See "Clip speed" in the stage 2 spec and plan,
 //! in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design, 2026-12-17-clip-speed).
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use ovs_media::{ReverseOpts, detect_encoders, reverse_range};
 
@@ -191,6 +194,140 @@ pub async fn reversed_path(
 pub fn touch(path: &Path) {
     if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
         let _ = f.set_modified(std::time::SystemTime::now());
+    }
+}
+
+/// The speed media in use right now (once per use): a render holds every reversed intermediate and speed sound it
+/// reads from before it first looks one up until it ends. Pruning never removes a held file (as the effect cache's
+/// `SpanHold`).
+static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn held() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    HELD.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Speed media files held in use (see [`HELD`]) until this is dropped.
+#[derive(Debug, Default)]
+pub struct MediaHold {
+    held: Vec<PathBuf>,
+}
+
+impl MediaHold {
+    /// Holds `path`: pruning leaves it alone from now on.
+    pub fn hold(&mut self, path: &Path) {
+        held().push(path.to_path_buf());
+        self.held.push(path.to_path_buf());
+    }
+}
+
+impl Drop for MediaHold {
+    fn drop(&mut self) {
+        if self.held.is_empty() {
+            return;
+        }
+        let mut all = held();
+        for p in self.held.drain(..) {
+            if let Some(i) = all.iter().position(|h| *h == p) {
+                all.swap_remove(i);
+            }
+        }
+    }
+}
+
+/// Whether `path` is held in use now. Files are matched by name: a cache file's name is a hash of what it is made
+/// from, so the same name is the same file however its folder is written.
+#[doc(hidden)]
+pub fn media_held(path: &Path) -> bool {
+    is_held(&held(), path)
+}
+
+fn is_held(all: &[PathBuf], path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| all.iter().any(|h| h.file_name() == Some(n)))
+}
+
+/// A file [`prune_media_plan`] picked, with its modification time then.
+#[derive(Debug, Clone)]
+pub struct PickedMedia {
+    path: PathBuf,
+    at: SystemTime,
+}
+
+/// Deletes all but the `keep` newest finished `.ext` files in `dir` that are not in `in_use` (by file name), and of
+/// those the older ones past `max_bytes` in all. A file being written, or younger than `min_age`, is left alone too,
+/// and so is one held in use ([`MediaHold`]) or used since it was looked at: [`prune_media_plan`] picks,
+/// [`prune_media_remove`] removes. Blocking.
+pub fn prune_media(
+    dir: &Path,
+    ext: &str,
+    keep: usize,
+    max_bytes: u64,
+    min_age: Duration,
+    in_use: &HashSet<OsString>,
+) {
+    prune_media_remove(prune_media_plan(dir, ext, keep, max_bytes, min_age, in_use));
+}
+
+/// The first half of [`prune_media`]: looks at `dir` and picks the files to remove, by their times now. Blocking.
+pub fn prune_media_plan(
+    dir: &Path,
+    ext: &str,
+    keep: usize,
+    max_bytes: u64,
+    min_age: Duration,
+    in_use: &HashSet<OsString>,
+) -> Vec<PickedMedia> {
+    let mut picked = vec![];
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return picked;
+    };
+    let suffix = format!(".{ext}");
+    let now = SystemTime::now();
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let mut done: Vec<(SystemTime, u64, PathBuf)> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = name(p);
+            n.ends_with(&suffix) && !n.contains(".part")
+        })
+        .filter(|p| p.file_name().is_some_and(|n| !in_use.contains(n)))
+        .filter_map(|p| {
+            let m = std::fs::metadata(&p).ok()?;
+            Some((m.modified().ok()?, m.len(), p))
+        })
+        .collect();
+    done.sort_by_key(|d| std::cmp::Reverse(d.0));
+    let mut bytes: u64 = 0;
+    for (i, (at, len, p)) in done.into_iter().enumerate() {
+        bytes = bytes.saturating_add(len);
+        if (i >= keep || bytes > max_bytes)
+            && now.duration_since(at).is_ok_and(|age| age >= min_age)
+        {
+            picked.push(PickedMedia { path: p, at });
+        }
+    }
+    picked
+}
+
+/// The second half of [`prune_media`]: removes each picked file unless, at that moment, a use holds it or its
+/// modification time is no longer the one picked (touched since: a render or the preview found it meanwhile). The
+/// check and the removal hold the hold list's lock, so a use taking a hold waits for them. Blocking.
+pub fn prune_media_remove(picked: Vec<PickedMedia>) {
+    for PickedMedia { path, at } in picked {
+        let all = held();
+        let used = is_held(&all, &path)
+            || std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .map_or(true, |t| t != at);
+        if !used {
+            let _ = std::fs::remove_file(&path);
+        }
+        drop(all);
     }
 }
 
