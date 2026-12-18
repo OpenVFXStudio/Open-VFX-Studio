@@ -1,0 +1,142 @@
+"""The attention picker: the fastest kernel PyTorch has on this PC, timed once per GPU, torch and shape, then remembered
+(spec 2026-12-19-model-speed-design.md in ovs-dev). Windows PyTorch has no flash attention, so the library default may
+not be the fastest one left."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from ovs_engine import attention
+
+
+def timer_of(times: dict):
+    """A timer that answers from `times` (a backend → seconds; an exception instance is raised) and counts calls."""
+    calls: list[str] = []
+
+    def timer(backend: str, heads: int, dim: int, tokens: int) -> float:
+        calls.append(backend)
+        t = times[backend]
+        if isinstance(t, BaseException):
+            raise t
+        return t
+
+    return timer, calls
+
+
+class Settable:
+    """A model with diffusers' set_attention_backend; `refuse` lists the backends it raises for."""
+
+    def __init__(self, refuse=()) -> None:
+        self.backend = None
+        self.refuse = set(refuse)
+
+    def set_attention_backend(self, backend: str) -> None:
+        if backend in self.refuse:
+            raise ValueError(f"{backend} is not available")
+        self.backend = backend
+
+
+class PickTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix="ovs attention 어텐션 "))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.cache = self.dir / "cache" / "attention.json"
+
+    def pick(self, timer, gpu="RTX 5090", torch="2.11.0+cu128", tokens=28600) -> str:
+        return attention.pick(56, 128, tokens, self.cache, timer=timer, gpu=gpu, torch_version=torch)
+
+    def test_pick_takes_the_fastest_and_remembers_it(self) -> None:
+        timer, calls = timer_of({"_native_cudnn": 2.0, "_native_efficient": 1.0, "native": 3.0})
+        self.assertEqual(self.pick(timer), "_native_efficient")
+        self.assertEqual(sorted(calls), ["_native_cudnn", "_native_efficient", "native"])
+        again, again_calls = timer_of({})
+        self.assertEqual(self.pick(again), "_native_efficient")
+        self.assertEqual(again_calls, [], "remembered: nothing timed again")
+        self.assertTrue(self.cache.exists())
+
+    def test_a_close_shape_shares_the_answer(self) -> None:
+        timer, _ = timer_of({"_native_cudnn": 1.0, "_native_efficient": 2.0, "native": 3.0})
+        self.pick(timer, tokens=20000)
+        again, calls = timer_of({})
+        self.assertEqual(self.pick(again, tokens=30000), "_native_cudnn")  # both under 32768
+        self.assertEqual(calls, [])
+
+    def test_a_backend_that_raises_is_skipped(self) -> None:
+        timer, _ = timer_of({"_native_cudnn": RuntimeError("no cuDNN attention"), "_native_efficient": 5.0, "native": 4.0})
+        self.assertEqual(self.pick(timer), "native")
+
+    def test_every_backend_failing_leaves_native(self) -> None:
+        boom = RuntimeError("no GPU")
+        timer, _ = timer_of({"_native_cudnn": boom, "_native_efficient": boom, "native": boom})
+        self.assertEqual(self.pick(timer), "native")
+
+    def test_cache_is_per_gpu_and_torch_version(self) -> None:
+        timer, _ = timer_of({"_native_cudnn": 2.0, "_native_efficient": 1.0, "native": 3.0})
+        self.pick(timer)
+        other_gpu, calls = timer_of({"_native_cudnn": 1.0, "_native_efficient": 2.0, "native": 3.0})
+        self.assertEqual(self.pick(other_gpu, gpu="RTX 4090"), "_native_cudnn")
+        self.assertEqual(len(calls), 3)
+        new_torch, calls = timer_of({"_native_cudnn": 3.0, "_native_efficient": 2.0, "native": 1.0})
+        self.assertEqual(self.pick(new_torch, torch="2.12.0+cu130"), "native")
+        self.assertEqual(len(calls), 3)
+
+    def test_a_broken_cache_file_is_timed_again(self) -> None:
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_text("{not json", encoding="utf-8")
+        timer, _ = timer_of({"_native_cudnn": 2.0, "_native_efficient": 1.0, "native": 3.0})
+        self.assertEqual(self.pick(timer), "_native_efficient")
+
+
+class ApplyTest(unittest.TestCase):
+    def test_apply_sets_the_backend(self) -> None:
+        m = Settable()
+        self.assertEqual(attention.apply(m, "_native_cudnn"), "_native_cudnn")
+        self.assertEqual(m.backend, "_native_cudnn")
+
+    def test_apply_falls_back_to_native_when_set_fails(self) -> None:
+        m = Settable(refuse={"_native_cudnn"})
+        self.assertEqual(attention.apply(m, "_native_cudnn"), "native")
+        self.assertEqual(m.backend, "native")
+
+    def test_a_model_without_backends_keeps_its_own(self) -> None:
+        self.assertEqual(attention.apply(object(), "_native_cudnn"), "native")
+
+
+class ReportAttentionTest(unittest.TestCase):
+    """`report.attention(part, tokens)`: the part's own heads and head size, the pick, set on the part, said in the log."""
+
+    def report_with(self, part_obj):
+        import threading
+        import types
+
+        from ovs_engine import engine
+
+        said: list[dict] = []
+        fake = types.SimpleNamespace(say=lambda **kw: said.append(kw), part=lambda report, name: part_obj)
+        return engine.Report(fake, "r1", threading.Event()), said
+
+    def test_the_parts_shape_is_timed_and_its_backend_set(self) -> None:
+        from unittest import mock
+
+        part = Settable()
+        part.config = {"num_attention_heads": 56, "attention_head_dim": 128}
+        report, said = self.report_with(part)
+        with mock.patch.object(attention, "pick", return_value="_native_cudnn") as picked:
+            self.assertEqual(report.attention("transformer", 28600), "_native_cudnn")
+        self.assertEqual(picked.call_args.args[:3], (56, 128, 28600))
+        self.assertEqual(part.backend, "_native_cudnn")
+        self.assertIn({"id": "r1", "message": "Attention: _native_cudnn"}, said)
+
+    def test_a_part_without_an_attention_shape_keeps_its_own(self) -> None:
+        from unittest import mock
+
+        report, _ = self.report_with(Settable())
+        with mock.patch.object(attention, "pick", side_effect=AssertionError("nothing to time")):
+            self.assertEqual(report.attention("vae", 1000), "native")
+
+
+if __name__ == "__main__":
+    unittest.main()

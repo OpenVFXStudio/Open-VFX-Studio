@@ -283,6 +283,22 @@ class Report:
         that waits in RAM computes first and cannot sit beside it."""
         return self._engine.on_gpu(self, part)
 
+    def attention(self, part: str, tokens: int) -> str:
+        """Sets the fastest attention kernel this PC has on this run's `part` (a diffusers model) for `tokens` tokens of
+        its own heads, timed once per GPU and shape and remembered ([`attention.pick`]). "native" for a part without an
+        attention shape or a kernel it cannot take. Returns the backend in use."""
+        from ovs_engine import attention as attn
+
+        obj = self._engine.part(self, part)
+        config = getattr(obj, "config", None) or {}
+        get = config.get if isinstance(config, dict) else (lambda k: getattr(config, k, None))
+        heads, dim = get("num_attention_heads"), get("attention_head_dim")
+        if not heads or not dim:
+            return attn.NATIVE
+        backend = attn.apply(obj, attn.pick(int(heads), int(dim), int(tokens), attention_cache()))
+        self.message(f"Attention: {backend}")
+        return backend
+
     def drop(self, part: str) -> None:
         """Frees this run's `part` from the GPU and from RAM (a part used once per run, such as a big text encoder after
         it has read the prompt), so the parts still to compute have the memory. The next run that needs it loads it
@@ -766,6 +782,10 @@ class Engine:
     def on_gpu(self, report: Report, part: str) -> bool:
         return self.mm.on_gpu(self._key(report, part))
 
+    def part(self, report: Report, part: str) -> Any:
+        """This run's loaded `part`, wherever it is."""
+        return self.mm.get(self._key(report, part))
+
     def park(self, report: Report, part: str) -> None:
         key = self._key(report, part)
         if not self.mm.has(key):
@@ -819,6 +839,12 @@ class Engine:
         collect = getattr(self.mover, "collect", None)
         if callable(collect):
             collect()
+
+
+def attention_cache() -> Path:
+    """Where the attention picks are remembered: `<engine>/cache/attention.json` (the engine's environment is
+    `<engine>/env`, this Python's prefix)."""
+    return Path(sys.prefix).parent / "cache" / "attention.json"
 
 
 def _timing_line(t: dict) -> str:
