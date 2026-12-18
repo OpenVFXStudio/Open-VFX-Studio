@@ -461,6 +461,39 @@ textarea {
     display: none;
   }
 }
+/* Narrower still (a window snapped small, a zoomed screen; the app's own minimum is 1024 px), the title bar keeps what
+ * acts (the menus, Render video and the window buttons, never pushed off the screen) and lets the rest go in this
+ * order: the meters, the wordmark (the logo stays), the project name and the recording time (the recording bar keeps
+ * its state), then some of its left padding. It fits at 380 px in English and Korean. */
+@media (max-width: 899px) {
+  .project-bar .usage-meters {
+    display: none;
+  }
+  .project-bar .usage-meters + .bar-end {
+    margin-left: auto;
+  }
+}
+@media (max-width: 719px) {
+  .project-bar .wordmark,
+  .project-bar .dev-badge {
+    display: none;
+  }
+}
+@media (max-width: 559px) {
+  .project-bar .project-name,
+  .project-bar .title-rec {
+    display: none;
+  }
+}
+@media (max-width: 479px) {
+  /* The left only: the window buttons reach 8 px into the right padding. */
+  .project-bar {
+    padding-left: calc(env(titlebar-area-x, 0px) + 6px);
+  }
+  .project-bar .brand {
+    margin-right: 0;
+  }
+}
 :root[data-theme='light'] .usage-bar {
   background: rgba(0, 0, 0, 0.1);
 }
