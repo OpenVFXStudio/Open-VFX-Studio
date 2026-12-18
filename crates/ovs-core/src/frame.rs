@@ -90,7 +90,8 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
     // plans/2026-12-18-effect-pages, Task 10). A caller that goes away (the request dropped) cancels the drawing.
     let cancel = ovs_render::scene::CancellationToken::new();
     let _cancel_on_drop = cancel.clone().drop_guard();
-    let effect_files = ovs_render::effects::frame_effect_files(
+    // The spans stay held in use (pruning leaves them alone) until the frame has been made.
+    let (effect_files, _effects_held) = ovs_render::effects::frame_effect_files(
         &o.state,
         &o.sequence_id,
         &o.project_dir,

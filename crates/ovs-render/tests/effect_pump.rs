@@ -1511,6 +1511,7 @@ async fn frames_at(rigs: &Arc<FrameRig>, p: &Proj, state: &State, ats: &[i64]) -
             frame_effect_files(state, p.seq(), &p.dir, &layers, false, &cancel, rigs)
                 .await
                 .unwrap()
+                .0
                 .len()
         }
     });
@@ -2119,4 +2120,84 @@ async fn shut_ends_the_rig_even_while_a_frame_is_taken() {
     rigs.shut();
     busy.join().unwrap();
     assert_eq!(rigs.open().await, None, "the rig went with the shut");
+}
+
+/// Pruning never removes a span a render (or a frame) holds, nor one used since pruning looked (a render that started
+/// in the same instant): it looks first (`prune_plan`, the timestamps then), and removes each span it picked only if,
+/// at that moment, no use holds its key and its files are still old. A render holds every span it places from before
+/// it first looks one up until it ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn pruning_leaves_the_spans_a_render_is_about_to_use() {
+    use ovs_render::effects::{SpanHold, prune_plan, prune_remove, spans_held_in};
+    let tmp = TempDir::new();
+    let dir = effects_dir(&tmp.0.join("정리 prune"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = |c: char| c.to_string().repeat(64);
+    for c in ['a', 'b', 'c'] {
+        for e in ["mkv", "json"] {
+            let f = dir.join(format!("{}-0-30.{e}", key(c)));
+            std::fs::write(&f, vec![0u8; 100]).unwrap();
+            set_age(&f, 5000);
+        }
+    }
+    let exists = |c: char| dir.join(format!("{}-0-30.mkv", key(c))).exists();
+    let age = Duration::from_secs(600);
+    // Every span is old and past a cap of nothing: all three are picked.
+    let plan = prune_plan(&dir, &HashSet::new(), 0, age);
+    assert_eq!(plan.len(), 3);
+    // Meanwhile a render holds a's key, and a use touches b's files (a cache hit).
+    let mut hold = SpanHold::default();
+    hold.hold(&dir, &key('a'));
+    assert_eq!(spans_held_in(&dir), 1);
+    for e in ["mkv", "json"] {
+        set_age(&dir.join(format!("{}-0-30.{e}", key('b'))), 0);
+    }
+    prune_remove(plan, age);
+    assert!(exists('a') && exists('b') && !exists('c'));
+    // Let go, a is pruned like any other.
+    drop(hold);
+    assert_eq!(spans_held_in(&dir), 0);
+    prune_effect_files(&dir, &HashSet::new(), 0, age);
+    assert!(!exists('a') && exists('b'));
+
+    // A render holds the spans it places while it runs: pruning everything at every step meanwhile (as old as the
+    // spans are) never removes one before the chunks have read it, and the render ends with none held.
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(clip("a", 0, "src", (0, 30)), EFFECT, json!({}))]);
+    let (tx, mut rx) = mpsc::channel(4096);
+    let effects = effects_dir(&p.dir);
+    let pruner = tokio::spawn(async move {
+        let mut seen_held = false;
+        while let Some(_progress) = rx.recv().await {
+            seen_held |= spans_held_in(&effects) > 0;
+            let e = effects.clone();
+            tokio::task::spawn_blocking(move || {
+                prune_effect_files(&e, &HashSet::new(), 0, Duration::ZERO)
+            })
+            .await
+            .unwrap();
+        }
+        seen_held
+    });
+    let out = p.dir.join("정리 중 pruned.mp4");
+    render_timeline(TimelineRenderReq {
+        project_dir: p.dir.clone(),
+        state: Arc::new(state.clone()),
+        seq_id: p.seq().to_string(),
+        preset: *preset("preview").unwrap(),
+        out_file: out.clone(),
+        chunk_sec: Some(0.5),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+    })
+    .await
+    .unwrap();
+    assert!(pruner.await.unwrap(), "the render held its spans");
+    assert_eq!(spans_held_in(&effects_dir(&p.dir)), 0);
+    assert_eq!(rgba_frames(&out, (W, H)).len(), 30);
 }

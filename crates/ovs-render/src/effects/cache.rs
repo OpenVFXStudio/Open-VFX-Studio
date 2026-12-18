@@ -227,15 +227,81 @@ pub async fn prune_effect_cache(project_dir: &Path, in_use: &HashSet<String>, li
     .await;
 }
 
+/// The spans in use right now, by effects folder and key (once per use): a render holds every span it places from
+/// before it first looks one up until it ends, a frame preview the spans its frame reads. Pruning never removes a span
+/// whose key is held (in any folder: a superset is safe), nor the temp files and work folders of a folder with spans
+/// held (a held span may be being made).
+static HELD: std::sync::Mutex<Vec<(PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn held() -> std::sync::MutexGuard<'static, Vec<(PathBuf, String)>> {
+    HELD.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Spans held in use (see [`HELD`]) until this is dropped.
+#[derive(Debug, Default)]
+pub struct SpanHold {
+    held: Vec<(PathBuf, String)>,
+}
+
+impl SpanHold {
+    /// Holds span key `key` of effects folder `dir`: pruning leaves it alone from now on.
+    pub fn hold(&mut self, dir: &Path, key: &str) {
+        let k = (dir.to_path_buf(), key.to_string());
+        held().push(k.clone());
+        self.held.push(k);
+    }
+}
+
+impl Drop for SpanHold {
+    fn drop(&mut self) {
+        if self.held.is_empty() {
+            return;
+        }
+        let mut all = held();
+        for k in self.held.drain(..) {
+            if let Some(i) = all.iter().position(|h| *h == k) {
+                all.swap_remove(i);
+            }
+        }
+    }
+}
+
+/// How many span holds of effects folder `dir` are taken now.
+#[doc(hidden)]
+pub fn spans_held_in(dir: &Path) -> usize {
+    held().iter().filter(|(d, _)| d == dir).count()
+}
+
 /// [`prune_effect_cache`]'s work on `dir`, with its limits given. Nothing younger than `min_age` goes. A one-frame
 /// span (a frame preview's) goes once a longer span of the same key holds its frame. Then the spans (a picture and its
 /// `.json` together) are counted, those whose key is in `in_use` first, each group most recently used first, and those
 /// past `max_bytes` go: a project's spans in use are capped too. A `.json` or
 /// picture without the other (a span cut short) goes once it is `min_age` old, and so do temp files (`.part`) and work
-/// folders (`.pump-*`) left by a span that never finished; younger ones may be in use. Blocking.
+/// folders (`.pump-*`) left by a span that never finished; younger ones may be in use. A span held in use
+/// ([`SpanHold`]) never goes, nor one used since it was looked at: [`prune_plan`] picks, [`prune_remove`] removes. Blocking.
 pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, min_age: Duration) {
+    let picked = prune_plan(dir, in_use, max_bytes, min_age);
+    prune_remove(picked, min_age);
+}
+
+/// A span [`prune_plan`] picked: its key and files.
+#[derive(Debug, Clone)]
+pub struct Picked {
+    key: String,
+    files: Vec<PathBuf>,
+}
+
+/// The first half of [`prune_effect_files`]: looks at `dir` and picks the spans to remove, by their times now
+/// (removing at once only the leftovers of spans that never finished). Blocking.
+pub fn prune_plan(
+    dir: &Path,
+    in_use: &HashSet<String>,
+    max_bytes: u64,
+    min_age: Duration,
+) -> Vec<Picked> {
+    let mut picked = vec![];
     let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
+        return picked;
     };
     let now = SystemTime::now();
     let old = |t: SystemTime| now.duration_since(t).is_ok_and(|age| age >= min_age);
@@ -252,7 +318,8 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
         // What a span that never finished left (a process killed before it cleaned up): its temp file, its work
         // folder. Young ones may still be in use.
         if name.contains(".part") || (m.is_dir() && name.starts_with(".pump-")) {
-            if old(at) {
+            // Not while a span of this folder is held: it may be the one being made.
+            if old(at) && spans_held_in(dir) == 0 {
                 let _ = if m.is_dir() {
                     std::fs::remove_dir_all(&p)
                 } else {
@@ -284,11 +351,12 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
         };
         let newest = files.iter().map(|f| f.1).max().unwrap_or(now);
         if files.len() < 2 {
-            // A picture without its `.json` (or the reverse): never usable.
+            // A picture without its `.json` (or the reverse): never usable (or being written: then held).
             if old(newest) {
-                for f in files {
-                    let _ = std::fs::remove_file(f.0);
-                }
+                picked.push(Picked {
+                    key: key.to_string(),
+                    files: files.into_iter().map(|f| f.0).collect(),
+                });
             }
             continue;
         }
@@ -314,15 +382,41 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
     let (gone, mut whole): (Vec<Whole>, Vec<Whole>) =
         whole.clone().into_iter().partition(|w| held(w) && old(w.1));
     for w in gone {
-        remove_span(w.5);
+        picked.push(Picked {
+            key: w.3,
+            files: w.5,
+        });
     }
     whole.sort_by_key(|w| (std::cmp::Reverse(w.0), std::cmp::Reverse(w.1)));
     let mut bytes: u64 = 0;
-    for (_, at, len, _, _, files) in whole {
+    for (_, at, len, key, _, files) in whole {
         bytes = bytes.saturating_add(len);
         if bytes > max_bytes && old(at) {
+            picked.push(Picked { key, files });
+        }
+    }
+    picked
+}
+
+/// The second half of [`prune_effect_files`]: removes each picked span unless, at that moment, a use holds its key
+/// or one of its files is younger than `min_age` (touched since it was picked: a render that started meanwhile). The
+/// check and the removal hold the hold list's lock, so a use taking a hold waits for them. Blocking.
+pub fn prune_remove(picked: Vec<Picked>, min_age: Duration) {
+    let now = SystemTime::now();
+    for Picked { key, files } in picked {
+        let all = held();
+        if all.iter().any(|(_, k)| *k == key) {
+            continue;
+        }
+        let young = files.iter().any(|f| {
+            std::fs::metadata(f)
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| now.duration_since(t).map_or(true, |age| age < min_age))
+        });
+        if !young {
             remove_span(files);
         }
+        drop(all);
     }
 }
 

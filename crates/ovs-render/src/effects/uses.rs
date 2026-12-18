@@ -14,6 +14,7 @@ use std::sync::Arc;
 use ovs_project::{ClipItem, Item, State};
 
 use super::EffectFile;
+use super::cache::SpanHold;
 use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key};
 use super::size::{draw_scale, effect_draw_size, page_scales, page_text};
 use crate::compose::graph::{Reversed, SpeedFiles, effect_use};
@@ -306,7 +307,8 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
 /// The spans a one-frame preview of `layers` (resolved at frame `at` of sequence `seq_id`) places: one frame of each
 /// clip with page effects, read through its proxy as the preview decodes it, from the cache or drawn now in `rigs`'
 /// shared rig (its browser launched only when a frame is not cached, and closed when the frames have been idle a
-/// while). `cancel` stops the wait for a permit, the launch and the drawing.
+/// while). `cancel` stops the wait for a permit, the launch and the drawing. The spans are held in use (pruning leaves
+/// them alone) until the returned hold is dropped: keep it until the frame has read them.
 pub async fn frame_effect_files(
     state: &State,
     seq_id: &str,
@@ -315,13 +317,14 @@ pub async fn frame_effect_files(
     use_proxies: bool,
     cancel: &CancellationToken,
     rigs: &Arc<super::FrameRig>,
-) -> Result<HashMap<String, EffectFile>, RenderError> {
+) -> Result<(HashMap<String, EffectFile>, SpanHold), RenderError> {
     let mut out = HashMap::new();
+    let mut held = SpanHold::default();
     if !layers
         .iter()
         .any(|l| l.kind == LayerKind::Video && !l.pages.is_empty())
     {
-        return Ok(out);
+        return Ok((out, held));
     }
     let dir_str = project_dir.to_string_lossy().into_owned();
     let uses = effect_uses(state, seq_id, &dir_str)?;
@@ -356,7 +359,11 @@ pub async fn frame_effect_files(
         .await
         {
             Ok(req) => tokio::select! {
-                r = effect_span(req) => r,
+                r = async {
+                    // Held before the cache is looked at: pruning cannot take it before the frame is read.
+                    held.hold(&super::effects_dir(project_dir), &effect_span_key(&req).await?);
+                    effect_span(req).await
+                } => r,
                 () = cancel.cancelled() => Err(RenderError::Cancelled),
             },
             Err(e) => Err(e),
@@ -374,5 +381,5 @@ pub async fn frame_effect_files(
     drop(rig);
     // Its drop schedules the idle close, as a frame dropped mid-way does.
     drop(hold);
-    result.map(|()| out)
+    result.map(|()| (out, held))
 }

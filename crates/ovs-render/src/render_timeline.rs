@@ -29,8 +29,8 @@ use crate::compose::graph::{
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
 use crate::effects::{
-    EffectFile, EffectRig, EffectSpanReq, EffectUse, covering, default_effect_pages, draw_size,
-    effect_span, effect_span_key, effect_uses, effects_dir, span_req,
+    EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
+    draw_size, effect_span, effect_span_key, effect_uses, effects_dir, span_req,
 };
 use crate::js::{js_num, js_round};
 use crate::preflight::{preflight, sequence_length};
@@ -795,10 +795,12 @@ fn effect_jobs(
 /// Effect spans drawn at once: each takes its share of the rig's pages.
 const EFFECT_SPANS_AT_ONCE: usize = 2;
 
-/// Whether the effect cache holds `req`'s span already.
-async fn effect_cached(req: &EffectSpanReq) -> Result<bool, RenderError> {
+/// Whether the effect cache holds `req`'s span already. Its key is held in use first (`held`, kept by the render until
+/// it ends), so pruning cannot take the span between this look and the chunks that place it.
+async fn effect_cached(req: &EffectSpanReq, held: &mut SpanHold) -> Result<bool, RenderError> {
     let key = effect_span_key(req).await?;
     let (dir, span, cs) = (effects_dir(&req.project_dir), req.span, req.clip_start);
+    held.hold(&dir, &key);
     blocking(move || covering(&dir, &key, span, cs).is_some()).await
 }
 
@@ -959,6 +961,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let rig = Arc::new(EffectRig::new(effect_budget));
     let mut effect_reqs = Vec::with_capacity(effect_jobs.len());
     let mut effects_cached = vec![];
+    // The spans this render places, held in use until it ends (dropped with it): pruning leaves them alone.
+    let mut effects_held = SpanHold::default();
     for (j, &draw) in effect_jobs.iter().zip(&draws) {
         check(&cancel)?;
         let req = span_req(
@@ -973,7 +977,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &cancel,
         )
         .await?;
-        effects_cached.push(effect_cached(&req).await?);
+        effects_cached.push(effect_cached(&req, &mut effects_held).await?);
         effect_reqs.push(req);
     }
     // Two spans at once when there are that many to draw, each with its share of the pages. The last one to draw asks

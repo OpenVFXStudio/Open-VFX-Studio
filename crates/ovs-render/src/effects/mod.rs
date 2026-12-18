@@ -29,8 +29,8 @@ mod uses;
 mod worker;
 
 pub use cache::{
-    EFFECT_CACHE_BYTES, EffectFile, EffectKey, covering, effect_key, effects_dir, page_hash,
-    prune_effect_cache, prune_effect_files,
+    EFFECT_CACHE_BYTES, EffectFile, EffectKey, Picked, SpanHold, covering, effect_key, effects_dir,
+    page_hash, prune_effect_cache, prune_effect_files, prune_plan, prune_remove, spans_held_in,
 };
 pub use frame_rig::{FRAME_RIG_CONCURRENT, FRAME_RIG_IDLE, FrameRig, FrameUse};
 pub use pump::{EffectRig, EffectSpanReq, SpanProgress, effect_span, effect_span_key};
