@@ -423,9 +423,40 @@ fn part_text(sp: &SourcePart) -> String {
     )
 }
 
+/// A probe's answer: the picture's width and height as it plays, and whether it carries transparency.
+type Picture = (u32, u32, bool);
+
+/// Probes made, by file and its stamp.
+type Probes = HashMap<(String, Option<String>), Picture>;
+
+/// Probes already made: a frame preview asks for a span per frame, and the probe is the same.
+static PROBES: std::sync::Mutex<Option<Probes>> = std::sync::Mutex::new(None);
+
+/// [`probe_file`], remembered while the file is unchanged (at most 256 files; the oldest are forgotten together).
+async fn probe_picture(file: &str) -> Result<(u32, u32, bool), RenderError> {
+    let f = file.to_string();
+    let stamp = tokio::task::spawn_blocking(move || file_stamp(Path::new(&f)))
+        .await
+        .ok()
+        .flatten();
+    let key = (file.to_string(), stamp);
+    let lock = || PROBES.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(p) = lock().as_ref().and_then(|m| m.get(&key)) {
+        return Ok(*p);
+    }
+    let p = probe_file(file).await?;
+    let mut g = lock();
+    let m = g.get_or_insert_with(HashMap::new);
+    if m.len() >= 256 {
+        m.clear();
+    }
+    m.insert(key, p);
+    Ok(p)
+}
+
 /// The picture of the first video stream of `file` as it plays (a quarter or three quarters turned: its sides
 /// swapped), and whether it carries transparency.
-async fn probe_picture(file: &str) -> Result<(u32, u32, bool), RenderError> {
+async fn probe_file(file: &str) -> Result<(u32, u32, bool), RenderError> {
     let args: Vec<OsString> = [
         "-v",
         "error",
@@ -516,6 +547,37 @@ async fn header_of(project_dir: &Path, path: &str) -> Result<EffectHeader, Rende
 /// What every page runs in, for the key: the OVS version (the host's config, the Chrome it ships with), the host and
 /// runtime scripts and the scene libraries pages may import (each file's path and contents).
 async fn runtime_stamp() -> Result<String, RenderError> {
+    // Remembered while the host and runtime scripts and the libraries folder are unchanged (a build of the scene
+    // package writes all of them): hashing the libraries reads them whole.
+    let runtime_js = tokio::task::spawn_blocking(crate::scene::scene_runtime_path)
+        .await
+        .map_err(|e| RenderError::Io(std::io::Error::other(e)))?;
+    let seen = {
+        let r = runtime_js.clone();
+        tokio::task::spawn_blocking(move || {
+            ["effect-host.js", "effect-runtime.js", "scene-libs"]
+                .map(|n| file_stamp(&r.with_file_name(n)))
+                .to_vec()
+        })
+        .await
+        .map_err(|e| RenderError::Io(std::io::Error::other(e)))?
+    };
+    let lock = || RUNTIME.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((s, stamp)) = lock().as_ref()
+        && *s == seen
+    {
+        return Ok(stamp.clone());
+    }
+    let stamp = runtime_stamp_now().await?;
+    *lock() = Some((seen, stamp.clone()));
+    Ok(stamp)
+}
+
+/// The last [`runtime_stamp`] with the stamps of the files it was made from.
+static RUNTIME: std::sync::Mutex<Option<(Vec<Option<String>>, String)>> =
+    std::sync::Mutex::new(None);
+
+async fn runtime_stamp_now() -> Result<String, RenderError> {
     let (host, runtime, libs) = read_scripts().await?;
     let libs = tokio::task::spawn_blocking(move || {
         let mut h = Vec::new();
@@ -579,6 +641,7 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         alpha_files: req.alpha_files.clone(),
         speed_files: req.speed_files.clone(),
         speed_sounds: HashMap::new(),
+        effect_files: HashMap::new(),
     };
     // The whole layer's source part: what every span of it is decoded by (the key holds no span).
     let whole = source_part(

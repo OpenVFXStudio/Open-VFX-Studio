@@ -783,6 +783,23 @@ pub fn effect_pages_for(logical_cores: u32, free_memory: Option<u64>, w: u32, h:
     by_cores.min(by_size).min(by_memory).max(1)
 }
 
+/// `OVS_EFFECT_PAGES` when set (1–16), else [`effect_pages_for`] with this PC's cores and the memory free right now, for
+/// pages that draw `w`×`h`.
+pub fn default_effect_pages(w: u32, h: u32) -> u32 {
+    if let Some(n) = std::env::var("OVS_EFFECT_PAGES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+    {
+        return n.clamp(1, 16);
+    }
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get() as u32);
+    let free = sysinfo::System::new().ok().map(|mut s| {
+        s.refresh_memory();
+        s.available_memory()
+    });
+    effect_pages_for(cores, free, w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,8 @@
 //! Chunked, resumable timeline render. Port of `packages/render/src/renderTimeline.ts`.
 //!
 //! Stages: scenes (rendered once each through the scene cache) -> speed media (reversed clips' intermediates, and the
-//! sounds of clips with speed) ->
+//! sounds of clips with speed) -> effects (each chunk's part of each clip with page effects, through the pump into the
+//! effect cache, placed by the chunks in place of the clip's picture) ->
 //! video-only chunks -> audio (per-slice PCM WAV,
 //! joined losslessly, two-pass loudnorm to -14 LUFS / -1 dBTP once over the joined WAV, R22) -> concat + mux.
 //!
@@ -22,11 +23,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::compose::graph::{GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph};
+use crate::compose::graph::{
+    GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, effect_use,
+};
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+use crate::effects::{
+    EffectFile, EffectRig, EffectSpanReq, EffectUse, covering, default_effect_pages, effect_span,
+    effect_span_key, effect_uses, effects_dir, span_req,
+};
 use crate::js::{js_num, js_round};
-use crate::preflight::{PreflightError, preflight, sequence_length};
+use crate::preflight::{preflight, sequence_length};
 use crate::render_work::{ChunkWork, Meter, RenderWork, SoundWork};
 use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
@@ -40,6 +47,8 @@ pub enum RenderStage {
     Scenes,
     /// Speed media: reversed clips' intermediates, and the sounds of clips with speed.
     Speed,
+    /// Clips with page effects through their pages, into the effect cache (stage 3).
+    Effects,
     Video,
     Audio,
     Mux,
@@ -88,6 +97,11 @@ pub struct RenderOutput {
     pub scenes_cached: u32,
     /// Whether this render launched Chrome (only when a scene is not in the cache).
     pub browser_launched: bool,
+    /// Spans of clips with page effects drawn by this render, and taken from the effect cache.
+    pub effects_drawn: u32,
+    pub effects_cached: u32,
+    /// Effect host pages this render opened (none when every span was cached).
+    pub effect_pages_opened: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -166,6 +180,13 @@ impl Prog {
     }
     fn skip_speed(&self, k: usize) {
         self.meter().skip_speed(k);
+    }
+    fn effect(&self, k: usize, frac: f64) {
+        let p = self.meter().effect(k, frac);
+        self.send(p);
+    }
+    fn skip_effect(&self, k: usize) {
+        self.meter().skip_effect(k);
     }
     fn skip_scene(&self, k: usize) {
         self.meter().skip_scene(k);
@@ -708,6 +729,86 @@ async fn speed_sounds(
     Ok(out)
 }
 
+/// One span a render asks the pump for: chunk `chunk`'s part of the use `key` of a clip with page effects, in clip
+/// frames. Only at the render's own chunk starts (a span decoded from another frame can pick other source frames than
+/// the plain render when the source's fps is not the project's; a cached span that holds it is still read).
+struct EffectJob {
+    chunk: usize,
+    key: String,
+    span: (i64, i64),
+}
+
+/// The effect spans of the chunks: one per chunk and use of a clip with page effects, one clip's spans together and in
+/// order (its chain's pages stay open from one to the next).
+fn effect_jobs(
+    chunks: &[ChunkPlan],
+    uses: &HashMap<String, EffectUse>,
+) -> Result<Vec<EffectJob>, RenderError> {
+    let mut jobs: Vec<EffectJob> = vec![];
+    for (i, c) in chunks.iter().enumerate() {
+        for l in c
+            .video
+            .iter()
+            .filter(|l| l.kind == LayerKind::Video && !l.pages.is_empty())
+        {
+            let key = effect_use(l);
+            let Some(u) = uses.get(&key) else {
+                return Err(RenderError::BadRequest(format!(
+                    "the clip {} with page effects is not on the sequence",
+                    l.item_id
+                )));
+            };
+            let span = (l.start - u.clip_start, l.end - u.clip_start);
+            match jobs.iter_mut().find(|j| j.chunk == i && j.key == key) {
+                Some(j) => j.span = (j.span.0.min(span.0), j.span.1.max(span.1)),
+                None => jobs.push(EffectJob {
+                    chunk: i,
+                    key,
+                    span,
+                }),
+            }
+        }
+    }
+    jobs.sort_by(|a, b| a.key.cmp(&b.key).then(a.chunk.cmp(&b.chunk)));
+    Ok(jobs)
+}
+
+/// Effect spans drawn at once: each takes its share of the rig's pages.
+const EFFECT_SPANS_AT_ONCE: usize = 2;
+
+/// Whether the effect cache holds `req`'s span already.
+async fn effect_cached(req: &EffectSpanReq) -> Result<bool, RenderError> {
+    let key = effect_span_key(req).await?;
+    let (dir, span, cs) = (effects_dir(&req.project_dir), req.span, req.clip_start);
+    blocking(move || covering(&dir, &key, span, cs).is_some()).await
+}
+
+/// Draws (or takes from the effect cache) every effect span, `at_once` at a time; span `k` reports its progress as
+/// effect `k` of the meter. Each chunk's spans by use key.
+async fn effect_files(
+    reqs: Vec<EffectSpanReq>,
+    jobs: &[EffectJob],
+    chunks: usize,
+    at_once: usize,
+    prog: &Prog,
+) -> Result<Vec<HashMap<String, EffectFile>>, RenderError> {
+    use futures::StreamExt;
+    let mut files = vec![HashMap::new(); chunks];
+    let running = futures::stream::iter(reqs.into_iter().enumerate().map(|(k, mut req)| {
+        let p = prog.clone();
+        req.progress = Some(Box::new(move |f| p.effect(k, f)));
+        async move { (k, effect_span(req).await) }
+    }))
+    .buffer_unordered(at_once.max(1));
+    futures::pin_mut!(running);
+    while let Some((k, r)) = running.next().await {
+        let f = r?;
+        prog.effect(k, 1.0);
+        files[jobs[k].chunk].insert(jobs[k].key.clone(), f);
+    }
+    Ok(files)
+}
+
 fn path_string(p: PathBuf) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -772,16 +873,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         blocking(move || preflight(&s, &q, &d)).await?
     };
     if !pre.errors.is_empty() {
-        let what: Vec<String> = pre
-            .errors
-            .iter()
-            .map(|e| match e {
-                PreflightError::MissingMedia { assets } => {
-                    format!("missing media {}", assets.join(", "))
-                }
-                PreflightError::EmptyTimeline => "EmptyTimeline".into(),
-            })
-            .collect();
+        let what: Vec<String> = pre.errors.iter().map(ToString::to_string).collect();
         return Err(RenderError::Preflight {
             message: format!("Preflight failed: {}", what.join("; ")),
             errors: pre.errors,
@@ -813,6 +905,44 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         speed_cached.push(speed_sound_cached(&s.req, &project_dir).await?);
     }
     let n = chunk_count as f64;
+    // The spans of clips with page effects, and which of them the effect cache holds already (no work). Their pages
+    // draw at the project size; the rig opens its browser only for a span that is not cached.
+    let uses = {
+        let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
+        blocking(move || effect_uses(&s, &q, &d)).await??
+    };
+    let effect_jobs = effect_jobs(&plan.chunks, &uses)?;
+    let (effect_w, effect_h) = (project_w.max(1) as u32, project_h.max(1) as u32);
+    let effect_budget = if effect_jobs.is_empty() {
+        1
+    } else {
+        blocking(move || default_effect_pages(effect_w, effect_h)).await? as usize
+    };
+    let rig = Arc::new(EffectRig::new(effect_budget));
+    let mut effect_reqs = Vec::with_capacity(effect_jobs.len());
+    let mut effects_cached = vec![];
+    for j in &effect_jobs {
+        check(&cancel)?;
+        let req = span_req(
+            &rig,
+            &state,
+            &project_dir,
+            &uses[&j.key],
+            j.span,
+            false,
+            1,
+            &cancel,
+        )
+        .await?;
+        effects_cached.push(effect_cached(&req).await?);
+        effect_reqs.push(req);
+    }
+    // Two spans at once when there are that many to draw, each with its share of the pages.
+    let to_draw = effects_cached.iter().filter(|c| !**c).count();
+    let at_once = EFFECT_SPANS_AT_ONCE.min(to_draw).max(1);
+    for r in &mut effect_reqs {
+        r.pages = (effect_budget / at_once).max(1);
+    }
 
     // Every scene is bundled and checked against the cache first, so the work left (the scenes the cache lacks) is
     // known before any is drawn; bundling is counted, so a slow one still moves the bar.
@@ -830,6 +960,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 ramp: matches!(s.req.map.speed, ovs_project::Keyed::Keys { .. }),
             })
             .collect(),
+        effect_frames: effect_jobs
+            .iter()
+            .map(|j| (j.span.1 - j.span.0).max(0) as u64)
+            .collect(),
+        effect_pages: effect_budget as u32,
+        effect_size: (effect_w, effect_h),
         chunks: plan
             .chunks
             .iter()
@@ -843,6 +979,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let prog = Prog(progress, Arc::new(Mutex::new(Meter::new(work))));
     for (k, _) in speed_cached.iter().enumerate().filter(|(_, c)| **c) {
         prog.skip_speed(k);
+    }
+    for (k, _) in effects_cached.iter().enumerate().filter(|(_, c)| **c) {
+        prog.skip_effect(k);
     }
     prog.emit(0.0, RenderStage::Scenes);
     let mut prepared = Vec::with_capacity(plan.scenes.len());
@@ -930,6 +1069,21 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let speed_sounds = speed_sounds(&sounds, reverses, &project_dir, &cancel, &prog).await?;
     prog.emit(1.0, RenderStage::Speed);
 
+    // 1c. Effects (before the chunks, which place them). Dropping the rig (error, cancel) kills its browser.
+    let chunk_effects = if effect_jobs.is_empty() {
+        vec![HashMap::new(); plan.chunks.len()]
+    } else {
+        prog.emit(0.0, RenderStage::Effects);
+        let made =
+            effect_files(effect_reqs, &effect_jobs, plan.chunks.len(), at_once, &prog).await?;
+        prog.emit(1.0, RenderStage::Effects);
+        made
+    };
+    let effect_pages_opened = rig.workers_opened() as u32;
+    if let Ok(r) = Arc::try_unwrap(rig) {
+        r.close().await;
+    }
+
     // I7: one work dir per (output, sequence, preset); content is covered by the per-chunk/slice hashes.
     let abs_out = resolve_abs(&out_file);
     let dir = project_dir.join("cache").join("render").join(hash(&[
@@ -941,7 +1095,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let manifest_file = dir.join("manifest.json");
     let mut manifest = read_manifest(&manifest_file).await;
     let chunk_name = |i: u32| format!("chunk-{:04}.mp4", i + 1);
-    let graph = |layers: &[Layer], range: Range, w: f64, h: f64, only: Only| {
+    let graph = |layers: &[Layer],
+                 range: Range,
+                 w: f64,
+                 h: f64,
+                 only: Only,
+                 effect_files: &HashMap<String, EffectFile>| {
         build_graph(
             layers,
             &GraphOptions {
@@ -959,6 +1118,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 alpha_files: alpha_files.clone(),
                 speed_files: speed_files.clone(),
                 speed_sounds: speed_sounds.clone(),
+                effect_files: effect_files.clone(),
             },
         )
     };
@@ -1013,6 +1173,22 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         if !speed_used.is_empty() {
             parts.push(&speed_s);
         }
+        // Likewise the effect spans it places (a span made again is a new file or stamp).
+        let mut effect_used: Vec<(&String, String, Option<String>)> = chunk_effects[i as usize]
+            .iter()
+            .map(|(k, f)| {
+                (
+                    k,
+                    f.file.clone(),
+                    crate::scene::file_stamp(Path::new(&f.file)),
+                )
+            })
+            .collect();
+        effect_used.sort();
+        let effect_s = serde_json::to_string(&effect_used).unwrap_or_default();
+        if !effect_used.is_empty() {
+            parts.push(&effect_s);
+        }
         let h = hash(&parts);
         let file = dir.join(chunk_name(i));
         if Manifest::find(&manifest.chunks, i).is_some_and(|p| p.done && p.hash == h)
@@ -1032,6 +1208,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             preset.width as f64,
             preset.height as f64,
             Only::Video,
+            &chunk_effects[i as usize],
         )?;
         let script = dir.join(format!("filter-{}.txt", i + 1));
         tokio::fs::write(&script, &g.filter).await?;
@@ -1091,7 +1268,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             Manifest::begin(&mut slices, i, slice_hash.clone());
             manifest.audio_slices = Some(slices.clone());
             save_manifest(&manifest_file, &manifest).await?;
-            let g = graph(&c.audio, c.range, 16.0, 16.0, Only::Audio)?;
+            let g = graph(&c.audio, c.range, 16.0, 16.0, Only::Audio, &HashMap::new())?;
             let script = dir.join(format!("filter-audio-{}.txt", i + 1));
             tokio::fs::write(&script, &g.filter).await?;
             let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
@@ -1252,6 +1429,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         scenes_drawn,
         scenes_cached,
         browser_launched,
+        effects_drawn: effects_cached.iter().filter(|c| !**c).count() as u32,
+        effects_cached: effects_cached.iter().filter(|c| **c).count() as u32,
+        effect_pages_opened,
     })
 }
 

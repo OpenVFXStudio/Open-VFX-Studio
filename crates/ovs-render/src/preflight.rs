@@ -3,16 +3,24 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use ovs_project::{Item, State, TrackKind};
+use ovs_project::{AssetKind, ClipEffect, Item, State, TrackKind};
 use serde::{Deserialize, Serialize};
 
 use crate::compose::resolve::join_path;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "code")]
 pub enum PreflightError {
+    #[error("missing media {}", assets.join(", "))]
     MissingMedia { assets: Vec<String> },
+    #[error("EmptyTimeline")]
     EmptyTimeline,
+    /// A page effect that is on names a page that is not in the project (stage 3).
+    #[error("the effect page {path} is missing")]
+    MissingEffect { path: String },
+    /// A page effect is on a clip of a sound (effects go on video and image clips).
+    #[error("the clip {item} is sound only: effects go on video and image clips")]
+    EffectOnSound { item: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,8 +48,17 @@ pub fn sequence_length(state: &State, sequence_id: &str) -> i64 {
     end
 }
 
-fn visit(state: &State, id: &str, seen: &mut HashSet<String>, used: &mut HashSet<String>) {
-    if !seen.insert(id.to_string()) {
+/// What a sequence uses, nested sequences included: the assets of its clips, and its clips with a page effect that is
+/// on (with their track's kind).
+#[derive(Default)]
+struct Used<'a> {
+    seen: HashSet<String>,
+    assets: HashSet<String>,
+    pages: Vec<(&'a ovs_project::ClipItem, TrackKind)>,
+}
+
+fn visit<'a>(state: &'a State, id: &str, u: &mut Used<'a>) {
+    if !u.seen.insert(id.to_string()) {
         return;
     }
     let Some(seq) = state.sequences.get(id) else {
@@ -51,13 +68,62 @@ fn visit(state: &State, id: &str, seen: &mut HashSet<String>, used: &mut HashSet
         for it in &t.items {
             match it {
                 Item::Clip(c) => {
-                    used.insert(c.asset.clone());
+                    u.assets.insert(c.asset.clone());
+                    if c.effects
+                        .iter()
+                        .flatten()
+                        .any(|e| e.on() && e.as_page().is_some())
+                    {
+                        u.pages.push((c, t.kind));
+                    }
                 }
-                Item::Sequence(s) => visit(state, &s.sequence, seen, used),
+                Item::Sequence(s) => visit(state, &s.sequence, u),
                 _ => {}
             }
         }
     }
+}
+
+/// The page effects of the clips that have them on: a page that is not in the project, or that is on a sound.
+fn effect_errors(
+    state: &State,
+    pages: &[(&ovs_project::ClipItem, TrackKind)],
+    project_dir: &str,
+) -> Vec<PreflightError> {
+    let mut errors = vec![];
+    let mut missing: Vec<String> = vec![];
+    for (c, kind) in pages {
+        let sound = *kind == TrackKind::Audio
+            || state
+                .project
+                .assets
+                .get(&c.asset)
+                .is_some_and(|a| a.kind == AssetKind::Audio);
+        if sound {
+            errors.push(PreflightError::EffectOnSound { item: c.id.clone() });
+            continue;
+        }
+        for p in c
+            .effects
+            .iter()
+            .flatten()
+            .filter(|e| e.on())
+            .filter_map(ClipEffect::as_page)
+        {
+            if !missing.contains(&p.effect)
+                && crate::effects::page_file(Path::new(project_dir), &p.effect).is_none()
+            {
+                missing.push(p.effect.clone());
+            }
+        }
+    }
+    missing.sort();
+    errors.extend(
+        missing
+            .into_iter()
+            .map(|path| PreflightError::MissingEffect { path }),
+    );
+    errors
 }
 
 /// `project_dir` resolves relative asset paths (`""`: relative to the process cwd).
@@ -65,9 +131,9 @@ pub fn preflight(state: &State, sequence_id: &str, project_dir: &str) -> Preflig
     let mut errors = vec![];
     let mut warnings = vec![];
 
-    let (mut used, mut seen) = (HashSet::new(), HashSet::new());
-    visit(state, sequence_id, &mut seen, &mut used);
-    let mut ids: Vec<String> = used.into_iter().collect();
+    let mut used = Used::default();
+    visit(state, sequence_id, &mut used);
+    let mut ids: Vec<String> = used.assets.iter().cloned().collect();
     ids.sort();
     let missing: Vec<String> = ids
         .into_iter()
@@ -79,6 +145,7 @@ pub fn preflight(state: &State, sequence_id: &str, project_dir: &str) -> Preflig
     if !missing.is_empty() {
         errors.push(PreflightError::MissingMedia { assets: missing });
     }
+    errors.extend(effect_errors(state, &used.pages, project_dir));
 
     let total = sequence_length(state, sequence_id);
     if total == 0 {

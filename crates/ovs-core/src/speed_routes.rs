@@ -116,8 +116,10 @@ pub(crate) fn prune(
 }
 
 /// Prunes the preview's and the render's speed caches: the newest [`KEEP`] of each kind stay, and so does everything a
-/// clip with speed in the project would use now. Nothing is deleted while a render is live (it makes or reads these
-/// files for as long as it runs).
+/// clip with speed in the project would use now. Then the effect cache (stage 3) by the same rules: the spans a clip
+/// with page effects on a sequence uses stay, the rest go least recently used first past its byte cap
+/// (`ovs_render::effects::prune_effect_cache`). Nothing is deleted while a render is live (it makes or reads these
+/// files for as long as it runs). Called when a project opens and when a render ends.
 pub async fn prune_caches(svc: &ProjectService) {
     if svc
         .jobs()
@@ -175,6 +177,8 @@ pub async fn prune_caches(svc: &ProjectService) {
     })
     .await
     .ok();
+    let in_use = ovs_render::effects::effect_spans_in_use(&state, &dir).await;
+    ovs_render::effects::prune_effect_cache(&dir, &in_use, false).await;
 }
 
 /// Prunes once job `id` (a render) is no longer live: a render makes a speed clip's WAV and reversed intermediate

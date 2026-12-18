@@ -22,6 +22,7 @@ fn opts() -> GraphOptions {
         alpha_files: Default::default(),
         speed_files: Default::default(),
         speed_sounds: Default::default(),
+        effect_files: Default::default(),
     }
 }
 
@@ -1789,4 +1790,175 @@ fn no_speed_sounds_keep_todays_text() {
     o.speed_sounds
         .insert("x".into(), speed_sound_of("other.wav", 0));
     assert_eq!(build_graph(&[l], &o).unwrap(), plain);
+}
+
+// --- Effect pages (stage 3, Task 10): an effect layer places its clip's cached span ---------------------------------
+
+fn page_layer(start: i64, end: i64) -> Layer {
+    let mut l = layer(LayerKind::Video, vsrc("a.mp4", None));
+    (l.start, l.end) = (start, end);
+    l.item_id = "fx".into();
+    // The clip starts at timeline frame 20 with its in point at 0: its key time at the layer's first frame.
+    l.key_from = Some(start - 20);
+    l.pages = vec![
+        serde_json::from_value(
+            serde_json::json!({"id": "e1", "effect": "effects/글로우 glow.html", "on": true, "settings": {}}),
+        )
+        .unwrap(),
+    ];
+    l
+}
+
+fn effect_file(first: i64, picture: (f64, f64)) -> ovs_render::effects::EffectFile {
+    ovs_render::effects::EffectFile {
+        file: "C:/효과 테스트/cache/effects/span 1.mkv".into(),
+        first,
+        picture,
+        clip_start: 20,
+    }
+}
+
+#[test]
+fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
+    let mut l = page_layer(30, 60);
+    // A mask and a colour block: the mask is in the span already, the colour is the layer's own.
+    l.mask = Some(ovs_render::compose::resolve::LayerMask {
+        file: "mask.mp4".into(),
+        asset_id: "m".into(),
+        from_sec: 0.0,
+        to_sec: 0.0,
+        invert: false,
+        feather: 0.0,
+        grow: 0.0,
+    });
+    l.color = Some(color(-1.0));
+    let mut o = opts();
+    let key = ovs_render::compose::graph::effect_use(&l);
+    // The span holds clip frames from 5: the layer's first frame (clip frame 10) is its file frame 5.
+    o.effect_files.insert(key, effect_file(5, (1920.0, 1080.0)));
+    let g = build_graph(&[l], &o).unwrap();
+    assert_eq!(
+        g.inputs.len(),
+        1,
+        "no source and no mask input: {:?}",
+        g.inputs
+    );
+    assert_eq!(
+        g.inputs[0],
+        [
+            "-ss",
+            "0.166667",
+            "-t",
+            "1.066667",
+            "-i",
+            "C:/효과 테스트/cache/effects/span 1.mkv"
+        ]
+    );
+    assert!(!g.filter.contains("fps=30,"), "{}", g.filter);
+    assert!(!g.filter.contains("setpts@p"), "{}", g.filter);
+    assert!(!g.filter.contains("alphamerge"), "{}", g.filter);
+    let names = chain_names(&g.filter, 0);
+    assert_eq!(
+        names,
+        [
+            "setpts",
+            "format",
+            "colorlevels@c0",
+            "scale",
+            "pad",
+            "setsar",
+            "scale@s0",
+        ],
+        "{}",
+        g.filter
+    );
+    assert!(
+        g.filter
+            .contains("[0:v]setpts=PTS-STARTPTS+30/(30*TB),format=rgba,"),
+        "{}",
+        g.filter
+    );
+}
+
+#[test]
+fn a_page_layer_cut_by_the_range_reads_further_into_its_span() {
+    // A chunk from frame 45: the layer's part starts at clip frame 25, file frame 20.
+    let l = page_layer(30, 60);
+    let mut o = opts();
+    o.range = Range { start: 45, end: 90 };
+    o.effect_files.insert(
+        ovs_render::compose::graph::effect_use(&l),
+        effect_file(5, (1920.0, 1080.0)),
+    );
+    let g = build_graph(&[l], &o).unwrap();
+    assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.666667");
+    assert!(
+        g.filter
+            .contains("[0:v]setpts=PTS-STARTPTS+0/(30*TB),format=rgba,"),
+        "{}",
+        g.filter
+    );
+}
+
+#[test]
+fn a_page_layer_without_its_cached_span_is_refused() {
+    let l = page_layer(30, 60);
+    let e = build_graph(&[l], &opts()).unwrap_err();
+    assert_eq!(
+        e,
+        ovs_render::GraphError::MissingEffectFile { item: "fx".into() }
+    );
+    assert_eq!(e.to_string(), "no effect span for fx");
+}
+
+#[test]
+fn each_use_of_a_clip_has_its_own_key() {
+    // The same clip in two places (a nested sequence used twice): its layers differ by where the clip starts.
+    let a = page_layer(30, 60);
+    let mut b = page_layer(130, 160);
+    b.key_from = Some(130 - 120);
+    let mut a2 = page_layer(45, 60);
+    a2.key_from = Some(45 - 20);
+    use ovs_render::compose::graph::effect_use;
+    assert_ne!(effect_use(&a), effect_use(&b));
+    // A layer of the same use cut by a chunk keeps its key.
+    assert_eq!(effect_use(&a), effect_use(&a2));
+}
+
+#[test]
+fn effect_crop_turns_picture_crops_into_frame_shares() {
+    use ovs_render::compose::chain::effect_crop;
+    // A portrait 1080x1920 picture in a 1920x1080 frame: fitted 607.5 wide, 656.25 margin each side.
+    assert_eq!(
+        effect_crop([0.1, 0.0, 0.0, 0.0], (1080.0, 1920.0), (1920.0, 1080.0)),
+        [0.3734375, 0.0, 0.0, 0.0]
+    );
+    // The full height: a top crop stays as it is; a right one is the margin plus its share.
+    assert_eq!(
+        effect_crop([0.0, 0.5, 0.25, 0.0], (1080.0, 1920.0), (1920.0, 1080.0)),
+        [0.0, (656.25 + 303.75) / 1920.0, 0.25, 0.0]
+    );
+    // A picture of the frame's shape: unchanged.
+    assert_eq!(
+        effect_crop([0.2, 0.1, 0.3, 0.4], (640.0, 360.0), (1920.0, 1080.0)),
+        [0.2, 0.1, 0.3, 0.4]
+    );
+}
+
+#[test]
+fn a_crop_on_a_page_layer_cuts_the_frame_share_of_the_picture() {
+    let mut l = page_layer(30, 60);
+    l.transform.crop_left = Some(Keyed::Num(0.1));
+    let mut o = opts();
+    o.effect_files.insert(
+        ovs_render::compose::graph::effect_use(&l),
+        effect_file(5, (1080.0, 1920.0)),
+    );
+    let g = build_graph(&[l], &o).unwrap();
+    assert!(
+        g.filter
+            .contains("drawbox=x=iw*0.373438-iw:y=0:w=iw:h=ih:t=fill:color=black@0:replace=1"),
+        "{}",
+        g.filter
+    );
 }

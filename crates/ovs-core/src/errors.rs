@@ -140,6 +140,15 @@ impl From<ovs_render::RenderError> for ApiError {
         match e {
             ovs_render::RenderError::MissingTool { .. } => ApiError::missing_tool(e.to_string()),
             ovs_render::RenderError::Media(m) => m.into(),
+            // An effect page failed (stage 3): its path and the clip frame it was drawing go with the message.
+            ovs_render::RenderError::Effect {
+                ref path, frame, ..
+            } => ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "EffectError",
+                e.to_string(),
+            )
+            .with_fields(json!({ "path": path, "frame": frame })),
             other => ApiError::internal(other.to_string()),
         }
     }

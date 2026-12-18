@@ -20,6 +20,15 @@ pub const SPEED_FRAME_SEC: f64 = 0.011;
 /// frame); a ramp is stretched in pieces and joined (0.00086 s a frame, 1x to 0.5x and 2x to 0.25x alike).
 pub const SPEED_SOUND_FRAME_SEC: f64 = 0.00012;
 pub const SPEED_RAMP_SOUND_FRAME_SEC: f64 = 0.00086;
+/// Each span of a clip with page effects (stage 3) that is not in the effect cache: its decoder and encoder starting,
+/// and its pages loading when its chain has none open yet.
+pub const EFFECT_START_SEC: f64 = 0.5;
+/// Each frame through one effect page at 1080p (Task 7's measured rate: 13.0 frames a second, identity shader, one page
+/// in one browser on the GPU, release). [`effect_frame_sec`] scales it by the pages and the frame size.
+pub const EFFECT_FRAME_SEC: f64 = 1.0 / 13.0;
+/// Frames a second through effect pages (pages, rate), measured at 1080p and at 4K (Task 7; `effect_pages_for`).
+const EFFECT_FPS_1080: [(f64, f64); 4] = [(1.0, 13.0), (2.0, 25.0), (4.0, 39.2), (6.0, 44.0)];
+const EFFECT_FPS_4K: [(f64, f64); 4] = [(1.0, 3.6), (2.0, 6.6), (4.0, 9.4), (6.0, 10.8)];
 /// Each frame of a video chunk (compose + H.264).
 pub const VIDEO_FRAME_SEC: f64 = 0.003;
 /// More for each frame of a chunk that composes a scene (decoding its ProRes 4444).
@@ -29,6 +38,33 @@ pub const AUDIO_START_SEC: f64 = 0.5;
 pub const AUDIO_FRAME_SEC: f64 = 0.0015;
 /// Concat + mux.
 pub const MUX_SEC: f64 = 0.2;
+
+/// The rate at `pages` pages (1 to 6, linear between the measured counts) in one of the tables above.
+fn rate_at(table: &[(f64, f64); 4], pages: f64) -> f64 {
+    let p = pages.clamp(1.0, 6.0);
+    for w in table.windows(2) {
+        let ((p0, r0), (p1, r1)) = (w[0], w[1]);
+        if p <= p1 {
+            return r0 + (r1 - r0) * (p - p0) / (p1 - p0);
+        }
+    }
+    table[3].1
+}
+
+/// Seconds a frame of a render's effect spans takes with `pages` pages drawing `w`×`h` frames: the measured 1080p rate
+/// (as [`EFFECT_FRAME_SEC`] for one page), towards the 4K one with the pixels (4K is four times 1080p), and in
+/// proportion below 1080p (never under a quarter of it).
+pub fn effect_frame_sec(pages: u32, w: u32, h: u32) -> f64 {
+    let pages = f64::from(pages.max(1));
+    let at_1080 = 1.0 / rate_at(&EFFECT_FPS_1080, pages);
+    let at_4k = 1.0 / rate_at(&EFFECT_FPS_4K, pages);
+    let r = f64::from(w.max(1)) * f64::from(h.max(1)) / (1920.0 * 1080.0);
+    if r <= 1.0 {
+        at_1080 * r.max(0.25)
+    } else {
+        at_1080 + (at_4k - at_1080) * (r - 1.0) / 3.0
+    }
+}
 
 /// One speed sound: its clip's timeline frames, and whether its speed is keyed (made in pieces, not one pass).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -56,6 +92,13 @@ pub struct RenderWork {
     /// Each speed sound the render makes, in order; in the speed stage they come after the reversed intermediates
     /// (sound `j` is speed media `speed_frames.len() + j` of [`Meter::speed`] and [`Meter::skip_speed`]).
     pub sounds: Vec<SoundWork>,
+    /// Frames of each span of a clip with page effects the render asks for (stage 3), in order; one in the effect cache
+    /// is taken out with [`Meter::skip_effect`].
+    pub effect_frames: Vec<u64>,
+    /// The effect pages the render draws with at once, and the frame they draw (the project size): how long a frame
+    /// takes ([`effect_frame_sec`]).
+    pub effect_pages: u32,
+    pub effect_size: (u32, u32),
     pub chunks: Vec<ChunkWork>,
     /// The sequence's length (the audio covers all of it).
     pub total_frames: u64,
@@ -70,13 +113,14 @@ fn chunk_cost(c: ChunkWork) -> f64 {
 }
 
 impl RenderWork {
-    /// The expected seconds of each stage (scenes, speed media, video, audio, mux), with every scene still to draw.
-    pub fn stage_secs(&self) -> [f64; 5] {
+    /// The expected seconds of each stage (scenes, speed media, effects, video, audio, mux), with every scene still to
+    /// draw.
+    pub fn stage_secs(&self) -> [f64; 6] {
         Meter::new(self.clone()).stage_secs()
     }
 
     /// Each stage's share of the whole render (sums to 1).
-    pub fn shares(&self) -> [f64; 5] {
+    pub fn shares(&self) -> [f64; 6] {
         let s = self.stage_secs();
         let total: f64 = s.iter().sum();
         s.map(|x| x / total)
@@ -91,6 +135,7 @@ pub struct Meter {
     work: RenderWork,
     scene_skipped: Vec<bool>,
     speed_skipped: Vec<bool>,
+    effect_skipped: Vec<bool>,
     chunk_skipped: Vec<bool>,
 }
 
@@ -99,6 +144,7 @@ impl Meter {
         Meter {
             scene_skipped: vec![false; work.scene_frames.len()],
             speed_skipped: vec![false; work.speed_frames.len() + work.sounds.len()],
+            effect_skipped: vec![false; work.effect_frames.len()],
             chunk_skipped: vec![false; work.chunks.len()],
             work,
         }
@@ -129,6 +175,16 @@ impl Meter {
         }
     }
 
+    fn effect_at(&self, k: usize) -> f64 {
+        match (self.work.effect_frames.get(k), self.effect_skipped.get(k)) {
+            (Some(&f), Some(false)) => {
+                let (w, h) = self.work.effect_size;
+                EFFECT_START_SEC + effect_frame_sec(self.work.effect_pages, w, h) * f as f64
+            }
+            _ => 0.0,
+        }
+    }
+
     fn chunk_at(&self, i: usize) -> f64 {
         match (self.work.chunks.get(i), self.chunk_skipped.get(i)) {
             (Some(&c), Some(false)) => chunk_cost(c),
@@ -140,8 +196,9 @@ impl Meter {
         SCENE_BUNDLE_SEC * self.work.scene_frames.len() as f64
     }
 
-    /// The expected seconds of each stage still counted: scenes (bundling + drawing), speed media, video, audio, mux.
-    pub fn stage_secs(&self) -> [f64; 5] {
+    /// The expected seconds of each stage still counted: scenes (bundling + drawing), speed media, effects, video,
+    /// audio, mux.
+    pub fn stage_secs(&self) -> [f64; 6] {
         [
             self.bundles()
                 + (0..self.work.scene_frames.len())
@@ -149,6 +206,9 @@ impl Meter {
                     .sum::<f64>(),
             (0..self.speed_skipped.len())
                 .map(|k| self.speed_at(k))
+                .sum(),
+            (0..self.effect_skipped.len())
+                .map(|k| self.effect_at(k))
                 .sum(),
             (0..self.work.chunks.len()).map(|i| self.chunk_at(i)).sum(),
             AUDIO_START_SEC + AUDIO_FRAME_SEC * self.work.total_frames as f64,
@@ -219,15 +279,33 @@ impl Meter {
         }
     }
 
+    /// Effect span `k` (of [`RenderWork::effect_frames`]) at `frac` of its frames.
+    pub fn effect(&self, k: usize, frac: f64) -> Progress {
+        let s = self.stage_secs();
+        let before_stage = s[0] + s[1];
+        let before = before_stage + (0..k).map(|j| self.effect_at(j)).sum::<f64>();
+        let (frac, overall) = self.at(
+            2,
+            before_stage,
+            before + self.effect_at(k) * frac.clamp(0.0, 1.0),
+        );
+        Progress {
+            stage: RenderStage::Effects,
+            frac,
+            overall,
+        }
+    }
+
     /// The start (`frac` 0) or end (1) of a stage, or a point inside one measured as a whole (audio).
     pub fn stage(&self, stage: RenderStage, frac: f64) -> Progress {
         let s = self.stage_secs();
         let i = match stage {
             RenderStage::Scenes => 0,
             RenderStage::Speed => 1,
-            RenderStage::Video => 2,
-            RenderStage::Audio => 3,
-            RenderStage::Mux => 4,
+            RenderStage::Effects => 2,
+            RenderStage::Video => 3,
+            RenderStage::Audio => 4,
+            RenderStage::Mux => 5,
         };
         let before: f64 = s[..i].iter().sum();
         let (_, overall) = self.at(i, before, before + s[i] * frac.clamp(0.0, 1.0));
@@ -241,10 +319,10 @@ impl Meter {
     /// Chunk `i` at `frac`; `stage_frac` is the video stage's own fraction (what the render reported before).
     pub fn chunk(&self, i: usize, frac: f64, stage_frac: f64) -> Progress {
         let s = self.stage_secs();
-        let before_stage = s[0] + s[1];
+        let before_stage = s[0] + s[1] + s[2];
         let before = before_stage + (0..i).map(|j| self.chunk_at(j)).sum::<f64>();
         let (_, overall) = self.at(
-            2,
+            3,
             before_stage,
             before + self.chunk_at(i) * frac.clamp(0.0, 1.0),
         );
@@ -265,6 +343,13 @@ impl Meter {
     /// Speed media `k` (as [`Meter::speed`]) is in the cache: making it is no work.
     pub fn skip_speed(&mut self, k: usize) {
         if let Some(s) = self.speed_skipped.get_mut(k) {
+            *s = true;
+        }
+    }
+
+    /// Effect span `k` is in the effect cache: drawing it is no work.
+    pub fn skip_effect(&mut self, k: usize) {
+        if let Some(s) = self.effect_skipped.get_mut(k) {
             *s = true;
         }
     }
@@ -302,6 +387,7 @@ mod tests {
                 },
             ],
             total_frames: 1906,
+            ..Default::default()
         }
     }
 
@@ -324,11 +410,12 @@ mod tests {
                 scene_frames: 0,
             }],
             total_frames: 1862,
+            ..Default::default()
         };
         let sh = w.shares();
-        assert_eq!((sh[0], sh[1]), (0.0, 0.0));
+        assert_eq!((sh[0], sh[1], sh[2]), (0.0, 0.0, 0.0));
         // Measured: video 5.2 s, audio 2.9 s, mux 0.2 s.
-        assert!(sh[2] > 0.5 && sh[3] > 0.25 && sh[4] < 0.05, "{sh:?}");
+        assert!(sh[3] > 0.5 && sh[4] > 0.25 && sh[5] < 0.05, "{sh:?}");
     }
 
     #[test]
@@ -410,6 +497,7 @@ mod tests {
                 scene_frames: 0,
             }],
             total_frames: 1800,
+            ..Default::default()
         });
         m.skip_speed(2);
         let mut seen = vec![
@@ -453,6 +541,7 @@ mod tests {
                 scene_frames: 0,
             }],
             total_frames: 30,
+            ..Default::default()
         });
         m.skip_chunk(0);
         m.skip_chunk(0);
@@ -483,6 +572,7 @@ mod tests {
                 scene_frames: 0,
             }],
             total_frames: 1800,
+            ..Default::default()
         });
         m.skip_speed(2);
         let at = |m: &Meter, k: usize, f: f64| m.speed(k, f);
@@ -499,5 +589,67 @@ mod tests {
         // A frame of sound is less work than a frame reversed.
         let reverse = r.overall - at(&m, 0, 0.0).overall;
         assert!((s1.overall - s0.overall) / 1800.0 < reverse / 900.0);
+    }
+
+    #[test]
+    fn effect_frames_follow_the_measured_rates() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(near(effect_frame_sec(1, 1920, 1080), EFFECT_FRAME_SEC));
+        assert!(near(effect_frame_sec(6, 1920, 1080), 1.0 / 44.0));
+        assert!(near(effect_frame_sec(4, 3840, 2160), 1.0 / 9.4));
+        assert!(near(
+            effect_frame_sec(3, 1920, 1080),
+            1.0 / ((25.0 + 39.2) / 2.0)
+        ));
+        // More pages than measured: the six-page rate; a small frame is quicker, never below a quarter.
+        assert!(near(effect_frame_sec(16, 1920, 1080), 1.0 / 44.0));
+        assert!(near(effect_frame_sec(1, 960, 540), EFFECT_FRAME_SEC / 4.0));
+        assert!(near(effect_frame_sec(1, 320, 180), EFFECT_FRAME_SEC / 4.0));
+    }
+
+    #[test]
+    fn effect_spans_move_the_bar_between_the_speed_media_and_the_video() {
+        let mut m = Meter::new(RenderWork {
+            // Two spans of 300 frames at 1080p, one already in the cache.
+            effect_frames: vec![300, 300],
+            effect_pages: 6,
+            effect_size: (1920, 1080),
+            chunks: vec![ChunkWork {
+                frames: 600,
+                scene_frames: 0,
+            }],
+            total_frames: 600,
+            ..Default::default()
+        });
+        m.skip_effect(1);
+        let mut seen = vec![
+            m.stage(RenderStage::Speed, 1.0),
+            m.stage(RenderStage::Effects, 0.0),
+        ];
+        for k in 0..2 {
+            seen.extend((0..=4).map(|q| m.effect(k, q as f64 / 4.0)));
+        }
+        seen.extend([
+            m.stage(RenderStage::Effects, 1.0),
+            m.stage(RenderStage::Video, 0.0),
+            m.chunk(0, 0.5, 0.5),
+        ]);
+        for w in seen.windows(2) {
+            assert!(
+                w[1].overall + 1e-12 >= w[0].overall,
+                "{:?} after {:?}",
+                w[1],
+                w[0]
+            );
+        }
+        let (a, b) = (m.effect(0, 0.25), m.effect(0, 0.5));
+        assert!(b.overall > a.overall && b.frac > a.frac, "{a:?} {b:?}");
+        assert_eq!(a.stage, RenderStage::Effects);
+        // The cached span is no work; the drawn one (about 7 s) is most of this render.
+        assert_eq!(m.effect(1, 0.0).overall, m.effect(1, 1.0).overall);
+        assert!(
+            (m.effect(0, 1.0).overall - m.stage(RenderStage::Effects, 1.0).overall).abs() < 1e-12
+        );
+        assert!(m.stage(RenderStage::Effects, 1.0).overall > 0.5);
     }
 }

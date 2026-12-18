@@ -864,6 +864,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             alpha_files: Default::default(),
             speed_files: Default::default(),
             speed_sounds: Default::default(),
+            effect_files: Default::default(),
         },
     )
     .unwrap();
@@ -1135,6 +1136,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             alpha_files: Default::default(),
             speed_files: Default::default(),
             speed_sounds: Default::default(),
+            effect_files: Default::default(),
         },
     )
     .unwrap();
@@ -1274,6 +1276,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             alpha_files: Default::default(),
             speed_files: Default::default(),
             speed_sounds: Default::default(),
+            effect_files: Default::default(),
         },
     )
     .unwrap();
@@ -1420,6 +1423,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             alpha_files: Default::default(),
             speed_files: Default::default(),
             speed_sounds: Default::default(),
+            effect_files: Default::default(),
         },
     )
     .unwrap();
@@ -2085,6 +2089,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             alpha_files: Default::default(),
             speed_files: Default::default(),
             speed_sounds: Default::default(),
+            effect_files: Default::default(),
         },
     )
     .unwrap();
@@ -3149,4 +3154,292 @@ async fn a_constant_speed_and_an_even_ramp_sound_the_same() {
     );
     let (p1, p2) = (peak(0.5, 3.9), peak(4.5, 7.9));
     assert!((p1 - p2).abs() < 0.05 * p1, "levels {p1} {p2}");
+}
+
+// --- Effect pages (stage 3, Task 10): the render places each clip's cached span ------------------------------------
+
+/// The built scene package the effect host needs, checked loudly.
+fn effect_prerequisites() {
+    for f in ["effect-host.js", "effect-runtime.js"] {
+        let p = repo_root().join("packages/scene/dist").join(f);
+        assert!(
+            p.is_file(),
+            "{} not found: run `pnpm --filter @ovs/scene build` first",
+            p.display()
+        );
+    }
+}
+
+/// Every frame of `file` decoded at 320x180 in `fmt` (`rgba` or `rgb24`).
+fn frames_of(file: &Path, fmt: &str) -> Vec<Vec<u8>> {
+    let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(file)
+        .args(["-f", "rawvideo", "-pix_fmt", fmt, "-"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let n = if fmt == "rgba" { 4 } else { 3 };
+    out.stdout
+        .chunks(320 * 180 * n)
+        .map(|c| c.to_vec())
+        .collect()
+}
+
+/// An RGBA frame over black, as RGB.
+fn rgba_over_black(f: &[u8]) -> Vec<u8> {
+    f.chunks(4)
+        .flat_map(|p| {
+            let a = p[3] as u32;
+            (0..3).map(move |i| ((p[i] as u32 * a + 127) / 255) as u8)
+        })
+        .collect()
+}
+
+/// The mean of a 16x16 block of an RGB 320x180 frame whose top left is (x, y).
+fn block(f: &[u8], x: usize, y: usize) -> f64 {
+    let mut s = 0.0;
+    for yy in y..y + 16 {
+        for xx in x..x + 16 {
+            let i = (yy * 320 + xx) * 3;
+            s += f[i..i + 3].iter().map(|&v| v as f64).sum::<f64>();
+        }
+    }
+    s / (16.0 * 16.0 * 3.0)
+}
+
+/// Four corners and the middle.
+const BLOCKS: [(usize, usize); 5] = [(0, 0), (304, 0), (0, 164), (304, 164), (152, 82)];
+
+fn assert_placed(rendered: &[u8], span: &[u8], what: &str) {
+    let by_hand = rgba_over_black(span);
+    for (x, y) in BLOCKS {
+        let (a, b) = (block(rendered, x, y), block(&by_hand, x, y));
+        assert!(
+            (a - b).abs() <= 2.0,
+            "{what}: block ({x},{y}) rendered {a}, by hand {b}"
+        );
+    }
+}
+
+/// The span pictures in the project's effect cache.
+fn span_pictures(project_dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(project_dir.join("cache").join("effects"))
+        .map(|rd| rd.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    v.retain(|p| p.extension().is_some_and(|e| e == "mkv" || e == "mp4"));
+    v.sort();
+    v
+}
+
+/// A 320x180 grey video of 60 frames at 30 fps whose frame N is the level 40 + 3N all over: a frame read one off shows.
+async fn level_video(tmp: &TempDir) -> String {
+    let out = tmp.0.join("단계 levels.mkv");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=320x180:r=30,format=gray,geq=lum=40+N*3",
+            "-frames:v",
+            "60",
+            "-c:v",
+            "ffv1",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// A 320x180 project folder with a space and Korean in its name, holding `effects/비네트 vignette.html` (the built-in)
+/// and the [`level_video`]; `fx` (frames 0..30, source 0..30) carries the vignette, `plain` (30..60, source 0..30)
+/// nothing.
+fn vignette_project(tmp: &TempDir, video: &str) -> (PathBuf, State, String) {
+    let project_dir = tmp.0.join("효과 테스트 project");
+    std::fs::create_dir_all(project_dir.join("effects")).unwrap();
+    std::fs::copy(
+        repo_root().join("playbooks/effects/vignette.html"),
+        project_dir.join("effects").join("비네트 vignette.html"),
+    )
+    .unwrap();
+    let (mut project, mut sequence) = project_320();
+    project
+        .assets
+        .insert("g".into(), asset("g", video, AssetKind::Video, 60));
+    let page = serde_json::from_value(serde_json::json!({
+        "id": "v1", "effect": "effects/비네트 vignette.html", "on": true, "settings": {"amount": 0.9}
+    }))
+    .unwrap();
+    sequence.tracks[0].items.extend([
+        image_clip("fx", 0, "g", 30, |c| c.effects = Some(vec![page])),
+        image_clip("plain", 30, "g", 30, |_| {}),
+    ]);
+    let seq_id = sequence.id.clone();
+    (project_dir, State::new(project, vec![sequence]), seq_id)
+}
+
+async fn render_effects(
+    project_dir: &Path,
+    state: &State,
+    seq_id: &str,
+    out: &Path,
+    chunk_sec: f64,
+) -> (Result<RenderOutput, RenderError>, Vec<Progress>) {
+    let _permit = RENDERS.acquire().await.unwrap();
+    let (tx, mut rx) = mpsc::channel(4096);
+    let r = render_timeline(TimelineRenderReq {
+        project_dir: project_dir.to_path_buf(),
+        state: Arc::new(state.clone()),
+        seq_id: seq_id.into(),
+        preset: ovs_render::sized(
+            preset("preview").unwrap(),
+            Some(180),
+            320,
+            180,
+            ovs_render::Quality::High,
+        ),
+        out_file: out.to_path_buf(),
+        chunk_sec: Some(chunk_sec),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+    })
+    .await;
+    let mut seen = vec![];
+    while let Ok(p) = rx.try_recv() {
+        seen.push(p);
+    }
+    (r, seen)
+}
+
+/// A clip with the vignette renders through its cached span: frame 10 of the output is the span's frame 10 placed by
+/// hand, the plain clip after it is untouched, and the progress has an effects stage. A second render in other chunks
+/// reads its spans from inside the first one's (no page opened), and pruning keeps them (their keys are in use).
+#[tokio::test(flavor = "multi_thread")]
+async fn page_effects_render_from_their_cache() {
+    prerequisites().await;
+    effect_prerequisites();
+    let tmp = TempDir::new();
+    let video = level_video(&tmp).await;
+    let (project_dir, state, seq_id) = vignette_project(&tmp, &video);
+
+    let out1 = tmp.0.join("out 1.mp4");
+    let (r, seen) = render_effects(&project_dir, &state, &seq_id, &out1, 1.0).await;
+    let o = r.unwrap();
+    assert_eq!((o.effects_drawn, o.effects_cached), (1, 0), "{o:?}");
+    assert!(o.effect_pages_opened >= 1, "{o:?}");
+    let stages: Vec<RenderStage> = seen.iter().map(|p| p.stage).collect();
+    assert!(stages.contains(&RenderStage::Effects), "{stages:?}");
+    // The effects come after the speed media and before the video.
+    let (e, v) = (
+        stages
+            .iter()
+            .position(|s| *s == RenderStage::Effects)
+            .unwrap(),
+        stages
+            .iter()
+            .position(|s| *s == RenderStage::Video)
+            .unwrap(),
+    );
+    assert!(e < v, "{stages:?}");
+    for w in seen.windows(2) {
+        assert!(
+            w[1].overall + 1e-12 >= w[0].overall,
+            "{:?} after {:?}",
+            w[1],
+            w[0]
+        );
+    }
+    let spans = span_pictures(&project_dir);
+    assert_eq!(spans.len(), 1, "{spans:?}");
+    let span = frames_of(&spans[0], "rgba");
+    assert_eq!(span.len(), 30);
+    let video = frames_of(&o.out_file, "rgb24");
+    assert_eq!(video.len(), 60);
+    assert_placed(&video[10], &span[10], "frame 10");
+    // Source frame 10 in the middle; the vignette darkened the corners. The plain clip after it shows source frame 10
+    // all over.
+    let mid = block(&video[10], 152, 82);
+    assert!((mid - 70.0).abs() <= 3.0, "middle of frame 10: {mid}");
+    assert!(block(&video[10], 0, 0) + 20.0 < mid);
+    for (x, y) in BLOCKS {
+        let b = block(&video[40], x, y);
+        assert!((b - 70.0).abs() <= 3.0, "plain clip block ({x},{y}) {b}");
+    }
+
+    // Half-second chunks: spans 0..15 and 15..30 are inside the cached 0..30.
+    let out2 = tmp.0.join("out 2.mp4");
+    let (r, _) = render_effects(&project_dir, &state, &seq_id, &out2, 0.5).await;
+    let o2 = r.unwrap();
+    assert_eq!(
+        (o2.effects_drawn, o2.effects_cached, o2.effect_pages_opened),
+        (0, 2, 0),
+        "{o2:?}"
+    );
+    assert_eq!(span_pictures(&project_dir), spans, "no new span");
+    let video2 = frames_of(&o2.out_file, "rgb24");
+    assert_placed(&video2[20], &span[20], "frame 20 read from inside the span");
+    let mid = block(&video2[20], 152, 82);
+    assert!((mid - 100.0).abs() <= 3.0, "middle of frame 20: {mid}");
+    for k in [0, 14, 15, 29] {
+        assert_placed(&video2[k], &span[k], &format!("frame {k}"));
+    }
+
+    // The span is in use while the clip is on the sequence.
+    let used = ovs_render::effects::effect_spans_in_use(&state, &project_dir).await;
+    let stem = spans[0].file_stem().unwrap().to_string_lossy().into_owned();
+    assert!(used.contains(&stem[..64]), "{used:?} lacks {stem}");
+    let mut without = state.clone();
+    without.sequences.get_mut(&seq_id).unwrap().tracks[0]
+        .items
+        .retain(|i| i.id() != "fx");
+    assert!(
+        ovs_render::effects::effect_spans_in_use(&without, &project_dir)
+            .await
+            .is_empty()
+    );
+}
+
+/// An effect that fails fails the render, naming the effect and the clip frame.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_effect_fails_the_render_naming_it_and_its_frame() {
+    prerequisites().await;
+    effect_prerequisites();
+    let tmp = TempDir::new();
+    let video = level_video(&tmp).await;
+    let (project_dir, mut state, seq_id) = vignette_project(&tmp, &video);
+    std::fs::write(
+        project_dir.join("effects").join("깨짐 broken.html"),
+        "<!-- ovs-effect: {\"title\":\"Broken\",\"about\":\"Throws.\",\"settings\":[]} -->\n<!doctype html><html><head></head><body><script>\nconst ctx = ovs.output.getContext('2d')\novs.onFrame((f) => { if (f === 7) throw new Error('boom at seven'); ctx.clearRect(0, 0, ovs.output.width, ovs.output.height); ctx.drawImage(ovs.input, 0, 0) })\n</script></body></html>\n",
+    )
+    .unwrap();
+    let page: ovs_project::ClipEffect = serde_json::from_value(serde_json::json!({
+        "id": "b1", "effect": "effects/깨짐 broken.html", "on": true, "settings": {}
+    }))
+    .unwrap();
+    if let Item::Clip(c) = &mut state.sequences.get_mut(&seq_id).unwrap().tracks[0].items[0] {
+        c.effects = Some(vec![page]);
+    }
+    let (r, _) = render_effects(&project_dir, &state, &seq_id, &tmp.0.join("out.mp4"), 1.0).await;
+    let Err(e) = r else {
+        panic!("the render fails")
+    };
+    assert_eq!(e.code(), "EffectError", "{e}");
+    match &e {
+        RenderError::Effect {
+            path,
+            frame,
+            message,
+        } => {
+            assert_eq!(path, "effects/깨짐 broken.html");
+            assert_eq!(*frame, Some(7));
+            assert!(message.contains("boom at seven"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
 }

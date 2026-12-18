@@ -526,3 +526,205 @@ async fn windows_device_names_are_refused() {
         assert_eq!(r.status, 400, "{bad}: {}", r.text());
     }
 }
+
+/// The RGB of pixel (x, y) of a PNG.
+fn png_pixel(png: &[u8], x: u32, y: u32) -> [u8; 3] {
+    use std::io::Write;
+    let mut child = std::process::Command::new(ovs_media::ffmpeg_path().expect("ffmpeg"))
+        .args(["-v", "error", "-f", "png_pipe", "-i", "-"])
+        .args([
+            "-vf",
+            &format!("crop=1:1:{x}:{y}"),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(png).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && out.stdout.len() == 3, "{out:?}");
+    [out.stdout[0], out.stdout[1], out.stdout[2]]
+}
+
+/// A project in `효과 테스트` with a 320x180 grey picture: `fx` (frames 0..30) has the built-in vignette at 0.9,
+/// `plain` (30..60) nothing. Its folder and main sequence.
+async fn vignette_clips(fx: &Fx) -> (PathBuf, String) {
+    let ffmpeg = ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let dir = fx.project().await;
+    let vignette = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../playbooks/effects/vignette.html"),
+    )
+    .unwrap();
+    let w = fx.write("effects/비네트 vignette.html", &vignette).await;
+    assert_eq!(w.status, 200, "{}", w.text());
+    let picture = dir.join("회색 grey.png");
+    let ok = std::process::Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x909090:s=320x180",
+        ])
+        .args(["-frames:v", "1"])
+        .arg(&picture)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let imp = fx
+        .core
+        .post("/api/import", json!({ "paths": [picture] }))
+        .await;
+    assert_eq!(imp.status, 200, "{}", imp.text());
+    let asset = imp.json()["assets"][0]["id"].as_str().unwrap().to_string();
+    let p = fx.core.get("/api/project").await.json();
+    let seq = p["project"]["mainSequence"].as_str().unwrap().to_string();
+    let s = fx.core.get(&format!("/api/sequence/{seq}")).await.json();
+    let v1 = s["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "video")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let item = |id: &str, start: i64, effects: Value| {
+        json!({ "op": "addItem", "sequence": seq, "track": v1, "item": {
+            "id": id, "type": "clip", "start": start, "asset": asset, "in": 0, "out": 30, "volumeDb": 0,
+            "transform": transform(), "effects": effects
+        }})
+    };
+    let page = json!([{ "id": "v1", "effect": "effects/비네트 vignette.html", "on": true, "settings": { "amount": 0.9 } }]);
+    let r = fx
+        .core
+        .post(
+            "/api/ops",
+            json!({ "actor": human(), "ops": [item("fx", 0, page), item("plain", 30, json!([]))] }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    (dir, seq)
+}
+
+/// `GET /api/frame` places a clip's page effects (stage 3 Task 10): a grey picture with the vignette has dark corners,
+/// the same picture without it does not; the middle is the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn effects_frame_shows_the_effect() {
+    let fx = Fx::boot().await;
+    let (dir, seq) = vignette_clips(&fx).await;
+    let frame = |at: i64| {
+        let (core, seq) = (&fx.core, seq.clone());
+        async move {
+            let f = core
+                .get(&format!("/api/frame?sequence={seq}&at={at}&width=320"))
+                .await;
+            assert_eq!(f.status, 200, "{}", f.text());
+            f.body
+        }
+    };
+    let (with, without) = (frame(10).await, frame(40).await);
+    let (wc, nc) = (png_pixel(&with, 2, 2), png_pixel(&without, 2, 2));
+    let (wm, nm) = (png_pixel(&with, 160, 90), png_pixel(&without, 160, 90));
+    assert!(wc[0] as i32 + 30 < nc[0] as i32, "corner {wc:?} vs {nc:?}");
+    assert!(
+        (wm[0] as i32 - nm[0] as i32).abs() <= 3,
+        "middle {wm:?} vs {nm:?}"
+    );
+    // The span is kept: asking again reads it from the effect cache.
+    let spans = || {
+        std::fs::read_dir(dir.join("cache").join("effects"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .count()
+    };
+    assert_eq!(spans(), 1);
+    assert_eq!(frame(10).await, with);
+    assert_eq!(spans(), 1);
+}
+
+/// Leftovers of an effect span that never finished (a temp file, a work folder), older than the grace.
+fn leftovers(dir: &std::path::Path) -> (PathBuf, PathBuf) {
+    let fx = dir.join("cache").join("effects");
+    std::fs::create_dir_all(fx.join(".pump-old")).unwrap();
+    let part = fx.join("old.mkv.part-1");
+    std::fs::write(&part, b"x").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&part)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    std::fs::File::open(fx.join(".pump-old"))
+        .and_then(|f| f.set_modified(old))
+        .ok();
+    (part, fx.join(".pump-old"))
+}
+
+async fn until_gone(p: &std::path::Path) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while p.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} stayed",
+            p.display()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// The effect cache is pruned when a project opens and when a render ends (stage 2's rule for the speed caches);
+/// the spans the render made stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_effect_cache_is_pruned_on_open_and_after_a_render() {
+    let fx = Fx::boot().await;
+    let (dir, seq) = vignette_clips(&fx).await;
+    let (part, work) = leftovers(&dir);
+    let o = fx
+        .core
+        .post("/api/project/open", json!({ "dir": dir }))
+        .await;
+    assert_eq!(o.status, 200, "{}", o.text());
+    until_gone(&part).await;
+
+    let (part, _) = leftovers(&dir);
+    let r = fx
+        .core
+        .post(
+            "/api/render",
+            json!({ "sequence": seq, "outFile": dir.join("out 출력.mp4") }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let j = loop {
+        let j = fx.core.get(&format!("/api/jobs/{id}")).await.json();
+        if matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled")) {
+            break j;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "render did not end: {j}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    assert_eq!(j["state"], "done", "{j}");
+    until_gone(&part).await;
+    let _ = work;
+    let spans = std::fs::read_dir(dir.join("cache").join("effects"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .count();
+    assert_eq!(spans, 1, "the render's span stays");
+}

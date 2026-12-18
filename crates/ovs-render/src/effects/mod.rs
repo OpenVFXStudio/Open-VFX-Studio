@@ -13,11 +13,14 @@
 //! - [`effect_span`] (`pump`): a span of a clip decoded as the graph decodes it, drawn through its chain by several
 //!   workers, and kept in the effect cache (`cache`: one file per clip span, reused while a cached span holds the
 //!   frames asked for; [`prune_effect_cache`]).
+//! - `uses`: the uses of clips with page effects on a sequence, the spans a render or a frame preview asks for, and
+//!   the keys pruning keeps ([`effect_spans_in_use`]).
 mod cache;
 mod pump;
 mod recover;
 mod serve;
 mod transport;
+mod uses;
 mod worker;
 
 pub use cache::{
@@ -27,7 +30,10 @@ pub use cache::{
 pub use pump::{EffectRig, EffectSpanReq, SpanProgress, effect_span, effect_span_key};
 pub use serve::{EFFECT_HOST_URL, effect_page_url};
 pub use transport::{MAX_FRAME_BYTES, Socket, Transport};
-pub use worker::{EffectWorker, effect_pages_for};
+pub(crate) use uses::{EffectUse, effect_uses, span_req};
+pub use uses::{effect_spans_in_use, frame_effect_files};
+pub(crate) use worker::page_file;
+pub use worker::{EffectWorker, default_effect_pages, effect_pages_for};
 
 use ovs_project::effect_page::EffectHeader;
 use serde_json::{Map, Value};

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::chain::{self, ChunkUse};
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::values::{FrameValues, values_at};
+use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
 use crate::speed_media::frame_pts;
 
@@ -64,6 +65,11 @@ pub struct GraphOptions {
     /// chunks). Every sound layer of a clip with speed reads its part of its clip's sound there.
     #[serde(default)]
     pub speed_sounds: HashMap<String, SpeedSound>,
+    /// The cached spans of clips with page effects (stage 3), by layer use ([`effect_use`]): a layer with page effects
+    /// reads its picture there (the effect's output, mask and time map applied) in place of its source. Empty leaves
+    /// the text of every other layer as it was.
+    #[serde(default)]
+    pub effect_files: HashMap<String, EffectFile>,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
@@ -117,6 +123,8 @@ pub enum GraphError {
     MissingSpeedFile { item: String, what: &'static str },
     #[error("no speed sound for {item}")]
     MissingSpeedSound { item: String },
+    #[error("no effect span for {item}")]
+    MissingEffectFile { item: String },
 }
 
 /// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
@@ -603,6 +611,41 @@ pub(crate) fn source_part(
     })
 }
 
+/// The key of one use of a clip with page effects in [`GraphOptions::effect_files`]: its item id and where the clip
+/// starts in this use, as the layer itself tells (its key time, or its time map's cut, less its first frame: the same
+/// for every layer of one use, whatever range cuts it, and different for two uses of the clip at other places, such
+/// as a nested sequence's item used twice).
+pub fn effect_use(l: &Layer) -> String {
+    let anchor = match (&l.speed, l.key_from) {
+        (Some(m), _) => m.cut - l.start,
+        (None, Some(k)) => k - l.start,
+        (None, None) => -l.start,
+    };
+    format!("{}@{anchor}", l.item_id)
+}
+
+/// The [`SourcePart`] of a layer with page effects: its cached span `f` (clip frames from `f.first`, at the project
+/// size and the output fps, the effects, mask and time map applied), read from the clip frame the layer's part starts
+/// on. No frame grid (the span is on it), no mask: only `setpts` onto the output's frames, then RGBA.
+fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFile) -> SourcePart {
+    let fps_s = js_num(o.fps);
+    let at = start + o.range.start - f.clip_start - f.first;
+    let read = sec((end - start + 2) as f64 / o.fps);
+    SourcePart {
+        inputs: vec![
+            ["-ss", &sec(at as f64 / o.fps), "-t", &read, "-i", &f.file]
+                .map(String::from)
+                .to_vec(),
+        ],
+        filters: vec![],
+        label: format!("{idx}:v"),
+        chain: vec![
+            format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)"),
+            "format=rgba".into(),
+        ],
+    }
+}
+
 pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphError> {
     let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
     let sr_n = o.sample_rate.unwrap_or(f64::from(SAMPLE_RATE));
@@ -742,13 +785,26 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             }
             let scene = matches!(l.source, LayerSource::Scene { .. });
             let idx = inputs.len();
-            // The layer's picture (and mask), decoded as a page effect's pump decodes it too.
+            // A clip with page effects: its cached span (Open-VFX-Studio-dev plans/2026-12-18-effect-pages, Task 10).
+            let effect = if l.pages.is_empty() {
+                None
+            } else {
+                Some(o.effect_files.get(&effect_use(l)).ok_or_else(|| {
+                    GraphError::MissingEffectFile {
+                        item: l.item_id.clone(),
+                    }
+                })?)
+            };
+            // The layer's picture (and mask), decoded as a page effect's pump decodes it too; or that pump's span.
             let SourcePart {
                 inputs: source_inputs,
                 filters: source_filters,
                 label: src_label,
                 mut chain,
-            } = source_part(l, o, idx, start, end)?;
+            } = match effect {
+                Some(f) => effect_part(o, idx, start, end, f),
+                None => source_part(l, o, idx, start, end)?,
+            };
             inputs.extend(source_inputs);
             // The legacy path's numbers (a layer with keys takes the full chain below).
             let t = PlainTransform::of(&l.transform);
@@ -761,6 +817,14 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                         if scene {
                             // A scene layer's chain has no colour filters or washes to reach.
                             without_look(&mut v);
+                        }
+                        if let Some(f) = effect {
+                            // The crop is in % of the clip's picture, which sits fitted in the span's frame.
+                            let frame =
+                                (o.project_width.unwrap_or(w), o.project_height.unwrap_or(h));
+                            let c = [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom];
+                            [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom] =
+                                chain::effect_crop(c, f.picture, frame);
                         }
                         (n, v)
                     })
@@ -810,7 +874,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             // The layer's own commands (none in the source part): before its picture turns RGBA, or after a mask's
             // alphamerge at the head of the layer's own chain (see [`SourcePart::chain`]).
             if let Some(s) = &sendcmd {
-                let at = if l.mask.is_some() { 0 } else { chain.len() - 1 };
+                let at = chain.len().saturating_sub(1);
                 chain.insert(at, s.clone());
             }
             if let Some((per_frame, u, anim)) = &full {

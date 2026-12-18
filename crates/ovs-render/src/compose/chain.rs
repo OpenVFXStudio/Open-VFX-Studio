@@ -186,6 +186,30 @@ fn crops(v: &FrameValues) -> [f64; 4] {
     [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom].map(|s| s.clamp(0.0, 1.0))
 }
 
+/// A crop on a layer with page effects (stage 3): the layer's picture is the effect's `frame`-sized output, with the
+/// clip's `picture` fitted (contain) in its middle, while the crop stays in % of that picture. Each side (left, right,
+/// top, bottom) `c > 0` becomes the share of the frame `((F − p)/2 + c·p)/F`, `p` the fitted picture's side along that
+/// axis: the margin beyond the picture is cut with it. 0 stays 0 (the margin of an uncropped side stays, transparent
+/// unless an effect drew there). Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Crop on an effect layer").
+pub fn effect_crop(c: [f64; 4], picture: (f64, f64), frame: (f64, f64)) -> [f64; 4] {
+    let (pw, ph) = picture;
+    let (fw, fh) = frame;
+    if !(pw > 0.0 && ph > 0.0 && fw > 0.0 && fh > 0.0) {
+        return c;
+    }
+    let k = (fw / pw).min(fh / ph);
+    let fitted = [pw * k, pw * k, ph * k, ph * k];
+    let sides = [fw, fw, fh, fh];
+    let mut out = [0.0; 4];
+    for i in 0..4 {
+        let s = c[i].clamp(0.0, 1.0);
+        if s > 0.0 {
+            out[i] = (((sides[i] - fitted[i]) / 2.0 + s * fitted[i]) / sides[i]).clamp(0.0, 1.0);
+        }
+    }
+    out
+}
+
 /// The suffix of a crop side's box (`drawbox@k{idx}_{side}`), in the order of [`crops`].
 const SIDES: [&str; 4] = ["l", "r", "t", "b"];
 

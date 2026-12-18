@@ -83,6 +83,18 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
         *in_sec = 0.0; // the file starts at that frame
     }
 
+    // Clips with page effects show the frame their pages draw: from the effect cache, or drawn now through the
+    // proxy the preview reads (stage 3, Open-VFX-Studio-dev plans/2026-12-18-effect-pages, Task 10).
+    let effect_files = ovs_render::effects::frame_effect_files(
+        &o.state,
+        &o.sequence_id,
+        &o.project_dir,
+        &layers,
+        true,
+        &ovs_render::scene::CancellationToken::new(),
+    )
+    .await?;
+
     let g = build_graph(
         &layers,
         &GraphOptions {
@@ -100,6 +112,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
             alpha_files: ovs_render::compose::resolve::alpha_files(&o.state.project, &dir_str),
             speed_files: Default::default(),
             speed_sounds: Default::default(),
+            effect_files,
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;
