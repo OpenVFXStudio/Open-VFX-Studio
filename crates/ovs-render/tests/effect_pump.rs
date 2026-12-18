@@ -1407,3 +1407,36 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
     prune_effect_files(&dir, &in_use, 820, Duration::ZERO);
     assert!(!writing.exists() && !dir.join(".pump-1-0000").exists());
 }
+
+/// Closing the rig after a span is quick: the browser goes and its pages with it, never a page close at a time (in the
+/// app, Chrome answered page closes after a render late, 5 s and 1.5 s, and the render sat idle between its effects
+/// stage and its chunks for 7 to 26 s). A guard: on this machine's debug build a page close answers at once, so this
+/// test passed before the change too; the app measured the change.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_the_rig_after_a_span_is_quick() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let c = with_page(clip("c", 0, "src", (0, 24)), EFFECT, json!({}));
+    let state = p.state(std::slice::from_ref(&c));
+    let rig = new_rig();
+    pump(
+        &rig,
+        &p,
+        &state,
+        "c",
+        None,
+        3,
+        CancellationToken::new(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(rig.pages_open() >= 2, "{} pages", rig.pages_open());
+    let t = std::time::Instant::now();
+    close(rig).await;
+    let took = t.elapsed();
+    assert!(took < Duration::from_secs(3), "closing took {took:?}");
+}

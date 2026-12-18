@@ -381,8 +381,22 @@ impl SceneBrowser {
                 let _ = c.kill().await;
             }
         }
-        // Remove the profile here (Chrome's helper processes may hold files for a moment after it exits), so a
-        // process that exits right after `close` leaves nothing behind. Drop then only aborts the handler.
+        self.remove_profile_now().await;
+    }
+
+    /// Ends Chrome at once, without asking its pages to close, and waits for it to exit. For a browser whose pages
+    /// need no goodbye (the effect rig's): with effect pages open, Chrome answered a graceful close late (in the app,
+    /// up to its 2 s + 2 s timeouts, after 5 s and 1.5 s page closes before that).
+    pub async fn kill(mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill().await;
+        }
+        self.remove_profile_now().await;
+    }
+
+    /// Removes the profile here (Chrome's helper processes may hold files for a moment after it exits), so a process
+    /// that exits right after `close` or `kill` leaves nothing behind. Drop then only aborts the handler.
+    async fn remove_profile_now(&mut self) {
         let profile = std::mem::take(&mut self.profile);
         for _ in 0..50 {
             if tokio::fs::remove_dir_all(&profile).await.is_ok()
@@ -503,5 +517,23 @@ mod gpu_tests {
         assert!(scene_gpu_from(None));
         assert!(scene_gpu_from(Some("1")));
         assert!(!scene_gpu_from(Some("0")));
+    }
+}
+
+#[cfg(test)]
+mod kill_tests {
+    use super::*;
+
+    /// `kill` ends Chrome at once, pages open or not, and leaves no profile folder behind.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kill_ends_chrome_with_its_pages_and_removes_its_profile() {
+        let b = SceneBrowser::launch_gpu(false).await.unwrap();
+        let _pages = [b.new_page().await.unwrap(), b.new_page().await.unwrap()];
+        let profile = b.profile.clone();
+        assert!(profile.is_dir());
+        let t = std::time::Instant::now();
+        b.kill().await;
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+        assert!(!profile.exists(), "{}", profile.display());
     }
 }

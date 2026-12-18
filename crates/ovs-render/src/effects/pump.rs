@@ -163,15 +163,17 @@ impl EffectRig {
         self.running.initialized()
     }
 
-    /// Closes the idle workers and the browser.
+    /// Ends the browser, and its pages with it (`SceneBrowser::kill`): no page is closed one by one, nor Chrome asked to
+    /// close. Chrome answered both late after a render with effect pages open (in the app, page closes of 5 s, the
+    /// worker's timeout, and 1.5 s, then a graceful close near its 2 s + 2 s timeouts): a render sat idle 4 to 26 s
+    /// between its effects stage and its chunks. The idle workers are dropped once the browser is gone, so their own
+    /// close (`close_later`) has nothing left to wait for.
     pub async fn close(self) {
         let idle = std::mem::take(&mut self.lock().idle);
-        for i in idle {
-            i.worker.close().await;
-        }
         if let Some(r) = self.running.into_inner() {
-            r.browser.close().await;
+            r.browser.kill().await;
         }
+        drop(idle);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Pool> {
