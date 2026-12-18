@@ -199,7 +199,8 @@ async fn play_engine(
                         .await;
                         say(
                             &mut out,
-                            json!({"id": id, "result": {"kind": "image", "files": ["image.png"], "seed": 7}}),
+                            json!({"id": id, "result": {"kind": "image", "files": ["image.png"], "seed": 7,
+                                "timing": {"loadS": 3.0, "stepS": 1.5, "steps": 8, "totalS": 20.0}}}),
                         )
                         .await;
                     }
@@ -560,6 +561,42 @@ async fn api_generate(core: &Core, model: &str, inputs: Value) -> Value {
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
     job_done(core, r.json()["id"].as_str().unwrap()).await
+}
+
+/// Every generation's timing is kept with its model: list_models shows the last one (seconds per step, at what size),
+/// so a slow model is visible to the user and agents (spec 2026-12-19-model-speed-design.md in ovs-dev).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_generate_result_with_timing_is_kept_for_list_models() {
+    let root = family_root();
+    let home = Tmp::new("ovs-home-");
+    let gpu = FakeGpu::new(32.0);
+    let m = new_models(&root, &home, &gpu, 64.0);
+    install(&m, every_variant(), &FAMILY_PACKAGES);
+    let core = core_with(home, m.clone()).await;
+    let speed = |core_models: &Value| {
+        core_models["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == "z-image-turbo")
+            .unwrap()["speed"]
+            .clone()
+    };
+    assert!(speed(&core.get("/api/models").await.json()).is_null());
+    let done = api_generate(
+        &core,
+        "z-image-turbo",
+        json!({"prompt": "a fox", "aspect": "9:16"}),
+    )
+    .await;
+    assert_eq!(done["state"], "done", "{done}");
+    let s = speed(&core.get("/api/models").await.json());
+    assert_eq!(s["stepS"], 1.5, "{s}");
+    assert_eq!(s["steps"], 8, "{s}");
+    assert_eq!(s["aspect"], "9:16", "{s}");
+    assert!(s["at"].as_u64().unwrap() > 1_700_000_000, "{s}");
+    // Kept with the model: it survives a new core (a file under the models folder).
+    assert!(m.paths.models().join("speed.json").exists());
 }
 
 /// Another model than the engine last ran: a fresh engine takes over. Dropping the previous model's parts in the engine

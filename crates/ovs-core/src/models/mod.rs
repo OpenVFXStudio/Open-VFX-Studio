@@ -27,6 +27,7 @@ pub mod recipe_card;
 pub mod registry;
 pub mod routes;
 pub mod runners;
+pub mod speed;
 pub mod store;
 pub mod sysinfo;
 pub mod trial;
@@ -185,6 +186,9 @@ pub struct ModelStatus {
     /// An agent-made family written by older model rules: what each newer version added ([`family_rules::behind`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_behind: Vec<&'static str>,
+    /// How fast it ran last on this PC (seconds per step, at what size): [`speed::of`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<speed::Speed>,
 }
 
 pub struct Models {
@@ -672,6 +676,7 @@ impl Models {
                     label: crate::licence::recipe_label(&r),
                     prompt_notes: self.prompt_notes(&r.id),
                     rules_behind: self.rules_behind(&r),
+                    speed: speed::of(&self.paths.models(), &r.id),
                     recipe: r,
                 }
             })
@@ -694,6 +699,7 @@ impl Models {
                         label: crate::licence::recipe_label(&r),
                         prompt_notes: self.prompt_notes(&r.id),
                         rules_behind: Vec::new(), // not working yet: its next try is written by today's rules
+                        speed: None,
                         recipe: r,
                     });
                 }
