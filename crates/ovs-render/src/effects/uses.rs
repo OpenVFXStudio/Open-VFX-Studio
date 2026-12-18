@@ -297,6 +297,7 @@ pub async fn frame_effect_files(
         }
     }
     drop(rig);
-    rigs.done(hold);
+    // Its drop schedules the idle close, as a frame dropped mid-way does.
+    drop(hold);
     result.map(|()| out)
 }

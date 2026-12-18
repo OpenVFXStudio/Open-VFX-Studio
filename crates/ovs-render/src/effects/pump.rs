@@ -119,6 +119,22 @@ impl Drop for Lease<'_> {
     }
 }
 
+/// Pages counted in the pool's `live` before they are open: freed again when dropped (a page that did not open, or a
+/// caller dropped while the browser launches or the pages open), so the count never keeps pages that are not there.
+struct Counted<'a> {
+    rig: &'a EffectRig,
+    n: usize,
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        if self.n > 0 {
+            self.rig.lock().live -= self.n;
+            self.rig.freed.notify_waiters();
+        }
+    }
+}
+
 impl EffectRig {
     /// WebGL on the GPU unless `OVS_SCENE_GPU=0`; the render's hold timeout; at most `budget` pages (at least one).
     pub fn new(budget: usize) -> Self {
@@ -272,15 +288,9 @@ impl EffectRig {
         if open == 0 {
             return Ok(lease);
         }
-        // Counted already; each one that does not open is freed again.
-        let r = match self.running(cancel).await {
-            Ok(r) => r,
-            Err(e) => {
-                self.lock().live -= open;
-                self.freed.notify_waiters();
-                return Err(e);
-            }
-        };
+        // Counted already; each one that does not open is freed again, also when this is dropped meanwhile.
+        let mut counted = Counted { rig: self, n: open };
+        let r = self.running(cancel).await?;
         let opening = (0..open).map(|_| {
             EffectWorker::open(
                 &r.browser,
@@ -297,20 +307,17 @@ impl EffectRig {
         let opened = futures::future::join_all(opening).await;
         self.opened.fetch_add(opened.len(), Ordering::Relaxed);
         let mut failed = None;
-        let mut unopened = 0;
         for o in opened {
             match o {
-                Ok(wk) => lease.workers.push(wk),
-                Err(e) => {
-                    unopened += 1;
-                    failed = failed.or(Some(e));
+                // The lease counts it now (its drop frees it).
+                Ok(wk) => {
+                    lease.workers.push(wk);
+                    counted.n -= 1;
                 }
+                Err(e) => failed = failed.or(Some(e)),
             }
         }
-        if unopened > 0 {
-            self.lock().live -= unopened;
-            self.freed.notify_waiters();
-        }
+        drop(counted);
         if let Some(e) = failed {
             // The good ones go back for the next span; this one fails.
             self.give_back(key, lease);

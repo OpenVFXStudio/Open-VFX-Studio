@@ -40,11 +40,45 @@ pub struct FrameRig {
     made: AtomicUsize,
 }
 
-/// A frame's hold on the shared rig: its permit and the rig. Given back with [`FrameRig::done`].
+/// A frame's hold on the shared rig: its permit and the rig. Dropped (the frame ended, or its request was dropped
+/// mid-way), it schedules the idle close: the rig closes after `idle` if no frame used it meanwhile.
 pub struct FrameUse {
     pub(crate) rig: Arc<EffectRig>,
     pub(crate) token: CancellationToken,
+    owner: std::sync::Weak<FrameRig>,
     _permit: OwnedSemaphorePermit,
+}
+
+impl Drop for FrameUse {
+    fn drop(&mut self) {
+        let Some(me) = self.owner.upgrade() else {
+            return;
+        };
+        // No runtime left (the core is going): nothing to close later, the rig goes with the core.
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let rig = Arc::downgrade(&self.rig);
+        let seen = me.uses.load(Ordering::Relaxed);
+        let (me, idle) = (Arc::downgrade(&me), me.idle);
+        rt.spawn(async move {
+            tokio::time::sleep(idle).await;
+            let Some(me) = me.upgrade() else { return };
+            if me.uses.load(Ordering::Relaxed) != seen {
+                return;
+            }
+            let mut slot = me.slot.lock().await;
+            // Still the open rig, and no frame holds it (the slot's is the only one).
+            if slot.as_ref().is_some_and(|s| {
+                std::ptr::eq(Arc::as_ptr(&s.rig), rig.as_ptr()) && Arc::strong_count(&s.rig) == 1
+            }) && me.uses.load(Ordering::Relaxed) == seen
+                && let Some(s) = slot.take()
+            {
+                drop(slot);
+                retire(s.rig);
+            }
+        });
+    }
 }
 
 impl FrameRig {
@@ -76,6 +110,12 @@ impl FrameRig {
         slot.as_ref().map(|s| (s.project.clone(), s.rig.launched()))
     }
 
+    /// Pages the open rig counts (open, or being opened), or `None` when none is open.
+    pub async fn pages_open(&self) -> Option<usize> {
+        let slot = self.slot.lock().await;
+        slot.as_ref().map(|s| s.rig.pages_open())
+    }
+
     /// A permit (waiting while `concurrent` frames are drawn; `Cancelled` when `cancel` fires first), then the rig of
     /// `project`: the open one when it serves that project, else a new one (the other retired).
     pub async fn take(
@@ -93,6 +133,7 @@ impl FrameRig {
             return Ok(FrameUse {
                 rig: s.rig.clone(),
                 token: s.token.clone(),
+                owner: Arc::downgrade(self),
                 _permit: permit,
             });
         }
@@ -112,6 +153,7 @@ impl FrameRig {
         Ok(FrameUse {
             rig,
             token,
+            owner: Arc::downgrade(self),
             _permit: permit,
         })
     }
@@ -133,31 +175,6 @@ impl FrameRig {
                 Err(held) => drop(held),
             }
         }
-    }
-
-    /// Gives a frame's hold back; the rig closes after `idle` if no frame used it meanwhile.
-    pub fn done(self: &Arc<Self>, u: FrameUse) {
-        let rig = Arc::downgrade(&u.rig);
-        drop(u);
-        let seen = self.uses.load(Ordering::Relaxed);
-        let (me, idle) = (Arc::downgrade(self), self.idle);
-        tokio::spawn(async move {
-            tokio::time::sleep(idle).await;
-            let Some(me) = me.upgrade() else { return };
-            if me.uses.load(Ordering::Relaxed) != seen {
-                return;
-            }
-            let mut slot = me.slot.lock().await;
-            // Still the open rig, and no frame holds it (the slot's is the only one).
-            if slot.as_ref().is_some_and(|s| {
-                std::ptr::eq(Arc::as_ptr(&s.rig), rig.as_ptr()) && Arc::strong_count(&s.rig) == 1
-            }) && me.uses.load(Ordering::Relaxed) == seen
-                && let Some(s) = slot.take()
-            {
-                drop(slot);
-                retire(s.rig);
-            }
-        });
     }
 }
 

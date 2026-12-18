@@ -1543,12 +1543,88 @@ async fn frame_previews_share_one_rig_per_project() {
         rigs.take(&p.dir, &cancel).await,
         Err(RenderError::Cancelled)
     ));
-    rigs.done(a);
-    rigs.done(b);
+    drop((a, b));
     // Shut (the core stops): the rig goes at once.
     assert!(rigs.open().await.is_some());
     rigs.shut();
     assert_eq!(rigs.open().await, None);
+}
+
+/// A frame preview of frame `at`, dropped (its request went away) once the shared rig counts a page for it: while
+/// the browser launches or the page opens.
+async fn dropped_while_opening(rigs: &Arc<FrameRig>, p: &Proj, state: &State, at: i64) {
+    let (state, seq, dir) = (state.clone(), p.seq().to_string(), p.dir.clone());
+    let layers = resolve_timeline(
+        &state,
+        &seq,
+        Range {
+            start: at,
+            end: at + 1,
+        },
+        &dir.to_string_lossy(),
+    )
+    .unwrap();
+    let r = rigs.clone();
+    let task = tokio::spawn(async move {
+        frame_effect_files(
+            &state,
+            &seq,
+            &dir,
+            &layers,
+            false,
+            &CancellationToken::new(),
+            &r,
+        )
+        .await
+    });
+    let t = std::time::Instant::now();
+    while rigs.pages_open().await.unwrap_or(0) == 0 {
+        assert!(
+            !task.is_finished(),
+            "the frame ended before a page was counted"
+        );
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "no page was ever counted"
+        );
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    task.abort();
+    let _ = task.await;
+}
+
+/// Frame requests dropped while their page opens (twice, as many as the rig has pages) leave the rig whole: their pages
+/// are not counted any more, a third frame draws, and the rig still closes once idle after a dropped last request.
+#[tokio::test(flavor = "multi_thread")]
+async fn dropped_frame_requests_leave_the_shared_rig_whole() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(clip("c", 0, "src", (0, 30)), EFFECT, json!({}))]);
+    let rigs = FrameRig::new(2, Duration::from_millis(800));
+    dropped_while_opening(&rigs, &p, &state, 3).await;
+    dropped_while_opening(&rigs, &p, &state, 4).await;
+    assert_eq!(
+        rigs.pages_open().await,
+        Some(0),
+        "the dropped frames' pages are not counted"
+    );
+    let drew =
+        tokio::time::timeout(Duration::from_secs(60), frames_at(&rigs, &p, &state, &[5])).await;
+    assert_eq!(drew.expect("a third frame draws"), [1]);
+    assert_eq!(rigs.rigs_made(), 1);
+    // A dropped last request: the rig still closes once idle.
+    dropped_while_opening(&rigs, &p, &state, 6).await;
+    let t = std::time::Instant::now();
+    while rigs.open().await.is_some() {
+        assert!(
+            t.elapsed() < Duration::from_secs(10),
+            "the idle rig never closed after a dropped request"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// Closing the rig after a span is quick: the browser goes and its pages with it, never a page close at a time (in the
