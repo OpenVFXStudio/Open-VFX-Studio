@@ -76,6 +76,12 @@ def run(pipe, inputs: dict, out: Path, report) -> dict:
         for i in range(5):
             time.sleep(0.05)
             report.progress((i + 1) / 5)
+    if inputs.get("phases"):  # a family that reports where its time goes
+        report.phase("prompt")
+        report.phase("steps")
+        for _ in range(3):
+            report.step()
+        report.phase("decode")
     used = report.use(inputs["use"]).part if inputs.get("use") else None
     if inputs.get("park_others_first"):  # MiniMax H3's old prompt hook: parks the other parts, then the encoder
         report.park("transformer")

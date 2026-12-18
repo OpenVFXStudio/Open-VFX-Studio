@@ -72,6 +72,7 @@ import math
 import os
 import sys
 import threading
+import time
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -175,11 +176,18 @@ class Report:
     """What a family's run calls: progress (0..1), messages, and check() between steps. Each raises Cancelled once
     the run is cancelled."""
 
-    def __init__(self, engine: "Engine", run_id: Any, cancel: threading.Event) -> None:
+    def __init__(self, engine: "Engine", run_id: Any, cancel: threading.Event, clock: Any = time.perf_counter) -> None:
         self._engine = engine
         self._id = run_id
         self._cancel = cancel
         self._last = -1.0
+        # Where the run's time went (spec 2026-12-19-model-speed-design.md in ovs-dev): phase → seconds, the open
+        # phase and when it began, and the end of each denoiser step.
+        self._clock = clock
+        self._began = clock()
+        self._phases: dict[str, float] = {}
+        self._open: tuple[str, float] | None = None
+        self._steps: list[float] = []
         self.keys: dict[str, tuple] = {}  # the run's parts: part → memory key (set when the run starts)
         self.places: dict[str, str] = {}  # the run's parts: part → its place in the pick
         self.waiting: set = set()  # "gpu" parts held back for an encoder that computes first (their memory keys)
@@ -203,6 +211,45 @@ class Report:
     def message(self, text: str) -> None:
         self.check()
         self._engine.say(id=self._id, message=str(text))
+
+    def phase(self, name: str) -> None:
+        """Ends the open phase and starts `name` ("load", "prompt", "steps", "decode"): the run's timing adds each
+        phase's seconds. The engine opens "load" itself."""
+        now = self._clock()
+        self._close(now)
+        self._open = (str(name), now)
+        if name == "steps":
+            self._steps = [now]
+
+    def step(self) -> None:
+        """One denoiser step done (inside the "steps" phase)."""
+        if not self._steps:
+            self._steps = [self._clock() if self._open is None else self._open[1]]
+        self._steps.append(self._clock())
+
+    def timing(self) -> dict:
+        """`{loadS, promptS, stepS, steps, decodeS, totalS}` in seconds; a phase never opened is left out. `stepS` is
+        the median step after the first (the first carries warm-up), the first itself when it is the only one."""
+        now = self._clock()
+        phases = dict(self._phases)
+        if self._open is not None:
+            phases[self._open[0]] = phases.get(self._open[0], 0.0) + now - self._open[1]
+        out: dict = {f"{name}S": round(s, 2) for name, s in phases.items() if name in ("load", "prompt", "decode")}
+        gaps = [b - a for a, b in zip(self._steps, self._steps[1:])]
+        if gaps:
+            later = sorted(gaps[1:] or gaps)
+            mid = len(later) // 2
+            median = later[mid] if len(later) % 2 else (later[mid - 1] + later[mid]) / 2
+            out["steps"] = len(gaps)
+            out["stepS"] = round(median, 2)
+        out["totalS"] = round(now - self._began, 2)
+        return out
+
+    def _close(self, now: float) -> None:
+        if self._open is not None:
+            name, since = self._open
+            self._phases[name] = self._phases.get(name, 0.0) + now - since
+            self._open = None
 
     def restart_progress(self) -> None:
         """Progress starts again from 0 (each model step of a pipeline reports its own 0..1)."""
@@ -480,13 +527,22 @@ class Engine:
     def _run_family(self, report: Report, spec_req: dict, inputs: dict, out: str | Path) -> Any:
         """One run of a family (`spec_req`: its "family" folder, "pick" and "files") with `inputs`, writing into `out`:
         a `run` op, or one step of a pipeline."""
+        report.phase("load")
         spec, keys, pipe = self._ready_family(report, spec_req, inputs)
+        report.phase("run")  # the family's own phases follow; time outside them is not reported on its own
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
         report.check()
         result = spec.module.run(pipe, inputs, out, report)
-        if isinstance(result, dict):  # what this run used, for the asset's recipe card
-            result = {**result, "variants": {part: key[2] for part, key in keys.items()}, "engine": engine_versions()}
+        if isinstance(result, dict):  # what this run used, for the asset's recipe card, and where its time went
+            timing = report.timing()
+            report.message("timing: " + _timing_line(timing))
+            result = {
+                **result,
+                "variants": {part: key[2] for part, key in keys.items()},
+                "engine": engine_versions(),
+                "timing": timing,
+            }
         return result
 
     def _ready_family(self, report: Report, spec_req: dict, inputs: dict) -> tuple[FamilySpec, dict, Any]:
@@ -763,6 +819,17 @@ class Engine:
         collect = getattr(self.mover, "collect", None)
         if callable(collect):
             collect()
+
+
+def _timing_line(t: dict) -> str:
+    """`load 12.3 s, prompt 8.1 s, 30 steps at 33.0 s, decode 41.2 s, total 1052.0 s` (what the run has)."""
+    parts = [f"{name} {t[f'{name}S']} s" for name in ("load", "prompt") if f"{name}S" in t]
+    if "steps" in t:
+        parts.append(f"{t['steps']} steps at {t['stepS']} s")
+    if "decodeS" in t:
+        parts.append(f"decode {t['decodeS']} s")
+    parts.append(f"total {t['totalS']} s")
+    return ", ".join(parts)
 
 
 def _pipeline_error(e: BaseException) -> bool:

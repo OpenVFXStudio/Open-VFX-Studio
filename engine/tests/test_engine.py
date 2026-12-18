@@ -191,6 +191,15 @@ class EngineTest(unittest.TestCase):
         self.assertIsInstance(result["engine"]["python"], str)
         self.assertTrue(set(result["engine"]) <= {"python", "torch", "diffusers", "transformers", "cuda"})
 
+    def test_a_run_result_carries_its_timing_and_says_it(self) -> None:
+        e = self.start()
+        e.send(**self.run_msg("r1", {"phases": True}))
+        lines = e.until(ends("r1"))
+        timing = lines[-1]["result"]["timing"]
+        self.assertEqual(set(timing), {"loadS", "promptS", "stepS", "steps", "decodeS", "totalS"})
+        self.assertEqual(timing["steps"], 3)
+        self.assertTrue(any(str(line.get("message", "")).startswith("timing: ") for line in lines))
+
     def test_second_run_reuses_loaded_parts(self) -> None:
         e = self.start()
         e.send(**self.run_msg("r1"))

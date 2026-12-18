@@ -120,5 +120,68 @@ class RunnerResultTest(unittest.TestCase):
                 self.assertIsNone(engine_main.generate({**job, "model": "n"}))
 
 
+class Clock:
+    """A clock the test moves by hand."""
+
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def tick(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def timed_report(clock: Clock):
+    from ovs_engine import engine
+
+    said: list[dict] = []
+    fake_engine = types.SimpleNamespace(say=lambda **kw: said.append(kw))
+    import threading
+
+    return engine.Report(fake_engine, "r1", threading.Event(), clock=clock), said
+
+
+class TimingTest(unittest.TestCase):
+    def test_timing_reports_phases_and_median_step(self) -> None:
+        clock = Clock()
+        report, _ = timed_report(clock)
+        report.phase("load")
+        clock.tick(10)
+        report.phase("prompt")
+        clock.tick(5)
+        report.phase("steps")
+        for seconds in (1, 3, 3, 3):
+            clock.tick(seconds)
+            report.step()
+        report.phase("decode")
+        clock.tick(4)
+        t = report.timing()
+        self.assertEqual(t["loadS"], 10.0)
+        self.assertEqual(t["promptS"], 5.0)
+        self.assertEqual(t["steps"], 4)
+        self.assertEqual(t["stepS"], 3.0)  # the median of the steps after the first (which carries warm-up)
+        self.assertEqual(t["decodeS"], 4.0)
+        self.assertEqual(t["totalS"], 29.0)
+
+    def test_timing_omits_phases_never_opened(self) -> None:
+        clock = Clock()
+        report, _ = timed_report(clock)
+        report.phase("load")
+        clock.tick(2)
+        t = report.timing()
+        self.assertEqual(t, {"loadS": 2.0, "totalS": 2.0})
+
+    def test_one_step_is_its_own_time(self) -> None:
+        clock = Clock()
+        report, _ = timed_report(clock)
+        report.phase("steps")
+        clock.tick(7)
+        report.step()
+        t = report.timing()
+        self.assertEqual((t["steps"], t["stepS"]), (1, 7.0))
+
+
 if __name__ == "__main__":
     unittest.main()
