@@ -1,0 +1,162 @@
+//! The effect rig frame previews share (`get_frame`, the core's `/api/frame`): one [`EffectRig`] (one browser, launched
+//! when a frame is first drawn) for the frames of one project, instead of a browser per frame. A frame takes a permit
+//! first, so at most `concurrent` effect frames are drawn at once (the rig has as many pages); the rig closes, browser
+//! and all, once no frame has used it for `idle`. It is never used across projects: a frame of another project retires
+//! it (closed once the frames still drawing with it end) and makes a new one.
+//!
+//! The rig's pages are opened with the rig's own token, never a frame's: a worker keeps the token it was opened with,
+//! and an idle worker that a finished (or cancelled) frame's token had marked would fail the next frame. A frame's own
+//! cancel stops its wait for a permit and drops its drawing (`frame_effect_files`); the workers it held are closed.
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+
+use super::pump::EffectRig;
+use crate::scene::{CancellationToken, RenderError};
+
+/// How long the shared rig stays open after its last frame.
+pub const FRAME_RIG_IDLE: Duration = Duration::from_secs(30);
+/// Effect frames drawn at once.
+pub const FRAME_RIG_CONCURRENT: usize = 2;
+
+struct Slot {
+    project: PathBuf,
+    rig: Arc<EffectRig>,
+    /// What the rig's pages are opened with: never cancelled.
+    token: CancellationToken,
+}
+
+/// See the module doc.
+pub struct FrameRig {
+    slot: Mutex<Option<Slot>>,
+    permits: Arc<Semaphore>,
+    concurrent: usize,
+    idle: Duration,
+    /// Counts every use; an idle close checks nothing used the rig since it was scheduled.
+    uses: AtomicU64,
+    made: AtomicUsize,
+}
+
+/// A frame's hold on the shared rig: its permit and the rig. Given back with [`FrameRig::done`].
+pub struct FrameUse {
+    pub(crate) rig: Arc<EffectRig>,
+    pub(crate) token: CancellationToken,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl FrameRig {
+    /// [`FRAME_RIG_CONCURRENT`] frames at once, closed after [`FRAME_RIG_IDLE`].
+    pub fn shared() -> Arc<Self> {
+        Self::new(FRAME_RIG_CONCURRENT, FRAME_RIG_IDLE)
+    }
+
+    pub fn new(concurrent: usize, idle: Duration) -> Arc<Self> {
+        let concurrent = concurrent.max(1);
+        Arc::new(FrameRig {
+            slot: Mutex::new(None),
+            permits: Arc::new(Semaphore::new(concurrent)),
+            concurrent,
+            idle,
+            uses: AtomicU64::new(0),
+            made: AtomicUsize::new(0),
+        })
+    }
+
+    /// How many rigs (each one browser at most) were made so far.
+    pub fn rigs_made(&self) -> usize {
+        self.made.load(Ordering::Relaxed)
+    }
+
+    /// The project the open rig serves and whether its browser is running; `None` when none is open.
+    pub async fn open(&self) -> Option<(PathBuf, bool)> {
+        let slot = self.slot.lock().await;
+        slot.as_ref().map(|s| (s.project.clone(), s.rig.launched()))
+    }
+
+    /// A permit (waiting while `concurrent` frames are drawn; `Cancelled` when `cancel` fires first), then the rig of
+    /// `project`: the open one when it serves that project, else a new one (the other retired).
+    pub async fn take(
+        self: &Arc<Self>,
+        project: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<FrameUse, RenderError> {
+        let permit = tokio::select! {
+            p = self.permits.clone().acquire_owned() => p.map_err(|_| RenderError::Cancelled)?,
+            () = cancel.cancelled() => return Err(RenderError::Cancelled),
+        };
+        self.uses.fetch_add(1, Ordering::Relaxed);
+        let mut slot = self.slot.lock().await;
+        if let Some(s) = slot.as_ref().filter(|s| s.project == project) {
+            return Ok(FrameUse {
+                rig: s.rig.clone(),
+                token: s.token.clone(),
+                _permit: permit,
+            });
+        }
+        if let Some(old) = slot.take() {
+            retire(old.rig);
+        }
+        let (rig, token) = (
+            Arc::new(EffectRig::new(self.concurrent)),
+            CancellationToken::new(),
+        );
+        self.made.fetch_add(1, Ordering::Relaxed);
+        *slot = Some(Slot {
+            project: project.to_path_buf(),
+            rig: rig.clone(),
+            token: token.clone(),
+        });
+        Ok(FrameUse {
+            rig,
+            token,
+            _permit: permit,
+        })
+    }
+
+    /// Gives a frame's hold back; the rig closes after `idle` if no frame used it meanwhile.
+    pub fn done(self: &Arc<Self>, u: FrameUse) {
+        let rig = Arc::downgrade(&u.rig);
+        drop(u);
+        let seen = self.uses.load(Ordering::Relaxed);
+        let (me, idle) = (Arc::downgrade(self), self.idle);
+        tokio::spawn(async move {
+            tokio::time::sleep(idle).await;
+            let Some(me) = me.upgrade() else { return };
+            if me.uses.load(Ordering::Relaxed) != seen {
+                return;
+            }
+            let mut slot = me.slot.lock().await;
+            // Still the open rig, and no frame holds it (the slot's is the only one).
+            if slot.as_ref().is_some_and(|s| {
+                std::ptr::eq(Arc::as_ptr(&s.rig), rig.as_ptr()) && Arc::strong_count(&s.rig) == 1
+            }) && me.uses.load(Ordering::Relaxed) == seen
+                && let Some(s) = slot.take()
+            {
+                drop(slot);
+                retire(s.rig);
+            }
+        });
+    }
+}
+
+/// Closes `rig` once no frame holds it (each holder drops its clone when its frame ends).
+fn retire(rig: Arc<EffectRig>) {
+    tokio::spawn(async move {
+        let mut rig = rig;
+        loop {
+            match Arc::try_unwrap(rig) {
+                Ok(r) => {
+                    r.close().await;
+                    return;
+                }
+                Err(back) => {
+                    rig = back;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    });
+}

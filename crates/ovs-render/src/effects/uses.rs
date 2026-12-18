@@ -230,8 +230,9 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
 }
 
 /// The spans a one-frame preview of `layers` (resolved at frame `at` of sequence `seq_id`) places: one frame of each
-/// clip with page effects, read through its proxy as the preview decodes it, from the cache or drawn now (one page,
-/// a browser launched only when a frame is not cached and closed again).
+/// clip with page effects, read through its proxy as the preview decodes it, from the cache or drawn now in `rigs`'
+/// shared rig (its browser launched only when a frame is not cached, and closed when the frames have been idle a
+/// while). `cancel` stops the wait for a permit, the launch and the drawing.
 pub async fn frame_effect_files(
     state: &State,
     seq_id: &str,
@@ -239,6 +240,7 @@ pub async fn frame_effect_files(
     layers: &[Layer],
     use_proxies: bool,
     cancel: &CancellationToken,
+    rigs: &Arc<super::FrameRig>,
 ) -> Result<HashMap<String, EffectFile>, RenderError> {
     let mut out = HashMap::new();
     if !layers
@@ -249,7 +251,8 @@ pub async fn frame_effect_files(
     }
     let dir_str = project_dir.to_string_lossy().into_owned();
     let uses = effect_uses(state, seq_id, &dir_str)?;
-    let rig = Arc::new(EffectRig::new(1));
+    let hold = rigs.take(project_dir, cancel).await?;
+    let (rig, token) = (hold.rig.clone(), hold.token.clone());
     let mut result = Ok(());
     for l in layers
         .iter()
@@ -264,6 +267,7 @@ pub async fn frame_effect_files(
             break;
         };
         let first = l.start - u.clip_start;
+        // Drawn with the rig's token (its pages outlive this frame); this frame's cancel drops the drawing.
         let made = match span_req(
             &rig,
             state,
@@ -272,11 +276,14 @@ pub async fn frame_effect_files(
             (first, first + 1),
             use_proxies,
             1,
-            cancel,
+            &token,
         )
         .await
         {
-            Ok(req) => effect_span(req).await,
+            Ok(req) => tokio::select! {
+                r = effect_span(req) => r,
+                () = cancel.cancelled() => Err(RenderError::Cancelled),
+            },
             Err(e) => Err(e),
         };
         match made {
@@ -289,8 +296,7 @@ pub async fn frame_effect_files(
             }
         }
     }
-    if let Ok(r) = Arc::try_unwrap(rig) {
-        r.close().await;
-    }
+    drop(rig);
+    rigs.done(hold);
     result.map(|()| out)
 }

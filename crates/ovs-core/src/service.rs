@@ -222,6 +222,8 @@ pub struct ProjectService {
     now: Now,
     save_delay: Duration,
     scene_runtime: PathBuf,
+    /// The effect rig frame previews share: one browser for a project's frames, closed when idle.
+    frame_rig: Arc<ovs_render::effects::FrameRig>,
     me: Weak<ProjectService>,
 }
 
@@ -352,6 +354,7 @@ impl ProjectService {
             now,
             save_delay: opts.save_delay,
             scene_runtime: opts.scene_runtime,
+            frame_rig: ovs_render::effects::FrameRig::shared(),
             me: me.clone(),
         })
     }
@@ -1053,6 +1056,7 @@ impl ProjectService {
             at,
             width,
             scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
         })
         .await
     }

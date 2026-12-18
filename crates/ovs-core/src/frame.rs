@@ -25,6 +25,8 @@ pub struct FrameReq {
     /// Output width in pixels (height follows the project aspect). Default: project width, at most 1920.
     pub width: Option<i64>,
     pub scene_runtime: PathBuf,
+    /// The effect rig the frame previews share (`ProjectService`'s).
+    pub effect_rig: Arc<ovs_render::effects::FrameRig>,
 }
 
 fn even(n: f64) -> i64 {
@@ -84,14 +86,18 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
     }
 
     // Clips with page effects show the frame their pages draw: from the effect cache, or drawn now through the
-    // proxy the preview reads (stage 3, Open-VFX-Studio-dev plans/2026-12-18-effect-pages, Task 10).
+    // proxy the preview reads, in the rig frame previews share (stage 3, Open-VFX-Studio-dev
+    // plans/2026-12-18-effect-pages, Task 10). A caller that goes away (the request dropped) cancels the drawing.
+    let cancel = ovs_render::scene::CancellationToken::new();
+    let _cancel_on_drop = cancel.clone().drop_guard();
     let effect_files = ovs_render::effects::frame_effect_files(
         &o.state,
         &o.sequence_id,
         &o.project_dir,
         &layers,
         true,
-        &ovs_render::scene::CancellationToken::new(),
+        &cancel,
+        &o.effect_rig,
     )
     .await?;
 

@@ -9,8 +9,8 @@ use ovs_project::{
 use ovs_render::compose::graph::{Reversed, SpeedFiles};
 use ovs_render::compose::resolve::alpha_files;
 use ovs_render::effects::{
-    EffectFile, EffectRig, EffectSpanReq, effect_pages_for, effect_span, effects_dir,
-    prune_effect_cache, prune_effect_files,
+    EffectFile, EffectRig, EffectSpanReq, FrameRig, effect_pages_for, effect_span, effects_dir,
+    frame_effect_files, prune_effect_cache, prune_effect_files,
 };
 use ovs_render::scene::{CancellationToken, HOLD_TIMEOUT_MS};
 use ovs_render::{
@@ -1455,6 +1455,96 @@ async fn prune_caps_spans_in_use_too_and_drops_one_frame_spans_a_longer_one_hold
         !left('4', "7-8"),
         "not in use, past the cap after the ones in use"
     );
+}
+
+/// One frame preview of each of `ats` (frames of `p`'s sequence), all at once, through `rigs`.
+async fn frames_at(rigs: &Arc<FrameRig>, p: &Proj, state: &State, ats: &[i64]) -> Vec<usize> {
+    let dir_s = p.dir.to_string_lossy().into_owned();
+    let calls = ats.iter().map(|&at| {
+        let layers = resolve_timeline(
+            state,
+            p.seq(),
+            Range {
+                start: at,
+                end: at + 1,
+            },
+            &dir_s,
+        )
+        .unwrap();
+        async move {
+            // Cancelled once the frame is done, as the core's request guard does: the pages it opened stay usable.
+            let cancel = CancellationToken::new();
+            let _done = cancel.clone().drop_guard();
+            frame_effect_files(state, p.seq(), &p.dir, &layers, false, &cancel, rigs)
+                .await
+                .unwrap()
+                .len()
+        }
+    });
+    futures::future::join_all(calls).await
+}
+
+/// Frame previews share one rig: four frames drawn at once launch one browser (two at a time, as many pages), which
+/// closes once the frames have been idle; a frame of another project never uses that rig but makes its own. A
+/// cancelled frame waiting for a permit ends `Cancelled`.
+#[tokio::test(flavor = "multi_thread")]
+async fn frame_previews_share_one_rig_per_project() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(clip("c", 0, "src", (0, 30)), EFFECT, json!({}))]);
+    let rigs = FrameRig::new(2, Duration::from_millis(800));
+    assert_eq!(
+        frames_at(&rigs, &p, &state, &[1, 5, 9, 13]).await,
+        [1, 1, 1, 1]
+    );
+    assert_eq!(rigs.rigs_made(), 1);
+    assert_eq!(
+        rigs.open().await,
+        Some((p.dir.clone(), true)),
+        "one browser, still open"
+    );
+    // More frames soon after: the same rig.
+    assert_eq!(frames_at(&rigs, &p, &state, &[2, 6]).await, [1, 1]);
+    assert_eq!(rigs.rigs_made(), 1);
+    // Idle: it closes.
+    let t = std::time::Instant::now();
+    while rigs.open().await.is_some() {
+        assert!(
+            t.elapsed() < Duration::from_secs(10),
+            "the idle rig never closed"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // Another project: a rig of its own.
+    let mut q = Proj::new();
+    let src = coded_source(&q.dir, "원본 coded.mkv").await;
+    q.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let other = q.state(&[with_page(clip("c", 0, "src", (0, 30)), EFFECT, json!({}))]);
+    assert_eq!(frames_at(&rigs, &q, &other, &[3]).await, [1]);
+    assert_eq!(rigs.rigs_made(), 2);
+    assert_eq!(rigs.open().await.unwrap().0, q.dir);
+    assert_eq!(frames_at(&rigs, &p, &state, &[4]).await, [1]);
+    assert_eq!(
+        rigs.rigs_made(),
+        3,
+        "back to the first project: never the other's rig"
+    );
+    // Both permits held: a cancelled frame does not wait.
+    let (a, b) = (
+        rigs.take(&p.dir, &CancellationToken::new()).await.unwrap(),
+        rigs.take(&p.dir, &CancellationToken::new()).await.unwrap(),
+    );
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(matches!(
+        rigs.take(&p.dir, &cancel).await,
+        Err(RenderError::Cancelled)
+    ));
+    rigs.done(a);
+    rigs.done(b);
 }
 
 /// Closing the rig after a span is quick: the browser goes and its pages with it, never a page close at a time (in the
