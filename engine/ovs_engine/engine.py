@@ -74,6 +74,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
@@ -89,6 +90,8 @@ GPU_LIMIT_MARGIN_GB = 0.5
 # The folder this engine runs from (the build's, or the one OVS_ENGINE names), said at start and in every run's log.
 ENGINE_SOURCE = Path(__file__).resolve().parent.parent
 QUIT_WAIT_S = 5.0
+# Results kept by report.cached (encoded prompts), engine-wide.
+CACHED = 8
 
 
 class TorchMover:
@@ -285,6 +288,13 @@ class Report:
         that waits in RAM computes first and cannot sit beside it."""
         return self._engine.on_gpu(self, part)
 
+    def cached(self, kind: str, key: tuple, build: Any) -> Any:
+        """`build()`'s result, kept by the engine for the next run that asks with the same family, parts, `kind` and
+        `key` (an encoded prompt: a retake with a new seed skips the text encoder). At most [`CACHED`] results, the
+        least recently used going first; a changed family.py starts afresh. Keep tensors on the CPU: they outlive the
+        run."""
+        return self._engine.cached(self, kind, key, build)
+
     def attention(self, part: str, tokens: int) -> str:
         """Sets the fastest attention kernel this PC has on this run's `part` (a diffusers model) for `tokens` tokens of
         its own heads, timed once per GPU and shape and remembered ([`attention.pick`]). "native" for a part without an
@@ -342,6 +352,9 @@ class Engine:
             device=mover,
         )
         self._families: dict[str, FamilySpec] = {}
+        # What families cached with report.cached (an encoded prompt): the most recently used last, at most CACHED.
+        self._cached: OrderedDict = OrderedDict()
+        self._cached_lock = threading.Lock()
         self._pipes: dict[tuple, tuple[Any, dict]] = {}  # (family, ((part, variant), ...)) → (pipe, {key: part})
         self._run: _Run | None = None
         self._next: _Run | None = None  # a run that came while a warm worked: it starts when the warm ends
@@ -583,6 +596,7 @@ class Engine:
             run.keys = set(keys.values())
         report.keys = dict(keys)
         report.places = dict(places)
+        report.family_dir = spec.dir
         report.message(f"Engine source: {ENGINE_SOURCE}")  # which engine ran: the build's, or OVS_ENGINE's
         report.message(
             "Parts: "
@@ -784,6 +798,24 @@ class Engine:
 
     def on_gpu(self, report: Report, part: str) -> bool:
         return self.mm.on_gpu(self._key(report, part))
+
+    def cached(self, report: Report, kind: str, key: tuple, build: Any) -> Any:
+        where = getattr(report, "family_dir", None)
+        try:
+            changed = (Path(where) / "family.py").stat().st_mtime_ns if where else 0
+        except OSError:
+            changed = 0
+        full = (str(where), changed, tuple(sorted(report.keys.items())), str(kind), tuple(key))
+        with self._cached_lock:
+            if full in self._cached:
+                self._cached.move_to_end(full)
+                return self._cached[full]
+        value = build()
+        with self._cached_lock:
+            self._cached[full] = value
+            while len(self._cached) > CACHED:
+                self._cached.popitem(last=False)
+        return value
 
     def part(self, report: Report, part: str) -> Any:
         """This run's loaded `part`, wherever it is."""

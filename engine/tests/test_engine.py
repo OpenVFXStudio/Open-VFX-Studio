@@ -200,6 +200,46 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(timing["steps"], 3)
         self.assertTrue(any(str(line.get("message", "")).startswith("timing: ") for line in lines))
 
+    def test_cached_builds_once_for_the_same_key(self) -> None:
+        # A retake with the same prompt (a new seed) skips the text encoder (spec 2026-12-19-model-speed-design.md).
+        e = self.start()
+        results = []
+        for i, key in enumerate(["a fox", "a fox", "a whale"]):
+            e.send(**self.run_msg(f"r{i}", {"cache": key}))
+            results.append(e.until(ends(f"r{i}"))[-1]["result"])
+        self.assertEqual([r["encoded"] for r in results], ["cond:a fox", "cond:a fox", "cond:a whale"])
+        self.assertEqual(results[2]["encodes"] - results[0]["encodes"], 1, "the second fox came from the cache")
+
+    def test_cache_keeps_eight_entries(self) -> None:
+        e = self.start()
+        counts = []
+        for i in range(9):
+            e.send(**self.run_msg(f"r{i}", {"cache": f"p{i}"}))
+            counts.append(e.until(ends(f"r{i}"))[-1]["result"]["encodes"])
+        e.send(**self.run_msg("again", {"cache": "p0"}))
+        again = e.until(ends("again"))[-1]["result"]
+        self.assertEqual(again["encodes"] - counts[0], 9, "p0 was the oldest of nine: built again")
+        e.send(**self.run_msg("recent", {"cache": "p8"}))
+        recent = e.until(ends("recent"))[-1]["result"]
+        self.assertEqual(recent["encodes"], again["encodes"], "p8 is still kept")
+
+    def test_cache_forgets_when_the_family_changes(self) -> None:
+        fam = self.tmp / "fam"
+        shutil.copytree(FAKE, fam)
+        e = self.start()
+
+        def run(run_id: str) -> dict:
+            msg = self.run_msg(run_id, {"cache": "a fox"})
+            msg["family"] = str(fam)
+            e.send(**msg)
+            return e.until(ends(run_id))[-1]["result"]
+
+        first = run("r1")
+        py = fam / "family.py"
+        os.utime(py, (py.stat().st_atime, py.stat().st_mtime + 10))
+        second = run("r2")
+        self.assertEqual(second["encodes"] - first["encodes"], 1)
+
     def test_second_run_reuses_loaded_parts(self) -> None:
         e = self.start()
         e.send(**self.run_msg("r1"))

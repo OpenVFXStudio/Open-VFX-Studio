@@ -33,6 +33,7 @@ CLASSES: dict[str, str] = {
 
 LOADS: dict[str, int] = {}
 BUILDS = 0
+ENCODED = 0  # how often `cache` ran its builder (the prompt cache tests)
 
 
 class FakePart:
@@ -76,6 +77,14 @@ def run(pipe, inputs: dict, out: Path, report) -> dict:
         for i in range(5):
             time.sleep(0.05)
             report.progress((i + 1) / 5)
+    encoded = None
+    if inputs.get("cache") is not None:  # a family that caches its encoded prompt
+        def encode() -> str:
+            global ENCODED
+            ENCODED += 1
+            return f"cond:{inputs['cache']}"
+
+        encoded = report.cached("prompt", (inputs["cache"],), encode)
     if inputs.get("phases"):  # a family that reports where its time goes
         report.phase("prompt")
         report.phase("steps")
@@ -115,6 +124,8 @@ def run(pipe, inputs: dict, out: Path, report) -> dict:
         "shared": pipe["files"].get("shared"),
         "loads": dict(LOADS),
         "builds": BUILDS,
+        "encoded": encoded,
+        "encodes": ENCODED,
         "controlnets": {k: type(v).__name__ for k, v in getattr(report, "controlnets", {}).items()},
         "parts": {name: p.variant for name, p in pipe["parts"].items()},
         "out": str(out),
