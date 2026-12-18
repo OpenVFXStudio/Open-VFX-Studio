@@ -13,6 +13,7 @@ const realApply = useStudio.getState().applyLocal
 
 beforeEach(() => {
   applied = []
+  localStorage.removeItem('ovs.properties.folded')
   const fx = buildFixture()
   // clipB: start 100, in 30; playhead 150 is its source frame 80.
   useStudio.setState({
@@ -103,6 +104,7 @@ describe('Properties section', () => {
     expect(field('scale').value).toBe('50')
     expect(field('opacity').value).toBe('100')
     expect(field('scaleX').value).toBe('100')
+    fireEvent.click(within(screen.getByRole('region', { name: 'Crop' })).getByRole('button', { name: 'Crop' }))
     expect(field('cropLeft').value).toBe('0')
     expect(field('volumeDb').value).toBe('-6.0')
     // A keyed value with no key here: a hollow diamond. A key here: filled.
@@ -305,8 +307,42 @@ describe('Properties section', () => {
     expect(screen.queryByRole('region', { name: 'Sound' })).toBeNull()
   })
 
+  it('a label cut short says itself in full on hover', () => {
+    render(<PropertiesPanel />)
+    const labels = [...document.querySelectorAll('.prop-label')].filter((l) => l.textContent)
+    expect(labels.length).toBeGreaterThan(10)
+    for (const l of labels) expect(l.getAttribute('title')).toBe(l.textContent)
+  })
+
+  it('Effects come right after Position and size; Crop, Flip and Blend start folded', () => {
+    render(<PropertiesPanel />)
+    const order = [...document.querySelectorAll('.props-panel > section')].map((s) => s.getAttribute('aria-label'))
+    expect(order).toEqual(['Position and size', 'Effects', 'Speed', 'Colour', 'Crop', 'Flip', 'Blend', 'Sound'])
+    const head = (name: string) => within(screen.getByRole('region', { name })).getByRole('button', { name })
+    for (const name of ['Crop', 'Flip', 'Blend']) expect(head(name).getAttribute('aria-expanded')).toBe('false')
+    for (const name of ['Position and size', 'Speed', 'Colour', 'Sound']) expect(head(name).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.queryByTestId('prop-cropLeft-field')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Flip' })).queryByRole('button', { name: 'Horizontal' })).toBeNull()
+  })
+
+  it('a heading folds and opens its section, and the choice is kept for the next clip and after a restart', () => {
+    render(<PropertiesPanel />)
+    const head = (name: string) => within(screen.getByRole('region', { name })).getByRole('button', { name })
+    fireEvent.click(head('Crop'))
+    expect(screen.getByTestId('prop-cropLeft-field')).toBeTruthy()
+    fireEvent.click(head('Position and size'))
+    expect(screen.queryByTestId('prop-x-field')).toBeNull()
+    expect(head('Position and size').getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+    render(<PropertiesPanel />)
+    expect(screen.getByTestId('prop-cropLeft-field')).toBeTruthy()
+    expect(screen.queryByTestId('prop-x-field')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('ovs.properties.folded')!)).toEqual({ crop: false, position: true })
+  })
+
   it('flip and blend', () => {
     render(<PropertiesPanel />)
+    for (const name of ['Flip', 'Blend']) fireEvent.click(within(screen.getByRole('region', { name })).getByRole('button', { name }))
     const flip = screen.getByRole('region', { name: 'Flip' })
     fireEvent.click(within(flip).getByRole('button', { name: 'Horizontal' }))
     expect(lastPatch()).toEqual({ transform: { flipX: true } })
@@ -324,8 +360,12 @@ describe('Properties section', () => {
     expect(field('x').disabled).toBe(true)
     expect((screen.getByTestId('prop-x-slider') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByTestId('prop-x-key') as HTMLButtonElement).disabled).toBe(true)
+    // Folding only changes what shows: it stays open to the user while the agent works.
+    for (const name of ['Flip', 'Blend']) fireEvent.click(within(screen.getByRole('region', { name })).getByRole('button', { name }))
     const flip = screen.getByRole('region', { name: 'Flip' })
-    for (const b of within(flip).getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true)
+    const head = within(flip).getByRole('button', { name: 'Flip' })
+    expect((head as HTMLButtonElement).disabled).toBe(false)
+    for (const b of within(flip).getAllByRole('button')) if (b !== head) expect((b as HTMLButtonElement).disabled).toBe(true)
     for (const r of screen.getAllByRole('radio')) expect((r as HTMLInputElement).disabled).toBe(true)
   })
 

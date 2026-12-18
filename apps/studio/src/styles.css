@@ -3047,6 +3047,41 @@ button.primary:disabled {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+/* A Properties section's heading is its fold's button: the chevron, then the heading's own words, as quiet as the
+ * heading itself. Effects has no fold (Add effect sits at its right): its words line up with the others'. */
+.props-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.props-fold:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+.props-fold:active:not(:disabled) {
+  transform: none;
+}
+.props-fold .props-chevron {
+  width: 10px;
+  height: 10px;
+}
+.props-folded .props-fold .props-chevron {
+  transform: rotate(-90deg);
+}
+.props-section-head h3 {
+  padding-inline-start: calc(10px + var(--sp-1));
+}
 .vfx-panel section {
   display: flex;
   flex-direction: column;

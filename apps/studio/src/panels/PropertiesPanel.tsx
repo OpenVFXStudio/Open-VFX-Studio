@@ -2,7 +2,7 @@
 // clip's or scene's transform, a clip's speed (SpeedSection, stage 2), colour, effects (EffectsList) and sound, each
 // keyframable value a KeyedRow at the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
@@ -26,8 +26,26 @@ const SIZE: Spec = { min: 0, max: 400, step: 1, factor: 100, hi: Infinity, unit:
 const CROP: Spec = { min: 0, max: 100, step: 1, factor: 100, unit: 'percent' }
 const GRADE: Spec = { min: -1, max: 1, step: 0.01 }
 
+/** Where a heading's fold is kept: only the user's own choices, by section. */
+const FOLDS_KEY = 'ovs.properties.folded'
+/** Sections that start folded: used now and then, they would push Effects and Colour a long scroll down. */
+const FOLDED_FIRST: Record<string, boolean> = { crop: true, flip: true, blend: true }
+type Folds = Record<string, boolean>
+
+function readFolds(): Folds {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(FOLDS_KEY) ?? '{}')
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, boolean] => typeof e[1] === 'boolean'))
+  } catch {
+    return {}
+  }
+}
+
 export function PropertiesPanel() {
   const m = useT()
+  // The folds outlive the item shown and a restart: a section folded once stays folded for every clip.
+  const [folds, setFolds] = useState<Folds>(readFolds)
   const project = useStudio((s) => s.project)
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selected = useStudio((s) => s.selection[0] ?? null)
@@ -61,6 +79,18 @@ export function PropertiesPanel() {
   // playback frames (KeyedRow is memoized) and read the playhead when their diamond is clicked.
   const edits = `${seq.id} ${item.id} ${item.version}`
   const keyFrameNow = () => itemKeyFrame(item, useStudio.getState().playhead - item.start)
+  const fold = (id: string) => ({
+    folded: folds[id] ?? FOLDED_FIRST[id] ?? false,
+    onFold: () => {
+      const next = { ...folds, [id]: !(folds[id] ?? FOLDED_FIRST[id] ?? false) }
+      setFolds(next)
+      try {
+        localStorage.setItem(FOLDS_KEY, JSON.stringify(next))
+      } catch {
+        /* storage full or off: the fold lasts this session */
+      }
+    },
+  })
   const W = project.width
   const H = project.height
 
@@ -104,40 +134,54 @@ export function PropertiesPanel() {
   return (
     <div className="props-panel" key={item.id}>
       {picture && (
-        <>
-          <Section title={m.properties.position}>
-            {tRow('x', px(W))}
-            {tRow('y', px(H))}
-            {tRow('scale', SIZE)}
-            {tRow('scaleX', SIZE)}
-            {tRow('scaleY', SIZE)}
-            {tRow('rotation', { min: -180, max: 180, step: 1, lo: -Infinity, hi: Infinity, unit: 'degrees' })}
-            {tRow('opacity', PCT)}
-            {tRow('anchorX', px(W))}
-            {tRow('anchorY', px(H))}
-          </Section>
-        </>
+        <Section title={m.properties.position} {...fold('position')}>
+          {tRow('x', px(W))}
+          {tRow('y', px(H))}
+          {tRow('scale', SIZE)}
+          {tRow('scaleX', SIZE)}
+          {tRow('scaleY', SIZE)}
+          {tRow('rotation', { min: -180, max: 180, step: 1, lo: -Infinity, hi: Infinity, unit: 'degrees' })}
+          {tRow('opacity', PCT)}
+          {tRow('anchorX', px(W))}
+          {tRow('anchorY', px(H))}
+        </Section>
+      )}
+      {picture && item.type === 'clip' && (
+        // Right under Position and size, so Add effect is near the top; its heading comes with the list (Add effect at
+        // its right).
+        <section aria-label={m.effects.title}>
+          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
+        </section>
       )}
       {speed && item.type === 'clip' && (
-        <Section title={m.properties.speedSection}>
+        <Section title={m.properties.speedSection} {...fold('speed')}>
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
+        </Section>
+      )}
+      {picture && item.type === 'clip' && (
+        <Section title={m.properties.colour} {...fold('colour')}>
+          {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
+          {cRow('contrast', GRADE)}
+          {cRow('saturation', GRADE)}
+          {cRow('temperature', GRADE)}
+          {cRow('vibrance', GRADE)}
         </Section>
       )}
       {picture && (
         <>
-          <Section title={m.properties.crop}>
+          <Section title={m.properties.crop} {...fold('crop')}>
             {tRow('cropLeft', CROP)}
             {tRow('cropRight', CROP)}
             {tRow('cropTop', CROP)}
             {tRow('cropBottom', CROP)}
           </Section>
-          <Section title={m.properties.flip}>
+          <Section title={m.properties.flip} {...fold('flip')}>
             <div className="prop-toggles">
               {flip('flipX')}
               {flip('flipY')}
             </div>
           </Section>
-          <Section title={m.properties.blend}>
+          <Section title={m.properties.blend} {...fold('blend')}>
             <div role="radiogroup" aria-label={m.properties.blend} className="gen-pills">
               {BLEND_MODES.map((k) => (
                 <label key={k} className={blend === k ? 'gen-pill on' : 'gen-pill'}>
@@ -149,23 +193,8 @@ export function PropertiesPanel() {
           </Section>
         </>
       )}
-      {picture && item.type === 'clip' && (
-        <Section title={m.properties.colour}>
-          {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
-          {cRow('contrast', GRADE)}
-          {cRow('saturation', GRADE)}
-          {cRow('temperature', GRADE)}
-          {cRow('vibrance', GRADE)}
-        </Section>
-      )}
-      {picture && item.type === 'clip' && (
-        // Its heading comes with the list (Add effect at its right).
-        <section aria-label={m.effects.title}>
-          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
-        </section>
-      )}
       {sound && item.type === 'clip' && (
-        <Section title={m.properties.sound}>
+        <Section title={m.properties.sound} {...fold('sound')}>
           {row('volumeDb', m.properties.volume, item.volumeDb, { min: -60, max: 12, step: 0.5, unit: 'db' }, (next) => send({ volumeDb: next }))}
         </Section>
       )}
@@ -173,11 +202,20 @@ export function PropertiesPanel() {
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A section whose heading folds it: folded, only the heading shows (its rows are not made at all). Folding changes
+ *  only what shows, so it stays open to the user while an agent works. */
+function Section({ title, folded, onFold, children }: { title: string; folded: boolean; onFold: () => void; children: ReactNode }) {
   return (
-    <section aria-label={title}>
-      <h3>{title}</h3>
-      {children}
+    <section aria-label={title} className={folded ? 'props-folded' : undefined}>
+      <h3>
+        <button type="button" className="props-fold" aria-expanded={!folded} onClick={onFold}>
+          <svg className="props-chevron" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3 4.5l3 3 3-3" />
+          </svg>
+          {title}
+        </button>
+      </h3>
+      {!folded && children}
     </section>
   )
 }

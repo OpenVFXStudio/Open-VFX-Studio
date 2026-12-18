@@ -539,7 +539,7 @@ export function EffectsList(p: EffectsListProps) {
         />
         {fx.effect === 'flash' && (
           <div className="prop-row">
-            <span className="prop-label">{m.colour}</span>
+            <span className="prop-label" title={m.colour}>{m.colour}</span>
             <ColourField label={m.colour} value={s.color ?? '#ffffff'} disabled={p.held} onCommit={(c) => set(fx, { color: c })} />
           </div>
         )}

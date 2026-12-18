@@ -90,6 +90,10 @@ describe('Page effect settings', () => {
     expect((within(card()).getByRole('combobox', { name: 'shape' }) as HTMLSelectElement).value).toBe('circle')
     // Number settings take keys: their row has ◇.
     expect(screen.getByTestId('prop-p1-amount-key')).toBeTruthy()
+    // A label cut short says itself in full on hover, whatever the setting's kind.
+    const labels = [...card().querySelectorAll('.prop-label')].filter((l) => l.textContent)
+    expect(labels.length).toBeGreaterThanOrEqual(4)
+    for (const l of labels) expect(l.getAttribute('title')).toBe(l.textContent)
   })
 
   it('a number change writes a plain value in one edit; ◇ writes a key at the playhead\'s key time', async () => {

@@ -180,7 +180,7 @@ function KeyedRowView(p: KeyedRowProps) {
   const described = offItem ? { 'aria-describedby': hintId } : {}
   return (
     <div className="prop-row" role="group" aria-label={p.label}>
-      <span className="prop-label">{p.label}</span>
+      <span className="prop-label" title={p.label}>{p.label}</span>
       <input
         type="range"
         data-testid={`prop-${p.id}-slider`}

@@ -215,9 +215,9 @@ describe('Speed section', () => {
   it('is there for clips of video and of sound only, not scenes or pictures', () => {
     render(<PropertiesPanel />)
     expect(screen.getByRole('region', { name: 'Speed' })).toBeTruthy()
-    // After Position and size.
+    // After Effects (which come right after Position and size).
     const headings = [...document.querySelectorAll('.props-panel > section')].map((s) => s.getAttribute('aria-label'))
-    expect(headings.indexOf('Speed')).toBe(headings.indexOf('Position and size') + 1)
+    expect(headings.indexOf('Speed')).toBe(headings.indexOf('Effects') + 1)
     cleanup()
     useStudio.setState({ selection: ['scene1'] })
     render(<PropertiesPanel />)

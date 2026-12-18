@@ -78,7 +78,7 @@ export function PageEffectSettings(p: PageEffectSettingsProps) {
           case 'color':
             return (
               <div key={id} className="prop-row">
-                <span className="prop-label">{text}</span>
+                <span className="prop-label" title={text}>{text}</span>
                 <ColourField label={text} value={typeof v === 'string' && COLOUR.test(v) ? v.toLowerCase() : s.default.toLowerCase()} disabled={p.held} onCommit={(c) => p.onChange(s.name, c)} />
               </div>
             )
@@ -86,7 +86,7 @@ export function PageEffectSettings(p: PageEffectSettingsProps) {
             const on = typeof v === 'boolean' ? v : s.default
             return (
               <div key={id} className="prop-row">
-                <span className="prop-label">{text}</span>
+                <span className="prop-label" title={text}>{text}</span>
                 <span className="prop-switch">
                   <input type="checkbox" role="switch" aria-label={text} checked={on} disabled={p.held} onChange={() => p.onChange(s.name, !on)} />
                 </span>
@@ -97,7 +97,7 @@ export function PageEffectSettings(p: PageEffectSettingsProps) {
             const chosen = typeof v === 'string' && s.options.includes(v) ? v : s.default
             return (
               <div key={id} className="prop-row">
-                <span className="prop-label">{text}</span>
+                <span className="prop-label" title={text}>{text}</span>
                 <select className="prop-select" aria-label={text} value={chosen} disabled={p.held} onChange={(e) => p.onChange(s.name, e.target.value)}>
                   {s.options.map((o) => (
                     <option key={o} value={o}>
