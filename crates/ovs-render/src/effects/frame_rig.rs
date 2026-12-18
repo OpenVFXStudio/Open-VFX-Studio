@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::pump::EffectRig;
 use crate::scene::{CancellationToken, RenderError};
@@ -31,7 +31,8 @@ struct Slot {
 
 /// See the module doc.
 pub struct FrameRig {
-    slot: Mutex<Option<Slot>>,
+    /// The open rig. A plain lock, never held across a wait: [`FrameRig::shut`] (not async) can always take it.
+    slot: std::sync::Mutex<Option<Slot>>,
     permits: Arc<Semaphore>,
     concurrent: usize,
     idle: Duration,
@@ -67,7 +68,7 @@ impl Drop for FrameUse {
             if me.uses.load(Ordering::Relaxed) != seen {
                 return;
             }
-            let mut slot = me.slot.lock().await;
+            let mut slot = me.slot();
             // Still the open rig, and no frame holds it (the slot's is the only one).
             if slot.as_ref().is_some_and(|s| {
                 std::ptr::eq(Arc::as_ptr(&s.rig), rig.as_ptr()) && Arc::strong_count(&s.rig) == 1
@@ -90,13 +91,17 @@ impl FrameRig {
     pub fn new(concurrent: usize, idle: Duration) -> Arc<Self> {
         let concurrent = concurrent.max(1);
         Arc::new(FrameRig {
-            slot: Mutex::new(None),
+            slot: std::sync::Mutex::new(None),
             permits: Arc::new(Semaphore::new(concurrent)),
             concurrent,
             idle,
             uses: AtomicU64::new(0),
             made: AtomicUsize::new(0),
         })
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Slot>> {
+        self.slot.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// How many rigs (each one browser at most) were made so far.
@@ -106,13 +111,13 @@ impl FrameRig {
 
     /// The project the open rig serves and whether its browser is running; `None` when none is open.
     pub async fn open(&self) -> Option<(PathBuf, bool)> {
-        let slot = self.slot.lock().await;
+        let slot = self.slot();
         slot.as_ref().map(|s| (s.project.clone(), s.rig.launched()))
     }
 
     /// Pages the open rig counts (open, or being opened), or `None` when none is open.
     pub async fn pages_open(&self) -> Option<usize> {
-        let slot = self.slot.lock().await;
+        let slot = self.slot();
         slot.as_ref().map(|s| s.rig.pages_open())
     }
 
@@ -128,7 +133,7 @@ impl FrameRig {
             () = cancel.cancelled() => return Err(RenderError::Cancelled),
         };
         self.uses.fetch_add(1, Ordering::Relaxed);
-        let mut slot = self.slot.lock().await;
+        let mut slot = self.slot();
         if let Some(s) = slot.as_ref().filter(|s| s.project == project) {
             return Ok(FrameUse {
                 rig: s.rig.clone(),
@@ -158,13 +163,22 @@ impl FrameRig {
         })
     }
 
+    /// Holds the open-rig slot for `d` on a thread of its own, as a frame being taken holds it: a test's way to make
+    /// [`FrameRig::shut`] meet a busy slot.
+    #[doc(hidden)]
+    pub fn hold_slot(self: &Arc<Self>, d: Duration) -> std::thread::JoinHandle<()> {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let _slot = me.slot();
+            std::thread::sleep(d);
+        })
+    }
+
     /// Lets the open rig go now (the core stops): its browser is killed as soon as no frame holds it (at once when
-    /// none does: dropping the last hold kills it). Never waits; a frame taken later makes a new rig.
+    /// none does: dropping the last hold kills it). Never waits for a frame; a frame being taken holds the slot only
+    /// for a moment, and shut takes it after that (it never skips the rig). A frame taken later makes a new rig.
     pub fn shut(&self) {
-        let slot = match self.slot.try_lock() {
-            Ok(mut s) => s.take(),
-            Err(_) => return,
-        };
+        let slot = self.slot().take();
         if let Some(s) = slot {
             match Arc::try_unwrap(s.rig) {
                 // Dropped here: `SceneBrowser`'s drop kills Chrome without waiting for a runtime.

@@ -2100,3 +2100,23 @@ async fn making_room_never_waits_for_a_late_close() {
     assert_eq!(rig.chrome_pages().await, rig.pages_open() + 1);
     close(rig).await;
 }
+
+/// Shut (the core stops) while a frame is being taken (the open-rig slot busy for a moment) still lets the open rig
+/// go, browser and all: it waits for the slot (never long: nothing holds it across a wait) rather than skipping.
+#[tokio::test(flavor = "multi_thread")]
+async fn shut_ends_the_rig_even_while_a_frame_is_taken() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(clip("a", 0, "src", (0, 10)), EFFECT, json!({}))]);
+    let rigs = FrameRig::new(1, Duration::from_secs(60));
+    assert_eq!(frames_at(&rigs, &p, &state, &[3]).await, [1]);
+    assert_eq!(rigs.open().await.map(|o| o.1), Some(true));
+    let busy = rigs.hold_slot(Duration::from_millis(500));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    rigs.shut();
+    busy.join().unwrap();
+    assert_eq!(rigs.open().await, None, "the rig went with the shut");
+}
