@@ -270,10 +270,16 @@ export function Badge({ text, title, busy, z, into }: { text: string; title?: st
   return into ? createPortal(el, into) : el
 }
 
+/** What one mounted host runs (its React key is `hostKey`). */
+type HostSpec = { hostKey: string; init: HostInit; set: string; titles: string[]; formPages: { path: string; version: string }[]; run: number[] }
+
 /**
  * A clip's effect host. The host is mounted afresh when what it runs changes (the effects, their settings' kinds, a
- * page written again, where the picture comes from, whether it grades); settings, keys and the clock go per frame. A
- * change to the effects waits for their headers to be read again, so it remounts once.
+ * page written again, where the picture comes from); settings, keys, the grade and the clock go per frame (every host
+ * has the grade pass: a first colour edit or flash only starts sending its uniforms). A change to the effects waits
+ * for their headers to be read again, so it remounts once. A host that had drawn stays on screen, frozen on its last
+ * picture, until the host that replaces it draws its first frame (no blank, no "loading" between them). The pages
+ * found missing stay so between reads of the headers.
  */
 export function EffectFrame(props: EffectFrameProps) {
   const { layer, mt, W, H, fps } = props
@@ -295,6 +301,39 @@ export function EffectFrame(props: EffectFrameProps) {
   }, [])
   /** The config of the host it runs now, if one runs: kept while the effects' headers are read again. */
   const last = useRef<{ init: HostInit; key: string; run: number[] } | null>(null)
+  /** The pages the last fresh read of the headers did not have. */
+  const lastMissing = useRef<Set<string>>(new Set())
+  /** The host mounted now, the ones that drew, and the one kept on screen until the new one draws. */
+  const current = useRef<HostSpec | null>(null)
+  const drew = useRef(new Set<string>())
+  const retiring = useRef<HostSpec[]>([])
+  const [, rerender] = useState(0)
+  /** Whether each mounted host shows the clip (by host key): the clip's own picture hides while any does. */
+  const shownBy = useRef(new Map<string, boolean>())
+  const shownSaid = useRef(false)
+  const latestOnShown = useRef(props.onShown)
+  latestOnShown.current = props.onShown
+  const shownFns = useRef(new Map<string, (itemId: string, shown: boolean) => void>())
+  const shownFor = (hostKey: string) => {
+    let f = shownFns.current.get(hostKey)
+    if (!f) {
+      f = (itemId: string, v: boolean) => {
+        if (v) shownBy.current.set(hostKey, true)
+        else shownBy.current.delete(hostKey)
+        const any = [...shownBy.current.values()].some(Boolean)
+        if (any !== shownSaid.current) {
+          shownSaid.current = any
+          latestOnShown.current?.(itemId, any)
+        }
+      }
+      shownFns.current.set(hostKey, f)
+    }
+    return f
+  }
+  /** No host is kept for a blank any more (a restart, a failure, nothing to run). */
+  const dropRetiring = () => {
+    retiring.current = []
+  }
   const source = layer.effectSource ?? { kind: 'bitmap' as const }
   // The asset's own proxy loads under its made height, as the clip's element does: a proxy made again is a new URL.
   const proxyV = layer.type === 'video' && source.kind === 'video' && source.path === layer.path && layer.version ? `&v=${enc(layer.version)}` : ''
@@ -306,18 +345,22 @@ export function EffectFrame(props: EffectFrameProps) {
   // A page the effects read for the effects as they are now does not have is not there: it is skipped (its input
   // passes through) and said as a page that fails is said. The host runs the others; their props and the host's
   // effect indices are theirs.
+  if (cards && cardsFresh) lastMissing.current = new Set(pages.filter((p) => !cards.has(p.effect)).map((p) => p.effect))
   let run = pages.map((_, i) => i).filter((i) => !(cards && cardsFresh && !cards.has(pages[i]!.effect)))
-  const missing = pages.filter((_, i) => !run.includes(i))
+  // Said from the last fresh read, so a read of the headers again does not blink them off.
+  const missing = pages.filter((p) => lastMissing.current.has(p.effect))
   const badge = (text: string, title?: string, busy?: boolean) =>
     props.hidden ? null : <Badge text={text} title={title} busy={busy} z={layer.z} into={props.badges} />
   const missingBadges = missing.map((p) => <Fragment key={p.id}>{badge(m.preview.effectFailed(allTitles[pages.indexOf(p)]!), m.preview.effectMissing(p.effect))}</Fragment>)
   // Down (blamed, or every host down for a restart): nothing runs, so nothing old may come back once it is up again.
   if (isBlamed) {
     last.current = null
+    dropRetiring()
     return badge(m.preview.effectsUnavailable, m.preview.effectHung)
   }
   if (down) {
     last.current = null
+    dropRetiring()
     return badge(m.preview.loadingEffect, undefined, true)
   }
 
@@ -326,6 +369,7 @@ export function EffectFrame(props: EffectFrameProps) {
   if (cards && cardsFresh && run.length === 0) {
     // Nothing to run: the clip shows its own picture, and says why.
     last.current = null
+    dropRetiring()
     return <>{missingBadges}</>
   } else if (cards && cardsFresh) {
     init = {
@@ -336,19 +380,23 @@ export function EffectFrame(props: EffectFrameProps) {
         fps,
         input: source.kind,
         effects: run.map((i) => pages[i]!).map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect]), specs: cards.get(p.effect)?.settings ?? [] })),
-        ...(layer.graded ? { grade: { frag: gradeFrag } } : {}),
+        grade: { frag: gradeFrag },
       },
       ...(sourceUrl ? { source: { url: sourceUrl } } : {}),
     }
-    key = JSON.stringify([init.config.w, init.config.h, fps, init.config.input, init.config.effects, !!layer.graded, sourceUrl])
+    key = JSON.stringify([init.config.w, init.config.h, fps, init.config.input, init.config.effects, sourceUrl])
     last.current = { init, key, run }
   } else if (last.current) {
     // The headers are being read again (an effect changed): the host that runs keeps what it ran until they are; a
     // failed read says so meanwhile.
     ;({ init, key, run } = last.current)
   } else if (cardsError) {
+    dropRetiring()
     return badge(m.preview.effectsNotRead, cardsError)
-  } else return badge(m.preview.loadingEffect, undefined, true)
+  } else {
+    dropRetiring()
+    return badge(m.preview.loadingEffect, undefined, true)
+  }
   const titles = run.map((i) => allTitles[i]!)
   const formPages = run.map((i) => pages[i]!).map((p) => ({ path: p.effect, version: versions[p.effect] ?? '' }))
   const onFailed = () => {
@@ -357,9 +405,54 @@ export function EffectFrame(props: EffectFrameProps) {
     retried.set(layer.itemId, key)
     setAttempt((a) => a + 1)
   }
+  const hostKey = `${key}#${restarts}#${attempt}`
+  const prev = current.current
+  if (prev && prev.hostKey !== hostKey) {
+    // What it runs changed: a host that drew stays on screen until this one draws (a restart or a fresh try after a
+    // failure is no such change: the old host is gone or broken).
+    const sameTry = prev.hostKey.endsWith(`#${restarts}#${attempt}`)
+    if (drew.current.has(prev.hostKey) && sameTry) retiring.current = [prev]
+    else if (!sameTry) dropRetiring()
+  }
+  current.current = { hostKey, init, set, titles, formPages, run }
+  const keeping = retiring.current.filter((h) => h.hostKey !== hostKey)
+  const onDrawn = (k: string) => {
+    drew.current.add(k)
+    if (k !== current.current?.hostKey || retiring.current.length === 0) return
+    // This host shows now: the clip's picture stays hidden while the old one goes.
+    if (!props.hidden) shownBy.current.set(k, true)
+    dropRetiring()
+    rerender((n) => n + 1)
+  }
+  const onBroken = (k: string) => {
+    if (k !== current.current?.hostKey || retiring.current.length === 0) return
+    dropRetiring()
+    rerender((n) => n + 1)
+  }
+  const mounted = [current.current, ...keeping]
+  // One callback per mounted host, the same across renders (its effects key on it).
+  for (const k of [...shownFns.current.keys()]) if (!mounted.some((h) => h.hostKey === k)) shownFns.current.delete(k)
+  const hosts = mounted.map((h, i) => (
+    <HostFrame
+      key={h.hostKey}
+      {...props}
+      onShown={shownFor(h.hostKey)}
+      init={h.init}
+      set={h.set}
+      titles={h.titles}
+      formPages={h.formPages}
+      run={h.run}
+      onHung={onHung}
+      onFailed={onFailed}
+      onDrawn={() => onDrawn(h.hostKey)}
+      onBroken={() => onBroken(h.hostKey)}
+      retiring={i > 0}
+      quiet={i === 0 && keeping.length > 0}
+    />
+  ))
   return (
     <>
-      <HostFrame key={`${key}#${restarts}#${attempt}`} {...props} init={init} set={set} titles={titles} formPages={formPages} run={run} onHung={onHung} onFailed={onFailed} />
+      {hosts}
       {missingBadges}
       {cardsError && !cardsFresh && badge(m.preview.effectsNotRead, cardsError)}
     </>
@@ -392,6 +485,10 @@ function HostFrame({
   onHung,
   onFailed,
   badges,
+  onDrawn,
+  onBroken,
+  retiring = false,
+  quiet = false,
 }: EffectFrameProps & {
   init: HostInit
   set: string
@@ -401,6 +498,14 @@ function HostFrame({
   run: number[]
   onHung: (loaded: boolean, set: string) => void
   onFailed: () => void
+  /** It drew a frame. */
+  onDrawn?: () => void
+  /** It failed as a whole. */
+  onBroken?: () => void
+  /** Replaced, and kept on screen until the new host draws: frozen on its last picture, posting nothing, no badges. */
+  retiring?: boolean
+  /** Another host is kept on screen meanwhile: no "loading" badge. */
+  quiet?: boolean
 }) {
   const m = useT()
   const ref = useRef<HTMLIFrameElement>(null)
@@ -431,8 +536,8 @@ function HostFrame({
   const [failed, setFailed] = useState(false)
   const [picture, setPicture] = useState<Picture | null>(null)
   const [error, setError] = useState<{ effect: number | null; message: string } | null>(null)
-  const latest = useRef({ layer, rate, hidden, mediaEl })
-  latest.current = { layer, rate, hidden, mediaEl }
+  const latest = useRef({ layer, rate, hidden, mediaEl, retiring, onDrawn, onBroken })
+  latest.current = { layer, rate, hidden, mediaEl, retiring, onDrawn, onBroken }
 
   const settle = () => {
     if (inflight.current) clearTimeout(inflight.current)
@@ -453,7 +558,7 @@ function HostFrame({
    *  to answer. The clock does not run while the window is hidden (its frames stop); shown again, it starts afresh for
    *  what is still owed. Never for a host that failed as a whole. */
   const owed = () => {
-    if (broken.current || !alive.current) return
+    if (broken.current || !alive.current || latest.current.retiring) return
     owes.current = true
     if (unanswered.current !== null || !shownNow()) return
     unanswered.current = Date.now()
@@ -483,7 +588,7 @@ function HostFrame({
   const pump = useRef(() => {})
   pump.current = () => {
     const win = ref.current?.contentWindow
-    if (!win || !ready.current || !alive.current) return
+    if (!win || !ready.current || !alive.current || latest.current.retiring) return
     const { layer: l, rate: r, hidden: off, mediaEl: el } = latest.current
     const playing = r > 0 && !off
     const grade = l.graded ? gradeUniforms(l.values) : undefined
@@ -621,6 +726,7 @@ function HostFrame({
         retryTimer.current = null
         setDrawn(true)
         setFailed(false)
+        latest.current.onDrawn?.()
         const w = d.picture?.w
         const h = d.picture?.h
         if (typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0) setPicture((old) => (old && old.w === w && old.h === h ? old : { w, h }))
@@ -641,6 +747,7 @@ function HostFrame({
           setFailed(true)
           settle()
           broken.current = true
+          latest.current.onBroken?.()
           if (!retryTimer.current) {
             retryTimer.current = setTimeout(() => {
               retryTimer.current = null
@@ -677,6 +784,13 @@ function HostFrame({
     }
   }, [])
   useEffect(() => pump.current())
+  // Replaced: it owes nothing more (its answers are not waited for).
+  useEffect(() => {
+    if (!retiring) return
+    settle()
+    disarm()
+    owes.current = false
+  }, [retiring])
 
   const shown = drawn && !failed && !hidden
   useEffect(() => {
@@ -694,9 +808,9 @@ function HostFrame({
   const style: CSSProperties = { ...box, zIndex: layer.z, pointerEvents: 'none', ...(shown ? {} : { visibility: 'hidden' as const }) }
   const k = stageW / W
   let badge: { text: string; title?: string; busy?: boolean } | null = null
-  if (!hidden) {
+  if (!hidden && !retiring) {
     if (error) badge = { text: error.effect === null ? m.preview.effectsUnavailable : m.preview.effectFailed(titles[error.effect] ?? ''), title: error.message }
-    else if (!drawn) badge = { text: m.preview.loadingEffect, busy: true }
+    else if (!drawn && !quiet) badge = { text: m.preview.loadingEffect, busy: true }
   }
   return (
     <>

@@ -123,11 +123,14 @@ describe('the effect frame', () => {
       { url: `${o}/media/__ovs__/tok%20en/effects/${encodeURIComponent('물결')}/?effect=1`, specs: [] },
     ])
     expect(init.source).toEqual({ url: `${o}/media/cache/proxies/a.mp4?mt=tok%20en` })
-    // No colour block and no flash: no grade pass.
-    expect(init.config.grade).toBeUndefined()
+    // grade.frag always goes along (a first colour edit must not remount the host); a clip with no colour block and
+    // no flash sends no uniforms, so no grade pass is drawn.
+    expect(init.config.grade.frag).toContain('uWashAmount')
+    answer(frame, { type: 'ovs:host-ready' })
+    expect(frames(posted)[0].grade).toBeUndefined()
     cleanup()
 
-    // A clip that grades: grade.frag goes along; each frame brings its uniforms.
+    // A clip that grades: each frame brings its uniforms.
     const g = paged(['effects/x.html'], (c) => (c.color = { exposure: 1 }))
     const graded = await mount(layerOf(g, 10))
     act(() => graded.frame.dispatchEvent(new Event('load')))
@@ -640,6 +643,86 @@ describe('the effect frame', () => {
     vi.spyOn(next.contentWindow!, 'postMessage').mockImplementation(((d: unknown) => posted.push(d)) as any)
     act(() => next.dispatchEvent(new Event('load')))
     expect(posted[0].config.effects[0].url).toContain('effects/x.html?effect=1&v=v2')
+  })
+})
+
+describe('fix wave: a host that drew is never blanked', () => {
+  /** A frame of clipA that has drawn, with its onShown calls recorded. */
+  async function drawnFrame(s: LayerSource) {
+    const shown: boolean[] = []
+    const onShown = (_id: string, v: boolean) => void shown.push(v)
+    const r = await mount(layerOf(s, 10), { onShown })
+    act(() => r.frame.dispatchEvent(new Event('load')))
+    answer(r.frame, { type: 'ovs:host-ready' })
+    answer(r.frame, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1920, h: 1080 } })
+    expect(shown.at(-1)).toBe(true)
+    return { ...r, shown, onShown }
+  }
+  const boxes = (container: HTMLElement) => [...container.querySelectorAll('[data-testid="effect-clipA"]')] as HTMLElement[]
+
+  it('turning one effect of two off keeps the old host on screen until the new one draws', async () => {
+    const s = paged(['effects/x.html', 'effects/글리치 효과.html'])
+    const r = await drawnFrame(s)
+    const off = paged(['effects/x.html', 'effects/글리치 효과.html'], (c) => (c.effects[1].on = false))
+    r.rerender({ layer: layerOf(off, 10), onShown: r.onShown })
+    // Two hosts now: the new one loading, the old one still shown; no "loading" badge, the clip's own picture hidden.
+    const frames2 = [...r.container.querySelectorAll('iframe')]
+    expect(frames2).toHaveLength(2)
+    expect(frames2).toContain(r.frame)
+    expect(boxes(r.container).some((b) => b.style.visibility === '')).toBe(true)
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
+    expect(r.shown.slice(r.shown.indexOf(true))).not.toContain(false)
+    // The new host runs the one effect left; once it draws, the old one goes.
+    const next = frames2.find((f) => f !== r.frame)!
+    const posted: any[] = []
+    vi.spyOn(next.contentWindow!, 'postMessage').mockImplementation(((d: unknown) => posted.push(d)) as any)
+    act(() => next.dispatchEvent(new Event('load')))
+    expect(posted[0].config.effects).toHaveLength(1)
+    answer(next, { type: 'ovs:host-ready' })
+    answer(next, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1920, h: 1080 } })
+    expect([...r.container.querySelectorAll('iframe')]).toEqual([next])
+    expect(boxes(r.container)[0]!.style.visibility).toBe('')
+    expect(r.shown.slice(r.shown.indexOf(true))).not.toContain(false)
+  })
+
+  it('a proxy that becomes ready swaps the host without a blank', async () => {
+    const s = paged(['effects/x.html'])
+    const r = await drawnFrame(s)
+    const l = layerOf(s, 10)
+    const moved = { ...l, effectSource: { kind: 'video' as const, path: 'cache/speed/other.mp4' } }
+    r.rerender({ layer: moved, onShown: r.onShown })
+    expect([...r.container.querySelectorAll('iframe')]).toHaveLength(2)
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
+    expect(r.shown.slice(r.shown.indexOf(true))).not.toContain(false)
+  })
+
+  it('the first colour edit keeps the host: it sends the grade with the next frame', async () => {
+    const s = paged(['effects/x.html'])
+    const r = await drawnFrame(s)
+    const g = paged(['effects/x.html'], (c) => (c.color = { exposure: 1 }))
+    r.rerender({ layer: layerOf(g, 10), onShown: r.onShown })
+    expect([...r.container.querySelectorAll('iframe')]).toEqual([r.frame])
+    expect(frames(r.posted).at(-1).grade.uExposure).toBe(1)
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
+  })
+
+  it("a missing page's badge stays while the effects are read again", async () => {
+    const { getByText, queryByText } = await mount(layerOf(paged(['effects/gone.html', 'effects/x.html']), 10))
+    expect(getByText(en.preview.effectFailed('gone'))).toBeTruthy()
+    let release!: () => void
+    const held = new Promise<void>((res) => (release = res))
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url) === '/api/effects') {
+        await held
+        return new Response(JSON.stringify({ builtin: [], kept: [], project: CARDS }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    act(() => useStudio.getState().handleEvent({ type: 'effect', path: 'effects/x.html', version: 'v2' }))
+    await new Promise((res) => setTimeout(res, EFFECT_COALESCE_MS + 30))
+    expect(queryByText(en.preview.effectFailed('gone'))).toBeTruthy()
+    release()
+    await waitFor(() => expect(getByText(en.preview.effectFailed('gone'))).toBeTruthy())
   })
 })
 
