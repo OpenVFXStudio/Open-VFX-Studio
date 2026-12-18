@@ -524,6 +524,47 @@ mod gpu_tests {
 mod kill_tests {
     use super::*;
 
+    /// The processes below `root` (its children, theirs, …), by pid: Chrome's helpers (GPU, network, renderers).
+    fn descendants(root: u32) -> Vec<u32> {
+        let Ok(mut sys) = sysinfo::System::new() else {
+            return vec![];
+        };
+        sys.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing(),
+        );
+        let mut found = vec![root];
+        let mut i = 0;
+        while i < found.len() {
+            let parent = sysinfo::Pid::from_u32(found[i]);
+            for (pid, p) in sys.processes() {
+                if p.parent() == Some(parent) && !found.contains(&pid.as_u32()) {
+                    found.push(pid.as_u32());
+                }
+            }
+            i += 1;
+        }
+        found.remove(0);
+        found
+    }
+
+    /// Which of `pids` still run.
+    fn alive(pids: &[u32]) -> Vec<u32> {
+        let Ok(mut sys) = sysinfo::System::new() else {
+            return vec![];
+        };
+        sys.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing(),
+        );
+        pids.iter()
+            .copied()
+            .filter(|p| sys.process(sysinfo::Pid::from_u32(*p)).is_some())
+            .collect()
+    }
+
     /// `kill` ends Chrome at once, pages open or not, and leaves no profile folder behind.
     #[tokio::test(flavor = "multi_thread")]
     async fn kill_ends_chrome_with_its_pages_and_removes_its_profile() {
@@ -535,5 +576,24 @@ mod kill_tests {
         b.kill().await;
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
         assert!(!profile.exists(), "{}", profile.display());
+    }
+
+    /// Chrome's helper processes (GPU, network, the renderers) end with it: none of the browser's descendants seen
+    /// before `kill` is still running when it returns.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kill_leaves_none_of_chromes_helper_processes() {
+        for gpu in [false, true] {
+            let b = SceneBrowser::launch_gpu(gpu).await.unwrap();
+            let _pages = [b.new_page().await.unwrap(), b.new_page().await.unwrap()];
+            let root = b.child.as_ref().and_then(|c| c.id()).unwrap();
+            let helpers = descendants(root);
+            assert!(helpers.len() >= 3, "gpu {gpu}: {helpers:?}");
+            b.kill().await;
+            let left = alive(&helpers);
+            assert!(
+                left.is_empty(),
+                "gpu {gpu}: still running after kill: {left:?} of {helpers:?}"
+            );
+        }
     }
 }
