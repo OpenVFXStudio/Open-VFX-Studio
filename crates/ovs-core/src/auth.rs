@@ -2,7 +2,8 @@
 //!
 //! Two layers:
 //!  - [`guard`] runs on every request before routing: the Host must be `127.0.0.1:<port>` or `localhost:<port>`
-//!    (DNS rebinding) or it is 421; then the path is percent-decoded segment by segment (like find-my-way) and
+//!    (DNS rebinding), or for `/media/` only an effect host's own site `<label>.localhost:<port>`
+//!    ([`effect_site_ok`]), or it is 421; then the path is percent-decoded segment by segment (like find-my-way) and
 //!    re-encoded canonically, so `/%61pi/health` routes to `/api/health` and `/%6Dedia/...` to `/media/...`.
 //!  - [`authorize`] runs on the MATCHED route (axum `MatchedPath`), deny-by-default: unmatched URLs and wrong methods
 //!    go to [`deny`]. Routes added later (Task 13 modules) get the policy of their prefix with no change here.
@@ -166,22 +167,48 @@ fn host_ok(host: Option<&str>, port: u16) -> bool {
     host.is_some_and(|h| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"))
 }
 
-/// Pre-routing layer: Host check (421), then path canonicalization.
+/// A site of its own for the preview's effect hosts: `<label>.localhost:<port>`, one DNS label of lower-case letters,
+/// digits and `-` (the studio names one per set of effect pages: `fx<hash>`). Chromium sends `*.localhost` to this
+/// machine itself (never DNS), and puts each such site's sandboxed frames in a renderer process of their own, so a page
+/// that never yields freezes only the hosts of its own set. Taken for `/media/` only ([`guard`]).
+pub fn effect_site_ok(host: Option<&str>, port: u16) -> bool {
+    let Some(label) = host
+        .and_then(|h| h.strip_suffix(&format!(".localhost:{port}")))
+        .filter(|l| !l.is_empty() && l.len() <= 63)
+    else {
+        return false;
+    };
+    label
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+}
+
+/// Pre-routing layer: Host check (421), then path canonicalization. An effect host's own site ([`effect_site_ok`]) may
+/// reach `/media/` (by the canonical path) and nothing else.
 pub async fn guard(State(app): State<AppState>, mut req: Request, next: Next) -> Response {
     let host = req
         .headers()
         .get(header::HOST)
         .and_then(|h| h.to_str().ok());
-    if !host_ok(host, app.port) {
-        return ApiError::new(
+    let bad_host = || {
+        ApiError::new(
             StatusCode::MISDIRECTED_REQUEST,
             "BadHost",
             "requests must use 127.0.0.1 or localhost",
         )
-        .into_response();
+        .into_response()
+    };
+    let effect_site = !host_ok(host, app.port) && effect_site_ok(host, app.port);
+    if !host_ok(host, app.port) && !effect_site {
+        return bad_host();
     }
     let path = req.uri().path();
     let canon = canonical_path(path);
+    if effect_site && !canon.starts_with("/media/") {
+        return bad_host();
+    }
     if canon != path {
         let pq = match req.uri().query() {
             Some(q) => format!("{canon}?{q}"),

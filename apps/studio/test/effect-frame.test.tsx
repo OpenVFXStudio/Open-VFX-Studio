@@ -3,7 +3,7 @@
 // its answers are posted to the studio's window with the iframe's window as their source.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { CARDS_RETRY_MS, EffectFrame, effectContexts, effectHostMemory, HELD_LOADING_MS, HOST_HANG_MS, HOST_RESTART_MS, HOST_RETRY_MS, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
+import { CARDS_RETRY_MS, EffectFrame, effectContexts, effectHostMemory, HELD_LOADING_MS, HOST_HANG_MS, HOST_RETRY_MS, hostOrigin, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, videoClocks, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { EFFECT_COALESCE_MS, useStudio } from '../src/store'
@@ -109,13 +109,16 @@ describe('the effect frame', () => {
     const s = paged(['effects/글리치 효과.html', 'effects/물결'])
     const { frame, posted } = await mount(layerOf(s, 10))
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
-    expect(frame.getAttribute('src')).toBe('/media/effect-host?mt=tok%20en')
+    // On a site of its own (its set of pages': a process of its own in Chromium), at the core's port.
+    const o = hostOrigin(JSON.stringify([['effects/글리치 효과.html', ''], ['effects/물결', '']]))
+    expect(o).toMatch(/^http:\/\/fx[0-9a-z]+\.localhost:3000$/)
+    expect(frame.getAttribute('src')).toBe(`${o}/media/effect-host?mt=tok%20en`)
     // W×H, drawn to fit the stage as scene frames are.
     expect(frame.style.width).toBe('1920px')
     expect(frame.style.transform).toBe('scale(0.5)')
     act(() => frame.dispatchEvent(new Event('load')))
     const init = posted.find((m) => m.type === 'ovs:host-init')
-    const o = window.location.origin
+    // Its pages and the clip's proxy come from that site too (the host's CSP lets it reach only its own origin).
     expect(init.config).toMatchObject({ w: 1920, h: 1080, fps: 30, input: 'video' })
     expect(init.config.effects).toEqual([
       { url: `${o}/media/__ovs__/tok%20en/effects/${encodeURIComponent('글리치 효과.html')}?effect=1`, specs: CARDS[0]!.settings },
@@ -366,8 +369,8 @@ describe('the effect frame', () => {
     act(() => vi.advanceTimersByTime(2000))
     expect(container.querySelector('iframe')).toBeNull()
     expect(getByText(en.preview.effectsUnavailable).getAttribute('title')).toBe(en.preview.effectHung)
-    // It stays down after the restart pause (the others come back).
-    act(() => vi.advanceTimersByTime(HOST_RESTART_MS + 10))
+    // It stays down.
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS * 2))
     expect(container.querySelector('iframe')).toBeNull()
     expect(container.querySelector('[data-testid="effect-clipA"]')).toBeNull()
     // Another effect's page changing is not this one changing: it stays down.
@@ -385,7 +388,7 @@ describe('the effect frame', () => {
     vi.useFakeTimers()
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready' })
-    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
     expect(container.querySelector('iframe')).toBeNull()
     unmount()
     const again = render(<EffectFrame layer={layerOf(s, 12)} mt="tok en" W={1920} H={1080} stageW={960} fps={30} rate={0} />)
@@ -402,7 +405,7 @@ describe('the effect frame', () => {
     vi.useFakeTimers()
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready' })
-    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
     expect(container.querySelector('iframe')).toBeNull()
     const off = paged(['effects/x.html', 'effects/물결'], (c) => (c.effects[0].on = false))
     rerender({ layer: layerOf(off, 10) })
@@ -412,7 +415,7 @@ describe('the effect frame', () => {
     expect(container.querySelector('iframe')).toBeTruthy()
   })
 
-  it('every host running the frozen set goes down with it; a frozen host while that set is down takes the blame over', async () => {
+  it('every host running the frozen set goes down with it; another set that freezes goes down too, on its own', async () => {
     const props = { mt: 'tok en', W: 1920, H: 1080, stageW: 960, fps: 30, rate: 0 }
     const a = threeClips()
     const b = a
@@ -435,10 +438,10 @@ describe('the effect frame', () => {
     answer(b0!, { type: 'ovs:host-ready' })
     answer(b0!, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1, h: 1 } })
     // clipA's frame is never answered: clipA froze; clipB runs the same pages, so it stays down too (one round).
-    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
     expect(r.container.querySelectorAll('iframe')).toHaveLength(0)
     expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(2)
-    // Another clip freezes while that set is down: the blame moves to its pages, and the first set comes back.
+    // Another clip freezes while that set is down (its own process): its set goes down too, and the first stays down.
     r.rerender(
       <>
         <EffectFrame {...props} layer={layerOf(a, 110)} key="a" />
@@ -452,9 +455,9 @@ describe('the effect frame', () => {
     const c0 = r.container.querySelector('iframe')!
     act(() => c0.dispatchEvent(new Event('load')))
     answer(c0, { type: 'ovs:host-ready' })
-    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
-    expect(r.container.querySelectorAll('iframe')).toHaveLength(2)
-    expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
+    expect(r.container.querySelectorAll('iframe')).toHaveLength(0)
+    expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(3)
   })
 
   it('a hidden window while playing never counts as a frozen host', async () => {
@@ -595,8 +598,8 @@ describe('the effect frame', () => {
     list.remove()
   })
 
-  it('a frozen host takes every host down at once; the others come back afresh after the pause', async () => {
-    // They share the frozen process: Chrome ends it only once no frame is left in it.
+  it('a frozen host leaves the hosts of other page sets running, untouched', async () => {
+    // Each set of pages has a process of its own: the frozen one holds only its own hosts.
     const s = paged(['effects/x.html'])
     const b = paged(['effects/물결'], undefined, 'clipB')
     const props = { mt: 'tok en', W: 1920, H: 1080, stageW: 960, fps: 30, rate: 0 }
@@ -615,27 +618,53 @@ describe('the effect frame', () => {
     for (const f of [a0!, b0!]) act(() => f.dispatchEvent(new Event('load')))
     answer(b0!, { type: 'ovs:host-ready' })
     act(() => vi.advanceTimersByTime(HOST_HANG_MS + 10))
-    // clipA's host never answered: both go.
-    expect(r.container.querySelectorAll('iframe')).toHaveLength(0)
-    act(() => vi.advanceTimersByTime(HOST_RESTART_MS + 10))
+    // clipA's host never answered: it goes, clipB's runs on in the same frame (never mounted again).
     const after = [...r.container.querySelectorAll('iframe')]
-    expect(after).toHaveLength(1)
-    expect(after[0]).not.toBe(b0)
-    expect(r.container.querySelector('[data-testid="effect-clipB"] iframe')).toBe(after[0])
+    expect(after).toEqual([b0])
+    expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(1)
+    expect(r.container.querySelector('[data-testid="effect-clipA"]')).toBeNull()
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS * 3))
+    expect([...r.container.querySelectorAll('iframe')]).toEqual([b0])
   })
 
-  it('a host that never loads (put into a process another page froze) takes the hosts down too, and comes back', async () => {
+  it('each set of pages has a site of its own; a set that froze never comes back into the frozen process', async () => {
+    const x = JSON.stringify([['effects/x.html', '']])
+    const ripple = JSON.stringify([['effects/물결', '']])
+    // Two clips on the same pages share one site; other pages are another.
+    expect(hostOrigin(x)).toBe(hostOrigin(x))
+    expect(hostOrigin(ripple)).not.toBe(hostOrigin(x))
+    const s = paged(['effects/x.html'])
+    const { frame, container, rerender } = await mount(layerOf(s, 10))
+    const first = hostOrigin(x)
+    expect(frame.getAttribute('src')!.startsWith(`${first}/`)).toBe(true)
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
+    expect(container.querySelector('iframe')).toBeNull()
+    // Turned off (the set is forgotten), then on again: a fresh host, on a new site (Chrome may still hold the frozen
+    // process a while, and would put a frame of the old site in it).
+    const off = paged(['effects/x.html'], (c) => (c.effects[0].on = false))
+    rerender({ layer: layerOf(off, 10) })
+    const on = paged(['effects/x.html'])
+    rerender({ layer: layerOf(on, 10) })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const fresh = container.querySelector('iframe')!
+    expect(fresh).toBeTruthy()
+    expect(hostOrigin(x)).not.toBe(first)
+    expect(fresh.getAttribute('src')!.startsWith(`${hostOrigin(x)}/`)).toBe(true)
+  })
+
+  it('a host that never loads goes down with its own set only (its process is its set\'s)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const { container, queryByText } = await mount(layerOf(paged(['effects/x.html']), 10))
+    const { container, getByText } = await mount(layerOf(paged(['effects/x.html']), 10))
     const first = container.querySelector('iframe')
     expect(first).toBeTruthy()
     act(() => vi.advanceTimersByTime(HOST_HANG_MS + 10))
     expect(container.querySelector('iframe')).toBeNull()
-    // Not blamed: it is not the frozen one, so it comes back after the pause.
-    expect(queryByText(en.preview.effectsUnavailable)).toBeNull()
-    act(() => vi.advanceTimersByTime(HOST_RESTART_MS + 10))
-    expect(container.querySelector('iframe')).toBeTruthy()
-    expect(container.querySelector('iframe')).not.toBe(first)
+    expect(getByText(en.preview.effectsUnavailable).getAttribute('title')).toBe(en.preview.effectHung)
   })
 
   it('crop_uses_reported_picture', async () => {
@@ -800,7 +829,7 @@ describe('fix round 2: what the frames share stays with the project', () => {
     vi.useFakeTimers()
     act(() => r.frame.dispatchEvent(new Event('load')))
     answer(r.frame, { type: 'ovs:host-ready' })
-    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
     expect(r.container.querySelector('iframe')).toBeNull()
     expect(effectHostMemory().blamed).not.toBeNull()
     return { ...r, s }
@@ -846,7 +875,7 @@ describe('fix round 2: what the frames share stays with the project', () => {
     vi.useFakeTimers()
     act(() => a0!.dispatchEvent(new Event('load')))
     answer(a0!, { type: 'ovs:host-ready' })
-    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 20))
     expect(r.container.querySelectorAll('iframe')).toHaveLength(0)
     // clipA (the one that froze) turns its effect off; clipB still runs the looping page.
     const seqs = structuredClone(s.sequences)
@@ -1052,7 +1081,7 @@ describe('the context budget', () => {
     ]
     useStudio.setState({ project: f.project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id, playhead: 0, comments: [], selection: [] })
     const { container } = render(<Preview />)
-    const hosts = () => [...container.querySelectorAll('iframe')].filter((x) => x.getAttribute('src')?.startsWith('/media/effect-host'))
+    const hosts = () => [...container.querySelectorAll('iframe')].filter((x) => x.getAttribute('src')?.includes('/media/effect-host?'))
     await waitFor(() => expect(hosts().length).toBeGreaterThan(0))
     let most = 0
     for (let p = 0; p < 300; p += 7) {

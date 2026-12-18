@@ -73,6 +73,19 @@ describe('refuseLocal', () => {
       expect(await refuseLocal(u, core, none), u).toBe(true)
     }
   })
+  it("lets an effect host's own site through: one name under localhost at the core's port, over http", async () => {
+    const none = dns({})
+    expect(await refuseLocal('http://fx3k9a.localhost:47811/media/effect-host?mt=x', core, none)).toBe(false)
+    for (const u of [
+      'http://fx3k9a.localhost:9999/',
+      'http://a.fx3k9a.localhost:47811/',
+      'https://fx3k9a.localhost:47811/',
+      'ws://fx3k9a.localhost:47811/api/events',
+      'http://fx_3.localhost:47811/',
+    ]) {
+      expect(await refuseLocal(u, core, none), u).toBe(true)
+    }
+  })
   it('a public-looking name that resolves to a local address is refused (DNS rebinding)', async () => {
     const r = dns({ 'intranet.example.com': ['10.0.0.5'], 'cdn.example.com': ['151.101.1.1', '2606:4700::1'], 'mixed.example.com': ['8.8.8.8', '192.168.1.2'] })
     expect(await refuseLocal('https://intranet.example.com/x', core, r)).toBe(true)

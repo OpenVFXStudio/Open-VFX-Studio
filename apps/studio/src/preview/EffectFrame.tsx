@@ -1,8 +1,9 @@
 // The preview's effect frame (stage 3): a clip with page effects plays through the effect host the core serves
-// (`/media/effect-host`), in a sandboxed iframe without allow-same-origin, which runs the clip's chain over its picture
-// and draws the result, graded (grade.frag), on a W×H canvas. The frame is placed as the render places the effect's
-// output: the whole frame, flipped, cropped (crops converted to the frame's share with `effectCrop`) and moved with the
-// clip's values. The clip's own element stays (hidden) for its sound, a linked copy's sync and its clock.
+// (`/media/effect-host`, on its set of pages' own site: `hostOrigin`), in a sandboxed iframe without allow-same-origin,
+// which runs the clip's chain over its picture and draws the result, graded (grade.frag), on a W×H canvas. The frame
+// is placed as the render places the effect's output: the whole frame, flipped, cropped (crops converted to the frame's
+// share with `effectCrop`) and moved with the clip's values. The clip's own element stays (hidden) for its sound, a
+// linked copy's sync and its clock.
 // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Calls made in this plan": Preview sources, Preview sound and
 // clock, Preview grading, Context budget, Errors; Task 13). Messages: @ovs/scene effect-protocol.ts.
 //
@@ -15,11 +16,14 @@
 // `STALE_MS`), the latest wanted. A playing video's values go every frame without waiting: the host draws each new
 // video frame with the latest. Only the iframe's own window is listened to.
 //
-// Every host and effect page of the preview shares one renderer process (sandboxed frames of one site), apart from the
-// studio's: a page that never yields freezes all of them, never the studio. A host that leaves a message it must
-// answer unanswered for HOST_HANG_MS (counted only while the window is shown) is taken for frozen: every host goes
-// down, the hosts running its set of pages stay down (badge) until that set changes, the others come back after
-// HOST_RESTART_MS in a fresh process.
+// Each set of effect pages runs on a site of its own (`http://fx<hash>.localhost:<port>`, the core serves its /media/
+// there): Chromium puts sandboxed frames of one site in one renderer process, apart from the studio's and from other
+// sites', so the hosts of one set and their pages share a process, and a page that never yields freezes only the hosts
+// of its own set (checked in Electron 45: one renderer per site; a looping page left the others' timers running). A
+// host that leaves a message it must answer unanswered for HOST_HANG_MS (counted only while the window is shown) is
+// taken for frozen: the hosts running its set go down (badge) until that set changes; every other host runs on. A set
+// that froze comes back on a new site, never into the frozen process (Chrome lets go of it only once its frames are
+// gone, and would put a new frame of that site in it meanwhile).
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { isPageEffect, type PageEffect } from '@ovs/project'
@@ -38,8 +42,9 @@ export type EffectLayer = Extract<PlayerLayer, { type: 'video' | 'image' }>
 
 /**
  * The WebGL contexts the preview's effects may hold at once: each host holds one, and each free-form page may hold one
- * more. They all live in one renderer process, where Chrome keeps about 16 contexts alive (a context past that makes
- * the oldest one lost), so the budget stays under it with room to spare.
+ * more. Chrome keeps about 16 live contexts per renderer process (one past that makes the oldest one lost); the hosts of
+ * one set of pages share a process, so this budget keeps every set under that whatever is mounted, and keeps the GPU
+ * memory of all the preview's effects bounded.
  */
 export const MAX_EFFECT_CONTEXTS = 12
 /** How long a frame posted to the host may go unanswered before the next is posted anyway (a page that holds, a host
@@ -48,19 +53,11 @@ const STALE_MS = 1500
 /**
  * How long a host may leave a message it must answer unanswered before the studio lets it go: past the pages' hold
  * timeout and its grace (35 s), after which a working host has said which page failed. A host that says nothing that
- * long is frozen: an effect page that never yields freezes its renderer process, and every host and page of the
- * preview shares that one process (sandboxed frames of one site), so no host's timers can fire. The studio itself runs
- * in another process and stays responsive. Counted only while the window is shown (a hidden window's frames stop).
+ * long is frozen: an effect page that never yields freezes its renderer process, which its set of pages has to itself
+ * (`hostOrigin`), so no host of that set can answer. The studio and the other sets run in other processes and go on.
+ * Counted only while the window is shown (a hidden window's frames stop).
  */
 export const HOST_HANG_MS = 45_000
-/**
- * After a frozen host: every host is taken down at once and put back this much later. Chrome ends a renderer once no
- * frame is left in it, and gives a frame made while it lives to that same (frozen) process, so the hosts must be gone
- * together first; a frame whose page never yields takes Chrome about 10 s to let go of (measured in the dev app:
- * 10.3 s), and the process lives that long. One that comes back into a process still frozen never loads, and is not
- * blamed: it takes the hosts down again (HOST_HANG_MS later).
- */
-export const HOST_RESTART_MS = 15_000
 /** A host that failed as a whole (no WebGL, its context lost twice, its video) and drew nothing for this long is
  *  mounted afresh, once (a fresh document gets a fresh context). */
 export const HOST_RETRY_MS = 3000
@@ -81,24 +78,32 @@ function onFx(l: () => void): () => void {
   fxListeners.add(l)
   return () => fxListeners.delete(l)
 }
-/** Rerenders when the shared state changes (restart, blame, forms). */
+/** Rerenders when the shared state changes (blame, forms, sites). */
 export const useEffectHostState = (): number => useSyncExternalStore(onFx, () => fxVersion)
 
-// Frozen hosts: `restarts` counts them (every host comes back afresh); `down` while hosts may not mount.
-let restarts = 0
-let down = false
-let upTimer: ReturnType<typeof setTimeout> | null = null
-/** A host was found frozen: every host goes down now and comes back after HOST_RESTART_MS. */
-function restartHosts(): void {
-  restarts++
-  down = true
-  if (upTimer) clearTimeout(upTimer)
-  upTimer = setTimeout(() => {
-    upTimer = null
-    down = false
-    tell()
-  }, HOST_RESTART_MS)
-  tell()
+/** Each set of pages' site generation: one more every time a host of the set froze (kept for the whole session). */
+const siteGens = new Map<string, number>()
+
+/** FNV-1a of `text`, in base 36. */
+function hash36(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
+}
+
+/**
+ * The origin the hosts running the set of pages `set` (`pageSet`) are served from: a site of their own,
+ * `http://fx<hash>.localhost:<port>` at the core the studio was opened from (the core serves its /media/ routes there;
+ * Chromium sends `*.localhost` to this machine itself). One set, one site, one renderer process; a set that froze gets
+ * a new one. A studio opened at another name than 127.0.0.1 or localhost keeps its own origin (one process for all).
+ */
+export function hostOrigin(set: string): string {
+  const { protocol, hostname, port, origin } = window.location
+  if (protocol !== 'http:' || (hostname !== '127.0.0.1' && hostname !== 'localhost')) return origin
+  return `http://fx${hash36(`${set}#${siteGens.get(set) ?? 0}`)}.localhost${port ? `:${port}` : ''}`
 }
 
 /**
@@ -109,14 +114,16 @@ export const pageSet = (pages: readonly PageEffect[], versions: Record<string, s
   JSON.stringify(pages.map((p) => [p.effect, versions[p.effect] ?? '']))
 
 /**
- * The blamed set of pages. Every host running it stays down, mounted again or not, until its clip runs another set
- * (an effect of it turned off, a page of it written again). The set is forgotten once no clip of the open project runs
- * it (read from the project itself, so clips off screen count). One set is blamed at a time: a host that freezes while
- * a set is down takes the blame from it (that one was the wrong one).
+ * The sets of pages whose hosts froze. Every host running one stays down, mounted again or not, until its clip runs
+ * another set (an effect of it turned off, a page of it written again). A set is forgotten once no clip of the open
+ * project runs it (read from the project itself, so clips off screen count). Each set has its own process, so a
+ * frozen host is its own set's doing: several sets can be down at once.
  */
-let blamed: string | null = null
+const blamed = new Set<string>()
 function blame(set: string): void {
-  blamed = set
+  blamed.add(set)
+  // Back later (once forgotten), it comes on a new site: never into the frozen process.
+  siteGens.set(set, (siteGens.get(set) ?? 0) + 1)
   tell()
 }
 
@@ -135,27 +142,25 @@ export function effectContexts(pages: readonly PageEffect[], versions: Record<st
 const retried = new Map<string, string>()
 
 /**
- * Forgets what the hosts of a project taught (blame, page forms, fresh tries, a restart under way): another project,
- * or the same one opened again, starts afresh (a same-named page there is another page).
+ * Forgets what the hosts of a project taught (blame, page forms, fresh tries): another project, or the same one opened
+ * again, starts afresh (a same-named page there is another page). The sites' generations stay: a frozen process may
+ * outlive the project.
  */
 function forgetHosts(): void {
-  if (upTimer) clearTimeout(upTimer)
-  upTimer = null
-  down = false
-  restarts = 0
-  blamed = null
+  blamed.clear()
   forms.clear()
   retried.clear()
   tell()
 }
 
 /** What the shared state holds (tests). */
-export const effectHostMemory = (): { blamed: string | null; forms: string[]; retried: string[] } => ({ blamed, forms: [...forms.keys()], retried: [...retried.keys()] })
+export const effectHostMemory = (): { blamed: string | null; forms: string[]; retried: string[] } => ({ blamed: [...blamed].join('\n') || null, forms: [...forms.keys()], retried: [...retried.keys()] })
 
 /** Forgets every shared state (tests: each starts with none). */
 export function resetEffectCards(): void {
   resetEffectCatalog()
   forgetHosts()
+  siteGens.clear()
 }
 
 /** The clips of the open project and the page effects they run (on, in order), from the store. */
@@ -176,10 +181,10 @@ function prune(): void {
   const st = useStudio.getState()
   const clips = liveClips()
   let changed = false
-  if (blamed !== null) {
-    const still = [...clips.values()].some((pages) => pages.length > 0 && pageSet(pages, st.effectVersions) === blamed)
-    if (!still) {
-      blamed = null
+  const running = new Set([...clips.values()].filter((pages) => pages.length > 0).map((pages) => pageSet(pages, st.effectVersions)))
+  for (const set of [...blamed]) {
+    if (!running.has(set)) {
+      blamed.delete(set)
       changed = true
     }
   }
@@ -219,14 +224,15 @@ const enc = encodeURIComponent
  * folder effect's files resolve inside it. A folder effect loads at its folder with the trailing slash (the core
  * serves its `index.html` there); `version` makes a page written again a new URL.
  */
-export function effectPageUrl(path: string, mt: string, version?: string): string {
+export function effectPageUrl(path: string, mt: string, version?: string, origin = window.location.origin): string {
   const folder = !path.endsWith('.html')
   const rel = path.split('/').map(enc).join('/')
-  return `${window.location.origin}/media/__ovs__/${enc(mt)}/${rel}${folder ? '/' : ''}?effect=1${version ? `&v=${enc(version)}` : ''}`
+  return `${origin}/media/__ovs__/${enc(mt)}/${rel}${folder ? '/' : ''}?effect=1${version ? `&v=${enc(version)}` : ''}`
 }
 
-/** A project file's URL under /media with the media token, whole (the host's iframe has its own, opaque, origin). */
-const fileUrl = (path: string, mt: string): string => `${window.location.origin}/media/${path.split('/').map(enc).join('/')}?mt=${enc(mt)}`
+/** A project file's URL under /media with the media token, whole (the host's iframe has its own, opaque, origin), at
+ *  `origin` (the host's site: its CSP lets it reach that origin only). */
+const fileUrl = (path: string, mt: string, origin: string): string => `${origin}/media/${path.split('/').map(enc).join('/')}?mt=${enc(mt)}`
 
 // ---- the project's effects (their headers: settings and titles): the shared catalog read (effectCatalog.ts) ------
 
@@ -276,8 +282,8 @@ export function Badge({ text, title, busy, z, into }: { text: string; title?: st
   return into ? createPortal(el, into) : el
 }
 
-/** What one mounted host runs (its React key is `hostKey`). */
-type HostSpec = { hostKey: string; init: HostInit; set: string; titles: string[]; formPages: { path: string; version: string }[]; run: number[] }
+/** What one mounted host runs (its React key is `hostKey`), and the site it is served from. */
+type HostSpec = { hostKey: string; init: HostInit; origin: string; set: string; titles: string[]; formPages: { path: string; version: string }[]; run: number[] }
 
 /**
  * A clip's effect host. The host is mounted afresh when what it runs changes (the effects, their settings' kinds, a
@@ -298,16 +304,14 @@ export function EffectFrame(props: EffectFrameProps) {
   const pages = layer.pages ?? []
   // The set of pages it runs, as the blame names it.
   const set = pageSet(pages, versions)
-  const isBlamed = blamed === set
+  const isBlamed = blamed.has(set)
+  // The site its hosts are served from: its set's (a set that froze gets a new one).
+  const origin = hostOrigin(set)
   const [attempt, setAttempt] = useState(0)
-  const onHung = useCallback((loaded: boolean, hungSet: string) => {
-    // Only a host that loaded and then stopped answering is the frozen one; one that never loaded came into a process
-    // that was frozen already.
-    if (loaded) blame(hungSet)
-    restartHosts()
-  }, [])
+  // A frozen host (loaded or not: a host that never loads came into its set's frozen process) takes its set down.
+  const onHung = useCallback((hungSet: string) => blame(hungSet), [])
   /** The config of the host it runs now, if one runs: kept while the effects' headers are read again. */
-  const last = useRef<{ init: HostInit; key: string; run: number[] } | null>(null)
+  const last = useRef<{ init: HostInit; key: string; run: number[]; origin: string } | null>(null)
   /** The pages the last fresh read of the headers did not have. */
   const lastMissing = useRef<Set<string>>(new Set())
   /** The host mounted now, the ones that drew, and the one kept on screen until the new one draws. */
@@ -344,7 +348,7 @@ export function EffectFrame(props: EffectFrameProps) {
   const source = layer.effectSource ?? { kind: 'bitmap' as const }
   // The asset's own proxy loads under its made height, as the clip's element does: a proxy made again is a new URL.
   const proxyV = layer.type === 'video' && source.kind === 'video' && source.path === layer.path && layer.version ? `&v=${enc(layer.version)}` : ''
-  const sourceUrl = source.kind === 'video' ? fileUrl(source.path, mt) + proxyV : null
+  const sourceUrl = source.kind === 'video' ? fileUrl(source.path, mt, origin) + proxyV : null
   const allTitles = pages.map((p) => {
     const c = cards?.get(p.effect)
     return (lang === 'ko' && c?.ko?.title) || c?.title || (p.effect.split('/').pop() ?? p.effect).replace(/\.html$/i, '')
@@ -359,20 +363,16 @@ export function EffectFrame(props: EffectFrameProps) {
   const badge = (text: string, title?: string, busy?: boolean) =>
     props.hidden ? null : <Badge text={text} title={title} busy={busy} z={layer.z} into={props.badges} />
   const missingBadges = missing.map((p) => <Fragment key={p.id}>{badge(m.preview.effectFailed(allTitles[pages.indexOf(p)]!), m.preview.effectMissing(p.effect))}</Fragment>)
-  // Down (blamed, or every host down for a restart): nothing runs, so nothing old may come back once it is up again.
+  // Down (blamed): nothing runs, so nothing old may come back once it is up again.
   if (isBlamed) {
     last.current = null
     dropRetiring()
     return badge(m.preview.effectsUnavailable, m.preview.effectHung)
   }
-  if (down) {
-    last.current = null
-    dropRetiring()
-    return badge(m.preview.loadingEffect, undefined, true)
-  }
 
   let init: HostInit
   let key: string
+  let at: string
   if (cards && cardsFresh && run.length === 0) {
     // Nothing to run: the clip shows its own picture, and says why.
     last.current = null
@@ -386,17 +386,18 @@ export function EffectFrame(props: EffectFrameProps) {
         h: H,
         fps,
         input: source.kind,
-        effects: run.map((i) => pages[i]!).map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect]), specs: cards.get(p.effect)?.settings ?? [] })),
+        effects: run.map((i) => pages[i]!).map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect], origin), specs: cards.get(p.effect)?.settings ?? [] })),
         grade: { frag: gradeFrag },
       },
       ...(sourceUrl ? { source: { url: sourceUrl } } : {}),
     }
-    key = JSON.stringify([init.config.w, init.config.h, fps, init.config.input, init.config.effects, sourceUrl])
-    last.current = { init, key, run }
+    key = JSON.stringify([init.config.w, init.config.h, fps, init.config.input, init.config.effects, sourceUrl, origin])
+    at = origin
+    last.current = { init, key, run, origin }
   } else if (last.current) {
     // The headers are being read again (an effect changed): the host that runs keeps what it ran until they are; a
     // failed read says so meanwhile.
-    ;({ init, key, run } = last.current)
+    ;({ init, key, run, origin: at } = last.current)
   } else if (cardsError) {
     dropRetiring()
     return badge(m.preview.effectsNotRead, cardsError)
@@ -412,16 +413,16 @@ export function EffectFrame(props: EffectFrameProps) {
     retried.set(layer.itemId, key)
     setAttempt((a) => a + 1)
   }
-  const hostKey = `${key}#${restarts}#${attempt}`
+  const hostKey = `${key}#${attempt}`
   const prev = current.current
   if (prev && prev.hostKey !== hostKey) {
-    // What it runs changed: a host that drew stays on screen until this one draws (a restart or a fresh try after a
-    // failure is no such change: the old host is gone or broken).
-    const sameTry = prev.hostKey.endsWith(`#${restarts}#${attempt}`)
+    // What it runs changed: a host that drew stays on screen until this one draws (a fresh try after a failure is no
+    // such change: the old host is broken).
+    const sameTry = prev.hostKey.endsWith(`#${attempt}`)
     if (drew.current.has(prev.hostKey) && sameTry) retiring.current = [prev]
     else if (!sameTry) dropRetiring()
   }
-  current.current = { hostKey, init, set, titles, formPages, run }
+  current.current = { hostKey, init, origin: at, set, titles, formPages, run }
   const keeping = retiring.current.filter((h) => h.hostKey !== hostKey)
   const onDrawn = (k: string) => {
     drew.current.add(k)
@@ -445,6 +446,7 @@ export function EffectFrame(props: EffectFrameProps) {
       {...props}
       onShown={shownFor(h.hostKey)}
       init={h.init}
+      origin={h.origin}
       set={h.set}
       titles={h.titles}
       formPages={h.formPages}
@@ -476,6 +478,7 @@ const shownNow = (): boolean => typeof document === 'undefined' || document.visi
 
 function HostFrame({
   init,
+  origin,
   set,
   titles,
   formPages,
@@ -500,12 +503,14 @@ function HostFrame({
   quiet = false,
 }: EffectFrameProps & {
   init: HostInit
+  /** The site it is served from (its set's: `hostOrigin`). */
+  origin: string
   set: string
   titles: string[]
   formPages: { path: string; version: string }[]
   /** The indices (into the layer's pages) of the pages the host runs: each frame's props are theirs. */
   run: number[]
-  onHung: (loaded: boolean, set: string) => void
+  onHung: (set: string) => void
   onFailed: () => void
   /** It drew a frame. */
   onDrawn?: () => void
@@ -536,8 +541,6 @@ function HostFrame({
   const hangTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Something it must answer is unanswered (kept while the window is hidden and the clock stopped). */
   const owes = useRef(false)
-  /** Its document loaded (a host that never does was put into a frozen process). */
-  const loaded = useRef(false)
   /** It failed as a whole and has drawn nothing since: it answers nothing more, so nothing is waited for. */
   const broken = useRef(false)
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -585,10 +588,9 @@ function HostFrame({
       const left = since + HOST_HANG_MS - Date.now()
       if (left > 0) hangTimer.current = setTimeout(check, left)
       else {
-        // Frozen: every host goes down (and the frozen process with them); its set of pages stays down if it is the
-        // frozen one.
+        // Frozen: its set of pages goes down (its process is that set's alone).
         settle()
-        onHung(loaded.current, set)
+        onHung(set)
       }
     }
     hangTimer.current = setTimeout(check, HOST_HANG_MS)
@@ -837,11 +839,10 @@ function HostFrame({
           <iframe
             ref={ref}
             title={titles.join(', ')}
-            src={`/media/effect-host?mt=${enc(mt)}`}
+            src={`${origin}/media/effect-host?mt=${enc(mt)}`}
             sandbox="allow-scripts"
             onLoad={() => {
               // A fresh host document: it takes the config, answers ready, then frames.
-              loaded.current = true
               ready.current = false
               sent.current = null
               clock.current = { t: 0, wall: 0, rate: 1, paused: true, nudge: 1 }

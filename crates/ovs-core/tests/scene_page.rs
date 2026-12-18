@@ -608,3 +608,77 @@ async fn the_effect_host_runs_a_project_effect_page_in_chrome() {
     // The host says which form each page took (a free-form page here: it draws, no ovs.shader).
     assert_eq!(got, "{\"type\":\"ovs:host-ready\",\"forms\":[\"free\"]}");
 }
+
+/// The preview puts each set of effect pages on a site of its own (`http://fx<hash>.localhost:<port>`), so Chromium
+/// gives it a renderer process of its own and a page that never yields freezes only its own hosts. The core serves its
+/// /media/ routes there exactly as on 127.0.0.1 (the host page, its scripts, the effect pages and project files, each
+/// with the media token, the CSP naming that origin), and nothing else: the API and the studio answer 421 there, as
+/// does any other name under localhost or another port.
+#[tokio::test(flavor = "multi_thread")]
+async fn effect_hosts_are_served_on_a_localhost_site_of_their_own() {
+    let (core, _dir) = core_with_effects().await;
+    let mt = core.media_token.clone();
+    let site = format!("fx3k9a.localhost:{}", core.port);
+    let own = format!("http://{site}");
+    let at = |path: String| {
+        let (core, site) = (&core, site.clone());
+        async move { core.raw("GET", &path, &[("host", &site)], None).await }
+    };
+    let r = at(format!("/media/effect-host?mt={mt}")).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(r.text().contains(&format!(
+        "<script src=\"{own}/media/effect-libs/effect-host.js?mt={mt}\"></script>"
+    )));
+    let csp = r.header("content-security-policy").unwrap();
+    assert!(
+        csp.starts_with("sandbox allow-scripts; default-src 'none';"),
+        "{csp}"
+    );
+    assert!(
+        csp.contains(&format!("frame-src {own}/media/__ovs__/;")),
+        "{csp}"
+    );
+    assert!(
+        csp.contains(&format!("media-src {own}/media/ data: blob:;")),
+        "{csp}"
+    );
+    assert!(!csp.contains("127.0.0.1"), "{csp}");
+    // Its scripts, and an effect page with the runtime from the same site.
+    let js = at(format!("/media/effect-libs/effect-host.js?mt={mt}")).await;
+    assert_eq!(js.status, 200);
+    let page = at(format!("/media/__ovs__/{mt}/effects/glow.html?effect=1")).await;
+    assert_effect_page(&page, &own, &mt);
+    // Still the media token, as on 127.0.0.1.
+    assert_eq!(at("/media/effect-host".into()).await.status, 401);
+    assert_eq!(at("/media/effect-host?mt=wrong".into()).await.status, 401);
+    // Only /media/ (canonical: an encoded path is no way round), only one name under localhost, only this port.
+    let bearer = format!("Bearer {}", core.token);
+    for path in ["/api/health", "/%61pi/health", "/"] {
+        let r = core
+            .raw(
+                "GET",
+                path,
+                &[("host", &site), ("authorization", &bearer)],
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 421, "{path}");
+    }
+    for host in [
+        format!("a.fx3k9a.localhost:{}", core.port),
+        format!("fx3k9a.localhost:{}", core.port.wrapping_add(1)),
+        format!("fx_3.localhost:{}", core.port),
+        format!(".localhost:{}", core.port),
+        format!("fx3k9a.localhost.evil.example:{}", core.port),
+    ] {
+        let r = core
+            .raw(
+                "GET",
+                &format!("/media/effect-host?mt={mt}"),
+                &[("host", &host)],
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 421, "{host}");
+    }
+}

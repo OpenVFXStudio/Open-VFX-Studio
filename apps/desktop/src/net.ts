@@ -94,7 +94,20 @@ export type Resolve = (host: string) => Promise<string[]>
 
 const hostPort = (u: URL) => `${u.hostname}:${u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? '443' : '80')}`
 
-/** Whether to cancel a request: one to this machine or the local network, other than to the core (`coreOrigin`). */
+/**
+ * An effect host's own site at the core (`http://<label>.localhost:<core port>`, the core's `effect_site_ok`): the
+ * preview puts each set of effect pages on one so it gets a renderer process of its own. Chromium sends `*.localhost`
+ * to this machine itself.
+ */
+function effectSite(u: URL, coreOrigin: string): boolean {
+  if (!coreOrigin || u.protocol !== 'http:') return false
+  const core = new URL(coreOrigin)
+  const m = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.localhost$/.exec(u.hostname)
+  return !!m && (u.port || '80') === (core.port || '80')
+}
+
+/** Whether to cancel a request: one to this machine or the local network, other than to the core (`coreOrigin`, or
+ *  an effect host's site at it). */
 export async function refuseLocal(url: string, coreOrigin: string, resolve: Resolve): Promise<boolean> {
   let u: URL
   try {
@@ -104,6 +117,7 @@ export async function refuseLocal(url: string, coreOrigin: string, resolve: Reso
   }
   if (!WEB.has(u.protocol)) return false
   if (coreOrigin && hostPort(u) === hostPort(new URL(coreOrigin))) return false
+  if (effectSite(u, coreOrigin)) return false
   if (isLocalWebUrl(url)) return true
   const host = u.hostname.replace(/\.$/, '')
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.startsWith('[')) return false
