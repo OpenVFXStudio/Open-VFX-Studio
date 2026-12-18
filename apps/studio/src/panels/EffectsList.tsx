@@ -80,6 +80,15 @@ export type EffectsListProps = {
 }
 
 /** A setting's value as a page starts with it: the header's default. */
+/** How many settings rows each page effect had when its header was last read (by project folder and path): its card
+ *  keeps that room while the effects are read again, so the list does not jump when they come. */
+const knownRows = new Map<string, number>()
+
+/** Forgets the rows seen (tests). */
+export function resetSettingRooms(): void {
+  knownRows.clear()
+}
+
 export function headerDefaults(specs: readonly SettingSpec[]): Record<string, SettingValue> {
   const out: Record<string, SettingValue> = {}
   for (const s of specs) out[s.name] = s.default
@@ -106,6 +115,7 @@ export function EffectsList(p: EffectsListProps) {
   const [keptMenu, setKeptMenu] = useState<{ at: MenuAt; card: EffectCard } | null>(null)
   const lang = useStudio((s) => s.lang)
   const { catalog, cards, fresh, error: catalogError } = useEffectCatalog()
+  const dir = useStudio((s) => s.dir)
   const addRef = useRef<HTMLButtonElement>(null)
   const dragging = useRef<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -275,6 +285,10 @@ export function EffectsList(p: EffectsListProps) {
             const preset = isPageEffect(fx) ? null : fx
             const page = isPageEffect(fx) ? fx : null
             const card = page ? cards?.get(page.effect) : undefined
+            const roomKey = page ? `${dir ?? ''}\n${page.effect}` : ''
+            if (page && card && !card.error) knownRows.set(roomKey, card.settings.length)
+            // Not read yet: the rows it had last time (one before it was ever read), as empty rows of the same height.
+            const room = page && !card && !fresh ? (knownRows.get(roomKey) ?? 1) : 0
             const name = preset ? m.name[preset.effect] : card && !card.error ? cardTitle(card, lang) : pageName(fx.effect)
             // Missing only by a read made for the effects as they are now (one being read again may not have it yet).
             const problem = !page ? null : card?.error !== undefined ? m.pageError : !card && fresh ? m.pageMissing : null
@@ -387,6 +401,9 @@ export function EffectsList(p: EffectsListProps) {
                     <span className="fx-path">{page.effect}</span>
                   </p>
                 )}
+                {Array.from({ length: room }, (_, k) => (
+                  <div key={k} className="prop-row fx-row-placeholder" aria-hidden="true" />
+                ))}
                 {page && card && !card.error && (
                   <PageEffectSettings
                     fx={page}

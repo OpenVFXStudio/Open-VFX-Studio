@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Item, Op, PageEffect, PresetEffect } from '@ovs/project'
 import { resetEffectCatalog } from '../src/effectCatalog'
-import { SPEED_LIMITS, STRENGTH_LIMITS } from '../src/panels/EffectsList'
+import { resetSettingRooms, SPEED_LIMITS, STRENGTH_LIMITS } from '../src/panels/EffectsList'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
 import { EFFECTS_EVENT, HUMAN, useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -70,6 +70,7 @@ beforeEach(() => {
   others = []
   catalog = structuredClone(CATALOG)
   resetEffectCatalog()
+  resetSettingRooms()
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const u = String(url)
     const method = init?.method ?? 'GET'
@@ -636,6 +637,38 @@ describe('Page effects in the list', () => {
     expect(within(broken!).getByText('Effect page has an error').closest('[title]')!.getAttribute('title')).toBe('the first line is not an ovs-effect header')
     // Neither has settings rows.
     expect(within(gone!).queryAllByRole('group')).toEqual([])
+  })
+
+  it('a page card keeps room for its settings while the effects are read: the last known rows, else one', async () => {
+    patchItem('clipB', { effects: [{ ...PAGE, effect: 'effects/vignette.html' }] })
+    const held = () => {
+      let release!: () => void
+      const gate = new Promise<void>((r) => (release = r))
+      const real = globalThis.fetch
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (String(url) === '/api/effects') await gate
+        return real(url, init)
+      })
+      return () => release()
+    }
+    const placeholders = () => within(effects()).getByRole('listitem').querySelectorAll('.fx-row-placeholder')
+    // Never read yet: one row's room.
+    let release = held()
+    const r = render(<PropertiesPanel />)
+    expect(placeholders()).toHaveLength(1)
+    release()
+    await waitFor(() => expect(screen.getByText('Amount')).toBeTruthy())
+    expect(placeholders()).toHaveLength(0)
+    r.unmount()
+    // Read again later (another project's catalog first): the vignette's three rows are kept.
+    resetEffectCatalog()
+    release = held()
+    render(<PropertiesPanel />)
+    expect(placeholders()).toHaveLength(3)
+    for (const ph of placeholders()) expect(ph.getAttribute('aria-hidden')).toBe('true')
+    release()
+    await waitFor(() => expect(screen.getByText('Amount')).toBeTruthy())
+    expect(placeholders()).toHaveLength(0)
   })
 
   it('shows in Korean', async () => {
