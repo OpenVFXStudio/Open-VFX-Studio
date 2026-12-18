@@ -11,6 +11,7 @@ use super::values::{FrameValues, values_at};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
 use crate::speed_media::frame_pts;
+use ovs_media::{GridRead, grid_read};
 
 /// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
 fn without_look(v: &mut FrameValues) {
@@ -167,21 +168,20 @@ impl Mapped {
         }
     }
 
-    fn input(&self, fps: f64) -> Vec<String> {
-        [
-            "-ss",
-            &sec(self.first as f64 / fps),
-            "-t",
-            &sec((self.span + 2) as f64 / fps),
-            "-i",
-            &self.file,
-        ]
-        .map(String::from)
-        .to_vec()
+    /// Its file frames on the grid from the file's start ([`grid_read`]).
+    fn grid(&self, fps: f64) -> GridRead {
+        grid_read(self.first, self.span + 2, fps)
     }
 
-    /// The file frames on a frame grid from 0 (one clone after the last, so a file that ends on the last frame shown
-    /// still holds it until the next output frame), each given its output frame by `setpts` named `name` through
+    fn input(&self, fps: f64) -> Vec<String> {
+        let g = self.grid(fps);
+        ["-ss", &g.ss, "-t", &g.t, "-i", &self.file]
+            .map(String::from)
+            .to_vec()
+    }
+
+    /// The file frames on the frame grid from the file's start, from frame `first` (one clone after the last, so a
+    /// file that ends on the last frame shown still holds it until the next output frame), each given its output frame by `setpts` named `name` through
     /// `sendcmd` (a command where the output frame changes, half a frame before the file frame it is for), and `fps`
     /// repeating frames for slow motion and keeping the later of two on one output frame. Rust works out every number;
     /// `sendcmd` sits straight before its `setpts`, so no sync point lets a command run ahead of its frame.
@@ -196,11 +196,11 @@ impl Mapped {
                 )
             })
             .collect();
-        let mut f = vec![
-            format!("fps={fps_s}"),
+        let mut f = self.grid(fps).filters;
+        f.extend([
             "setpts=PTS-STARTPTS".into(),
             "tpad=stop_mode=clone:stop=1".into(),
-        ];
+        ]);
         if !commands.is_empty() {
             f.push(format!(
                 "sendcmd=c={}",
@@ -478,6 +478,12 @@ pub(crate) fn source_part(
         (None, Some(s)) => (file, s[0] as f64 / fps),
         (None, None) => (file, in_sec),
     };
+    // A file read straight (no time map, not a scene movie, not a picture): on the frame grid from the file's start, so
+    // a read from a chunk's start picks the source frames a read from the clip's in point does (`ovs_media::grid`).
+    // Two frames past the window: a variable-frame-rate recording read for exactly the window's length can end a hair
+    // before its last frame; `enable` cuts what is extra.
+    let straight = (mapped.is_none() && !image && !scene)
+        .then(|| grid_read(js_round(in_sec * fps) as i64, end - start + 2, fps));
     let mut inputs: Vec<Vec<String>> = vec![];
     let mut args: Vec<String> = if o.alpha_files.contains(&file) {
         vec!["-c:v".into(), "libvpx-vp9".into()]
@@ -490,9 +496,12 @@ pub(crate) fn source_part(
             .to_vec()
     } else if let Some(m) = &mapped {
         m.input(fps)
+    } else if let Some(g) = &straight {
+        ["-ss", &g.ss, "-t", &g.t, "-i", &file]
+            .map(String::from)
+            .to_vec()
     } else {
-        // Two frames past the window: a variable-frame-rate recording read for exactly the window's length can end a
-        // hair before its last frame; `enable` cuts what is extra.
+        // A scene movie, rendered at the project's rate already.
         let read = sec((end - start + 2) as f64 / fps);
         ["-ss", &sec(in_sec), "-t", &read, "-i", &file]
             .map(String::from)
@@ -504,7 +513,9 @@ pub(crate) fn source_part(
     let mut chain: Vec<String> = vec![];
     if let Some(m) = &mapped {
         chain.extend(m.filters(&format!("setpts@p{idx}"), &fps_s, fps));
-    } else if !scene {
+    } else if let Some(g) = straight {
+        chain.extend(g.filters);
+    } else if image {
         chain.push(format!("fps={fps_s}"));
     }
     // In frames over (fps*TB): setpts truncates, and seconds rounded to six places put 4486/30 at 4485.99999 → 4485,
@@ -572,12 +583,15 @@ pub(crate) fn source_part(
         // Source time of the first frame shown, against the mask's own start.
         let off = in_sec - m.from_sec;
         let mut pad = 0.0;
+        // On the grid from the mask file's start, as the picture (a mask that starts later is read from its start).
+        let grid =
+            (!image && off >= 0.0).then(|| grid_read(js_round(off * fps) as i64, end - start, fps));
         inputs.push(if image {
             ["-loop", "1", "-framerate", &fps_s, "-t", d, "-i", &m.file]
                 .map(String::from)
                 .to_vec()
-        } else if off >= 0.0 {
-            ["-ss", &sec(off), "-t", d, "-i", &m.file]
+        } else if let Some(g) = &grid {
+            ["-ss", &g.ss, "-t", &g.t, "-i", &m.file]
                 .map(String::from)
                 .to_vec()
         } else {
@@ -587,8 +601,10 @@ pub(crate) fn source_part(
                 .to_vec()
         });
         let mut mc = mask_filters(m.invert, m.feather, m.grow);
-        if !image {
-            mc.push(format!("fps={fps_s}"));
+        match grid {
+            Some(g) => mc.extend(g.filters),
+            None if !image => mc.push(format!("fps={fps_s}")),
+            None => {}
         }
         mc.push("setpts=PTS-STARTPTS".into());
         // Outside the mask's range nothing is kept: black before and after it.
@@ -626,27 +642,29 @@ pub fn effect_use(l: &Layer) -> String {
 
 /// The [`SourcePart`] of a layer with page effects: its cached span `f` (clip frames from `f.first`, at the project
 /// size and the output fps, the effects, mask and time map applied), read from the clip frame the layer's part starts
-/// on. No mask (the span has it): `fps` puts its frames on the output's grid, as every other file input (a `utvideo`
-/// span is a `.mkv`, whose timestamps are whole milliseconds: frame 2 at 30 fps sits at 67 ms, after the output's
-/// 66.667 ms, and the overlay would otherwise sync to it off the grid), then `setpts` onto the output's frames, then
+/// on. No mask (the span has it): read on the grid from the span's start ([`grid_read`]), as every other file input (a
+/// `utvideo` span is a `.mkv`, whose timestamps are whole milliseconds: frame 2 at 30 fps sits at 67 ms, after the
+/// output's 66.667 ms, and the overlay would otherwise sync to it off the grid; frame 1 at 33 ms sits before a read
+/// from 33.333 ms, which the lead keeps), then `setpts` onto the output's frames, then
 /// RGBA.
 fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFile) -> SourcePart {
     let fps_s = js_num(o.fps);
     let at = start + o.range.start - f.clip_start - f.first;
-    let read = sec((end - start + 2) as f64 / o.fps);
+    let g = grid_read(at, end - start + 2, o.fps);
+    let mut chain = g.filters;
+    chain.extend([
+        format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)"),
+        "format=rgba".into(),
+    ]);
     SourcePart {
         inputs: vec![
-            ["-ss", &sec(at as f64 / o.fps), "-t", &read, "-i", &f.file]
+            ["-ss", &g.ss, "-t", &g.t, "-i", &f.file]
                 .map(String::from)
                 .to_vec(),
         ],
         filters: vec![],
         label: format!("{idx}:v"),
-        chain: vec![
-            format!("fps={fps_s}"),
-            format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)"),
-            "format=rgba".into(),
-        ],
+        chain,
     }
 }
 

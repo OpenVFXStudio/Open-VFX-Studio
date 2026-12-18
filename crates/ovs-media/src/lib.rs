@@ -4,6 +4,7 @@
 mod atomic;
 mod bin;
 mod encoders;
+pub mod grid;
 mod hwdecode;
 pub mod js;
 mod loudness;
@@ -20,6 +21,7 @@ pub use bin::{
     ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
 };
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
+pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};

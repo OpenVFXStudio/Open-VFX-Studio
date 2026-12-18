@@ -329,11 +329,12 @@ fn vp9_alpha_input_uses_libvpx() {
 #[test]
 fn mask_input_matches_source_timing() {
     let g = build_graph(&[masked(2.0, 1.0, false, 0.0, 0.0)], &opts()).unwrap();
-    // source then mask: the mask starts where the source does, in source time (2 s − its 1 s start).
+    // source then mask: the mask starts where the source does, in source time (2 s − its 1 s start), both read on
+    // the grid from their file's start (from 8 frames early, the lead dropped).
     assert!(has(&g.inputs[0], "src.mp4"));
     assert_eq!(
         g.inputs[1],
-        ["-ss", "1", "-t", "1", "-i", "mask.mkv"]
+        ["-ss", "0.733333", "-t", "1.266667", "-i", "mask.mkv"]
             .map(String::from)
             .to_vec()
     );
@@ -347,9 +348,13 @@ fn mask_input_matches_source_timing() {
         .split(';')
         .find(|p| p.starts_with("[1:v]"))
         .unwrap();
-    for f in ["fps=30", "setpts=PTS-STARTPTS+30/(30*TB)"] {
+    for f in [
+        "settb=1/30000,fps=30:start_time=",
+        "setpts=PTS-STARTPTS+30/(30*TB)",
+    ] {
         assert!(src.contains(f) && mask.contains(f), "{f}\n{src}\n{mask}");
     }
+    assert!(src.contains("trim=start_pts=60,") && mask.contains("trim=start_pts=30,"));
     assert!(g.filter.contains("alphamerge"), "{}", g.filter);
 }
 
@@ -363,7 +368,11 @@ fn mask_chain_order() {
         g.filter
     );
     let g = build_graph(&[masked(0.0, 0.0, false, 0.0, -1.0)], &opts()).unwrap();
-    assert!(g.filter.contains("format=gray,erosion,fps"), "{}", g.filter);
+    assert!(
+        g.filter.contains("format=gray,erosion,fps=30:start_time=0"),
+        "{}",
+        g.filter
+    );
     let g = build_graph(&[masked(0.0, 0.0, false, 0.0, 0.0)], &opts()).unwrap();
     for f in ["negate", "dilation", "erosion", "gblur"] {
         assert!(!g.filter.contains(f), "{f}: {}", g.filter);
@@ -573,7 +582,7 @@ fn a_legacy_layer_builds_todays_text() {
     assert_eq!(
         g.filter,
         "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];\
-[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
+[0:v]fps=30:start_time=0,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
 [v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];\
 [v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]"
     );
@@ -1526,16 +1535,16 @@ fn frame_pts_puts_each_file_frame_on_the_first_output_frame_showing_it() {
 fn a_speed_layer_reads_its_span_and_puts_every_file_frame_on_its_output_frame() {
     // Half speed from source frame 10, six frames from timeline frame 30: 10, 10, 11, 11, 12, 12.
     let g = build_graph(&[sped(Keyed::Num(0.5), 10, 30, 36)], &opts()).unwrap();
-    // Frames 10..=12 and two more.
+    // Frames 10..=12 and two more, on the grid from the file's start (from 8 frames early, the lead dropped).
     assert_eq!(
         g.inputs[0],
-        ["-ss", "0.333333", "-t", "0.166667", "-i", "src.mp4"]
+        ["-ss", "0.066667", "-t", "0.433333", "-i", "src.mp4"]
     );
     let cmds = escape_filter_text(
         "0.016667 [enter] setpts@p0 expr 2/(30*TB);0.05 [enter] setpts@p0 expr 4/(30*TB);0.083333 [enter] setpts@p0 expr 6/(30*TB)",
     );
     let want = format!(
-        "[0:v]fps=30,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=1,sendcmd=c={cmds},setpts@p0=expr=0/(30*TB),fps=30,setpts=PTS-STARTPTS+30/(30*TB),"
+        "[0:v]setpts=PTS+round(0.066667/TB),settb=1/30000,fps=30:start_time=0.066667,trim=start_pts=10,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=1,sendcmd=c={cmds},setpts@p0=expr=0/(30*TB),fps=30,setpts=PTS-STARTPTS+30/(30*TB),"
     );
     assert!(g.filter.contains(&want), "{}\nwant {want}", g.filter);
     // Fast: one command per output frame, not per file frame (3x from 0 over 4 frames reads 0..=9).
@@ -1561,10 +1570,10 @@ fn a_reversed_layer_reads_its_reversed_intermediate() {
         },
     );
     let g = build_graph(&[l], &o).unwrap();
-    // File frame j of the intermediate is source frame 49 - j: 39 is j 10.
+    // File frame j of the intermediate is source frame 49 - j: 39 is j 10 (read from 8 frames early).
     assert_eq!(
         g.inputs[0],
-        ["-ss", "0.333333", "-t", "0.2", "-i", "거꾸로 rev.mkv"]
+        ["-ss", "0.066667", "-t", "0.466667", "-i", "거꾸로 rev.mkv"]
     );
     assert!(
         g.filter.contains("setpts@p0=expr=0/(30*TB)"),
@@ -1582,7 +1591,7 @@ fn one_frame_of_a_reversed_clip_needs_no_intermediate() {
     let g = build_graph(&[l], &o).unwrap();
     assert_eq!(g.inputs.len(), 1);
     assert_eq!(arg_after(&g.inputs[0], "-i"), "src.mp4");
-    assert_eq!(arg_after(&g.inputs[0], "-ss"), "1.2");
+    assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.933333");
     assert!(
         !g.filter.contains("setpts@") && !g.filter.contains("sendcmd"),
         "{}",
@@ -1590,7 +1599,9 @@ fn one_frame_of_a_reversed_clip_needs_no_intermediate() {
     );
     assert!(
         g.filter
-            .contains("[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB)")
+            .contains("[0:v]setpts=PTS+round(0.933333/TB),settb=1/30000,fps=30:start_time=0.933333,trim=start_pts=36,setpts=PTS-STARTPTS+0/(30*TB)"),
+        "{}",
+        g.filter
     );
 }
 
@@ -1611,7 +1622,7 @@ fn a_masked_speed_layer_reads_its_mask_through_the_same_map() {
     let g = build_graph(std::slice::from_ref(&l), &opts()).unwrap();
     assert_eq!(
         g.inputs[1],
-        ["-ss", "0.033333", "-t", "0.3", "-i", "mask.mkv"]
+        ["-ss", "0", "-t", "0.333333", "-i", "mask.mkv"]
     );
     // (The commands hold escaped `;`: the mask's chain is cut out by its labels.)
     let mask = &g.filter[g.filter.find("[1:v]").unwrap()..g.filter.find("[m0]").unwrap() + 4];
@@ -1847,9 +1858,9 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
         g.inputs[0],
         [
             "-ss",
-            "0.166667",
+            "0",
             "-t",
-            "1.066667",
+            "1.233333",
             "-i",
             "C:/효과 테스트/cache/effects/span 1.mkv"
         ]
@@ -1862,6 +1873,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
         names,
         [
             "fps",
+            "trim",
             "setpts",
             "format",
             "colorlevels@c0",
@@ -1874,8 +1886,9 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
         g.filter
     );
     assert!(
-        g.filter
-            .contains("[0:v]fps=30,setpts=PTS-STARTPTS+30/(30*TB),format=rgba,"),
+        g.filter.contains(
+            "[0:v]fps=30:start_time=0,trim=start_pts=5,setpts=PTS-STARTPTS+30/(30*TB),format=rgba,"
+        ),
         "{}",
         g.filter
     );
@@ -1892,10 +1905,10 @@ fn a_page_layer_cut_by_the_range_reads_further_into_its_span() {
         effect_file(5, (1920.0, 1080.0)),
     );
     let g = build_graph(&[l], &o).unwrap();
-    assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.666667");
+    assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.4");
     assert!(
         g.filter
-            .contains("[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,"),
+            .contains("[0:v]setpts=PTS+round(0.4/TB),settb=1/30000,fps=30:start_time=0.4,trim=start_pts=20,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,"),
         "{}",
         g.filter
     );

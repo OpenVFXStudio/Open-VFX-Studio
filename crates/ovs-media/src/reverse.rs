@@ -5,6 +5,7 @@
 //! 2026-12-17-clip-speed).
 use crate::bin::{ffmpeg_path, os, run};
 use crate::encoders::H264_CANDIDATES;
+use crate::grid::grid_read;
 use crate::proxy::alpha_decoder_args;
 use crate::{
     CancellationToken, MediaError, ProgressFn, Result, RunOpts, TempDir, js_num, with_temp_output,
@@ -180,12 +181,14 @@ fn piece_args(
         args.extend(alpha_decoder_args(src));
     }
     // Two frames past the piece, as the render reads a clip: a variable-frame-rate recording read for exactly the
-    // piece's length can end a hair before its last frame.
+    // piece's length can end a hair before its last frame. On the grid from the file's start, as the render reads a
+    // clip: pieces of a source at another rate join without a frame shifted at their boundaries.
+    let grid = grid_read(start, n + 2, fps);
     args.extend([
         os("-ss"),
-        os(js_num(start as f64 / fps)),
+        os(&grid.ss),
         os("-t"),
-        os(js_num((n + 2) as f64 / fps)),
+        os(&grid.t),
         os("-i"),
         src.as_os_str().to_owned(),
         os("-map"),
@@ -195,7 +198,7 @@ fn piece_args(
         os("-dn"),
         os("-vf"),
     ]);
-    let mut vf = vec![format!("fps={}", js_num(fps))];
+    let mut vf = grid.filters;
     if let Some(h) = opts.height {
         vf.push(format!("scale=-2:{h}"));
     }
@@ -224,7 +227,8 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_reads_only_its_frames_and_reverses_them() {
+    fn a_piece_reads_only_its_frames_on_the_grid_and_reverses_them() {
+        // On the grid from the file's start (`crate::grid`): from 8 frames early, the lead dropped.
         let mut o = ReverseOpts::new(30.0);
         o.height = Some(540);
         o.quality_args = vec!["-cq".into(), "16".into()];
@@ -239,11 +243,11 @@ mod tests {
         let s: Vec<String> = a.iter().map(|x| x.to_string_lossy().into_owned()).collect();
         let s = s.join(" ");
         assert!(
-            s.contains("-ss 1.1333333333333333 -t 0.3 -i 원본 클립.mp4"),
+            s.contains("-ss 0.866667 -t 0.566667 -i 원본 클립.mp4"),
             "{s}"
         );
         assert!(
-            s.contains("-vf fps=30,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
+            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,trim=start_pts=34,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
             "{s}"
         );
     }

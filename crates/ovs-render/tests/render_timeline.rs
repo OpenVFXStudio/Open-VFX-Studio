@@ -2250,13 +2250,21 @@ async fn volume_fades_in_a_mix_land_on_their_samples() {
 /// band b light when bit b of N is set and dark grey (never black) when not. Bands survive the lossy encoders a render
 /// goes through (grey levels a few steps apart did not).
 async fn coded_source(tmp: &TempDir, name: &str, frames: i64) -> String {
+    coded_source_at(tmp, name, frames, "30").await
+}
+
+/// [`coded_source`] at `rate` frames a second (an ffmpeg rate: `24`, `30000/1001`); past 64 frames the code repeats
+/// (frame N shows N mod 64).
+async fn coded_source_at(tmp: &TempDir, name: &str, frames: i64, rate: &str) -> String {
     let out = tmp.0.join(name);
     ffmpeg_make(
         &[
             "-f",
             "lavfi",
             "-i",
-            "color=black:s=320x180:r=30,format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'",
+            &format!(
+                "color=black:s=320x180:r={rate},format=gray,geq=lum='if(bitand(N,pow(2,floor(Y/30))),235,40)'"
+            ),
             "-frames:v",
             &frames.to_string(),
             "-c:v",
@@ -2478,6 +2486,91 @@ async fn ramp_across_chunks_matches_the_time_map() {
     let b = speed_project(&tmp, clips, true, None).await;
     let got = middle_frames(&render_speed(&b, 1.0).await);
     assert_eq!(got, want);
+}
+
+/// Sources whose rate is not the project's (24 fps and 29.97 fps in a 30 fps project, at 1x, at 0.5x and reversed)
+/// rendered in 12-frame chunks, whose boundaries fall between source frames, show on every frame the source frame
+/// a render in one chunk shows: the frame grid is laid from the clip's in point, not from each decode's first frame.
+/// The reversed clip is the 1x clip backwards (its intermediate is made in one-second pieces, laid on the same grid).
+#[tokio::test(flavor = "multi_thread")]
+async fn other_rate_sources_show_the_same_frames_in_chunks() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let s24 = coded_source_at(&tmp, "원본 24 fps.mov", 64, "24").await;
+    let s2997 = coded_source_at(&tmp, "원본 29.97 fps.mkv", 600, "30000/1001").await;
+    let (mut project, mut sequence) = project_320();
+    let mut a24 = asset("s24", &s24, AssetKind::Video, 80);
+    a24.src_fps = Some(24.0);
+    let mut a2997 = asset("s2997", &s2997, AssetKind::Video, 600);
+    a2997.src_fps = Some(29.97);
+    project.assets.insert("s24".into(), a24);
+    project.assets.insert("s2997".into(), a2997);
+    // 72 frames of the 24 fps source; 48 of the 29.97 fps one from frame 480, where its frames drift past half a
+    // project frame (at 500); the same 48 frames backwards; 24 fps frames 0..30 at half speed.
+    let Item::Clip(a) = clip("a", 0, "s24", 72) else {
+        unreachable!()
+    };
+    let Item::Clip(mut b) = clip("b", 72, "s2997", 528) else {
+        unreachable!()
+    };
+    b.r#in = 480;
+    let r = speed_clip("r", 120, "s2997", (480, 528), Keyed::Num(-1.0));
+    let s = speed_clip("s", 168, "s24", (0, 30), Keyed::Num(0.5));
+    let total = s.start + s.len();
+    let items = [a, b, r, s].into_iter().map(Item::Clip).collect();
+    sequence.tracks.insert(1, video_track("tv2", items));
+    let seq_id = sequence.id.clone();
+    let project_dir = tmp.0.join("다른 rate project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let built = Built {
+        tmp: TempDir(tmp.0.join("unused")),
+        project_dir,
+        state: State::new(project, vec![sequence]),
+        seq_id,
+    };
+    let frames = |chunk_sec: f64, name: &'static str| {
+        let built = &built;
+        async move {
+            let out = built.project_dir.join(name);
+            render(built, &out, chunk_sec).await.unwrap();
+            let r = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+                .args(["-v", "error", "-i"])
+                .arg(&out)
+                .args([
+                    "-vf",
+                    "scale=320:180",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "gray",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            r.stdout
+                .chunks(320 * 180)
+                .map(|f| coded(f, (0, 320), (0, 180)).unwrap_or(-1))
+                .collect::<Vec<i64>>()
+        }
+    };
+    let one = frames(100.0, "한 번 one.mp4").await;
+    let chunked = frames(0.4, "조각 chunked.mp4").await;
+    assert_eq!(one.len() as i64, total);
+    let bad: Vec<(usize, i64, i64)> = (0..one.len())
+        .filter(|&t| one[t] != chunked[t])
+        .map(|t| (t, one[t], chunked[t]))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "(frame, one chunk, 12-frame chunks): {bad:?}"
+    );
+    let forward: Vec<i64> = one[72..120].to_vec();
+    let mut backward: Vec<i64> = one[120..168].to_vec();
+    backward.reverse();
+    assert_eq!(
+        backward, forward,
+        "the reversed clip is the 1x clip backwards"
+    );
 }
 
 /// A mask whose frames alternate halves by source frame keeps, on every frame of a slowed and of two reversed clips,
