@@ -104,7 +104,7 @@ export const needsResync = (current: number, target: number, fps: number, silent
 export const followLinked = (copy: number, original: number, fps: number): number | null => (Math.abs(copy - original) > 0.5 / fps ? original : null)
 
 /** The playback rates a media element takes (Chromium refuses others): a clip's speed times the transport's rate is
- *  kept inside them. */
+ *  kept inside them. Above the top one the element does not play: its picture steps (`scrub`). */
 const MEDIA_RATE_MIN = 0.0625
 const MEDIA_RATE_MAX = 16
 /** A seek goes this far into its frame: Chromium keeps a seek in whole microseconds, cut down, and a frame's time
@@ -112,8 +112,9 @@ const MEDIA_RATE_MAX = 16
 export const SEEK_INTO_FRAME = 1e-5
 
 /** What a media element should be told on a frame (`mediaStep`): a time to seek to (null: leave it), its playback
- *  rate, and whether to start or stop it (null: it already does what it should). */
-export type MediaStep = { seekTo: number | null; playbackRate: number; run: 'play' | 'pause' | null }
+ *  rate, and whether to start or stop it (null: it already does what it should). `scrub`: the rate is above what the
+ *  element can play, so its picture steps, paused and silent. */
+export type MediaStep = { seekTo: number | null; playbackRate: number; run: 'play' | 'pause' | null; scrub: boolean }
 
 /**
  * The preview's media clock, one rule for the clip's <video>/<audio> (Media) and the effect host's video: from the
@@ -124,7 +125,8 @@ export type MediaStep = { seekTo: number | null; playbackRate: number; run: 'pla
  * reversed proxy).
  *
  * While playing, only drift larger than a frame of the playhead is fixed; when paused, scrubbing or stepping, it lands
- * on the exact frame. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
+ * on the exact frame. Above Chromium's 16x (the clip's rate times the transport's) it cannot play: it steps the same
+ * way, without sound, as a scrub does. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
  * its speed WAV can be re-seeked without a click, so it is kept within two frames at any speed; media playing its own
  * sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag). Speed changes
  * the tempo (the rate), never the pitch.
@@ -133,13 +135,15 @@ export function mediaStep(
   el: { currentTime: number; paused: boolean },
   want: { at: number; play: number; fps: number; rate: number; layerRate: number; wavBacked: boolean; stepped: boolean },
 ): MediaStep {
-  const playing = want.rate > 0 && !want.stepped
+  const scrub = want.rate > 0 && !want.stepped && want.rate * want.layerRate > MEDIA_RATE_MAX
+  const playing = want.rate > 0 && !want.stepped && !scrub
   const k = want.wavBacked ? want.layerRate : Math.max(1, want.layerRate)
   const off = playing ? needsResync(el.currentTime / k, want.play / k, want.fps, want.wavBacked) : Math.abs(el.currentTime - want.at) > 1e-3
   return {
     seekTo: off ? (playing ? want.play : want.at) + SEEK_INTO_FRAME : null,
     playbackRate: playing ? Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, want.rate * want.layerRate)) : 1,
     run: playing && el.paused ? 'play' : !playing && !el.paused ? 'pause' : null,
+    scrub,
   }
 }
 

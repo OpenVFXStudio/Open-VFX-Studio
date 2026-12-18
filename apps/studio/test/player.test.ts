@@ -375,37 +375,59 @@ describe('player.mediaStep (the media clock, one rule for Media and the effect f
   const want = (o: Partial<Parameters<typeof mediaStep>[1]> = {}) => ({ at: 5, play: 5, fps: 30, rate: 0, layerRate: 1, wavBacked: false, stepped: false, ...o })
 
   it('paused: off by 2 ms seeks just inside the frame; within 1 ms stays', () => {
-    expect(mediaStep({ currentTime: 5.002, paused: true }, want())).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: null })
-    expect(mediaStep({ currentTime: 5.0005, paused: true }, want())).toEqual({ seekTo: null, playbackRate: 1, run: null })
+    expect(mediaStep({ currentTime: 5.002, paused: true }, want())).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: null, scrub: false })
+    expect(mediaStep({ currentTime: 5.0005, paused: true }, want())).toEqual({ seekTo: null, playbackRate: 1, run: null, scrub: false })
     // A playing element is paused when the transport stops.
-    expect(mediaStep({ currentTime: 5, paused: false }, want())).toEqual({ seekTo: null, playbackRate: 1, run: 'pause' })
+    expect(mediaStep({ currentTime: 5, paused: false }, want())).toEqual({ seekTo: null, playbackRate: 1, run: 'pause', scrub: false })
   })
 
   it('playing within the drift tolerance is left to run; beyond PLAY_DRIFT_SEC it seeks to `play`', () => {
-    expect(mediaStep({ currentTime: 5.1, paused: false }, want({ rate: 1, at: 5.2, play: 5.0 }))).toEqual({ seekTo: null, playbackRate: 1, run: null })
-    expect(mediaStep({ currentTime: 5.0, paused: false }, want({ rate: 1, at: 5.2, play: 5.2 }))).toEqual({ seekTo: 5.2 + 1e-5, playbackRate: 1, run: null })
+    expect(mediaStep({ currentTime: 5.1, paused: false }, want({ rate: 1, at: 5.2, play: 5.0 }))).toEqual({ seekTo: null, playbackRate: 1, run: null, scrub: false })
+    expect(mediaStep({ currentTime: 5.0, paused: false }, want({ rate: 1, at: 5.2, play: 5.2 }))).toEqual({ seekTo: 5.2 + 1e-5, playbackRate: 1, run: null, scrub: false })
     // Starting to play: the element is told to run.
-    expect(mediaStep({ currentTime: 5.0, paused: true }, want({ rate: 1 }))).toEqual({ seekTo: null, playbackRate: 1, run: 'play' })
+    expect(mediaStep({ currentTime: 5.0, paused: true }, want({ rate: 1 }))).toEqual({ seekTo: null, playbackRate: 1, run: 'play', scrub: false })
   })
 
   it('a WAV-backed video at 0.25x is kept within two frames in timeline time; one playing its own sound is not', () => {
     // 0.6 frame of media at 0.25x is 2.4 timeline frames.
     const lag = { currentTime: 5.0, paused: false }
     const w = want({ rate: 1, layerRate: 0.25, play: 5 + 0.6 / 30 })
-    expect(mediaStep(lag, { ...w, wavBacked: true })).toEqual({ seekTo: 5 + 0.6 / 30 + 1e-5, playbackRate: 0.25, run: null })
-    expect(mediaStep(lag, w)).toEqual({ seekTo: null, playbackRate: 0.25, run: null })
+    expect(mediaStep(lag, { ...w, wavBacked: true })).toEqual({ seekTo: 5 + 0.6 / 30 + 1e-5, playbackRate: 0.25, run: null, scrub: false })
+    expect(mediaStep(lag, w)).toEqual({ seekTo: null, playbackRate: 0.25, run: null, scrub: false })
   })
 
   it('stepped (a reversed clip without its proxy) seeks every frame and never plays', () => {
     const s = mediaStep({ currentTime: 9, paused: true }, want({ rate: 1, at: 10.5, play: 11, stepped: true, layerRate: 1, wavBacked: true }))
-    expect(s).toEqual({ seekTo: 10.5 + 1e-5, playbackRate: 1, run: null })
+    expect(s).toEqual({ seekTo: 10.5 + 1e-5, playbackRate: 1, run: null, scrub: false })
     expect(mediaStep({ currentTime: 10.5, paused: false }, want({ rate: 1, at: 10.5 + 1 / 30, stepped: true })).run).toBe('pause')
   })
 
   it('the rate is the clip rate times the transport rate, inside 0.0625..16', () => {
-    expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 8, layerRate: 4 })).playbackRate).toBe(16)
+    expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 4, layerRate: 4 })).playbackRate).toBe(16)
     expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 1, layerRate: 0.01 })).playbackRate).toBe(0.0625)
     expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 2, layerRate: 0.5 })).playbackRate).toBe(1)
+  })
+})
+
+describe('player.mediaStep above Chromium\'s 16x (known issue: it ran behind and re-seeked)', () => {
+  const want = (o: Partial<Parameters<typeof mediaStep>[1]> = {}) => ({ at: 5, play: 5.01, fps: 30, rate: 1, layerRate: 1, wavBacked: false, stepped: false, ...o })
+
+  it('above 16x the picture steps: seeked to the frame under the playhead, paused, without sound (a scrub)', () => {
+    // A 4x clip at the transport's 8x is 32x.
+    const s = mediaStep({ currentTime: 3, paused: false }, want({ rate: 8, layerRate: 4 }))
+    expect(s).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: 'pause', scrub: true })
+    // On that frame already: left there.
+    expect(mediaStep({ currentTime: 5 + 1e-5, paused: true }, want({ rate: 1, layerRate: 20 }))).toEqual({ seekTo: null, playbackRate: 1, run: null, scrub: true })
+  })
+
+  it('at 16x and below it plays as before, with its sound', () => {
+    expect(mediaStep({ currentTime: 5.01, paused: true }, want({ rate: 1, layerRate: 16 }))).toMatchObject({ seekTo: null, playbackRate: 16, run: 'play', scrub: false })
+    expect(mediaStep({ currentTime: 5.01, paused: false }, want({ rate: 2, layerRate: 8 }))).toMatchObject({ playbackRate: 16, scrub: false })
+  })
+
+  it('paused or stepped is no scrub (its sound is not taken away)', () => {
+    expect(mediaStep({ currentTime: 5, paused: true }, want({ rate: 0, layerRate: 20 })).scrub).toBe(false)
+    expect(mediaStep({ currentTime: 5, paused: true }, want({ rate: 8, layerRate: 4, stepped: true })).scrub).toBe(false)
   })
 })
 

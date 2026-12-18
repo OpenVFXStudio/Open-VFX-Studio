@@ -155,14 +155,14 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    // The player model's clock: seek, rate, play or pause (`mediaStep`, shared with the effect frame).
+    const step = mediaStep(el, { at, play, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped })
+    const playing = rate > 0 && !stepped && !step.scrub
     // The clip's own volume, times how loud the user wants the preview (the transport's volume control).
     el.volume = layer.volume * previewVolume
     // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp
-    // or a reversed clip plays muted too: its sound is its speed WAV.
-    el.muted = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
-    // The player model's clock: seek, rate, play or pause (`mediaStep`, shared with the effect frame).
-    const playing = rate > 0 && !stepped
-    const step = mediaStep(el, { at, play, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped })
+    // or a reversed clip plays muted too: its sound is its speed WAV. Above 16x the picture steps without sound.
+    el.muted = previewMuted || step.scrub || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
     // the same source time (a copy has its original's time map), each through its own clock.

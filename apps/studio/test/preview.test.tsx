@@ -571,9 +571,10 @@ describe('Preview', () => {
       expect(v.muted).toBe(true)
     })
 
-    it('playbackRate is the clip rate times the transport rate, capped at 16', async () => {
+    it('playbackRate is the clip rate times the transport rate up to 16; above, the picture steps without sound', async () => {
       withClipB(4)
-      vi.stubGlobal('requestAnimationFrame', () => 1)
+      const frames: FrameRequestCallback[] = []
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
       vi.stubGlobal('cancelAnimationFrame', () => undefined)
       const { container } = render(<Preview />)
       await waitFor(() => expect(videoB(container)).toBeTruthy())
@@ -585,12 +586,31 @@ describe('Preview', () => {
       await waitFor(() => expect(v.playbackRate).toBe(8))
       fireEvent.keyDown(root, { key: 'l' })
       await waitFor(() => expect(v.playbackRate).toBe(16))
-      fireEvent.keyDown(root, { key: 'l' }) // 8x of a 4x clip
-      await new Promise((r) => setTimeout(r, 20))
-      expect(v.playbackRate).toBe(16)
-      // The clip without speed plays at the transport rate.
+      expect(v.muted).toBe(false)
+      fireEvent.keyDown(root, { key: 'l' }) // 8x of a 4x clip: 32x
+      // Chromium plays no faster than 16x: the picture is stepped to the frame under the playhead, paused, muted.
+      await waitFor(() => expect(v.muted).toBe(true))
+      // (jsdom's element never runs, so it is not told to pause; it is never told to play while it steps.)
+      const played = playSpy()
+      // The 8x clock's tick (the ones before were the slower rates').
+      const tick = frames.pop()!
+      frames.length = 0
+      const t0 = performance.now()
+      act(() => void tick(t0))
+      act(() => void frames.shift()!(t0 + 50))
+      // 50 ms at 8x is 12 timeline frames: 48 source frames at 4x. The video shows the frame under the playhead.
+      const ph = useStudio.getState().playhead
+      expect(ph).toBeGreaterThan(150)
+      await waitFor(() => expect(v.currentTime).toBeCloseTo((30 + (ph - 100) * 4) / 30, 3))
+      expect(played.has(v)).toBe(false)
+      // The clip without speed plays at the transport rate, with its sound.
       const a = container.querySelector('video[src^="/media/asset/a"]') as HTMLVideoElement
       expect(a.playbackRate).toBe(8)
+      expect(a.muted).toBe(false)
+      // Back at 16x or less it plays with its sound again.
+      fireEvent.keyDown(root, { key: 'k' })
+      fireEvent.keyDown(root, { key: 'l' })
+      await waitFor(() => expect(v.muted).toBe(false))
     })
 
     it('preservesPitch stays on', async () => {

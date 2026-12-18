@@ -590,7 +590,7 @@ function HostFrame({
     const win = ref.current?.contentWindow
     if (!win || !ready.current || !alive.current || latest.current.retiring) return
     const { layer: l, rate: r, hidden: off, mediaEl: el } = latest.current
-    const playing = r > 0 && !off
+    let playing = r > 0 && !off
     const grade = l.graded ? gradeUniforms(l.values) : undefined
     const meta = { frame: l.clipFrame, time: l.clipFrame / fps, sourceFrame: l.sourceFrame, props: run.map((i) => l.pageProps?.[i] ?? {}) }
     const key = JSON.stringify([meta.frame, meta.sourceFrame, meta.props, grade && [grade.uExposure, grade.uContrast, grade.uSaturation, grade.uTemperature, grade.uVibrance, [...grade.uWashColor], [...grade.uWashAmount], grade.uWashes]])
@@ -613,6 +613,8 @@ function HostFrame({
         { currentTime: cur, paused: c.paused },
         { at: t.at, play: t.play, fps, rate: playing ? r : 0, layerRate: l.type === 'video' ? l.rate : 1, wavBacked: l.type === 'video' && !!l.speed?.wav, stepped: t.stepped },
       )
+      // Above 16x its video steps as a paused one does: a frame at a time, each drawn before the next.
+      if (step.scrub) playing = false
       let seekTo = step.seekTo
       // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame, as the clip's
       // own element does (Media): both show the same source time, each through its own clock.

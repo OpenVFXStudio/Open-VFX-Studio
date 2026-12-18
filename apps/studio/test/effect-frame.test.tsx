@@ -205,6 +205,25 @@ describe('the effect frame', () => {
     expect(last.clock.seek).toBeCloseTo((layerOf(s, 24) as any).mediaSec + SEEK_INTO_FRAME, 9)
   })
 
+  it('above 16x the host video steps: each frame seeked, paused, the next once it is drawn', async () => {
+    // A 4x clip at the transport's 8x: 32x, past what Chromium plays.
+    const s = paged(['effects/x.html'], (c) => Object.assign(c, withSpeed(c, 4, null)))
+    const { frame, posted, rerender } = await mount(layerOf(s, 20), { rate: 8 })
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    const at = (f: number) => (layerOf(s, f) as Extract<PlayerLayer, { type: 'video' }>).mediaSec
+    expect(frames(posted)[0].clock).toEqual({ seek: at(20) + SEEK_INTO_FRAME, rate: 1, play: false })
+    rerender({ layer: layerOf(s, 21), rate: 8 })
+    rerender({ layer: layerOf(s, 22), rate: 8 })
+    expect(frames(posted)).toHaveLength(1)
+    answer(frame, { type: 'ovs:host-drawn', frame: 20, time: 0, picture: { w: 960, h: 540 } })
+    expect(frames(posted).at(-1)).toMatchObject({ frame: 22, clock: { seek: at(22) + SEEK_INTO_FRAME, play: false } })
+    // At 16x it plays again.
+    answer(frame, { type: 'ovs:host-drawn', frame: 22, time: 0, picture: { w: 960, h: 540 } })
+    rerender({ layer: layerOf(s, 23), rate: 4 })
+    expect(frames(posted).at(-1)).toMatchObject({ frame: 23, clock: { play: true } })
+  })
+
   it('image_clip_posts_one_bitmap', async () => {
     const made: { el: unknown; opts: unknown }[] = []
     vi.stubGlobal('createImageBitmap', async (el: unknown, opts: unknown) => {
