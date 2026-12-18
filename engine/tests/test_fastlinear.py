@@ -150,8 +150,84 @@ class LoadTest(unittest.TestCase):
         self.assertIsNone(bias)
 
 
+class Int8Test(unittest.TestCase):
+    """int8 for cards that multiply int8 but not fp8 (RTX 30): made from the same fp8 or bf16 weights at load, with
+    each group of 256 inputs rotated by a Hadamard matrix so a few large values do not crush the rest."""
+
+    def setUp(self) -> None:
+        torch.manual_seed(0)
+
+    def test_hadamard_is_orthonormal(self) -> None:
+        h = fastlinear.hadamard(256)
+        self.assertTrue(torch.allclose(h @ h.t(), torch.eye(256), atol=1e-5))
+
+    def test_int8_matches_bf16_on_cpu_with_outliers(self) -> None:
+        lin = nn.Linear(512, 256)
+        x = torch.randn(64, 512)
+        x[:, 7] *= 40  # an outlier channel, as transformer activations have
+        q = fastlinear.Int8Linear.from_linear(lin)
+        self.assertEqual(q.group, 256)
+        from unittest import mock
+
+        with mock.patch.object(fastlinear.Int8Linear, "_int8_ok", return_value=True):  # the int8 path, on the CPU
+            got = q(x.to(torch.bfloat16))
+        self.assertTrue(q.last_fast)
+        cos, rel = close(got, lin(x))
+        self.assertGreaterEqual(cos, 0.999)
+        self.assertLessEqual(rel, 0.02)  # unrotated it is about 4.5 %: the outlier crushes the other inputs
+
+    def test_an_input_width_256_does_not_divide_is_not_rotated(self) -> None:
+        lin = nn.Linear(96, 32)
+        q = fastlinear.Int8Linear.from_linear(lin)
+        self.assertIsNone(q.group)
+        x = torch.randn(4, 96)
+        cos, _ = close(q(x.to(torch.bfloat16)), lin(x))
+        self.assertGreaterEqual(cos, 0.999)
+
+    def test_layer_takes_fp8_where_the_gpu_multiplies_fp8_else_int8(self) -> None:
+        from unittest import mock
+
+        w = torch.randn(32, 64)
+        scale = w.abs().amax(dim=1) / 448.0
+        w8 = (w / scale[:, None]).to(torch.float8_e4m3fn)
+        with mock.patch.object(fastlinear, "native", side_effect=lambda f: f in ("fp8", "int8")):
+            self.assertIsInstance(fastlinear.layer(w8, scale, None), fastlinear.Fp8Linear)
+        with mock.patch.object(fastlinear, "native", side_effect=lambda f: f == "int8"):
+            self.assertIsInstance(fastlinear.layer(w8, scale, None), fastlinear.Int8Linear)
+        with mock.patch.object(fastlinear, "native", return_value=False):
+            self.assertIsInstance(fastlinear.layer(w8, scale, None), fastlinear.Fp8Linear)
+
+    def test_quantize_auto_takes_int8_without_fp8(self) -> None:
+        from unittest import mock
+
+        m = Model()
+        with mock.patch.object(fastlinear, "native", side_effect=lambda f: f == "int8"):
+            self.assertEqual(fastlinear.quantize(m, "auto"), 6)
+        self.assertIsInstance(m.blocks[0].to_q, fastlinear.Int8Linear)
+
+    def test_quantize_auto_changes_nothing_on_a_gpu_without_either(self) -> None:
+        from unittest import mock
+
+        m = Model()
+        with mock.patch.object(fastlinear, "native", return_value=False):
+            self.assertEqual(fastlinear.quantize(m, "auto"), 0)
+        self.assertIsInstance(m.blocks[0].to_q, nn.Linear)
+
+
 @unittest.skipUnless(GPU, "set OVS_GPU_TESTS=1 on a PC with an idle NVIDIA GPU")
 class GpuTest(unittest.TestCase):
+    def test_int8_native_matches_bf16_within_tolerance(self) -> None:
+        if not fastlinear.native("int8"):
+            self.skipTest("this card has no int8 multiply")
+        torch.manual_seed(0)
+        lin = nn.Linear(5376, 14336).cuda().to(torch.bfloat16)
+        x = torch.randn(512, 5376, device="cuda", dtype=torch.bfloat16)
+        q = fastlinear.Int8Linear.from_linear(lin)
+        cos, rel = close(q(x), lin(x))
+        self.assertGreaterEqual(cos, 0.999)
+        self.assertLessEqual(rel, 0.05)
+        self.assertTrue(q.last_fast, "it multiplied in int8")
+
     def test_fp8_native_matches_bf16_within_tolerance(self) -> None:
         if not fastlinear.native("fp8"):
             self.skipTest("this card has no fp8 multiply")

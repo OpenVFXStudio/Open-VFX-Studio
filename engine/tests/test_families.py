@@ -157,7 +157,7 @@ class StubbedTorchTest(unittest.TestCase):
         sys.modules["diffusers"].UNet2DConditionModel = _Model
         self.spec.module.CLASSES = {"unet": "diffusers:UNet2DConditionModel", "transformer": "diffusers:ZImageTransformer2DModel"}
         fp8 = {"id": "fp8", "precision": "fp8", "format": "safetensors"}
-        with mock.patch.object(families, "_fast_fp8", return_value=False):  # a GPU that cannot multiply fp8
+        with mock.patch.object(families, "_fast_layers", return_value=False):  # a GPU that cannot multiply fp8
             families.load_part(self.spec, "unet", fp8, "unet dir", None)
             families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
             families.load_part(self.spec, "unet", {"id": "bf16", "precision": "bf16", "format": "safetensors"}, "unet dir", None)
@@ -176,7 +176,7 @@ class StubbedTorchTest(unittest.TestCase):
         self.spec.data["parts"]["text_encoder"]["role"] = "encoder"
         fp8 = {"id": "fp8", "precision": "fp8", "format": "safetensors"}
         fast: list = []
-        with mock.patch.object(families, "_fast_fp8", side_effect=lambda model: fast.append(model) or True):
+        with mock.patch.object(families, "_fast_layers", side_effect=lambda model: fast.append(model) or True):
             families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
             families.load_part(self.spec, "text_encoder", fp8, "encoder dir", None)
         self.assertEqual(len(fast), 1, "the denoiser only")
@@ -187,7 +187,7 @@ class StubbedTorchTest(unittest.TestCase):
         _Model.enable_layerwise_casting = lambda self, **kw: casts.append(kw)
         self.addCleanup(delattr, _Model, "enable_layerwise_casting")
         fp8 = {"id": "fp8", "precision": "fp8", "format": "safetensors"}
-        with mock.patch.object(families, "_fast_fp8", return_value=False):
+        with mock.patch.object(families, "_fast_layers", return_value=False):
             families.load_part(self.spec, "transformer", fp8, "transformer dir", None)
         self.assertEqual(len(casts), 1)
 

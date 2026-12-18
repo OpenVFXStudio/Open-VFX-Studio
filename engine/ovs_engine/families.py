@@ -172,14 +172,13 @@ def _class_ref(spec: FamilySpec, part: str) -> tuple[str, str]:
     return library, name
 
 
-def _fast_fp8(model: object) -> bool:
-    """On a GPU that multiplies fp8, turns `model`'s Linears into fp8 layers ([`fastlinear.quantize`]); False (nothing
-    changed) elsewhere. Spec 2026-12-19-model-speed-design.md in ovs-dev."""
+def _fast_layers(model: object) -> bool:
+    """Turns `model`'s Linears into layers the GPU multiplies in: fp8 where it multiplies fp8 (RTX 40, 50), int8 where
+    it multiplies only int8 (RTX 30) ([`fastlinear.quantize`] "auto"); False (nothing changed) elsewhere. Spec
+    2026-12-19-model-speed-design.md in ovs-dev."""
     from ovs_engine import fastlinear
 
-    if not fastlinear.native("fp8"):
-        return False
-    return fastlinear.quantize(model, "fp8") > 0
+    return fastlinear.quantize(model, "auto") > 0
 
 
 def _load_with_torch(spec: FamilySpec, part: str, variant: dict, path: str | None, shared: str | None = None) -> object:
@@ -207,8 +206,8 @@ def _load_with_torch(spec: FamilySpec, part: str, variant: dict, path: str | Non
             **local,
         )
     model = cls.from_pretrained(str(path), torch_dtype=dtype)
-    if _quantised(variant) and info.get("role") == "denoiser" and _fast_fp8(model):
-        return model  # fp8 Linears that multiply in fp8: the denoiser runs every step
+    if _quantised(variant) and info.get("role") == "denoiser" and _fast_layers(model):
+        return model  # Linears the GPU multiplies in fp8 (or int8): the denoiser runs every step
     if _quantised(variant):  # fp8: stored in float8, computed in bfloat16
         if hasattr(model, "enable_layerwise_casting"):
             model.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)

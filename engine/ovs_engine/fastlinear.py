@@ -117,16 +117,119 @@ def _fp8_mm(x: torch.Tensor, weight: torch.Tensor, w_scale: torch.Tensor, out_dt
     return (out * a_scale * w_scale.view(1, -1)).to(out_dtype)
 
 
+INT8_MAX = 127.0
+GROUP = 256  # inputs rotated together
+
+
+def hadamard(n: int) -> torch.Tensor:
+    """The orthonormal Hadamard matrix of size `n` (a power of two), Sylvester's construction."""
+    h = torch.ones(1, 1)
+    while h.shape[0] < n:
+        h = torch.cat([torch.cat([h, h], 1), torch.cat([h, -h], 1)], 0)
+    return h / (n**0.5)
+
+
+def _rotate(x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
+    """`x` (`[..., K]`) with each group of `h`'s size along K multiplied by `h`."""
+    g = h.shape[0]
+    shape = x.shape
+    return (x.reshape(*shape[:-1], shape[-1] // g, g) @ h.to(x.device, x.dtype)).reshape(shape)
+
+
+class Int8Linear(nn.Module):
+    """A Linear with int8 weights and a scale per output row, its inputs rotated in groups of [`GROUP`] (the weights
+    were rotated the same way, so the product is unchanged) and quantized per row on the fly. Multiplies in int8 with
+    `torch._int_mm` on a GPU that can (RTX 30 and newer); elsewhere unpacks to bfloat16."""
+
+    def __init__(self, weight: torch.Tensor, scale: torch.Tensor, bias: torch.Tensor | None, group: int | None,
+                 compute_dtype: torch.dtype = torch.bfloat16) -> None:
+        super().__init__()
+        self.out_features, self.in_features = weight.shape
+        self.group = group
+        self.compute_dtype = compute_dtype
+        self.register_buffer("weight", weight)
+        self.register_buffer("scale", scale.float().reshape(-1))
+        self.register_buffer("bias", None if bias is None else bias.to(compute_dtype))
+        self.register_buffer("h", hadamard(group) if group else None)
+        self.last_fast = False
+
+    @classmethod
+    def from_weight(cls, w: torch.Tensor, bias: torch.Tensor | None,
+                    compute_dtype: torch.dtype = torch.bfloat16) -> "Int8Linear":
+        """From a full-precision weight `[out, in]` (a bf16 Linear's, or an fp8 one unpacked)."""
+        w = w.detach().float()
+        group = GROUP if w.shape[1] % GROUP == 0 else None
+        if group:
+            w = _rotate(w, hadamard(group))
+        scale = (w.abs().amax(dim=1) / INT8_MAX).clamp(min=1e-12)
+        weight = torch.round(w / scale[:, None]).clamp(-INT8_MAX, INT8_MAX).to(torch.int8)
+        return cls(weight, scale, None if bias is None else bias.detach(), group, compute_dtype)
+
+    @classmethod
+    def from_linear(cls, linear: nn.Linear, compute_dtype: torch.dtype = torch.bfloat16) -> "Int8Linear":
+        return cls.from_weight(linear.weight, linear.bias, compute_dtype)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        lead = x.shape[:-1]
+        x2 = x.reshape(-1, self.in_features).to(self.compute_dtype)
+        if self.h is not None:
+            x2 = _rotate(x2, self.h)
+        if self._int8_ok(x2):
+            a_scale = (x2.abs().amax(dim=1, keepdim=True).float() / INT8_MAX).clamp(min=1e-12)
+            a8 = torch.round(x2.float() / a_scale).clamp(-INT8_MAX, INT8_MAX).to(torch.int8)
+            out = _int_mm(a8, self.weight.t())
+            out = (out.float() * a_scale * self.scale.view(1, -1)).to(self.compute_dtype)
+            self.last_fast = True
+        else:
+            w = (self.weight.float() * self.scale[:, None]).to(self.compute_dtype).to(x2.device)
+            out = F.linear(x2, w)
+            self.last_fast = False
+        if self.bias is not None:
+            out = out + self.bias.to(out.device)
+        return out.reshape(*lead, self.out_features)
+
+    def _int8_ok(self, x2: torch.Tensor) -> bool:
+        """Whether this call multiplies in int8: a GPU that can, and what torch._int_mm takes (more than 16 rows, both
+        widths multiples of 8; [`shape_ok`] asks 16)."""
+        return x2.is_cuda and x2.shape[0] > 16 and shape_ok(self.in_features, self.out_features) and native("int8")
+
+    def extra_repr(self) -> str:
+        return f"in_features={self.in_features}, out_features={self.out_features}, int8, group={self.group}"
+
+
+def _int_mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """int8 × int8 → int32: torch._int_mm on the GPU, an exact float64 product elsewhere (tests on a CPU)."""
+    if a.is_cuda:
+        return torch._int_mm(a, b)
+    return (a.double() @ b.double()).to(torch.int32)
+
+
+def layer(weight_fp8: torch.Tensor, scale: torch.Tensor, bias: torch.Tensor | None) -> nn.Module:
+    """The fast layer for an fp8 checkpoint's Linear on this PC: fp8 where the GPU multiplies fp8, int8 (made from the
+    same weights) where it multiplies only int8, else fp8 unpacked per call."""
+    if not native("fp8") and native("int8"):
+        s = scale.float().reshape(-1)
+        w = weight_fp8.float() * (s[:, None] if s.numel() > 1 else s)
+        return Int8Linear.from_weight(w, bias)
+    return Fp8Linear(weight_fp8, scale, bias)
+
+
 def quantize(module: nn.Module, fmt: str, skip: tuple[str, ...] = SKIP) -> int:
-    """Replaces `module`'s Linear layers (but those whose name holds one of `skip`) with `fmt` layers; the count."""
-    if fmt != "fp8":
+    """Replaces `module`'s Linear layers (but those whose name holds one of `skip`) with `fmt` layers ("fp8", "int8",
+    or "auto": fp8 where the GPU multiplies fp8, else int8 where it multiplies int8, else none); the count."""
+    if fmt == "auto":
+        fmt = "fp8" if native("fp8") else "int8" if native("int8") else ""
+        if not fmt:
+            return 0
+    make = {"fp8": Fp8Linear.from_linear, "int8": Int8Linear.from_linear}.get(fmt)
+    if make is None:
         raise ValueError(f"no fast layer for {fmt!r}")
     done = 0
     for name, parent in list(module.named_modules()):
         for child_name, child in list(parent.named_children()):
             full = f"{name}.{child_name}" if name else child_name
             if isinstance(child, nn.Linear) and not any(s in full for s in skip):
-                setattr(parent, child_name, Fp8Linear.from_linear(child))
+                setattr(parent, child_name, make(child))
                 done += 1
     return done
 
