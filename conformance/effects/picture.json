@@ -1,0 +1,56 @@
+[
+  {
+    "name": "the same shape fills the frame",
+    "picture": [1920, 1080],
+    "frame": [1920, 1080],
+    "rect": [0, 0, 1920, 1080]
+  },
+  {
+    "name": "a smaller picture of the same shape fills the frame",
+    "picture": [320, 180],
+    "frame": [1920, 1080],
+    "rect": [0, 0, 1920, 1080]
+  },
+  {
+    "name": "a portrait picture in a landscape frame",
+    "picture": [1080, 1920],
+    "frame": [1920, 1080],
+    "rect": [656, 0, 608, 1080]
+  },
+  {
+    "name": "a landscape picture in a portrait frame",
+    "picture": [1920, 1080],
+    "frame": [1080, 1920],
+    "rect": [0, 656, 1080, 608]
+  },
+  {
+    "name": "4:3 in 16:9",
+    "picture": [640, 480],
+    "frame": [1920, 1080],
+    "rect": [240, 0, 1440, 1080]
+  },
+  {
+    "name": "one column short: the width rounds down, the margin to the left rounds to none",
+    "picture": [1919, 1080],
+    "frame": [1920, 1080],
+    "rect": [0, 0, 1919, 1080]
+  },
+  {
+    "name": "an odd margin: the left one is the smaller",
+    "picture": [10, 16],
+    "frame": [640, 360],
+    "rect": [207, 0, 225, 360]
+  },
+  {
+    "name": "a portrait picture drawn smaller than the project (an odd width)",
+    "picture": [1080, 1920],
+    "frame": [427, 240],
+    "rect": [146, 0, 135, 240]
+  },
+  {
+    "name": "an odd fitted width at an odd place",
+    "picture": [90, 160],
+    "frame": [320, 180],
+    "rect": [109, 0, 101, 180]
+  }
+]

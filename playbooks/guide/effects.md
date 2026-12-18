@@ -83,7 +83,8 @@ void main() {
   out** (a `#version` line is refused, and declaring one of these names again does not compile):
   `#version 300 es`, `precision highp float;` (and `int`, `sampler2D`), `uniform sampler2D ovs_input;` (the picture),
   `uniform vec2 ovs_size;` (its size in pixels), `uniform float ovs_scale;` (pixels here per pixel of the project: see
-  below), `uniform float ovs_time;` (seconds from the clip's first frame),
+  below), `uniform vec4 ovs_picture;` (where the clip's own picture lies in the frame: see below),
+  `uniform float ovs_time;` (seconds from the clip's first frame),
   `uniform float ovs_frame;` (frames from the clip's first frame), `in vec2 ovs_uv;` (where this pixel is: (0, 0) is
   the top left, (1, 1) the bottom right), `out vec4 ovs_color;`, and one uniform per setting: a number is a `float`,
   a toggle a `bool`, a colour a `vec3` (each part 0 to 1), a choice an `int` (the index of the option).
@@ -97,6 +98,12 @@ void main() {
   in `ovs_uv` (the built-in `chromatic-aberration` does). Only a page that reads `ovs_scale`, or never works in
   pixels (no `ovs_size`, `texelFetch`, `textureSize`, `gl_FragCoord` or canvas drawing), is drawn smaller; any other
   page is drawn at the project's size, so it looks as it always did (the render is slower).
+- **The picture may not fill the frame.** A clip of another shape than the project (a portrait clip in a landscape
+  project, a 4:3 one in 16:9) lies in the middle of the frame with transparent margins around it. `ovs_picture` says
+  where: x, y, width and height in `ovs_uv` ((0, 0, 1, 1) when it fills the frame). An effect that works by place in
+  the picture (a vignette, an edge glow, a frame around it) reads it, so it follows the picture and not the frame:
+  `vec2 p = (ovs_uv - ovs_picture.xy) / ovs_picture.zw;` is (0, 0) at the picture's top left and (1, 1) at its bottom
+  right (the built-in `vignette` does). The preview and the render give the same numbers.
 
 ## The free form
 
@@ -123,7 +130,8 @@ ovs.onFrame(() => {
   `ovs.output` is the canvas OVS reads back, at the project's size (or smaller, for a page that reads `ovs.scale`: see
   the shader form) (2D, or WebGL with `preserveDrawingBuffer: true`); `ovs.props` the settings at this frame (keys
   worked out, defaults filled in); `ovs.frame` and `ovs.time` count from the clip's first frame; `ovs.sourceFrame` is
-  the clip's key time there (a frame of its footage). The animation kit of HTML scenes is there too
+  the clip's key time there (a frame of its footage); `ovs.picture` is where the clip's own picture lies in
+  `ovs.output` (`{x, y, w, h}` in its pixels; the whole canvas when the picture fills the frame). The animation kit of HTML scenes is there too
   (`get_guide("animation-kit")`), and `ovs.hold()` for something that loads (`get_guide("scenes-html")`).
 - **Draw in `ovs.onFrame`.** OVS jumps the page's clock straight to each frame it needs (the render may start in the
   middle of a clip), and timers run up to that time first: a short `setInterval` with a long jump can fire more than
@@ -157,7 +165,7 @@ again.
 ## Examples
 
 The built-in pages are short, commented shader-form pages: read them with `list_effects({name: "builtin:vignette"})`
-(darkens the corners; a colour setting as `vec3`), `builtin:glitch` (bands shoved sideways, re-rolled `speed` times a
+(darkens the picture's corners, following `ovs_picture`; a colour setting as `vec3`), `builtin:glitch` (bands shoved sideways, re-rolled `speed` times a
 second), `builtin:chromatic-aberration` (red and blue pulled apart along an angle, using `ovs_size`) and
 `builtin:film-grain` (noise new on every frame, a toggle as `bool`). To change a built-in for this project, `add_effect`
 it (it is copied to `effects/`), then `write_effect` that path.

@@ -1,6 +1,7 @@
 //! One effect host page for one chain (stage 3 Task 7): opened in the render's browser, fed in lock-step over the
-//! pump's WebSocket (per frame a text header `{"f","t","sf","props"}`, then `W·H·4` bytes of RGBA, rows top-down; the
-//! host answers the same size, or `{"error","effect"}` with `effect` the chain index or null for the host itself).
+//! pump's WebSocket (per frame a text header `{"f","t","sf","props","pic"}`, `pic` where the clip's picture lies in the
+//! frame, then `W·H·4` bytes of RGBA, rows top-down; the host answers the same size, or `{"error","effect"}` with
+//! `effect` the chain index or null for the host itself).
 //!
 //! Errors name the effect (its project path) and the frame. The host has its own timeouts (a page that does not load
 //! or answer a frame within the hold timeout and min(5 s, hold) more has failed); the worker waits a little longer for
@@ -537,8 +538,11 @@ impl EffectWorker {
                 meta.frame
             )));
         }
-        let header =
+        let mut header =
             json!({"f": meta.frame, "t": meta.time, "sf": meta.source_frame, "props": meta.props});
+        if let Some(pic) = meta.picture {
+            header["pic"] = json!(pic);
+        }
         let pixels = Bytes::copy_from_slice(rgba);
         let frame = Some(meta.frame);
         let Some(socket) = self.socket.as_mut() else {

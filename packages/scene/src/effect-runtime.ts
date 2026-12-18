@@ -3,7 +3,8 @@
 // - `ovs.input` the clip's picture at the current frame (an ImageBitmap: drawable by canvas and WebGL),
 //   `ovs.output` the `w×h` canvas the host reads back, `ovs.props` the settings at the frame (keys worked out,
 //   defaults filled in), `ovs.frame`, `ovs.time`, `ovs.sourceFrame` (the clip's key time), `ovs.scale` (drawn pixels
-//   per project pixel), and the kit, `onFrame` and `hold` of the scene runtime;
+//   per project pixel), `ovs.picture` (where the clip's own picture lies in `ovs.output`, in its pixels), and the kit,
+//   `onFrame` and `hold` of the scene runtime;
 // - `ovs.shader({glsl})` for the shader form: the page hands its GLSL to the host, which runs it as a program in its
 //   own WebGL2 context with `shaderPrelude` put first, and draws nothing itself.
 // A page is a pure function of (input, props, frame): the clock jumps to each frame the host asks for, and
@@ -11,7 +12,7 @@
 // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Calls made in this plan": What a page gets, Shader
 // contract, Host structure; Task 5).
 import { installHtmlRuntime } from './html-runtime'
-import { effectError, type EffectFrameIn, type EffectInit, type PageToHost } from './effect-protocol'
+import { effectError, type EffectFrameIn, type EffectInit, type PageToHost, type PictureRect } from './effect-protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any
@@ -46,9 +47,15 @@ const close = (b: unknown) => {
   }
 }
 
+/** A picture rect of finite numbers with a size (anything else: the page is told the whole output). */
+const wholeRect = (r: unknown): r is PictureRect => {
+  const p = r as Partial<PictureRect> | null
+  return !!p && [p.x, p.y, p.w, p.h].every((n) => typeof n === 'number' && Number.isFinite(n)) && p.w! > 0 && p.h! > 0
+}
+
 const NO_VERSION =
   'leave #version out of the GLSL given to ovs.shader: OVS puts #version 300 es, precision highp float, ovs_input, ' +
-  'ovs_size, ovs_scale, ovs_time, ovs_frame, ovs_uv, ovs_color and one uniform per setting before it'
+  'ovs_size, ovs_scale, ovs_picture, ovs_time, ovs_frame, ovs_uv, ovs_color and one uniform per setting before it'
 
 export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {}): void {
   // Once per page.
@@ -86,6 +93,8 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
   let sourceFrame = 0
   /** Drawn pixels per project pixel (fx-init's `scale`): a length in project pixels is `n * ovs.scale` pixels here. */
   let scale = 1
+  /** Where the clip's own picture lies in `ovs.output` (the frame's `picture`; the whole output when it gives none). */
+  let picture: PictureRect | null = null
   Object.defineProperties(ovs, {
     input: { get: () => input, enumerable: true },
     output: { value: output, enumerable: true },
@@ -93,6 +102,7 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
     time: { get: () => time ?? ovs.frame / ovs.fps, enumerable: true },
     sourceFrame: { get: () => sourceFrame, enumerable: true },
     scale: { get: () => scale, enumerable: true },
+    picture: { get: () => (picture ? { ...picture } : { x: 0, y: 0, w: output.width, h: output.height }), enumerable: true },
   })
 
   // ---- the shader form -------------------------------------------------------------------------------------
@@ -141,6 +151,7 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
     props = m.props ?? {}
     time = m.time
     sourceFrame = m.sourceFrame
+    picture = wholeRect(m.picture) ? m.picture : null
     drawing = m.frame
     frameError = null
     try {

@@ -1,5 +1,7 @@
 // The effect host (stage 3): the OVS-made page that runs one clip's chain of effect pages. It owns one WebGL2 context,
-// fits the clip's picture into the project frame (contain, centred, transparent around), runs every shader-form effect
+// fits the clip's picture into the project frame (contain, centred, transparent around: `pictureRect`, as the render's
+// pump; the pump's own pixels come fitted, with the rect in their header) and tells every page where it lies
+// (`ovs_picture`, `ovs.picture`), runs every shader-form effect
 // as a program in that context (`shaderPrelude` first), every free-form effect in its own child iframe that trades
 // ImageBitmaps by postMessage, then an optional grade pass (the studio's grade.frag: colour block and washes), and
 // gives the result back: over the render's WebSocket (`input: 'socket'`, `gl.readPixels`) or on its own canvas in the
@@ -15,6 +17,7 @@
 //
 // The WebGL side (`Painter`, `createGlPainter`) is in effect-gl.ts.
 import {
+  pictureRect,
   uniformValues,
   type EffectFrameIn,
   type HostConfig,
@@ -24,12 +27,13 @@ import {
   type HostGrade,
   type HostInit,
   type HostReady,
+  type PictureRect,
   type SettingSpec,
   type SocketError,
 } from './effect-protocol'
 import { createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
 
-export { fitRect, pageLog, createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
+export { pageLog, createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any
@@ -73,13 +77,17 @@ export function nextWanted<T>(inflight: T | null, wanted: readonly T[]): { start
 }
 
 export type HeaderRead =
-  | { ok: true; frame: number; time: number; sourceFrame: number; props: Record<string, unknown>[] }
+  | { ok: true; frame: number; time: number; sourceFrame: number; props: Record<string, unknown>[]; picture?: PictureRect }
   | { ok: false; error: string }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** The pump's text message before a frame's pixels (`SocketHeader`), with one props object per effect, by index. */
-export function readSocketHeader(text: string, effects: number): HeaderRead {
+/**
+ * The pump's text message before a frame's pixels (`SocketHeader`), with one props object per effect, by index. Given
+ * the frame's size (`w×h`), `picture` is where the clip's picture lies in it (`pic`: whole pixels inside the frame),
+ * the whole frame when the header has none.
+ */
+export function readSocketHeader(text: string, effects: number, w?: number, h?: number): HeaderRead {
   let v: unknown
   try {
     v = JSON.parse(text)
@@ -95,7 +103,19 @@ export function readSocketHeader(text: string, effects: number): HeaderRead {
   }
   const given = v.props as Record<string, unknown>[]
   const props = Array.from({ length: effects }, (_, i) => given[i] ?? {})
-  return { ok: true, frame: v.f as number, time: v.t as number, sourceFrame: v.sf as number, props }
+  let picture: PictureRect | undefined
+  if (w !== undefined && h !== undefined) {
+    picture = { x: 0, y: 0, w, h }
+    if (v.pic !== undefined) {
+      const p = v.pic
+      const whole = Array.isArray(p) && p.length === 4 && p.every((n) => Number.isInteger(n) && n >= 0)
+      if (!whole || !(p[2] > 0 && p[3] > 0 && p[0] + p[2] <= w && p[1] + p[3] <= h)) {
+        return { ok: false, error: `the frame header's "pic" is [x, y, width, height] in whole pixels inside the ${w}×${h} frame` }
+      }
+      picture = { x: p[0], y: p[1], w: p[2], h: p[3] }
+    }
+  }
+  return { ok: true, frame: v.f as number, time: v.t as number, sourceFrame: v.sf as number, props, ...(picture ? { picture } : {}) }
 }
 
 const messageOf = (e: unknown): string =>
@@ -352,7 +372,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
   // A free-form step goes through 8-bit bitmaps and the page's own canvas (premultiplied inside a 2D one): where the
   // picture is see-through it may land up to one visible level off, in the render too. Only chains of shader-form
   // effects are byte-exact (ruling, Task 6 review).
-  const freeStep = async (page: Page, p: Painter, meta: Meta): Promise<string | null> => {
+  const freeStep = async (page: Page, p: Painter, meta: Meta, picture: PictureRect): Promise<string | null> => {
     if (page.busy) return `the effect page is still drawing frame ${page.busy.frame}`
     const input = await p.toBitmap()
     const target = page.win
@@ -376,6 +396,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
         time: meta.time,
         sourceFrame: meta.sourceFrame,
         props: meta.props[page.index] ?? {},
+        picture,
         input,
       }
       target.postMessage(msg, '*', [input])
@@ -393,13 +414,15 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
       const bad = pages.find((pg) => pg.form === 'failed')
       if (bad) return { effect: bad.index, message: bad.failure ?? 'the effect failed' }
     }
-    p.load(source)
+    // Where the clip's picture lies: as the pump fitted it (its header says), or fitted here the same way.
+    const picture = source.kind === 'bytes' ? (source.picture ?? { x: 0, y: 0, w: W, h: H }) : pictureRect(source, W, H)
+    p.load(source, picture)
     for (const s of planChain(pages.map((pg) => pg.form))) {
       const page = pages[s.index]!
       if (s.kind === 'shader') {
         p.shader(s.index, uniformValues(page.specs, meta.props[s.index] ?? {}), meta)
       } else {
-        const err = await freeStep(page, p, meta)
+        const err = await freeStep(page, p, meta, picture)
         if (painter !== p || p.lost()) return LOST
         if (err !== null && !studio) return { effect: s.index, message: page.failure ?? err }
       }
@@ -462,7 +485,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
     let queue = Promise.resolve()
     sock.onmessage = (e: MessageEvent) => {
       if (typeof e.data === 'string') {
-        header = readSocketHeader(e.data, pages.length)
+        header = readSocketHeader(e.data, pages.length, W, H)
         return
       }
       const h = header
@@ -474,7 +497,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
         if (!h.ok) return refuse(null, h.error)
         if (bytes.length !== W * H * 4) return refuse(null, `a frame is ${W * H * 4} bytes (${W}×${H} RGBA); this one was ${bytes.length}`)
         const meta: Meta = { frame: h.frame, time: h.time, sourceFrame: h.sourceFrame, props: h.props }
-        const r = await draw(meta, () => ({ kind: 'bytes', data: bytes, w: W, h: H }))
+        const r = await draw(meta, () => ({ kind: 'bytes', data: bytes, w: W, h: H, picture: h.picture }))
         if (disposed) return
         if (r.ok === true) sock.send(out!)
         else if (r.ok === false) refuse(r.effect, r.message)

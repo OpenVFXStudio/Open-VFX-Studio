@@ -7,7 +7,6 @@ import { JSDOM } from 'jsdom'
 import {
   configProblem,
   effectHostMain,
-  fitRect,
   gradeOf,
   nextWanted,
   pageLog,
@@ -17,22 +16,11 @@ import {
   type Painter,
   type Source,
 } from '../src/effect-host'
-import { shaderPrelude, type HostConfig, type SettingSpec } from '../src/effect-protocol'
+import { pictureRect, shaderPrelude, type HostConfig, type PictureRect, type SettingSpec } from '../src/effect-protocol'
 
 type W = any
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-describe('fitRect', () => {
-  it('fits a portrait picture into a landscape frame: the centred 607.5×1080 box', () => {
-    expect(fitRect({ w: 1080, h: 1920 }, 1920, 1080)).toEqual({ x: 656.25, y: 0, w: 607.5, h: 1080 })
-  })
-
-  it('fills the frame with a picture of its size, and letterboxes a wide one', () => {
-    expect(fitRect({ w: 1920, h: 1080 }, 1920, 1080)).toEqual({ x: 0, y: 0, w: 1920, h: 1080 })
-    expect(fitRect({ w: 1000, h: 250 }, 400, 400)).toEqual({ x: 0, y: 150, w: 400, h: 100 })
-  })
-})
 
 describe('planChain', () => {
   it('keeps list order across shader and free-form effects, and leaves out failed ones', () => {
@@ -68,6 +56,15 @@ describe('readSocketHeader', () => {
       expect(readSocketHeader(text, 1).ok, text).toBe(false)
     }
   })
+
+  it("reads where the clip's picture lies in the frame (pic: x, y, w, h in pixels), the whole frame without it", () => {
+    const h = readSocketHeader(JSON.stringify({ f: 1, t: 0, sf: 0, props: [], pic: [109, 0, 101, 180] }), 1, 320, 180)
+    expect(h).toMatchObject({ ok: true, picture: { x: 109, y: 0, w: 101, h: 180 } })
+    expect(readSocketHeader(JSON.stringify({ f: 1, t: 0, sf: 0, props: [] }), 1, 320, 180)).toMatchObject({ ok: true, picture: { x: 0, y: 0, w: 320, h: 180 } })
+    for (const pic of [[0, 0, 321, 180], [1, 0, 320, 180], [0, 0, 0, 180], [0.5, 0, 10, 10], [0, 0, 10], 'x']) {
+      expect(readSocketHeader(JSON.stringify({ f: 1, t: 0, sf: 0, props: [], pic }), 1, 320, 180).ok, JSON.stringify(pic)).toBe(false)
+    }
+  })
 })
 
 describe('pageLog', () => {
@@ -88,8 +85,9 @@ type Op = unknown[]
 function fakePainter(ops: Op[], name = 'p') {
   let lost = false
   let n = 0
-  const p: Painter & { lose(): void; shaders: Map<number, string> } = {
+  const p: Painter & { lose(): void; shaders: Map<number, string>; pictures: PictureRect[] } = {
     shaders: new Map(),
+    pictures: [],
     addShader(index, glsl) {
       ops.push([name, 'addShader', index])
       if (glsl.includes('BROKEN')) return 'ERROR: 0:1: broken'
@@ -100,8 +98,9 @@ function fakePainter(ops: Op[], name = 'p') {
       ops.push([name, 'setGrade', frag])
       return null
     },
-    load(source: Source) {
+    load(source: Source, picture: PictureRect) {
       ops.push([name, 'load', source.kind, source.w, source.h])
+      p.pictures.push(picture)
     },
     shader(index, uniforms) {
       ops.push([name, 'shader', index, Object.fromEntries(uniforms.map((u) => [u.name, u.value]))])
@@ -342,7 +341,8 @@ describe('studio mode', () => {
     h.post('parent', hostFrame(3, { bitmap: picture }))
     await h.until(() => h.toPage[1]!.some((m) => m.data.type === 'ovs:fx-frame'))
     const sent = h.toPage[1]!.find((m) => m.data.type === 'ovs:fx-frame')!
-    expect(sent.data).toEqual({ type: 'ovs:fx-frame', index: 1, frame: 3, time: 0.3, sourceFrame: 3, props: { b: 3 }, input: expect.anything() })
+    // The picture fills the 8×4 frame: the page is told so in its own pixels.
+    expect(sent.data).toEqual({ type: 'ovs:fx-frame', index: 1, frame: 3, time: 0.3, sourceFrame: 3, props: { b: 3 }, picture: { x: 0, y: 0, w: 8, h: 4 }, input: expect.anything() })
     expect(sent.transfer).toEqual([sent.data.input])
     const out = bmp('out')
     h.post(1, { type: 'ovs:fx-drawn', index: 1, frame: 3, output: out })
@@ -509,12 +509,26 @@ describe('socket mode', () => {
     expect([sent.frame, sent.time, sent.sourceFrame, sent.props]).toEqual([5, 0.5, 2.5, { b: 2 }])
     expect(h.ops).toContainEqual(['p0', 'shader', 0, { a: 1 }])
     expect(h.ops).toContainEqual(['p0', 'load', 'bytes', 8, 4])
+    // No pic in the header: the picture is the whole frame.
+    expect(h.painters[0]!.pictures).toEqual([{ x: 0, y: 0, w: 8, h: 4 }])
     h.post(1, { type: 'ovs:fx-drawn', index: 1, frame: 5, output: bmp('o') })
     await h.until(() => ws.sent.length > 0)
     const reply = ws.sent[0] as Uint8Array
     expect(reply).toBeInstanceOf(Uint8Array)
     expect([reply.length, reply[0]]).toEqual([8 * 4 * 4, 7])
     expect(h.toParent).toEqual([])
+  })
+
+  it("hands the painter and every free-form page where the clip's picture lies (the header's pic)", async () => {
+    const h = await ready([{ url: 'u0', specs: [num('a')] }, { url: 'u1', specs: [num('b')] }])
+    h.post(0, { type: 'ovs:fx-shader', index: 0, glsl: GLSL })
+    h.post(1, { type: 'ovs:fx-ready', index: 1 })
+    await h.until(() => FakeSocket.last !== null)
+    const ws = FakeSocket.last!
+    ws.frame({ f: 5, t: 0.5, sf: 2.5, props: [{}, {}], pic: [3, 0, 2, 4] }, new Uint8Array(8 * 4 * 4))
+    await h.until(() => h.toPage[1]!.some((m) => m.data.type === 'ovs:fx-frame'))
+    expect(h.painters[0]!.pictures).toEqual([{ x: 3, y: 0, w: 2, h: 4 }])
+    expect(h.toPage[1]!.find((m) => m.data.type === 'ovs:fx-frame')!.data.picture).toEqual({ x: 3, y: 0, w: 2, h: 4 })
   })
 
   it('answers an effect error with its text naming the effect (strict: no pixels)', async () => {
@@ -633,6 +647,9 @@ describe('video mode', () => {
     // The video's own time comes back with the frame: the studio keeps the video to its clock with it.
     expect(h.of('ovs:host-drawn')).toEqual([{ type: 'ovs:host-drawn', frame: 5, time: 0.5, picture: { w: 1080, h: 1920 }, mediaTime: 0.5 }])
     expect(h.ops).toContainEqual(['p0', 'load', 'video', 1080, 1920])
+    // Fitted into the 8×4 frame as the render's pump fits it: the pages get the same rect.
+    expect(h.painters[0]!.pictures.at(-1)).toEqual(pictureRect({ w: 1080, h: 1920 }, 8, 4))
+    expect(h.painters[0]!.pictures.at(-1)).toEqual({ x: 3, y: 0, w: 2, h: 4 })
   })
 
   it("a playing video's drawn frames say where the video is (a video that started late is behind its clock)", async () => {

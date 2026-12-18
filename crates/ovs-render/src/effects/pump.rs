@@ -555,17 +555,26 @@ async fn probe_file(file: &str) -> Result<(u32, u32, bool), RenderError> {
     Ok(if turned { (h, w, alpha) } else { (w, h, alpha) })
 }
 
-/// Whether a `pw`×`ph` picture fitted inside `w`×`h` (as `scale=…:force_original_aspect_ratio=decrease` rounds it)
-/// leaves part of the frame uncovered.
-pub(crate) fn leaves_margins((pw, ph): (u32, u32), w: u32, h: u32) -> bool {
-    let (pw, ph, w, h) = (
+/// Where a `pw`×`ph` picture lands in a `w`×`h` frame, `[x, y, width, height]` in the frame's pixels: fitted whole and
+/// centred as the pump's `scale=…:force_original_aspect_ratio=decrease,pad=…:(ow-iw)/2:(oh-ih)/2` puts it (each side
+/// rounded to the nearest pixel, never past the frame; the margin before it rounded down). The preview's host fits a
+/// picture the same way (`pictureRect` in `@ovs/scene`), and pages get it as `ovs_picture` (`ovs.picture`); both
+/// follow `conformance/effects/picture.json`.
+pub fn picture_rect((pw, ph): (u32, u32), w: u32, h: u32) -> [u32; 4] {
+    let (pw, ph, w64, h64) = (
         u64::from(pw.max(1)),
         u64::from(ph.max(1)),
         u64::from(w),
         u64::from(h),
     );
-    let fit_w = ((h * pw + ph / 2) / ph).min(w);
-    let fit_h = ((w * ph + pw / 2) / pw).min(h);
+    let fit_w = ((h64 * pw + ph / 2) / ph).min(w64) as u32;
+    let fit_h = ((w64 * ph + pw / 2) / pw).min(h64) as u32;
+    [(w - fit_w) / 2, (h - fit_h) / 2, fit_w, fit_h]
+}
+
+/// Whether a `pw`×`ph` picture fitted inside `w`×`h` ([`picture_rect`]) leaves part of the frame uncovered.
+pub(crate) fn leaves_margins(picture: (u32, u32), w: u32, h: u32) -> bool {
+    let [_, _, fit_w, fit_h] = picture_rect(picture, w, h);
     fit_w < w || fit_h < h
 }
 
@@ -1107,6 +1116,12 @@ async fn pump(
     let mut enc = spawn(&ffmpeg, &enc_args, Stdio::piped(), Stdio::null())?;
     let enc_err = stderr_of(&mut enc);
     let k = workers.len();
+    // Where the clip's own picture lies in the frame (as the `scale`/`pad` above put it): the pages' `ovs_picture`.
+    let picture = Some(picture_rect(
+        (plan.picture.0 as u32, plan.picture.1 as u32),
+        w,
+        h,
+    ));
 
     // Frames from the decoder, a few ahead of the pages.
     let (tx, mut decoded) = mpsc::channel::<Vec<u8>>(k);
@@ -1153,7 +1168,15 @@ async fn pump(
                 }
             }
             let metas: Vec<FrameMeta> = (0..batch)
-                .map(|j| frame_meta(l, req.clip_start, req.span.0 + (done + j) as i64, fps))
+                .map(|j| {
+                    frame_meta(
+                        l,
+                        req.clip_start,
+                        req.span.0 + (done + j) as i64,
+                        fps,
+                        picture,
+                    )
+                })
                 .collect();
             let draws = workers
                 .iter_mut()
@@ -1222,14 +1245,21 @@ enum Stop {
     Encoder,
 }
 
-/// The values a page gets on clip frame `c` (timeline frame `clip_start + c`).
-fn frame_meta(l: &Layer, clip_start: i64, c: i64, fps: f64) -> FrameMeta {
+/// The values a page gets on clip frame `c` (timeline frame `clip_start + c`), the picture at `picture` in the frame.
+fn frame_meta(
+    l: &Layer,
+    clip_start: i64,
+    c: i64,
+    fps: f64,
+    picture: Option<[u32; 4]>,
+) -> FrameMeta {
     let t = (clip_start + c) as f64;
     FrameMeta {
         frame: c,
         time: c as f64 / fps,
         source_frame: layer_key_time(l, t),
         props: page_props_at_layer(l, t),
+        picture,
     }
 }
 

@@ -103,6 +103,22 @@ describe('a free-form page', () => {
     expect([p.w.ovs.output.width, p.w.ovs.output.height, p.w.ovs.scale]).toEqual([32, 16, 0.5])
   })
 
+  it("knows where the clip's picture lies in ovs.output (its pixels), the whole output until a frame says", async () => {
+    const p = page('window.seen = []; ovs.onFrame(() => seen.push({ ...ovs.picture }))')
+    p.post(init(0, 32, 16))
+    await p.until(() => p.of('ovs:fx-ready').length > 0)
+    expect({ ...p.w.ovs.picture }).toEqual({ x: 0, y: 0, w: 32, h: 16 })
+    p.post(frameMsg(0, 1, { picture: { x: 13, y: 0, w: 6, h: 16 } }))
+    await p.until(() => p.of('ovs:fx-drawn').length > 0)
+    // A frame from an older host says nothing: the whole output.
+    p.post(frameMsg(0, 2))
+    await p.until(() => p.of('ovs:fx-drawn').length > 1)
+    expect(p.w.seen).toEqual([
+      { x: 13, y: 0, w: 6, h: 16 },
+      { x: 0, y: 0, w: 32, h: 16 },
+    ])
+  })
+
   it('runs onFrame once per frame with the frame, time, props and input set, then sends its output', async () => {
     const p = page(`
       window.log = []
@@ -324,6 +340,7 @@ describe('the protocol helpers', () => {
         'uniform sampler2D ovs_input;',
         'uniform vec2 ovs_size;',
         'uniform float ovs_scale;',
+        'uniform vec4 ovs_picture;',
         'uniform float ovs_time;',
         'uniform float ovs_frame;',
         'in vec2 ovs_uv;',
@@ -335,7 +352,7 @@ describe('the protocol helpers', () => {
         '',
       ].join('\n'),
     )
-    expect(shaderPrelude([]).split('\n')).toHaveLength(12)
+    expect(shaderPrelude([]).split('\n')).toHaveLength(13)
   })
 
   it('uniformValues reads the props, and the defaults where a prop is missing or of another kind', () => {

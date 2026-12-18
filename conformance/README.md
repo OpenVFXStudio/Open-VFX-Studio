@@ -16,6 +16,8 @@ conformance/
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
   effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;
                                                          TS packages/scene/src/effect-header.ts, Rust effect_page.rs)
+  effects/picture.json where a clip's picture lies in its effect frame -> pictureRect / picture_rect (ovs_picture;
+                                                         TS effect-protocol.ts, Rust effects/pump.rs; ffmpeg checked)
 ```
 
 Every file is a JSON array of cases. A case's `name` is unique within its folder. Files are committed and are the

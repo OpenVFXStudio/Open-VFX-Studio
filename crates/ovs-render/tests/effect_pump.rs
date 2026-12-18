@@ -2201,3 +2201,71 @@ async fn pruning_leaves_the_spans_a_render_is_about_to_use() {
     assert_eq!(spans_held_in(&effects_dir(&p.dir)), 0);
     assert_eq!(rgba_frames(&out, (W, H)).len(), 30);
 }
+
+/// A portrait clip in a landscape project through the built-in vignette: the pump tells the page where the picture
+/// lies (`ovs_picture`, the rect of conformance/effects/picture.json, as the preview's host does), so the picture's own
+/// corners are shaded and the margins around it stay transparent.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_vignette_follows_a_letterboxed_picture_through_the_pump() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    std::fs::write(
+        p.dir.join("effects/vignette.html"),
+        std::fs::read_to_string(repo_root().join("playbooks/effects/vignette.html")).unwrap(),
+    )
+    .unwrap();
+    let tall = p.dir.join("세로 grey.mkv");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0xc8c8c8:s=90x160:r=30",
+            "-frames:v",
+            "6",
+            "-c:v",
+            "ffv1",
+        ],
+        &tall,
+    )
+    .await;
+    let mut t = asset(
+        "tall",
+        &tall.to_string_lossy(),
+        AssetKind::Video,
+        6,
+        (90.0, 160.0),
+    );
+    t.has_audio = false;
+    p.add_asset(t);
+    let state = p.state(&[with_page(
+        clip("tall", 0, "tall", (0, 6)),
+        "effects/vignette.html",
+        json!({"amount": 0.5}),
+    )]);
+    let rig = new_rig();
+    let span = pump_all(&rig, &p, &state, "tall").await;
+    close(rig).await;
+    // 90×160 in 320×180: x 109..210, the whole height.
+    assert_eq!(
+        ovs_render::effects::picture_rect((90, 160), W, H),
+        [109, 0, 101, 180]
+    );
+    let grey = |f: &[u8], x: u32, y: u32| f[((y * W + x) * 4) as usize] as f64;
+    for f in rgba_frames(Path::new(&span.file), (W, H)) {
+        for (x, y) in [(109, 0), (209, 0), (109, 179), (209, 179)] {
+            let k = 1.0 - grey(&f, x, y) / 200.0;
+            assert!(
+                (0.4..=0.52).contains(&k),
+                "the picture's corner ({x}, {y}) is darkened by {k:.3}, not about 0.5"
+            );
+            assert_eq!(alpha_at(&f, x, y), 255);
+        }
+        assert!((grey(&f, 160, 90) - 200.0).abs() <= 2.0, "the middle");
+        for x in [0, 60, 108, 210, 260, 319] {
+            assert_eq!(alpha_at(&f, x, 0), 0, "the margin at x {x}");
+            assert_eq!(alpha_at(&f, x, 179), 0, "the margin at x {x}");
+        }
+    }
+}

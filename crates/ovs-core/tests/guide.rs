@@ -85,6 +85,9 @@ async fn the_effects_guide_says_how_to_write_a_page() {
         // lengths in project pixels, and the size a smaller render draws a page at
         "ovs_scale",
         "ovs.scale",
+        // where a letterboxed picture lies in the frame
+        "ovs_picture",
+        "ovs.picture",
         "vec3",
         // settings come from the header, not from ovs.shader; no version line
         "settings come from the header",

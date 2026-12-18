@@ -45,10 +45,36 @@ export interface EffectReady {
   index: number
 }
 
+/** Where a clip's own picture lies in the frame, in the frame's pixels (from its top left). */
+export interface PictureRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * Where a `picture` lands in a `w×h` frame: fitted whole and centred, each side rounded to the nearest pixel (never past
+ * the frame), the margin before it rounded down; exactly as the render's pump puts it (ffmpeg's
+ * `scale=…:force_original_aspect_ratio=decrease,pad=…:(ow-iw)/2:(oh-ih)/2`; Rust `effects::picture_rect`). Both follow
+ * conformance/effects/picture.json, so a page gets the same `ovs_picture` in the preview and the render. A picture of
+ * no size fills the frame.
+ */
+export function pictureRect(picture: { w: number; h: number }, w: number, h: number): PictureRect {
+  const pw = Math.round(picture.w)
+  const ph = Math.round(picture.h)
+  if (!(pw > 0 && ph > 0)) return { x: 0, y: 0, w, h }
+  // ffmpeg's av_rescale: a·b/c to the nearest, halves up (whole numbers, so no float error).
+  const fw = Math.min(Math.floor((h * pw + Math.floor(ph / 2)) / ph), w)
+  const fh = Math.min(Math.floor((w * ph + Math.floor(pw / 2)) / pw), h)
+  return { x: Math.floor((w - fw) / 2), y: Math.floor((h - fh) / 2), w: fw, h: fh }
+}
+
 /**
  * Host → free-form page, per frame: `frame` timeline frames from the clip's first frame, `time = frame / fps`,
- * `sourceFrame` the clip's key time there, `props` every setting at that time (defaults filled in), `input` the
- * picture (transferred; the page closes it when the next one comes).
+ * `sourceFrame` the clip's key time there, `props` every setting at that time (defaults filled in), `picture` where
+ * the clip's own picture lies in `ovs.output` (absent from an older host: the whole output), `input` the picture
+ * (transferred; the page closes it when the next one comes).
  */
 export interface EffectFrameIn {
   type: 'ovs:fx-frame'
@@ -57,6 +83,7 @@ export interface EffectFrameIn {
   time: number
   sourceFrame: number
   props: Record<string, unknown>
+  picture?: PictureRect
   input: ImageBitmap
 }
 
@@ -135,12 +162,16 @@ export interface HostGrade {
   uWashes: number
 }
 
-/** Pump → host, per frame (text, before the pixels): frame, time, source frame, and each effect's props by index. */
+/**
+ * Pump → host, per frame (text, before the pixels): frame, time, source frame, each effect's props by index, and where
+ * the clip's own picture lies in the pixels (`[x, y, w, h]`, `pictureRect`; absent: the whole frame).
+ */
 export interface SocketHeader {
   f: number
   t: number
   sf: number
   props: Record<string, unknown>[]
+  pic?: [number, number, number, number]
 }
 
 /** Host → pump in place of the pixels: why the frame was not drawn; `effect` its index in the chain, null the host. */
@@ -221,7 +252,8 @@ const UNIFORM_TYPE: Record<SettingSpec['kind'], UniformType> = {
 /**
  * What the host puts before a shader-form page's GLSL: the version, the precision, the picture (`ovs_input`, read at
  * `ovs_uv`, (0,0) its top left), `ovs_size` in pixels, `ovs_scale` (drawn pixels per project pixel: a length given in
- * project pixels is that many times as many pixels here), `ovs_time` in seconds, `ovs_frame`, the output `ovs_color`
+ * project pixels is that many times as many pixels here), `ovs_picture` (where the clip's own picture lies, in `ovs_uv`:
+ * x, y, width, height; (0, 0, 1, 1) when it fills the frame), `ovs_time` in seconds, `ovs_frame`, the output `ovs_color`
  * (straight alpha) and one uniform per setting. It ends with a new line; a compile error's line number minus the
  * prelude's line count (`shaderPrelude(specs).split('\n').length - 1`) is the page's own line. The header has checked
  * the names (no GLSL word, no `gl_`, no `ovs_`), so every setting is declared as it is.
@@ -235,6 +267,7 @@ export function shaderPrelude(specs: readonly SettingSpec[]): string {
     'uniform sampler2D ovs_input;',
     'uniform vec2 ovs_size;',
     'uniform float ovs_scale;',
+    'uniform vec4 ovs_picture;',
     'uniform float ovs_time;',
     'uniform float ovs_frame;',
     'in vec2 ovs_uv;',

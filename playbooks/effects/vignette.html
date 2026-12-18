@@ -5,14 +5,20 @@
 <body>
 <script>
 // A shader effect: the GLSL below runs on every pixel of the clip's picture (ovs_input).
-// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_color` and one uniform per setting in the header
-// (amount, softness, color: a color arrives as a vec3 from 0 to 1), so none of them is declared here.
+// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_picture`, `ovs_color` and one uniform per setting in the
+// header (amount, softness, color: a color arrives as a vec3 from 0 to 1), so none of them is declared here.
 ovs.shader({glsl: `
 void main() {
   vec4 c = texture(ovs_input, ovs_uv);
 
-  // How far this pixel is from the middle of the frame: 0 in the middle, 1 in a corner.
-  float d = length((ovs_uv - 0.5) * 2.0) / sqrt(2.0);
+  // Where this pixel is in the clip's own picture: (0, 0) its top left, (1, 1) its bottom right. A picture of
+  // another shape than the project (a portrait clip in a landscape project) lies inside the frame with transparent
+  // margins around it; ovs_picture says where (x, y, width, height in ovs_uv), so the corners shaded are the
+  // picture's, not the frame's.
+  vec2 p = (ovs_uv - ovs_picture.xy) / ovs_picture.zw;
+
+  // How far this pixel is from the middle of the picture: 0 in the middle, 1 in a corner.
+  float d = length((p - 0.5) * 2.0) / sqrt(2.0);
 
   // The shading starts closer to the middle the softer it is, and reaches full strength at the corner.
   float start = 0.85 - 0.8 * softness;

@@ -33,7 +33,9 @@ pub use cache::{
     page_hash, prune_effect_cache, prune_effect_files, prune_plan, prune_remove, spans_held_in,
 };
 pub use frame_rig::{FRAME_RIG_CONCURRENT, FRAME_RIG_IDLE, FrameRig, FrameUse};
-pub use pump::{EffectRig, EffectSpanReq, SpanProgress, effect_span, effect_span_key};
+pub use pump::{
+    EffectRig, EffectSpanReq, SpanProgress, effect_span, effect_span_key, picture_rect,
+};
 pub use serve::{EFFECT_HOST_URL, effect_page_url};
 pub use size::{draw_scale, effect_draw_size, page_scales};
 pub use transport::{MAX_FRAME_BYTES, Socket, Transport};
@@ -54,11 +56,13 @@ pub struct EffectChain {
 
 /// One frame's values for the chain: `frame` timeline frames from the clip's first frame, `time = frame / fps`,
 /// `source_frame` the clip's key time there, and each effect's props (settings at that time, defaults filled in), by
-/// its place in the chain.
+/// its place in the chain. `picture` is where the clip's own picture lies in the frame (`[x, y, width, height]` in its
+/// pixels, [`picture_rect`]; `None`: the whole frame): pages get it as `ovs_picture` / `ovs.picture`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FrameMeta {
     pub frame: i64,
     pub time: f64,
     pub source_frame: f64,
     pub props: Vec<Map<String, Value>>,
+    pub picture: Option<[u32; 4]>,
 }

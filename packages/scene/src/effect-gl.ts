@@ -9,7 +9,7 @@
 // Alpha is straight throughout. Bitmaps are made with `premultiplyAlpha: 'none'` on both sides (the host's of the GL
 // canvas, which is not premultiplied; the effect runtime's of `ovs.output`; the studio's posted pictures), since
 // WebGL uploads an ImageBitmap as it was made, whatever UNPACK_PREMULTIPLY_ALPHA_WEBGL says.
-import { shaderPrelude, type HostGrade, type SettingSpec, type UniformValue } from './effect-protocol'
+import { shaderPrelude, type HostGrade, type PictureRect, type SettingSpec, type UniformValue } from './effect-protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any
@@ -19,15 +19,6 @@ export interface Picture {
   h: number
 }
 
-/** Where a `picture` lands in a `w×h` frame: fitted whole (contain) and centred; fractions kept. */
-export function fitRect(picture: Picture, w: number, h: number): { x: number; y: number; w: number; h: number } {
-  if (!(picture.w > 0 && picture.h > 0)) return { x: 0, y: 0, w, h }
-  const s = Math.min(w / picture.w, h / picture.h)
-  const fw = picture.w * s
-  const fh = picture.h * s
-  return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh }
-}
-
 /** A compile log with its line numbers (`0:<line>`) counted from the page's own GLSL, not the prelude before it. */
 export function pageLog(log: string, preludeLines: number): string {
   return log.replace(/\b0:(\d+)/g, (m, n: string) => (Number(n) > preludeLines ? `0:${Number(n) - preludeLines}` : m))
@@ -35,7 +26,7 @@ export function pageLog(log: string, preludeLines: number): string {
 
 /** A picture for the chain: the pump's bytes (rows top-down), the clip's video, or a bitmap the studio posted. */
 export type Source =
-  | { kind: 'bytes'; data: Uint8Array; w: number; h: number }
+  | { kind: 'bytes'; data: Uint8Array; w: number; h: number; picture?: PictureRect }
   | { kind: 'video'; el: HTMLVideoElement; w: number; h: number }
   | { kind: 'bitmap'; bitmap: ImageBitmap; w: number; h: number }
 
@@ -45,8 +36,9 @@ export interface Painter {
   addShader(index: number, glsl: string, specs: readonly SettingSpec[]): string | null
   /** Builds the grade pass from grade.frag: the log or null. */
   setGrade(frag: string): string | null
-  /** Makes `source`, fitted into the frame, the current picture. */
-  load(source: Source): void
+  /** Makes `source` the current picture, at `picture` in the frame (the host's `pictureRect`, or the pump's). The
+   *  shader pages get it as `ovs_picture`. */
+  load(source: Source, picture: PictureRect): void
   /** Runs effect `index`'s program on the current picture. */
   shader(index: number, uniforms: UniformValue[], at: { frame: number; time: number }): void
   /** The current picture as a bitmap (for a free-form page). */
@@ -228,6 +220,8 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
     pass(copyProg, input, target)
   }
   const full = { x: 0, y: 0, w, h }
+  /** Where the current picture's clip picture lies in the frame (`load`'s `picture`). */
+  let picture: PictureRect = full
   /** Into the other ping texture: `draw` writes it, and it becomes the current picture. */
   const step = (draw: (target: WebGLFramebuffer) => void) => {
     const next = 1 - cur
@@ -248,7 +242,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
       const prelude = shaderPrelude(specs)
       const built = program(VERT, prelude + glsl)
       if ('error' in built) return pageLog(built.error, prelude.split('\n').length - 1)
-      const names = ['ovs_input', 'ovs_size', 'ovs_scale', 'ovs_time', 'ovs_frame', ...specs.map((s) => s.name)]
+      const names = ['ovs_input', 'ovs_size', 'ovs_scale', 'ovs_picture', 'ovs_time', 'ovs_frame', ...specs.map((s) => s.name)]
       steps.set(index, { prog: built.prog, loc: locations(built.prog, names) })
       return null
     },
@@ -258,7 +252,8 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
       grade = { prog: built.prog, loc: locations(built.prog, GRADE_UNIFORMS) }
       return null
     },
-    load(source) {
+    load(source, rect) {
+      picture = rect
       g.bindTexture(g.TEXTURE_2D, src)
       if (source.kind === 'bytes') {
         if (srcSize.w === source.w && srcSize.h === source.h) {
@@ -270,9 +265,10 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
         g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, source.kind === 'video' ? source.el : source.bitmap)
       }
       srcSize = { w: source.w, h: source.h }
-      // A picture of the frame's size is copied texel for texel.
+      // A picture of the frame's size is copied texel for texel; the pump's bytes are the frame already (the picture
+      // fitted inside), and so is copied whole.
       filter(src, source.w === w && source.h === h)
-      step((t) => copy(src, fitRect(srcSize, w, h), false, t))
+      step((t) => copy(src, source.kind === 'bytes' ? full : rect, false, t))
     },
     shader(index, uniforms, at) {
       const s = steps.get(index)
@@ -285,6 +281,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
       set('ovs_input', (l) => g.uniform1i(l, 0))
       set('ovs_size', (l) => g.uniform2f(l, w, h))
       set('ovs_scale', (l) => g.uniform1f(l, scale))
+      set('ovs_picture', (l) => g.uniform4f(l, picture.x / w, picture.y / h, picture.w / w, picture.h / h))
       set('ovs_time', (l) => g.uniform1f(l, at.time))
       set('ovs_frame', (l) => g.uniform1f(l, at.frame))
       for (const u of uniforms) {

@@ -6,6 +6,7 @@ mod common;
 
 mod color_parity;
 mod conformance_graph;
+mod conformance_picture;
 mod conformance_resolve;
 mod conformance_values;
 mod effect_builtins;

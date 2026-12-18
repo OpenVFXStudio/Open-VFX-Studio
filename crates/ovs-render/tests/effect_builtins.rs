@@ -337,3 +337,147 @@ async fn neutral_settings_are_the_identity() {
     }
     rig.browser.close().await;
 }
+
+/// The vignette as it was before it followed a letterboxed picture (it shaded the corners of the whole frame): on a
+/// picture that fills the frame the built-in must still draw exactly this.
+const VIGNETTE_BEFORE_PICTURE: &str = r##"<!-- ovs-effect: {"title":"Vignette","about":"Darkens, or tints, the corners of the picture so the eye stays in the middle.","settings":[{"name":"amount","kind":"number","min":0,"max":1,"default":0.4,"step":0.01,"label":"Amount"},{"name":"softness","kind":"number","min":0,"max":1,"default":0.5,"step":0.01,"label":"Softness"},{"name":"color","kind":"color","default":"#000000","label":"Color"}]} -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+ovs.shader({glsl: `
+void main() {
+  vec4 c = texture(ovs_input, ovs_uv);
+  float d = length((ovs_uv - 0.5) * 2.0) / sqrt(2.0);
+  float start = 0.85 - 0.8 * softness;
+  float k = smoothstep(start, 1.0, d) * amount;
+  ovs_color = vec4(mix(c.rgb, color, k), c.a);
+}
+`})
+</script>
+</body>
+</html>
+"##;
+
+fn luma(px: &[u8], x: u32, y: u32) -> f64 {
+    let i = ((y * W + x) * 4) as usize;
+    0.299 * px[i] as f64 + 0.587 * px[i + 1] as f64 + 0.114 * px[i + 2] as f64
+}
+
+/// On a letterboxed picture (the block inside transparent margins, as a portrait clip in a landscape project), the
+/// vignette shades the picture's own corners by its amount and leaves its middle and the margins as they were: the
+/// host tells it where the picture lies (`ovs_picture`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_vignette_shades_a_letterboxed_pictures_own_corners() {
+    let rig = rig(false).await;
+    let root = std::env::temp_dir().join(format!(
+        "ovs-effect-builtins-{}-{:08x}",
+        std::process::id(),
+        fastrand::u32(..)
+    ));
+    let _cleanup = Cleanup(root.clone());
+    let dir = root.join("비네트 letterbox");
+    std::fs::create_dir_all(dir.join("effects")).unwrap();
+    std::fs::write(dir.join("effects/vignette.html"), page_text("vignette")).unwrap();
+    let mut worker = open(
+        &rig,
+        &dir,
+        &["effects/vignette.html"],
+        (W, H),
+        default_hold(),
+    )
+    .await
+    .unwrap();
+    let px = picture();
+    let mut m = meta(0, vec![Map::new()]);
+    m.picture = Some([BLOCK.0, BLOCK.1, BLOCK.2 - BLOCK.0, BLOCK.3 - BLOCK.1]);
+    let mut out = Vec::new();
+    worker.draw(&m, &px, &mut out).await.unwrap();
+    worker.close().await;
+    rig.browser.close().await;
+    // Each corner pixel of the picture is darkened by about the amount (0.4 towards black at the very corner).
+    for (x, y) in [
+        (BLOCK.0, BLOCK.1),
+        (BLOCK.2 - 1, BLOCK.1),
+        (BLOCK.0, BLOCK.3 - 1),
+        (BLOCK.2 - 1, BLOCK.3 - 1),
+    ] {
+        let k = 1.0 - luma(&out, x, y) / luma(&px, x, y);
+        assert!(
+            (0.3..=0.41).contains(&k),
+            "the picture's corner ({x}, {y}) is darkened by {k:.3}, not about 0.4"
+        );
+    }
+    // Its middle is untouched; the margins stay fully transparent.
+    let (cx, cy) = ((BLOCK.0 + BLOCK.2) / 2, (BLOCK.1 + BLOCK.3) / 2);
+    let i = ((cy * W + cx) * 4) as usize;
+    assert_eq!(out[i..i + 4], px[i..i + 4], "the middle of the picture");
+    for y in 0..H {
+        for x in 0..W {
+            let inside = (BLOCK.0..BLOCK.2).contains(&x) && (BLOCK.1..BLOCK.3).contains(&y);
+            let a = out[((y * W + x) * 4 + 3) as usize];
+            assert_eq!(a, if inside { 255 } else { 0 }, "alpha at ({x}, {y})");
+        }
+    }
+}
+
+/// On a picture that fills the frame, the vignette draws byte for byte what it drew before it followed the picture,
+/// whether the host says where the picture is (the whole frame) or not (an older pump).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_vignette_on_a_full_frame_picture_is_unchanged() {
+    let rig = rig(false).await;
+    let root = std::env::temp_dir().join(format!(
+        "ovs-effect-builtins-{}-{:08x}",
+        std::process::id(),
+        fastrand::u32(..)
+    ));
+    let _cleanup = Cleanup(root.clone());
+    let dir = root.join("비네트 full");
+    std::fs::create_dir_all(dir.join("effects")).unwrap();
+    std::fs::write(dir.join("effects/vignette.html"), page_text("vignette")).unwrap();
+    std::fs::write(dir.join("effects/before.html"), VIGNETTE_BEFORE_PICTURE).unwrap();
+    let mut rng = fastrand::Rng::with_seed(11);
+    let mut px = vec![0u8; (W * H * 4) as usize];
+    rng.fill(&mut px);
+    for a in px.iter_mut().skip(3).step_by(4) {
+        *a = 255;
+    }
+    let mut now = open(
+        &rig,
+        &dir,
+        &["effects/vignette.html"],
+        (W, H),
+        default_hold(),
+    )
+    .await
+    .unwrap();
+    let mut before = open(&rig, &dir, &["effects/before.html"], (W, H), default_hold())
+        .await
+        .unwrap();
+    for settings in [
+        json!({}),
+        json!({"amount": 1, "softness": 1, "color": "#ff2000"}),
+    ] {
+        let mut want = Vec::new();
+        before
+            .draw(&meta(2, vec![props(settings.clone())]), &px, &mut want)
+            .await
+            .unwrap();
+        assert_ne!(want, px, "{settings}: the vignette draws something");
+        for picture in [None, Some([0, 0, W, H])] {
+            let mut m = meta(2, vec![props(settings.clone())]);
+            m.picture = picture;
+            let mut got = Vec::new();
+            now.draw(&m, &px, &mut got).await.unwrap();
+            assert!(
+                got == want,
+                "{settings} with picture {picture:?}: {}",
+                first_diff(&want, &got, W)
+            );
+        }
+    }
+    now.close().await;
+    before.close().await;
+    rig.browser.close().await;
+}

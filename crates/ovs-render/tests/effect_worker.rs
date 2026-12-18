@@ -165,6 +165,7 @@ pub(crate) fn meta(frame: i64, props: Vec<Map<String, Value>>) -> FrameMeta {
         time: frame as f64 / 30.0,
         source_frame: frame as f64,
         props,
+        picture: None,
     }
 }
 
