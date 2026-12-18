@@ -3215,6 +3215,46 @@ async fn constant_speed_sound_runs_on_across_chunk_joins() {
     }
 }
 
+/// A 1 kHz sine on clips without speed that start between whole milliseconds (frames 1 and 32: 33.333 ms and
+/// 1066.667 ms), in one-second chunks: the sine runs on across each chunk boundary inside them with no phase jump
+/// (placed to the whole millisecond, the part before the boundary sat 16 samples early, a third of a cycle).
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_without_speed_runs_on_across_chunk_joins() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let src = sound_source(&tmp, "사인 sine.wav", "0.5*sin(2*PI*1000*t)", 10, false).await;
+    let Item::Clip(a) = clip("a", 1, "s", 28) else {
+        unreachable!()
+    };
+    let Item::Clip(mut b) = clip("b", 32, "s", 160) else {
+        unreachable!()
+    };
+    b.r#in = 30;
+    let b_item = Item::Clip(b);
+    let mut built = sound_built(tmp, vec![sound_asset("s", &src, 10)], vec![a]);
+    built
+        .seq_mut()
+        .tracks
+        .last_mut()
+        .unwrap()
+        .items
+        .push(b_item);
+    let s = render_joined_sound(&built, 1.0).await;
+    // Clip a ends at frame 29 (before the boundary at 30); clip b crosses the boundaries at 60, 90 and 120.
+    for frame in [60usize, 90, 120] {
+        let n = frame * 1600;
+        let (at, elsewhere) = steps_around(&s, n, 4_800);
+        assert!(
+            elsewhere > 0.05 && at <= 1.05 * elsewhere,
+            "frame {frame}: step {at} at the chunk join, at most {elsewhere} around it"
+        );
+    }
+    // And the sine is where the timeline puts it: clip b's first sample (source sample 48000, a zero of the sine) at
+    // 1066.667 ms, sample 51200; the first one above zero after it.
+    let first = s.iter().skip(51_000).position(|v| v.abs() > 1e-4).unwrap() + 51_000;
+    assert_eq!(first, 51_201, "clip b starts on its sample");
+}
+
 /// A constant 0.5x and a 0.5x written as a ramp that never changes (`[0.5, 0.5]`) sound the same: the click lands at
 /// the same point of each clip, at the same level.
 #[tokio::test(flavor = "multi_thread")]

@@ -1063,19 +1063,11 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             fps,
             sr_n,
         ));
-        if l.speed.is_some() {
-            // To the sample, not the millisecond: a clip with speed is read on in the next chunk exactly where this
-            // one ends (a delay rounded to whole ms put it up to half a ms early here, so its sound jumped back at the
-            // boundary, which cancels a tone there). Layers without speed keep today's text.
-            let n = js_round(start_f / fps * sr_n);
-            if n > 0.0 {
-                chain.push(format!("adelay=delays={}S:all=1", js_num(n)));
-            }
-        } else {
-            let ms = js_round(start_f / fps * 1000.0);
-            if ms > 0.0 {
-                chain.push(format!("adelay={0}|{0}", js_num(ms)));
-            }
+        // To the sample, not the millisecond: a clip is read on in the next chunk exactly where this one ends (a delay
+        // rounded to whole ms put it up to half a ms off here, so its sound jumped at the boundary, a click in a tone).
+        let n = js_round(start_f / fps * sr_n);
+        if n > 0.0 {
+            chain.push(format!("adelay=delays={}S:all=1", js_num(n)));
         }
         parts.push(format!("[{idx}:a]{}[a{idx}]", chain.join(",")));
         audio.push(format!("[a{idx}]"));

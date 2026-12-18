@@ -112,7 +112,8 @@ fn applies_volume_delay_and_amix_without_normalisation() {
     l.start = 15;
     let g = build_graph(&[l], &opts()).unwrap();
     assert!(g.filter.contains("volume=-6dB"));
-    assert!(g.filter.contains("adelay=500|500"));
+    // To the sample: 15 frames at 30 fps, 48 kHz.
+    assert!(g.filter.contains("adelay=delays=24000S:all=1"));
     assert!(g.filter.contains("atrim="));
     assert!(
         g.filter
