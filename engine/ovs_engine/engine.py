@@ -142,6 +142,8 @@ class TorchMover:
         # What the part held on the GPU stays in torch's cache until emptied: the next collect() gives it back, so a
         # park really frees the GPU for other work (SAM, a render) and the free VRAM reads true.
         self._dirty = True
+        # A part read memory-mapped points back at its file's pages: no fresh copy of it in RAM.
+        families.restore_file_backed(obj)
         return obj.to("cpu") if hasattr(obj, "to") else obj
 
     def offload(self, obj: Any) -> Any:
@@ -624,7 +626,8 @@ class Engine:
             report.message(f"Loading {part} ({keys[part][2]})")
             shared = files.get("shared")
             obj = families.load_part(spec, part, variants[part], files.get(part), self.mover, shared=shared)
-            self.mm.add(keys[part], obj, families.size_gb(infos[part], variants[part]), "ram")
+            backed = families.file_backed(obj, variants[part])  # parked later, it points back at its file: no copy
+            self.mm.add(keys[part], obj, families.size_gb(infos[part], variants[part]), "ram", file_backed=backed)
 
         denoiser_offloaded = any(places[p] == "offload" and infos[p].get("role") == "denoiser" for p in pick)
         controlnets = [a for a in inputs.get("addons") or [] if a.get("kind") == "controlnet"]

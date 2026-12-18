@@ -37,6 +37,13 @@ class _Part:
     place: str
     used: int  # a tick of the manager's clock: higher = used more recently
     offloaded: bool = False  # block offloading is on: it stays in RAM and streams to the GPU while it computes
+    # Its weights were read memory-mapped and parking points them back at the file's pages: parked, it holds no copy
+    # in RAM, so it does not count against the RAM ceiling (spec 2026-12-19-model-speed-design.md in ovs-dev).
+    file_backed: bool = False
+
+    def ram_gb(self) -> float:
+        """What it holds in RAM when parked."""
+        return 0.0 if self.file_backed else self.gb
 
 
 class MemoryManager:
@@ -52,12 +59,13 @@ class MemoryManager:
         self._clock += 1
         return self._clock
 
-    def add(self, key: Hashable, obj: Any, gb: float, place: str) -> None:
-        """Records a loaded part that already sits at `place`; nothing moves."""
+    def add(self, key: Hashable, obj: Any, gb: float, place: str, file_backed: bool = False) -> None:
+        """Records a loaded part that already sits at `place`; nothing moves. `file_backed`: parked, it holds no copy
+        in RAM (its weights point back at the file it was read from, memory-mapped)."""
         if place not in PLACES:
             raise ValueError(f"place must be one of {PLACES}, not {place!r}")
         with self._lock:
-            self._parts[key] = _Part(obj, float(gb), place, self._tick())
+            self._parts[key] = _Part(obj, float(gb), place, self._tick(), file_backed=file_backed)
 
     def get(self, key: Hashable) -> Any | None:
         with self._lock:
@@ -171,7 +179,7 @@ class MemoryManager:
                 )
 
             for k in oldest("ram"):
-                if sum(p.gb for p in self._parts.values() if p.place == "ram") + ram_gb <= self.ram_gb:
+                if sum(p.ram_gb() for p in self._parts.values() if p.place == "ram") + ram_gb <= self.ram_gb:
                     break
                 self._drop(k)
             for k in oldest("gpu"):
@@ -196,12 +204,12 @@ class MemoryManager:
         side), then parks, then moves to the GPU."""
         parking, going = set(park), set(gpu)
         in_ram = [k for k, p in self._parts.items() if k not in going and (p.place == "ram" or k in parking)]
-        held = sum(self._parts[k].gb for k in in_ram if k in protect)
+        held = sum(self._parts[k].ram_gb() for k in in_ram if k in protect)
         drop: list[Hashable] = []
         # The most recently used first; one that does not fit is dropped, a smaller older one may still fit.
         for k in sorted((k for k in in_ram if k not in protect), key=lambda k: -self._parts[k].used):
-            gb = self._parts[k].gb
-            if held + gb <= self.ram_gb:
+            gb = self._parts[k].ram_gb()
+            if gb == 0 or held + gb <= self.ram_gb:  # a file-backed part costs nothing to keep
                 held += gb
             else:
                 drop.append(k)

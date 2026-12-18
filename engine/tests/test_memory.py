@@ -33,6 +33,31 @@ def places(mm: MemoryManager) -> dict:
     return {p["key"]: p["place"] for p in mm.status()}
 
 
+class FileBackedTest(unittest.TestCase):
+    """A part read memory-mapped (a GGUF) parks back onto its file pages: no copy in RAM, so it does not count against
+    the RAM ceiling and stays between runs instead of being dropped and read again (spec 2026-12-19-model-speed-design.md
+    in ovs-dev)."""
+
+    def test_a_parked_file_backed_part_does_not_count_against_the_ram_ceiling(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=30, ram_gb=10, device=mover)
+        mm.add("encoder", "E", 18, "gpu", file_backed=True)
+        mm.add("transformer", "T", 21, "ram", file_backed=True)
+        mm.park(["encoder"])
+        mm.need(["transformer"])
+        self.assertEqual(places(mm), {"encoder": "ram", "transformer": "gpu"})
+        self.assertNotIn(("drop", "E"), mover.calls)
+
+    def test_a_private_copy_still_counts(self) -> None:
+        mover = RecordingMover()
+        mm = MemoryManager(vram_gb=30, ram_gb=10, device=mover)
+        mm.add("encoder", "E", 18, "gpu")
+        mm.add("transformer", "T", 21, "ram", file_backed=True)
+        mm.park(["encoder"])
+        mm.need(["transformer"])
+        self.assertIn(("drop", "E"), mover.calls)
+
+
 class MemoryManagerTest(unittest.TestCase):
     def test_room_for_a_new_model_drops_other_models_first_and_never_parks_them(self) -> None:
         # LTX-2.5 left 13 GB on the GPU and 10 GB parked; FLUX then loaded 30 GB into RAM on top and the PC hit 91% commit.

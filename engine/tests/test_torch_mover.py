@@ -55,6 +55,32 @@ class TorchMoverTest(unittest.TestCase):
         self.mover.free_vram_gb()
         self.assertEqual(self.torch.cuda.emptied, 0)
 
+class FileBackedMoverTest(unittest.TestCase):
+    """Parking a part whose weights came memory-mapped from its file points them back at those pages: no new RAM."""
+
+    def setUp(self) -> None:
+        import torch
+
+        self.torch = torch
+        self.mover = engine.TorchMover()
+        self.mover._torch = torch  # real torch, no GPU limit set (the GPU may be busy)
+
+    def test_to_ram_of_a_file_backed_part_allocates_no_copy(self) -> None:
+        from ovs_engine import families
+
+        torch = self.torch
+        part = torch.nn.Linear(64, 32)
+        self.assertTrue(families.mark_file_backed(part))
+        masters = {n: t.data_ptr() for n, t in part._ovs_masters.items()}
+        values = {n: t.clone() for n, t in part.state_dict().items()}
+        part.to("meta")  # stands in for the GPU: the CPU storage is no longer the part's
+        self.mover.to_ram(part)
+        for name, t in part.state_dict().items():
+            self.assertEqual(t.device.type, "cpu")
+            self.assertEqual(t.data_ptr(), masters[name], f"{name} points at its file pages again")
+            self.assertTrue(torch.equal(t, values[name]))
+
+
 class _Limits:
     """torch.cuda as the limit set at first use sees it: 32 GB card, `free` GB free."""
 

@@ -221,5 +221,17 @@ class StubbedTorchTest(unittest.TestCase):
         self.assertEqual(self.accelerate_calls, [(encoder, {"execution_device": "device:cuda"})])
 
 
+class FileBackedLoadTest(unittest.TestCase):
+    """A GGUF part is read memory-mapped: the engine marks it so parking points it back at the file's pages."""
+
+    def test_a_gguf_part_is_file_backed_and_others_are_not(self) -> None:
+        import torch
+
+        gguf = {"id": "q4", "format": "gguf", "file": "t.gguf"}
+        self.assertTrue(families.file_backed(torch.nn.Linear(4, 4), gguf))
+        self.assertFalse(families.file_backed(torch.nn.Linear(4, 4), {"id": "bf16", "format": "diffusers"}))
+        self.assertFalse(families.file_backed(object(), gguf), "not a torch module")
+
+
 if __name__ == "__main__":
     unittest.main()

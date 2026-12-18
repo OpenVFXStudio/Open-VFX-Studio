@@ -172,6 +172,53 @@ def _class_ref(spec: FamilySpec, part: str) -> tuple[str, str]:
     return library, name
 
 
+def mark_file_backed(module: object) -> bool:
+    """Remembers where each of `module`'s weights lives in RAM now (read memory-mapped from its file, a GGUF), so that
+    parking it later points the weights back there instead of copying them from the GPU into fresh RAM
+    ([`restore_file_backed`]). False for an object that is not a torch module. Spec 2026-12-19-model-speed-design.md
+    in ovs-dev."""
+    state = getattr(module, "state_dict", None)
+    if not callable(state):
+        return False
+    masters = {
+        name: t.data
+        for name, t in state(keep_vars=True).items()
+        if t is not None and getattr(t, "device", None) is not None and t.device.type == "cpu"
+    }
+    module._ovs_masters = masters  # type: ignore[attr-defined]
+    return bool(masters)
+
+
+def file_backed(obj: object, variant: dict) -> bool:
+    """Whether a part just loaded for `variant` keeps its weights on its file's pages (a GGUF, read memory-mapped by
+    `gguf_map` or the family's own reader); marks it so ([`mark_file_backed`])."""
+    gguf = variant.get("format") == "gguf" or str(variant.get("file") or "").endswith(".gguf")
+    return gguf and mark_file_backed(obj)
+
+
+def restore_file_backed(module: object) -> None:
+    """Points a marked module's weights back at the RAM they were read into ([`mark_file_backed`])."""
+    masters = getattr(module, "_ovs_masters", None)
+    if not masters:
+        return
+    import torch
+
+    current = module.state_dict(keep_vars=True)  # type: ignore[attr-defined]
+    for name, master in masters.items():
+        t = current.get(name)
+        if t is None or (t.device.type == "cpu" and t.data_ptr() == master.data_ptr()):
+            continue
+        if torch._has_compatible_shallow_copy_type(t, master):
+            t.data = master  # the same Parameter object (its own attributes, a GGUF quant type, stay)
+            continue
+        owner_name, _, leaf = name.rpartition(".")
+        owner = module.get_submodule(owner_name) if owner_name else module  # type: ignore[attr-defined]
+        if isinstance(t, torch.nn.Parameter):
+            setattr(owner, leaf, torch.nn.Parameter(master, requires_grad=t.requires_grad))
+        else:
+            owner._buffers[leaf] = master
+
+
 def _fast_layers(model: object) -> bool:
     """Turns `model`'s Linears into layers the GPU multiplies in: fp8 where it multiplies fp8 (RTX 40, 50), int8 where
     it multiplies only int8 (RTX 30) ([`fastlinear.quantize`] "auto"); False (nothing changed) elsewhere. Spec
