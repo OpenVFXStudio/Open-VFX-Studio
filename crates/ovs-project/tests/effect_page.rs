@@ -392,8 +392,24 @@ fn an_entry_that_is_no_preset_needs_a_project_path() {
         "a folder"
     );
     assert!(page_with(json!({"effect":"effects/글리치 효과.html"})).is_ok());
-    assert!(page_with(json!({"effect":"effects/glitch/index.html"})).is_ok());
     assert!(page_with(json!({"effect":"effects/.glow.html"})).is_ok());
+}
+
+/// One rule for every place that names an effect page: one level under effects/, a file (`effects/<name>.html`) or a
+/// folder (`effects/<name>`, whose `index.html` is the page). A deeper path, a folder named by its `index.html`
+/// included, is refused, saying so.
+#[test]
+fn an_effect_path_is_one_level_under_effects() {
+    for deeper in [
+        "effects/glitch/index.html",
+        "effects/a/b.html",
+        "effects/a/b",
+        "effects/a/b/index.html",
+    ] {
+        let e = page_with(json!({"effect": deeper})).unwrap_err();
+        assert!(e.contains("one level under effects/"), "{deeper}: {e}");
+        assert!(!ovs_project::schema::is_effect_path(deeper), "{deeper}");
+    }
 }
 
 #[test]

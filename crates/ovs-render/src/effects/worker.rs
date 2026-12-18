@@ -150,8 +150,12 @@ pub(crate) async fn read_scripts() -> Result<(String, String, PathBuf), RenderEr
 }
 
 /// The page file of an effect's project path: the file itself, or a folder's `index.html`; with the path it is served
-/// at. `None` when neither is a file inside the project. Blocking.
+/// at. `None` when neither is a file inside the project, or `rel` is no effect path (one level under `effects/`:
+/// `ovs_project::schema::is_effect_path`, the rule of the schema, the catalog and the preview). Blocking.
 pub(crate) fn page_file(project_dir: &Path, rel: &str) -> Option<(String, PathBuf)> {
+    if !ovs_project::schema::is_effect_path(rel) {
+        return None;
+    }
     if let Some(f) = project_file_for(project_dir, &effect_page_url(rel)) {
         return Some((rel.to_string(), f));
     }
@@ -805,6 +809,33 @@ mod tests {
     use super::*;
 
     const GB: u64 = 1 << 30;
+
+    /// Only an effect path names a page file: a page deeper under effects/ is not one, even when the file is there.
+    #[test]
+    fn page_files_are_one_level_under_effects() {
+        let dir =
+            std::env::temp_dir().join(format!("ovs page file {:08x} 효과", fastrand::u32(..)));
+        for f in [
+            "effects/glow.html",
+            "effects/folder/index.html",
+            "effects/a/b.html",
+        ] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "x").unwrap();
+        }
+        assert_eq!(
+            page_file(&dir, "effects/glow.html").unwrap().0,
+            "effects/glow.html"
+        );
+        assert_eq!(
+            page_file(&dir, "effects/folder").unwrap().0,
+            "effects/folder/index.html"
+        );
+        assert!(page_file(&dir, "effects/a/b.html").is_none());
+        assert!(page_file(&dir, "effects/folder/index.html").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn pages_follow_the_measured_limits() {

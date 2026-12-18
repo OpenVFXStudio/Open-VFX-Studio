@@ -514,15 +514,18 @@ pub fn setting_name_issue(name: &str) -> Option<&'static str> {
     }
 }
 
-/// True when `p` is the project path of an effect page: under `effects/`, a file or a folder, with no `..`, `\`, `:`
-/// or control character anywhere, no empty or `.` part, and no part ending in a dot or a space (Windows would drop
-/// them and name another file), and no part a Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`,
-/// `lpt1`-`lpt9`, any case, with or without an extension). TS `isEffectPath` in `schema.ts`.
+/// True when `p` is the project path of an effect page: one level under `effects/`, a file (`effects/<name>.html`) or
+/// a folder (`effects/<name>`, whose `index.html` is the page; never named by that `index.html`), with no `..`, `\`,
+/// `:` or control character anywhere, not `.` or empty, not ending in a dot or a space (Windows would drop them and
+/// name another file), and not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, any
+/// case, with or without an extension). The catalog, the preview and the render's page files take the same paths. TS
+/// `isEffectPath` in `schema.ts`.
 pub fn is_effect_path(p: &str) -> bool {
     let Some(rest) = p.strip_prefix("effects/") else {
         return false;
     };
-    !p.contains("..")
+    !rest.contains('/')
+        && !p.contains("..")
         && !p.contains(['\\', ':'])
         && !p.chars().any(char::is_control)
         && rest.split('/').all(|part| {
@@ -546,7 +549,7 @@ pub fn is_device_name(part: &str) -> bool {
 }
 
 /// The refusal of [`is_effect_path`].
-pub const EFFECT_PATH_MESSAGE: &str = "an effect page is a project path under effects/ (a file or a folder), without .., \\, :, control characters, empty or . parts, a name ending in a dot or space, or a Windows device name (con, prn, aux, nul, com1-9, lpt1-9)";
+pub const EFFECT_PATH_MESSAGE: &str = "an effect page is one level under effects/: effects/<name>.html, or effects/<name> for a folder whose index.html is the page (no deeper path, not the folder's index.html); without .., \\, :, control characters, a name ending in a dot or space, or a Windows device name (con, prn, aux, nul, com1-9, lpt1-9)";
 
 impl Schema for PageEffect {
     fn check(&self, is: &mut Issues, path: &str) {

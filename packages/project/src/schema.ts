@@ -109,17 +109,16 @@ const settingName = z
   .refine((n) => !n.startsWith('ovs_'), { message: 'setting names starting ovs_ are reserved' })
   .refine((n) => !RESERVED_SETTING_NAMES.has(n), { message: 'setting names __proto__, constructor and prototype are reserved' })
 
-/** True when `p` is the project path of an effect page: under `effects/`, a file or a folder, with no `..`, `\`, `:`
- *  or control character anywhere, no empty or `.` part, and no part ending in a dot or a space (Windows would drop
- *  them and name another file), and no part a Windows device name (con, prn, aux, nul, com1-com9, lpt1-lpt9, any
- *  case, with or without an extension). Typed as such, so a preset (whose name has no `/`) is never taken for a page by the
- *  type checker either. The Rust `is_effect_path`. */
+/** True when `p` is the project path of an effect page: one level under `effects/`, a file (`effects/<name>.html`) or a
+ *  folder (`effects/<name>`, whose `index.html` is the page; never named by that `index.html`), with no `..`, `\`, `:`
+ *  or control character anywhere, not `.` or empty, not ending in a dot or a space (Windows would drop them and name
+ *  another file), and not a Windows device name (con, prn, aux, nul, com1-com9, lpt1-lpt9, any case, with or without
+ *  an extension). Typed as such, so a preset (whose name has no `/`) is never taken for a page by the type checker
+ *  either. The catalog, the preview and the render's page files take the same paths. The Rust `is_effect_path`. */
 export function isEffectPath(p: string): p is `effects/${string}` {
   if (!p.startsWith('effects/') || p.includes('..') || /[\\:\p{Cc}]/u.test(p)) return false
-  return p
-    .slice('effects/'.length)
-    .split('/')
-    .every((part) => part !== '' && part !== '.' && !/[. ]$/.test(part) && !isDeviceName(part))
+  const name = p.slice('effects/'.length)
+  return !name.includes('/') && name !== '' && name !== '.' && !/[. ]$/.test(name) && !isDeviceName(name)
 }
 
 /** True when Windows takes file name `part` for a device: con, prn, aux, nul, com1-com9 or lpt1-lpt9 (any case)
@@ -129,7 +128,7 @@ export function isDeviceName(part: string): boolean {
 }
 
 const effectPath = z.string().refine(isEffectPath, {
-  message: 'an effect page is a project path under effects/ (a file or a folder), without .., \\, :, control characters, empty or . parts, a name ending in a dot or space, or a Windows device name (con, prn, aux, nul, com1-9, lpt1-9)',
+  message: "an effect page is one level under effects/: effects/<name>.html, or effects/<name> for a folder whose index.html is the page (no deeper path, not the folder's index.html); without .., \\, :, control characters, a name ending in a dot or space, or a Windows device name (con, prn, aux, nul, com1-9, lpt1-9)",
 })
 
 /** An HTML effect page on a clip (stage 3): `effect` is its project path, so it always contains `/`. */

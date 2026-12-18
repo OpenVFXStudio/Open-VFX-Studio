@@ -1,7 +1,7 @@
 // Page effects (stage 3): an HTML effect page on a clip, in the schema, the resolved layers and per-frame props.
 // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages (Task 2).
 import { describe, expect, it } from 'vitest'
-import { ClipItemSchema, createProject, DEFAULT_TRANSFORM, isPageEffect, schemaVersion, type PageEffect } from '../src/index.js'
+import { ClipItemSchema, createProject, DEFAULT_TRANSFORM, isEffectPath, isPageEffect, schemaVersion, type PageEffect } from '../src/index.js'
 import { resolveTimeline } from '../src/resolve.js'
 import { withSpeed } from '../src/timemap.js'
 import { layerPagePropsAt, layerValuesAt, pagePropsAt } from '../src/values.js'
@@ -65,7 +65,14 @@ describe('page effects in the schema', () => {
     expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] })).success).toBe(false)
   })
 
-  it.each(['effects/glow', 'effects/글리치 효과.html', 'effects/glitch/index.html', 'effects/.glow.html', 'effects/console.html', 'effects/com10.html', 'effects/nullify'])('takes the effect path %j', (effect) => {
+  it.each(['effects/glitch/index.html', 'effects/a/b.html', 'effects/a/b', 'effects/a/b/index.html'])('refuses %j: an effect page is one level under effects/', (effect) => {
+    const r = ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] }))
+    expect(r.success).toBe(false)
+    expect(JSON.stringify(r.error?.issues)).toContain('one level under effects/')
+    expect(isEffectPath(effect)).toBe(false)
+  })
+
+  it.each(['effects/glow', 'effects/글리치 효과.html', 'effects/.glow.html', 'effects/console.html', 'effects/com10.html', 'effects/nullify'])('takes the effect path %j', (effect) => {
     expect(ClipItemSchema.safeParse(clip({ effects: [{ ...GLOW, effect }] })).success).toBe(true)
   })
 

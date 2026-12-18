@@ -216,7 +216,7 @@ pub fn builtin(playbooks: &Path, name: &str) -> Option<Entry> {
 pub fn project_entry(project: &Path, path: &str) -> ApiResult<Entry> {
     let rest = path
         .strip_prefix("effects/")
-        .filter(|r| is_effect_path(path) && !r.contains('/') && !hidden(r))
+        .filter(|r| is_effect_path(path) && !hidden(r))
         .ok_or_else(|| {
             ApiError::invalid(format!(
                 "{path:?} is not an effect of the project: effects/<name>.html or effects/<name> (list_effects lists them)"
@@ -462,18 +462,22 @@ pub fn page_target(path: &str) -> Result<(String, String), String> {
             "{path:?}: an effect page is written as effects/<name>.html, or effects/<name>/index.html for a folder effect"
         )
     };
-    if !is_effect_path(&p) {
+    let Some(rest) = p.strip_prefix("effects/") else {
+        return Err(refuse());
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let effect = match parts.as_slice() {
+        [file] if !hidden(file) && file.len() > ".html".len() => p.clone(),
+        [folder, INDEX] if !hidden(folder) && !folder.ends_with(".html") => {
+            format!("effects/{folder}")
+        }
+        _ => return Err(refuse()),
+    };
+    // The effect is what a clip names, so the effect path's rule (one level under effects/) holds for it.
+    if !is_effect_path(&effect) {
         return Err(refuse());
     }
-    let rest = &p["effects/".len()..];
-    let parts: Vec<&str> = rest.split('/').collect();
-    match parts.as_slice() {
-        [file] if !hidden(file) && file.len() > ".html".len() => Ok((p.clone(), p.clone())),
-        [folder, INDEX] if !hidden(folder) && !folder.ends_with(".html") => {
-            Ok((p.clone(), format!("effects/{folder}")))
-        }
-        _ => Err(refuse()),
-    }
+    Ok((p, effect))
 }
 
 #[cfg(test)]

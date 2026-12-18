@@ -520,6 +520,9 @@ async fn header_of(project_dir: &Path, path: &str) -> Result<EffectHeader, Rende
         frame: None,
         message,
     };
+    if !ovs_project::schema::is_effect_path(path) {
+        return Err(fail(ovs_project::schema::EFFECT_PATH_MESSAGE.into()));
+    }
     let (dir, rel) = (project_dir.to_path_buf(), path.to_string());
     let found = tokio::task::spawn_blocking(move || page_file(&dir, &rel))
         .await
