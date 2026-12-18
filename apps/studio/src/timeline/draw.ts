@@ -223,6 +223,8 @@ const stamp = (frames: number, fps: number, fine: boolean): string => {
   return `${h ? `${h}:` : ''}${pad(m % 60)}:${pad(s % 60)}${fine ? `.${pad(f)}` : ''}`
 }
 
+const TEXT_FONT = "11px 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif"
+
 export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly Track[], opts: DrawOptions): void {
   const { width, height } = opts
   const fps = opts.fps ?? 30
@@ -253,7 +255,7 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
 
   // Items.
   ctx.textBaseline = 'top'
-  ctx.font = "11px 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif"
+  ctx.font = TEXT_FONT
   for (let i = 0; i < tracks.length; i++) {
     const track = tracks[i]!
     const top = RULER_H + i * TRACK_H - view.scrollY
@@ -279,9 +281,22 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
     ctx.fillText(name, 8 + SWITCH_W, top + TRACK_H - 17, w - 8 - SWITCH_W)
   }
 
+  // The selected items' key diamonds, over the track names, so a key at a clip's start is never hidden under one.
+  for (let i = 0; i < tracks.length; i++) {
+    const top = RULER_H + i * TRACK_H - view.scrollY
+    if (top + TRACK_H < RULER_H || top > height) continue
+    const [lo, hi] = visibleRange(tracks[i]!.items, from, to)
+    for (let k = lo; k < hi; k++) {
+      const item = tracks[i]!.items[k]!
+      if (selected.has(item.id)) drawKeys(ctx, view, item, top + 2 + TRACK_H - 5, pal.key)
+    }
+  }
+
   ctx.restore()
 
-  // Ruler (drawn after items so scrolled rows never cover it).
+  // Ruler (drawn after items so scrolled rows never cover it). The restore above let go of the text state too.
+  ctx.textBaseline = 'top'
+  ctx.font = TEXT_FONT
   ctx.fillStyle = pal.ruler
   ctx.fillRect(0, 0, width, RULER_H)
   const step = tickFrames(view, fps)
@@ -364,7 +379,6 @@ function drawItem(ctx: CanvasRenderingContext2D, view: View, item: Item, y: numb
     }
   }
   if (selected.has(item.id)) {
-    drawKeys(ctx, view, item, y + h, pal.key)
     ctx.strokeStyle = pal.selection
     ctx.lineWidth = 2
     rounded(ctx, l + 1, y + 1, w - 2, h - 2, radius)
@@ -384,11 +398,16 @@ function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom:
   if (times.length === 0) return
   const r = 4
   const cy = bottom - r - 1
+  // A key on the first or last frame keeps its whole diamond inside the clip: at a clip's edge (the timeline's start
+  // above all) half of it would be cut off.
+  const lo = Math.ceil(xOf(view, item.start)) + r + 1
+  const hi = Math.floor(xOf(view, itemEnd(item))) - r - 1
   ctx.fillStyle = color
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'
   ctx.lineWidth = 1
   for (const t of times) {
-    const x = Math.round(xOf(view, t))
+    const at = Math.round(xOf(view, t))
+    const x = hi >= lo ? Math.min(hi, Math.max(lo, at)) : at
     ctx.beginPath()
     ctx.moveTo(x, cy - r)
     ctx.lineTo(x + r, cy)

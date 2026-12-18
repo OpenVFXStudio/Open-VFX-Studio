@@ -6,7 +6,7 @@ import { api, assetUrl, getMediaToken, mediaUrl } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
 import { DARK_PALETTE, draw, paletteFrom, smallPicture, speedTag, type AssetImages, type ThumbMeta } from './draw'
-import { frameAt, hitTest, RULER_H, TRACK_H, trackIndexAt, trackTop, xOf, type Hit, type View } from './hitTest'
+import { frameAt, hitTest, RULER_H, TRACK_H, trackIndexAt, trackTop, xOf, zoomView, type Hit, type View } from './hitTest'
 import { ImageCache, imageKey } from './imageCache'
 import { horizontalRange, verticalRange } from './scrollbars'
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
@@ -21,7 +21,6 @@ const DRAG_THRESHOLD_PX = 3
 /** The track switches' line icons: an eye (video, caption) and a speaker (audio); struck through when off. */
 const EYE = 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'
 const SPEAKER = 'M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6'
-const MAX_ZOOM_SEC_ON_SCREEN = 3600
 
 type Drag = { hit: Hit; x0: number; y0: number; dx: number; dy: number; active: boolean; session: DragSession | null }
 
@@ -186,13 +185,7 @@ export function Timeline() {
       e.preventDefault()
       const { size, fps, tracks } = latest.current
       setView((v) => {
-        if (e.ctrlKey) {
-          const maxFpp = Math.max(1, (MAX_ZOOM_SEC_ON_SCREEN * fps) / size.w)
-          const framesPerPx = Math.min(maxFpp, Math.max(1, v.framesPerPx * Math.exp(e.deltaY * 0.002)))
-          const x = e.offsetX
-          const anchor = frameAt(v, x)
-          return { ...v, framesPerPx, startFrame: Math.max(0, anchor - x * framesPerPx) }
-        }
+        if (e.ctrlKey) return zoomView(v, e.deltaY, e.offsetX, fps, size.w)
         if (e.shiftKey || e.deltaX) return { ...v, startFrame: Math.max(0, v.startFrame + (e.deltaX || e.deltaY) * v.framesPerPx) }
         const maxY = Math.max(0, tracks.length * TRACK_H - (size.h - RULER_H))
         return { ...v, scrollY: Math.min(maxY, Math.max(0, v.scrollY + e.deltaY)) }

@@ -52,7 +52,48 @@ function recCtx() {
   }) as unknown as CanvasRenderingContext2D
   return { ctx, log }
 }
+/** A context that keeps its text state across save/restore as a canvas does, and records it with every call. */
+function stateCtx() {
+  const log: { k: string; a: unknown[]; baseline: unknown; font: unknown }[] = []
+  const state: Record<string, unknown> = { textBaseline: 'alphabetic', font: '10px sans-serif' }
+  const stack: Record<string, unknown>[] = []
+  const ctx = new Proxy(state, {
+    get(t, k: string) {
+      if (k === 'save') return () => void stack.push({ ...t })
+      if (k === 'restore') return () => void Object.assign(t, stack.pop() ?? {})
+      if (k in t) return t[k]
+      return (...a: unknown[]) => {
+        log.push({ k, a, baseline: t.textBaseline, font: t.font })
+        return k === 'measureText' ? { width: 10 * String(a[0]).length } : undefined
+      }
+    },
+    set(t, k: string, v) {
+      t[k] = v
+      return true
+    },
+  }) as unknown as CanvasRenderingContext2D
+  return { ctx, log }
+}
 const sheetsOf = () => ({ meta: { count: 3, cols: 3, tileWidth: 160, tileHeight: 90, everySec: 1, tilesPerSheet: 30, sheets: ['a.jpg'] }, sheets: [{} as CanvasImageSource] })
+
+describe('zoom', () => {
+  it('zooms in to 8 px a frame, so a short clip has room for its keys; out to an hour on screen', async () => {
+    const { zoomView, MIN_FRAMES_PER_PX } = await import('../src/timeline/hitTest')
+    expect(MIN_FRAMES_PER_PX).toBe(1 / 8)
+    let v = view()
+    for (let i = 0; i < 40; i++) v = zoomView(v, -200, 100, 30, 1000)
+    expect(v.framesPerPx).toBe(1 / 8)
+    for (let i = 0; i < 80; i++) v = zoomView(v, 200, 100, 30, 1000)
+    expect(v.framesPerPx).toBe((3600 * 30) / 1000)
+  })
+  it('keeps the frame under the pointer where it is', async () => {
+    const { zoomView } = await import('../src/timeline/hitTest')
+    const v = view({ startFrame: 300, framesPerPx: 2 })
+    const z = zoomView(v, -300, 250, 30, 1000)
+    expect(z.framesPerPx).toBeLessThan(2)
+    expect(z.startFrame + 250 * z.framesPerPx).toBeCloseTo(300 + 250 * 2, 6)
+  })
+})
 
 describe('hitTest', () => {
   const tracks = [track('t1', [clip('c1', 100, 100)])]
@@ -602,6 +643,38 @@ describe('key diamonds and fx', () => {
     expect(clipLabel({ ...clip('c', 0), effects: fx(true) }, () => 'a.mp4')).toBe('fx a.mp4')
     expect(clipLabel({ ...clip('c', 0), effects: fx(false) }, () => 'a.mp4')).toBe('a.mp4')
     expect(clipLabel({ ...clip('c', 0), mask: { asset: 'k', invert: false, feather: 2, grow: 0 }, linkedTo: 'x', effects: fx(true) }, () => 'a.mp4')).toBe('◐ ⧉ fx a.mp4')
+  })
+
+  it('the ruler writes its times from the top, in the timeline font, after the rows are clipped and let go', () => {
+    const { ctx, log } = stateCtx()
+    draw(ctx, view(), [track('t1', [clip('c', 0, 60)])], { width: 400, height: 120, fps: 30 })
+    const stamps = log.filter((l) => l.k === 'fillText' && l.a[2] === 4)
+    expect(stamps.length).toBeGreaterThan(0)
+    for (const s of stamps) {
+      expect(s.baseline).toBe('top')
+      expect(String(s.font)).toMatch(/^11px /)
+    }
+  })
+
+  it("the selected item's diamonds draw over the track names, so a key at the clip's start is never hidden", () => {
+    const { ctx, log } = stateCtx()
+    draw(ctx, view(), [track('t1', [keyedClip()])], { width: 400, height: 200, fps: 30, selection: ['k'] })
+    const name = log.findIndex((l) => l.k === 'fillText' && l.a[0] === 't1')
+    const firstKey = log.findIndex((l) => l.k === 'closePath')
+    expect(name).toBeGreaterThan(-1)
+    expect(firstKey).toBeGreaterThan(name)
+  })
+
+  it("a key on a clip's first or last frame draws its whole diamond inside the clip", () => {
+    const { ctx, log } = stateCtx()
+    const c = { ...clip('e', 0, 60), transform: { ...T, x: { keys: [{ f: 0, v: 0 }, { f: 59, v: 1 }] } } } as ClipItem
+    draw(ctx, view(), [track('t1', [c])], { width: 400, height: 200, fps: 30, selection: ['e'] })
+    const name = log.findIndex((l) => l.k === 'fillText' && l.a[0] === 't1')
+    // Each diamond starts at its top point: moveTo(x, cy - r).
+    const tops = log.slice(name).filter((l) => l.k === 'moveTo' && (l.a[1] as number) > RULER_H).map((l) => l.a[0] as number)
+    expect(tops).toHaveLength(2)
+    expect(tops[0]! - 4).toBeGreaterThanOrEqual(1)
+    expect(tops[1]! + 4).toBeLessThanOrEqual(60 - 1)
   })
 
   it('diamonds draw only for the selected item', () => {

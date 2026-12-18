@@ -8,9 +8,22 @@ export const EDGE_PX = 6
 export interface View {
   /** Frame at the left edge of the canvas. */
   startFrame: number
-  /** Zoom: frames per CSS pixel (1 = 1 frame/px; up to one hour of 30 fps video on a screen). */
+  /** Zoom: frames per CSS pixel (from 1/8, 8 px a frame, up to one hour on a screen). */
   framesPerPx: number
   scrollY: number
+}
+
+/** The closest zoom: 8 px a frame, so the keys of a clip a few seconds long stand apart. */
+export const MIN_FRAMES_PER_PX = 1 / 8
+/** The widest zoom: an hour on the screen. */
+export const MAX_ZOOM_SEC_ON_SCREEN = 3600
+
+/** The view after a ctrl+wheel of `deltaY` at pixel `x`: the frame under the pointer stays where it is. */
+export function zoomView(v: View, deltaY: number, x: number, fps: number, widthPx: number): View {
+  const maxFpp = Math.max(1, (MAX_ZOOM_SEC_ON_SCREEN * fps) / widthPx)
+  const framesPerPx = Math.min(maxFpp, Math.max(MIN_FRAMES_PER_PX, v.framesPerPx * Math.exp(deltaY * 0.002)))
+  const anchor = v.startFrame + x * v.framesPerPx
+  return { ...v, framesPerPx, startFrame: Math.max(0, anchor - x * framesPerPx) }
 }
 
 export type Zone = 'body' | 'startEdge' | 'endEdge'
