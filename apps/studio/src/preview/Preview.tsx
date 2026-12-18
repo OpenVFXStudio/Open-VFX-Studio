@@ -11,16 +11,9 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { followLinked, layersAt, needsResync, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedRequest, type Picture, type PlayerLayer } from './player'
+import { followLinked, layersAt, maskedReady, maskRequest, mediaStep, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
-/** The playback rates a media element takes (Chromium refuses others): a clip's speed times the transport's rate is
- *  kept inside them. */
-const MEDIA_RATE_MIN = 0.0625
-const MEDIA_RATE_MAX = 16
-/** A seek goes this far into its frame: Chromium keeps a seek in whole microseconds, cut down, and a frame's time
- *  rounded, so a seek to a frame's exact start (16 / 60 s) can land just before it and show the frame before. */
-const SEEK_INTO_FRAME = 1e-5
 
 /** A project file served under /media with the media token. */
 const mediaUrl = (path: string, mt: string): string => `/media/${path.split('/').map(encodeURIComponent).join('/')}?mt=${encodeURIComponent(mt)}`
@@ -38,14 +31,10 @@ type Clock = { base: number; sign: 1 | -1 }
 /** Playing video elements by item id, so a linked copy can follow its original's clock. */
 const videoEls = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
 
-/** Masked preview proxies already made, by request. */
-const maskedReady = new Map<string, string>()
-
-/** The masked preview proxy of a masked layer: its project path once made (asks the core, then checks again). */
+/** The masked preview proxy of a masked layer: its project path once made (asks the core, then checks again; the
+ *  paths made are kept in the player model's `maskedReady`). */
 function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boolean } {
-  const mask = layer.type === 'video' || layer.type === 'image' ? layer.mask : undefined
-  const assetId = layer.type === 'video' || layer.type === 'image' ? layer.assetId : ''
-  const q = mask ? `asset=${encodeURIComponent(assetId)}&mask=${encodeURIComponent(mask.assetId)}&invert=${mask.invert ? 1 : 0}&feather=${mask.feather}&grow=${mask.grow}` : ''
+  const q = maskRequest(layer)
   const [path, setPath] = useState<string | null>(() => (q ? (maskedReady.get(q) ?? null) : null))
   useEffect(() => {
     if (!q) return
@@ -76,9 +65,6 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
   return { path, making: !!q && !path }
 }
 
-/** Speed media already made, by request and version: its path. */
-const speedReady = new Map<string, string>()
-
 /** Forgets the speed media made (tests: each starts with none). */
 export function resetSpeedMedia(): void {
   speedReady.clear()
@@ -93,7 +79,7 @@ type SpeedMedia = { path: string | null; state: 'none' | 'making' | 'ready' | 'u
  * preview does without it. `retry`: the file did not load (pruned since): forget it and ask again.
  */
 function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
-  const key = request ? `${request}\n${version}` : ''
+  const key = request ? speedKey(request, version) : ''
   const known = (): SpeedMedia => {
     if (!key) return { path: null, state: 'none' }
     const path = speedReady.get(key)
@@ -169,14 +155,10 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
     // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp
     // or a reversed clip plays muted too: its sound is its speed WAV.
     el.muted = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
+    // The player model's clock: seek, rate, play or pause (`mediaStep`, shared with the effect frame).
     const playing = rate > 0 && !stepped
-    // While playing, only fix drift larger than a frame of the playhead; when paused, scrubbing or stepping, land on
-    // the exact frame. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
-    // its speed WAV can be re-seeked without a click, so it is kept within two frames at any speed; media playing its own
-    // sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag).
-    const wav = layer.type === 'video' && !!layer.speed?.wav
-    const k = wav ? layer.rate : Math.max(1, layer.rate)
-    if (playing ? needsResync(el.currentTime / k, play / k, fps, wav) : Math.abs(el.currentTime - at) > 1e-3) el.currentTime = (playing ? play : at) + SEEK_INTO_FRAME
+    const step = mediaStep(el, { at, play, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped })
+    if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
     // the same source time (a copy has its original's time map), each through its own clock.
     const orig = playing && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
@@ -186,9 +168,9 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
     }
     // Speed changes the tempo, never the pitch.
     el.preservesPitch = true
-    el.playbackRate = playing ? Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, rate * layer.rate)) : 1
-    if (playing && el.paused) void Promise.resolve(el.play?.()).catch(() => undefined)
-    else if (!playing && !el.paused) el.pause?.()
+    el.playbackRate = step.playbackRate
+    if (step.run === 'play') void Promise.resolve(el.play?.()).catch(() => undefined)
+    else if (step.run === 'pause') el.pause?.()
   })
   if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" onError={onError} />
   return <video ref={ref} src={url} preload="auto" playsInline onError={onError} onLoadedMetadata={(e) => onSize?.(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />

@@ -3,7 +3,7 @@ import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { withSpeed } from '@ovs/project/timemap'
 import type { Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
-import { layersAt, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { effectCrop, effectStandby, layersAt, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -368,5 +368,138 @@ describe('speed in the preview (clip speed, stage 2)', () => {
     expect(of(layersAt(150, s), 'video')).toEqual([])
     // Frame 170: source 65 (2.17 s), inside.
     expect(of(layersAt(170, s), 'video')).toHaveLength(1)
+  })
+})
+
+describe('player.mediaStep (the media clock, one rule for Media and the effect frame)', () => {
+  const want = (o: Partial<Parameters<typeof mediaStep>[1]> = {}) => ({ at: 5, play: 5, fps: 30, rate: 0, layerRate: 1, wavBacked: false, stepped: false, ...o })
+
+  it('paused: off by 2 ms seeks just inside the frame; within 1 ms stays', () => {
+    expect(mediaStep({ currentTime: 5.002, paused: true }, want())).toEqual({ seekTo: 5 + 1e-5, playbackRate: 1, run: null })
+    expect(mediaStep({ currentTime: 5.0005, paused: true }, want())).toEqual({ seekTo: null, playbackRate: 1, run: null })
+    // A playing element is paused when the transport stops.
+    expect(mediaStep({ currentTime: 5, paused: false }, want())).toEqual({ seekTo: null, playbackRate: 1, run: 'pause' })
+  })
+
+  it('playing within the drift tolerance is left to run; beyond PLAY_DRIFT_SEC it seeks to `play`', () => {
+    expect(mediaStep({ currentTime: 5.1, paused: false }, want({ rate: 1, at: 5.2, play: 5.0 }))).toEqual({ seekTo: null, playbackRate: 1, run: null })
+    expect(mediaStep({ currentTime: 5.0, paused: false }, want({ rate: 1, at: 5.2, play: 5.2 }))).toEqual({ seekTo: 5.2 + 1e-5, playbackRate: 1, run: null })
+    // Starting to play: the element is told to run.
+    expect(mediaStep({ currentTime: 5.0, paused: true }, want({ rate: 1 }))).toEqual({ seekTo: null, playbackRate: 1, run: 'play' })
+  })
+
+  it('a WAV-backed video at 0.25x is kept within two frames in timeline time; one playing its own sound is not', () => {
+    // 0.6 frame of media at 0.25x is 2.4 timeline frames.
+    const lag = { currentTime: 5.0, paused: false }
+    const w = want({ rate: 1, layerRate: 0.25, play: 5 + 0.6 / 30 })
+    expect(mediaStep(lag, { ...w, wavBacked: true })).toEqual({ seekTo: 5 + 0.6 / 30 + 1e-5, playbackRate: 0.25, run: null })
+    expect(mediaStep(lag, w)).toEqual({ seekTo: null, playbackRate: 0.25, run: null })
+  })
+
+  it('stepped (a reversed clip without its proxy) seeks every frame and never plays', () => {
+    const s = mediaStep({ currentTime: 9, paused: true }, want({ rate: 1, at: 10.5, play: 11, stepped: true, layerRate: 1, wavBacked: true }))
+    expect(s).toEqual({ seekTo: 10.5 + 1e-5, playbackRate: 1, run: null })
+    expect(mediaStep({ currentTime: 10.5, paused: false }, want({ rate: 1, at: 10.5 + 1 / 30, stepped: true })).run).toBe('pause')
+  })
+
+  it('the rate is the clip rate times the transport rate, inside 0.0625..16', () => {
+    expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 8, layerRate: 4 })).playbackRate).toBe(16)
+    expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 1, layerRate: 0.01 })).playbackRate).toBe(0.0625)
+    expect(mediaStep({ currentTime: 5, paused: false }, want({ rate: 2, layerRate: 0.5 })).playbackRate).toBe(1)
+  })
+})
+
+describe('player.effectCrop (crop on an effect layer, the Rust effect_crop)', () => {
+  it('turns % of the picture into % of the frame the page draws', () => {
+    expect(effectCrop([0.1, 0, 0, 0], { w: 1080, h: 1920 }, 1920, 1080)).toEqual([0.3734375, 0, 0, 0])
+    // A picture filling the frame keeps its crops; out of range sides clamp; an unknown size passes them through.
+    expect(effectCrop([0.25, 0.5, 0, 1.5], { w: 1920, h: 1080 }, 1920, 1080)).toEqual([0.25, 0.5, 0, 1])
+    expect(effectCrop([0.1, 0.2, 0.3, 0.4], { w: 0, h: 0 }, 1920, 1080)).toEqual([0.1, 0.2, 0.3, 0.4])
+    // A landscape picture in a portrait frame: the top margin is cut with the crop.
+    const [, , t, b] = effectCrop([0, 0, 0.1, 0], { w: 1920, h: 1080 }, 1080, 1920)
+    expect(t).toBeCloseTo((1920 - 607.5) / 2 / 1920 + (0.1 * 607.5) / 1920)
+    expect(b).toBe(0)
+  })
+})
+
+describe('page effects in the player model (stage 3)', () => {
+  const page = (o: Record<string, unknown> = {}) => ({ id: 'fx1', effect: 'effects/glow.html', on: true, settings: { amount: { keys: [{ f: 30, v: 0 }, { f: 40, v: 10 }] }, tint: '#ff0000', soft: true }, ...o })
+  function paged(edit: (c: any) => void = () => undefined, clipId = 'clipB'): LayerSource {
+    const f = buildFixture()
+    const seqs = structuredClone(f.sequences)
+    const track = seqs.get(f.seqId)!.tracks.find((t) => t.items.some((i) => i.id === clipId))!
+    const at = track.items.findIndex((i) => i.id === clipId)
+    const clip = structuredClone(track.items[at]) as any
+    clip.effects = [{ id: 'p1', effect: 'shake', on: true, settings: {}, channels: {} }, page()]
+    edit(clip)
+    track.items[at] = clip
+    return { project: structuredClone(f.project), sequences: seqs, currentSequence: f.seqId }
+  }
+  const vid = (ls: PlayerLayer[], id = 'clipB') => ls.find((l) => l.itemId === id && (l.type === 'video' || l.type === 'image')) as Extract<PlayerLayer, { type: 'video' | 'image' }>
+
+  it('a clip with a page effect at a 0.5x map: clip frame, key time and props read there', () => {
+    const s = paged((c) => Object.assign(c, withSpeed(c, 0.5, null)))
+    const v = vid(layersAt(103, s))
+    expect(v).toMatchObject({ clipFrame: 3, sourceFrame: 31.5, pages: [page()], pageProps: [{ amount: 1.5, tint: '#ff0000', soft: true }] })
+    // Far into the clip, where the resolved window starts after the clip does: still counted from the clip's first frame.
+    const far = vid(layersAt(400, s))
+    expect(far).toMatchObject({ clipFrame: 300, sourceFrame: 180 })
+  })
+
+  it('a clip without speed: clip frame and key time from its in point; a clip with no page effect carries none', () => {
+    const v = vid(layersAt(110, paged()))
+    expect(v).toMatchObject({ clipFrame: 10, sourceFrame: 40, pageProps: [{ amount: 10 }] })
+    const plain = vid(layersAt(150, src))
+    expect(plain).toMatchObject({ clipFrame: 50, sourceFrame: 80 })
+    expect(plain.pages).toBeUndefined()
+    expect(plain.pageProps).toBeUndefined()
+    expect(plain.effectSource).toBeUndefined()
+    // An effect that is off is no page.
+    expect(vid(layersAt(110, paged((c) => (c.effects[1].on = false)))).pages).toBeUndefined()
+  })
+
+  it('the effect source: the asset proxy, else bitmaps; an image always bitmaps', () => {
+    expect(vid(layersAt(10, paged(undefined, 'clipA')), 'clipA').effectSource).toEqual({ kind: 'video', path: 'cache/proxies/a.mp4' })
+    expect(vid(layersAt(110, paged())).effectSource).toEqual({ kind: 'bitmap' })
+    const img = paged(undefined, 'clipA')
+    img.project!.assets.img = { ...img.project!.assets.a!, id: 'img', kind: 'image', path: 'media/logo.png', proxy: null, hasAudio: false }
+    ;(img.sequences.get(img.currentSequence!)!.tracks[0]!.items[0] as any).asset = 'img'
+    const i = vid(layersAt(10, img), 'clipA')
+    expect(i).toMatchObject({ type: 'image', effectSource: { kind: 'bitmap' }, pages: [page()] })
+  })
+
+  it('a reversed clip goes by bitmaps until its reversed proxy is known, then by that file', () => {
+    speedReady.clear()
+    const s = paged((c) => Object.assign(c, withSpeed(c, -1, null)))
+    const v = vid(layersAt(110, s))
+    expect(v.effectSource).toEqual({ kind: 'bitmap' })
+    speedReady.set(speedKey(speedRequest(v)!, v.type === 'video' ? v.speed!.version : ''), 'cache/speed/rev b.mp4')
+    expect(vid(layersAt(111, s)).effectSource).toEqual({ kind: 'video', path: 'cache/speed/rev b.mp4' })
+    speedReady.clear()
+  })
+
+  it('a masked clip goes by its masked proxy once known', () => {
+    maskedReady.clear()
+    const s = paged((c) => (c.mask = { asset: 'kb', invert: false, feather: 0, grow: 0 }))
+    s.project!.assets.kb = { ...s.project!.assets.b!, id: 'kb', path: 'generated/j/mask.mkv', proxy: null, hasAudio: false, role: 'mask', of: 'b', maskFromSec: 0, maskToSec: 20 }
+    const v = vid(layersAt(110, s))
+    expect(v.effectSource).toEqual({ kind: 'bitmap' })
+    maskedReady.set(maskRequest(v), 'cache/vfx/masked.webm')
+    expect(vid(layersAt(111, s)).effectSource).toEqual({ kind: 'video', path: 'cache/vfx/masked.webm' })
+    maskedReady.clear()
+  })
+
+  it('effect clips ahead in the window are on standby, nearest first, at their first frame', () => {
+    const s = paged()
+    const a = s.sequences.get(s.currentSequence!)!.tracks[0]!.items[0] as any
+    a.effects = [page({ id: 'fx2' })]
+    a.start = 130
+    // At frame 50: clipB (from 100) is nearer than clipA (from 130); neither is on screen.
+    const st = effectStandby(50, s)
+    expect(st.map((l) => [l.itemId, l.start, (l as any).clipFrame])).toEqual([['clipB', 100, 0], ['clipA', 130, 0]])
+    // On screen or behind: not on standby.
+    expect(effectStandby(110, s).map((l) => l.itemId)).toEqual(['clipA'])
+    expect(effectStandby(200, s)).toEqual([])
+    expect(MAX_EFFECT_HOSTS).toBe(6)
   })
 })

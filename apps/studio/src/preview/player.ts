@@ -3,8 +3,8 @@
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
-import { layerValuesAt, type FrameValues } from '@ovs/project/values'
-import { itemEnd, type Blend, type ClipItem, type Color, type Project, type Sequence } from '@ovs/project'
+import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
+import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { isKeyed, valueAt } from '@ovs/project/keys'
 import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
@@ -61,11 +61,22 @@ export type LayerSpeed = {
 /** The rate a clip's media plays at: `|speed|` at the frame, 1 without speed (times the transport's rate).
  *  `playSec`: `mediaSec` before it is rounded to a shown frame (the map's key time), which playing media is kept to. */
 type Rated = { rate: number; playSec: number; speed?: LayerSpeed }
+/** Where an effect host reads a page-effect clip's picture (plan 2026-12-18-effect-pages "Preview sources", in
+ *  Open-VFX-Studio-dev): a project file it loads as a crossOrigin <video> (the clip's reversed proxy, its masked proxy or
+ *  the asset's proxy), or bitmaps the studio posts of its own element (an image, a video with no such file yet). */
+export type EffectSource = { kind: 'video'; path: string } | { kind: 'bitmap' }
+/**
+ * A video or image layer's place in its clip and its page effects (stage 3). `clipFrame`: timeline frames from the
+ * clip's first frame (the page's `ovs.frame`); `sourceFrame`: the clip's key time there, where its keys are read (a clip
+ * with speed: through its map, so it may be fractional). A clip with page effects that are on carries them in order,
+ * each one's settings at that key time (`pageProps`; the host fills in the header's defaults) and its `effectSource`.
+ */
+type Paged = { clipFrame: number; sourceFrame: number; pages?: PageEffect[]; pageProps?: PageProps[]; effectSource?: EffectSource }
 /** A speed clip's map as the studio has it, sent with the sound request: the core answers for exactly this clip. */
 type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number }
 export type PlayerLayer =
-  | (Common & AssetRef & Masked & Graded & Rated & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
-  | (Common & AssetRef & Masked & Graded & { type: 'image'; path: string })
+  | (Common & AssetRef & Masked & Graded & Rated & Paged & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
+  | (Common & AssetRef & Masked & Graded & Paged & { type: 'image'; path: string })
   /** `speedSound`: the clip's speed WAV (sequence and item of the clip, its map) plays instead of `path`, timed to the
    *  clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). */
   | (Common & AssetRef & Rated & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; map: SoundMap; version: string } })
@@ -91,6 +102,46 @@ export const needsResync = (current: number, target: number, fps: number, silent
   Math.abs(current - target) > (silent ? 2 / fps : Math.max(PLAY_DRIFT_SEC, 1 / fps))
 /** A linked copy (Subject on top) is moved onto its original's time when they drift apart by more than half a frame. */
 export const followLinked = (copy: number, original: number, fps: number): number | null => (Math.abs(copy - original) > 0.5 / fps ? original : null)
+
+/** The playback rates a media element takes (Chromium refuses others): a clip's speed times the transport's rate is
+ *  kept inside them. */
+const MEDIA_RATE_MIN = 0.0625
+const MEDIA_RATE_MAX = 16
+/** A seek goes this far into its frame: Chromium keeps a seek in whole microseconds, cut down, and a frame's time
+ *  rounded, so a seek to a frame's exact start (16 / 60 s) can land just before it and show the frame before. */
+export const SEEK_INTO_FRAME = 1e-5
+
+/** What a media element should be told on a frame (`mediaStep`): a time to seek to (null: leave it), its playback
+ *  rate, and whether to start or stop it (null: it already does what it should). */
+export type MediaStep = { seekTo: number | null; playbackRate: number; run: 'play' | 'pause' | null }
+
+/**
+ * The preview's media clock, one rule for the clip's <video>/<audio> (Media) and the effect host's video: from the
+ * element's time and whether it runs, and what the layer wants. `at`: the second of the file to show at the playhead;
+ * `play`: the same before it is rounded to a frame, which playing media is kept to; `rate`: the transport's rate (0
+ * paused); `layerRate`: the clip's `|speed|` there; `wavBacked`: a muted video whose sound is its speed WAV;
+ * `stepped`: it never plays, it is seeked to the frame under the playhead on every frame (a reversed clip with no
+ * reversed proxy).
+ *
+ * While playing, only drift larger than a frame of the playhead is fixed; when paused, scrubbing or stepping, it lands
+ * on the exact frame. Drift is measured in timeline time (media time / the clip's rate): a muted video whose sound is
+ * its speed WAV can be re-seeked without a click, so it is kept within two frames at any speed; media playing its own
+ * sound is measured no finer than its own time (a slowed clip's sound is not re-seeked for a small lag). Speed changes
+ * the tempo (the rate), never the pitch.
+ */
+export function mediaStep(
+  el: { currentTime: number; paused: boolean },
+  want: { at: number; play: number; fps: number; rate: number; layerRate: number; wavBacked: boolean; stepped: boolean },
+): MediaStep {
+  const playing = want.rate > 0 && !want.stepped
+  const k = want.wavBacked ? want.layerRate : Math.max(1, want.layerRate)
+  const off = playing ? needsResync(el.currentTime / k, want.play / k, want.fps, want.wavBacked) : Math.abs(el.currentTime - want.at) > 1e-3
+  return {
+    seekTo: off ? (playing ? want.play : want.at) + SEEK_INTO_FRAME : null,
+    playbackRate: playing ? Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, want.rate * want.layerRate)) : 1,
+    run: playing && el.paused ? 'play' : !playing && !el.paused ? 'pause' : null,
+  }
+}
 
 /** Item id → the clip it is a linked copy of, and whether its sound is off, per sequence object. */
 const links = new WeakMap<Sequence, Map<string, { linkedTo?: string; silent: boolean }>>()
@@ -148,6 +199,32 @@ export function speedRequest(l: PlayerLayer): string | null {
   }
   if (l.type === 'video' && l.speed?.reverse) return `/api/speed/reversed?asset=${encodeURIComponent(l.speed.asset)}&in=${l.speed.in}&out=${l.speed.out}`
   return null
+}
+
+/** What the preview asks the core for a masked layer's masked preview proxy (`/api/vfx/preview?…`); '' for none. */
+export function maskRequest(l: PlayerLayer): string {
+  if (l.type !== 'video' && l.type !== 'image') return ''
+  const mask = l.mask
+  if (!mask) return ''
+  return `asset=${encodeURIComponent(l.assetId)}&mask=${encodeURIComponent(mask.assetId)}&invert=${mask.invert ? 1 : 0}&feather=${mask.feather}&grow=${mask.grow}`
+}
+
+/** Masked preview proxies the core has made, by `maskRequest`: their project paths. The preview fills it. */
+export const maskedReady = new Map<string, string>()
+/** Speed media the core has made (reversed proxies, speed WAVs), by `speedKey`: their project paths. */
+export const speedReady = new Map<string, string>()
+/** The key of a speed request in `speedReady`: the request and what its media is made from besides it. */
+export const speedKey = (request: string, version = ''): string => `${request}\n${version}`
+
+/** Where a page-effect layer's host reads its picture: the clip's reversed proxy once made (a reversed clip), its
+ *  masked proxy once made (a masked clip), else the asset's proxy; bitmaps meanwhile, without one, and for images. */
+function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, proxy: string | null): EffectSource {
+  if (l.type === 'image') return { kind: 'bitmap' }
+  let path: string | null | undefined
+  if (l.mask) path = maskedReady.get(maskRequest(l))
+  else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
+  else path = proxy
+  return path ? { kind: 'video', path } : { kind: 'bitmap' }
 }
 
 let memo: { project: Project; sequences: Map<string, Sequence>; seq: string; lo: number; hi: number; layers: Layer[] } | null = null
@@ -297,6 +374,123 @@ export function sceneStandby(frame: number, src: LayerSource = useStudio.getStat
     .map(({ gap: _gap, ...l }) => l)
 }
 
+type FileSource = Extract<Layer['source'], { file: string }>
+
+/**
+ * The player layer of an asset's resolved layer at `frame`, or null: an audio layer whose <video> carries its sound
+ * (`videoItems`), a masked clip outside its mask's range. `src` has a project and a current sequence.
+ */
+function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, videoItems: ReadonlySet<string>): PlayerLayer | null {
+  const project = src.project!
+  const { sequences } = src
+  const currentSequence = src.currentSequence!
+  const { fps, width: W, height: H } = project
+  const base = placed(l, frame)
+  const path = s.proxy ?? s.file
+  const made = s.proxy ? project.assets[s.assetId]?.meta?.proxyHeight : undefined
+  const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
+  // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
+  const map = l.speed
+  const found = map || l.kind !== 'audio' ? findClip(sequences, currentSequence, l.itemId) : null
+  let sourceSec = s.inSec + (frame - l.start) / fps
+  let mediaSec = sourceSec
+  const rated: Rated = { rate: 1, playSec: mediaSec }
+  if (map && found) {
+    const t = frame - l.start
+    const reverse = isReverse(map.speed)
+    const kt = keyTime(map, t)
+    const shown = shownFrame(reverse, kt)
+    const { clip } = found
+    const ramp = isKeyed(map.speed)
+    const media = project.assets[s.assetId]
+    sourceSec = shown / fps
+    mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
+    rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
+    rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
+    const version = JSON.stringify([fps, media?.path ?? '', media?.durationFrames ?? 0])
+    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
+  }
+  // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
+  const volume = dbToVolume(base.values.volumeDb)
+  if (l.kind === 'audio') {
+    if (map && found && rated.speed?.wav) {
+      // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
+      const intoClip = map.cut - (found.clip.speedCut ?? 0) + (frame - l.start)
+      return { ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version: rated.speed.version } }
+    }
+    if (videoItems.has(l.itemId)) return null // the <video> element carries its own audio
+    return { ...base, ...ref, ...rated, type: 'audio', picture: null, bounds: null, path, mediaSec, volume }
+  }
+  const asset = project.assets[s.assetId]
+  const picture = asset?.width && asset.height ? { w: asset.width, h: asset.height } : null
+  const bounds = boundsOf(base.values, picture?.w ?? W, picture?.h ?? H, W, H)
+  // Outside its mask's range a masked clip keeps nothing (as in the render).
+  if (l.mask && s.assetKind !== 'image' && (sourceSec < l.mask.fromSec || sourceSec >= l.mask.toSec)) return null
+  const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
+  const info = clipInfo(sequences.get(currentSequence), l.itemId)
+  if (info?.linkedTo) extra.linkedTo = info.linkedTo
+  if (info?.silent) extra.silent = true
+  const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
+  // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start
+  // inside the clip), and the key time there (as `layerValuesAt` reads keys).
+  const t = frame - l.start
+  const cut = map ? map.cut - (found?.clip.speedCut ?? 0) : found ? Math.round(s.inSec * fps) - found.clip.in : 0
+  const paged: Paged = { clipFrame: cut + t, sourceFrame: map ? keyTime(map, t) : (found?.clip.in ?? 0) + cut + t }
+  if (l.pages) Object.assign(paged, { pages: l.pages, pageProps: layerPagePropsAt(l, frame) })
+  const layer: Extract<PlayerLayer, { type: 'video' | 'image' }> =
+    s.assetKind === 'image'
+      ? { ...base, ...extra, ...graded, ...paged, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file }
+      : { ...base, ...ref, ...extra, ...graded, ...rated, ...paged, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio }
+  if (l.pages) layer.effectSource = effectSourceOf(layer, s.proxy)
+  return layer
+}
+
+/** At most this many effect hosts are mounted in the preview (each holds a WebGL2 context): the clips under the
+ *  playhead first, then the nearest ahead (`effectStandby`). */
+export const MAX_EFFECT_HOSTS = 6
+
+/**
+ * Clips with page effects ahead of the playhead in the resolved window, not on screen yet, nearest first, each at its
+ * first frame there; at most `MAX_EFFECT_HOSTS`. The preview mounts their hosts hidden, as scenes keep standby pages,
+ * so an effect shows at once when the playhead reaches it (loading a host and its pages takes a moment).
+ */
+export function effectStandby(frame: number, src: LayerSource = useStudio.getState()): PlayerLayer[] {
+  const { project, sequences, currentSequence } = src
+  if (!project || !currentSequence || !sequences.has(currentSequence)) return []
+  let all: Layer[]
+  try {
+    all = windowLayers(project, sequences, currentSequence, frame)
+  } catch {
+    return []
+  }
+  const out: PlayerLayer[] = []
+  for (const l of all) {
+    const s = l.source
+    if (!('file' in s) || l.kind !== 'video' || !l.pages || l.start <= frame) continue
+    const a = assetLayer(l, s, l.start, src, new Set())
+    if (a) out.push(a)
+  }
+  return out.sort((a, b) => a.start - b.start).slice(0, MAX_EFFECT_HOSTS)
+}
+
+/**
+ * A crop on an effect layer (crops are % of the clip's picture) as % of the W×H frame the page draws: the picture
+ * fits inside the frame (contain), so each side `c > 0` becomes `((F − p)/2 + c·p)/F` with `p` the fitted picture's
+ * side and `F` the frame's (the margin beyond it is cut too); 0 stays 0. Order left, right, top, bottom; sides clamp to
+ * 0..1. An unknown picture size leaves them as they are. The Rust `effect_crop` (ovs-render compose/chain.rs).
+ */
+export function effectCrop(crops: [number, number, number, number], picture: Picture, W: number, H: number): [number, number, number, number] {
+  const { w: pw, h: ph } = picture
+  if (!(pw > 0 && ph > 0 && W > 0 && H > 0)) return crops
+  const k = Math.min(W / pw, H / ph)
+  const fitted = [pw * k, pw * k, ph * k, ph * k]
+  const sides = [W, W, H, H]
+  return crops.map((c, i) => {
+    const s = Math.min(1, Math.max(0, c))
+    return s > 0 ? Math.min(1, Math.max(0, ((sides[i]! - fitted[i]!) / 2 + s * fitted[i]!) / sides[i]!)) : 0
+  }) as [number, number, number, number]
+}
+
 export function layersAt(frame: number, src: LayerSource = useStudio.getState()): PlayerLayer[] {
   const { project, sequences, currentSequence } = src
   if (!project || !currentSequence || !sequences.has(currentSequence)) return []
@@ -311,59 +505,14 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
   const videoItems = new Set(active.filter((l) => l.kind === 'video').map((l) => l.itemId))
   const out: PlayerLayer[] = []
   for (const l of active) {
-    const base = placed(l, frame)
     const s = l.source
     if ('file' in s) {
-      const path = s.proxy ?? s.file
-      const made = s.proxy ? project.assets[s.assetId]?.meta?.proxyHeight : undefined
-      const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
-      // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
-      const map = l.speed
-      const found = map ? findClip(sequences, currentSequence, l.itemId) : null
-      let sourceSec = s.inSec + (frame - l.start) / fps
-      let mediaSec = sourceSec
-      const rated: Rated = { rate: 1, playSec: mediaSec }
-      if (map && found) {
-        const t = frame - l.start
-        const reverse = isReverse(map.speed)
-        const kt = keyTime(map, t)
-        const shown = shownFrame(reverse, kt)
-        const { clip } = found
-        const ramp = isKeyed(map.speed)
-        const media = project.assets[s.assetId]
-        sourceSec = shown / fps
-        mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
-        rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
-        rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
-        const version = JSON.stringify([fps, media?.path ?? '', media?.durationFrames ?? 0])
-        rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
-      }
-      // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-      const volume = dbToVolume(base.values.volumeDb)
-      if (l.kind === 'audio') {
-        if (map && found && rated.speed?.wav) {
-          // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
-          const intoClip = map.cut - (found.clip.speedCut ?? 0) + (frame - l.start)
-          out.push({ ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version: rated.speed.version } })
-          continue
-        }
-        if (videoItems.has(l.itemId)) continue // the <video> element carries its own audio
-        out.push({ ...base, ...ref, ...rated, type: 'audio', picture: null, bounds: null, path, mediaSec, volume })
-        continue
-      }
-      const asset = project.assets[s.assetId]
-      const picture = asset?.width && asset.height ? { w: asset.width, h: asset.height } : null
-      const bounds = boundsOf(base.values, picture?.w ?? W, picture?.h ?? H, W, H)
-      // Outside its mask's range a masked clip keeps nothing (as in the render).
-      if (l.mask && s.assetKind !== 'image' && (sourceSec < l.mask.fromSec || sourceSec >= l.mask.toSec)) continue
-      const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
-      const info = clipInfo(sequences.get(currentSequence), l.itemId)
-      if (info?.linkedTo) extra.linkedTo = info.linkedTo
-      if (info?.silent) extra.silent = true
-      const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
-      if (s.assetKind === 'image') out.push({ ...base, ...extra, ...graded, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file })
-      else out.push({ ...base, ...ref, ...extra, ...graded, ...rated, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio })
-    } else if ('scene' in s) {
+      const a = assetLayer(l, s, frame, src, videoItems)
+      if (a) out.push(a)
+      continue
+    }
+    const base = placed(l, frame)
+    if ('scene' in s) {
       out.push({ ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {
       const r = s.region
