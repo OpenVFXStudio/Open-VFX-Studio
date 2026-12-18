@@ -3,7 +3,7 @@
 // its answers are posted to the studio's window with the iframe's window as their source.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { CARDS_RETRY_MS, EffectFrame, effectContexts, effectHostMemory, HOST_HANG_MS, HOST_RESTART_MS, HOST_RETRY_MS, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
+import { CARDS_RETRY_MS, EffectFrame, effectContexts, effectHostMemory, HELD_LOADING_MS, HOST_HANG_MS, HOST_RESTART_MS, HOST_RETRY_MS, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, videoClocks, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { EFFECT_COALESCE_MS, useStudio } from '../src/store'
@@ -707,6 +707,47 @@ describe('fix wave: a host that drew is never blanked', () => {
     expect([...r.container.querySelectorAll('iframe')]).toEqual([next])
     expect(boxes(r.container)[0]!.style.visibility).toBe('')
     expect(r.shown.slice(r.shown.indexOf(true))).not.toContain(false)
+  })
+
+  it('a new host slow to draw says "Loading effect…" over the held picture after a moment, until its first draw', async () => {
+    const s = paged(['effects/x.html', 'effects/글리치 효과.html'])
+    const r = await drawnFrame(s)
+    vi.useFakeTimers()
+    const off = paged(['effects/x.html', 'effects/글리치 효과.html'], (c) => (c.effects[1].on = false))
+    r.rerender({ layer: layerOf(off, 10), onShown: r.onShown })
+    // A quick host draws before anyone notices: no badge yet.
+    act(() => vi.advanceTimersByTime(HELD_LOADING_MS - 1))
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(r.getByText(en.preview.loadingEffect)).toBeTruthy()
+    // The held picture stays on screen under the badge: never a blank, never the clip's plain picture.
+    const frames2 = [...r.container.querySelectorAll('iframe')]
+    expect(frames2).toContain(r.frame)
+    expect(boxes(r.container).some((b) => b.style.visibility === '')).toBe(true)
+    expect(r.shown.slice(r.shown.indexOf(true))).not.toContain(false)
+    // Its first draw clears the badge, and the old host goes.
+    const next = frames2.find((f) => f !== r.frame)!
+    vi.spyOn(next.contentWindow!, 'postMessage').mockImplementation((() => undefined) as any)
+    act(() => next.dispatchEvent(new Event('load')))
+    answer(next, { type: 'ovs:host-ready' })
+    answer(next, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1920, h: 1080 } })
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
+    expect([...r.container.querySelectorAll('iframe')]).toEqual([next])
+  })
+
+  it('a new host that draws within the moment never shows the badge', async () => {
+    const s = paged(['effects/x.html', 'effects/글리치 효과.html'])
+    const r = await drawnFrame(s)
+    vi.useFakeTimers()
+    r.rerender({ layer: layerOf(paged(['effects/x.html', 'effects/글리치 효과.html'], (c) => (c.effects[1].on = false)), 10), onShown: r.onShown })
+    const next = [...r.container.querySelectorAll('iframe')].find((f) => f !== r.frame)!
+    vi.spyOn(next.contentWindow!, 'postMessage').mockImplementation((() => undefined) as any)
+    act(() => vi.advanceTimersByTime(HELD_LOADING_MS / 2))
+    act(() => next.dispatchEvent(new Event('load')))
+    answer(next, { type: 'ovs:host-ready' })
+    answer(next, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1920, h: 1080 } })
+    act(() => vi.advanceTimersByTime(HELD_LOADING_MS * 2))
+    expect(r.queryByText(en.preview.loadingEffect)).toBeNull()
   })
 
   it('a proxy that becomes ready swaps the host without a blank', async () => {

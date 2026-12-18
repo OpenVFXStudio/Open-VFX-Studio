@@ -64,6 +64,10 @@ export const HOST_RESTART_MS = 15_000
 /** A host that failed as a whole (no WebGL, its context lost twice, its video) and drew nothing for this long is
  *  mounted afresh, once (a fresh document gets a fresh context). */
 export const HOST_RETRY_MS = 3000
+/** A host that replaces one that drew (what the clip's effects run changed) and has not drawn this long says
+ *  "Loading effect…" over the picture held meanwhile (DESIGN.md, effect badges): a quick swap shows nothing, a slow
+ *  page does not leave a frozen picture with no sign. */
+export const HELD_LOADING_MS = 400
 
 // ---- what all frames share: restarts, blame, page forms ------------------------------------------------------------
 
@@ -280,8 +284,9 @@ type HostSpec = { hostKey: string; init: HostInit; set: string; titles: string[]
  * page written again, where the picture comes from); settings, keys, the grade and the clock go per frame (every host
  * has the grade pass: a first colour edit or flash only starts sending its uniforms). A change to the effects waits
  * for their headers to be read again, so it remounts once. A host that had drawn stays on screen, frozen on its last
- * picture, until the host that replaces it draws its first frame (no blank, no "loading" between them). The pages
- * found missing stay so between reads of the headers.
+ * picture, until the host that replaces it draws its first frame (no blank between them); a new host that has not drawn
+ * after HELD_LOADING_MS says "Loading effect…" over that picture. The pages found missing stay so between reads of the
+ * headers.
  */
 export function EffectFrame(props: EffectFrameProps) {
   const { layer, mt, W, H, fps } = props
@@ -508,7 +513,7 @@ function HostFrame({
   onBroken?: () => void
   /** Replaced, and kept on screen until the new host draws: frozen on its last picture, posting nothing, no badges. */
   retiring?: boolean
-  /** Another host is kept on screen meanwhile: no "loading" badge. */
+  /** Another host is kept on screen meanwhile: its "loading" badge waits HELD_LOADING_MS. */
   quiet?: boolean
 }) {
   const m = useT()
@@ -537,6 +542,13 @@ function HostFrame({
   const broken = useRef(false)
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [drawn, setDrawn] = useState(false)
+  /** Quiet (an older host holds the picture) and not drawn for HELD_LOADING_MS: it says it is loading. */
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!quiet || drawn) return
+    const t = setTimeout(() => setSlow(true), HELD_LOADING_MS)
+    return () => clearTimeout(t)
+  }, [quiet, drawn])
   const [failed, setFailed] = useState(false)
   const [picture, setPicture] = useState<Picture | null>(null)
   const [error, setError] = useState<{ effect: number | null; message: string } | null>(null)
@@ -816,7 +828,7 @@ function HostFrame({
   let badge: { text: string; title?: string; busy?: boolean } | null = null
   if (!hidden && !retiring) {
     if (error) badge = { text: error.effect === null ? m.preview.effectsUnavailable : m.preview.effectFailed(titles[error.effect] ?? ''), title: error.message }
-    else if (!drawn && !quiet) badge = { text: m.preview.loadingEffect, busy: true }
+    else if (!drawn && (!quiet || slow)) badge = { text: m.preview.loadingEffect, busy: true }
   }
   return (
     <>
