@@ -2954,6 +2954,49 @@ button.primary:disabled {
 .fx-add {
   flex: none;
 }
+/* A page effect's ⋯ (its menu), quiet like the handle and ×. */
+.fx-more {
+  min-width: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.fx-more svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+/* Under a page effect whose page is missing or whose header fails: why (the amber signal), then its path (mono; it
+ * wraps anywhere, since a path may have no space to break at). */
+.fx-problem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--tally);
+}
+.fx-path {
+  font-family: var(--tc);
+  font-size: var(--fs-tiny);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+/* A page effect's toggle and choice settings sit in the slider's column, so they line up with the rows above. */
+.prop-switch {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+}
+.prop-select {
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--fs-small);
+}
 
 /* The VFX tab. */
 .vfx-panel {
@@ -6428,6 +6471,9 @@ html[data-view='recorder'] #root {
   top: auto;
   min-width: 200px;
   max-width: 300px;
+  /* A long menu (Add effect with many kept effects) scrolls inside the window. */
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
 }
 .context-menu .menu-item {
   display: flex;

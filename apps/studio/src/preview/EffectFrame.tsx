@@ -23,10 +23,10 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { isPageEffect, type PageEffect } from '@ovs/project'
-import type { HostFrame, HostInit, HostToStudio, SettingSpec } from '@ovs/scene/effect-protocol'
-import { api } from '../api'
+import type { HostFrame, HostInit, HostToStudio } from '@ovs/scene/effect-protocol'
 import { useT } from '../i18n'
-import { EFFECTS_EVENT, useStudio } from '../store'
+import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, type ProjectCards } from '../effectCatalog'
+import { useStudio } from '../store'
 import gradeFrag from './grade.frag?raw'
 import { gradeUniforms } from './GradedMedia'
 import { effectCrop, effectTiming, followLinked, MAX_EFFECT_HOSTS, mediaStep, placeStyle, shownPicture, videoClocks, type Picture, type PlayerLayer } from './player'
@@ -64,8 +64,6 @@ export const HOST_RESTART_MS = 15_000
 /** A host that failed as a whole (no WebGL, its context lost twice, its video) and drew nothing for this long is
  *  mounted afresh, once (a fresh document gets a fresh context). */
 export const HOST_RETRY_MS = 3000
-/** The waits before `GET /api/effects` is read again after a failed read (the last one repeats). */
-export const CARDS_RETRY_MS = [1000, 2000, 5000, 10_000, 30_000]
 
 // ---- what all frames share: restarts, blame, page forms ------------------------------------------------------------
 
@@ -152,10 +150,7 @@ export const effectHostMemory = (): { blamed: string | null; forms: string[]; re
 
 /** Forgets every shared state (tests: each starts with none). */
 export function resetEffectCards(): void {
-  cardsRead = null
-  cardsFails = 0
-  if (cardsTimer) clearTimeout(cardsTimer)
-  cardsTimer = null
+  resetEffectCatalog()
   forgetHosts()
 }
 
@@ -229,85 +224,16 @@ export function effectPageUrl(path: string, mt: string, version?: string): strin
 /** A project file's URL under /media with the media token, whole (the host's iframe has its own, opaque, origin). */
 const fileUrl = (path: string, mt: string): string => `${window.location.origin}/media/${path.split('/').map(enc).join('/')}?mt=${enc(mt)}`
 
-// ---- the project's effects, as `GET /api/effects` lists them (their headers: settings and titles) -------------------
+// ---- the project's effects (their headers: settings and titles): the shared catalog read (effectCatalog.ts) ------
 
-/** A project effect as the catalog lists it (its header's title, settings and Korean words; `error` for a header the
- *  core could not read). */
-export type EffectCard = { use: string; path?: string; title: string; settings: SettingSpec[]; ko?: { title?: string }; error?: string }
-type Cards = Map<string, EffectCard>
-type CardsRead = { key: string; cards: Cards | null; error: string | null; wait: Promise<void> }
+export type { EffectCard }
+export { CARDS_RETRY_MS }
 
-let cardsRead: CardsRead | null = null
-let cardsGen = 0
-/** Failed reads in a row, and the timer of the next try. */
-let cardsFails = 0
-let cardsTimer: ReturnType<typeof setTimeout> | null = null
-const cardsListeners = new Set<() => void>()
-let listening = false
-const cardsChanged = () => {
-  cardsGen++
-  for (const f of [...cardsListeners]) f()
-}
-function onCards(l: () => void): () => void {
-  if (!listening) {
-    listening = true
-    // The effects to choose from changed (written, copied in, kept): their headers may have too.
-    window.addEventListener(EFFECTS_EVENT, cardsChanged)
-  }
-  cardsListeners.add(l)
-  return () => cardsListeners.delete(l)
-}
-function readCards(key: string): CardsRead {
-  if (cardsRead?.key === key) return cardsRead
-  const entry: CardsRead = { key, cards: null, error: null, wait: Promise.resolve() }
-  entry.wait = api.get<{ project?: EffectCard[] }>('/api/effects').then(
-    (r) => {
-      cardsFails = 0
-      entry.cards = new Map((r?.project ?? []).map((c) => [c.path ?? c.use, c] as const))
-    },
-    (e: unknown) => {
-      // Said (a badge), and read again a little later, longer each time: never run with settings it does not know.
-      entry.error = e instanceof Error ? e.message : String(e)
-      const wait = CARDS_RETRY_MS[Math.min(cardsFails, CARDS_RETRY_MS.length - 1)]!
-      cardsFails++
-      if (cardsTimer) clearTimeout(cardsTimer)
-      cardsTimer = setTimeout(() => {
-        cardsTimer = null
-        if (cardsRead === entry) cardsRead = null
-        cardsChanged()
-      }, wait)
-    },
-  )
-  cardsRead = entry
-  return entry
-}
-
-/**
- * The open project's effect cards by path, read once for every frame and again when an effect changes. `cards` are the
- * last read (`fresh` when read for the effects as they are now: after a change they are stale until read again);
- * `error` from a failed read until a read succeeds (it is read again with a back-off).
- */
-export function useEffectCards(): { cards: Cards | null; fresh: boolean; error: string | null } {
-  const dir = useStudio((s) => s.dir)
-  const versions = useStudio((s) => s.effectVersions)
-  const gen = useSyncExternalStore(onCards, () => cardsGen)
-  const key = JSON.stringify([dir, versions, gen])
-  const [got, setGot] = useState<{ key: string; cards: Cards | null; error: string | null }>(() => {
-    const r = cardsRead?.key === key ? cardsRead : null
-    return { key: r ? key : '', cards: r?.cards ?? null, error: r?.error ?? null }
-  })
-  useEffect(() => {
-    let live = true
-    const r = readCards(key)
-    void r.wait.then(() => {
-      if (live) setGot((old) => (r.cards ? { key, cards: r.cards, error: null } : { key, cards: old.cards, error: r.error }))
-    })
-    return () => {
-      live = false
-    }
-  }, [key])
-  // A failed read is said until a read succeeds (the tries between do not turn it back into "loading").
-  return { cards: got.cards, fresh: got.key === key && got.error === null && got.cards !== null, error: got.error }
+/** The open project's effect cards by path, read once for every frame and again when an effect changes (see
+ *  useEffectCatalog). */
+export function useEffectCards(): { cards: ProjectCards | null; fresh: boolean; error: string | null } {
+  const { cards, fresh, error } = useEffectCatalog()
+  return { cards, fresh, error }
 }
 
 // ---- the frame ----------------------------------------------------------------------------------------------------

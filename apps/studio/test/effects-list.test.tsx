@@ -6,10 +6,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { Item, Op, PresetEffect } from '@ovs/project'
+import type { Item, Op, PageEffect, PresetEffect } from '@ovs/project'
+import { resetEffectCatalog } from '../src/effectCatalog'
 import { SPEED_LIMITS, STRENGTH_LIMITS } from '../src/panels/EffectsList'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
-import { useStudio } from '../src/store'
+import { EFFECTS_EVENT, HUMAN, useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
 type Call = { url: string; body: { effect: string; settings?: Record<string, unknown>; at?: number; fps: number } }
@@ -20,6 +21,29 @@ let reply: { status: number; body: unknown } = { status: 200, body: { channels: 
 /** The defaults the core answers with when the studio adds an effect (no settings sent). */
 let defaults: Record<string, unknown> = { at: 80, length: 15, strength: 20, speed: 12, seed: 1 }
 const realApply = useStudio.getState().applyLocal
+const realAsk = useStudio.getState().askAgent
+/** GETs made, and the effect routes' other calls. */
+let gets: string[] = []
+let others: { method: string; url: string; body: any }[] = []
+
+const VIGNETTE_SETTINGS = [
+  { name: 'amount', kind: 'number', min: 0, max: 1, default: 0.4, step: 0.01, label: 'Amount' },
+  { name: 'softness', kind: 'number', min: 0, max: 1, default: 0.5, step: 0.01, label: 'Softness' },
+  { name: 'color', kind: 'color', default: '#000000', label: 'Color' },
+]
+const HEADER = { title: 'Vignette', about: 'Darkens the corners.', settings: VIGNETTE_SETTINGS, alpha: false, ko: { title: '비네트', about: '모서리', labels: { amount: '양' } } }
+const card = (use: string, name: string, title: string, extra: Record<string, unknown> = {}) => ({ use, name, title, about: '', settings: [], alpha: false, ...extra })
+const CATALOG = {
+  builtin: [card('builtin:glitch', 'glitch', 'Glitch', { ko: { title: '글리치', about: '', labels: {} } }), card('builtin:vignette', 'vignette', 'Vignette', { settings: VIGNETTE_SETTINGS, ko: HEADER.ko })],
+  kept: [card('kept:soft-glow', 'soft-glow', 'Soft glow', { id: 'soft-glow' })],
+  project: [
+    // A copy of the built-in vignette (same name and header): listed once, under Built in.
+    card('effects/vignette.html', 'vignette', 'Vignette', { path: 'effects/vignette.html', settings: VIGNETTE_SETTINGS, ko: HEADER.ko }),
+    card('effects/물결.html', '물결', 'Ripple', { path: 'effects/물결.html' }),
+    card('effects/broken.html', 'broken', 'broken', { path: 'effects/broken.html', error: 'the first line is not an ovs-effect header' }),
+  ],
+}
+let catalog: any = structuredClone(CATALOG)
 
 beforeEach(() => {
   applied = []
@@ -41,9 +65,28 @@ beforeEach(() => {
       applied.push(ops)
     },
   })
+  gets = []
+  others = []
+  catalog = structuredClone(CATALOG)
+  resetEffectCatalog()
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const u = String(url)
+    const method = init?.method ?? 'GET'
+    const ok = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status })
+    // The effects to choose from, and what the effect routes answer.
+    if (method === 'GET') {
+      gets.push(u)
+      return u === '/api/effects' ? ok(catalog) : ok({})
+    }
+    if (u.startsWith('/api/effects')) {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      others.push({ method, url: u, body })
+      if (u === '/api/effects/use') return ok({ path: body.use.startsWith('builtin:') ? `effects/${body.use.slice(8)}.html` : body.use, header: HEADER })
+      if (u === '/api/effects/keep') return ok({ use: 'kept:vignette', id: 'vignette', name: 'vignette', title: 'Vignette', about: '', settings: VIGNETTE_SETTINGS, alpha: false })
+      return ok({ removed: decodeURIComponent(u.split('/').pop()!) })
+    }
     const body = JSON.parse(String(init?.body)) as Call['body']
-    calls.push({ url: String(url), body })
+    calls.push({ url: u, body })
     // The core answers the settings it used: those sent, or its defaults.
     const out = reply.status === 200 ? { settings: body.settings ?? defaults, ...(reply.body as object) } : reply.body
     return new Response(JSON.stringify(out), { status: reply.status })
@@ -52,7 +95,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  useStudio.setState({ applyLocal: realApply })
+  useStudio.setState({ applyLocal: realApply, askAgent: realAsk, confirm: null })
+  resetEffectCatalog()
 })
 
 /** Changes an item in the shown sequence, as an applied edit would. */
@@ -87,7 +131,10 @@ describe('Effects list', () => {
     expect(within(effects()).queryAllByRole('listitem')).toHaveLength(0)
     fireEvent.click(within(effects()).getByRole('button', { name: 'Add effect' }))
     const menu = screen.getByRole('menu', { name: 'Add effect' })
-    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Shake', 'Zoom punch', 'Push-in', 'Flash'])
+    // Built in (presets and built-in pages, by title), Kept, In this project (not the copy of a built-in, not one
+    // whose header has an error), then Describe a new effect….
+    await waitFor(() => expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Flash', 'Glitch', 'Push-in', 'Shake', 'Vignette', 'Zoom punch', 'Soft glow', 'Ripple', 'Describe a new effect…']))
+    expect([...menu.querySelectorAll('.menu-heading')].map((h) => h.textContent)).toEqual(['Built in', 'Kept', 'In this project'])
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Shake' }))
     await waitFor(() => expect(applied).toHaveLength(1))
     // The core starts it from its defaults at the playhead's key frame (source frame 80), and says what they are.
@@ -379,5 +426,157 @@ describe('Effects list', () => {
     const list = screen.getByRole('region', { name: '효과' })
     expect(within(list).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['흔들림', '플래시'])
     expect(within(list).getByRole('button', { name: '효과 추가' })).toBeTruthy()
+  })
+})
+
+// Stage 3 (Task 15 of Open-VFX-Studio-dev plans/2026-12-18-effect-pages): page effects in the same list; Add effect
+// lists built-in, kept and project effects (GET /api/effects) and "Describe a new effect…".
+describe('Page effects in the list', () => {
+  const PAGE: PageEffect = { id: 'p1', effect: 'effects/물결.html', on: true, settings: {} }
+  const openAdd = async () => {
+    fireEvent.click(within(effects()).getByRole('button', { name: 'Add effect' }))
+    const menu = screen.getByRole('menu', { name: 'Add effect' })
+    await waitFor(() => within(menu).getByRole('menuitem', { name: 'Soft glow' }))
+    return menu
+  }
+
+  it('shows a preset and a page in order, and drags them past each other in one edit', async () => {
+    patchItem('clipB', { effects: [SHAKE, PAGE] })
+    render(<PropertiesPanel />)
+    await waitFor(() => expect(within(effects()).getAllByRole('listitem').map((r) => within(r).getByRole('heading').textContent)).toEqual(['Shake', 'Ripple']))
+    const rows = within(effects()).getAllByRole('listitem')
+    fireEvent.dragStart(within(rows[1]!).getByRole('button', { name: /^Move Ripple/ }))
+    fireEvent.dragOver(rows[0]!)
+    fireEvent.drop(rows[0]!)
+    expect(applied).toHaveLength(1)
+    expect(lastOp().patch.effects).toEqual([PAGE, SHAKE])
+    // A page row switches and removes like a preset's.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ripple on' }))
+    expect(lastOp().patch.effects).toEqual([SHAKE, { ...PAGE, on: false }])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove effect: Ripple' }))
+    expect(lastOp().patch.effects).toEqual([SHAKE])
+  })
+
+  it('Add effect › a built-in page copies it in, then adds it with its header defaults in one edit', async () => {
+    patchItem('clipB', { effects: [SHAKE] })
+    render(<PropertiesPanel />)
+    const menu = await openAdd()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Vignette' }))
+    await waitFor(() => expect(applied).toHaveLength(1))
+    expect(others).toEqual([{ method: 'POST', url: '/api/effects/use', body: { use: 'builtin:vignette', actor: HUMAN } }])
+    // No preset channels asked for.
+    expect(calls).toEqual([])
+    const added = lastOp().patch.effects
+    expect(added[0]).toEqual(SHAKE)
+    expect(added[1]!.id).toMatch(/^fx[0-9a-z]{8}$/)
+    expect(added[1]).toEqual({ id: added[1]!.id, effect: 'effects/vignette.html', on: true, settings: { amount: 0.4, softness: 0.5, color: '#000000' } })
+    expect(lastOp().expect).toBe(1)
+  })
+
+  it('kept and project effects are added the same way', async () => {
+    render(<PropertiesPanel />)
+    let menu = await openAdd()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Soft glow' }))
+    await waitFor(() => expect(applied).toHaveLength(1))
+    expect(others.at(-1)).toEqual({ method: 'POST', url: '/api/effects/use', body: { use: 'kept:soft-glow', actor: HUMAN } })
+    menu = await openAdd()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Ripple' }))
+    await waitFor(() => expect(applied).toHaveLength(2))
+    expect(others.at(-1)!.body).toEqual({ use: 'effects/물결.html', actor: HUMAN })
+    expect(lastOp().patch.effects.map((e) => e.effect)).toEqual(['effects/물결.html'])
+  })
+
+  it('what the core refuses when adding is said plainly and nothing changes', async () => {
+    render(<PropertiesPanel />)
+    const menu = await openAdd()
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: { code: 'Invalid', message: 'builtin:glitch: the page is not there' } }), { status: 400 }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Glitch' }))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('Could not add the effect: builtin:glitch: the page is not there'))
+    expect(applied).toEqual([])
+  })
+
+  it('"Describe a new effect…" opens the agent with a draft naming the clip', async () => {
+    const ask = vi.fn()
+    useStudio.setState({ askAgent: ask })
+    render(<PropertiesPanel />)
+    const menu = await openAdd()
+    const describe = within(menu).getByRole('menuitem', { name: 'Describe a new effect…' })
+    // After a line, at the end.
+    expect(describe.previousElementSibling?.getAttribute('role')).toBe('separator')
+    fireEvent.click(describe)
+    expect(ask).toHaveBeenCalledWith('Make a new effect for the clip "한 글.mp4": ')
+    expect(applied).toEqual([])
+  })
+
+  it('the list is read again when the effects change (an effects or effect event)', async () => {
+    render(<PropertiesPanel />)
+    await openAdd()
+    const reads = () => gets.filter((g) => g === '/api/effects').length
+    expect(reads()).toBe(1)
+    catalog.kept.push(card('kept:spark', 'spark', 'Spark', { id: 'spark' }))
+    act(() => void window.dispatchEvent(new Event(EFFECTS_EVENT)))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Spark' })).toBeTruthy())
+    expect(reads()).toBe(2)
+    // A file under effects/ written on disk (the watcher's effect event) reads it again too.
+    catalog.project.push(card('effects/new.html', 'new', 'New one', { path: 'effects/new.html' }))
+    act(() => useStudio.setState({ effectVersions: { 'effects/new.html': 'v1' } }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'New one' })).toBeTruthy())
+    expect(reads()).toBe(3)
+  })
+
+  it('a kept effect is removed from its right-click menu, after the app asks', async () => {
+    render(<PropertiesPanel />)
+    const menu = await openAdd()
+    fireEvent.contextMenu(within(menu).getByRole('menuitem', { name: 'Soft glow' }))
+    const kept = screen.getByRole('menu', { name: 'Soft glow' })
+    fireEvent.click(within(kept).getByRole('menuitem', { name: 'Remove from kept effects' }))
+    await waitFor(() => expect(useStudio.getState().confirm).not.toBeNull())
+    expect(useStudio.getState().confirm!.text).toContain('Soft glow')
+    expect(others).toEqual([])
+    act(() => useStudio.getState().confirm!.resolve(true))
+    await waitFor(() => expect(others).toEqual([{ method: 'DELETE', url: '/api/effects/kept/soft-glow', body: { actor: HUMAN } }]))
+    expect(applied).toEqual([])
+  })
+
+  it("a page row's menu keeps it for every project", async () => {
+    patchItem('clipB', { effects: [{ ...PAGE, effect: 'effects/vignette.html' }] })
+    render(<PropertiesPanel />)
+    await waitFor(() => screen.getByRole('button', { name: 'More for Vignette' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More for Vignette' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More for Vignette' })).getByRole('menuitem', { name: 'Keep for every project' }))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('Kept for every project: Vignette'))
+    expect(others).toEqual([{ method: 'POST', url: '/api/effects/keep', body: { path: 'effects/vignette.html', actor: HUMAN } }])
+    // Presets have no such menu.
+    cleanup()
+    patchItem('clipB', { effects: [SHAKE] })
+    render(<PropertiesPanel />)
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull()
+  })
+
+  it('a page whose file is missing, or whose header fails, shows its path and why under it', async () => {
+    patchItem('clipB', { effects: [{ ...PAGE, effect: 'effects/gone.html' }, { ...PAGE, id: 'p2', effect: 'effects/broken.html' }] })
+    render(<PropertiesPanel />)
+    await waitFor(() => expect(screen.getByText('Effect page not found')).toBeTruthy())
+    const [gone, broken] = within(effects()).getAllByRole('listitem')
+    expect(within(gone!).getByRole('heading').textContent).toBe('gone')
+    expect(within(gone!).getByText('effects/gone.html')).toBeTruthy()
+    expect(within(broken!).getByText('Effect page has an error')).toBeTruthy()
+    expect(within(broken!).getByText('effects/broken.html')).toBeTruthy()
+    expect(within(broken!).getByText('Effect page has an error').closest('[title]')!.getAttribute('title')).toBe('the first line is not an ovs-effect header')
+    // Neither has settings rows.
+    expect(within(gone!).queryAllByRole('group')).toEqual([])
+  })
+
+  it('shows in Korean', async () => {
+    patchItem('clipB', { effects: [{ ...PAGE, effect: 'effects/vignette.html' }] })
+    useStudio.setState({ lang: 'ko' })
+    render(<PropertiesPanel />)
+    const list = screen.getByRole('region', { name: '효과' })
+    await waitFor(() => expect(within(list).getByRole('heading', { level: 4 }).textContent).toBe('비네트'))
+    fireEvent.click(within(list).getByRole('button', { name: '효과 추가' }))
+    const menu = screen.getByRole('menu', { name: '효과 추가' })
+    await waitFor(() => within(menu).getByRole('menuitem', { name: '새 효과 설명하기…' }))
+    expect([...menu.querySelectorAll('.menu-heading')].map((h) => h.textContent)).toEqual(['기본 제공', '보관한 효과', '이 프로젝트'])
+    expect(within(menu).getByRole('menuitem', { name: '비네트' })).toBeTruthy()
   })
 })

@@ -2,12 +2,23 @@
 // (Shift+F10, the menu key) at the thing that has focus. Glass like the title bar's menus; focus moves to the first
 // item that can be used, the arrow keys move, Enter runs, Escape or a click elsewhere closes and focus goes back.
 // Items that cannot be used are greyed, and one line under them says why.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useLeaving } from './Leave'
 
-/** `separatorBefore`: a line above it (the last group, e.g. Delete…); `danger`: it deletes, so its words are red. */
-export type MenuItem = { id: string; label: string; run: () => void; disabled?: boolean; separatorBefore?: boolean; danger?: boolean }
+/** `separatorBefore`: a line above it (the last group, e.g. Delete…); `heading`: a group's quiet name above it (Add
+ *  effect's Built in, Kept…); `danger`: it deletes, so its words are red; `onContext`: the item has a menu of its own
+ *  (a right-click on it, or Shift+F10 / the menu key while it has focus): this menu closes and that one opens. */
+export type MenuItem = {
+  id: string
+  label: string
+  run: () => void
+  disabled?: boolean
+  separatorBefore?: boolean
+  heading?: string
+  danger?: boolean
+  onContext?: (at: MenuAt) => void
+}
 /** Where a menu opens (viewport pixels) and what had focus before it. */
 export type MenuAt = { x: number; y: number; back: HTMLElement | null }
 
@@ -99,6 +110,13 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
     >
       {items.flatMap((it) => [
         ...(it.separatorBefore ? [<div key={`${it.id}-sep`} role="separator" className="menu-sep" />] : []),
+        ...(it.heading
+          ? [
+              <div key={`${it.id}-heading`} role="presentation" className="menu-heading">
+                {it.heading}
+              </div>,
+            ]
+          : []),
         <button
           key={it.id}
           type="button"
@@ -109,6 +127,24 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
           aria-describedby={it.disabled && note ? 'context-menu-note' : undefined}
           // The pointer moves the focus, so one item is lit at a time.
           onMouseEnter={(e) => !it.disabled && e.currentTarget.focus({ preventScroll: true })}
+          {...(it.onContext && !it.disabled
+            ? {
+                onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  close(false)
+                  it.onContext!({ x: e.clientX, y: e.clientY, back: at.back })
+                },
+                onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+                  if (!isMenuKey(e)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  const there = menuAtElement(e.currentTarget)
+                  close(false)
+                  it.onContext!({ ...there, back: at.back })
+                },
+              }
+            : {})}
           onClick={() => {
             if (it.disabled) return
             close()

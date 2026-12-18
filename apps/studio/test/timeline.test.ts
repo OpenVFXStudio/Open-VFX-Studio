@@ -579,6 +579,23 @@ describe('key diamonds and fx', () => {
     expect(itemKeyTimes({ ...ramp, speed: 0.5 })).toEqual([])
   })
 
+  it('itemKeyTimes shows the keys of page effect settings; preset channels stay out', () => {
+    // Clip at 100 with in 20: source frame f is timeline frame 80 + f.
+    const paged = {
+      ...clip('p', 100, 60),
+      in: 20,
+      out: 80,
+      effects: [
+        { id: 'e1', effect: 'effects/glow.html', on: true, settings: { amount: { keys: [{ f: 25, v: 0 }, { f: 40, v: 1 }, { f: 90, v: 1 }] }, tint: '#ffffff', soft: true, size: 3 } },
+        // An effect that is off keeps its keys too (they are the user's).
+        { id: 'e2', effect: 'effects/x', on: false, settings: { n: { keys: [{ f: 30, v: 0 }] } } },
+        { id: 'e3', effect: 'shake', on: true, settings: { at: 20, length: 10, strength: 5 }, channels: { x: [{ f: 20, v: 0 }, { f: 22, v: 5 }] } },
+      ],
+    } as unknown as ClipItem
+    // 90 is past the clip's end.
+    expect(itemKeyTimes(paged)).toEqual([105, 110, 120])
+  })
+
   it('a clip with an effect is labelled fx', async () => {
     const { clipLabel } = await import('../src/timeline/draw')
     const fx = (on: boolean) => [{ id: 'e1', effect: 'shake', on, settings: {}, channels: {} }] as unknown as ClipItem['effects']

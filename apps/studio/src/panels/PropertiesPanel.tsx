@@ -161,7 +161,7 @@ export function PropertiesPanel() {
       {picture && item.type === 'clip' && (
         // Its heading comes with the list (Add effect at its right).
         <section aria-label={m.effects.title}>
-          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} />
+          <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
         </section>
       )}
       {sound && item.type === 'clip' && (

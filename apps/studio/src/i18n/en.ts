@@ -583,6 +583,29 @@ export const en = {
     unit: { px: 'px', percent: '%', perSecond: '/s', seconds: 's' },
     addFailed: (why: string) => `Could not add the effect: ${why}`,
     changeFailed: (why: string) => `Could not change the effect: ${why}`,
+    /** The groups of the Add effect menu (stage 3): presets and built-in effect pages, kept effects, the project's. */
+    builtIn: 'Built in',
+    kept: 'Kept',
+    inProject: 'In this project',
+    /** While the effects to choose from are read, and when they could not be. */
+    loadingList: 'Loading effects…',
+    listFailed: 'Could not read the effects',
+    /** The last item of Add effect: opens the agent with a draft naming the clip, for the user to finish. */
+    describe: 'Describe a new effect…',
+    describeDraft: (clip: string) => `Make a new effect for the clip "${clip}": `,
+    /** Under a page effect whose file is not in the project, or whose header cannot be read. */
+    pageMissing: 'Effect page not found',
+    pageError: 'Effect page has an error',
+    /** A page effect's menu (⋯ on its card). */
+    more: (name: string) => `More for ${name}`,
+    keep: 'Keep for every project',
+    keptDone: (name: string) => `Kept for every project: ${name}`,
+    keepFailed: (why: string) => `Could not keep the effect: ${why}`,
+    /** A kept effect's right-click menu in Add effect, and the question before it goes. */
+    removeKept: 'Remove from kept effects',
+    removeKeptAsk: (name: string) => `Remove "${name}" from kept effects? Projects that use it keep their own copy.`,
+    removeKeptOk: 'Remove',
+    removeKeptFailed: (why: string) => `Could not remove the kept effect: ${why}`,
   },
 
   vfx: {

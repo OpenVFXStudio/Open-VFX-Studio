@@ -5,17 +5,31 @@
 // come from the core's one generator (POST /api/presets/channels): adding one or changing a setting asks for them,
 // then sends one setItem with the whole new list, so every gesture is one undo step. Settings are plain numbers in
 // stage 1 (no keys on them).
-// Stage 3 puts page effects (names with '/') in the same list, and "Describe a new effect…" at the end of Add effect.
+//
+// Stage 3 (Task 15 of Open-VFX-Studio-dev plans/2026-12-18-effect-pages) puts page effects (names with '/') in the
+// same list: a page's card looks like a preset's (its title from its header, `ko` in Korean), its settings under it
+// built from the header (PageEffectSettings: numbers take keys), and ⋯ opens its menu (Keep for every project). A page
+// whose file is missing or whose header fails shows its path and why under it. Add effect lists, from the effect
+// catalog (GET /api/effects, read again whenever the effects change), Built in (presets and built-in pages, by
+// title), Kept (a right-click removes one, after the app asks), In this project (pages that are not copies of a
+// built-in or kept one), then "Describe a new effect…" (the agent, with a draft naming the clip). Adding a page copies
+// it into the project (POST /api/effects/use) and sends one setItem with its header's defaults.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { isPageEffect, newId, PRESET_EFFECTS, type ClipEffect, type ClipItem, type Op, type PresetEffect } from '@ovs/project'
+import { isPageEffect, newId, PRESET_EFFECTS, type ClipEffect, type ClipItem, type Op, type PageEffect, type PresetEffect, type SettingValue } from '@ovs/project'
 import { itemTimelineFrame } from '@ovs/project/resolve'
 import { clipSpeedMap, isReverse } from '@ovs/project/timemap'
+import type { EffectHeader, SettingSpec } from '@ovs/scene/effect-protocol'
 import { api, ApiError } from '../api'
+import { cardTitle, refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
 import { useT } from '../i18n'
-import { useStudio } from '../store'
-import { ContextMenu, type MenuAt } from '../ui/ContextMenu'
+import { assetName } from '../media'
+import { HUMAN, useStudio } from '../store'
+import { askConfirm } from '../ui/ConfirmDialog'
+import { ContextMenu, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
+import { PageEffectSettings } from './PageEffectSettings'
 
 type Kind = PresetEffect['effect']
 type Settings = PresetEffect['settings']
@@ -60,6 +74,24 @@ export type EffectsListProps = {
   held: boolean
   /** Moves the playhead to a key time of the clip. */
   onJump(f: number): void
+  /** The playhead (timeline frames), and the clip's key time there now: page settings take keys. */
+  playhead: number
+  keyFrameNow(): number
+}
+
+/** A setting's value as a page starts with it: the header's default. */
+export function headerDefaults(specs: readonly SettingSpec[]): Record<string, SettingValue> {
+  const out: Record<string, SettingValue> = {}
+  for (const s of specs) out[s.name] = s.default
+  return out
+}
+
+/** The project's effects that Add effect lists under In this project: not one whose header cannot be read (it cannot
+ *  be added), and not a copy of a built-in or kept effect (the same name and header: using that one again reuses it). */
+export function projectChoices(c: EffectCatalog): EffectCard[] {
+  const same = (a: EffectCard, b: EffectCard) => a.name === b.name && a.title === b.title && JSON.stringify(a.settings) === JSON.stringify(b.settings)
+  const sources = [...c.builtin, ...c.kept]
+  return c.project.filter((p) => !p.error && !sources.some((s) => same(s, p)))
 }
 
 export function EffectsList(p: EffectsListProps) {
@@ -70,6 +102,11 @@ export function EffectsList(p: EffectsListProps) {
   // comes later is dropped.
   const [pending, setPending] = useState<Record<string, Settings>>({})
   const [menu, setMenu] = useState<MenuAt | null>(null)
+  // A page card's menu (⋯), and a kept effect's (a right-click in Add effect).
+  const [pageMenu, setPageMenu] = useState<{ at: MenuAt; fx: PageEffect; title: string } | null>(null)
+  const [keptMenu, setKeptMenu] = useState<{ at: MenuAt; card: EffectCard } | null>(null)
+  const lang = useStudio((s) => s.lang)
+  const { catalog, cards, fresh, error: catalogError } = useEffectCatalog()
   const addRef = useRef<HTMLButtonElement>(null)
   const dragging = useRef<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -113,6 +150,54 @@ export function EffectsList(p: EffectsListProps) {
     }
     const now = latest()
     if (now) write(now, [...(now.effects ?? []), { id: newId('fx'), effect: kind, on: true, settings: answer.settings, channels: answer.channels }])
+  }
+
+  /** A page effect from the catalog: copied into the project (a built-in or kept one; a project one answers its own
+   *  path), then added after the others with its header's defaults, in one edit. */
+  const addPage = async (c: EffectCard) => {
+    let answer: { path: string; header: EffectHeader }
+    try {
+      answer = await api.post<{ path: string; header: EffectHeader }>('/api/effects/use', { use: c.use, actor: HUMAN })
+    } catch (e) {
+      toast(m.addFailed(why(e)))
+      return
+    }
+    // Its card is read before it shows, so the new card has its settings at once (never "not found" first).
+    await refreshEffectCatalog()
+    const now = latest()
+    if (now) write(now, [...(now.effects ?? []), { id: newId('fx'), effect: answer.path as PageEffect['effect'], on: true, settings: headerDefaults(answer.header.settings) }])
+  }
+  const describe = () => {
+    const st = useStudio.getState()
+    const asset = st.project?.assets[p.item.asset]
+    st.askAgent(m.describeDraft(asset ? assetName(asset) : p.item.asset))
+  }
+  const keep = async (fx: PageEffect, title: string) => {
+    try {
+      await api.post('/api/effects/keep', { path: fx.effect, actor: HUMAN })
+    } catch (e) {
+      toast(m.keepFailed(why(e)))
+      return
+    }
+    toast(m.keptDone(title))
+    void refreshEffectCatalog()
+  }
+  const removeKept = async (c: EffectCard) => {
+    if (!(await askConfirm(m.removeKeptAsk(cardTitle(c, lang)), m.removeKeptOk, undefined, true))) return
+    try {
+      await api.delete(`/api/effects/kept/${encodeURIComponent(c.id ?? c.name ?? '')}`, { actor: HUMAN })
+    } catch (e) {
+      toast(m.removeKeptFailed(why(e)))
+      return
+    }
+    void refreshEffectCatalog()
+  }
+  /** One setting of a page effect, in one edit (no core call: a page's settings are plain values or keys). */
+  const setSetting = (fx: PageEffect, name: string, value: SettingValue) => {
+    const now = latest()
+    const effects = now?.effects ?? []
+    if (!now || !effects.some((e) => e.id === fx.id)) return
+    write(now, effects.map((e) => (e.id === fx.id && isPageEffect(e) ? { ...e, settings: { ...e.settings, [name]: value } } : e)))
   }
 
   const change = async (fx: PresetEffect, settings: Settings) => {
@@ -189,11 +274,16 @@ export function EffectsList(p: EffectsListProps) {
       {list.length > 0 && (
         <ul className="fx-list" ref={listRef}>
           {list.map((fx, i) => {
-            // A page effect (stage 3) shows its file name and keeps its place, switch and remove; its settings come
-            // with the page settings panel.
+            // A page effect (stage 3): its header's title (its file name until the catalog is read, or when it has
+            // none), its settings from its header; a missing page or a header that fails says so under it.
             const preset = isPageEffect(fx) ? null : fx
-            const name = preset ? m.name[preset.effect] : pageName(fx.effect)
+            const page = isPageEffect(fx) ? fx : null
+            const card = page ? cards?.get(page.effect) : undefined
+            const name = preset ? m.name[preset.effect] : card && !card.error ? cardTitle(card, lang) : pageName(fx.effect)
+            // Missing only by a read made for the effects as they are now (one being read again may not have it yet).
+            const problem = !page ? null : card?.error !== undefined ? m.pageError : !card && fresh ? m.pageMissing : null
             const cls = ['fx-item', fx.on ? '' : 'is-off', over === fx.id ? 'is-over' : ''].filter(Boolean).join(' ')
+            const openPageMenu = (at: MenuAt) => page && setPageMenu({ at, fx: page, title: name })
             return (
               <li
                 key={fx.id}
@@ -213,7 +303,14 @@ export function EffectsList(p: EffectsListProps) {
                   move(from, i)
                 }}
               >
-                <div className="fx-head">
+                <div
+                  className="fx-head"
+                  onContextMenu={(e) => {
+                    if (!page) return
+                    e.preventDefault()
+                    openPageMenu({ x: e.clientX, y: e.clientY, back: e.currentTarget.querySelector<HTMLElement>('.fx-more') })
+                  }}
+                >
                   <button
                     type="button"
                     className="fx-grip"
@@ -249,6 +346,27 @@ export function EffectsList(p: EffectsListProps) {
                   </button>
                   <h4 className="fx-name">{name}</h4>
                   <input type="checkbox" aria-label={m.on(name)} title={m.on(name)} checked={fx.on} disabled={p.held} onChange={() => write(p.item, list.map((x) => (x.id === fx.id ? { ...x, on: !x.on } : x)))} />
+                  {page && (
+                    // Its menu: Keep for every project (it changes no clip, so it does not wait for an agent).
+                    <button
+                      type="button"
+                      className="fx-more"
+                      aria-label={m.more(name)}
+                      title={m.more(name)}
+                      aria-haspopup="menu"
+                      aria-expanded={pageMenu?.fx.id === fx.id}
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        openPageMenu({ x: r.left, y: r.bottom + 4, back: e.currentTarget })
+                      }}
+                    >
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <circle cx="3.5" cy="8" r="1.3" />
+                        <circle cx="8" cy="8" r="1.3" />
+                        <circle cx="12.5" cy="8" r="1.3" />
+                      </svg>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="fx-remove"
@@ -263,14 +381,78 @@ export function EffectsList(p: EffectsListProps) {
                   </button>
                 </div>
                 {preset && presetRows(preset)}
+                {page && problem && (
+                  <p className="fx-problem" {...(card?.error ? { title: card.error } : {})}>
+                    <span>{problem}</span>
+                    <span className="fx-path">{page.effect}</span>
+                  </p>
+                )}
+                {page && card && !card.error && (
+                  <PageEffectSettings
+                    fx={page}
+                    specs={card.settings}
+                    {...(lang === 'ko' && card.ko?.labels ? { labels: card.ko.labels } : {})}
+                    keyFrame={p.keyFrame}
+                    range={p.range}
+                    onItem={onClip}
+                    playhead={p.playhead}
+                    timelineOf={(f) => itemTimelineFrame(p.item, f)}
+                    keyFrameNow={p.keyFrameNow}
+                    edits={`${p.sequence} ${p.item.id} ${p.item.version}`}
+                    held={p.held}
+                    onJump={p.onJump}
+                    onChange={(n, v) => setSetting(page, n, v)}
+                  />
+                )}
               </li>
             )
           })}
         </ul>
       )}
-      <Leave>{menu && <ContextMenu at={menu} label={m.add} items={PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) }))} onClose={() => setMenu(null)} />}</Leave>
+      <Leave>{menu && <ContextMenu at={menu} label={m.add} items={addItems()} onClose={() => setMenu(null)} />}</Leave>
+      <Leave>
+        {pageMenu && (
+          <ContextMenu
+            at={pageMenu.at}
+            label={m.more(pageMenu.title)}
+            items={[{ id: 'keep', label: m.keep, run: () => void keep(pageMenu.fx, pageMenu.title) }]}
+            onClose={() => setPageMenu(null)}
+          />
+        )}
+      </Leave>
+      <Leave>
+        {keptMenu && (
+          <ContextMenu
+            at={keptMenu.at}
+            label={cardTitle(keptMenu.card, lang)}
+            items={[{ id: 'remove', label: m.removeKept, danger: true, run: () => void removeKept(keptMenu.card) }]}
+            onClose={() => setKeptMenu(null)}
+          />
+        )}
+      </Leave>
     </>
   )
+
+  /** Add effect's items: Built in (presets and built-in pages, by title), Kept, In this project, then Describe a new
+   *  effect… after a line. Until the catalog is read (or when it cannot be), the presets and one greyed line. */
+  function addItems(): MenuItem[] {
+    const byTitle = (a: MenuItem, b: MenuItem) => a.label.localeCompare(b.label, lang)
+    const page = (c: EffectCard): MenuItem => ({ id: c.use, label: cardTitle(c, lang), run: () => void addPage(c) })
+    const builtIn: MenuItem[] = [
+      ...PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) })),
+      ...(catalog?.builtin ?? []).filter((c) => !c.error).map(page),
+    ].sort(byTitle)
+    const kept = (catalog?.kept ?? []).filter((c) => !c.error).map((c) => ({ ...page(c), onContext: (at: MenuAt) => setKeptMenu({ at, card: c }) })).sort(byTitle)
+    const mine = catalog ? projectChoices(catalog).map(page).sort(byTitle) : []
+    const head = (items: MenuItem[], heading: string) => items.map((it, i) => (i === 0 ? { ...it, heading } : it))
+    return [
+      ...head(builtIn, m.builtIn),
+      ...(catalog ? [] : [{ id: 'catalog', label: catalogError ? m.listFailed : m.loadingList, disabled: true, run: () => undefined }]),
+      ...head(kept, m.kept),
+      ...head(mine, m.inProject),
+      { id: 'describe', label: m.describe, separatorBefore: true, run: describe },
+    ]
+  }
 
   /** A preset's settings under its head. */
   function presetRows(fx: PresetEffect) {
@@ -363,37 +545,3 @@ export function EffectsList(p: EffectsListProps) {
 
 /** A page effect's name in the list: its file or folder name without `.html`. */
 const pageName = (path: string) => (path.split('/').pop() ?? path).replace(/\.html$/i, '')
-
-/** A colour well that sends its colour once it is chosen (the picker's `change`), not on every move inside it. */
-function ColourField({ label, value, disabled, onCommit }: { label: string; value: string; disabled: boolean; onCommit(c: string): void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState<string | null>(null)
-  const commit = useRef(onCommit)
-  commit.current = onCommit
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const done = () => {
-      setDraft(null)
-      commit.current(el.value.toLowerCase())
-    }
-    el.addEventListener('change', done)
-    return () => el.removeEventListener('change', done)
-  }, [])
-  useEffect(() => {
-    if (disabled) setDraft(null)
-  }, [disabled])
-  return (
-    <input
-      ref={ref}
-      type="color"
-      className="fx-colour"
-      aria-label={label}
-      value={draft ?? value}
-      disabled={disabled}
-      // Moves inside the picker only show; the change event above sends.
-      onChange={(e) => e.nativeEvent.type === 'input' && setDraft(e.target.value)}
-      onBlur={() => setDraft(null)}
-    />
-  )
-}
