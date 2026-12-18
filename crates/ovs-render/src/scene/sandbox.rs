@@ -171,6 +171,20 @@ fn header(name: &str, value: &str) -> HeaderEntry {
     HeaderEntry::new(name.to_string(), value.to_string())
 }
 
+/// The headers of every answer the sandbox makes: its type, `no-store` (a page reads the project file as it is now,
+/// never Chrome's HTTP cache of an earlier read, nor one a page stored on the profile's disk), and with `cors` the
+/// open `Access-Control-Allow-Origin` an effect page (an opaque origin) needs.
+fn reply_headers(ctype: &str, cors: bool) -> Vec<HeaderEntry> {
+    let mut headers = vec![
+        header("content-type", ctype),
+        header("cache-control", "no-store"),
+    ];
+    if cors {
+        headers.push(header("access-control-allow-origin", "*"));
+    }
+    headers
+}
+
 fn fulfil(
     ev: &EventRequestPaused,
     status: i64,
@@ -178,12 +192,8 @@ fn fulfil(
     cors: bool,
     body: &[u8],
 ) -> FulfillRequestParams {
-    let mut headers = vec![header("content-type", ctype)];
-    if cors {
-        headers.push(header("access-control-allow-origin", "*"));
-    }
     let mut p = FulfillRequestParams::new(ev.request_id.clone(), status);
-    p.response_headers = Some(headers);
+    p.response_headers = Some(reply_headers(ctype, cors));
     p.body = Some(
         base64::engine::general_purpose::STANDARD
             .encode(body)
@@ -332,4 +342,20 @@ async fn handle(
         None => fulfil(ev, 404, "text/plain", true, b"not found"),
     };
     page.execute(reply).await.is_ok()
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+
+    #[test]
+    fn answers_are_never_cached() {
+        for cors in [false, true] {
+            let h = reply_headers("text/html", cors);
+            let has = |n: &str, v: &str| h.iter().any(|e| e.name == n && e.value == v);
+            assert!(has("cache-control", "no-store"), "{h:?}");
+            assert!(has("content-type", "text/html"), "{h:?}");
+            assert_eq!(has("access-control-allow-origin", "*"), cors, "{h:?}");
+        }
+    }
 }

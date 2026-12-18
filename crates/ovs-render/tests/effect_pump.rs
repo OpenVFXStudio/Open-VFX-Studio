@@ -1035,7 +1035,9 @@ async fn a_failing_effect_leaves_no_file() {
 }
 
 /// A page that reads `effects/data.json` once it loads, and throws on clip frame 3 when it says `fail`.
-const DATA_PAGE: &str = "const ctx = ovs.output.getContext('2d')\nlet fail = false\nconst done = ovs.hold('data')\nfetch(ovs.asset('effects/data.json')).then((r) => r.json()).then((j) => { fail = j.fail; done() }, () => done())\novs.onFrame((f) => { if (fail && f === 3) throw new Error('told to fail'); ctx.clearRect(0, 0, ovs.output.width, ovs.output.height); ctx.drawImage(ovs.input, 0, 0) })";
+/// A page that reads `effects/data.json` while it loads: `fail` throws on frame 3; `stall` holds every frame from 2 on
+/// (a hold never let go: the frame waits out the hold timeout), so a span cannot end before a cancel lands.
+const DATA_PAGE: &str = "const ctx = ovs.output.getContext('2d')\nlet fail = false\nlet stall = false\nconst done = ovs.hold('data')\nfetch(ovs.asset('effects/data.json')).then((r) => r.json()).then((j) => { fail = j.fail; stall = !!j.stall; done() }, () => done())\novs.onFrame((f) => { if (fail && f === 3) throw new Error('told to fail'); if (stall && f >= 2) ovs.hold('stalled until cancelled'); ctx.clearRect(0, 0, ovs.output.width, ovs.output.height); ctx.drawImage(ovs.input, 0, 0) })";
 
 /// A span whose page's own file changed is made again, by a page that read the new file (an idle worker that read the
 /// old one is not used); when that fails or is cancelled the old span is never served, and nothing of it is left.
@@ -1086,8 +1088,9 @@ async fn a_rerender_after_a_load_changed_never_serves_the_old_span() {
     }
     assert_eq!(spans(&p), 0, "{:?}", cache_entries(&p));
 
-    // A good file again, but the render is cancelled: no span either.
-    std::fs::write(&data, r#"{"fail": false, "again": 1}"#).unwrap();
+    // A good file again, but the render is cancelled once the first frames are drawn: no span either. The page holds
+    // every frame from 2 on, so the span cannot end before the cancel lands.
+    std::fs::write(&data, r#"{"fail": false, "stall": true}"#).unwrap();
     let cancel = CancellationToken::new();
     let c2 = cancel.clone();
     let r = pump(

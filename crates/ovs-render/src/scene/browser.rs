@@ -526,9 +526,7 @@ mod kill_tests {
 
     /// The processes below `root` (its children, theirs, …), by pid: Chrome's helpers (GPU, network, renderers).
     fn descendants(root: u32) -> Vec<u32> {
-        let Ok(mut sys) = sysinfo::System::new() else {
-            return vec![];
-        };
+        let mut sys = sysinfo::System::new().expect("the process list can be read");
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
@@ -549,11 +547,10 @@ mod kill_tests {
         found
     }
 
-    /// Which of `pids` still run.
+    /// Which of `pids` still run. A process list that cannot be read fails the test: an empty answer would let it pass
+    /// without looking.
     fn alive(pids: &[u32]) -> Vec<u32> {
-        let Ok(mut sys) = sysinfo::System::new() else {
-            return vec![];
-        };
+        let mut sys = sysinfo::System::new().expect("the process list can be read");
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
