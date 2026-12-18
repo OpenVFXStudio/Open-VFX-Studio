@@ -939,33 +939,90 @@
           },
           "settings": {
             "type": "object",
+            "description": "A built-in look's settings (below), or an effect page's settings by their names (list_effects shows each page's, with kinds and ranges). An effect page's setting named like one below (a glitch's speed, 0 to 30) takes the page's own kind and range.",
             "properties": {
               "atSec": {
-                "type": "number",
-                "minimum": 0,
-                "description": "Where the effect starts, in timeline seconds (default: the start of the clip)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "Where the effect starts, in timeline seconds (default: the start of the clip). A number from 0."
               },
               "lengthSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "How long it lasts, in seconds (default: shake 0.5, zoomPunch 0.4, pushIn 2, flash 0.3)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "How long it lasts, in seconds (default: shake 0.5, zoomPunch 0.4, pushIn 2, flash 0.3). A number above 0."
               },
               "strength": {
-                "type": "number",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
                 "description": "shake: pixels of movement (1..200, default 20); zoomPunch: extra zoom (default 0.2 = 20%); pushIn: total zoom-in (default 0.15); flash: how white or coloured the peak is (0..1, default 1)."
               },
               "speed": {
-                "type": "number",
-                "minimum": 1,
-                "maximum": 30,
-                "description": "shake only: jolts per second (default 12)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "shake only: jolts per second (default 12). shake: 1 to 30."
               },
               "seed": {
-                "type": "integer",
-                "description": "shake only: another number gives another shake pattern (default 1)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "shake only: another number gives another shake pattern (default 1). A whole number."
               },
               "color": {
-                "type": "string",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
                 "description": "flash only: the colour as #rrggbb (default #ffffff)."
               }
             },
@@ -1022,33 +1079,90 @@
           },
           "settings": {
             "type": "object",
+            "description": "A built-in look's settings (below), or an effect page's settings by their names (list_effects shows each page's, with kinds and ranges). An effect page's setting named like one below (a glitch's speed, 0 to 30) takes the page's own kind and range.",
             "properties": {
               "atSec": {
-                "type": "number",
-                "minimum": 0,
-                "description": "Where the effect starts, in timeline seconds (default: the start of the clip)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "Where the effect starts, in timeline seconds (default: the start of the clip). A number from 0."
               },
               "lengthSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "How long it lasts, in seconds (default: shake 0.5, zoomPunch 0.4, pushIn 2, flash 0.3)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "How long it lasts, in seconds (default: shake 0.5, zoomPunch 0.4, pushIn 2, flash 0.3). A number above 0."
               },
               "strength": {
-                "type": "number",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
                 "description": "shake: pixels of movement (1..200, default 20); zoomPunch: extra zoom (default 0.2 = 20%); pushIn: total zoom-in (default 0.15); flash: how white or coloured the peak is (0..1, default 1)."
               },
               "speed": {
-                "type": "number",
-                "minimum": 1,
-                "maximum": 30,
-                "description": "shake only: jolts per second (default 12)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "shake only: jolts per second (default 12). shake: 1 to 30."
               },
               "seed": {
-                "type": "integer",
-                "description": "shake only: another number gives another shake pattern (default 1)."
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
+                "description": "shake only: another number gives another shake pattern (default 1). A whole number."
               },
               "color": {
-                "type": "string",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ],
                 "description": "flash only: the colour as #rrggbb (default #ffffff)."
               }
             },
@@ -1134,14 +1248,14 @@
     },
     {
       "name": "write_effect",
-      "description": "Writes an effect page into the project: an HTML page that gets the clip's picture on every frame and draws the changed picture (a glow, a colour look, a distortion). Read get_guide(\"effects\") first. path is a bare name (glow: effects/glow.html) or effects/<name>.html (effects/<name>/index.html for a page with files of its own). Its first line is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} --> (each setting {name, kind: number, color, toggle or choice, default, ...}). Write the shader form first (ovs.shader({glsl}): GLSL that runs on every pixel of the picture); a free-form page that draws into ovs.output is allowed. A page is a pure function of its frame: the same frame always draws the same picture. Writing a page that clips already use changes them too. Then add_effect {item, effect: path} and check it with get_frame; keep_effect keeps it for every project. Answers {path, version}: path is what add_effect takes.",
+      "description": "Writes an effect page into the project: an HTML page that gets the clip's picture on every frame and draws the changed picture (a glow, a colour look, a distortion). Read get_guide(\"effects\") first. It writes only the page: path is a bare name (glow: effects/glow.html), effects/<name>.html or effects/<name>/index.html. Its first line is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} --> (each setting {name, kind: number, color, toggle or choice, default, ...}). Write the shader form first (ovs.shader({glsl}): GLSL that runs on every pixel of the picture); a free-form page that draws into ovs.output is allowed. A page is a pure function of its frame: the same frame always draws the same picture. Writing a page that clips already use changes them too. Then add_effect {item, effect: path} and check it with get_frame; keep_effect keeps it for every project. Answers {path, version, next}: path is what add_effect takes, next what to do now.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "A bare name (glow) or effects/<name>.html, or effects/<name>/index.html."
+            "description": "A bare name (glow), effects/<name>.html or effects/<name>/index.html: the page only."
           },
           "source": {
             "type": "string",

@@ -605,5 +605,6 @@ async fn the_effect_host_runs_a_project_effect_page_in_chrome() {
         .unwrap()
         .into_value::<String>()
         .unwrap();
-    assert_eq!(got, "{\"type\":\"ovs:host-ready\"}");
+    // The host says which form each page took (a free-form page here: it draws, no ovs.shader).
+    assert_eq!(got, "{\"type\":\"ovs:host-ready\",\"forms\":[\"free\"]}");
 }

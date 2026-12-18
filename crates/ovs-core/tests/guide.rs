@@ -120,6 +120,9 @@ async fn the_effects_guide_says_how_to_write_a_page() {
     ] {
         assert!(text.contains(needed), "{needed} in the effects guide");
     }
+    // write_effect writes the page only: no promise of other files beside it.
+    assert!(text.contains("the page and only the page"));
+    assert!(!text.contains("relative path"));
     // The keyframes guide points here.
     let keys = core.get("/api/guide/keyframes-looks").await.json()["text"]
         .as_str()

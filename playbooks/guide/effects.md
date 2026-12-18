@@ -16,9 +16,10 @@ The loop: **find** (`list_effects`: OVS's built-in pages, kept ones, the project
 - `list_effects()` lists the pages: `builtin` (glitch, chromatic-aberration, vignette, film-grain), `kept` and
   `project`, each with `use` (what `add_effect` takes), title, about and settings. `list_effects({name: "builtin:vignette"})`
   gives a page's source: read one of the built-ins before writing your own.
-- `write_effect({path, source})` writes `effects/<name>.html` (a bare name `glow` is `effects/glow.html`; a page with
-  files of its own is `effects/<name>/index.html`, and its other files load by relative path). The header is checked
-  first. Writing a page that clips already use changes them (the preview reloads it).
+- `write_effect({path, source})` writes the page and only the page: `effects/<name>.html` (a bare name `glow` is
+  `effects/glow.html`) or `effects/<name>/index.html`. Keep everything the effect needs inside that one page. The header
+  is checked first. Writing a page that clips already use changes them (the preview reloads it). It answers
+  `{path, version, next}`.
 - `add_effect({item, effect})` with `effect` `builtin:<name>`, `kept:<id>` or `effects/<name>.html`. A built-in or kept
   page is copied into the project's `effects/` first (`builtin:vignette` becomes `effects/vignette.html`; a copy of
   other bytes under a taken name gets `-2`). `settings` (optional) sets some of the page's settings; the rest take

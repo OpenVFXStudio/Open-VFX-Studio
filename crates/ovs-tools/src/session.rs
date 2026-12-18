@@ -2083,11 +2083,9 @@ impl ToolSession {
             )));
         };
         if name != "remove_effect"
-            && self.project(c).await?["assets"][clip.asset.as_str()]["kind"] == "audio"
+            && let Some(refusal) = self.sound_only(c, &seq, &id, clip).await?
         {
-            return Ok(fail(format!(
-                "Invalid: {id} is a clip of sound. Effects change a picture, so they go on clips of video or images."
-            )));
+            return Ok(refusal);
         }
         let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
             .ok()
@@ -2103,6 +2101,24 @@ impl ToolSession {
                     "Invalid: {k} is not a setting of the built-in looks; they take {}.",
                     PRESET_SETTINGS.join(", ")
                 ));
+            }
+            // The schema leaves their kinds open (an effect page's setting may share a name): checked here.
+            for (k, v) in g.iter().filter(|(_, v)| !v.is_null()) {
+                let n = v.as_f64();
+                let why = match k.as_str() {
+                    "atSec" if !n.is_some_and(|n| n >= 0.0) => {
+                        "atSec is a number of seconds from 0 (where the look starts on the timeline)"
+                    }
+                    "lengthSec" if !n.is_some_and(|n| n > 0.0) => {
+                        "lengthSec is a number of seconds above 0"
+                    }
+                    "strength" if n.is_none() => "strength is a number",
+                    "speed" if n.is_none() => "speed is a number",
+                    "seed" if n.is_none_or(|n| n.fract() != 0.0) => "seed is a whole number",
+                    "color" if !v.is_string() => "color is a colour #rrggbb",
+                    _ => continue,
+                };
+                return Err(format!("Invalid: {why}."));
             }
             if let Some(s) = g.get("atSec").and_then(Value::as_f64) {
                 base["at"] = json!(at_of(s));
@@ -2162,19 +2178,12 @@ impl ToolSession {
                     if let Err(m) = self.pick_run(a) {
                         return Ok(fail(m));
                     }
-                    // Copied into the project (a project path answers itself), with its header.
-                    let body = json!({"use": what, "actor": self.actor()});
-                    let used = c.request("POST", "/api/effects/use", Some(&body)).await?;
-                    let path = used["path"].as_str().unwrap_or_default().to_string();
-                    let header =
-                        match serde_json::from_value::<EffectHeader>(used["header"].clone()) {
-                            Ok(h) => h,
-                            Err(e) => {
-                                return Ok(fail(format!(
-                                    "Invalid: the header of {path} could not be read: {e}"
-                                )));
-                            }
-                        };
+                    // The settings are checked against the page's header, read where it is (nothing copied yet), so
+                    // a refusal leaves no copy behind.
+                    let header = match self.page_header(c, &what, false).await? {
+                        Ok(h) => h,
+                        Err(e) => return Ok(e),
+                    };
                     let defaults =
                         serde_json::to_value(ovs_project::effect_page::default_settings(&header))
                             .unwrap_or_default();
@@ -2182,6 +2191,10 @@ impl ToolSession {
                         Ok(s) => s,
                         Err(e) => return Ok(fail(e)),
                     };
+                    // Copied into the project (a project path answers itself).
+                    let body = json!({"use": what, "actor": self.actor()});
+                    let used = c.request("POST", "/api/effects/use", Some(&body)).await?;
+                    let path = used["path"].as_str().unwrap_or_default().to_string();
                     let fx_id = ovs_project::new_id("fx");
                     list.push(
                         json!({"id": fx_id, "effect": path, "on": true, "settings": settings}),
@@ -2212,7 +2225,7 @@ impl ToolSession {
                         }
                         Err(_) => {
                             let path = fx["effect"].as_str().unwrap_or_default().to_string();
-                            let header = match self.page_header(c, &path).await? {
+                            let header = match self.page_header(c, &path, true).await? {
                                 Ok(h) => h,
                                 Err(e) => return Ok(e),
                             };
@@ -2252,12 +2265,44 @@ impl ToolSession {
         Ok(r)
     }
 
-    /// The header of effect page `path` of the project, read from its source (`GET /api/effects/source`). Err: a tool
-    /// error saying the page cannot be read and what to do.
+    /// The refusal for a clip that is sound only (its asset is audio, or it is on an audio track), in the words of the
+    /// render's preflight (`EffectOnSound`); `None` for a clip of a picture.
+    async fn sound_only<C: Core>(
+        &self,
+        c: &C,
+        seq: &str,
+        id: &str,
+        clip: &ovs_project::ClipItem,
+    ) -> Result<Option<CallToolResult>, ClientError> {
+        let mut sound = self.project(c).await?["assets"][clip.asset.as_str()]["kind"] == "audio";
+        if !sound {
+            let sq = c
+                .request("GET", &format!("/api/sequence/{}", enc(seq)), None)
+                .await?;
+            sound = sq["tracks"].as_array().into_iter().flatten().any(|t| {
+                t["kind"] == "audio"
+                    && t["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|i| i["id"] == id)
+            });
+        }
+        Ok(sound.then(|| {
+            fail(format!(
+                "Invalid: the clip {id} is sound only: effects go on video and image clips."
+            ))
+        }))
+    }
+
+    /// The header of effect page `path` (a project path, or a `builtin:`/`kept:` value), read from its source
+    /// (`GET /api/effects/source`): nothing is copied. Err: a tool error saying the page cannot be read and, for a page
+    /// already on a clip (`on_clip`), what to do.
     async fn page_header<C: Core>(
         &self,
         c: &C,
         path: &str,
+        on_clip: bool,
     ) -> Result<Result<EffectHeader, CallToolResult>, ClientError> {
         let src = match c
             .request(
@@ -2268,6 +2313,9 @@ impl ToolSession {
             .await
         {
             Ok(s) => s,
+            Err(ClientError::Core(e)) if !on_clip && matches!(e.status, 400 | 404) => {
+                return Ok(Err(fail(format!("Invalid: {}", e.message))));
+            }
             Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
                 return Ok(Err(fail(format!(
                     "Invalid: the effect page {path} cannot be read ({}). Write it again with write_effect, or take it off with remove_effect.",
@@ -2299,6 +2347,9 @@ impl ToolSession {
                 "Invalid: {id} is not a clip; effects and their keys are on clips."
             )));
         };
+        if let Some(refusal) = self.sound_only(c, seq, id, clip).await? {
+            return Ok(refusal);
+        }
         let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
             .ok()
             .and_then(|v| v.as_array().cloned())
@@ -2319,7 +2370,7 @@ impl ToolSession {
                 list[pos]["effect"].as_str().unwrap_or("look")
             )));
         };
-        let header = match self.page_header(c, &path).await? {
+        let header = match self.page_header(c, &path, true).await? {
             Ok(h) => h,
             Err(e) => return Ok(e),
         };

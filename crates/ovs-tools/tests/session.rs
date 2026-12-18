@@ -313,7 +313,24 @@ impl Core for FakeCore {
 const VIGNETTE: &str = include_str!("../../../playbooks/effects/vignette.html");
 
 fn vignette_header() -> Value {
-    serde_json::to_value(ovs_project::effect_page::parse_effect_header(VIGNETTE).unwrap()).unwrap()
+    header_of(VIGNETTE)
+}
+
+/// The built-in glitch page: its settings strength 0..1, blocks 2..64 and speed 0..30 share names with the built-in
+/// looks' settings.
+const GLITCH: &str = include_str!("../../../playbooks/effects/glitch.html");
+
+fn header_of(page: &str) -> Value {
+    serde_json::to_value(ovs_project::effect_page::parse_effect_header(page).unwrap()).unwrap()
+}
+
+/// The page a `use` value names in the fake: vignette or glitch, built-in or in the project.
+fn page_of(u: &str) -> Option<(&'static str, &'static str)> {
+    match u {
+        "builtin:vignette" | "effects/vignette.html" => Some(("effects/vignette.html", VIGNETTE)),
+        "builtin:glitch" | "effects/glitch.html" => Some(("effects/glitch.html", GLITCH)),
+        _ => None,
+    }
 }
 
 fn not_found(message: &str) -> Result<Value, ClientError> {
@@ -326,8 +343,8 @@ fn not_found(message: &str) -> Result<Value, ClientError> {
     }))
 }
 
-/// The core's `/api/effects/*` routes (Task 4) as the fake answers them: one built-in (`vignette`), copied into the
-/// project as `effects/vignette.html`, which a project path names too.
+/// The core's `/api/effects/*` routes (Task 4) as the fake answers them: two built-ins (`vignette`, `glitch`), copied
+/// into the project as `effects/<name>.html`, which a project path names too.
 fn effects_route(
     method: &str,
     path: &str,
@@ -337,7 +354,6 @@ fn effects_route(
         json!({"use": "builtin:vignette", "name": "vignette", "title": "Vignette", "about": "Darkens the corners.",
             "settings": vignette_header()["settings"], "alpha": false})
     };
-    let known = |u: &str| u == "builtin:vignette" || u == "effects/vignette.html";
     Some(match (method, path) {
         ("GET", "/api/effects") => Ok(json!({"builtin": [card()], "kept": [], "project": []})),
         ("GET", p) if p.starts_with("/api/effects/source?use=") => {
@@ -345,16 +361,16 @@ fn effects_route(
                 .trim_start_matches("/api/effects/source?use=")
                 .replace("%3A", ":")
                 .replace("%2F", "/");
-            if known(&u) {
-                Ok(json!({"use": u, "source": VIGNETTE}))
+            if let Some((_, page)) = page_of(&u) {
+                Ok(json!({"use": u, "source": page}))
             } else {
                 not_found(&format!("there is no effect {u} (list_effects lists them)"))
             }
         }
         ("POST", "/api/effects/use") => {
             let u = body.and_then(|b| b["use"].as_str()).unwrap_or_default();
-            if known(u) {
-                Ok(json!({"path": "effects/vignette.html", "header": vignette_header()}))
+            if let Some((path, page)) = page_of(u) {
+                Ok(json!({"path": path, "header": header_of(page)}))
             } else {
                 not_found(&format!("there is no effect {u} (list_effects lists them)"))
             }
@@ -3548,6 +3564,7 @@ async fn add_effect_of_a_built_in_page_copies_it_then_adds_it_with_its_defaults(
         json!({"amount": 0.8, "softness": 0.5, "color": "#ff0000"})
     );
     let before = core.ops_bodies().len();
+    let copies = sent_to(&core, "/api/effects/use").len();
     for (settings, want) in [
         (json!({"amount": 2}), "0..1"),
         (json!({"color": "red"}), "#rrggbb"),
@@ -3562,6 +3579,72 @@ async fn add_effect_of_a_built_in_page_copies_it_then_adds_it_with_its_defaults(
             .await;
         assert_eq!(r.is_error, Some(true), "{settings}");
         assert!(text_of(&r).contains(want), "{}", text_of(&r));
+    }
+    assert_eq!(core.ops_bodies().len(), before);
+    // The settings are checked against the page's header before anything is copied: a refusal leaves no copy.
+    assert_eq!(sent_to(&core, "/api/effects/use").len(), copies);
+}
+
+#[tokio::test]
+async fn add_effect_takes_page_settings_named_like_a_looks_settings() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    // glitch's speed is 0..30 changes per second and its strength 0..1: not the shake's 1..30 and 1..200 px.
+    for speed in [0.5, 0.0] {
+        let r = s
+            .call(
+                &core,
+                "add_effect",
+                args(json!({"item": "c1", "effect": "builtin:glitch", "settings": {"speed": speed, "strength": 0.2}})),
+            )
+            .await;
+        assert_ne!(r.is_error, Some(true), "{speed}: {r:?}");
+        let fx = patch_of(&core)["patch"]["effects"][0].clone();
+        assert_eq!(fx["effect"], "effects/glitch.html");
+        assert_eq!(fx["settings"]["speed"], json!(speed));
+        assert_eq!(fx["settings"]["strength"], json!(0.2));
+    }
+    // The looks still check their own settings, with a sentence.
+    let before = core.ops_bodies().len();
+    for (effect, settings, want) in [
+        (
+            "shake",
+            json!({"speed": 50}),
+            "speed must be between 1 and 30",
+        ),
+        (
+            "shake",
+            json!({"speed": 0.5}),
+            "speed must be between 1 and 30",
+        ),
+        ("shake", json!({"seed": 1.5}), "seed is a whole number"),
+        ("shake", json!({"strength": "big"}), "strength is a number"),
+        ("flash", json!({"color": true}), "color is a colour #rrggbb"),
+        (
+            "pushIn",
+            json!({"atSec": -1}),
+            "atSec is a number of seconds from 0",
+        ),
+        (
+            "zoomPunch",
+            json!({"lengthSec": 0}),
+            "lengthSec is a number of seconds above 0",
+        ),
+    ] {
+        let r = s
+            .call(
+                &core,
+                "add_effect",
+                args(json!({"item": "c1", "effect": effect, "settings": settings})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{effect} {settings}");
+        assert!(
+            text_of(&r).contains(want),
+            "{effect} {settings}: {}",
+            text_of(&r)
+        );
     }
     assert_eq!(core.ops_bodies().len(), before);
 }
@@ -3653,6 +3736,33 @@ async fn effects_go_on_clips_of_video_and_images_only() {
         .await;
     assert_eq!(r.is_error, Some(true));
     assert!(text_of(&r).contains("clips"), "{}", text_of(&r));
+    // A clip of a picture on an audio track is sound only too (as the render's preflight says), for effects and for
+    // keys on a page's setting.
+    let core = speed_world(vec![clip_with_vignette(0, 0)]);
+    core.sequence.lock().unwrap().as_mut().unwrap()["tracks"][0]["kind"] = json!("audio");
+    for (tool, a) in [
+        (
+            "add_effect",
+            json!({"item": "c1", "effect": "builtin:vignette"}),
+        ),
+        ("add_effect", json!({"item": "c1", "effect": "shake"})),
+        (
+            "set_effect",
+            json!({"item": "c1", "id": "fxv", "on": false}),
+        ),
+        (
+            "set_keys",
+            json!({"item": "c1", "property": "effects.fxv.amount", "keys": 0.5}),
+        ),
+    ] {
+        let r = s.call(&core, tool, args(a.clone())).await;
+        assert_eq!(r.is_error, Some(true), "{tool} {a}");
+        assert!(
+            text_of(&r).contains("the clip c1 is sound only: effects go on video and image clips"),
+            "{tool}: {}",
+            text_of(&r)
+        );
+    }
     assert!(core.ops_bodies().is_empty());
     assert!(sent_to(&core, "/api/effects/use").is_empty());
 }
@@ -3823,6 +3933,16 @@ async fn write_effect_checks_the_header_line_then_writes_as_the_agent() {
     let a = answer(&r);
     assert_eq!(a["path"], "effects/glow.html");
     assert_eq!(a["version"], "v7");
+    assert!(a["next"].as_str().is_some_and(|n| n.contains("add_effect")));
+    // Its description says what it answers and that it writes the page only (no other files).
+    let tool = ovs_tools::TOOLS_JSON
+        .iter()
+        .find(|t| t["name"] == "write_effect")
+        .unwrap();
+    let d = tool["description"].as_str().unwrap();
+    assert!(d.contains("{path, version, next}"), "{d}");
+    assert!(d.contains("only the page"), "{d}");
+    assert!(!d.contains("files of its own"), "{d}");
 }
 
 #[tokio::test]

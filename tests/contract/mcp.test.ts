@@ -233,6 +233,11 @@ describe('mcp: effect pages', () => {
     expect(kept.use).toBe('kept:glow')
     expect((await ok('list_effects')).json().kept.map((k: any) => k.use)).toContain('kept:glow')
     await ok('remove_effect', { item: id, id: fx })
+    // A page's setting named like a look's (glitch's speed, 0 to 30) takes the page's range, not the shake's.
+    const g = await ok('add_effect', { item: id, effect: 'builtin:glitch', settings: { speed: 0.5 } })
+    const gx = JSON.parse(g.r.content[g.r.content.length - 1]!.text!).effect as string
+    expect((await humanItem(id!)).effects[0]).toMatchObject({ id: gx, effect: 'effects/glitch.html', settings: { speed: 0.5 } })
+    await ok('remove_effect', { item: id, id: gx })
   })
 })
 
