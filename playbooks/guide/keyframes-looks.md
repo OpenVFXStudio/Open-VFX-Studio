@@ -85,7 +85,7 @@ it with `set_effect(item, id, settings?, on?, index?)` (only the settings you gi
 `remove_effect`. To place a hit on the beat, `add_effect` once per hit with the `atSec` of each.
 
 Choose your own keys (`set_keys`) when the move is specific to the shot (a pan that ends on the speaker's face); choose
-a look when it is the usual effect (a shake on an impact, a flash on a cut).
+a look when it is the usual effect (a shake on an impact, a flash on a cut). For a look none of these gives (a glow, a colour look, a glitch, film grain), use or write an effect page: `add_effect` takes `builtin:<name>`, `kept:<id>` or a page in `effects/`, and its number settings take keys with `set_keys` (`effects.<id>.<setting>`); read `get_guide("effects")`.
 
 ## Check
 

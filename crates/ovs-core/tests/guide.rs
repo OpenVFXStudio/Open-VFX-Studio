@@ -22,6 +22,7 @@ async fn lists_the_topics_and_gives_one() {
         "addons",
         "vfx",
         "keyframes-looks",
+        "effects",
         "recording",
         "pipelines",
         "styles",
@@ -57,6 +58,95 @@ async fn the_ramp_example_says_to_find_the_moment_again() {
         example.contains("get_timeline") && example.contains("again"),
         "{example}"
     );
+}
+
+/// Effect pages (stage 3): the guide teaches the header, the shader contract and the page API, and the rules agents
+/// broke while the runtime was built (plan 2026-12-18-effect-pages, Task 14 and its ledger's guide carries).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_effects_guide_says_how_to_write_a_page() {
+    let core = Core::boot().await;
+    let one = core.get("/api/guide/effects").await;
+    assert_eq!(one.status, 200, "{}", one.text());
+    let text = one.json()["text"].as_str().unwrap().replace("\r\n", "\n");
+    for needed in [
+        // the header and its settings
+        "<!-- ovs-effect:",
+        "\"kind\": \"number\"",
+        "toggle",
+        "choice",
+        // the shader contract and its uniforms
+        "ovs.shader({glsl})",
+        "ovs_input",
+        "ovs_uv",
+        "ovs_color",
+        "ovs_time",
+        "ovs_frame",
+        "ovs_size",
+        "vec3",
+        // settings come from the header, not from ovs.shader; no version line
+        "settings come from the header",
+        "#version",
+        // the free form
+        "ovs.input",
+        "ovs.output",
+        "ovs.props",
+        "ovs.sourceFrame",
+        // draw in onFrame: a short setInterval with a long jump hits the guard
+        "ovs.onFrame",
+        "setInterval",
+        "100,000",
+        // the clock does not run inside onFrame
+        "performance.now",
+        "busy-wait",
+        // a pure function of its frame
+        "Math.random",
+        // the order on a clip
+        "mask",
+        "flip",
+        // the built-ins as examples
+        "list_effects({name: \"builtin:vignette\"})",
+        "glitch",
+        "chromatic-aberration",
+        "film-grain",
+        // the tools and the loop
+        "write_effect",
+        "add_effect",
+        "set_effect",
+        "effects.<id>.",
+        "keep_effect",
+        "get_frame",
+        // errors and where they show
+        "badge",
+    ] {
+        assert!(text.contains(needed), "{needed} in the effects guide");
+    }
+    // The keyframes guide points here.
+    let keys = core.get("/api/guide/keyframes-looks").await.json()["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(keys.contains("get_guide(\"effects\")"));
+    // So do the agent instructions, with the tools.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("playbooks");
+    for file in [
+        root.join("AGENTS.md"),
+        root.join("claude").join("ovs-editor").join("SKILL.md"),
+    ] {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for needed in [
+            "get_guide(\"effects\")",
+            "write_effect",
+            "list_effects",
+            "keep_effect",
+            "effects.<id>.<setting>",
+            "- `effects`:",
+        ] {
+            assert!(text.contains(needed), "{needed} in {}", file.display());
+        }
+    }
 }
 
 /// Bringing a Hugging Face model in: agents without skills read it as a guide topic, Claude Code as the ovs-models

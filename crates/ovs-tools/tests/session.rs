@@ -55,6 +55,9 @@ impl Core for FakeCore {
         {
             return Ok(s);
         }
+        if let Some(r) = effects_route(method, path, body) {
+            return r;
+        }
         let mut v = self.version.lock().unwrap();
         if *v == 0 {
             *v = 4;
@@ -304,6 +307,66 @@ impl Core for FakeCore {
         None
     }
     fn set_control_owner(&self, _owner: Option<String>) {}
+}
+
+/// The built-in vignette page (its header: amount 0..1 default 0.4, softness 0..1 default 0.5, color #000000).
+const VIGNETTE: &str = include_str!("../../../playbooks/effects/vignette.html");
+
+fn vignette_header() -> Value {
+    serde_json::to_value(ovs_project::effect_page::parse_effect_header(VIGNETTE).unwrap()).unwrap()
+}
+
+fn not_found(message: &str) -> Result<Value, ClientError> {
+    Err(ClientError::Core(CoreError {
+        status: 404,
+        code: "NotFound".into(),
+        message: message.into(),
+        item: None,
+        link: None,
+    }))
+}
+
+/// The core's `/api/effects/*` routes (Task 4) as the fake answers them: one built-in (`vignette`), copied into the
+/// project as `effects/vignette.html`, which a project path names too.
+fn effects_route(
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Option<Result<Value, ClientError>> {
+    let card = || {
+        json!({"use": "builtin:vignette", "name": "vignette", "title": "Vignette", "about": "Darkens the corners.",
+            "settings": vignette_header()["settings"], "alpha": false})
+    };
+    let known = |u: &str| u == "builtin:vignette" || u == "effects/vignette.html";
+    Some(match (method, path) {
+        ("GET", "/api/effects") => Ok(json!({"builtin": [card()], "kept": [], "project": []})),
+        ("GET", p) if p.starts_with("/api/effects/source?use=") => {
+            let u = p
+                .trim_start_matches("/api/effects/source?use=")
+                .replace("%3A", ":")
+                .replace("%2F", "/");
+            if known(&u) {
+                Ok(json!({"use": u, "source": VIGNETTE}))
+            } else {
+                not_found(&format!("there is no effect {u} (list_effects lists them)"))
+            }
+        }
+        ("POST", "/api/effects/use") => {
+            let u = body.and_then(|b| b["use"].as_str()).unwrap_or_default();
+            if known(u) {
+                Ok(json!({"path": "effects/vignette.html", "header": vignette_header()}))
+            } else {
+                not_found(&format!("there is no effect {u} (list_effects lists them)"))
+            }
+        }
+        ("POST", "/api/effects/write") => Ok(json!({"path": "effects/glow.html", "version": "v7",
+            "header": {"title": "Glow", "about": "", "settings": []}})),
+        ("POST", "/api/effects/keep") => {
+            Ok(json!({"use": "kept:glow", "id": "glow", "name": "glow",
+            "title": "Glow", "about": "", "settings": [], "alpha": false}))
+        }
+        _ => return None,
+    })
 }
 
 /// A body of 18 joints: the nose at (0.5, 0.2), the right wrist at (0.3, 0.6), the left ear out of sight.
@@ -3406,6 +3469,397 @@ async fn remove_effect_takes_it_off() {
         )
         .await;
     assert_eq!(r.is_error, Some(true));
+}
+
+// --- effect pages (stage 3) ---
+
+/// `clip_json` with a vignette page effect `fxv` at its defaults.
+fn clip_with_vignette(start: i64, r#in: i64) -> Value {
+    let mut clip = clip_json(start, r#in);
+    clip["effects"] = json!([{"id": "fxv", "effect": "effects/vignette.html", "on": true,
+        "settings": {"amount": 0.4, "softness": 0.5, "color": "#000000"}}]);
+    clip
+}
+
+fn sent_to(core: &FakeCore, path: &str) -> Vec<(String, Option<Value>)> {
+    core.sent()
+        .into_iter()
+        .filter(|(_, p, _)| p == path)
+        .map(|(m, _, b)| (m, b))
+        .collect()
+}
+
+#[tokio::test]
+async fn add_effect_of_a_built_in_page_copies_it_then_adds_it_with_its_defaults() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    // A run that is not open is refused before anything is copied.
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "builtin:vignette", "runId": "r1"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(sent_to(&core, "/api/effects/use").is_empty());
+    s.call(&core, "begin_run", args(json!({"description": "x"})))
+        .await;
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "builtin:vignette", "runId": "r9"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(core.ops_bodies().last().unwrap()["runId"], "r9");
+    // Copied first, as the agent (no runId: the effect routes refuse keys they do not know).
+    let used = sent_to(&core, "/api/effects/use");
+    assert_eq!(used.len(), 1);
+    assert_eq!(
+        used[0].1,
+        Some(json!({"use": "builtin:vignette", "actor": {"kind": "agent", "name": "agent"}}))
+    );
+    let fx = patch_of(&core)["patch"]["effects"][0].clone();
+    assert_eq!(fx["effect"], "effects/vignette.html");
+    assert_eq!(fx["on"], true);
+    assert_eq!(
+        fx["settings"],
+        json!({"amount": 0.4, "softness": 0.5, "color": "#000000"})
+    );
+    assert!(fx.get("channels").is_none(), "{fx}");
+    let id = fx["id"].as_str().unwrap();
+    let last = r.content.last().unwrap().as_text().unwrap().text.clone();
+    assert_eq!(
+        serde_json::from_str::<Value>(&last).unwrap(),
+        json!({"effect": id, "path": "effects/vignette.html"})
+    );
+    // Settings given are checked by the header and replace the defaults.
+    s.call(
+        &core,
+        "add_effect",
+        args(json!({"item": "c1", "effect": "effects/vignette.html", "settings": {"amount": 0.8, "color": "#ff0000"}})),
+    )
+    .await;
+    assert_eq!(
+        patch_of(&core)["patch"]["effects"][0]["settings"],
+        json!({"amount": 0.8, "softness": 0.5, "color": "#ff0000"})
+    );
+    let before = core.ops_bodies().len();
+    for (settings, want) in [
+        (json!({"amount": 2}), "0..1"),
+        (json!({"color": "red"}), "#rrggbb"),
+        (json!({"glow": 1}), "amount, softness, color"),
+    ] {
+        let r = s
+            .call(
+                &core,
+                "add_effect",
+                args(json!({"item": "c1", "effect": "builtin:vignette", "settings": settings})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{settings}");
+        assert!(text_of(&r).contains(want), "{}", text_of(&r));
+    }
+    assert_eq!(core.ops_bodies().len(), before);
+}
+
+#[tokio::test]
+async fn add_effect_refuses_what_is_no_effect_and_names_the_ways() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "glow"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    let t = text_of(&r);
+    for want in [
+        "shake",
+        "flash",
+        "effects/",
+        "builtin:",
+        "kept:",
+        "list_effects",
+    ] {
+        assert!(t.contains(want), "{want} in {t}");
+    }
+    assert!(sent_to(&core, "/api/effects/use").is_empty());
+    // A page the core does not have: its message.
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "builtin:nope"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("list_effects"), "{}", text_of(&r));
+    // A preset setting misspelt is refused, naming the preset's settings.
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "shake", "settings": {"strenght": 5}})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("strength"), "{}", text_of(&r));
+    assert!(core.ops_bodies().is_empty());
+}
+
+#[tokio::test]
+async fn effects_go_on_clips_of_video_and_images_only() {
+    let s = ToolSession::new("external");
+    let mut audio = clip_json(0, 0);
+    audio["asset"] = json!("au1");
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(audio.clone());
+    for effect in ["builtin:vignette", "shake"] {
+        let r = s
+            .call(
+                &core,
+                "add_effect",
+                args(json!({"item": "c1", "effect": effect})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{effect}");
+        assert!(text_of(&r).contains("sound"), "{}", text_of(&r));
+    }
+    let mut audio_fx = clip_with_vignette(0, 0);
+    audio_fx["asset"] = json!("au1");
+    *core.item.lock().unwrap() = Some(audio_fx);
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"amount": 0.2}})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    *core.item.lock().unwrap() = Some(scene_json(0, 0));
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "builtin:vignette"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("clips"), "{}", text_of(&r));
+    assert!(core.ops_bodies().is_empty());
+    assert!(sent_to(&core, "/api/effects/use").is_empty());
+}
+
+#[tokio::test]
+async fn set_effect_checks_a_page_effects_settings_by_its_header() {
+    let core = FakeCore::default();
+    let mut clip = clip_with_vignette(30, 60);
+    clip["effects"][0]["settings"]["amount"] =
+        json!({"keys": [{"f": 60, "v": 0}, {"f": 90, "v": 1}]});
+    *core.item.lock().unwrap() = Some(clip);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"amount": 3}})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("0..1"), "{}", text_of(&r));
+    assert!(core.ops_bodies().is_empty());
+    // The header is read from the project's page; a plain value replaces that setting's keys.
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"amount": 0.7, "color": "#102030"}, "on": false})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert!(
+        core.sent()
+            .iter()
+            .any(|(m, p, _)| m == "GET" && p == "/api/effects/source?use=effects%2Fvignette.html")
+    );
+    let fx = patch_of(&core)["patch"]["effects"][0].clone();
+    assert_eq!(
+        fx,
+        json!({"id": "fxv", "effect": "effects/vignette.html", "on": false,
+            "settings": {"amount": 0.7, "softness": 0.5, "color": "#102030"}})
+    );
+    // Preset settings (atSec, lengthSec) mean nothing to a page.
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"atSec": 1}})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn set_keys_on_a_page_effect_setting_writes_keys_at_source_frames() {
+    // Half speed: timeline frame 30 + n shows source frame n / 2.
+    let slow = with_fields(
+        video_clip("c1", 30, 0, 60),
+        json!({"speed": 0.5, "speedFrom": 0, "duration": 120,
+            "effects": [{"id": "fxv", "effect": "effects/vignette.html", "on": true,
+                "settings": {"amount": 0.4, "softness": 0.5, "color": "#000000"}}]}),
+    );
+    let core = speed_world(vec![slow]);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(
+                json!({"item": "c1", "property": "effects.fxv.amount", "keys": [
+                {"atSec": 3, "value": 1, "ease": "out"}, {"atSec": 2, "value": 0}]}),
+            ),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    // 2 s = timeline frame 60 = 30 frames into the clip = source frame 15; 3 s = 60 frames in = source frame 30.
+    let fx = patch_of(&core)["patch"]["effects"][0].clone();
+    assert_eq!(
+        fx["settings"],
+        json!({"amount": {"keys": [{"f": 15, "v": 0.0}, {"f": 30, "v": 1.0, "ease": "out"}]},
+            "softness": 0.5, "color": "#000000"})
+    );
+    // A key outside the setting's range is refused with the range.
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "effects.fxv.amount", "keys": [{"atSec": 2, "value": 5}]})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("0..1"), "{}", text_of(&r));
+    // Only number settings take keys.
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "effects.fxv.color", "keys": [{"atSec": 2, "value": 1}]})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("number"), "{}", text_of(&r));
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "effects.nope.amount", "keys": 1})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(text_of(&r).contains("fxv"), "{}", text_of(&r));
+}
+
+#[tokio::test]
+async fn set_keys_refuses_keys_on_a_preset_effects_settings() {
+    let core = FakeCore::default();
+    let mut clip = clip_json(0, 0);
+    clip["effects"] = json!([{"id": "fxs", "effect": "shake", "on": true,
+        "settings": {"at": 0, "length": 15, "strength": 20, "speed": 12, "seed": 1}, "channels": {}}]);
+    *core.item.lock().unwrap() = Some(clip);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "effects.fxs.strength", "keys": [{"atSec": 0, "value": 30}]})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    let t = text_of(&r);
+    assert!(t.contains("shake") && t.contains("set_effect"), "{t}");
+    assert!(core.ops_bodies().is_empty());
+}
+
+#[tokio::test]
+async fn write_effect_checks_the_header_line_then_writes_as_the_agent() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "write_effect",
+            args(json!({"path": "glow", "source": "<!doctype html><script>ovs.shader({glsl: ''})</script>"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(
+        text_of(&r).contains(ovs_project::effect_page::HEADER_FORM),
+        "{}",
+        text_of(&r)
+    );
+    assert!(sent_to(&core, "/api/effects/write").is_empty());
+    let source = "<!-- ovs-effect: {\"title\": \"Glow\", \"about\": \"\", \"settings\": []} -->\n<script></script>";
+    let r = s
+        .call(
+            &core,
+            "write_effect",
+            args(json!({"path": "glow", "source": source})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        sent_to(&core, "/api/effects/write")[0].1,
+        Some(
+            json!({"path": "glow", "source": source, "actor": {"kind": "agent", "name": "agent"}})
+        )
+    );
+    let a = answer(&r);
+    assert_eq!(a["path"], "effects/glow.html");
+    assert_eq!(a["version"], "v7");
+}
+
+#[tokio::test]
+async fn list_effects_and_keep_effect_reach_the_effect_routes() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s.call(&core, "list_effects", args(json!({}))).await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(answer(&r)["builtin"][0]["use"], "builtin:vignette");
+    // A read: it never claims control.
+    assert!(sent_to(&core, "/api/control/claim").is_empty());
+    let r = s
+        .call(
+            &core,
+            "list_effects",
+            args(json!({"name": "builtin:vignette"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(answer(&r)["source"], VIGNETTE);
+    let r = s
+        .call(&core, "list_effects", args(json!({"name": "builtin:nope"})))
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    let r = s
+        .call(
+            &core,
+            "keep_effect",
+            args(json!({"path": "effects/glow.html"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        sent_to(&core, "/api/effects/keep")[0].1,
+        Some(json!({"path": "effects/glow.html", "actor": {"kind": "agent", "name": "agent"}}))
+    );
+    assert_eq!(answer(&r)["use"], "kept:glow");
 }
 
 // --- clip speed (stage 2) ---

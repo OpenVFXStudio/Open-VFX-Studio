@@ -362,7 +362,7 @@
     },
     {
       "name": "get_guide",
-      "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+      "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -740,7 +740,7 @@
     },
     {
       "name": "set_keys",
-      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), volumeDb or speed (clips only). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -749,28 +749,37 @@
             "minLength": 1
           },
           "property": {
-            "type": "string",
-            "enum": [
-              "transform.x",
-              "transform.y",
-              "transform.scale",
-              "transform.scaleX",
-              "transform.scaleY",
-              "transform.rotation",
-              "transform.opacity",
-              "transform.anchorX",
-              "transform.anchorY",
-              "transform.cropLeft",
-              "transform.cropRight",
-              "transform.cropTop",
-              "transform.cropBottom",
-              "color.exposure",
-              "color.contrast",
-              "color.saturation",
-              "color.temperature",
-              "color.vibrance",
-              "volumeDb",
-              "speed"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transform.x",
+                  "transform.y",
+                  "transform.scale",
+                  "transform.scaleX",
+                  "transform.scaleY",
+                  "transform.rotation",
+                  "transform.opacity",
+                  "transform.anchorX",
+                  "transform.anchorY",
+                  "transform.cropLeft",
+                  "transform.cropRight",
+                  "transform.cropTop",
+                  "transform.cropBottom",
+                  "color.exposure",
+                  "color.contrast",
+                  "color.saturation",
+                  "color.temperature",
+                  "color.vibrance",
+                  "volumeDb",
+                  "speed"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^effects\\.[^.]+\\.[A-Za-z_][A-Za-z0-9_]{0,39}$",
+                "description": "effects.<effect id>.<setting>: a number setting of an effect page on the clip."
+              }
             ],
             "description": "What changes over time."
           },
@@ -915,7 +924,7 @@
     },
     {
       "name": "add_effect",
-      "description": "Adds a built-in look to a clip: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default). Each is its own entry in the clip's effects, with its own keys, so it never overwrites the keys you set with set_keys, and several can be stacked. Only these four exist for now, and they act on clips; effects on a scene or on a page come later. Answers the edit and then {effect: id}; use that id with set_effect and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Adds an effect to a clip of a video or an image (not a scene, caption, blur or sound). effect is a built-in look: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default), whose settings are atSec, lengthSec, strength, speed, seed and color; or an effect page, an HTML page that redraws the clip's picture on every frame: builtin:<name> (OVS's own: glitch, chromatic-aberration, vignette, film-grain), kept:<id> (kept with keep_effect for every project) or the project path of one in this project (effects/<name>.html, as write_effect answered). A built-in or kept page is copied into the project's effects/ first. A page's settings are the ones its header names (list_effects shows them with their ranges); the ones you leave out take its defaults. Each effect is its own entry in the clip's effects list (pages run in list order on the clip's picture), so it never overwrites the keys you set with set_keys, and several can be stacked. Answers the edit and then {effect: id} ({effect: id, path} for a page); use that id with set_effect, set_keys (effects.<id>.<setting>, a page's number settings) and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -925,12 +934,8 @@
           },
           "effect": {
             "type": "string",
-            "enum": [
-              "shake",
-              "zoomPunch",
-              "pushIn",
-              "flash"
-            ]
+            "minLength": 1,
+            "description": "shake, zoomPunch, pushIn or flash; or an effect page: builtin:<name>, kept:<id> or effects/<name>.html (list_effects lists them)."
           },
           "settings": {
             "type": "object",
@@ -964,7 +969,20 @@
                 "description": "flash only: the colour as #rrggbb (default #ffffff)."
               }
             },
-            "additionalProperties": false
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ],
+              "description": "An effect page's setting by its name (list_effects shows each page's settings): a number within its range, a colour #rrggbb, true or false, or one of its choices. Keys over time go through set_keys (effects.<id>.<setting>)."
+            }
           },
           "sequence": {
             "type": "string",
@@ -989,7 +1007,7 @@
     },
     {
       "name": "set_effect",
-      "description": "Changes an effect on a clip made with add_effect: its settings (only the ones you give change; the effect's keys are worked out again), whether it is on (false switches it off without losing it) and/or its place in the effects list (index, 0 first). Effects on a scene or on a page come later. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Changes an effect on a clip (add_effect made it): its settings (only the ones you give change; a built-in look's keys are worked out again; an effect page's settings are checked against its header, and a number you give replaces that setting's keys), whether it is on (false switches it off without losing it) and/or its place in the effects list (index, 0 first; pages run in list order). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1034,7 +1052,20 @@
                 "description": "flash only: the colour as #rrggbb (default #ffffff)."
               }
             },
-            "additionalProperties": false
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ],
+              "description": "An effect page's setting by its name (list_effects shows each page's settings): a number within its range, a colour #rrggbb, true or false, or one of its choices. Keys over time go through set_keys (effects.<id>.<setting>)."
+            }
           },
           "on": {
             "type": "boolean"
@@ -1093,6 +1124,75 @@
         "required": [
           "item",
           "id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "write_effect",
+      "description": "Writes an effect page into the project: an HTML page that gets the clip's picture on every frame and draws the changed picture (a glow, a colour look, a distortion). Read get_guide(\"effects\") first. path is a bare name (glow: effects/glow.html) or effects/<name>.html (effects/<name>/index.html for a page with files of its own). Its first line is its header: <!-- ovs-effect: {\"title\": \"...\", \"about\": \"...\", \"settings\": [...]} --> (each setting {name, kind: number, color, toggle or choice, default, ...}). Write the shader form first (ovs.shader({glsl}): GLSL that runs on every pixel of the picture); a free-form page that draws into ovs.output is allowed. A page is a pure function of its frame: the same frame always draws the same picture. Writing a page that clips already use changes them too. Then add_effect {item, effect: path} and check it with get_frame; keep_effect keeps it for every project. Answers {path, version}: path is what add_effect takes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A bare name (glow) or effects/<name>.html, or effects/<name>/index.html."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The whole page; its first line is the ovs-effect header."
+          }
+        },
+        "required": [
+          "path",
+          "source"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "list_effects",
+      "description": "The effect pages add_effect can put on a clip: builtin (OVS's own: glitch, chromatic-aberration, vignette, film-grain), kept (kept with keep_effect, for every project) and project (pages in this project's effects/), each with use (what add_effect's effect takes), title, about and settings (name, kind, range or options, default); a page whose header cannot be read has error. With name (a use value): that page's source, to read before writing one like it or changing it. The built-in looks shake, zoomPunch, pushIn and flash are no pages: add_effect takes them by name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A use value from the list (builtin:vignette, kept:<id>, effects/<name>.html): answers its source."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "keep_effect",
+      "description": "Keeps an effect page of this project for every project: it then shows in list_effects as kept:<id> and in the user's Add effect list. Keep one the user liked or will want again. Keeping the same page again answers the same kept effect; only the user removes kept effects. Answers the kept effect (use, id, title, about, settings).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The page's project path, e.g. effects/glow.html (as write_effect answered it)."
+          }
+        },
+        "required": [
+          "path"
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"

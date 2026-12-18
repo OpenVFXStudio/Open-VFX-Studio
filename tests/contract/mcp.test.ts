@@ -10,7 +10,7 @@ const STALE_TEXT = 'The user changed or is holding this item; call get_timeline 
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
   'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'add_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'set_track', 'add_blur', 'set_blur',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -203,6 +203,36 @@ describe('mcp: keys and built-in looks', () => {
     expect((await humanItem(id!)).effects[0]).toMatchObject({ id: fx, on: false, settings: { strength: 0.5 } })
     await ok('remove_effect', { item: id, id: fx })
     expect((await humanItem(id!)).effects ?? []).toEqual([])
+  })
+})
+
+describe('mcp: effect pages', () => {
+  it('list_effects, add_effect of a built-in page, set_effect, set_keys on its setting, write_effect and keep_effect reach the core', async () => {
+    const list = (await ok('list_effects')).json()
+    expect(list.builtin.map((c: any) => c.use)).toEqual(expect.arrayContaining(['builtin:vignette', 'builtin:glitch']))
+    expect((await ok('list_effects', { name: 'builtin:vignette' })).json().source).toMatch(/^<!-- ovs-effect: /)
+    const c = (await ok('add_clip', { asset: 'av', track: v1, startSec: 400, inSec: 0, outSec: 2 })).json()
+    const [id] = Object.keys(c.touched)
+    const added = await ok('add_effect', { item: id, effect: 'builtin:vignette', settings: { amount: 0.6 } })
+    const { effect: fx, path } = JSON.parse(added.r.content[added.r.content.length - 1]!.text!)
+    expect(path).toBe('effects/vignette.html')
+    expect((await humanItem(id!)).effects).toEqual([{ id: fx, effect: path, on: true, settings: { amount: 0.6, softness: 0.5, color: '#000000' } }])
+    const bad = await call('set_effect', { item: id, id: fx, settings: { amount: 3 } })
+    expect(bad.r.isError).toBe(true)
+    expect(bad.text).toContain('0..1')
+    // 30 fps: the clip starts at frame 12000 with its footage at 0; second 401 is footage frame 30.
+    await ok('set_keys', { item: id, property: `effects.${fx}.amount`, keys: [{ atSec: 400, value: 0 }, { atSec: 401, value: 1 }] })
+    expect((await humanItem(id!)).effects[0].settings.amount).toEqual({ keys: [{ f: 0, v: 0 }, { f: 30, v: 1 }] })
+    const noHeader = await call('write_effect', { path: 'glow', source: '<!doctype html>' })
+    expect(noHeader.r.isError).toBe(true)
+    expect(noHeader.text).toContain('<!-- ovs-effect:')
+    const source = '<!-- ovs-effect: {"title": "Glow", "about": "A glow.", "settings": []} -->\n<script>ovs.shader({glsl: "void main() { ovs_color = texture(ovs_input, ovs_uv); }"})</script>\n'
+    const w = (await ok('write_effect', { path: 'glow', source })).json()
+    expect(w.path).toBe('effects/glow.html')
+    const kept = (await ok('keep_effect', { path: w.path })).json()
+    expect(kept.use).toBe('kept:glow')
+    expect((await ok('list_effects')).json().kept.map((k: any) => k.use)).toContain('kept:glow')
+    await ok('remove_effect', { item: id, id: fx })
   })
 })
 

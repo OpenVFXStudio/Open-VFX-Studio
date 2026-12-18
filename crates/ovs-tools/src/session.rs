@@ -6,6 +6,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use ovs_project::effect_page::EffectHeader;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rmcp::model::{CallToolResult, ContentBlock, Tool};
 use serde_json::{Map, Value, json};
@@ -103,6 +104,26 @@ const KEYABLE: [&str; 20] = [
     "volumeDb",
     "speed",
 ];
+
+/// `(effect id, setting)` of `set_keys`'s other form of property, a number setting of an effect page on the clip
+/// (`effects.<id>.<setting>`, its schema's pattern `^effects\.[^.]+\.[A-Za-z_][A-Za-z0-9_]{0,39}$`), or `None`.
+fn effect_property(p: &str) -> Option<(&str, &str)> {
+    let (id, name) = p.strip_prefix("effects.")?.split_once('.')?;
+    let mut chars = name.chars();
+    let setting = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.len() <= 40;
+    (!id.is_empty() && setting).then_some((id, name))
+}
+
+/// The settings `add_effect` and `set_effect` take for a built-in look.
+const PRESET_SETTINGS: [&str; 6] = ["atSec", "lengthSec", "strength", "speed", "seed", "color"];
+
+/// What `add_effect`'s `effect` can be, for refusals.
+const EFFECT_FORMS: &str = "effect is a built-in look (shake, zoomPunch, pushIn or flash) or an effect page: \
+     builtin:<name>, kept:<id> or a page of this project (effects/<name>.html); list_effects lists the pages.";
 
 fn schema_of(name: &str) -> Option<&'static Value> {
     TOOLS_JSON
@@ -1110,6 +1131,52 @@ fn frames(s: f64, fps: f64) -> i64 {
     (s * fps + 0.5).floor() as i64
 }
 
+/// The ids of a clip's effects list, for refusals.
+fn effect_ids(list: &[Value]) -> String {
+    let ids: Vec<&str> = list.iter().filter_map(|e| e["id"].as_str()).collect();
+    if ids.is_empty() {
+        "none".into()
+    } else {
+        ids.join(", ")
+    }
+}
+
+/// A page effect's settings `settings` (JSON, as on the clip) checked against its page's `header`
+/// (`ovs_project::effect_page::check_settings`): every name one of its settings, of its kind, numbers and keys within
+/// range. Err: the tool error's text.
+fn check_page(header: &EffectHeader, settings: &Value) -> Result<(), String> {
+    let fx = json!({"id": "fx", "effect": "effects/x.html", "on": true, "settings": settings});
+    let fx: ovs_project::schema::PageEffect =
+        serde_json::from_value(fx).map_err(|e| format!("Invalid: settings: {e}"))?;
+    ovs_project::effect_page::check_settings(header, &fx.settings)
+        .map_err(|m| format!("Invalid: settings: {m}."))
+}
+
+/// `base` (a page effect's settings on the clip) with the plain values `given` on top, checked against the page's
+/// `header`. A value given replaces that setting's keys; `null` leaves the setting as it is.
+fn page_settings(
+    header: &EffectHeader,
+    mut base: Value,
+    given: Option<&Map<String, Value>>,
+) -> Result<Value, String> {
+    if !base.is_object() {
+        base = json!({});
+    }
+    for (k, v) in given.into_iter().flatten() {
+        match v {
+            Value::Null => continue,
+            Value::Number(_) | Value::String(_) | Value::Bool(_) => base[k.as_str()] = v.clone(),
+            _ => {
+                return Err(format!(
+                    "Invalid: settings.{k} is a plain value (a number, a colour #rrggbb, true or false, or one of its choices); keys over time go through set_keys with property effects.<id>.{k}."
+                ));
+            }
+        }
+    }
+    check_page(header, &base)?;
+    Ok(base)
+}
+
 /// Where a blur over frames `[lo, hi)` goes when no track is given (spec 2026-12-12-hide-track-blur-area): the first
 /// video track above every video track with something in that time that is itself free there; `None` when there is
 /// none (a new track goes on top). The same rule as the studio's VFX tab.
@@ -1287,8 +1354,9 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 33] = [
+pub const READ_TOOLS: [&str; 34] = [
     "list_looks",
+    "list_effects",
     "list_techniques",
     "list_styles",
     "get_style_sources",
@@ -1390,6 +1458,7 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         }
         "list_styles" | "use_style" | "rename_style" | "export_style" | "import_style"
         | "get_style_sources" => strict_keys(schema, args, &[]),
+        "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -1775,11 +1844,12 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
-        // The schema's enum refuses any other name first; this keeps the patch below from ever writing a field such
-        // as `in` or `out` (a trim) if a caller gets past it.
-        if !KEYABLE.contains(&property.as_str()) {
+        // The schema names the keyable properties (its `anyOf` is not checked before the call); this keeps the patch
+        // below from ever writing a field such as `in` or `out` (a trim).
+        let page_key = effect_property(&property);
+        if page_key.is_none() && !KEYABLE.contains(&property.as_str()) {
             return Ok(fail(format!(
-                "Invalid: {property} cannot change over time. set_keys takes {}.",
+                "Invalid: {property} cannot change over time. set_keys takes {}, or effects.<id>.<setting> for a number setting of an effect page on a clip.",
                 KEYABLE.join(", ")
             )));
         }
@@ -1787,6 +1857,11 @@ impl ToolSession {
         if !is_clip && !matches!(item, ovs_project::Item::Scene(_)) {
             return Ok(fail(format!(
                 "Invalid: {id} is not a clip or a scene; only those have keys."
+            )));
+        }
+        if !is_clip && page_key.is_some() {
+            return Ok(fail(format!(
+                "Invalid: {id} is a scene; effects and their keys are on clips."
             )));
         }
         // Speed is the clip's own timing, so it goes through the same code as set_speed.
@@ -1850,6 +1925,11 @@ impl ToolSession {
                 ));
             }
         };
+        if let Some(setting) = page_key {
+            return self
+                .page_effect_keys(c, a, (&seq, &id), (&item, version), setting, value)
+                .await;
+        }
         let patch = match group.as_str() {
             "transform" | "color" => json!({ group.as_str(): { field.as_str(): value } }),
             _ => json!({ field.as_str(): value }),
@@ -1979,8 +2059,10 @@ impl ToolSession {
         self.apply_with(c, a, ops, extra).await
     }
 
-    /// `add_effect`, `set_effect` and `remove_effect`: the four built-in presets in a clip's effects list. The
-    /// channels come from the one generator in `ovs_project::presets`.
+    /// `add_effect`, `set_effect` and `remove_effect`: a clip's effects list. A built-in look's channels come from the
+    /// one generator in `ovs_project::presets`; an effect page's settings are checked against its header
+    /// (`ovs_project::effect_page::check_settings`), and a built-in or kept page is copied into the project first
+    /// (`POST /api/effects/use`). Effects go on clips of video and images only.
     async fn effect_tool<C: Core>(
         &self,
         name: &str,
@@ -1997,19 +2079,31 @@ impl ToolSession {
         };
         let ovs_project::Item::Clip(clip) = &item else {
             return Ok(fail(format!(
-                "Invalid: {id} is not a clip. Effects act on clips for now; effects on scenes and pages come later."
+                "Invalid: {id} is not a clip. Effects go on clips of video or images, not on scenes, captions, blurs or sequences."
             )));
         };
+        if name != "remove_effect"
+            && self.project(c).await?["assets"][clip.asset.as_str()]["kind"] == "audio"
+        {
+            return Ok(fail(format!(
+                "Invalid: {id} is a clip of sound. Effects change a picture, so they go on clips of video or images."
+            )));
+        }
         let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
             .ok()
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default();
+        let given = a.get("settings").and_then(Value::as_object);
         let at_of = |sec: f64| ovs_project::item_key_frame(&item, frames(sec, fps) - item.start());
-        // The given settings on top of `base`; seconds become key frames.
-        let overlay = |base: &mut Value| {
-            let Some(g) = a.get("settings").and_then(Value::as_object) else {
-                return;
-            };
+        // A built-in look's settings: the given ones on top of `base`; seconds become key frames.
+        let overlay = |base: &mut Value| -> Result<(), String> {
+            let Some(g) = given else { return Ok(()) };
+            if let Some(k) = g.keys().find(|k| !PRESET_SETTINGS.contains(&k.as_str())) {
+                return Err(format!(
+                    "Invalid: {k} is not a setting of the built-in looks; they take {}.",
+                    PRESET_SETTINGS.join(", ")
+                ));
+            }
             if let Some(s) = g.get("atSec").and_then(Value::as_f64) {
                 base["at"] = json!(at_of(s));
             }
@@ -2021,75 +2115,111 @@ impl ToolSession {
                     base[k] = v.clone();
                 }
             }
+            Ok(())
         };
-        let settings_of = |v: Value, kind: PresetKind| -> Result<(PresetSettings, Value), String> {
-            let s: PresetSettings =
-                serde_json::from_value(v).map_err(|e| format!("Invalid: settings: {e}"))?;
-            let ch = ovs_project::presets::preset_channels(kind, &s, fps)?;
-            let ch = serde_json::to_value(ch).map_err(|e| e.to_string())?;
-            Ok((s, ch))
-        };
+        let preset_of =
+            |base: &mut Value, kind: PresetKind| -> Result<(PresetSettings, Value), String> {
+                overlay(base)?;
+                let s: PresetSettings = serde_json::from_value(base.clone())
+                    .map_err(|e| format!("Invalid: settings: {e}"))?;
+                let ch = ovs_project::presets::preset_channels(kind, &s, fps).map_err(|e| {
+                    if e.starts_with("Invalid") {
+                        e
+                    } else {
+                        format!("Invalid: {e}")
+                    }
+                })?;
+                let ch = serde_json::to_value(ch).map_err(|e| e.to_string())?;
+                Ok((s, ch))
+            };
         let extra = match name {
             "add_effect" => {
-                let Ok(kind) = serde_json::from_value::<PresetKind>(arg(a, "effect")) else {
-                    return Ok(fail(
-                        "Invalid: effect is shake, zoomPunch, pushIn or flash.",
-                    ));
-                };
-                let mut base = serde_json::to_value(ovs_project::presets::default_settings(
-                    kind,
-                    ovs_project::item_key_frame(&item, 0),
-                    fps,
-                ))
-                .unwrap_or_default();
-                overlay(&mut base);
-                let (s, ch) = match settings_of(base, kind) {
-                    Ok(x) => x,
-                    Err(e) => {
-                        return Ok(fail(if e.starts_with("Invalid") {
-                            e
-                        } else {
-                            format!("Invalid: {e}")
-                        }));
+                let what = arg_str(a, "effect").unwrap_or_default();
+                if let Ok(kind) = serde_json::from_value::<PresetKind>(json!(what)) {
+                    let mut base = serde_json::to_value(ovs_project::presets::default_settings(
+                        kind,
+                        ovs_project::item_key_frame(&item, 0),
+                        fps,
+                    ))
+                    .unwrap_or_default();
+                    let (s, ch) = match preset_of(&mut base, kind) {
+                        Ok(x) => x,
+                        Err(e) => return Ok(fail(e)),
+                    };
+                    let fx_id = ovs_project::new_id("fx");
+                    list.push(
+                        json!({"id": fx_id, "effect": kind, "on": true, "settings": s, "channels": ch}),
+                    );
+                    json!({"effect": fx_id})
+                } else {
+                    if !(what.starts_with("builtin:")
+                        || what.starts_with("kept:")
+                        || what.starts_with("effects/"))
+                    {
+                        return Ok(fail(format!("Invalid: {EFFECT_FORMS}")));
                     }
-                };
-                let fx_id = ovs_project::new_id("fx");
-                list.push(
-                    json!({"id": fx_id, "effect": kind, "on": true, "settings": s, "channels": ch}),
-                );
-                json!({"effect": fx_id})
+                    // The edit's run is checked before anything is copied into the project.
+                    if let Err(m) = self.pick_run(a) {
+                        return Ok(fail(m));
+                    }
+                    // Copied into the project (a project path answers itself), with its header.
+                    let body = json!({"use": what, "actor": self.actor()});
+                    let used = c.request("POST", "/api/effects/use", Some(&body)).await?;
+                    let path = used["path"].as_str().unwrap_or_default().to_string();
+                    let header =
+                        match serde_json::from_value::<EffectHeader>(used["header"].clone()) {
+                            Ok(h) => h,
+                            Err(e) => {
+                                return Ok(fail(format!(
+                                    "Invalid: the header of {path} could not be read: {e}"
+                                )));
+                            }
+                        };
+                    let defaults =
+                        serde_json::to_value(ovs_project::effect_page::default_settings(&header))
+                            .unwrap_or_default();
+                    let settings = match page_settings(&header, defaults, given) {
+                        Ok(s) => s,
+                        Err(e) => return Ok(fail(e)),
+                    };
+                    let fx_id = ovs_project::new_id("fx");
+                    list.push(
+                        json!({"id": fx_id, "effect": path, "on": true, "settings": settings}),
+                    );
+                    json!({"effect": fx_id, "path": path})
+                }
             }
             "set_effect" => {
                 let fx_id = arg_str(a, "id").unwrap_or_default();
                 let Some(pos) = list.iter().position(|e| e["id"] == fx_id.as_str()) else {
                     return Ok(fail(format!(
                         "Invalid: {id} has no effect {fx_id}. Its effects: {}.",
-                        list.iter()
-                            .filter_map(|e| e["id"].as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                        effect_ids(&list)
                     )));
                 };
                 let mut fx = list[pos].clone();
-                let Ok(kind) = serde_json::from_value::<PresetKind>(fx["effect"].clone()) else {
-                    return Ok(fail(format!(
-                        "Invalid: effect {fx_id} is not one of the built-in looks; this tool cannot change it."
-                    )));
-                };
-                if a.get("settings").is_some() {
-                    let mut base = fx["settings"].clone();
-                    overlay(&mut base);
-                    match settings_of(base, kind) {
-                        Ok((s, ch)) => {
-                            fx["settings"] = json!(s);
-                            fx["channels"] = ch;
+                if given.is_some() {
+                    match serde_json::from_value::<PresetKind>(fx["effect"].clone()) {
+                        Ok(kind) => {
+                            let mut base = fx["settings"].clone();
+                            match preset_of(&mut base, kind) {
+                                Ok((s, ch)) => {
+                                    fx["settings"] = json!(s);
+                                    fx["channels"] = ch;
+                                }
+                                Err(e) => return Ok(fail(e)),
+                            }
                         }
-                        Err(e) => {
-                            return Ok(fail(if e.starts_with("Invalid") {
-                                e
-                            } else {
-                                format!("Invalid: {e}")
-                            }));
+                        Err(_) => {
+                            let path = fx["effect"].as_str().unwrap_or_default().to_string();
+                            let header = match self.page_header(c, &path).await? {
+                                Ok(h) => h,
+                                Err(e) => return Ok(e),
+                            };
+                            match page_settings(&header, fx["settings"].clone(), given) {
+                                Ok(s) => fx["settings"] = s,
+                                Err(e) => return Ok(fail(e)),
+                            }
                         }
                     }
                 }
@@ -2120,6 +2250,103 @@ impl ToolSession {
             r.content.push(ContentBlock::text(pretty(&extra)));
         }
         Ok(r)
+    }
+
+    /// The header of effect page `path` of the project, read from its source (`GET /api/effects/source`). Err: a tool
+    /// error saying the page cannot be read and what to do.
+    async fn page_header<C: Core>(
+        &self,
+        c: &C,
+        path: &str,
+    ) -> Result<Result<EffectHeader, CallToolResult>, ClientError> {
+        let src = match c
+            .request(
+                "GET",
+                &format!("/api/effects/source?use={}", enc(path)),
+                None,
+            )
+            .await
+        {
+            Ok(s) => s,
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                return Ok(Err(fail(format!(
+                    "Invalid: the effect page {path} cannot be read ({}). Write it again with write_effect, or take it off with remove_effect.",
+                    e.message
+                ))));
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(ovs_project::effect_page::parse_effect_header(
+            src["source"].as_str().unwrap_or_default(),
+        )
+        .map_err(|m| fail(format!("Invalid: {path}: {m}. Fix it with write_effect."))))
+    }
+
+    /// `set_keys effects.<id>.<setting>`: keys (or a plain number) for a number setting of an effect page on the clip,
+    /// in the clip's key time like every clip key; the values are checked against the page's header.
+    async fn page_effect_keys<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        (seq, id): (&str, &str),
+        (item, version): (&ovs_project::Item, Value),
+        (fx_id, setting): (&str, &str),
+        value: Value,
+    ) -> Result<CallToolResult, ClientError> {
+        use ovs_project::effect_page::SettingKind;
+        let ovs_project::Item::Clip(clip) = item else {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip; effects and their keys are on clips."
+            )));
+        };
+        let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let Some(pos) = list.iter().position(|e| e["id"] == fx_id) else {
+            return Ok(fail(format!(
+                "Invalid: {id} has no effect {fx_id}. Its effects: {}.",
+                effect_ids(&list)
+            )));
+        };
+        let Some(path) = list[pos]["effect"]
+            .as_str()
+            .filter(|p| p.contains('/'))
+            .map(str::to_string)
+        else {
+            return Ok(fail(format!(
+                "Invalid: {fx_id} is the built-in {}; a built-in look's settings take no keys. set_effect changes them; add_effect it again for another moment.",
+                list[pos]["effect"].as_str().unwrap_or("look")
+            )));
+        };
+        let header = match self.page_header(c, &path).await? {
+            Ok(h) => h,
+            Err(e) => return Ok(e),
+        };
+        let Some(spec) = header.settings.iter().find(|s| s.name == setting) else {
+            let names: Vec<&str> = header.settings.iter().map(|s| s.name.as_str()).collect();
+            return Ok(fail(format!(
+                "Invalid: {setting} is not a setting of {path}; its settings: {}.",
+                if names.is_empty() {
+                    "none".to_string()
+                } else {
+                    names.join(", ")
+                }
+            )));
+        };
+        if !matches!(spec.kind, SettingKind::Number { .. }) {
+            return Ok(fail(format!(
+                "Invalid: {setting} of {path} is not a number, and only number settings change over time. set_effect sets it."
+            )));
+        }
+        let mut one = Map::new();
+        one.insert(setting.to_string(), value.clone());
+        if let Err(e) = check_page(&header, &Value::Object(one)) {
+            return Ok(fail(e));
+        }
+        list[pos]["settings"][setting] = value;
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"effects": list}, "expect": version});
+        self.apply(c, a, vec![op]).await
     }
 
     async fn item_tool<C: Core>(
@@ -2490,6 +2717,38 @@ impl ToolSession {
             "set_keys" => self.set_keys(c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
+            // Effect pages (stage 3). The effect routes refuse keys they do not know: no runId (a page is a file, not
+            // an edit of the timeline).
+            "write_effect" => {
+                let source = arg_str(a, "source").unwrap_or_default();
+                // The header is checked here first: the answer then says how its line is written.
+                if let Err(m) = ovs_project::effect_page::parse_effect_header(&source) {
+                    return Ok(fail(format!("Invalid: source: {m}")));
+                }
+                let body = json!({"path": arg(a, "path"), "source": source, "actor": self.actor()});
+                let w = c.request("POST", "/api/effects/write", Some(&body)).await?;
+                let path = w["path"].as_str().unwrap_or_default();
+                Ok(json_result(&json!({
+                    "path": path, "version": w["version"],
+                    "next": format!(
+                        "Put it on a clip with add_effect({{\"item\": ..., \"effect\": \"{path}\"}}) and check it with \
+                         get_frame; clips that already have it show the new page."
+                    ),
+                })))
+            }
+            "list_effects" => match arg_str(a, "name") {
+                Some(n) => Ok(json_result(
+                    &c.request("GET", &format!("/api/effects/source?use={}", enc(&n)), None)
+                        .await?,
+                )),
+                None => Ok(json_result(&c.request("GET", "/api/effects", None).await?)),
+            },
+            "keep_effect" => {
+                let body = json!({"path": arg(a, "path"), "actor": self.actor()});
+                Ok(json_result(
+                    &c.request("POST", "/api/effects/keep", Some(&body)).await?,
+                ))
+            }
             "set_track" => {
                 // `hidden` (video, caption) and `muted` (audio) are the same switch: the track's `muted`.
                 let off = match (
@@ -3965,16 +4224,37 @@ impl ToolSession {
 mod tests {
     use super::*;
 
-    /// set_keys builds its patch only for the properties its schema offers: the allow-list and the enum agree.
+    /// set_keys builds its patch only for the properties its schema offers: the allow-list and the enum agree, and the
+    /// page-effect pattern is the one `effect_property` reads.
     #[test]
     fn keyable_properties_match_the_set_keys_schema() {
-        let listed: Vec<&str> = schema_of("set_keys").unwrap()["properties"]["property"]["enum"]
+        let property = &schema_of("set_keys").unwrap()["properties"]["property"];
+        let listed: Vec<&str> = property["anyOf"][0]["enum"]
             .as_array()
             .unwrap()
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
         assert_eq!(listed, KEYABLE);
+        assert_eq!(
+            property["anyOf"][1]["pattern"],
+            r"^effects\.[^.]+\.[A-Za-z_][A-Za-z0-9_]{0,39}$"
+        );
+        assert_eq!(
+            effect_property("effects.fx1.amount"),
+            Some(("fx1", "amount"))
+        );
+        for bad in [
+            "effects.fx1",
+            "effects..amount",
+            "effects.fx1.",
+            "effects.fx1.a.b",
+            "effects.fx1.9a",
+            "effect.fx1.amount",
+            "transform.x",
+        ] {
+            assert_eq!(effect_property(bad), None, "{bad}");
+        }
     }
 
     /// An argument that is missing reads as `null` (never a panic), one that is given as itself.
