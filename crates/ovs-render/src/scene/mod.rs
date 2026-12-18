@@ -10,7 +10,8 @@ pub use browser::{
     SceneBrowser, chrome_path, chrome_platform, resolve_chrome, scene_gpu, system_chrome_paths,
 };
 pub use bundle::{
-    SCENE_LIBS, SceneBundle, at_head_start, bundle_scene, esbuild_path, import_map, resolve_esbuild,
+    SCENE_LIBS, SceneBundle, at_head_start, bundle_scene, effect_header_end, effect_page_with_head,
+    esbuild_path, import_map, resolve_esbuild,
 };
 pub use ovs_media::CancellationToken;
 pub use render_scene::{

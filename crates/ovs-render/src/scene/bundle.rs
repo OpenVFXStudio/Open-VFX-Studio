@@ -205,6 +205,36 @@ fn folder_digest(dir: &Path) -> String {
     sha(&parts)
 }
 
+/// Where an effect page's header ends: after the `-->` closing the comment its first line opens, read as
+/// `ovs_project::effect_page::parse_effect_header` reads it (a byte order mark and spaces before `<!--` ignored); 0 when
+/// the page does not start with a comment.
+pub fn effect_header_end(page: &str) -> usize {
+    let lead = page.len()
+        - page
+            .trim_start_matches('\u{feff}')
+            .trim_start_matches([' ', '\t', '\r'])
+            .len();
+    if !page[lead..].starts_with("<!--") {
+        return 0;
+    }
+    page[lead + 4..].find("-->").map_or(0, |i| lead + 4 + i + 3)
+}
+
+/// An effect page with `snippets` first in its head, in their order: after its header (`effect_header_end`), so
+/// nothing in the header is taken for the page's `<head>` or `<html>`, then as [`at_head_start`] places them. The
+/// render's effect pages and the preview's (the core) both go through it.
+pub fn effect_page_with_head(page: &str, snippets: &[&str]) -> String {
+    let (header, mut rest) = {
+        let (h, r) = page.split_at(effect_header_end(page));
+        (h, r.to_string())
+    };
+    // `at_head_start` puts each snippet first: the last goes in first.
+    for snippet in snippets.iter().rev() {
+        rest = at_head_start(&rest, snippet);
+    }
+    format!("{header}{rest}")
+}
+
 /// `snippet` inserted as the first thing in the page's head: after `<head …>`, else after `<html …>`, else after
 /// the doctype, else at the very start (never before the doctype, which would switch the page to quirks mode).
 pub fn at_head_start(html: &str, snippet: &str) -> String {

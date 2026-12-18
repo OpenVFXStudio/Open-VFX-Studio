@@ -96,16 +96,6 @@ async fn effect_host(State(app): State<AppState>, headers: HeaderMap) -> Respons
         .into_response()
 }
 
-/// Where an effect page's header comment ends (its first line, `<!-- ovs-effect: … -->`), or 0 without one: what OVS
-/// puts in the head goes after it, and a `<head>` written inside the header is not taken for the page's.
-fn after_header(page: &str) -> usize {
-    if page.starts_with("<!--") {
-        page.find("-->").map_or(0, |i| i + 3)
-    } else {
-        0
-    }
-}
-
 /// An effect page as the preview gets it: after its header, first in its head the frame size and rate
 /// (`__OVS_CONFIG__`, read before the runtime makes `ovs.output`), the asset base and token, `effect-runtime.js`
 /// (by URL, with the token), then the scene libraries' import map; never the scene runtime nor the scene bridge.
@@ -117,13 +107,8 @@ pub fn inject_effect_page(page: &str, origin: &str, query: &str, config: &Value)
         lit(&json!(format!("{origin}/media/"))),
         lit(&json!(query)),
     );
-    let (header, rest) = page.split_at(after_header(page));
-    // `at_head_start` puts each snippet first: the import map goes in first, then the runtime before it.
-    let rest = ovs_render::scene::at_head_start(
-        rest,
-        &ovs_render::scene::import_map(&format!("{origin}/media/scene-libs/"), query),
-    );
-    format!("{header}{}", ovs_render::scene::at_head_start(&rest, &head))
+    let map = ovs_render::scene::import_map(&format!("{origin}/media/scene-libs/"), query);
+    ovs_render::scene::effect_page_with_head(page, &[&head, &map])
 }
 
 /// `/media/__ovs__/<mt>/<path>?effect=1`: the effect page of project effect `<path>` (`effects/<name>.html`, or the
@@ -400,3 +385,32 @@ const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMER
     .remove(b'\'')
     .remove(b'(')
     .remove(b')');
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The header is split off as the header parser reads it (a byte order mark and spaces before it), so a `<head>` or
+    /// `<html` written in its about is not taken for the page's: what OVS puts in goes into the page's own head.
+    #[test]
+    fn the_runtime_goes_after_the_header_whatever_it_says() {
+        for lead in ["", "\u{feff}", "\u{feff}  \t"] {
+            let page = format!(
+                "{lead}<!-- ovs-effect: {{\"title\":\"T\",\"about\":\"Puts <head> and <html lang=ko> in.\",\"settings\":[]}} -->\n<!doctype html>\n<html><head><title>x</title></head><body></body></html>"
+            );
+            let html = inject_effect_page(&page, "http://127.0.0.1:1", "?mt=x", &json!({}));
+            let header_end = html.find("-->").unwrap();
+            let config = html.find("__OVS_CONFIG__").unwrap();
+            let head = html.rfind("<head>").unwrap();
+            let title = html.find("<title>").unwrap();
+            assert!(
+                header_end < head && head < config && config < title,
+                "{lead:?}: {html}"
+            );
+            assert!(
+                html.starts_with(&format!("{lead}<!-- ovs-effect:")),
+                "{html}"
+            );
+        }
+    }
+}

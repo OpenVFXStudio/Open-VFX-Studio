@@ -9,7 +9,7 @@
 //! origin: the sandbox answers project files and libraries with `Access-Control-Allow-Origin: *`.
 use crate::scene::bundle::escape_script;
 use crate::scene::sandbox::SCENE_LIBS_URL;
-use crate::scene::{SCENE_ASSET_BASE, SCENE_ORIGIN, at_head_start, import_map};
+use crate::scene::{SCENE_ASSET_BASE, SCENE_ORIGIN, effect_page_with_head, import_map};
 use serde_json::{Value, json};
 
 /// Where the effect host page is served; a project file cannot shadow it.
@@ -49,8 +49,8 @@ pub(crate) fn page_config(w: u32, h: u32, fps: f64, hold_ms: u64) -> Value {
     })
 }
 
-/// An effect page as served: first in its head the config, the effect runtime and the libraries' import map (never
-/// before the doctype).
+/// An effect page as served: after its header, first in its head the config, the effect runtime and the libraries'
+/// import map (never before the doctype).
 pub(crate) fn effect_page_html(page: &str, runtime_js: &str, config: &Value) -> String {
     let head = format!(
         "<script>globalThis.__OVS_CONFIG__={};globalThis.__OVS_ASSET_BASE__={}</script><script>{}</script>",
@@ -58,9 +58,7 @@ pub(crate) fn effect_page_html(page: &str, runtime_js: &str, config: &Value) -> 
         script_json(&json!(SCENE_ASSET_BASE)),
         escape_script(runtime_js.trim_end())
     );
-    // `at_head_start` puts each snippet first: the import map goes in after the runtime, then both before it.
-    let html = at_head_start(page, &import_map(SCENE_LIBS_URL, ""));
-    at_head_start(&html, &head)
+    effect_page_with_head(page, &[&head, &import_map(SCENE_LIBS_URL, "")])
 }
 
 #[cfg(test)]
@@ -97,5 +95,28 @@ mod tests {
         assert!(!html.contains("</script><b>"), "{html}");
         let host = host_html("x('</script>')", &cfg);
         assert_eq!(host.matches("</script>").count(), 2, "{host}");
+    }
+    /// The header is split off as the header parser reads it (a byte order mark and spaces before it), so a `<head>` or
+    /// `<html` written in its about is not taken for the page's: what OVS puts in goes into the page's own head.
+    #[test]
+    fn the_runtime_goes_after_the_header_whatever_it_says() {
+        for lead in ["", "\u{feff}", "\u{feff}  \t"] {
+            let page = format!(
+                "{lead}<!-- ovs-effect: {{\"title\":\"T\",\"about\":\"Puts <head> and <html lang=ko> in.\",\"settings\":[]}} -->\n<!doctype html>\n<html><head><title>x</title></head><body></body></html>"
+            );
+            let html = effect_page_html(&page, "var a = 1;", &json!({}));
+            let header_end = html.find("-->").unwrap();
+            let config = html.find("__OVS_CONFIG__").unwrap();
+            let head = html.rfind("<head>").unwrap();
+            let title = html.find("<title>").unwrap();
+            assert!(
+                header_end < head && head < config && config < title,
+                "{lead:?}: {html}"
+            );
+            assert!(
+                html.starts_with(&format!("{lead}<!-- ovs-effect:")),
+                "{html}"
+            );
+        }
     }
 }
