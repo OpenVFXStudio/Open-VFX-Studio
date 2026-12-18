@@ -1385,8 +1385,8 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
     prune_effect_cache(&project, &in_use, true).await;
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 14);
 
-    // Room for two spans (820 bytes): the newest two not in use (e, d) stay; c and b go; a is in use; e is young. The
-    // old temp file goes; the young one and the young work folder stay.
+    // Room for two spans (820 bytes), the ones in use counted first: a (in use), then the newest, e, stay; d, c and b
+    // go. The old temp file goes; the young one and the young work folder stay.
     prune_effect_files(&dir, &in_use, 820, Duration::from_secs(60));
     let mut left: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -1399,7 +1399,7 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
         writing.file_name().unwrap().to_string_lossy().into_owned(),
     ];
     for (k, span, ext, _, _) in &files {
-        if ["a", "d", "e"].contains(&&k[..1]) {
+        if ["a", "e"].contains(&&k[..1]) {
             want.push(format!("{k}-{span}.{ext}"));
             want.push(format!("{k}-{span}.json"));
         }
@@ -1409,6 +1409,52 @@ async fn prune_keeps_spans_in_use_and_drops_the_oldest_past_the_cap() {
     // Once they are old too, the temp file and the work folder go.
     prune_effect_files(&dir, &in_use, 820, Duration::ZERO);
     assert!(!writing.exists() && !dir.join(".pump-1-0000").exists());
+}
+
+/// The cap counts every span, the ones in use too: past it the least recently used in use go as well (a long project's
+/// spans in use alone may be tens of GB). A one-frame span (a frame preview's) goes once a longer span of the same key
+/// holds its frame; one that is young, or that no span of its key holds, stays.
+#[tokio::test]
+async fn prune_caps_spans_in_use_too_and_drops_one_frame_spans_a_longer_one_holds() {
+    let tmp = TempDir::new();
+    let dir = effects_dir(&tmp.0.join("정리 prune"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = |c: char| c.to_string().repeat(64);
+    // (key, span, bytes, age in seconds)
+    let files = [
+        (key('1'), "0-30", 400, 3000),
+        (key('2'), "0-30", 400, 1000),
+        (key('3'), "0-30", 10, 800),
+        (key('3'), "5-6", 10, 700),
+        (key('3'), "29-30", 10, 30),
+        (key('3'), "40-41", 10, 700),
+        (key('4'), "7-8", 10, 700),
+    ];
+    for (k, span, bytes, age) in &files {
+        for (e, n) in [("mkv", *bytes), ("json", 10)] {
+            let f = dir.join(format!("{k}-{span}.{e}"));
+            std::fs::write(&f, vec![0u8; n]).unwrap();
+            set_age(&f, *age);
+        }
+    }
+    let in_use: HashSet<String> = [key('1'), key('2'), key('3')].into();
+    prune_effect_files(&dir, &in_use, 600, Duration::from_secs(60));
+    let left = |k: char, span: &str| dir.join(format!("{}-{span}.mkv", key(k))).exists();
+    assert!(left('2', "0-30"), "the newest in use stays");
+    assert!(!left('1', "0-30"), "an older span in use past the cap goes");
+    assert!(!dir.join(format!("{}-0-30.json", key('1'))).exists());
+    assert!(left('3', "0-30"));
+    assert!(
+        !left('3', "5-6"),
+        "a one-frame span the longer one holds goes"
+    );
+    assert!(!dir.join(format!("{}-5-6.json", key('3'))).exists());
+    assert!(left('3', "29-30"), "young: it stays");
+    assert!(left('3', "40-41"), "no span of its key holds it");
+    assert!(
+        !left('4', "7-8"),
+        "not in use, past the cap after the ones in use"
+    );
 }
 
 /// Closing the rig after a span is quick: the browser goes and its pages with it, never a page close at a time (in the

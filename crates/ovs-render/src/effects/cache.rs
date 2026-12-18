@@ -5,9 +5,10 @@
 //!
 //! The key ([`effect_key`]) is a hash of all a span's frames depend on, none of it the span: so a setting change
 //! (keys and all) makes only that clip's spans anew, and the same clip used twice (a nested sequence's item in two
-//! places) shares them. Pruned as the speed caches are (stage 2, `ovs-core` `speed_routes.rs`): never the files of a
-//! clip still on a sequence, nothing while a render is live, nothing younger than ten minutes, then the least recently
-//! used (a hit touches its files) past [`EFFECT_CACHE_BYTES`].
+//! places) shares them. Pruned when a render ends and a project opens: nothing while a render is live, nothing younger
+//! than ten minutes; a one-frame span (a frame preview's) once a longer span of its key holds its frame; then, past
+//! [`EFFECT_CACHE_BYTES`] for all spans, the least recently used (a hit touches its files): those of clips no longer on
+//! a sequence first, then those of clips still on one.
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,8 +20,9 @@ use sha2::{Digest, Sha256};
 use crate::scene::{file_stamp, sha};
 use crate::speed_media::touch;
 
-/// Bytes of effect spans kept besides the ones in use: the most recently used that fit.
-pub const EFFECT_CACHE_BYTES: u64 = 20 << 30;
+/// Bytes of effect spans a project keeps, all of them counted (those of clips still on a sequence first, then the
+/// most recently used): 10 GiB.
+pub const EFFECT_CACHE_BYTES: u64 = 10 << 30;
 /// A span this young is never pruned (a render that just made it has not placed it yet).
 const MIN_AGE: Duration = Duration::from_secs(600);
 /// How spans are made: a new value when that changes, so older files are not read as new ones.
@@ -208,9 +210,9 @@ pub(crate) fn ext_of(encoder: &str) -> &'static str {
     if encoder == "utvideo" { "mkv" } else { "mp4" }
 }
 
-/// Prunes `<project>/cache/effects` after a render ends or a project opens: the spans whose key is in `in_use` (the
-/// keys of the clips with page effects still on a sequence) stay, and nothing is deleted while a render is `live`;
-/// of the rest, the most recently used that fit in [`EFFECT_CACHE_BYTES`] stay.
+/// Prunes `<project>/cache/effects` after a render ends or a project opens (nothing while a render is `live`): the
+/// spans that fit in [`EFFECT_CACHE_BYTES`] stay, those whose key is in `in_use` (the keys of the clips with page
+/// effects still on a sequence) counted first, then the most recently used; see [`prune_effect_files`].
 pub async fn prune_effect_cache(project_dir: &Path, in_use: &HashSet<String>, live: bool) {
     if live {
         return;
@@ -222,8 +224,10 @@ pub async fn prune_effect_cache(project_dir: &Path, in_use: &HashSet<String>, li
     .await;
 }
 
-/// [`prune_effect_cache`]'s work on `dir`, with its limits given: a span (its picture and `.json` together) whose key
-/// is not in `in_use` and that is at least `min_age` old goes once the newer ones reach `max_bytes`. A `.json` or
+/// [`prune_effect_cache`]'s work on `dir`, with its limits given. Nothing younger than `min_age` goes. A one-frame
+/// span (a frame preview's) goes once a longer span of the same key holds its frame. Then the spans (a picture and its
+/// `.json` together) are counted, those whose key is in `in_use` first, each group most recently used first, and those
+/// past `max_bytes` go: a project's spans in use are capped too. A `.json` or
 /// picture without the other (a span cut short) goes once it is `min_age` old, and so do temp files (`.part`) and work
 /// folders (`.pump-*`) left by a span that never finished; younger ones may be in use. Blocking.
 pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, min_age: Duration) {
@@ -268,12 +272,13 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
             .or_default()
             .push((p, at, m.len()));
     }
-    let mut whole: Vec<(SystemTime, u64, Vec<PathBuf>)> = vec![];
+    // Whole spans: (in use, newest, bytes, key, [a, b), files).
+    type Whole = (bool, SystemTime, u64, String, (i64, i64), Vec<PathBuf>);
+    let mut whole: Vec<Whole> = vec![];
     for (stem, files) in spans {
-        let key = &stem[..64];
-        if in_use.contains(key) {
+        let Some((key, a, b)) = parse_stem(&stem) else {
             continue;
-        }
+        };
         let newest = files.iter().map(|f| f.1).max().unwrap_or(now);
         if files.len() < 2 {
             // A picture without its `.json` (or the reverse): never usable.
@@ -285,20 +290,44 @@ pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, 
             continue;
         }
         let bytes = files.iter().map(|f| f.2).sum();
-        whole.push((newest, bytes, files.into_iter().map(|f| f.0).collect()));
+        let key = key.to_string();
+        whole.push((
+            in_use.contains(&key),
+            newest,
+            bytes,
+            key,
+            (a, b),
+            files.into_iter().map(|f| f.0).collect(),
+        ));
     }
-    whole.sort_by_key(|w| std::cmp::Reverse(w.0));
+    // A one-frame span a longer span of its key holds: the longer one serves that frame.
+    let held = |w: &Whole| {
+        let (a, b) = w.4;
+        b - a == 1
+            && whole
+                .iter()
+                .any(|o| o.3 == w.3 && o.4.1 - o.4.0 > 1 && o.4.0 <= a && b <= o.4.1)
+    };
+    let (gone, mut whole): (Vec<Whole>, Vec<Whole>) =
+        whole.clone().into_iter().partition(|w| held(w) && old(w.1));
+    for w in gone {
+        remove_span(w.5);
+    }
+    whole.sort_by_key(|w| (std::cmp::Reverse(w.0), std::cmp::Reverse(w.1)));
     let mut bytes: u64 = 0;
-    for (at, len, files) in whole {
+    for (_, at, len, _, _, files) in whole {
         bytes = bytes.saturating_add(len);
         if bytes > max_bytes && old(at) {
-            // The picture first: a `.json` left alone is pruned next time, a picture without one never read.
-            let mut files = files;
-            files.sort_by_key(|f| f.extension().is_some_and(|e| e == "json"));
-            for f in files {
-                let _ = std::fs::remove_file(f);
-            }
+            remove_span(files);
         }
+    }
+}
+
+/// A span's files, the picture first: a `.json` left alone is pruned next time, a picture without one never read.
+fn remove_span(mut files: Vec<PathBuf>) {
+    files.sort_by_key(|f| f.extension().is_some_and(|e| e == "json"));
+    for f in files {
+        let _ = std::fs::remove_file(f);
     }
 }
 
