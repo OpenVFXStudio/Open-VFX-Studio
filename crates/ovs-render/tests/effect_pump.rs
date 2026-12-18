@@ -1545,6 +1545,10 @@ async fn frame_previews_share_one_rig_per_project() {
     ));
     rigs.done(a);
     rigs.done(b);
+    // Shut (the core stops): the rig goes at once.
+    assert!(rigs.open().await.is_some());
+    rigs.shut();
+    assert_eq!(rigs.open().await, None);
 }
 
 /// Closing the rig after a span is quick: the browser goes and its pages with it, never a page close at a time (in the

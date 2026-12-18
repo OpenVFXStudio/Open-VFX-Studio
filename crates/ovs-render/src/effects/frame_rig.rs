@@ -116,6 +116,25 @@ impl FrameRig {
         })
     }
 
+    /// Lets the open rig go now (the core stops): its browser is killed as soon as no frame holds it (at once when
+    /// none does: dropping the last hold kills it). Never waits; a frame taken later makes a new rig.
+    pub fn shut(&self) {
+        let slot = match self.slot.try_lock() {
+            Ok(mut s) => s.take(),
+            Err(_) => return,
+        };
+        if let Some(s) = slot {
+            match Arc::try_unwrap(s.rig) {
+                // Dropped here: `SceneBrowser`'s drop kills Chrome without waiting for a runtime.
+                Ok(rig) => drop(rig),
+                // Frames still hold it: closed when they end (dropped by the last of them when no runtime is
+                // left to close it).
+                Err(held) if tokio::runtime::Handle::try_current().is_ok() => retire(held),
+                Err(held) => drop(held),
+            }
+        }
+    }
+
     /// Gives a frame's hold back; the rig closes after `idle` if no frame used it meanwhile.
     pub fn done(self: &Arc<Self>, u: FrameUse) {
         let rig = Arc::downgrade(&u.rig);

@@ -229,7 +229,8 @@ impl CoreHandle {
 
 impl Drop for CoreHandle {
     fn drop(&mut self) {
-        // Not shut down: at least stop serving.
+        // Not shut down: at least stop serving, and end the frame previews' browser (a test's core, a crash path).
+        self.service.shut_frame_rig();
         if let Some(s) = self.server.take() {
             self.stop.cancel();
             s.abort();

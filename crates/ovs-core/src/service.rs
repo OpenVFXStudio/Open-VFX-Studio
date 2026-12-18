@@ -1036,6 +1036,11 @@ impl ProjectService {
         );
     }
 
+    /// Lets the frame previews' shared browser go now (`FrameRig::shut`): a core dropped without `close`.
+    pub fn shut_frame_rig(&self) {
+        self.frame_rig.shut();
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,
@@ -1316,6 +1321,8 @@ impl ProjectService {
 
     /// Cancels queued/running jobs and flushes pending saves.
     pub async fn close(&self) -> ApiResult<()> {
+        // The frame previews' browser ends with the core, not 30 s later.
+        self.frame_rig.shut();
         for j in self.jobs.list() {
             if j.state.is_live() {
                 self.jobs.cancel(&j.id);
