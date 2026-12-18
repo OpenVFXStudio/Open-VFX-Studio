@@ -620,7 +620,7 @@ async fn inspections_are_cached() {
     assert_eq!(first, again);
     // The PC and the user's quality are judged afresh: only Hugging Face's answers are kept.
     set_quality(&s, Quality::Fastest);
-    assert_eq!(inspect(&s, FLUX).await.json()["best"], "q4");
+    assert_eq!(inspect(&s, FLUX).await.json()["best"], "fp8"); // fp8 fits 16 GB: the GPU multiplies it, the smaller GGUF is unpacked every step
     assert_eq!(hub.asked().len(), asked);
     // Forgetting the hub cache forgets the inspections too.
     s.models.forget_hub_cache();

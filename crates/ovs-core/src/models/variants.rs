@@ -150,7 +150,13 @@ fn slots<'a>(
         {
             allowed.retain(|v| v.precision.rank() <= Precision::Q8.rank());
         }
-        let at = if q == Quality::Fastest {
+        // Fastest: the denoiser runs every step, so it starts at fp8, which the GPU multiplies (or the engine makes int8
+        // at load); a GGUF, though smaller, is unpacked on every step. It steps down to one only when fp8 does not fit.
+        // Other parts run once per prompt or clip: the smallest loads fastest.
+        let fp8 = allowed.iter().position(|v| v.precision == Precision::Fp8);
+        let at = if q == Quality::Fastest && part.role == Role::Denoiser && fp8.is_some() {
+            fp8.unwrap_or(0)
+        } else if q == Quality::Fastest {
             let mut best = 0;
             for (i, v) in allowed.iter().enumerate() {
                 if v.vram_gb < allowed[best].vram_gb {
@@ -652,12 +658,23 @@ mod tests {
     }
 
     #[test]
-    fn fastest_on_32_gb_takes_the_smallest() {
+    fn fastest_takes_fp8_over_a_smaller_gguf_when_fp8_fits() {
+        // The denoiser runs every step: fp8 multiplies on the GPU (or is made int8 at load), a GGUF is unpacked on every
+        // step, so the smaller GGUF is the slower one (spec 2026-12-19-model-speed-design.md in ovs-dev). Encoders run
+        // once per prompt: the smallest still loads fastest.
         let f = family();
         let r = pick_run(&f, &all_installed(&f), b(32.0), Quality::Fastest).unwrap();
-        assert_eq!(at(&r, "transformer"), ("q4".to_string(), Place::Gpu));
+        assert_eq!(at(&r, "transformer"), ("fp8".to_string(), Place::Gpu));
         assert_eq!(at(&r, "text_encoder"), ("fp8".to_string(), Place::Gpu));
         assert_eq!(at(&r, "vae").1, Place::Gpu);
+    }
+
+    #[test]
+    fn fastest_goes_to_gguf_when_no_native_format_fits() {
+        let f = family();
+        // 6.2 GB of an 8 GB card: fp8 (6.3) does not fit beside the decoder, the q4 does.
+        let r = pick_run(&f, &all_installed(&f), b(6.2), Quality::Fastest).unwrap();
+        assert_eq!(at(&r, "transformer").0, "q4");
     }
 
     #[test]

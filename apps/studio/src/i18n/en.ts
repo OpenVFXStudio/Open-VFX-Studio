@@ -167,7 +167,7 @@ export const en = {
     balanced: 'Balanced',
     balancedHint: 'Nearly the same look, lighter on memory.',
     fastest: 'Fastest',
-    fastestHint: 'Smallest and quickest; the look can suffer a little.',
+    fastestHint: 'Quickest on this GPU; the look can suffer a little.',
     keep: 'Keep models loaded',
     keepHint: 'How long a model waits in memory after its last job, so the next one starts quickly.',
     min5: '5 minutes',

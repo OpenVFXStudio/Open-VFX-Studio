@@ -161,7 +161,7 @@ export const ko: Messages = {
     balanced: '균형',
     balancedHint: '결과는 거의 같고 메모리를 덜 써요.',
     fastest: '빠르게',
-    fastestHint: '가장 작고 빨라요. 결과가 조금 거칠 수 있어요.',
+    fastestHint: '이 GPU에서 가장 빨라요. 결과가 조금 거칠 수 있어요.',
     keep: '모델 유지 시간',
     keepHint: '마지막 작업 뒤에 모델을 메모리에 얼마나 둘지 정해요. 다음 작업이 빨리 시작돼요.',
     min5: '5분',
