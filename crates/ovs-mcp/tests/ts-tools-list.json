@@ -1064,7 +1064,7 @@
     },
     {
       "name": "set_effect",
-      "description": "Changes an effect on a clip (add_effect made it): its settings (only the ones you give change; a built-in look's keys are worked out again; an effect page's settings are checked against its header, and a number you give replaces that setting's keys), whether it is on (false switches it off without losing it) and/or its place in the effects list (index, 0 first; pages run in list order). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Changes an effect on a clip (add_effect made it): its settings (only the ones you give change; a built-in look's keys are worked out again; an effect page's settings are checked against its header, a number you give replaces that setting's keys, and null puts a setting back to its default; if the page's header changed since, settings it no longer has are dropped and numbers outside a narrowed range are brought inside it), whether it is on (false switches it off without losing it) and/or its place in the effects list (index, 0 first; pages run in list order). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {

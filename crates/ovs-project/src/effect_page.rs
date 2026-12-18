@@ -160,7 +160,8 @@ fn is_array_index(key: &str) -> bool {
         && key.parse::<u64>().is_ok_and(|n| n <= 4_294_967_294)
 }
 
-fn is_hex_color(s: &str) -> bool {
+/// `#rrggbb`.
+pub fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 

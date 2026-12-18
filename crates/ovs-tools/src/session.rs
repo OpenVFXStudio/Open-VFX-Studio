@@ -1152,29 +1152,105 @@ fn check_page(header: &EffectHeader, settings: &Value) -> Result<(), String> {
         .map_err(|m| format!("Invalid: settings: {m}."))
 }
 
-/// `base` (a page effect's settings on the clip) with the plain values `given` on top, checked against the page's
-/// `header`. A value given replaces that setting's keys; `null` leaves the setting as it is.
+/// `base` (a page effect's settings on the clip) fitted to the page's `header` as it is now, with the plain values
+/// `given` on top. The page's header may have changed since the settings were written: a stored setting the header no
+/// longer declares, or whose kind changed, is dropped (the page then takes its default), and a stored number or key
+/// outside the setting's range is brought inside it. Only what is given is checked: a value replaces that setting (and
+/// its keys); `null` clears it, so the page takes its default.
 fn page_settings(
     header: &EffectHeader,
-    mut base: Value,
+    base: Value,
     given: Option<&Map<String, Value>>,
 ) -> Result<Value, String> {
-    if !base.is_object() {
-        base = json!({});
-    }
+    let mut base = match base {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    };
+    fit_to_header(header, &mut base);
+    let mut plain = Map::new();
     for (k, v) in given.into_iter().flatten() {
         match v {
-            Value::Null => continue,
-            Value::Number(_) | Value::String(_) | Value::Bool(_) => base[k.as_str()] = v.clone(),
+            Value::Null => {
+                if !header.settings.iter().any(|s| &s.name == k) {
+                    // The same refusal a value for that name gets.
+                    check_page(header, &json!({ k.as_str(): 0 }))?;
+                }
+            }
+            Value::Number(_) | Value::String(_) | Value::Bool(_) => {
+                plain.insert(k.clone(), v.clone());
+            }
             _ => {
                 return Err(format!(
-                    "Invalid: settings.{k} is a plain value (a number, a colour #rrggbb, true or false, or one of its choices); keys over time go through set_keys with property effects.<id>.{k}."
+                    "Invalid: settings.{k} is a plain value (a number, a colour #rrggbb, true or false, or one of its choices), or null for its default; keys over time go through set_keys with property effects.<id>.{k}."
                 ));
             }
         }
     }
-    check_page(header, &base)?;
-    Ok(base)
+    check_page(header, &Value::Object(plain.clone()))?;
+    for (k, v) in given.into_iter().flatten() {
+        if v.is_null() {
+            base.remove(k);
+        } else {
+            base.insert(k.clone(), v.clone());
+        }
+    }
+    Ok(Value::Object(base))
+}
+
+/// Stored page settings `m` fitted to `header`: see [`page_settings`]. A value the header still takes is left as it is
+/// (byte for byte).
+fn fit_to_header(header: &EffectHeader, m: &mut Map<String, Value>) {
+    use ovs_project::effect_page::SettingKind;
+    let inside = |x: f64, min: f64, max: f64| {
+        if x < min {
+            Some(min)
+        } else if x > max {
+            Some(max)
+        } else {
+            None
+        }
+    };
+    let js = |x: f64| {
+        if x.fract() == 0.0 && x.abs() < 9e15 {
+            json!(x as i64)
+        } else {
+            json!(x)
+        }
+    };
+    m.retain(|name, v| {
+        let Some(spec) = header.settings.iter().find(|s| &s.name == name) else {
+            return false;
+        };
+        match &spec.kind {
+            SettingKind::Number { min, max, .. } => {
+                if let Some(x) = v.as_f64() {
+                    if let Some(c) = inside(x, *min, *max) {
+                        *v = js(c);
+                    }
+                    return true;
+                }
+                let Some(keys) = v.get_mut("keys").and_then(Value::as_array_mut) else {
+                    return false;
+                };
+                if keys.is_empty() || keys.iter().any(|k| k["v"].as_f64().is_none()) {
+                    return false;
+                }
+                for k in keys {
+                    if let Some(c) = k["v"].as_f64().and_then(|x| inside(x, *min, *max)) {
+                        k["v"] = js(c);
+                    }
+                }
+                true
+            }
+            SettingKind::Color { .. } => v
+                .as_str()
+                .is_some_and(ovs_project::effect_page::is_hex_color),
+            SettingKind::Toggle { .. } => v.is_boolean(),
+            SettingKind::Choice { options, .. } => {
+                v.as_str().is_some_and(|s| options.iter().any(|o| o == s))
+            }
+        }
+    });
 }
 
 /// Where a blur over frames `[lo, hi)` goes when no track is given (spec 2026-12-12-hide-track-blur-area): the first

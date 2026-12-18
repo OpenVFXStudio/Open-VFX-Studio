@@ -3816,6 +3816,74 @@ async fn set_effect_checks_a_page_effects_settings_by_its_header() {
     assert_eq!(r.is_error, Some(true));
 }
 
+/// The loop write_effect → add_effect → write_effect again with another header → set_effect: the clip keeps the
+/// settings it had under the old header (here: `strength`, renamed away; `softness`, now a colour in the old header's
+/// place; `amount` 5 and keys at -2 and 3, from a range since narrowed to 0..1). set_effect still works: settings the
+/// header no longer declares or whose kind changed are dropped (the page takes its defaults), numbers outside the range
+/// are brought inside it, and only what is given is checked.
+#[tokio::test]
+async fn set_effect_works_after_the_pages_header_changed() {
+    let core = FakeCore::default();
+    let mut clip = clip_with_vignette(30, 60);
+    clip["effects"][0]["settings"] = json!({"strength": 0.3, "amount": 5, "softness": "#ffffff",
+        "color": "#000000"});
+    *core.item.lock().unwrap() = Some(clip.clone());
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"color": "#112233"}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{}", text_of(&r));
+    assert_eq!(
+        patch_of(&core)["patch"]["effects"][0]["settings"],
+        json!({"amount": 1, "color": "#112233"})
+    );
+    // Keys out of the narrowed range are brought inside it, each key's frame and ease kept.
+    clip["effects"][0]["settings"] = json!({"amount": {"keys": [{"f": 0, "v": -2}, {"f": 10, "v": 0.5, "ease": "out"},
+        {"f": 20, "v": 3}]}, "softness": 0.2});
+    *core.item.lock().unwrap() = Some(clip.clone());
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"softness": 0.6}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{}", text_of(&r));
+    assert_eq!(
+        patch_of(&core)["patch"]["effects"][0]["settings"],
+        json!({"amount": {"keys": [{"f": 0, "v": 0}, {"f": 10, "v": 0.5, "ease": "out"}, {"f": 20, "v": 1}]},
+            "softness": 0.6})
+    );
+    // null clears a setting: the page takes its default.
+    let r = s
+        .call(
+            &core,
+            "set_effect",
+            args(json!({"item": "c1", "id": "fxv", "settings": {"softness": null}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{}", text_of(&r));
+    assert_eq!(
+        patch_of(&core)["patch"]["effects"][0]["settings"],
+        json!({"amount": {"keys": [{"f": 0, "v": 0}, {"f": 10, "v": 0.5, "ease": "out"}, {"f": 20, "v": 1}]}})
+    );
+    // What is given is still checked, a null for a name the page does not have too.
+    for bad in [json!({"amount": 3}), json!({"strength": 0.2}), json!({"strength": null})] {
+        let r = s
+            .call(
+                &core,
+                "set_effect",
+                args(json!({"item": "c1", "id": "fxv", "settings": bad.clone()})),
+            )
+            .await;
+        assert_eq!(r.is_error, Some(true), "{bad}");
+    }
+}
+
 #[tokio::test]
 async fn set_keys_on_a_page_effect_setting_writes_keys_at_source_frames() {
     // Half speed: timeline frame 30 + n shows source frame n / 2.
