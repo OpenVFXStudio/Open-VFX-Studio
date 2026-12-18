@@ -16,7 +16,7 @@ use ovs_project::{ClipItem, Item, State};
 use super::EffectFile;
 use super::cache::SpanHold;
 use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key};
-use super::size::{draw_scale, effect_draw_size, page_scales, page_text};
+use super::size::{draw_scale, effect_draw_size, page_draws_smaller};
 use crate::compose::graph::{Reversed, SpeedFiles, effect_use};
 use crate::compose::resolve::{
     Layer, LayerKind, LayerSource, Range, alpha_files, resolve_timeline,
@@ -159,19 +159,15 @@ pub(crate) async fn speed_file_paths(
 }
 
 /// Whether every page of `l`'s chain draws the same picture, made smaller, when drawn smaller than the project
-/// (`super::page_scales`); a page that cannot be read does not.
+/// (`super::page_scales`, a folder page with the scripts it holds); a page that cannot be read does not.
 async fn chain_scales(project_dir: &Path, l: &Layer) -> bool {
     let (dir, paths) = (
         project_dir.to_path_buf(),
         l.pages.iter().map(|p| p.effect.clone()).collect::<Vec<_>>(),
     );
-    tokio::task::spawn_blocking(move || {
-        paths
-            .iter()
-            .all(|p| page_text(&dir, p).is_some_and(|t| page_scales(&t)))
-    })
-    .await
-    .unwrap_or(false)
+    tokio::task::spawn_blocking(move || paths.iter().all(|p| page_draws_smaller(&dir, p)))
+        .await
+        .unwrap_or(false)
 }
 
 /// The largest zoom (the transform's scale, its larger side's) clip frames `span` of use `u` show at.

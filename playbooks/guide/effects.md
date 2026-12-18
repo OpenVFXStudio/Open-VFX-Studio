@@ -96,8 +96,10 @@ void main() {
   and `ovs_scale` (`ovs.scale` in the free form) the pixels there per pixel of the project, below 1 (1 in the
   preview, in `get_frame` and at full size). Multiply a length given in pixels by it: `amount * ovs_scale / ovs_size`
   in `ovs_uv` (the built-in `chromatic-aberration` does). Only a page that reads `ovs_scale`, or never works in
-  pixels (no `ovs_size`, `texelFetch`, `textureSize`, `gl_FragCoord` or canvas drawing), is drawn smaller; any other
-  page is drawn at the project's size, so it looks as it always did (the render is slower).
+  pixels (no `ovs_size`, `texelFetch`, `textureSize`, `gl_FragCoord` or canvas drawing) and loads no script OVS cannot
+  read with it (a single-file page's own `<script src>` or import, one from outside a folder page's folder or the
+  internet, `import()` of a value, `eval`; the scene libraries are fine), is drawn smaller; any other page is drawn at
+  the project's size, so it looks as it always did (the render is slower).
 - **The picture may not fill the frame.** A clip of another shape than the project (a portrait clip in a landscape
   project, a 4:3 one in 16:9) lies in the middle of the frame with transparent margins around it. `ovs_picture` says
   where: x, y, width and height in `ovs_uv` ((0, 0, 1, 1) when it fills the frame). An effect that works by place in
