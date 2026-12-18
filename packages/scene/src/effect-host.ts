@@ -171,6 +171,8 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
   const Ws: typeof WebSocket = options.WebSocket ?? win.WebSocket
   const W = cfg.w
   const H = cfg.h
+  /** Drawn pixels per project pixel (below 1 when a render draws smaller than the project). */
+  const SCALE = cfg.scale ?? 1
   const studio = cfg.input !== 'socket'
   const parent: Parent = options.parent ?? win.parent
   const doc: Document = win.document
@@ -210,7 +212,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
   }
 
   // ---- the context, rebuilt once when lost --------------------------------------------------------------------
-  const makePainter = options.painter ?? ((v: HTMLCanvasElement | null) => createGlPainter(win, W, H, v))
+  const makePainter = options.painter ?? ((v: HTMLCanvasElement | null) => createGlPainter(win, W, H, v, SCALE))
   let painter: Painter | null = null
   let rebuilt = false
   /** Why nothing can be drawn any more (no WebGL2, the context lost twice). */
@@ -293,7 +295,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
     frame.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;pointer-events:none'
     frame.addEventListener('load', () => {
       if (page.form === 'pending' || page.form === 'free') {
-        frame.contentWindow?.postMessage({ type: 'ovs:fx-init', index, w: W, h: H, fps: cfg.fps }, '*')
+        frame.contentWindow?.postMessage({ type: 'ovs:fx-init', index, w: W, h: H, fps: cfg.fps, scale: SCALE }, '*')
       }
     })
     frame.src = effect.url
@@ -713,6 +715,9 @@ export function configProblem(c: unknown, from: 'render' | 'studio' = 'studio'):
   }
   if (c.holdTimeoutMs !== undefined && !(typeof c.holdTimeoutMs === 'number' && c.holdTimeoutMs > 0 && Number.isFinite(c.holdTimeoutMs))) {
     return 'the host config\'s holdTimeoutMs is a number of milliseconds above 0'
+  }
+  if (c.scale !== undefined && !(typeof c.scale === 'number' && Number.isFinite(c.scale) && c.scale > 0 && c.scale <= 1)) {
+    return "the host config's scale is a number above 0, at most 1 (drawn pixels per project pixel)"
   }
   if (c.grade !== undefined && !(isRecord(c.grade) && typeof c.grade.frag === 'string')) return "the host config's grade is {frag}"
   return null

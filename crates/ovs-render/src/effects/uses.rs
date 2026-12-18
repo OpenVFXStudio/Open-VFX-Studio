@@ -15,10 +15,12 @@ use ovs_project::{ClipItem, Item, State};
 
 use super::EffectFile;
 use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key};
+use super::size::{draw_scale, effect_draw_size, page_scales, page_text};
 use crate::compose::graph::{Reversed, SpeedFiles, effect_use};
 use crate::compose::resolve::{
     Layer, LayerKind, LayerSource, Range, alpha_files, resolve_timeline,
 };
+use crate::compose::values::values_at;
 use crate::preflight::sequence_length;
 use crate::scene::{CancellationToken, RenderError};
 
@@ -155,7 +157,61 @@ pub(crate) async fn speed_file_paths(
     Ok(Some(SpeedFiles { clip, mask }))
 }
 
-/// A span request for `u` (the pump's `pages`, `cancel` and no progress), decoded at the project's size and fps.
+/// Whether every page of `l`'s chain draws the same picture, made smaller, when drawn smaller than the project
+/// (`super::page_scales`); a page that cannot be read does not.
+async fn chain_scales(project_dir: &Path, l: &Layer) -> bool {
+    let (dir, paths) = (
+        project_dir.to_path_buf(),
+        l.pages.iter().map(|p| p.effect.clone()).collect::<Vec<_>>(),
+    );
+    tokio::task::spawn_blocking(move || {
+        paths
+            .iter()
+            .all(|p| page_text(&dir, p).is_some_and(|t| page_scales(&t)))
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// The largest zoom (the transform's scale, its larger side's) clip frames `span` of use `u` show at.
+fn largest_zoom(u: &EffectUse, (a, b): (i64, i64)) -> f64 {
+    (a..b)
+        .map(|c| {
+            let v = values_at(&u.layer, (u.clip_start + c) as f64);
+            v.scale.abs() * v.scale_x.abs().max(v.scale_y.abs())
+        })
+        .fold(1.0, f64::max)
+}
+
+/// The size and scale the pages of `u` draw span `span` at: for a render to an output of `out`, the size the clip
+/// shows at there when every page is written for it (`super::effect_draw_size`); else (a frame preview, `out`
+/// `None`, or a page that gives lengths in pixels) the project size.
+pub(crate) async fn draw_size(
+    state: &State,
+    project_dir: &Path,
+    u: &EffectUse,
+    span: (i64, i64),
+    out: Option<(u32, u32)>,
+) -> (u32, u32, f64) {
+    let project = (
+        state.project.width.max(1) as u32,
+        state.project.height.max(1) as u32,
+    );
+    let (w, h) = match out {
+        Some(out) if effect_draw_size(project, out, 1.0) != project => {
+            if chain_scales(project_dir, &u.layer).await {
+                effect_draw_size(project, out, largest_zoom(u, span))
+            } else {
+                project
+            }
+        }
+        _ => project,
+    };
+    (w, h, draw_scale(w, project.0))
+}
+
+/// A span request for `u` (the pump's `pages`, `cancel` and no progress) at the project's fps, drawn at `draw` (size and
+/// scale: [`draw_size`]), or at the project's size when `None`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn span_req(
     rig: &Arc<EffectRig>,
@@ -164,10 +220,15 @@ pub(crate) async fn span_req(
     u: &EffectUse,
     span: (i64, i64),
     use_proxies: bool,
+    draw: Option<(u32, u32, f64)>,
     pages: usize,
     cancel: &CancellationToken,
 ) -> Result<EffectSpanReq, RenderError> {
     let dir_str = project_dir.to_string_lossy().into_owned();
+    let (w, h, scale) = match draw {
+        Some(d) => d,
+        None => draw_size(state, project_dir, u, span, None).await,
+    };
     let mut speed_files = HashMap::new();
     if let Some(f) = speed_file_paths(state, project_dir, &u.layer).await? {
         speed_files.insert(u.layer.item_id.clone(), f);
@@ -179,8 +240,9 @@ pub(crate) async fn span_req(
         clip_start: u.clip_start,
         span,
         fps: state.project.fps,
-        w: state.project.width.max(1) as u32,
-        h: state.project.height.max(1) as u32,
+        w,
+        h,
+        scale,
         use_proxies,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_str),
@@ -190,9 +252,10 @@ pub(crate) async fn span_req(
     })
 }
 
-/// The cache key of every effect span a clip still on a sequence of `state` would use now: as a render (no proxies)
-/// and as a frame preview (proxies) of each sequence. What effect cache pruning must leave alone (a superset is safe);
-/// a use whose key cannot be worked out (its media or page gone) keeps nothing.
+/// The cache key of every effect span a clip still on a sequence of `state` would use now: as a render (no proxies, at
+/// the project size and at each preset's size) and as a frame preview (proxies) of each sequence. What effect cache
+/// pruning must leave alone (a superset is safe); a use whose key cannot be worked out (its media or page gone) keeps
+/// nothing.
 pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<String> {
     let dir_str = project_dir.to_string_lossy().into_owned();
     let rig = Arc::new(EffectRig::new(1));
@@ -204,16 +267,27 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
         let Ok(uses) = effect_uses(state, seq, &dir_str) else {
             continue;
         };
+        // At the project size (a render at full size; the frame preview, through proxies), and as a render to each
+        // preset's size draws them.
+        let mut ways: Vec<(bool, Option<(u32, u32)>)> = vec![(false, None), (true, None)];
+        ways.extend(
+            crate::compose::presets::PRESETS
+                .iter()
+                .map(|p| (false, Some((p.width, p.height)))),
+        );
         for u in uses.values() {
             let first = u.layer.start - u.clip_start;
-            for proxies in [false, true] {
+            for &(proxies, out) in &ways {
+                let span = (first, first + 1);
+                let draw = draw_size(state, project_dir, u, span, out).await;
                 let req = span_req(
                     &rig,
                     state,
                     project_dir,
                     u,
-                    (first, first + 1),
+                    span,
                     proxies,
+                    Some(draw),
                     1,
                     &cancel,
                 )
@@ -275,6 +349,7 @@ pub async fn frame_effect_files(
             u,
             (first, first + 1),
             use_proxies,
+            None,
             1,
             &token,
         )

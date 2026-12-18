@@ -44,7 +44,7 @@ function page(script = '', { stallRaf = false } = {}) {
   return { w, sent, post, of, until, parent }
 }
 
-const init = (index = 0, w = 64, h = 32, fps = 10) => ({ type: 'ovs:fx-init', index, w, h, fps })
+const init = (index = 0, w = 64, h = 32, fps = 10, scale?: number) => ({ type: 'ovs:fx-init', index, w, h, fps, ...(scale === undefined ? {} : { scale }) })
 const bitmap = (id: string) => ({ id, closed: false, close() { this.closed = true } })
 const frameMsg = (index: number, frame: number, extra: Record<string, unknown> = {}) => ({
   type: 'ovs:fx-frame',
@@ -96,6 +96,13 @@ describe('a shader-form page', () => {
 })
 
 describe('a free-form page', () => {
+  it('knows the scale it is drawn at: drawn pixels per project pixel (a render smaller than the project)', async () => {
+    const p = page('ovs.onFrame(() => {})')
+    p.post(init(0, 32, 16, 10, 0.5))
+    await p.until(() => p.of('ovs:fx-ready').length > 0)
+    expect([p.w.ovs.output.width, p.w.ovs.output.height, p.w.ovs.scale]).toEqual([32, 16, 0.5])
+  })
+
   it('runs onFrame once per frame with the frame, time, props and input set, then sends its output', async () => {
     const p = page(`
       window.log = []
@@ -107,6 +114,8 @@ describe('a free-form page', () => {
     const out = p.w.ovs.output
     expect([out.tagName, out.width, out.height]).toEqual(['CANVAS', 64, 32])
     expect([p.w.ovs.width, p.w.ovs.height, p.w.ovs.fps]).toEqual([64, 32, 10])
+    // No scale in fx-init (an older host): drawn at the project size.
+    expect(p.w.ovs.scale).toBe(1)
 
     const first = frameMsg(0, 4)
     p.post(first)
@@ -314,6 +323,7 @@ describe('the protocol helpers', () => {
         'precision highp sampler2D;',
         'uniform sampler2D ovs_input;',
         'uniform vec2 ovs_size;',
+        'uniform float ovs_scale;',
         'uniform float ovs_time;',
         'uniform float ovs_frame;',
         'in vec2 ovs_uv;',
@@ -325,7 +335,7 @@ describe('the protocol helpers', () => {
         '',
       ].join('\n'),
     )
-    expect(shaderPrelude([]).split('\n')).toHaveLength(11)
+    expect(shaderPrelude([]).split('\n')).toHaveLength(12)
   })
 
   it('uniformValues reads the props, and the defaults where a prop is missing or of another kind', () => {

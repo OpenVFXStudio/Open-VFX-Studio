@@ -18,13 +18,18 @@ export {
 } from './effect-header'
 import type { SettingSpec } from './effect-header'
 
-/** Host → page, once: which effect of the chain the page is, and the frame it draws (project size and rate). */
+/**
+ * Host → page, once: which effect of the chain the page is, and the frame it draws (its size and the project's rate).
+ * `scale` is drawn pixels per project pixel: 1 at the project size (the preview, a render at full size), below 1 when a
+ * render draws smaller than the project (absent from an older host: 1).
+ */
 export interface EffectInit {
   type: 'ovs:fx-init'
   index: number
   w: number
   h: number
   fps: number
+  scale?: number
 }
 
 /** Page → host: a shader-form page's GLSL as the page wrote it (no prelude: the host puts `shaderPrelude` first). */
@@ -108,6 +113,8 @@ export interface HostConfig {
   w: number
   h: number
   fps: number
+  /** Drawn pixels per project pixel (1 when absent): a render drawing smaller than the project says how much. */
+  scale?: number
   effects: HostEffect[]
   input: 'socket' | 'video' | 'bitmap'
   /** Socket mode: the pump's address, with its one-use token. */
@@ -213,7 +220,8 @@ const UNIFORM_TYPE: Record<SettingSpec['kind'], UniformType> = {
 
 /**
  * What the host puts before a shader-form page's GLSL: the version, the precision, the picture (`ovs_input`, read at
- * `ovs_uv`, (0,0) its top left), `ovs_size` in pixels, `ovs_time` in seconds, `ovs_frame`, the output `ovs_color`
+ * `ovs_uv`, (0,0) its top left), `ovs_size` in pixels, `ovs_scale` (drawn pixels per project pixel: a length given in
+ * project pixels is that many times as many pixels here), `ovs_time` in seconds, `ovs_frame`, the output `ovs_color`
  * (straight alpha) and one uniform per setting. It ends with a new line; a compile error's line number minus the
  * prelude's line count (`shaderPrelude(specs).split('\n').length - 1`) is the page's own line. The header has checked
  * the names (no GLSL word, no `gl_`, no `ovs_`), so every setting is declared as it is.
@@ -226,6 +234,7 @@ export function shaderPrelude(specs: readonly SettingSpec[]): string {
     'precision highp sampler2D;',
     'uniform sampler2D ovs_input;',
     'uniform vec2 ovs_size;',
+    'uniform float ovs_scale;',
     'uniform float ovs_time;',
     'uniform float ovs_frame;',
     'in vec2 ovs_uv;',

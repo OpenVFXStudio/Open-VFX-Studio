@@ -5,14 +5,15 @@
 <body>
 <script>
 // A shader effect: the GLSL below runs on every pixel of the clip's picture (ovs_input).
-// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_size`, `ovs_color` and one uniform per setting in the
-// header (amount, angle), so none of them is declared here.
+// The host adds the version line, `ovs_input`, `ovs_uv`, `ovs_size`, `ovs_scale`, `ovs_color` and one uniform per
+// setting in the header (amount, angle), so none of them is declared here.
 ovs.shader({glsl: `
 void main() {
   // The direction the colours part along: angle 0 points right, 90 points down, as a step in the picture's own
-  // coordinates (amount pixels long). Red is read ahead in that direction, blue behind it.
+  // coordinates (amount pixels of the project long: ovs_scale is drawn pixels per project pixel, below 1 when a render
+  // draws smaller than the project). Red is read ahead in that direction, blue behind it.
   float a = radians(angle);
-  vec2 step_uv = vec2(cos(a), sin(a)) * amount / ovs_size;
+  vec2 step_uv = vec2(cos(a), sin(a)) * amount * ovs_scale / ovs_size;
 
   // Red is read from one side of the pixel, blue from the other, green stays (amount 0 changes nothing).
   vec4 red = texture(ovs_input, ovs_uv + step_uv);

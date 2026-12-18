@@ -270,8 +270,9 @@ describe('the host and its pages', () => {
     // Opaque origins, in the render too: a page cannot reach into the host.
     expect(h.frames.map((f) => f.getAttribute('sandbox'))).toEqual(['allow-scripts', 'allow-scripts'])
     h.load()
-    expect(h.toPage[0]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 0, w: 8, h: 4, fps: 10 })
-    expect(h.toPage[1]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 1, w: 8, h: 4, fps: 10 })
+    // Drawn at the project size (the preview, a render at full size): scale 1.
+    expect(h.toPage[0]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 0, w: 8, h: 4, fps: 10, scale: 1 })
+    expect(h.toPage[1]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 1, w: 8, h: 4, fps: 10, scale: 1 })
     h.post(0, { type: 'ovs:fx-shader', index: 0, glsl: GLSL })
     h.post(1, { type: 'ovs:fx-ready', index: 1 })
     await h.until(() => h.of('ovs:host-ready').length > 0)
@@ -281,6 +282,12 @@ describe('the host and its pages', () => {
     // The shader page has done its part: its frame is let go.
     expect(h.frames[0]!.isConnected).toBe(false)
     expect(h.frames[1]!.isConnected).toBe(true)
+  })
+
+  it('tells its pages the scale a render draws them at (drawn pixels per project pixel)', () => {
+    const h = host({ scale: 0.5, effects: [{ url: 'u0', specs: [] }] })
+    h.load()
+    expect(h.toPage[0]![0]!.data).toEqual({ type: 'ovs:fx-init', index: 0, w: 8, h: 4, fps: 10, scale: 0.5 })
   })
 
   it('waits for every page to answer before it says it is ready', async () => {

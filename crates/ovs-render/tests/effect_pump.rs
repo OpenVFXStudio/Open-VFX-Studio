@@ -273,6 +273,11 @@ struct Proj {
 
 impl Proj {
     fn new() -> Proj {
+        Proj::sized(W, H)
+    }
+
+    /// [`Proj::new`] of another size.
+    fn sized(w: u32, h: u32) -> Proj {
         let tmp = TempDir::new();
         let dir = tmp.0.join("효과 테스트 project");
         std::fs::create_dir_all(dir.join("effects")).unwrap();
@@ -281,8 +286,8 @@ impl Proj {
             "t",
             CreateProjectOpts {
                 fps: Some(30.0),
-                width: Some(W as i64),
-                height: Some(H as i64),
+                width: Some(w as i64),
+                height: Some(h as i64),
             },
         );
         Proj {
@@ -309,7 +314,7 @@ impl Proj {
     }
 }
 
-/// The span `span` (whole clip when `None`) of clip `id` of `state` through its effects.
+/// The span `span` (whole clip when `None`) of clip `id` of `state` through its effects, drawn at the project size.
 #[allow(clippy::too_many_arguments)]
 async fn pump(
     rig: &Arc<EffectRig>,
@@ -320,6 +325,33 @@ async fn pump(
     pages: usize,
     cancel: CancellationToken,
     progress: Option<ovs_render::effects::SpanProgress>,
+) -> Result<EffectFile, RenderError> {
+    pump_at(
+        rig,
+        p,
+        state,
+        id,
+        span,
+        pages,
+        cancel,
+        progress,
+        (W, H, 1.0),
+    )
+    .await
+}
+
+/// [`pump`] drawn at `w`×`h`, `scale` drawn pixels per project pixel.
+#[allow(clippy::too_many_arguments)]
+async fn pump_at(
+    rig: &Arc<EffectRig>,
+    p: &Proj,
+    state: &State,
+    id: &str,
+    span: Option<(i64, i64)>,
+    pages: usize,
+    cancel: CancellationToken,
+    progress: Option<ovs_render::effects::SpanProgress>,
+    (w, h, scale): (u32, u32, f64),
 ) -> Result<EffectFile, RenderError> {
     let total = state.sequences[p.seq()].tracks[0]
         .items
@@ -380,8 +412,9 @@ async fn pump(
         clip_start: c.start,
         span: span.unwrap_or((0, c.len())),
         fps: 30.0,
-        w: W,
-        h: H,
+        w,
+        h,
+        scale,
         use_proxies: false,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_s),
@@ -1704,4 +1737,294 @@ async fn making_room_closes_other_chains_idle_workers() {
     assert_eq!((rig.workers_opened(), rig.pages_open()), (6, 3));
     assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
     close(rig).await;
+}
+
+// --- Pages drawn at the output size (known issues, 2026-12-18) ------------------------------------------------------
+
+/// The built-in effect pages (OVS's `playbooks/effects`).
+const BUILTINS: [&str; 4] = ["glitch", "vignette", "chromatic-aberration", "film-grain"];
+
+/// A `w`×`h` picture full of sharp detail (ffmpeg's `testsrc2`: edges, gradients, text), 20 frames at 30 fps, with an
+/// (opaque) alpha plane: its spans are kept losslessly (`utvideo`), so only the pages make the difference.
+async fn detailed_source(dir: &Path, (w, h): (u32, u32)) -> String {
+    let out = dir.join(format!("자세한 detail {w}.mkv"));
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("testsrc2=s={w}x{h}:r=30,format=yuva420p"),
+            "-frames:v",
+            "20",
+            "-c:v",
+            "ffv1",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// RGBA frames' PSNR over the colour channels, in dB.
+fn psnr(a: &[Vec<u8>], b: &[Vec<u8>]) -> f64 {
+    assert_eq!(a.len(), b.len());
+    let (mut sum, mut n) = (0.0f64, 0u64);
+    for (x, y) in a.iter().zip(b) {
+        for (p, q) in x.chunks(4).zip(y.chunks(4)) {
+            for c in 0..3 {
+                let d = f64::from(p[c]) - f64::from(q[c]);
+                sum += d * d;
+                n += 1;
+            }
+        }
+    }
+    let mse = sum / n as f64;
+    10.0 * (255.0f64 * 255.0 / mse).log10()
+}
+
+/// Each built-in page drawn at a half and at a third of the project size (a render to a smaller output) looks like the
+/// same page drawn at the project size and made smaller, as the graph makes a span smaller (bicubic): PSNR of at least
+/// 35 dB over 20 frames of a sharp, detailed picture (`testsrc2`), at each page's default settings and at stronger ones.
+/// One exception, measured: the glitch at full strength in 40 bands drawn at a third keeps 30 dB (about 32.5). Its
+/// picture arrives made smaller already, so a band's edge mixes the rows of the smaller picture, not the project's.
+#[tokio::test(flavor = "multi_thread")]
+async fn builtin_pages_drawn_smaller_look_like_the_project_size_made_smaller() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let rig = new_rig();
+    let mut report = vec![];
+    for (pw, ph) in [(640u32, 360u32), (960, 540)] {
+        let mut p = Proj::sized(pw, ph);
+        let src = detailed_source(&p.dir, (pw, ph)).await;
+        p.add_asset(asset(
+            "d",
+            &src,
+            AssetKind::Video,
+            20,
+            (f64::from(pw), f64::from(ph)),
+        ));
+        let scale = 320.0 / f64::from(pw);
+        for (name, settings) in BUILTINS.iter().map(|n| (*n, json!({}))).chain([
+            ("glitch", json!({"strength": 1, "blocks": 40})),
+            ("chromatic-aberration", json!({"amount": 20, "angle": 30})),
+            (
+                "film-grain",
+                json!({"amount": 1, "size": 0.5, "mono": false}),
+            ),
+        ]) {
+            let page = format!("effects/{name}.html");
+            std::fs::copy(
+                repo_root()
+                    .join("playbooks/effects")
+                    .join(format!("{name}.html")),
+                p.dir.join(&page),
+            )
+            .unwrap();
+            let c = with_page(clip("c", 0, "d", (0, 20)), &page, settings.clone());
+            let state = p.state(&[c]);
+            let run = |draw| {
+                pump_at(
+                    &rig,
+                    &p,
+                    &state,
+                    "c",
+                    None,
+                    2,
+                    CancellationToken::new(),
+                    None,
+                    draw,
+                )
+            };
+            let full = run((pw, ph, 1.0)).await.unwrap();
+            let half = run((320, 180, scale)).await.unwrap();
+            assert!(full.file.ends_with(".mkv") && half.file.ends_with(".mkv"));
+            // The project-size span made smaller as the graph scales a picture (bicubic), and the smaller span as drawn.
+            let want = rgba_frames(Path::new(&full.file), (320, 180));
+            let got = rgba_frames(Path::new(&half.file), (320, 180));
+            let db = psnr(&want, &got);
+            report.push(format!(
+                "{pw}x{ph} to 320x180, {name} {settings}: {db:.1} dB"
+            ));
+            let least = if name == "glitch" && pw == 960 && settings != json!({}) {
+                30.0
+            } else {
+                35.0
+            };
+            assert!(db >= least, "{}", report.join("; "));
+        }
+    }
+    println!("{}", report.join("\n"));
+    close(rig).await;
+}
+
+/// The width and height of a video file's picture.
+fn picture_size(file: &Path) -> (u32, u32) {
+    let r = std::process::Command::new(ovs_media::ffprobe_path().unwrap())
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(file)
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&r.stdout);
+    let (w, h) = s.trim().split_once(',').unwrap();
+    (w.parse().unwrap(), h.parse().unwrap())
+}
+
+/// The picture size of every cached span, sorted.
+fn span_sizes(p: &Proj) -> Vec<(u32, u32)> {
+    let mut v: Vec<(u32, u32)> = std::fs::read_dir(effects_dir(&p.dir))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|f| f.extension().is_some_and(|x| x == "mkv" || x == "mp4"))
+        .map(|f| picture_size(&f))
+        .collect();
+    v.sort();
+    v
+}
+
+/// A render to an output smaller than the project (a 1080p project at the 960×540 preset) draws a clip's pages at the
+/// output's size when every page is written for it (it reads `ovs_scale`), and at the project's size when a page works
+/// in pixels without it (`ovs_size` alone); the frame preview draws at the project's size whatever the page.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_smaller_render_draws_pages_at_the_output_size() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::sized(1920, 1080);
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("v", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let page = |glsl: &str| shader_page("Moved", json!([]), glsl);
+    std::fs::write(
+        p.dir.join("effects/scaled.html"),
+        page("void main() { ovs_color = texture(ovs_input, ovs_uv + vec2(2.0 * ovs_scale, 0.0) / ovs_size); }"),
+    )
+    .unwrap();
+    std::fs::write(
+        p.dir.join("effects/pixels.html"),
+        page("void main() { ovs_color = texture(ovs_input, ovs_uv + vec2(2.0, 0.0) / ovs_size); }"),
+    )
+    .unwrap();
+    let a = with_page(clip("a", 0, "v", (0, 20)), "effects/scaled.html", json!({}));
+    let b = with_page(
+        clip("b", 20, "v", (20, 40)),
+        "effects/pixels.html",
+        json!({}),
+    );
+    let state = p.state(&[a, b]);
+    let out = p.dir.join("작게 small.mp4");
+    let (tx, rx) = mpsc::channel(4096);
+    drop(rx);
+    render_timeline(TimelineRenderReq {
+        project_dir: p.dir.clone(),
+        state: Arc::new(state.clone()),
+        seq_id: p.seq().to_string(),
+        preset: *preset("preview").unwrap(),
+        out_file: out.clone(),
+        chunk_sec: Some(60.0),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(picture_size(&out), (960, 540));
+    assert_eq!(span_sizes(&p), [(960, 540), (1920, 1080)]);
+    // The frame preview of the scaled clip: a span of its own at the project's size.
+    let rigs = FrameRig::new(1, Duration::from_millis(300));
+    frames_at(&rigs, &p, &state, &[5]).await;
+    assert_eq!(span_sizes(&p), [(960, 540), (1920, 1080), (1920, 1080)]);
+}
+
+/// Measures (prints) what drawing at the output size saves: 60 frames of a 4K clip through built-in pages (the glitch
+/// and the vignette, or `OVS_MEASURE_PAGES`, comma separated), drawn at 4K and at 720p (a 720p render of a 4K project),
+/// on the GPU when `OVS_SCENE_GPU=1`. A measurement, not a check:
+/// `cargo test -p ovs-render --test all measure_output_size_speedup -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn measure_output_size_speedup() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::sized(3840, 2160);
+    let src = p.dir.join("4k.mkv");
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=3840x2160:r=30",
+            "-frames:v",
+            "60",
+            "-c:v",
+            "ffv1",
+        ],
+        &src,
+    )
+    .await;
+    p.add_asset(asset(
+        "d",
+        &src.to_string_lossy(),
+        AssetKind::Video,
+        60,
+        (3840.0, 2160.0),
+    ));
+    let names: Vec<String> = std::env::var("OVS_MEASURE_PAGES")
+        .unwrap_or_else(|_| "glitch,vignette".into())
+        .split(',')
+        .map(String::from)
+        .collect();
+    for name in &names {
+        std::fs::copy(
+            repo_root()
+                .join("playbooks/effects")
+                .join(format!("{name}.html")),
+            p.dir.join(format!("effects/{name}.html")),
+        )
+        .unwrap();
+    }
+    let mut c = clip("c", 0, "d", (0, 60));
+    c.effects = Some(
+        names
+            .iter()
+            .map(|n| {
+                serde_json::from_value(json!({
+                    "id": format!("fx-{n}"), "effect": format!("effects/{n}.html"), "on": true, "settings": {}
+                }))
+                .unwrap()
+            })
+            .collect(),
+    );
+    let state = p.state(&[c]);
+    for (w, h, scale) in [(3840u32, 2160u32, 1.0), (1280, 720, 1.0 / 3.0)] {
+        let pages = ovs_render::effects::default_effect_pages(w, h) as usize;
+        let rig = rig_of(pages);
+        let t = std::time::Instant::now();
+        pump_at(
+            &rig,
+            &p,
+            &state,
+            "c",
+            None,
+            pages,
+            CancellationToken::new(),
+            None,
+            (w, h, scale),
+        )
+        .await
+        .unwrap();
+        let s = t.elapsed().as_secs_f64();
+        println!(
+            "{w}x{h}: 60 frames in {s:.2} s ({:.1} frames a second) on {pages} pages, gpu {}",
+            60.0 / s,
+            gpu()
+        );
+        close(rig).await;
+    }
 }

@@ -82,13 +82,21 @@ void main() {
 - The GLSL is GLSL ES 3.00 with `void main()` writing `ovs_color`. OVS puts this before it, so **leave every line of it
   out** (a `#version` line is refused, and declaring one of these names again does not compile):
   `#version 300 es`, `precision highp float;` (and `int`, `sampler2D`), `uniform sampler2D ovs_input;` (the picture),
-  `uniform vec2 ovs_size;` (its size in pixels), `uniform float ovs_time;` (seconds from the clip's first frame),
+  `uniform vec2 ovs_size;` (its size in pixels), `uniform float ovs_scale;` (pixels here per pixel of the project: see
+  below), `uniform float ovs_time;` (seconds from the clip's first frame),
   `uniform float ovs_frame;` (frames from the clip's first frame), `in vec2 ovs_uv;` (where this pixel is: (0, 0) is
   the top left, (1, 1) the bottom right), `out vec4 ovs_color;`, and one uniform per setting: a number is a `float`,
   a toggle a `bool`, a colour a `vec3` (each part 0 to 1), a choice an `int` (the index of the option).
 - Colours are straight (not premultiplied) alpha: keep `c.a` unless the effect changes transparency.
 - One pixel is `1.0 / ovs_size` in `ovs_uv`. Randomness must depend only on its inputs (the built-in `glitch` and
   `film-grain` hash the pixel, the band and `ovs_frame`), so a frame draws the same picture every time.
+- **Lengths in pixels are the project's.** A render smaller than the project (a 4K project rendered at 720p) draws a
+  page smaller, at the size the clip shows at, so it costs what the output costs; `ovs_size` is then that smaller size
+  and `ovs_scale` (`ovs.scale` in the free form) the pixels there per pixel of the project, below 1 (1 in the
+  preview, in `get_frame` and at full size). Multiply a length given in pixels by it: `amount * ovs_scale / ovs_size`
+  in `ovs_uv` (the built-in `chromatic-aberration` does). Only a page that reads `ovs_scale`, or never works in
+  pixels (no `ovs_size`, `texelFetch`, `textureSize`, `gl_FragCoord` or canvas drawing), is drawn smaller; any other
+  page is drawn at the project's size, so it looks as it always did (the render is slower).
 
 ## The free form
 
@@ -112,7 +120,8 @@ ovs.onFrame(() => {
 ```
 
 - `ovs.input` is the clip's picture at this frame (an `ImageBitmap`: `drawImage` it, or upload it to WebGL);
-  `ovs.output` is the project-size canvas OVS reads back (2D, or WebGL with `preserveDrawingBuffer: true`); `ovs.props` the settings at this frame (keys
+  `ovs.output` is the canvas OVS reads back, at the project's size (or smaller, for a page that reads `ovs.scale`: see
+  the shader form) (2D, or WebGL with `preserveDrawingBuffer: true`); `ovs.props` the settings at this frame (keys
   worked out, defaults filled in); `ovs.frame` and `ovs.time` count from the clip's first frame; `ovs.sourceFrame` is
   the clip's key time there (a frame of its footage). The animation kit of HTML scenes is there too
   (`get_guide("animation-kit")`), and `ovs.hold()` for something that loads (`get_guide("scenes-html")`).
@@ -131,7 +140,8 @@ frame; state kept from one frame to the next is not supported (an effect that re
 
 ## Where it acts on the clip
 
-The page gets the clip's picture at the project's size, fitted inside the frame and centred (transparent around it),
+The page gets the clip's picture at the size it draws (the project's, or smaller: see the shader form), fitted inside
+the frame and centred (transparent around it),
 with the clip's speed and mask applied. Then: the clip's effect pages in list order (each gets the one before it's
 picture) → flip → crop → colour grade → the flash look → the clip's place, scale and opacity. So a page on a masked
 clip works on the cut-out subject, and a crop cuts the effect's picture too.

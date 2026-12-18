@@ -106,7 +106,7 @@ const GRADE_UNIFORMS = ['uImage', 'uExposure', 'uContrast', 'uSaturation', 'uTem
  * so a frame half through its chain (a free-form page's input is drawn onto the GL canvas) is never shown. Null when
  * there is no WebGL2.
  */
-export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCanvasElement | null): Painter | null {
+export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCanvasElement | null, scale = 1): Painter | null {
   const offscreen = typeof win.OffscreenCanvas === 'function'
   const canvas: OffscreenCanvas | HTMLCanvasElement = offscreen ? new win.OffscreenCanvas(w, h) : win.document.createElement('canvas')
   canvas.width = w
@@ -248,7 +248,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
       const prelude = shaderPrelude(specs)
       const built = program(VERT, prelude + glsl)
       if ('error' in built) return pageLog(built.error, prelude.split('\n').length - 1)
-      const names = ['ovs_input', 'ovs_size', 'ovs_time', 'ovs_frame', ...specs.map((s) => s.name)]
+      const names = ['ovs_input', 'ovs_size', 'ovs_scale', 'ovs_time', 'ovs_frame', ...specs.map((s) => s.name)]
       steps.set(index, { prog: built.prog, loc: locations(built.prog, names) })
       return null
     },
@@ -284,6 +284,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
       }
       set('ovs_input', (l) => g.uniform1i(l, 0))
       set('ovs_size', (l) => g.uniform2f(l, w, h))
+      set('ovs_scale', (l) => g.uniform1f(l, scale))
       set('ovs_time', (l) => g.uniform1f(l, at.time))
       set('ovs_frame', (l) => g.uniform1f(l, at.frame))
       for (const u of uniforms) {

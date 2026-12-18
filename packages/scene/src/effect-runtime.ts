@@ -2,8 +2,8 @@
 // what an effect reads and draws, talking to the effect host (effect-host.ts) by postMessage (effect-protocol.ts):
 // - `ovs.input` the clip's picture at the current frame (an ImageBitmap: drawable by canvas and WebGL),
 //   `ovs.output` the `w×h` canvas the host reads back, `ovs.props` the settings at the frame (keys worked out,
-//   defaults filled in), `ovs.frame`, `ovs.time`, `ovs.sourceFrame` (the clip's key time), and the kit, `onFrame`
-//   and `hold` of the scene runtime;
+//   defaults filled in), `ovs.frame`, `ovs.time`, `ovs.sourceFrame` (the clip's key time), `ovs.scale` (drawn pixels
+//   per project pixel), and the kit, `onFrame` and `hold` of the scene runtime;
 // - `ovs.shader({glsl})` for the shader form: the page hands its GLSL to the host, which runs it as a program in its
 //   own WebGL2 context with `shaderPrelude` put first, and draws nothing itself.
 // A page is a pure function of (input, props, frame): the clock jumps to each frame the host asks for, and
@@ -48,7 +48,7 @@ const close = (b: unknown) => {
 
 const NO_VERSION =
   'leave #version out of the GLSL given to ovs.shader: OVS puts #version 300 es, precision highp float, ovs_input, ' +
-  'ovs_size, ovs_time, ovs_frame, ovs_uv, ovs_color and one uniform per setting before it'
+  'ovs_size, ovs_scale, ovs_time, ovs_frame, ovs_uv, ovs_color and one uniform per setting before it'
 
 export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {}): void {
   // Once per page.
@@ -84,12 +84,15 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
   let props: Record<string, unknown> = {}
   let time: number | null = null
   let sourceFrame = 0
+  /** Drawn pixels per project pixel (fx-init's `scale`): a length in project pixels is `n * ovs.scale` pixels here. */
+  let scale = 1
   Object.defineProperties(ovs, {
     input: { get: () => input, enumerable: true },
     output: { value: output, enumerable: true },
     props: { get: () => props, enumerable: true },
     time: { get: () => time ?? ovs.frame / ovs.fps, enumerable: true },
     sourceFrame: { get: () => sourceFrame, enumerable: true },
+    scale: { get: () => scale, enumerable: true },
   })
 
   // ---- the shader form -------------------------------------------------------------------------------------
@@ -192,6 +195,7 @@ export function installEffectRuntime(win: Win, options: EffectRuntimeOptions = {
     if (m?.type === 'ovs:fx-init') {
       if (index !== null) return
       index = m.index
+      if (typeof m.scale === 'number' && Number.isFinite(m.scale) && m.scale > 0) scale = m.scale
       win.__OVS_CONFIG__ = { ...(win.__OVS_CONFIG__ ?? {}), fps: m.fps, width: m.w, height: m.h }
       if (output.width !== m.w) output.width = m.w
       if (output.height !== m.h) output.height = m.h

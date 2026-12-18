@@ -82,6 +82,9 @@ async fn the_effects_guide_says_how_to_write_a_page() {
         "ovs_time",
         "ovs_frame",
         "ovs_size",
+        // lengths in project pixels, and the size a smaller render draws a page at
+        "ovs_scale",
+        "ovs.scale",
         "vec3",
         // settings come from the header, not from ovs.shader; no version line
         "settings come from the header",

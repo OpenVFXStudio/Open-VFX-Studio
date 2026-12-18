@@ -210,9 +210,9 @@ impl EffectRig {
         }
     }
 
-    /// Up to `n` workers for `chain` (`key` names it by its pages' paths and contents, the frame and fps; not their
-    /// settings, which come with each frame): its idle ones first, then new ones within the budget, closing the least
-    /// recently used idle workers of other chains to make room. At least one; waits for a page when all are busy.
+    /// Up to `n` workers for `chain` (`key` names it by its pages' paths and contents, the frame, scale and fps; not
+    /// their settings, which come with each frame): its idle ones first, then new ones within the budget, closing the
+    /// least recently used idle workers of other chains to make room. At least one; waits for a page when all are busy.
     #[allow(clippy::too_many_arguments)]
     async fn take(
         &self,
@@ -220,7 +220,7 @@ impl EffectRig {
         chain: &EffectChain,
         n: usize,
         project_dir: &Path,
-        (w, h): (u32, u32),
+        (w, h, scale): (u32, u32, f64),
         fps: f64,
         cancel: &CancellationToken,
     ) -> Result<Lease<'_>, RenderError> {
@@ -300,6 +300,7 @@ impl EffectRig {
                 w,
                 h,
                 fps,
+                scale,
                 self.hold,
                 Some(cancel),
             )
@@ -371,9 +372,12 @@ pub struct EffectSpanReq {
     /// Clip frames `[a, b)`, inside the layer.
     pub span: (i64, i64),
     pub fps: f64,
-    /// The frame the pages draw (the project size).
+    /// The frame the pages draw: the project size, or smaller in a render to a smaller output
+    /// (`super::effect_draw_size`).
     pub w: u32,
     pub h: u32,
+    /// Drawn pixels per project pixel (`super::draw_scale`): 1 at the project size. Pages read it as `ovs_scale`.
+    pub scale: f64,
     pub use_proxies: bool,
     /// As [`GraphOptions::speed_files`]: a reversed clip's intermediates, by item id.
     pub speed_files: HashMap<String, SpeedFiles>,
@@ -650,6 +654,12 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
             req.w, req.h, req.fps
         )));
     }
+    if !(req.scale.is_finite() && req.scale > 0.0 && req.scale <= 1.0) {
+        return Err(bad(format!(
+            "an effect span is drawn at a scale above 0 and at most 1, not {}",
+            req.scale
+        )));
+    }
     let options = |range: Range| GraphOptions {
         fps: req.fps,
         width: f64::from(req.w),
@@ -768,13 +778,21 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         runtime: runtime.clone(),
         fps: req.fps,
         size,
+        scale: req.scale,
         encoder: encoder.into(),
     });
     let paths: Vec<(&String, &String)> = pages.iter().map(|(p, h, _)| (p, h)).collect();
     let chain_key = sha(&[
         serde_json::to_string(&paths).unwrap_or_default().as_bytes(),
         runtime.as_bytes(),
-        format!("{}x{}@{}", req.w, req.h, js_num(req.fps)).as_bytes(),
+        format!(
+            "{}x{}@{}x{}",
+            req.w,
+            req.h,
+            js_num(req.fps),
+            js_num(req.scale)
+        )
+        .as_bytes(),
     ]);
     Ok(SpanPlan {
         key,
@@ -841,7 +859,7 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
             &plan.chain,
             req.pages.clamp(1, frames.max(1)),
             &req.project_dir,
-            (req.w, req.h),
+            (req.w, req.h, req.scale),
             req.fps,
             &req.cancel,
         )

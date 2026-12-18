@@ -125,6 +125,8 @@ pub struct EffectKey {
     pub runtime: String,
     pub fps: f64,
     pub size: (u32, u32),
+    /// Drawn pixels per project pixel (pages that read `ovs_scale` draw by it).
+    pub scale: f64,
     /// The encoder the span is written with (`utvideo` or `h264_nvenc`).
     pub encoder: String,
 }
@@ -143,6 +145,7 @@ pub fn effect_key(k: &EffectKey) -> String {
     parts.push(k.runtime.clone().into());
     parts.push(crate::js::js_num(k.fps).into());
     parts.push(format!("{}x{}", k.size.0, k.size.1).into());
+    parts.push(crate::js::js_num(k.scale).into());
     parts.push(k.encoder.clone().into());
     sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
@@ -357,6 +360,7 @@ mod tests {
             runtime: "r".into(),
             fps: 30.0,
             size: (320, 180),
+            scale: 1.0,
             encoder: "utvideo".into(),
         };
         let k = effect_key(&base);
@@ -368,6 +372,9 @@ mod tests {
         changed.push(c);
         let mut c = base.clone();
         c.size = (640, 360);
+        changed.push(c);
+        let mut c = base.clone();
+        c.scale = 0.5;
         changed.push(c);
         let mut c = base.clone();
         c.encoder = "h264_nvenc".into();

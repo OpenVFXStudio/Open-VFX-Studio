@@ -29,8 +29,8 @@ use crate::compose::graph::{
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
 use crate::effects::{
-    EffectFile, EffectRig, EffectSpanReq, EffectUse, covering, default_effect_pages, effect_span,
-    effect_span_key, effect_uses, effects_dir, span_req,
+    EffectFile, EffectRig, EffectSpanReq, EffectUse, covering, default_effect_pages, draw_size,
+    effect_span, effect_span_key, effect_uses, effects_dir, span_req,
 };
 use crate::js::{js_num, js_round};
 use crate::preflight::{preflight, sequence_length};
@@ -931,13 +931,26 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     }
     let n = chunk_count as f64;
     // The spans of clips with page effects, and which of them the effect cache holds already (no work). Their pages
-    // draw at the project size; the rig opens its browser only for a span that is not cached.
+    // draw at the size the clip shows at in the output when that is smaller than the project and every page is written
+    // for it (`effects::effect_draw_size`), else at the project size; the rig opens its browser only for a span that
+    // is not cached.
     let uses = {
         let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
         blocking(move || effect_uses(&s, &q, &d)).await??
     };
     let effect_jobs = effect_jobs(&plan.chunks, &uses)?;
-    let (effect_w, effect_h) = (project_w.max(1) as u32, project_h.max(1) as u32);
+    let mut draws = Vec::with_capacity(effect_jobs.len());
+    for j in &effect_jobs {
+        check(&cancel)?;
+        let out = Some((preset.width, preset.height));
+        draws.push(draw_size(&state, &project_dir, &uses[&j.key], j.span, out).await);
+    }
+    // Pages per render and the estimate go by the largest frame drawn.
+    let (effect_w, effect_h) = draws
+        .iter()
+        .map(|&(w, h, _)| (w, h))
+        .max_by_key(|&(w, h)| u64::from(w) * u64::from(h))
+        .unwrap_or((project_w.max(1) as u32, project_h.max(1) as u32));
     let effect_budget = if effect_jobs.is_empty() {
         1
     } else {
@@ -946,7 +959,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let rig = Arc::new(EffectRig::new(effect_budget));
     let mut effect_reqs = Vec::with_capacity(effect_jobs.len());
     let mut effects_cached = vec![];
-    for j in &effect_jobs {
+    for (j, &draw) in effect_jobs.iter().zip(&draws) {
         check(&cancel)?;
         let req = span_req(
             &rig,
@@ -955,6 +968,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &uses[&j.key],
             j.span,
             false,
+            Some(draw),
             1,
             &cancel,
         )

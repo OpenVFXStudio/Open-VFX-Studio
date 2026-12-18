@@ -15,6 +15,7 @@
 //!   frames asked for; [`prune_effect_cache`]).
 //! - [`FrameRig`] (`frame_rig`): the one rig the frame previews of a project share (idle timeout, a bound on
 //!   frames drawn at once).
+//! - `size`: the size a render draws pages at (the output's, when it is smaller than the project; [`effect_draw_size`]).
 //! - `uses`: the uses of clips with page effects on a sequence, the spans a render or a frame preview asks for, and
 //!   the keys pruning keeps ([`effect_spans_in_use`]).
 mod cache;
@@ -22,6 +23,7 @@ mod frame_rig;
 mod pump;
 mod recover;
 mod serve;
+mod size;
 mod transport;
 mod uses;
 mod worker;
@@ -33,8 +35,9 @@ pub use cache::{
 pub use frame_rig::{FRAME_RIG_CONCURRENT, FRAME_RIG_IDLE, FrameRig, FrameUse};
 pub use pump::{EffectRig, EffectSpanReq, SpanProgress, effect_span, effect_span_key};
 pub use serve::{EFFECT_HOST_URL, effect_page_url};
+pub use size::{draw_scale, effect_draw_size, page_scales};
 pub use transport::{MAX_FRAME_BYTES, Socket, Transport};
-pub(crate) use uses::{EffectUse, effect_uses, span_req};
+pub(crate) use uses::{EffectUse, draw_size, effect_uses, span_req};
 pub use uses::{effect_spans_in_use, frame_effect_files};
 pub(crate) use worker::page_file;
 pub use worker::{EffectWorker, default_effect_pages, effect_pages_for};

@@ -148,6 +148,7 @@ pub(crate) async fn open(
         w,
         h,
         30.0,
+        1.0,
         hold,
         None,
     )
@@ -618,6 +619,7 @@ async fn a_broken_page_names_effect_and_frame() {
         w,
         h,
         30.0,
+        1.0,
         hold,
         None,
     )
@@ -697,6 +699,7 @@ async fn a_held_host_is_named_soon_and_cancel_is_prompt() {
         w,
         h,
         30.0,
+        1.0,
         default_hold(),
         Some(&cancel),
     )
@@ -746,6 +749,7 @@ async fn a_held_host_is_named_soon_and_cancel_is_prompt() {
         w,
         h,
         30.0,
+        1.0,
         default_hold(),
         Some(&cancel),
     )

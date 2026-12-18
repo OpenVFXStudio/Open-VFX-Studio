@@ -178,7 +178,8 @@ fn console_text(ev: &EventConsoleApiCalled) -> String {
 impl EffectWorker {
     /// Opens a host page for `chain` in `browser` (launched with `transport.addr()` allowed) and waits until it has
     /// connected to `transport`: every page of the chain has answered by then (a page that failed to load fails the
-    /// first frame, naming it). `hold_timeout` is the pages' hold timeout (`HOLD_TIMEOUT_MS` in a render).
+    /// first frame, naming it). `w`×`h` is the frame drawn and `scale` drawn pixels per project pixel (1 at the project
+    /// size; the pages' `ovs_scale`). `hold_timeout` is the pages' hold timeout (`HOLD_TIMEOUT_MS` in a render).
     #[allow(clippy::too_many_arguments)]
     pub async fn open(
         browser: &SceneBrowser,
@@ -188,6 +189,7 @@ impl EffectWorker {
         w: u32,
         h: u32,
         fps: f64,
+        scale: f64,
         hold_timeout: Duration,
         cancel: Option<&CancellationToken>,
     ) -> Result<EffectWorker, RenderError> {
@@ -204,6 +206,11 @@ impl EffectWorker {
         }
         if !(fps.is_finite() && fps > 0.0) {
             return Err(RenderError::BadRequest(format!("bad fps {fps}")));
+        }
+        if !(scale.is_finite() && scale > 0.0 && scale <= 1.0) {
+            return Err(RenderError::BadRequest(format!(
+                "bad scale {scale} (drawn pixels per project pixel, above 0 and at most 1)"
+            )));
         }
         if hold_timeout.is_zero() {
             return Err(RenderError::BadRequest("the hold timeout is 0".into()));
@@ -260,6 +267,7 @@ impl EffectWorker {
             "w": w,
             "h": h,
             "fps": fps,
+            "scale": scale,
             "effects": effects,
             "input": "socket",
             "socketUrl": transport.url(&token),
