@@ -297,6 +297,8 @@ describe('the effect frame', () => {
     expect(badge.getAttribute('title')).toBe(en.preview.effectMissing('effects/gone.html'))
     // Each frame's props are the running pages' only.
     answer(frame, { type: 'ovs:host-ready' })
+    // The first frame is posted once its picture is read, which a busy machine may finish after this line.
+    await waitFor(() => expect(frames(posted)).toHaveLength(1))
     expect(frames(posted)[0].props).toEqual([{}])
     // The host's effect index is among the pages it runs.
     answer(frame, { type: 'ovs:host-error', effect: 0, message: 'boom' })
