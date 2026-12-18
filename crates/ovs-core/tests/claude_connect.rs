@@ -335,3 +335,47 @@ fn starting_ovs_installs_nothing_where_claude_code_was_never_connected() {
     assert!(!skill_path(tmp.path()).exists());
     assert!(!named_skill(tmp.path(), "ovs-models").exists());
 }
+
+const GUIDE: &str = "# Operating OVS\n\nset_keys, set_speed, write_effect\n";
+
+/// Codex reads OVS's guide from `~/.codex/ovs-AGENTS.md`, written once by `ovs connect codex`: starting OVS brings it up
+/// to date (an older or edited copy kept as `ovs-AGENTS.md.bak`), and leaves Codex's own config alone.
+#[test]
+fn starting_ovs_brings_the_codex_guide_up_to_date() {
+    let tmp = Tmp::new("ovs-codex-home-");
+    let dir = tmp.path().join(".codex");
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = "model = \"x\"\n\n[mcp_servers.ovs]\ncommand = \"ovs.exe\"\nargs = [\"mcp\"]\n";
+    std::fs::write(dir.join("config.toml"), config).unwrap();
+    let p = claude_connect::codex_guide_path(tmp.path());
+    assert_eq!(p, dir.join("ovs-AGENTS.md"));
+    std::fs::write(&p, "an old guide").unwrap();
+    assert!(claude_connect::refresh_codex_guide(tmp.path(), GUIDE));
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), GUIDE);
+    assert_eq!(
+        std::fs::read_to_string(p.with_file_name("ovs-AGENTS.md.bak")).unwrap(),
+        "an old guide"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("config.toml")).unwrap(),
+        config
+    );
+    // Up to date (line endings aside): nothing to write.
+    std::fs::write(&p, GUIDE.replace('\n', "\r\n")).unwrap();
+    assert!(!claude_connect::refresh_codex_guide(tmp.path(), GUIDE));
+}
+
+/// A PC that never connected Codex gets nothing, even with Codex installed.
+#[test]
+fn starting_ovs_writes_no_codex_guide_where_codex_was_never_connected() {
+    let tmp = Tmp::new("ovs-codex-home-");
+    assert!(!claude_connect::refresh_codex_guide(tmp.path(), GUIDE));
+    std::fs::create_dir_all(tmp.path().join(".codex")).unwrap();
+    std::fs::write(
+        tmp.path().join(".codex").join("config.toml"),
+        "model = \"x\"\n",
+    )
+    .unwrap();
+    assert!(!claude_connect::refresh_codex_guide(tmp.path(), GUIDE));
+    assert!(!claude_connect::codex_guide_path(tmp.path()).exists());
+}

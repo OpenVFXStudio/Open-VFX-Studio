@@ -293,12 +293,47 @@ pub fn refresh_skills(s: &ClaudeSetup) -> Vec<String> {
     }
 }
 
-/// [`refresh_skills`] for this OVS (its home, binary and playbooks).
+/// Where Codex reads OVS's guide: `~/.codex/ovs-AGENTS.md` (`ovs connect codex` writes it; the user's AGENTS.md
+/// references it).
+pub fn codex_guide_path(home: &Path) -> PathBuf {
+    home.join(".codex").join("ovs-AGENTS.md")
+}
+
+/// At start: on a PC where Codex was connected (its `ovs-AGENTS.md` is there), brings that guide up to date with
+/// `guide` (the shipped `playbooks/AGENTS.md`), an older or edited copy kept as `ovs-AGENTS.md.bak`, so Codex never
+/// works from an older OVS's guide. Codex's config is left alone; a PC never connected gets nothing. Whether it wrote;
+/// a failure is only logged.
+pub fn refresh_codex_guide(home: &Path, guide: &str) -> bool {
+    let p = codex_guide_path(home);
+    let Ok(old) = std::fs::read_to_string(&p) else {
+        return false;
+    };
+    if old.replace("\r\n", "\n") == guide.replace("\r\n", "\n") {
+        return false;
+    }
+    let _ = std::fs::copy(&p, p.with_file_name("ovs-AGENTS.md.bak"));
+    match std::fs::write(&p, guide) {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("ovs core: could not bring Codex's ovs-AGENTS.md up to date: {e}");
+            false
+        }
+    }
+}
+
+/// [`refresh_skills`] and [`refresh_codex_guide`] for this OVS (its home, binary and playbooks): what it wrote.
 pub fn refresh_this_pc() -> Vec<String> {
-    match this_setup() {
+    let mut done = match this_setup() {
         Ok(s) => refresh_skills(&s),
         Err(_) => Vec::new(),
+    };
+    if let Some(home) = std::env::home_dir()
+        && let Ok(guide) = read_playbook(&this_playbooks(), Path::new("AGENTS.md"))
+        && refresh_codex_guide(&home, &guide)
+    {
+        done.push("ovs-AGENTS.md".into());
     }
+    done
 }
 
 /// The `claude` CLI: on PATH, else where its installers put it.
@@ -340,22 +375,26 @@ fn real_exec(cli: &Path, args: &[String]) -> io::Result<i32> {
 }
 
 /// This OVS's setup: the user's home, `ovs mcp` with this binary, and the shipped skills.
-fn this_setup() -> Result<ClaudeSetup, ApiError> {
-    let home =
-        std::env::home_dir().ok_or_else(|| ApiError::internal("cannot find the home directory"))?;
-    let launch = crate::mcp_launch_command().map_err(|e| ApiError::internal(e.to_string()))?;
+/// This OVS's playbooks folder: shipped next to the binary, else the repository's.
+fn this_playbooks() -> PathBuf {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(Path::to_path_buf));
-    let playbooks = crate::resolve_resource(
+    crate::resolve_resource(
         None,
         exe_dir.as_deref(),
         "playbooks",
         "playbooks",
         |p| p.is_dir(),
         ovs_media::platform::workspace_root_from,
-    );
-    let skills = read_skills(&playbooks).map_err(ApiError::internal)?;
+    )
+}
+
+fn this_setup() -> Result<ClaudeSetup, ApiError> {
+    let home =
+        std::env::home_dir().ok_or_else(|| ApiError::internal("cannot find the home directory"))?;
+    let launch = crate::mcp_launch_command().map_err(|e| ApiError::internal(e.to_string()))?;
+    let skills = read_skills(&this_playbooks()).map_err(ApiError::internal)?;
     Ok(ClaudeSetup {
         home,
         launch,

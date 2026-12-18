@@ -197,7 +197,8 @@ the skills up to date.
 ```
 
 For **Codex**: adds an `[mcp_servers.ovs]` block to `~/.codex/config.toml` and writes the guide to
-`~/.codex/ovs-AGENTS.md`; reference that file from your `AGENTS.md`.
+`~/.codex/ovs-AGENTS.md`; reference that file from your `AGENTS.md`. OVS keeps that guide up to date each time it
+starts (an edited copy is kept as `ovs-AGENTS.md.bak`).
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Open VFX Studio\resources\ovs.exe" connect codex --yes

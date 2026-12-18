@@ -301,7 +301,7 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
 
     let dir = home.join(".codex");
     let config_path = dir.join("config.toml");
-    let guide_path = dir.join("ovs-AGENTS.md");
+    let guide_path = ovs_core::claude_connect::codex_guide_path(&home);
     (d.print)("This will:");
     (d.print)(&format!(
         "  add or update the [mcp_servers.ovs] block in {}:",

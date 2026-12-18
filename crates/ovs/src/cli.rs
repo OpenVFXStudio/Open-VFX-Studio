@@ -520,9 +520,9 @@ pub async fn run_core(
         .await
         .map_err(|e| CliError::Usage(e.to_string()))?;
     listening(core.port);
-    // Bring the Claude Code skills up to date for this OVS (a PC connected before only). Only the user's own OVS, the
-    // one on ~/.ovs (the desktop app passes it as OVS_HOME): an instance on another home (tests, checks) leaves the
-    // user's Claude Code alone.
+    // Bring the Claude Code skills and the Codex guide up to date for this OVS (a PC connected before only). Only the
+    // user's own OVS, the one on ~/.ovs (the desktop app passes it as OVS_HOME): an instance on another home (tests,
+    // checks) leaves the user's Claude Code and Codex alone.
     let default_home = std::env::home_dir().map(|h| h.join(".ovs"));
     if default_home.is_some_and(|d| same_dir(&d, &home)) {
         tokio::task::spawn_blocking(ovs_core::claude_connect::refresh_this_pc);
