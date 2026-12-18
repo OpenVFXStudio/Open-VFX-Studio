@@ -3872,7 +3872,11 @@ async fn set_effect_works_after_the_pages_header_changed() {
         json!({"amount": {"keys": [{"f": 0, "v": 0}, {"f": 10, "v": 0.5, "ease": "out"}, {"f": 20, "v": 1}]}})
     );
     // What is given is still checked, a null for a name the page does not have too.
-    for bad in [json!({"amount": 3}), json!({"strength": 0.2}), json!({"strength": null})] {
+    for bad in [
+        json!({"amount": 3}),
+        json!({"strength": 0.2}),
+        json!({"strength": null}),
+    ] {
         let r = s
             .call(
                 &core,
