@@ -3515,3 +3515,179 @@ async fn reversed_and_ramped_clips_render_through_their_effects() {
     assert_eq!(o2.resumed, o2.chunks, "{o2:?}");
     assert_eq!((o2.effects_drawn, o2.effect_pages_opened), (0, 0), "{o2:?}");
 }
+
+/// A 180x320 (portrait) grey video of 40 frames at `fps` whose frame N is the level 10 + 6N all over: in a 320x180
+/// project it leaves margins, so its span is written with `utvideo` into a `.mkv`, whose timestamps are whole
+/// milliseconds.
+async fn portrait_level_video(tmp: &TempDir, fps: u32) -> String {
+    let out = tmp.0.join(format!("세로 portrait {fps}.mkv"));
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("color=black:s=180x320:r={fps},format=gray,geq=lum=10+N*6"),
+            "-frames:v",
+            "40",
+            "-c:v",
+            "ffv1",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// A letterboxed clip with a page effect is placed from its `utvideo` span frame for frame, at 24, 30 and 60 fps, and
+/// also when read from inside the span by smaller chunks: a span frame is never shown twice nor skipped (Matroska's
+/// millisecond timestamps put frame 2 at 30 fps at 67 ms, after the output's 66.667 ms).
+#[tokio::test(flavor = "multi_thread")]
+async fn letterboxed_effect_spans_land_on_every_frame() {
+    prerequisites().await;
+    effect_prerequisites();
+    for fps in [24u32, 30, 60] {
+        let tmp = TempDir::new();
+        let video = portrait_level_video(&tmp, fps).await;
+        let (project_dir, mut state, seq_id) = vignette_project(&tmp, &video);
+        state.project.fps = f64::from(fps);
+        let a = state.project.assets.get_mut("g").unwrap();
+        a.src_fps = Some(f64::from(fps));
+        (a.width, a.height) = (Some(180.0), Some(320.0));
+        a.duration_frames = 40;
+        let items = &mut state.sequences.get_mut(&seq_id).unwrap().tracks[0].items;
+        items.retain(|i| i.id() == "fx");
+        for chunk in [1.0, 0.25] {
+            let out = tmp.0.join(format!("out {fps} {chunk}.mp4"));
+            let (r, _) = render_effects(&project_dir, &state, &seq_id, &out, chunk).await;
+            let o = r.unwrap();
+            let spans = span_pictures(&project_dir);
+            assert!(
+                spans
+                    .iter()
+                    .all(|p| p.extension().is_some_and(|e| e == "mkv")),
+                "{spans:?}"
+            );
+            let frames = frames_of(&o.out_file, "rgb24");
+            assert_eq!(frames.len(), 30, "{fps} fps");
+            let got: Vec<i64> = frames
+                .iter()
+                .map(|f| ((block(f, 152, 82) - 10.0) / 6.0).round() as i64)
+                .collect();
+            let want: Vec<i64> = (0..30).collect();
+            assert_eq!(got, want, "{fps} fps, {chunk} s chunks: source frame shown at each output frame");
+        }
+    }
+}
+
+/// A clip's span drawn by hand: 40 frames of 320x180 at `fps` in `utvideo` (`gbrap`, `.mkv`, millisecond timestamps),
+/// frame N the level 10 + 6N all over.
+async fn utvideo_span(tmp: &TempDir, fps: u32) -> String {
+    let out = tmp.0.join(format!("span 스팬 {fps}.mkv"));
+    ffmpeg_make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("color=black:s=320x180:r={fps},format=gbrp,geq=r=10+N*6:g=10+N*6:b=10+N*6"),
+            "-frames:v",
+            "40",
+            "-pix_fmt",
+            "gbrap",
+            "-c:v",
+            "utvideo",
+        ],
+        &out,
+    )
+    .await;
+    out.to_string_lossy().into_owned()
+}
+
+/// The graph places a `utvideo` span on the output's frame grid itself: read with no frame-rate conversion after the
+/// graph (`-fps_mode passthrough`), every output frame comes once, in order, and is the span frame of its clip frame,
+/// at 24, 30 and 60 fps, for a range from the clip's start and one from inside it (the span read after `-ss`). Without
+/// that, the overlay also emits frames at the span's millisecond times and only the encoder's frame-rate conversion
+/// hides them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
+    prerequisites().await;
+    for fps in [24u32, 30, 60] {
+        let tmp = TempDir::new();
+        let video = level_video(&tmp).await;
+        let span = utvideo_span(&tmp, fps).await;
+        let (_, mut state, seq_id) = vignette_project(&tmp, &video);
+        state.project.fps = f64::from(fps);
+        state.sequences.get_mut(&seq_id).unwrap().tracks[0]
+            .items
+            .retain(|i| i.id() == "fx");
+        for range in [Range { start: 0, end: 30 }, Range { start: 7, end: 30 }] {
+            let layers = resolve_timeline(&state, &seq_id, range, "").unwrap();
+            let mut effect_files = std::collections::HashMap::new();
+            effect_files.insert(
+                ovs_render::compose::graph::effect_use(&layers[0]),
+                ovs_render::effects::EffectFile {
+                    file: span.clone(),
+                    first: 0,
+                    picture: (320.0, 180.0),
+                    clip_start: 0,
+                },
+            );
+            let g = build_graph(
+                &layers,
+                &GraphOptions {
+                    fps: f64::from(fps),
+                    width: 320.0,
+                    height: 180.0,
+                    range,
+                    use_proxies: false,
+                    scene_files: Default::default(),
+                    project_width: Some(320.0),
+                    project_height: Some(180.0),
+                    sample_rate: None,
+                    font_file: None,
+                    only: Some(ovs_render::compose::graph::Only::Video),
+                    alpha_files: Default::default(),
+                    speed_files: Default::default(),
+                    speed_sounds: Default::default(),
+                    effect_files,
+                },
+            )
+            .unwrap();
+            let script = tmp.0.join("filter.txt");
+            std::fs::write(&script, &g.filter).unwrap();
+            let mut args: Vec<OsString> = vec!["-v".into(), "error".into()];
+            args.extend(g.inputs.iter().flatten().map(OsString::from));
+            args.extend(
+                [
+                    "-/filter_complex",
+                    &script.to_string_lossy(),
+                    "-map",
+                    &g.video_out,
+                    "-fps_mode",
+                    "passthrough",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgb24",
+                    "-",
+                ]
+                .map(OsString::from),
+            );
+            let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+                .args(&args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let got: Vec<i64> = out
+                .stdout
+                .chunks(320 * 180 * 3)
+                .map(|f| ((block(f, 152, 82) - 10.0) / 6.0).round() as i64)
+                .collect();
+            let want: Vec<i64> = (range.start..range.end).collect();
+            assert_eq!(got, want, "{fps} fps, range {range:?}\n{}", g.filter);
+        }
+    }
+}

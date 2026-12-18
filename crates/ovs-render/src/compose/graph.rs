@@ -626,7 +626,10 @@ pub fn effect_use(l: &Layer) -> String {
 
 /// The [`SourcePart`] of a layer with page effects: its cached span `f` (clip frames from `f.first`, at the project
 /// size and the output fps, the effects, mask and time map applied), read from the clip frame the layer's part starts
-/// on. No frame grid (the span is on it), no mask: only `setpts` onto the output's frames, then RGBA.
+/// on. No mask (the span has it): `fps` puts its frames on the output's grid, as every other file input (a `utvideo`
+/// span is a `.mkv`, whose timestamps are whole milliseconds: frame 2 at 30 fps sits at 67 ms, after the output's
+/// 66.667 ms, and the overlay would otherwise sync to it off the grid), then `setpts` onto the output's frames, then
+/// RGBA.
 fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFile) -> SourcePart {
     let fps_s = js_num(o.fps);
     let at = start + o.range.start - f.clip_start - f.first;
@@ -640,6 +643,7 @@ fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFil
         filters: vec![],
         label: format!("{idx}:v"),
         chain: vec![
+            format!("fps={fps_s}"),
             format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)"),
             "format=rgba".into(),
         ],

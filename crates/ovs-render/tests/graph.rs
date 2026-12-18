@@ -1854,13 +1854,14 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
             "C:/효과 테스트/cache/effects/span 1.mkv"
         ]
     );
-    assert!(!g.filter.contains("fps=30,"), "{}", g.filter);
+    // On the output frame grid like every other file input: a utvideo span (.mkv) has millisecond timestamps.
     assert!(!g.filter.contains("setpts@p"), "{}", g.filter);
     assert!(!g.filter.contains("alphamerge"), "{}", g.filter);
     let names = chain_names(&g.filter, 0);
     assert_eq!(
         names,
         [
+            "fps",
             "setpts",
             "format",
             "colorlevels@c0",
@@ -1874,7 +1875,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
     );
     assert!(
         g.filter
-            .contains("[0:v]setpts=PTS-STARTPTS+30/(30*TB),format=rgba,"),
+            .contains("[0:v]fps=30,setpts=PTS-STARTPTS+30/(30*TB),format=rgba,"),
         "{}",
         g.filter
     );
@@ -1894,7 +1895,7 @@ fn a_page_layer_cut_by_the_range_reads_further_into_its_span() {
     assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.666667");
     assert!(
         g.filter
-            .contains("[0:v]setpts=PTS-STARTPTS+0/(30*TB),format=rgba,"),
+            .contains("[0:v]fps=30,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,"),
         "{}",
         g.filter
     );
