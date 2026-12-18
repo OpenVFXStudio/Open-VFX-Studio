@@ -22,7 +22,7 @@
 // HOST_RESTART_MS in a fresh process.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { PageEffect } from '@ovs/project'
+import { isPageEffect, type PageEffect } from '@ovs/project'
 import type { HostFrame, HostInit, HostToStudio, SettingSpec } from '@ovs/scene/effect-protocol'
 import { api } from '../api'
 import { useT } from '../i18n'
@@ -100,41 +100,55 @@ function restartHosts(): void {
 }
 
 /**
- * The blamed set of pages (their URLs, versions included) and the clips found running it. Every host running the set
- * stays down, mounted again or not, until its clip's set changes (an effect of it turned off, a page of it written
- * again); the set is forgotten once no clip runs it. One set is blamed at a time: a host that freezes while it is down
- * takes the blame from it (it was the wrong one).
+ * The set of pages a clip runs, as the blame names it: its page effects that are on, in order, each with its page's
+ * version (a page written again is another set).
  */
-let blamed: { set: string; items: Set<string> } | null = null
-function blame(set: string, item: string): void {
-  blamed = { set, items: new Set([item]) }
-  tell()
-}
-/** Clip `item` runs `set` now: it joins the blame when the set is blamed, and leaves it when it runs another set. */
-function noteSet(item: string, set: string): void {
-  if (!blamed) return
-  if (blamed.set === set) {
-    blamed.items.add(item)
-    return
-  }
-  if (!blamed.items.delete(item)) return
-  if (blamed.items.size === 0) blamed = null
+export const pageSet = (pages: readonly PageEffect[], versions: Record<string, string>): string =>
+  JSON.stringify(pages.map((p) => [p.effect, versions[p.effect] ?? '']))
+
+/**
+ * The blamed set of pages. Every host running it stays down, mounted again or not, until its clip runs another set
+ * (an effect of it turned off, a page of it written again). The set is forgotten once no clip of the open project runs
+ * it (read from the project itself, so clips off screen count). One set is blamed at a time: a host that freezes while
+ * a set is down takes the blame from it (that one was the wrong one).
+ */
+let blamed: string | null = null
+function blame(set: string): void {
+  blamed = set
   tell()
 }
 
-/** What each page turned out to be (`shader`, `free`, `failed`), by `formKey`, as hosts have said. */
-const forms = new Map<string, string>()
-const formKey = (path: string, version: string | undefined): string => `${path}\n${version ?? ''}`
+/** What each page turned out to be (`shader`, `free`, `failed`), by path, for one version of it (the latest seen). */
+const forms = new Map<string, { version: string; form: string }>()
 /** The WebGL contexts a clip's effects take: its host's, and one per page that is free-form or not known yet. */
 export function effectContexts(pages: readonly PageEffect[], versions: Record<string, string>): number {
   return 1 + pages.filter((p) => {
-    const f = forms.get(formKey(p.effect, versions[p.effect]))
-    return f !== 'shader' && f !== 'failed'
+    const f = forms.get(p.effect)
+    const form = f && f.version === (versions[p.effect] ?? '') ? f.form : undefined
+    return form !== 'shader' && form !== 'failed'
   }).length
 }
 
-/** Config keys that have had their one fresh try after the host failed as a whole. */
-const retried = new Set<string>()
+/** Clips whose host has had its one fresh try after it failed as a whole, with what it ran then (its config key). */
+const retried = new Map<string, string>()
+
+/**
+ * Forgets what the hosts of a project taught (blame, page forms, fresh tries, a restart under way): another project,
+ * or the same one opened again, starts afresh (a same-named page there is another page).
+ */
+function forgetHosts(): void {
+  if (upTimer) clearTimeout(upTimer)
+  upTimer = null
+  down = false
+  restarts = 0
+  blamed = null
+  forms.clear()
+  retried.clear()
+  tell()
+}
+
+/** What the shared state holds (tests). */
+export const effectHostMemory = (): { blamed: string | null; forms: string[]; retried: string[] } => ({ blamed, forms: [...forms.keys()], retried: [...retried.keys()] })
 
 /** Forgets every shared state (tests: each starts with none). */
 export function resetEffectCards(): void {
@@ -142,13 +156,43 @@ export function resetEffectCards(): void {
   cardsFails = 0
   if (cardsTimer) clearTimeout(cardsTimer)
   cardsTimer = null
-  if (upTimer) clearTimeout(upTimer)
-  upTimer = null
-  down = false
-  blamed = null
-  forms.clear()
-  retried.clear()
+  forgetHosts()
 }
+
+/** The clips of the open project and the page effects they run (on, in order), from the store. */
+function liveClips(): Map<string, PageEffect[]> {
+  const out = new Map<string, PageEffect[]>()
+  for (const seq of useStudio.getState().sequences.values())
+    for (const t of seq.tracks)
+      for (const i of t.items) if (i.type === 'clip') out.set(i.id, (i.effects ?? []).filter((e): e is PageEffect => e.on && isPageEffect(e)))
+  return out
+}
+
+/**
+ * Keeps the shared state to what the open project uses: a new project (or the same one opened again) forgets it all; an
+ * edit drops the blame no clip runs any more, the forms of pages no clip runs, and the fresh tries of clips that are
+ * gone.
+ */
+function prune(): void {
+  const st = useStudio.getState()
+  const clips = liveClips()
+  let changed = false
+  if (blamed !== null) {
+    const still = [...clips.values()].some((pages) => pages.length > 0 && pageSet(pages, st.effectVersions) === blamed)
+    if (!still) {
+      blamed = null
+      changed = true
+    }
+  }
+  const paths = new Set<string>([...clips.values()].flatMap((pages) => pages.map((p) => p.effect)))
+  for (const k of [...forms.keys()]) if (!paths.has(k)) forms.delete(k)
+  for (const k of [...retried.keys()]) if (!clips.has(k)) retried.delete(k)
+  if (changed) tell()
+}
+useStudio.subscribe((s, p) => {
+  if (s.dir !== p.dir) forgetHosts()
+  else if (s.sequences !== p.sequences || s.effectVersions !== p.effectVersions) prune()
+})
 
 /**
  * The item ids whose effect hosts are mounted: the clips under the playhead first, then those on standby (nearest
@@ -241,7 +285,7 @@ function readCards(key: string): CardsRead {
 /**
  * The open project's effect cards by path, read once for every frame and again when an effect changes. `cards` are the
  * last read (`fresh` when read for the effects as they are now: after a change they are stale until read again);
- * `error` when the last read failed (it is read again with a back-off).
+ * `error` from a failed read until a read succeeds (it is read again with a back-off).
  */
 export function useEffectCards(): { cards: Cards | null; fresh: boolean; error: string | null } {
   const dir = useStudio((s) => s.dir)
@@ -262,7 +306,8 @@ export function useEffectCards(): { cards: Cards | null; fresh: boolean; error: 
       live = false
     }
   }, [key])
-  return { cards: got.cards, fresh: got.key === key && got.error === null && got.cards !== null, error: got.key === key ? got.error : null }
+  // A failed read is said until a read succeeds (the tries between do not turn it back into "loading").
+  return { cards: got.cards, fresh: got.key === key && got.error === null && got.cards !== null, error: got.error }
 }
 
 // ---- the frame ----------------------------------------------------------------------------------------------------
@@ -290,7 +335,7 @@ export type EffectFrameProps = {
 }
 
 /** A badge over the stage: in the shared list when there is one. */
-function Badge({ text, title, busy, z, into }: { text: string; title?: string; busy?: boolean; z: number; into?: HTMLElement | null }) {
+export function Badge({ text, title, busy, z, into }: { text: string; title?: string; busy?: boolean; z: number; into?: HTMLElement | null }) {
   const el: ReactNode = (
     <span className={busy ? 'mask-badge sweep' : 'mask-badge'} role="status" title={title} style={into ? undefined : { zIndex: z }}>
       {text}
@@ -313,19 +358,16 @@ export function EffectFrame(props: EffectFrameProps) {
   useEffectHostState()
   const pages = layer.pages ?? []
   // The set of pages it runs, as the blame names it.
-  const set = JSON.stringify(pages.map((p) => effectPageUrl(p.effect, mt, versions[p.effect])))
-  useEffect(() => noteSet(layer.itemId, set), [layer.itemId, set])
-  const isBlamed = blamed?.set === set
+  const set = pageSet(pages, versions)
+  const isBlamed = blamed === set
   const [attempt, setAttempt] = useState(0)
-  const onHung = useCallback(
-    (loaded: boolean, hungSet: string) => {
-      // Only a host that loaded and then stopped answering is the frozen one; one that never loaded came into a
-      // process that was frozen already.
-      if (loaded) blame(hungSet, layer.itemId)
-      restartHosts()
-    },
-    [layer.itemId],
-  )
+  const onHung = useCallback((loaded: boolean, hungSet: string) => {
+    // Only a host that loaded and then stopped answering is the frozen one; one that never loaded came into a process
+    // that was frozen already.
+    if (loaded) blame(hungSet)
+    restartHosts()
+  }, [])
+  /** The config of the host it runs now, if one runs: kept while the effects' headers are read again. */
   const last = useRef<{ init: HostInit; key: string } | null>(null)
   const source = layer.effectSource ?? { kind: 'bitmap' as const }
   // The asset's own proxy loads under its made height, as the clip's element does: a proxy made again is a new URL.
@@ -337,8 +379,15 @@ export function EffectFrame(props: EffectFrameProps) {
   })
   const badge = (text: string, title?: string, busy?: boolean) =>
     props.hidden ? null : <Badge text={text} title={title} busy={busy} z={layer.z} into={props.badges} />
-  if (isBlamed) return badge(m.preview.effectsUnavailable, m.preview.effectHung)
-  if (down) return badge(m.preview.loadingEffect, undefined, true)
+  // Down (blamed, or every host down for a restart): nothing runs, so nothing old may come back once it is up again.
+  if (isBlamed) {
+    last.current = null
+    return badge(m.preview.effectsUnavailable, m.preview.effectHung)
+  }
+  if (down) {
+    last.current = null
+    return badge(m.preview.loadingEffect, undefined, true)
+  }
 
   let init: HostInit
   let key: string
@@ -358,19 +407,25 @@ export function EffectFrame(props: EffectFrameProps) {
     key = JSON.stringify([init.config.w, init.config.h, fps, init.config.input, init.config.effects, !!layer.graded, sourceUrl])
     last.current = { init, key }
   } else if (last.current) {
-    // The headers are being read again (an effect changed): the host runs what it ran until they are.
+    // The headers are being read again (an effect changed): the host that runs keeps what it ran until they are; a
+    // failed read says so meanwhile.
     ;({ init, key } = last.current)
   } else if (cardsError) {
     return badge(m.preview.effectsNotRead, cardsError)
   } else return badge(m.preview.loadingEffect, undefined, true)
-  const formKeys = pages.map((p) => formKey(p.effect, versions[p.effect]))
+  const formPages = pages.map((p) => ({ path: p.effect, version: versions[p.effect] ?? '' }))
   const onFailed = () => {
     // Failed as a whole and drew nothing since: one fresh try for what it runs.
-    if (retried.has(key)) return
-    retried.add(key)
+    if (retried.get(layer.itemId) === key) return
+    retried.set(layer.itemId, key)
     setAttempt((a) => a + 1)
   }
-  return <HostFrame key={`${key}#${restarts}#${attempt}`} {...props} init={init} set={set} titles={titles} formKeys={formKeys} onHung={onHung} onFailed={onFailed} />
+  return (
+    <>
+      <HostFrame key={`${key}#${restarts}#${attempt}`} {...props} init={init} set={set} titles={titles} formPages={formPages} onHung={onHung} onFailed={onFailed} />
+      {cardsError && !cardsFresh && badge(m.preview.effectsNotRead, cardsError)}
+    </>
+  )
 }
 
 type Clock = { t: number; wall: number; rate: number; paused: boolean }
@@ -384,7 +439,7 @@ function HostFrame({
   init,
   set,
   titles,
-  formKeys,
+  formPages,
   layer,
   mt,
   W,
@@ -398,7 +453,7 @@ function HostFrame({
   onHung,
   onFailed,
   badges,
-}: EffectFrameProps & { init: HostInit; set: string; titles: string[]; formKeys: string[]; onHung: (loaded: boolean, set: string) => void; onFailed: () => void }) {
+}: EffectFrameProps & { init: HostInit; set: string; titles: string[]; formPages: { path: string; version: string }[]; onHung: (loaded: boolean, set: string) => void; onFailed: () => void }) {
   const m = useT()
   const ref = useRef<HTMLIFrameElement>(null)
   const ready = useRef(false)
@@ -417,6 +472,8 @@ function HostFrame({
   /** When the oldest message the host must answer and has not was posted (Date.now()), or null. */
   const unanswered = useRef<number | null>(null)
   const hangTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Something it must answer is unanswered (kept while the window is hidden and the clock stopped). */
+  const owes = useRef(false)
   /** Its document loaded (a host that never does was put into a frozen process). */
   const loaded = useRef(false)
   /** It failed as a whole and has drawn nothing since: it answers nothing more, so nothing is waited for. */
@@ -433,15 +490,24 @@ function HostFrame({
     if (inflight.current) clearTimeout(inflight.current)
     inflight.current = null
   }
+  /** The hang clock stops (the host owes what it owed). */
   const disarm = () => {
     unanswered.current = null
     if (hangTimer.current) clearTimeout(hangTimer.current)
     hangTimer.current = null
   }
-  /** A message the host must answer went: unless an older one still waits, the host has HOST_HANG_MS to answer it.
-   *  Not while the window is hidden (its frames stop), nor for a host that failed as a whole. */
+  /** The host answered: it owes nothing now. */
+  const answered = () => {
+    owes.current = false
+    disarm()
+  }
+  /** A message the host must answer went (or is still owed): unless the clock already runs, the host has HOST_HANG_MS
+   *  to answer. The clock does not run while the window is hidden (its frames stop); shown again, it starts afresh for
+   *  what is still owed. Never for a host that failed as a whole. */
   const owed = () => {
-    if (unanswered.current !== null || !shownNow() || broken.current || !alive.current) return
+    if (broken.current || !alive.current) return
+    owes.current = true
+    if (unanswered.current !== null || !shownNow()) return
     unanswered.current = Date.now()
     const check = () => {
       hangTimer.current = null
@@ -583,16 +649,18 @@ function HostFrame({
       if (!win || e.source !== win) return
       const d = e.data as HostToStudio | null
       if (!d || typeof d !== 'object') return
-      disarm()
+      answered()
       if (d.type === 'ovs:host-ready') {
         ready.current = true
         // What each page turned out to be: the context budget counts the free-form ones.
         if (Array.isArray(d.forms)) {
           let changed = false
           d.forms.forEach((f, i) => {
-            const k = formKeys[i]
-            if (k !== undefined && typeof f === 'string' && f !== 'pending' && forms.get(k) !== f) {
-              forms.set(k, f)
+            const page = formPages[i]
+            const had = page ? forms.get(page.path) : undefined
+            // One version per page: a page written again replaces what its old version was.
+            if (page && typeof f === 'string' && f !== 'pending' && (had?.version !== page.version || had.form !== f)) {
+              forms.set(page.path, { version: page.version, form: f })
               changed = true
             }
           })
@@ -643,7 +711,7 @@ function HostFrame({
   useEffect(() => {
     const onVis = () => {
       if (!shownNow()) disarm()
-      else if (!ready.current) owed()
+      else if (owes.current) owed()
     }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
@@ -701,7 +769,7 @@ function HostFrame({
               pic.current.sent = -1
               settle()
               // Loaded: the clock for an answer starts again with the config.
-              disarm()
+              answered()
               owed()
               ref.current?.contentWindow?.postMessage(init, '*')
             }}

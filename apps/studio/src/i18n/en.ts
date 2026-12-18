@@ -1607,6 +1607,8 @@ export const en = {
     effectsUnavailable: 'Effects cannot be shown here',
     /** The project's effects could not be read (their settings): it is tried again; the message is the tooltip. */
     effectsNotRead: 'Could not read the effects; trying again',
+    /** A clip on screen whose effects do not fit the preview's WebGL budget: it shows its plain picture. */
+    effectsOverBudget: 'Too many effects to preview here',
     /** Why (the badge's tooltip) when the effect host stopped answering: a page that never finishes a frame. */
     effectHung: 'The effects stopped answering: one of them may never finish drawing a frame.',
     play: 'Play',

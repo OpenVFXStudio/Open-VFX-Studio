@@ -11,7 +11,7 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
+import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
@@ -445,12 +445,14 @@ export function Preview() {
   const fxState = useEffectHostState()
   const effectVersions = useStudio((s) => s.effectVersions)
   const [badges, setBadges] = useState<HTMLDivElement | null>(null)
-  const effects = useMemo(() => {
+  const { effects, overBudget } = useMemo(() => {
     const pagesOf = new Map([...onScreenFx, ...standbyFx].map((l) => [l.itemId, l.pages ?? []] as const))
     const ids = pickEffectHosts(onScreenFx.map((l) => l.itemId), standbyFx.map((l) => l.itemId), (id) => effectContexts(pagesOf.get(id) ?? [], effectVersions))
     const on = onScreenFx.filter((l) => ids.includes(l.itemId)).map((l) => ({ l, hidden: false }))
     const off = standbyFx.filter((l) => ids.includes(l.itemId) && !on.some((o) => o.l.itemId === l.itemId)).map((l) => ({ l, hidden: true }))
-    return [...on, ...off].sort((a, b) => (a.l.itemId < b.l.itemId ? -1 : a.l.itemId > b.l.itemId ? 1 : 0))
+    // Clips on screen left out by the budget show their plain picture, and say why.
+    const overBudget = onScreenFx.filter((l) => !ids.includes(l.itemId))
+    return { effects: [...on, ...off].sort((a, b) => (a.l.itemId < b.l.itemId ? -1 : a.l.itemId > b.l.itemId ? 1 : 0)), overBudget }
     // fxState: the page forms learnt change the budget.
   }, [onScreenFx, standbyFx, effectVersions, fxState])
   const [fxEls, setFxEls] = useState<Record<string, HTMLVideoElement | HTMLImageElement>>({})
@@ -597,6 +599,9 @@ export function Preview() {
             ))}
           {/* The effect frames' badges, one list so several clips' badges never cover each other. */}
           <div ref={setBadges} className="effect-badges" />
+          {overBudget.map((l) => (
+            <Badge key={`budget:${l.itemId}`} text={m.preview.effectsOverBudget} z={l.z} into={badges} />
+          ))}
           <Overlay />
           <FoundBox />
           {!editing && <BlurEditor />}

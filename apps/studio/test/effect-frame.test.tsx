@@ -3,7 +3,7 @@
 // its answers are posted to the studio's window with the iframe's window as their source.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { CARDS_RETRY_MS, EffectFrame, effectContexts, HOST_HANG_MS, HOST_RESTART_MS, HOST_RETRY_MS, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
+import { CARDS_RETRY_MS, EffectFrame, effectContexts, effectHostMemory, HOST_HANG_MS, HOST_RESTART_MS, HOST_RETRY_MS, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, videoClocks, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { EFFECT_COALESCE_MS, useStudio } from '../src/store'
@@ -54,7 +54,20 @@ function paged(effects: string[], edit: (c: any) => void = () => undefined, id =
   clip.effects = effects.map((effect, i) => ({ id: `fx${i}`, effect, on: true, settings: i === 0 ? { amount: 0.25 } : {} }))
   edit(clip)
   track.items[at] = clip
+  // The open project holds these clips (what the frames' shared state is kept to).
+  useStudio.setState({ sequences: seqs, currentSequence: f.seqId })
   return { project: structuredClone(f.project), sequences: seqs, currentSequence: f.seqId }
+}
+/** clipA and clipB both on `effects/x.html`, and clipC (a copy of clipB playing asset a, on its own track) on `effects/물결`. */
+function threeClips(): LayerSource {
+  const s = paged(['effects/x.html'])
+  const seq = s.sequences.get(s.currentSequence!)!
+  const b = seq.tracks[1]!.items[0] as any
+  b.effects = [{ id: 'fxb', effect: 'effects/x.html', on: true, settings: {} }]
+  const c = { ...structuredClone(b), id: 'clipC', asset: 'a', effects: [{ id: 'fxc', effect: 'effects/물결', on: true, settings: {} }] }
+  seq.tracks.push({ ...seq.tracks[1]!, id: 'tc', items: [c] })
+  useStudio.setState({ sequences: new Map(s.sequences) })
+  return s
 }
 const layerOf = (s: LayerSource, frame: number, id = 'clipA') => layersAt(frame, s).find((l) => l.itemId === id && (l.type === 'video' || l.type === 'image')) as Paged
 
@@ -347,13 +360,13 @@ describe('the effect frame', () => {
 
   it('every host running the frozen set goes down with it; a frozen host while that set is down takes the blame over', async () => {
     const props = { mt: 'tok en', W: 1920, H: 1080, stageW: 960, fps: 30, rate: 0 }
-    const a = paged(['effects/x.html'])
-    const b = paged(['effects/x.html'], undefined, 'clipB')
-    const c = paged(['effects/물결'], (clip) => (clip.id = 'clipC'))
+    const a = threeClips()
+    const b = a
+    const c = a
     const r = render(
       <>
-        <EffectFrame {...props} layer={layerOf(a, 10)} />
-        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} />
+        <EffectFrame {...props} layer={layerOf(a, 110)} key="a" />
+        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} key="b" />
       </>,
     )
     const [a0, b0] = await waitFor(() => {
@@ -374,9 +387,9 @@ describe('the effect frame', () => {
     // Another clip freezes while that set is down: the blame moves to its pages, and the first set comes back.
     r.rerender(
       <>
-        <EffectFrame {...props} layer={layerOf(a, 10)} />
-        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} />
-        <EffectFrame {...props} layer={layerOf(c, 10, 'clipC')} key="c" />
+        <EffectFrame {...props} layer={layerOf(a, 110)} key="a" />
+        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} key="b" />
+        <EffectFrame {...props} layer={layerOf(c, 110, 'clipC')} key="c" />
       </>,
     )
     await act(async () => {
@@ -536,7 +549,7 @@ describe('the effect frame', () => {
     const r = render(
       <>
         <EffectFrame {...props} layer={layerOf(s, 10)} />
-        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} />
+        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} key="b" />
       </>,
     )
     const [a0, b0] = await waitFor(() => {
@@ -601,6 +614,189 @@ describe('the effect frame', () => {
     vi.spyOn(next.contentWindow!, 'postMessage').mockImplementation(((d: unknown) => posted.push(d)) as any)
     act(() => next.dispatchEvent(new Event('load')))
     expect(posted[0].config.effects[0].url).toContain('effects/x.html?effect=1&v=v2')
+  })
+})
+
+describe('fix round 2: what the frames share stays with the project', () => {
+  const props = { mt: 'tok en', W: 1920, H: 1080, stageW: 960, fps: 30, rate: 0 }
+  /** Mounts clipA on effects/x.html and lets its host freeze (it loaded, never answered a frame). */
+  async function frozen(s = paged(['effects/x.html'])) {
+    const r = await mount(layerOf(s, 10))
+    vi.useFakeTimers()
+    act(() => r.frame.dispatchEvent(new Event('load')))
+    answer(r.frame, { type: 'ovs:host-ready' })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    expect(r.container.querySelector('iframe')).toBeNull()
+    expect(effectHostMemory().blamed).not.toBeNull()
+    return { ...r, s }
+  }
+  const settleReads = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+  }
+
+  it('a blame in one project never holds a same-named page in another, nor the same project opened again', async () => {
+    const { container, rerender, s } = await frozen()
+    act(() => useStudio.setState({ dir: 'C:/b' }))
+    await settleReads()
+    rerender({ layer: layerOf(s, 11) })
+    expect(container.querySelector('iframe')).toBeTruthy()
+    expect(effectHostMemory()).toEqual({ blamed: null, forms: [], retried: [] })
+    cleanup()
+    // Back in the first project, blamed again; closed and opened again: it runs.
+    useStudio.setState({ dir: 'C:/p' })
+    vi.useRealTimers()
+    const again = await frozen()
+    act(() => useStudio.setState({ dir: null }))
+    act(() => useStudio.setState({ dir: 'C:/p' }))
+    await settleReads()
+    again.rerender({ layer: layerOf(again.s, 11) })
+    expect(again.container.querySelector('iframe')).toBeTruthy()
+  })
+
+  it('turning off the culprit\'s effect leaves the other clips on the looping set down', async () => {
+    const s = threeClips()
+    const r = render(
+      <>
+        <EffectFrame {...props} layer={layerOf(s, 110)} key="a" />
+        <EffectFrame {...props} layer={layerOf(s, 110, 'clipB')} key="b" />
+      </>,
+    )
+    const [a0] = await waitFor(() => {
+      const f = [...r.container.querySelectorAll('iframe')]
+      expect(f).toHaveLength(2)
+      return f
+    })
+    vi.useFakeTimers()
+    act(() => a0!.dispatchEvent(new Event('load')))
+    answer(a0!, { type: 'ovs:host-ready' })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    expect(r.container.querySelectorAll('iframe')).toHaveLength(0)
+    // clipA (the one that froze) turns its effect off; clipB still runs the looping page.
+    const seqs = structuredClone(s.sequences)
+    ;(seqs.get(s.currentSequence!)!.tracks[0]!.items[0] as any).effects[0].on = false
+    act(() => useStudio.setState({ sequences: seqs }))
+    const off = { ...s, sequences: seqs }
+    r.rerender(
+      <>
+        <EffectFrame {...props} layer={layerOf(off, 110)} key="a" />
+        <EffectFrame {...props} layer={layerOf(off, 110, 'clipB')} key="b" />
+      </>,
+    )
+    await settleReads()
+    expect(effectHostMemory().blamed).not.toBeNull()
+    expect(r.container.querySelector('[data-testid="effect-clipB"]')).toBeNull()
+    expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(1)
+  })
+
+  it('a failed read after a header change says so over the running host, and keeps saying it between tries', async () => {
+    const { frame, container, getByText } = await mount(layerOf(paged(['effects/x.html']), 10))
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    answer(frame, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1, h: 1 } })
+    // Each read takes a moment to fail, as a real one does: the time between tries shows.
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url) !== '/api/effects') return new Response('{}', { status: 200 })
+      await new Promise((r) => setTimeout(r, 200))
+      return new Response(JSON.stringify({ error: { code: 'Internal', message: 'disk said no' } }), { status: 500 })
+    })
+    act(() => useStudio.getState().handleEvent({ type: 'effect', path: 'effects/x.html', version: 'v2' }))
+    await waitFor(() => expect(getByText(en.preview.effectsNotRead).getAttribute('title')).toContain('disk said no'))
+    // The host that ran keeps running what it ran.
+    expect(container.querySelector('iframe')).toBe(frame)
+    // Across the next try (it fails too): never "loading" in between.
+    const seen = new Set<string>()
+    const t0 = Date.now()
+    while (Date.now() - t0 < CARDS_RETRY_MS[0]! + 500) {
+      // Every look: the one badge, saying the read failed.
+      seen.add(JSON.stringify([...container.querySelectorAll('.mask-badge')].map((b) => b.textContent)))
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    expect(seen).toEqual(new Set([JSON.stringify([en.preview.effectsNotRead])]))
+  })
+
+  it('a host cleared of blame waits for the new headers, never the old page', async () => {
+    const { container } = await frozen()
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url) === '/api/effects') {
+        await held
+        return new Response(JSON.stringify({ builtin: [], kept: [], project: CARDS }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    // The page is written again: its set changes, the blame goes; the old page must not come back meanwhile.
+    await changeEffect('effects/x.html', 'fixed')
+    expect(container.querySelector('iframe')).toBeNull()
+    release()
+    await settleReads()
+    const f = container.querySelector('iframe')!
+    const posted: any[] = []
+    vi.spyOn(f.contentWindow!, 'postMessage').mockImplementation(((d: unknown) => posted.push(d)) as any)
+    act(() => f.dispatchEvent(new Event('load')))
+    expect(posted[0].config.effects[0].url).toContain('&v=fixed')
+  })
+
+  it('page forms keep one version per page, and what clips that are gone left is dropped', async () => {
+    const s = paged(['effects/x.html'])
+    const page = { id: 'p', effect: 'effects/x.html' as const, on: true, settings: {} }
+    const { frame } = await mount(layerOf(s, 10))
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready', forms: ['shader'] })
+    expect(effectContexts([page], {})).toBe(1)
+    // Version 2 of the page is free-form: the old version's form goes.
+    act(() => useStudio.setState({ effectVersions: { 'effects/x.html': 'v2' } }))
+    await waitFor(() => expect(container2()).toBeTruthy())
+    const f2 = container2()!
+    act(() => f2.dispatchEvent(new Event('load')))
+    answer(f2, { type: 'ovs:host-ready', forms: ['free'] })
+    expect(effectHostMemory().forms).toEqual(['effects/x.html'])
+    expect(effectContexts([page], {})).toBe(2)
+    expect(effectContexts([page], { 'effects/x.html': 'v2' })).toBe(2)
+    // The clip goes from the project: its page's form goes with it.
+    const seqs = structuredClone(s.sequences)
+    seqs.get(s.currentSequence!)!.tracks[0]!.items = []
+    act(() => useStudio.setState({ sequences: seqs }))
+    expect(effectHostMemory().forms).toEqual([])
+    function container2() {
+      const f = document.querySelector('iframe')
+      return f && f !== frame ? f : null
+    }
+  })
+
+  it('a fresh try is kept per clip and dropped when the clip goes', async () => {
+    const s = paged(['effects/x.html'])
+    const { frame, container } = await mount(layerOf(s, 10))
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    answer(frame, { type: 'ovs:host-error', effect: null, message: 'no WebGL' })
+    act(() => vi.advanceTimersByTime(HOST_RETRY_MS + 10))
+    expect(container.querySelector('iframe')).not.toBe(frame)
+    expect(effectHostMemory().retried).toEqual(['clipA'])
+    const seqs = structuredClone(s.sequences)
+    seqs.get(s.currentSequence!)!.tracks[0]!.items = []
+    act(() => useStudio.setState({ sequences: seqs }))
+    expect(effectHostMemory().retried).toEqual([])
+  })
+
+  it('hidden, then shown again: what the host still owes starts its clock again', async () => {
+    const { frame, container } = await mount(layerOf(paged(['effects/x.html']), 10))
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' }) // then it is sent frame 10 and never answers
+    let state = 'hidden'
+    const vis = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state as DocumentVisibilityState)
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS * 2))
+    expect(container.querySelector('iframe')).toBe(frame)
+    state = 'visible'
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 10))
+    expect(container.querySelector('iframe')).toBeNull()
+    vis.mockRestore()
   })
 })
 
@@ -696,6 +892,23 @@ describe('the context budget', () => {
   })
 })
 
+describe('fix round 2: the budget says what it leaves out', () => {
+  it('a clip on screen left out for the WebGL budget says so', async () => {
+    const f = buildFixture()
+    const seq = structuredClone(f.sequences.get(f.seqId)!)
+    seq.tracks = Array.from({ length: 7 }, (_, i) => ({
+      id: `t${i}`, kind: 'video', name: `V${i}`, muted: false,
+      items: [{ id: `c${i}`, type: 'clip', start: 0, version: 1, asset: 'a', in: 0, out: 30, volumeDb: 0, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }, effects: [{ id: 'fx', effect: 'effects/x.html', on: true, settings: {} }] }],
+    })) as any
+    useStudio.setState({ project: f.project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id, playhead: 5, comments: [], selection: [] })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(MAX_EFFECT_HOSTS))
+    const list = container.querySelector('.effect-badges')!
+    await waitFor(() => expect([...list.querySelectorAll('.mask-badge')].map((b) => b.textContent)).toContain(en.preview.effectsOverBudget))
+    expect([...list.querySelectorAll('.mask-badge')].filter((b) => b.textContent === en.preview.effectsOverBudget)).toHaveLength(1)
+  })
+})
+
 describe('words', () => {
   it('the effect frame has its words in English and Korean', () => {
     expect(en.preview.loadingEffect).toBeTruthy()
@@ -705,5 +918,6 @@ describe('words', () => {
     expect(ko.preview.effectFailed('글로우')).toContain('글로우')
     expect(ko.preview.effectsUnavailable).not.toBe(en.preview.effectsUnavailable)
     expect(ko.preview.effectHung).not.toBe(en.preview.effectHung)
+    expect(ko.preview.effectsOverBudget).not.toBe(en.preview.effectsOverBudget)
   })
 })
