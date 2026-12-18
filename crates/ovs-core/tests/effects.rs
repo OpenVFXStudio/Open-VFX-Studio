@@ -316,6 +316,72 @@ async fn a_kept_effect_is_used_in_another_project_with_the_same_bytes() {
     assert_eq!(r.status, 404, "{}", r.text());
 }
 
+fn enc(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+/// A Korean title keeps its letters in the kept effect's id (never a bare `effect`), and that id works everywhere:
+/// the catalog, `use` (the copy is `effects/<id>.html`), the source, removal. An id kept before (ASCII) still
+/// resolves.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_korean_title_names_its_kept_effect() {
+    let fx = Fx::boot().await;
+    let _a = fx.project().await;
+    assert_eq!(fx.write("glow ko", &page("네온 글로우")).await.status, 200);
+    assert_eq!(fx.write("other ko", &page("글리치!")).await.status, 200);
+    let k = fx.keep("effects/glow ko.html", agent()).await;
+    assert_eq!(k["id"], "네온-글로우");
+    assert_eq!(k["use"], "kept:네온-글로우");
+    assert_eq!(
+        fx.keep("effects/other ko.html", agent()).await["id"],
+        "글리치"
+    );
+    // A kept effect from before, with an ASCII id, still resolves.
+    let old = fx.effects_dir().join("effect");
+    std::fs::create_dir_all(old.join("page")).unwrap();
+    std::fs::write(old.join("page").join("index.html"), page("효과")).unwrap();
+    std::fs::write(
+        old.join("effect.json"),
+        json!({"id": "effect", "title": "효과", "from": "effects/효과.html", "keptAt": 1, "single": true})
+            .to_string(),
+    )
+    .unwrap();
+
+    let b = fx.project().await;
+    let c = fx.catalog().await;
+    assert_eq!(named(&c["kept"], "네온-글로우")["title"], "네온 글로우");
+    assert_eq!(named(&c["kept"], "effect")["title"], "효과");
+    let u = fx.use_effect("kept:네온-글로우").await;
+    assert_eq!(u["path"], "effects/네온-글로우.html");
+    assert_eq!(
+        std::fs::read_to_string(b.join("effects").join("네온-글로우.html")).unwrap(),
+        page("네온 글로우")
+    );
+    assert_eq!(
+        fx.use_effect("kept:effect").await["path"],
+        "effects/effect.html"
+    );
+    let s = fx
+        .core
+        .get(&format!(
+            "/api/effects/source?use={}",
+            enc("kept:네온-글로우")
+        ))
+        .await;
+    assert_eq!(s.status, 200, "{}", s.text());
+    assert_eq!(s.json()["source"], page("네온 글로우"));
+    let r = fx
+        .core
+        .api(
+            "DELETE",
+            &format!("/api/effects/kept/{}", enc("네온-글로우")),
+            Some(json!({ "actor": human() })),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!fx.effects_dir().join("네온-글로우").exists());
+}
+
 /// The project card named `name` in the catalog now.
 async fn project_card(fx: &Fx, name: &str) -> Value {
     named(&fx.catalog().await["project"], name).clone()

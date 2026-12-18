@@ -3,7 +3,7 @@
 //! kept as `page/index.html`, a folder effect as the folder's files). No versions or pins: using one copies it into
 //! the project ([`super::catalog::use_in`]).
 //!
-//! Ids are slugs of the title (`-2`, `-3`… when taken). A kept effect is made in `<home>/effects/.partial/<uuid>` and
+//! Ids are slugs of the title in any script (`네온-글로우`; `-2`, `-3`… when taken). A kept effect is made in `<home>/effects/.partial/<uuid>` and
 //! moved into place in one rename; a removal moves the folder out of the list first. Keeps and removals take one lock,
 //! so two never pick the same id. A removed id is kept in `<home>/effects/.retired` and never given again. Keeping the
 //! same bytes again answers the effect kept already.
@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 
 use super::catalog::{Entry, INDEX, copy_into, same_content};
 use crate::errors::{ApiError, ApiResult};
-use crate::looks::store::valid_id;
 
 const PARTIAL: &str = ".partial";
 const RETIRED: &str = ".retired";
@@ -44,9 +43,43 @@ pub fn kept_dir(home: &Path) -> PathBuf {
     home.join("effects")
 }
 
-/// A kept effect's id from its title; `effect` when nothing is left.
+/// The longest slug, in characters.
+const MAX_ID: usize = 48;
+
+/// A kept effect's id from its title: its letters and digits in lower case, in any script (Windows takes them in file
+/// names, and the id becomes the project file `effects/<id>.html` a clip names), every other run one `-`; `effect` when
+/// nothing is left, `<id>-effect` for a Windows device name.
 pub fn slug(title: &str) -> String {
-    crate::looks::store::slug_with(title, "effect")
+    let mut out = String::new();
+    for c in title.to_lowercase().chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out: String = out.trim_end_matches('-').chars().take(MAX_ID).collect();
+    let out = out.trim_end_matches('-').to_string();
+    if out.is_empty() {
+        "effect".into()
+    } else if ovs_project::schema::is_device_name(&out) {
+        format!("{out}-effect")
+    } else {
+        out
+    }
+}
+
+/// A kept effect's id this build could have made (a [`slug`], possibly with `-<n>`): ASCII ids kept before Unicode
+/// letters were taken are ones too.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.chars().count() <= MAX_ID + 8
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+        && id
+            .chars()
+            .all(|c| c == '-' || (c.is_alphanumeric() && !c.is_uppercase()))
+        && !ovs_project::schema::is_device_name(id)
 }
 
 /// The folder of kept effect `id`, when it is a folder (never a link to one).
@@ -233,6 +266,28 @@ mod tests {
     #[test]
     fn slugs() {
         assert_eq!(slug("Neon Glitch"), "neon-glitch");
-        assert_eq!(slug("글리치"), "effect");
+        assert_eq!(slug("글리치"), "글리치");
+        assert_eq!(slug("네온 글로우!"), "네온-글로우");
+        assert_eq!(slug("Ünïcode Glow"), "ünïcode-glow");
+        assert_eq!(slug("!!! / ..."), "effect");
+        assert_eq!(slug("CON"), "con-effect");
+        assert_eq!(slug(&"가".repeat(60)).chars().count(), MAX_ID);
+        for id in ["neon-glitch", "effect-2", "글리치", "네온-글로우-3"] {
+            assert!(valid_id(id), "{id}");
+        }
+        for id in [
+            "",
+            "-a",
+            "a-",
+            "A",
+            "a/b",
+            "a.b",
+            "..",
+            "a b",
+            "nul",
+            "글리치\\x",
+        ] {
+            assert!(!valid_id(id), "{id}");
+        }
     }
 }
