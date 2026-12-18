@@ -3574,7 +3574,10 @@ async fn letterboxed_effect_spans_land_on_every_frame() {
                 .map(|f| ((block(f, 152, 82) - 10.0) / 6.0).round() as i64)
                 .collect();
             let want: Vec<i64> = (0..30).collect();
-            assert_eq!(got, want, "{fps} fps, {chunk} s chunks: source frame shown at each output frame");
+            assert_eq!(
+                got, want,
+                "{fps} fps, {chunk} s chunks: source frame shown at each output frame"
+            );
         }
     }
 }
