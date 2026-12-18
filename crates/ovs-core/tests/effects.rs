@@ -664,10 +664,28 @@ fn leftovers(dir: &std::path::Path) -> (PathBuf, PathBuf) {
         .unwrap()
         .set_modified(old)
         .unwrap();
-    std::fs::File::open(fx.join(".pump-old"))
-        .and_then(|f| f.set_modified(old))
-        .ok();
+    age_dir(&fx.join(".pump-old"), old);
     (part, fx.join(".pump-old"))
+}
+
+/// Sets a folder's modification time (Windows opens a folder only with backup semantics, to write its attributes).
+fn age_dir(dir: &std::path::Path, at: std::time::SystemTime) {
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_WRITE_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS
+        o.access_mode(0x100).custom_flags(0x0200_0000);
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(dir).unwrap().set_modified(at).unwrap();
+    let got = std::fs::metadata(dir).unwrap().modified().unwrap();
+    assert!(
+        got <= at + std::time::Duration::from_secs(1),
+        "{} not aged",
+        dir.display()
+    );
 }
 
 async fn until_gone(p: &std::path::Path) {
@@ -695,8 +713,9 @@ async fn the_effect_cache_is_pruned_on_open_and_after_a_render() {
         .await;
     assert_eq!(o.status, 200, "{}", o.text());
     until_gone(&part).await;
+    until_gone(&work).await;
 
-    let (part, _) = leftovers(&dir);
+    let (part, work) = leftovers(&dir);
     let r = fx
         .core
         .post(
@@ -720,11 +739,112 @@ async fn the_effect_cache_is_pruned_on_open_and_after_a_render() {
     };
     assert_eq!(j["state"], "done", "{j}");
     until_gone(&part).await;
-    let _ = work;
+    until_gone(&work).await;
     let spans = std::fs::read_dir(dir.join("cache").join("effects"))
         .unwrap()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .count();
     assert_eq!(spans, 1, "the render's span stays");
+}
+
+/// `GET /api/frame` of a reversed clip and of a ramp with the vignette in a fresh project (no render has made the
+/// reversed intermediate): the corners are darker than the same frames without the effect, the middle the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn effects_frame_of_a_reversed_and_a_ramped_clip() {
+    let ffmpeg = ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let fx = Fx::boot().await;
+    let dir = fx.project().await;
+    let vignette = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../playbooks/effects/vignette.html"),
+    )
+    .unwrap();
+    let w = fx.write("effects/비네트 vignette.html", &vignette).await;
+    assert_eq!(w.status, 200, "{}", w.text());
+    let video = dir.join("단계 levels.mp4");
+    let ok = std::process::Command::new(&ffmpeg)
+        .args(["-nostdin", "-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+        .arg("color=black:s=320x180:r=30,format=gray,geq=lum=40+N*3")
+        .args([
+            "-frames:v",
+            "60",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "2",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&video)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let imp = fx
+        .core
+        .post("/api/import", json!({ "paths": [video] }))
+        .await;
+    assert_eq!(imp.status, 200, "{}", imp.text());
+    let asset = imp.json()["assets"][0]["id"].as_str().unwrap().to_string();
+    let p = fx.core.get("/api/project").await.json();
+    let seq = p["project"]["mainSequence"].as_str().unwrap().to_string();
+    let s = fx.core.get(&format!("/api/sequence/{seq}")).await.json();
+    let v1 = s["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "video")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = json!([{ "id": "v1", "effect": "effects/비네트 vignette.html", "on": true, "settings": { "amount": 0.9 } }]);
+    // Backwards over source 0..30 at 0 and at 100 (no effect); a 1x→0.5x ramp over 0..30 at 200 and 300.
+    let item = |id: &str, start: i64, ramp: bool, effects: Value| {
+        let mut c = json!({ "id": id, "type": "clip", "start": start, "asset": asset, "in": 0, "out": 30,
+            "volumeDb": 0, "transform": transform(), "effects": effects });
+        if ramp {
+            c["speed"] = json!({ "keys": [{ "f": 0, "v": 1 }, { "f": 30, "v": 0.5 }] });
+            c["speedFrom"] = json!(0);
+            c["duration"] = json!(45);
+        } else {
+            c["speed"] = json!(-1);
+            c["speedFrom"] = json!(30);
+            c["duration"] = json!(30);
+        }
+        json!({ "op": "addItem", "sequence": seq, "track": v1, "item": c })
+    };
+    let r = fx
+        .core
+        .post(
+            "/api/ops",
+            json!({ "actor": human(), "ops": [
+                item("rev", 0, false, page.clone()), item("rev-plain", 100, false, json!([])),
+                item("ramp", 200, true, page), item("ramp-plain", 300, true, json!([])),
+            ] }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let frame = |at: i64| {
+        let (core, seq) = (&fx.core, seq.clone());
+        async move {
+            let f = core
+                .get(&format!("/api/frame?sequence={seq}&at={at}&width=320"))
+                .await;
+            assert_eq!(f.status, 200, "frame {at}: {}", f.text());
+            f.body
+        }
+    };
+    for (with, without) in [(10, 110), (220, 320)] {
+        let (a, b) = (frame(with).await, frame(without).await);
+        let (ac, bc) = (png_pixel(&a, 2, 2), png_pixel(&b, 2, 2));
+        let (am, bm) = (png_pixel(&a, 160, 90), png_pixel(&b, 160, 90));
+        assert!(
+            ac[0] as i32 + 20 < bc[0] as i32,
+            "frame {with}: corner {ac:?} vs {bc:?}"
+        );
+        assert!(
+            (am[0] as i32 - bm[0] as i32).abs() <= 4,
+            "frame {with}: middle {am:?} vs {bm:?}"
+        );
+    }
 }

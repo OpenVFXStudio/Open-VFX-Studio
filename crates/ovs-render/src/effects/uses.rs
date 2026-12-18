@@ -127,37 +127,29 @@ pub(crate) async fn speed_file_paths(
         .assets
         .get(asset_id)
         .is_some_and(|a| a.alpha == Some(true));
-    let path = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
-    let clip = Reversed {
-        file: path(
-            crate::speed_media::reversed_path(
-                Path::new(file),
-                (c.r#in, c.out),
-                fps,
-                alpha,
-                project_dir,
-            )
-            .await?,
-        ),
-        end: c.out,
+    let (clip, mask) = crate::render_timeline::clip_reverses(
+        c,
+        file,
+        alpha,
+        l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
+    );
+    let made = |r: crate::render_timeline::ReverseJob| async move {
+        let p = crate::speed_media::reversed_path(
+            Path::new(&r.src),
+            r.range,
+            fps,
+            r.alpha,
+            project_dir,
+        )
+        .await?;
+        Ok::<_, RenderError>(Reversed {
+            file: p.to_string_lossy().into_owned(),
+            end: r.end,
+        })
     };
-    let mask = match l.mask.as_ref().and_then(|m| {
-        let w = m.window(fps);
-        w.within((c.r#in, c.out)).map(|(a, b)| (m, w, a, b))
-    }) {
-        Some((m, w, a, b)) => Some(Reversed {
-            file: path(
-                crate::speed_media::reversed_path(
-                    Path::new(&m.file),
-                    (a - w.from, b - w.from),
-                    fps,
-                    false,
-                    project_dir,
-                )
-                .await?,
-            ),
-            end: b,
-        }),
+    let clip = made(clip).await?;
+    let mask = match mask {
+        Some(m) => Some(made(m).await?),
         None => None,
     };
     Ok(Some(SpeedFiles { clip, mask }))

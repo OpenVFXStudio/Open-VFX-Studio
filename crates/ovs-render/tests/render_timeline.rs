@@ -3386,6 +3386,11 @@ async fn page_effects_render_from_their_cache() {
     assert_placed(&video2[20], &span[20], "frame 20 read from inside the span");
     let mid = block(&video2[20], 152, 82);
     assert!((mid - 100.0).abs() <= 3.0, "middle of frame 20: {mid}");
+    // The first render again: every chunk is resumed (reading a span's file marks it used, which must not count as a
+    // change).
+    let (r, _) = render_effects(&project_dir, &state, &seq_id, &out1, 1.0).await;
+    let o3 = r.unwrap();
+    assert_eq!(o3.resumed, o3.chunks, "{o3:?}");
     for k in [0, 14, 15, 29] {
         assert_placed(&video2[k], &span[k], &format!("frame {k}"));
     }
@@ -3442,4 +3447,71 @@ async fn a_failing_effect_fails_the_render_naming_it_and_its_frame() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// `state` with the vignette on `fx` and `rev` and `ramp`: a reversed clip (source 0..30) at 0 and a 1x→0.5x ramp
+/// (source 0..30) after it, both with the vignette, and the same project without the effect.
+fn speed_effect_states(state: &State, seq_id: &str) -> (State, State) {
+    let mut with = state.clone();
+    let seq = with.sequences.get_mut(seq_id).unwrap();
+    let page: ovs_project::ClipEffect = serde_json::from_value(serde_json::json!({
+        "id": "v1", "effect": "effects/비네트 vignette.html", "on": true, "settings": {"amount": 0.9}
+    }))
+    .unwrap();
+    let mut rev = speed_clip("rev", 0, "g", (0, 30), Keyed::Num(-1.0));
+    rev.effects = Some(vec![page.clone()]);
+    let mut ramped = speed_clip("ramp", 30, "g", (0, 30), ramp(1.0, 0.5, 30));
+    ramped.effects = Some(vec![page]);
+    seq.tracks[0].items = vec![Item::Clip(rev), Item::Clip(ramped)];
+    let mut without = with.clone();
+    for i in &mut without.sequences.get_mut(seq_id).unwrap().tracks[0].items {
+        if let Item::Clip(c) = i {
+            c.effects = None;
+        }
+    }
+    (with, without)
+}
+
+/// A reversed clip and a ramp with a page effect render in a fresh project (their spans read the reversed
+/// intermediate and the map as the plain render does: the middle of every frame, which the vignette leaves alone, is
+/// the plain render's), and an unchanged render of the same output resumes every chunk.
+#[tokio::test(flavor = "multi_thread")]
+async fn reversed_and_ramped_clips_render_through_their_effects() {
+    prerequisites().await;
+    effect_prerequisites();
+    let tmp = TempDir::new();
+    let video = level_video(&tmp).await;
+    let (project_dir, state, seq_id) = vignette_project(&tmp, &video);
+    let (with, without) = speed_effect_states(&state, &seq_id);
+
+    let out = tmp.0.join("speed 효과.mp4");
+    let (r, _) = render_effects(&project_dir, &with, &seq_id, &out, 1.0).await;
+    let o = r.unwrap();
+    assert!(o.effects_drawn >= 2, "{o:?}");
+    let (r, _) = render_effects(
+        &project_dir,
+        &without,
+        &seq_id,
+        &tmp.0.join("plain.mp4"),
+        1.0,
+    )
+    .await;
+    let plain = frames_of(&r.unwrap().out_file, "rgb24");
+    let fx = frames_of(&o.out_file, "rgb24");
+    assert_eq!(fx.len(), plain.len());
+    for (k, (a, b)) in fx.iter().zip(&plain).enumerate() {
+        let (ma, mb) = (block(a, 152, 82), block(b, 152, 82));
+        assert!(
+            (ma - mb).abs() <= 3.0,
+            "frame {k}: middle {ma} with the effect, {mb} without"
+        );
+    }
+    // The corners are darker through the effect.
+    assert!(block(&fx[10], 0, 0) + 20.0 < block(&plain[10], 0, 0));
+
+    // The same render again: every chunk is resumed, no span drawn.
+    let (r, _) = render_effects(&project_dir, &with, &seq_id, &out, 1.0).await;
+    let o2 = r.unwrap();
+    assert_eq!(o2.resumed, o2.chunks, "{o2:?}");
+    assert_eq!((o2.effects_drawn, o2.effect_pages_opened), (0, 0), "{o2:?}");
 }

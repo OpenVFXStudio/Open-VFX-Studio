@@ -136,6 +136,8 @@ pub struct Meter {
     scene_skipped: Vec<bool>,
     speed_skipped: Vec<bool>,
     effect_skipped: Vec<bool>,
+    /// Each effect span's done fraction, as last reported.
+    effect_done: Vec<f64>,
     chunk_skipped: Vec<bool>,
 }
 
@@ -145,6 +147,7 @@ impl Meter {
             scene_skipped: vec![false; work.scene_frames.len()],
             speed_skipped: vec![false; work.speed_frames.len() + work.sounds.len()],
             effect_skipped: vec![false; work.effect_frames.len()],
+            effect_done: vec![0.0; work.effect_frames.len()],
             chunk_skipped: vec![false; work.chunks.len()],
             work,
         }
@@ -280,15 +283,19 @@ impl Meter {
     }
 
     /// Effect span `k` (of [`RenderWork::effect_frames`]) at `frac` of its frames.
-    pub fn effect(&self, k: usize, frac: f64) -> Progress {
+    ///
+    /// Spans draw several at once and finish in any order: each one's done fraction is kept, and the stage's progress
+    /// is the work of every span times its fraction, so the bar never goes back when another span reports.
+    pub fn effect(&mut self, k: usize, frac: f64) -> Progress {
+        if let Some(d) = self.effect_done.get_mut(k) {
+            *d = d.max(frac.clamp(0.0, 1.0));
+        }
         let s = self.stage_secs();
         let before_stage = s[0] + s[1];
-        let before = before_stage + (0..k).map(|j| self.effect_at(j)).sum::<f64>();
-        let (frac, overall) = self.at(
-            2,
-            before_stage,
-            before + self.effect_at(k) * frac.clamp(0.0, 1.0),
-        );
+        let done: f64 = (0..self.effect_done.len())
+            .map(|j| self.effect_at(j) * self.effect_done[j])
+            .sum();
+        let (frac, overall) = self.at(2, before_stage, before_stage + done);
         Progress {
             stage: RenderStage::Effects,
             frac,
@@ -642,14 +649,50 @@ mod tests {
                 w[0]
             );
         }
-        let (a, b) = (m.effect(0, 0.25), m.effect(0, 0.5));
-        assert!(b.overall > a.overall && b.frac > a.frac, "{a:?} {b:?}");
-        assert_eq!(a.stage, RenderStage::Effects);
         // The cached span is no work; the drawn one (about 7 s) is most of this render.
         assert_eq!(m.effect(1, 0.0).overall, m.effect(1, 1.0).overall);
         assert!(
             (m.effect(0, 1.0).overall - m.stage(RenderStage::Effects, 1.0).overall).abs() < 1e-12
         );
         assert!(m.stage(RenderStage::Effects, 1.0).overall > 0.5);
+        let mut fresh = Meter::new(m.work.clone());
+        let (a, b) = (fresh.effect(0, 0.25), fresh.effect(0, 0.5));
+        assert!(b.overall > a.overall && b.frac > a.frac, "{a:?} {b:?}");
+        assert_eq!(a.stage, RenderStage::Effects);
+    }
+
+    #[test]
+    fn spans_drawn_at_once_never_move_the_bar_back() {
+        let mut m = Meter::new(RenderWork {
+            effect_frames: vec![300, 600, 300],
+            effect_pages: 6,
+            effect_size: (1920, 1080),
+            chunks: vec![ChunkWork {
+                frames: 1200,
+                scene_frames: 0,
+            }],
+            total_frames: 1200,
+            ..Default::default()
+        });
+        // Two spans report in turns, the second further on than the first; then a third starts as the first ends.
+        let mut seen = vec![m.stage(RenderStage::Effects, 0.0)];
+        for q in 1..=8 {
+            let f = q as f64 / 8.0;
+            seen.push(m.effect(1, (f * 1.5).min(1.0)));
+            seen.push(m.effect(0, f));
+        }
+        seen.extend([m.effect(2, 0.5), m.effect(0, 0.9), m.effect(2, 1.0)]);
+        seen.push(m.stage(RenderStage::Effects, 1.0));
+        for w in seen.windows(2) {
+            assert!(
+                w[1].overall + 1e-12 >= w[0].overall && w[1].frac + 1e-12 >= w[0].frac,
+                "{:?} after {:?}",
+                w[1],
+                w[0]
+            );
+        }
+        // Every span done is the whole stage.
+        assert!((seen[seen.len() - 2].overall - seen[seen.len() - 1].overall).abs() < 1e-12);
+        assert!((seen[seen.len() - 2].frac - 1.0).abs() < 1e-12);
     }
 }

@@ -519,11 +519,38 @@ fn find_clip<'a>(state: &'a State, id: &str) -> Option<&'a ovs_project::ClipItem
 
 /// One reversed intermediate a render makes: frames `range` of `src` backwards, its file frame `j` being source frame
 /// `end - 1 - j`.
-struct ReverseJob {
-    src: String,
-    range: (i64, i64),
-    end: i64,
+pub(crate) struct ReverseJob {
+    pub(crate) src: String,
+    pub(crate) range: (i64, i64),
+    pub(crate) end: i64,
+    pub(crate) alpha: bool,
+}
+
+/// The reversed intermediates of reversed clip `c` read from `src` (its alpha kept when `alpha`): its shown range
+/// `in..out`, and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
+/// The render makes them ([`speed_jobs`]); pruning ([`speed_media_in_use`]) and effect spans (`effects::uses`) name
+/// them by the same paths.
+pub(crate) fn clip_reverses(
+    c: &ovs_project::ClipItem,
+    src: &str,
     alpha: bool,
+    mask: Option<(&str, crate::compose::resolve::MaskWindow)>,
+) -> (ReverseJob, Option<ReverseJob>) {
+    let clip = ReverseJob {
+        src: src.to_string(),
+        range: (c.r#in, c.out),
+        end: c.out,
+        alpha,
+    };
+    let mask = mask.and_then(|(file, w)| {
+        w.within((c.r#in, c.out)).map(|(a, b)| ReverseJob {
+            src: file.to_string(),
+            range: (a - w.from, b - w.from),
+            end: b,
+            alpha: false,
+        })
+    });
+    (clip, mask)
 }
 
 impl ReverseJob {
@@ -577,23 +604,15 @@ fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, Rend
                 .assets
                 .get(asset_id)
                 .is_some_and(|a| a.alpha == Some(true));
-            let mask = l.mask.as_ref().and_then(|m| {
-                let w = m.window(fps);
-                w.within((c.r#in, c.out)).map(|(a, b)| ReverseJob {
-                    src: m.file.clone(),
-                    range: (a - w.from, b - w.from),
-                    end: b,
-                    alpha: false,
-                })
-            });
+            let (clip, mask) = clip_reverses(
+                c,
+                file,
+                alpha,
+                l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
+            );
             Ok(SpeedJob {
                 item: l.item_id.clone(),
-                clip: ReverseJob {
-                    src: file.clone(),
-                    range: (c.r#in, c.out),
-                    end: c.out,
-                    alpha,
-                },
+                clip,
                 mask,
             })
         })
@@ -809,6 +828,12 @@ async fn effect_files(
     Ok(files)
 }
 
+/// What a chunk's hash takes from a speed cache file it reads: its size. The file is named by a hash of all it is made
+/// from, and every cache hit moves its time (least recently used pruning), so its time would make every chunk new.
+fn cached_size(p: &Path) -> Option<u64> {
+    std::fs::metadata(p).ok().map(|m| m.len())
+}
+
 fn path_string(p: PathBuf) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -937,11 +962,17 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         effects_cached.push(effect_cached(&req).await?);
         effect_reqs.push(req);
     }
-    // Two spans at once when there are that many to draw, each with its share of the pages.
+    // Two spans at once when there are that many to draw, each with its share of the pages. The last one to draw asks
+    // for the whole budget: it takes every page free when it starts (all of them when the others are done).
     let to_draw = effects_cached.iter().filter(|c| !**c).count();
     let at_once = EFFECT_SPANS_AT_ONCE.min(to_draw).max(1);
-    for r in &mut effect_reqs {
-        r.pages = (effect_budget / at_once).max(1);
+    let last = effects_cached.iter().rposition(|c| !*c);
+    for (k, r) in effect_reqs.iter_mut().enumerate() {
+        r.pages = if Some(k) == last {
+            effect_budget
+        } else {
+            (effect_budget / at_once).max(1)
+        };
     }
 
     // Every scene is bundled and checked against the cache first, so the work left (the scenes the cache lacks) is
@@ -1146,12 +1177,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             })
             .collect();
         // Likewise the reversed intermediates it reads.
-        let speed_used: Vec<(String, Option<String>)> = c
+        let speed_used: Vec<(String, Option<u64>)> = c
             .video
             .iter()
             .filter_map(|l| speed_files.get(&l.item_id))
             .flat_map(|f| std::iter::once(&f.clip).chain(&f.mask))
-            .map(|r| (r.file.clone(), crate::scene::file_stamp(Path::new(&r.file))))
+            .map(|r| (r.file.clone(), cached_size(Path::new(&r.file))))
             .collect();
         let range_s = format!("{}-{}", c.range.start, c.range.end);
         let (args_s, scenes_s) = (
@@ -1173,15 +1204,13 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         if !speed_used.is_empty() {
             parts.push(&speed_s);
         }
-        // Likewise the effect spans it places (a span made again is a new file or stamp).
+        // Likewise the effect spans it places: each span's file (its key and frames) and its `.json` (what its pages
+        // loaded), not their times, which every cache hit moves.
         let mut effect_used: Vec<(&String, String, Option<String>)> = chunk_effects[i as usize]
             .iter()
             .map(|(k, f)| {
-                (
-                    k,
-                    f.file.clone(),
-                    crate::scene::file_stamp(Path::new(&f.file)),
-                )
+                let json = std::fs::read_to_string(Path::new(&f.file).with_extension("json")).ok();
+                (k, f.file.clone(), json)
             })
             .collect();
         effect_used.sort();
@@ -1249,12 +1278,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         // its sound are not reused) and the speed sounds it reads, as the chunks do their reversed intermediates. Only
         // then, so a slice without speed keeps its hash (and an earlier render's file).
         let slice_hash = if c.audio.iter().any(|l| l.speed.is_some()) {
-            let sounds_used: Vec<(String, Option<String>)> = c
+            let sounds_used: Vec<(String, Option<u64>)> = c
                 .audio
                 .iter()
                 .filter(|l| l.speed.is_some())
                 .filter_map(|l| speed_sounds.get(&l.item_id))
-                .map(|s| (s.file.clone(), crate::scene::file_stamp(Path::new(&s.file))))
+                .map(|s| (s.file.clone(), cached_size(Path::new(&s.file))))
                 .collect();
             let used = serde_json::to_string(&sounds_used).unwrap_or_default();
             hash(&[&c.audio_hash, "speed-sound-1", &used])
@@ -1477,44 +1506,42 @@ pub async fn speed_media_in_use(
         if !map.try_prepare().is_ok_and(|tm| tm.reverse()) || c.out <= c.r#in {
             continue;
         }
-        let alpha = a.alpha == Some(true);
-        if let Ok(p) = crate::speed_media::reversed_path(
-            Path::new(&src),
-            (c.r#in, c.out),
-            fps,
-            alpha,
-            project_dir,
-        )
-        .await
-        {
-            used.insert(p);
-        }
-        // Its mask's intermediate: the part of the mask the clip's range covers, reversed with it.
-        if let Some(ma) = c
+        // Its own and its mask's intermediates (the part of the mask the clip's range covers, reversed with it).
+        let mask = c
             .mask
             .as_ref()
             .and_then(|m| state.project.assets.get(&m.asset))
-        {
-            let (from_sec, to_sec) = (
-                ma.mask_from_sec.unwrap_or(0.0),
-                ma.mask_to_sec.unwrap_or(0.0),
-            );
-            let from = js_round(from_sec * fps) as i64;
-            let to = (to_sec > from_sec).then(|| js_round(to_sec * fps) as i64);
-            let (lo, hi) = (c.r#in.max(from), to.map_or(c.out, |t| c.out.min(t)));
-            if lo < hi {
-                let file = crate::compose::resolve::join_path(&dir_str, &ma.path);
-                if let Ok(p) = crate::speed_media::reversed_path(
-                    Path::new(&file),
-                    (lo - from, hi - from),
-                    fps,
-                    false,
-                    project_dir,
+            .map(|ma| {
+                let (from_sec, to_sec) = (
+                    ma.mask_from_sec.unwrap_or(0.0),
+                    ma.mask_to_sec.unwrap_or(0.0),
+                );
+                let window = crate::compose::resolve::MaskWindow {
+                    from: js_round(from_sec * fps) as i64,
+                    to: (to_sec > from_sec).then(|| js_round(to_sec * fps) as i64),
+                };
+                (
+                    crate::compose::resolve::join_path(&dir_str, &ma.path),
+                    window,
                 )
-                .await
-                {
-                    used.insert(p);
-                }
+            });
+        let (clip, mask) = clip_reverses(
+            c,
+            &src,
+            a.alpha == Some(true),
+            mask.as_ref().map(|(f, w)| (f.as_str(), *w)),
+        );
+        for r in std::iter::once(&clip).chain(&mask) {
+            if let Ok(p) = crate::speed_media::reversed_path(
+                Path::new(&r.src),
+                r.range,
+                fps,
+                r.alpha,
+                project_dir,
+            )
+            .await
+            {
+                used.insert(p);
             }
         }
     }

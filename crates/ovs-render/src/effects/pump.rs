@@ -403,15 +403,6 @@ fn file_source(l: &Layer) -> Result<(), RenderError> {
     }
 }
 
-/// The input files of argument groups (the value after each `-i`).
-fn input_files(inputs: &[Vec<String>]) -> Vec<String> {
-    inputs
-        .iter()
-        .filter_map(|g| g.iter().position(|a| a == "-i").and_then(|i| g.get(i + 1)))
-        .cloned()
-        .collect()
-}
-
 fn part_text(sp: &SourcePart) -> String {
     let inputs: Vec<String> = sp.inputs.iter().map(|g| g.join("\u{1f}")).collect();
     format!(
@@ -547,17 +538,19 @@ async fn header_of(project_dir: &Path, path: &str) -> Result<EffectHeader, Rende
 /// What every page runs in, for the key: the OVS version (the host's config, the Chrome it ships with), the host and
 /// runtime scripts and the scene libraries pages may import (each file's path and contents).
 async fn runtime_stamp() -> Result<String, RenderError> {
-    // Remembered while the host and runtime scripts and the libraries folder are unchanged (a build of the scene
-    // package writes all of them): hashing the libraries reads them whole.
+    // Remembered while the host and runtime scripts and every file of the libraries folder keep their stamps (the
+    // list of the files and each one's size and time): hashing the libraries reads them whole.
     let runtime_js = tokio::task::spawn_blocking(crate::scene::scene_runtime_path)
         .await
         .map_err(|e| RenderError::Io(std::io::Error::other(e)))?;
     let seen = {
         let r = runtime_js.clone();
         tokio::task::spawn_blocking(move || {
-            ["effect-host.js", "effect-runtime.js", "scene-libs"]
-                .map(|n| file_stamp(&r.with_file_name(n)))
-                .to_vec()
+            let mut seen: Vec<(String, Option<String>)> = ["effect-host.js", "effect-runtime.js"]
+                .map(|n| (n.to_string(), file_stamp(&r.with_file_name(n))))
+                .to_vec();
+            listing(&r.with_file_name("scene-libs"), "scene-libs", &mut seen);
+            seen
         })
         .await
         .map_err(|e| RenderError::Io(std::io::Error::other(e)))?
@@ -573,9 +566,28 @@ async fn runtime_stamp() -> Result<String, RenderError> {
     Ok(stamp)
 }
 
+/// Every file under `dir` (its path from `prefix`, sorted) with its stamp. Links are not followed. Blocking.
+fn listing(dir: &Path, prefix: &str, out: &mut Vec<(String, Option<String>)>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let rel = format!("{prefix}/{}", e.file_name().to_string_lossy());
+        match e.file_type() {
+            Ok(t) if t.is_dir() => listing(&e.path(), &rel, out),
+            Ok(t) if t.is_file() => out.push((rel, file_stamp(&e.path()))),
+            _ => {}
+        }
+    }
+}
+
+/// What a runtime stamp is made from: each file's path and stamp.
+type RuntimeFiles = Vec<(String, Option<String>)>;
+
 /// The last [`runtime_stamp`] with the stamps of the files it was made from.
-static RUNTIME: std::sync::Mutex<Option<(Vec<Option<String>>, String)>> =
-    std::sync::Mutex::new(None);
+static RUNTIME: std::sync::Mutex<Option<(RuntimeFiles, String)>> = std::sync::Mutex::new(None);
 
 async fn runtime_stamp_now() -> Result<String, RenderError> {
     let (host, runtime, libs) = read_scripts().await?;
@@ -655,7 +667,6 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         l.end - l.start,
     )
     .map_err(|e| bad(e.to_string()))?;
-    let files = input_files(&whole.inputs);
     // The clip's own files: its source (or proxy) and mask. Not the reversed intermediates it may be read from: their
     // names are hashes of the source's stamp already (in the source part's text), and a render that finds one in the
     // cache touches it, which must not make every span of the clip new.
@@ -722,7 +733,9 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         chain.push((p.effect.clone(), header));
     }
     let runtime = runtime_stamp().await?;
-    let (pw, ph, alpha) = probe_picture(&files[0]).await?;
+    // The clip's own picture (its source or proxy), not the file the span is decoded from: a reversed clip's
+    // intermediate may not be made yet (a frame preview never makes it; a render makes it after this check).
+    let (pw, ph, alpha) = probe_picture(picture_file).await?;
     let transparent = l.mask.is_some()
         || alpha
         || leaves_margins((pw, ph), req.w, req.h)
