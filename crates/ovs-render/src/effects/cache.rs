@@ -58,6 +58,9 @@ pub(crate) struct SpanInfo {
     /// changed on disk is not used.
     #[serde(default)]
     pub loads: Vec<(String, Option<String>)>,
+    /// [`effect_use_key`] of the span's key: what pruning counts it in use by, whatever size it was drawn at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_key: Option<String>,
 }
 
 /// The hash of an effect's page: of the file, or of every file of the folder with its path in it (`/` separated,
@@ -131,8 +134,9 @@ pub struct EffectKey {
     pub encoder: String,
 }
 
-/// The cache key of [`EffectKey`]: 64 hex characters.
-pub fn effect_key(k: &EffectKey) -> String {
+/// The parts of [`EffectKey`] every size the frames are drawn at shares: all but the size, the scale and the encoder
+/// (which follows the size).
+fn use_parts(k: &EffectKey) -> Vec<Vec<u8>> {
     let mut parts: Vec<Vec<u8>> = vec![
         FORMAT.into(),
         k.stamps.join("\n").into(),
@@ -144,6 +148,21 @@ pub fn effect_key(k: &EffectKey) -> String {
     }
     parts.push(k.runtime.clone().into());
     parts.push(crate::js::js_num(k.fps).into());
+    parts
+}
+
+/// The key the spans of [`EffectKey`] drawn at any size share (its size, scale and encoder left out): a clip still on a
+/// sequence keeps its spans of every render size in use (a render at an output size of its own too). 64 hex
+/// characters, never one [`effect_key`] gives.
+pub fn effect_use_key(k: &EffectKey) -> String {
+    let mut parts = use_parts(k);
+    parts.push(b"any size".to_vec());
+    sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>())
+}
+
+/// The cache key of [`EffectKey`]: 64 hex characters.
+pub fn effect_key(k: &EffectKey) -> String {
+    let mut parts = use_parts(k);
     parts.push(format!("{}x{}", k.size.0, k.size.1).into());
     parts.push(crate::js::js_num(k.scale).into());
     parts.push(k.encoder.clone().into());
@@ -214,8 +233,9 @@ pub(crate) fn ext_of(encoder: &str) -> &'static str {
 }
 
 /// Prunes `<project>/cache/effects` after a render ends or a project opens (nothing while a render is `live`): the
-/// spans that fit in [`EFFECT_CACHE_BYTES`] stay, those whose key is in `in_use` (the keys of the clips with page
-/// effects still on a sequence) counted first, then the most recently used; see [`prune_effect_files`].
+/// spans that fit in [`EFFECT_CACHE_BYTES`] stay, those whose key or use key ([`effect_use_key`], in its `.json`) is in
+/// `in_use` (the use keys of the clips with page effects still on a sequence) counted first, then the most recently
+/// used; see [`prune_effect_files`].
 pub async fn prune_effect_cache(project_dir: &Path, in_use: &HashSet<String>, live: bool) {
     if live {
         return;
@@ -274,11 +294,11 @@ pub fn spans_held_in(dir: &Path) -> usize {
 
 /// [`prune_effect_cache`]'s work on `dir`, with its limits given. Nothing younger than `min_age` goes. A one-frame
 /// span (a frame preview's) goes once a longer span of the same key holds its frame. Then the spans (a picture and its
-/// `.json` together) are counted, those whose key is in `in_use` first, each group most recently used first, and those
-/// past `max_bytes` go: a project's spans in use are capped too. A `.json` or
-/// picture without the other (a span cut short) goes once it is `min_age` old, and so do temp files (`.part`) and work
-/// folders (`.pump-*`) left by a span that never finished; younger ones may be in use. A span held in use
-/// ([`SpanHold`]) never goes, nor one used since it was looked at: [`prune_plan`] picks, [`prune_remove`] removes. Blocking.
+/// `.json` together) are counted, those whose key or use key (in its `.json`) is in `in_use` first, each group most
+/// recently used first, and those past `max_bytes` go: a project's spans in use are capped too. A `.json` or picture
+/// without the other (a span cut short) goes once it is `min_age` old, and so do temp files (`.part`) and work folders
+/// (`.pump-*`) left by a span that never finished; younger ones may be in use. A span held in use ([`SpanHold`]) never
+/// goes, nor one used since it was looked at: [`prune_plan`] picks, [`prune_remove`] removes. Blocking.
 pub fn prune_effect_files(dir: &Path, in_use: &HashSet<String>, max_bytes: u64, min_age: Duration) {
     let picked = prune_plan(dir, in_use, max_bytes, min_age);
     prune_remove(picked, min_age);
@@ -362,8 +382,14 @@ pub fn prune_plan(
         }
         let bytes = files.iter().map(|f| f.2).sum();
         let key = key.to_string();
+        let used = in_use.contains(&key)
+            || files
+                .iter()
+                .find(|f| f.0.extension().is_some_and(|e| e == "json"))
+                .and_then(|f| span_use_key(&f.0))
+                .is_some_and(|u| in_use.contains(&u));
         whole.push((
-            in_use.contains(&key),
+            used,
             newest,
             bytes,
             key,
@@ -396,6 +422,18 @@ pub fn prune_plan(
         }
     }
     picked
+}
+
+/// The use key ([`effect_use_key`]) a span's `.json` holds; `None` when it holds none or cannot be read. Blocking.
+fn span_use_key(json: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct UseKey {
+        use_key: Option<String>,
+    }
+    serde_json::from_slice::<UseKey>(&std::fs::read(json).ok()?)
+        .ok()?
+        .use_key
 }
 
 /// The second half of [`prune_effect_files`]: removes each picked span unless, at that moment, a use holds its key
@@ -476,6 +514,13 @@ mod tests {
         let mut c = base.clone();
         c.stamps[0] = "a.mp4|1|3".into();
         changed.push(c);
+        // The use key: the same for every size, scale and encoder, new for the rest.
+        let u = effect_use_key(&base);
+        assert_eq!(u.len(), 64);
+        assert_ne!(u, k);
+        for (i, c) in changed.iter().enumerate() {
+            assert_eq!(effect_use_key(c) == u, (1..=3).contains(&i), "{c:?}");
+        }
         for c in changed {
             assert_ne!(effect_key(&c), k, "{c:?}");
         }

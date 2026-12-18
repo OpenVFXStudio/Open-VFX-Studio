@@ -15,7 +15,7 @@ use ovs_project::{ClipItem, Item, State};
 
 use super::EffectFile;
 use super::cache::SpanHold;
-use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key};
+use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key, effect_use_key_of};
 use super::size::{draw_scale, effect_draw_size, page_draws_smaller};
 use crate::compose::graph::{Reversed, SpeedFiles, effect_use};
 use crate::compose::resolve::{
@@ -249,14 +249,20 @@ pub(crate) async fn span_req(
     })
 }
 
-/// The cache key of every effect span a clip still on a sequence of `state` would use now: as a render (no proxies, at
-/// the project size and at each preset's size) and as a frame preview (proxies) of each sequence. What effect cache
-/// pruning must leave alone (a superset is safe); a use whose key cannot be worked out (its media or page gone) keeps
-/// nothing.
+/// The use key ([`super::effect_use_key`]) of every effect span a clip still on a sequence of `state` would use now, at
+/// whatever size it is drawn (a render at the project size, at a preset's or at an output size of its own): as a
+/// render (no proxies) and as a frame preview (proxies) of each sequence. What effect cache pruning counts as in use
+/// (a superset is safe); a use whose key cannot be worked out (its media or page gone) keeps nothing. Each page is
+/// read once.
 pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<String> {
     let dir_str = project_dir.to_string_lossy().into_owned();
     let rig = Arc::new(EffectRig::new(1));
     let cancel = CancellationToken::new();
+    let project = (
+        state.project.width.max(1) as u32,
+        state.project.height.max(1) as u32,
+    );
+    let mut hashes = HashMap::new();
     let mut keys = HashSet::new();
     let mut seqs: Vec<&String> = state.sequences.keys().collect();
     seqs.sort();
@@ -264,33 +270,23 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
         let Ok(uses) = effect_uses(state, seq, &dir_str) else {
             continue;
         };
-        // At the project size (a render at full size; the frame preview, through proxies), and as a render to each
-        // preset's size draws them.
-        let mut ways: Vec<(bool, Option<(u32, u32)>)> = vec![(false, None), (true, None)];
-        ways.extend(
-            crate::compose::presets::PRESETS
-                .iter()
-                .map(|p| (false, Some((p.width, p.height)))),
-        );
         for u in uses.values() {
             let first = u.layer.start - u.clip_start;
-            for &(proxies, out) in &ways {
-                let span = (first, first + 1);
-                let draw = draw_size(state, project_dir, u, span, out).await;
+            for proxies in [false, true] {
                 let req = span_req(
                     &rig,
                     state,
                     project_dir,
                     u,
-                    span,
+                    (first, first + 1),
                     proxies,
-                    Some(draw),
+                    Some((project.0, project.1, 1.0)),
                     1,
                     &cancel,
                 )
                 .await;
                 if let Ok(req) = req
-                    && let Ok(k) = effect_span_key(&req).await
+                    && let Ok(k) = effect_use_key_of(&req, &mut hashes).await
                 {
                     keys.insert(k);
                 }

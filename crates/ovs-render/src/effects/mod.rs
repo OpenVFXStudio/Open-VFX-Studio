@@ -17,7 +17,7 @@
 //!   frames drawn at once).
 //! - `size`: the size a render draws pages at (the output's, when it is smaller than the project; [`effect_draw_size`]).
 //! - `uses`: the uses of clips with page effects on a sequence, the spans a render or a frame preview asks for, and
-//!   the keys pruning keeps ([`effect_spans_in_use`]).
+//!   the use keys pruning keeps ([`effect_spans_in_use`]).
 mod cache;
 mod frame_rig;
 mod pump;
@@ -29,8 +29,9 @@ mod uses;
 mod worker;
 
 pub use cache::{
-    EFFECT_CACHE_BYTES, EffectFile, EffectKey, Picked, SpanHold, covering, effect_key, effects_dir,
-    page_hash, prune_effect_cache, prune_effect_files, prune_plan, prune_remove, spans_held_in,
+    EFFECT_CACHE_BYTES, EffectFile, EffectKey, Picked, SpanHold, covering, effect_key,
+    effect_use_key, effects_dir, page_hash, prune_effect_cache, prune_effect_files, prune_plan,
+    prune_remove, spans_held_in,
 };
 pub use frame_rig::{FRAME_RIG_CONCURRENT, FRAME_RIG_IDLE, FrameRig, FrameUse};
 pub use pump::{

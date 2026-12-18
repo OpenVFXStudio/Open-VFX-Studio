@@ -28,8 +28,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Notify, OnceCell, mpsc};
 
 use super::cache::{
-    EffectFile, EffectKey, SpanInfo, covering, effect_key, effects_dir, ext_of, page_hash,
-    span_stem,
+    EffectFile, EffectKey, SpanInfo, covering, effect_key, effect_use_key, effects_dir, ext_of,
+    page_hash, span_stem,
 };
 use super::worker::{page_file, read_scripts};
 use super::{EffectChain, EffectWorker, FrameMeta, Transport};
@@ -437,6 +437,8 @@ pub struct EffectSpanReq {
 /// What a span needs worked out before it is looked up or made.
 struct SpanPlan {
     key: String,
+    /// The key every draw size of these frames shares (`super::cache::effect_use_key`).
+    use_key: String,
     encoder: &'static str,
     picture: (f64, f64),
     chain: EffectChain,
@@ -686,7 +688,34 @@ async fn runtime_stamp_now() -> Result<String, RenderError> {
     ]))
 }
 
-async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
+/// The decode's options for `req` over `range` of the timeline.
+fn graph_options(req: &EffectSpanReq, range: Range) -> GraphOptions {
+    GraphOptions {
+        fps: req.fps,
+        width: f64::from(req.w),
+        height: f64::from(req.h),
+        range,
+        use_proxies: req.use_proxies,
+        scene_files: HashMap::new(),
+        project_width: None,
+        project_height: None,
+        sample_rate: None,
+        font_file: None,
+        only: Some(Only::Video),
+        alpha_files: req.alpha_files.clone(),
+        speed_files: req.speed_files.clone(),
+        speed_sounds: HashMap::new(),
+        effect_files: HashMap::new(),
+    }
+}
+
+/// What the spans of `req` depend on at any size they are drawn at: an [`EffectKey`] whose encoder is still to be set
+/// (size and scale `req`'s), and the file the clip's picture is read from. `hashes` holds the page hashes read so far,
+/// by path, so a caller that asks for many uses reads each page once.
+async fn key_base(
+    req: &EffectSpanReq,
+    hashes: &mut HashMap<String, String>,
+) -> Result<(EffectKey, String), RenderError> {
     let l = &req.layer;
     file_source(l)?;
     if l.pages.is_empty() {
@@ -714,30 +743,17 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
             req.scale
         )));
     }
-    let options = |range: Range| GraphOptions {
-        fps: req.fps,
-        width: f64::from(req.w),
-        height: f64::from(req.h),
-        range,
-        use_proxies: req.use_proxies,
-        scene_files: HashMap::new(),
-        project_width: None,
-        project_height: None,
-        sample_rate: None,
-        font_file: None,
-        only: Some(Only::Video),
-        alpha_files: req.alpha_files.clone(),
-        speed_files: req.speed_files.clone(),
-        speed_sounds: HashMap::new(),
-        effect_files: HashMap::new(),
-    };
-    // The whole layer's source part: what every span of it is decoded by (the key holds no span).
+    // The whole layer's source part: what every span of it is decoded by (the key holds no span). It does not depend
+    // on the size the pages draw at.
     let whole = source_part(
         l,
-        &options(Range {
-            start: l.start,
-            end: l.end,
-        }),
+        &graph_options(
+            req,
+            Range {
+                start: l.start,
+                end: l.end,
+            },
+        ),
         0,
         0,
         l.end - l.start,
@@ -792,26 +808,53 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
     })
     .to_string();
     let mut pages = vec![];
-    let mut chain = vec![];
     for p in &l.pages {
-        let (dir, rel) = (req.project_dir.clone(), p.effect.clone());
-        let hash = tokio::task::spawn_blocking(move || page_hash(&dir, &rel))
-            .await
-            .map_err(|e| RenderError::Io(std::io::Error::other(e)))?
-            .map_err(|e| RenderError::Effect {
-                path: p.effect.clone(),
-                frame: None,
-                message: format!("the effect page cannot be read: {e}"),
-            })?;
-        let header = header_of(&req.project_dir, &p.effect).await?;
+        let hash = match hashes.get(&p.effect) {
+            Some(h) => h.clone(),
+            None => {
+                let (dir, rel) = (req.project_dir.clone(), p.effect.clone());
+                let h = tokio::task::spawn_blocking(move || page_hash(&dir, &rel))
+                    .await
+                    .map_err(|e| RenderError::Io(std::io::Error::other(e)))?
+                    .map_err(|e| RenderError::Effect {
+                        path: p.effect.clone(),
+                        frame: None,
+                        message: format!("the effect page cannot be read: {e}"),
+                    })?;
+                hashes.insert(p.effect.clone(), h.clone());
+                h
+            }
+        };
         let settings = serde_json::to_string(&p.settings).unwrap_or_default();
         pages.push((p.effect.clone(), hash, settings));
-        chain.push((p.effect.clone(), header));
     }
-    let runtime = runtime_stamp().await?;
+    let key = EffectKey {
+        stamps,
+        source_part: part_text(&whole),
+        clip,
+        pages,
+        runtime: runtime_stamp().await?,
+        fps: req.fps,
+        size: (req.w, req.h),
+        scale: req.scale,
+        encoder: String::new(),
+    };
+    Ok((key, picture_file.clone()))
+}
+
+async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
+    let l = &req.layer;
+    let (mut key, picture_file) = key_base(req, &mut HashMap::new()).await?;
+    let mut chain = vec![];
+    for p in &l.pages {
+        chain.push((
+            p.effect.clone(),
+            header_of(&req.project_dir, &p.effect).await?,
+        ));
+    }
     // The clip's own picture (its source or proxy), not the file the span is decoded from: a reversed clip's
     // intermediate may not be made yet (a frame preview never makes it; a render makes it after this check).
-    let (pw, ph, alpha) = probe_picture(picture_file).await?;
+    let (pw, ph, alpha) = probe_picture(&picture_file).await?;
     let transparent = l.mask.is_some()
         || alpha
         || leaves_margins((pw, ph), req.w, req.h)
@@ -823,22 +866,11 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
             .iter()
             .any(|e| e == "h264_nvenc");
     let encoder = if nvenc { "h264_nvenc" } else { "utvideo" };
-    let size = (req.w, req.h);
-    let key = effect_key(&EffectKey {
-        stamps,
-        source_part: part_text(&whole),
-        clip,
-        pages: pages.clone(),
-        runtime: runtime.clone(),
-        fps: req.fps,
-        size,
-        scale: req.scale,
-        encoder: encoder.into(),
-    });
-    let paths: Vec<(&String, &String)> = pages.iter().map(|(p, h, _)| (p, h)).collect();
+    key.encoder = encoder.into();
+    let paths: Vec<(&String, &String)> = key.pages.iter().map(|(p, h, _)| (p, h)).collect();
     let chain_key = sha(&[
         serde_json::to_string(&paths).unwrap_or_default().as_bytes(),
-        runtime.as_bytes(),
+        key.runtime.as_bytes(),
         format!(
             "{}x{}@{}x{}",
             req.w,
@@ -848,17 +880,32 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         )
         .as_bytes(),
     ]);
+    let (a, b) = req.span;
     Ok(SpanPlan {
-        key,
+        key: effect_key(&key),
+        use_key: effect_use_key(&key),
         encoder,
         picture: (f64::from(pw), f64::from(ph)),
         chain: EffectChain { pages: chain },
         chain_key,
-        options: options(Range {
-            start: req.clip_start + a,
-            end: req.clip_start + b,
-        }),
+        options: graph_options(
+            req,
+            Range {
+                start: req.clip_start + a,
+                end: req.clip_start + b,
+            },
+        ),
     })
+}
+
+/// The key the spans of `req` drawn at any size share ([`super::cache::effect_use_key`]): what pruning counts them in
+/// use by. Neither probes the clip nor reads a page's header; `hashes` holds the page hashes read so far, by path (each
+/// page is read once however many uses ask).
+pub(crate) async fn effect_use_key_of(
+    req: &EffectSpanReq,
+    hashes: &mut HashMap<String, String>,
+) -> Result<String, RenderError> {
+    Ok(effect_use_key(&key_base(req, hashes).await?.0))
 }
 
 /// The cache key the span of `req` is kept under (no browser is needed): with [`super::prune_effect_cache`], what
@@ -966,6 +1013,7 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
         picture: plan.picture,
         encoder: plan.encoder.into(),
         loads,
+        use_key: Some(plan.use_key.clone()),
     };
     let text = serde_json::to_vec_pretty(&info).map_err(std::io::Error::other)?;
     with_temp_output(&json_file, |tmp| async move {

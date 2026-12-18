@@ -1944,6 +1944,80 @@ async fn a_smaller_render_draws_pages_at_the_output_size() {
     assert_eq!(span_sizes(&p), [(960, 540), (1920, 1080), (1920, 1080)]);
 }
 
+/// A render at an output size of its own (not the project's, not a preset's) makes spans that count as in use while
+/// their clip is on a sequence: past the cap, pruning drops a newer span of a clip that is gone and keeps them.
+#[tokio::test(flavor = "multi_thread")]
+async fn spans_of_a_render_at_any_size_count_as_in_use() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::sized(640, 360);
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("v", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    std::fs::write(
+        p.dir.join("effects/scaled.html"),
+        shader_page(
+            "Moved",
+            json!([]),
+            "void main() { ovs_color = texture(ovs_input, ovs_uv + vec2(2.0 * ovs_scale, 0.0) / ovs_size); }",
+        ),
+    )
+    .unwrap();
+    let a = with_page(clip("a", 0, "v", (0, 20)), "effects/scaled.html", json!({}));
+    let state = p.state(&[a]);
+    let out = p.dir.join("제 크기 custom.mp4");
+    let (tx, rx) = mpsc::channel(4096);
+    drop(rx);
+    render_timeline(TimelineRenderReq {
+        project_dir: p.dir.clone(),
+        state: Arc::new(state.clone()),
+        seq_id: p.seq().to_string(),
+        preset: ovs_render::sized(
+            preset("preview").unwrap(),
+            Some(270),
+            640,
+            360,
+            ovs_render::Quality::High,
+        ),
+        out_file: out.clone(),
+        chunk_sec: Some(60.0),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(picture_size(&out), (480, 270));
+    assert_eq!(span_sizes(&p), [(480, 270)]);
+    let dir = effects_dir(&p.dir);
+    let real: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(real.len(), 2, "{real:?}");
+    let bytes: u64 = real.iter().map(|f| f.metadata().unwrap().len()).sum();
+    for f in &real {
+        set_age(f, 3000);
+    }
+    // A span of a clip no longer on a sequence: as big, and used more recently.
+    let gone = "ab".repeat(32);
+    let gone_json = dir.join(format!("{gone}-0-20.json"));
+    std::fs::write(&gone_json, b"{}").unwrap();
+    std::fs::write(
+        dir.join(format!("{gone}-0-20.mkv")),
+        vec![0u8; bytes as usize - 2],
+    )
+    .unwrap();
+    for f in [gone_json.clone(), dir.join(format!("{gone}-0-20.mkv"))] {
+        set_age(&f, 1000);
+    }
+    let used = ovs_render::effects::effect_spans_in_use(&state, &p.dir).await;
+    // Room for one span: the one in use stays.
+    prune_effect_files(&dir, &used, bytes, Duration::ZERO);
+    assert!(real.iter().all(|f| f.exists()), "{used:?}");
+    assert!(!gone_json.exists());
+}
+
 /// Measures (prints) what drawing at the output size saves: 60 frames of a 4K clip through built-in pages (the glitch
 /// and the vignette, or `OVS_MEASURE_PAGES`, comma separated), drawn at 4K and at 720p (a 720p render of a 4K project),
 /// on the GPU when `OVS_SCENE_GPU=1`. A measurement, not a check:

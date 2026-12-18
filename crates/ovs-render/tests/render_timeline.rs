@@ -3598,10 +3598,12 @@ async fn page_effects_render_from_their_cache() {
         assert_placed(&video2[k], &span[k], &format!("frame {k}"));
     }
 
-    // The span is in use while the clip is on the sequence.
+    // The span is in use while the clip is on the sequence: its `.json` holds a use key pruning is given.
     let used = ovs_render::effects::effect_spans_in_use(&state, &project_dir).await;
-    let stem = spans[0].file_stem().unwrap().to_string_lossy().into_owned();
-    assert!(used.contains(&stem[..64]), "{used:?} lacks {stem}");
+    let info: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(spans[0].with_extension("json")).unwrap()).unwrap();
+    let use_key = info["useKey"].as_str().unwrap();
+    assert!(used.contains(use_key), "{used:?} lacks {use_key}");
     let mut without = state.clone();
     without.sequences.get_mut(&seq_id).unwrap().tracks[0]
         .items

@@ -44,8 +44,8 @@ fn scales(text: &str, folder: bool) -> bool {
 }
 
 /// Whether `text` loads a script that was not read with it: a `<script src>`, a static or dynamic `import` (or an
-/// `export … from`) of anything but a scene library (or, in a folder page, a file inside the folder), or code loaded in
-/// a way no scan can follow (an `import()` of a value, a script element made at run time, a worker, `eval`,
+/// `export … from`) of anything but a scene library (or, in a folder page, a file inside the folder), or code loaded
+/// in a way no scan can follow (an `import()` of a value, a script element made at run time, a worker, `eval`,
 /// `Function`). Errs towards yes: a word in prose that looks like a load only costs the smaller drawing.
 fn loads_unread(text: &str, folder: bool) -> bool {
     const RUNS_CODE: [&str; 5] = [
@@ -134,8 +134,8 @@ fn makes_script_element(text: &str) -> bool {
     })
 }
 
-/// What `text` loads as scripts: each `<script src>`, each `import`/`export … from '…'`, `import '…'` and `import(…)`;
-/// `None` for an `import()` of anything but a string literal.
+/// What `text` loads as scripts: each `<script src>`, each `import`/`export … from '…'`, `import '…'` and
+/// `import(…)`; `None` for an `import()` of anything but a string literal.
 fn specifiers(text: &str) -> Vec<Option<String>> {
     let b = text.as_bytes();
     let lower = text.to_ascii_lowercase();
