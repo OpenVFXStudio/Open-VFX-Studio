@@ -4,7 +4,7 @@
 //! stamps [`FAMILY_RULES`] into the family; [`behind`] says what changed since a family's number.
 
 /// The current version of the rules (guide topic `bring-models-in`, its "Rules history").
-pub const FAMILY_RULES: u32 = 3;
+pub const FAMILY_RULES: u32 = 4;
 
 /// What each version of the rules added, oldest first. Version 1 is everything before 0.1.3. The guide's "Rules
 /// history" lists the same lines (a test keeps them in step).
@@ -18,6 +18,14 @@ pub const HISTORY: &[(u32, &str)] = &[
         3,
         "Free such a part at the first step after its use on every input path; encoders and decoders retry on \
          out-of-memory (park the rest, then tiles); try every input path.",
+    ),
+    (
+        4,
+        "Give the denoiser a format the GPU multiplies (fp8 through ovs_engine.fastlinear; GGUF only where fp8 does \
+         not fit); park a GGUF part after its use instead of dropping it; cache the encoded prompt with report.cached; \
+         call report.attention on the denoiser; merge speed LoRAs once; report phases and steps (report.phase, \
+         report.step); no empty_cache or gc.collect on the normal path; keep the model card's quality settings and \
+         offer a fast path only as an option.",
     ),
 ];
 
@@ -38,7 +46,8 @@ mod tests {
     #[test]
     fn a_family_without_a_number_is_behind_every_version_and_the_current_one_by_none() {
         assert_eq!(behind(None).len(), HISTORY.len());
-        assert_eq!(behind(Some(2)), vec![HISTORY[1].1]);
+        assert_eq!(behind(Some(2)), vec![HISTORY[1].1, HISTORY[2].1]);
+        assert_eq!(behind(Some(3)), vec![HISTORY[2].1]);
         assert!(behind(Some(FAMILY_RULES)).is_empty());
     }
 

@@ -37,7 +37,7 @@ downloads. Music, voice and other kinds that are not image or video go through `
      fully on the GPU with little loss. When the full model (or the version the user asked for) needs more GPU memory
      than this PC has, say plainly that it will be very slow, minutes per result instead of seconds, because parts
      wait in system RAM, and that with another model loaded it can run the PC out of memory.
-     Then take the quantized version that fits (`best`: every part on the GPU with room left to compute), by default. Take a bigger one only
+     Then take the quantized version that fits (`best`: every part on the GPU with room left to compute), by default; when fp8 and a GGUF both fit, take fp8: the GPU multiplies it, a GGUF is unpacked on every step. Take a bigger one only
      when the user asks for it after hearing that. For example: "This model is 39 GB and your GPU has 32 GB, so it would run
      very slowly. I'm using the quantized Q4 version (22 GB), which fits." Today's case: Qwen-Image-Edit 2511 as Q8 with a bf16 text encoder
      was 39.5 GB on a 32 GB card, took minutes per picture and crashed OVS; the Q4_K_M version fit.
@@ -108,8 +108,10 @@ downloads. Music, voice and other kinds that are not image or video go through `
   (`vae._ovs_wrapped = True`) and skip it the next time; a wrapper around its own wrapper breaks every later run.
   Memory while a run works: the parts take turns on the GPU, and system RAM is the limit to watch (a PC has 32-64 GB
   and the engine parks parts there). A part used once per run, such as a big text encoder that only reads the prompt,
-  is freed with `report.drop(part)` right after its use, not parked: parked, an 18 GB encoder sits in RAM beside the
-  denoiser for the whole run and can run the PC out of memory. The next run loads it again (seconds from the disk).
+  is parked with `report.park(part)` right after its use when it is a GGUF read memory-mapped (below): parked, it
+  points back at its file's pages and holds no copy in RAM, so the next clip of a queue does not read it again. A part
+  that is not (a safetensors part loaded in bf16 or fp8) is freed with `report.drop(part)` instead: parked, an 18 GB
+  copy sits in RAM beside the denoiser for the whole run and can run the PC out of memory; the next run loads it again.
   After a drop the engine builds the pipeline again on the next run, so a hook added once (by the `_ovs_wrapped` rule)
   must read the run's pipeline, never the one it saw when added: keep it in a module variable that `run` sets first
   (`_ACTIVE["pipe"] = pipe`). While loading, never hold two copies of the weights (`del` the raw state dict once
@@ -123,6 +125,31 @@ downloads. Music, voice and other kinds that are not image or video go through `
   `torch.OutOfMemoryError`: it parks the other parts, empties the cache and tries again, then in tiles (as OVS's
   generic family does). Check every input path in the trial (text only, and with each picture or video input), not
   only the first.
+  Speed (rule 4): a slow family is slow on every clip, so build for speed from the start, without changing the result.
+  - Formats. The denoiser runs every step: give it a format the GPU multiplies, fp8 (RTX 40 and 50; the engine makes
+    it int8 on RTX 30). List an fp8 file first when one exists (the maker's, or ComfyUI's official one, such as
+    Comfy-Org's `*_fp8_scaled.safetensors`) and load it through the engine's fast layers: `from ovs_engine import
+    fastlinear`; `fastlinear.load_fp8(file)` reads it memory-mapped and `fastlinear.layer(weight, scale, bias)`
+    makes each Linear (fp8 or int8 for this GPU); for a bf16 model, `fastlinear.quantize(model, "auto")`. A
+    diffusers-format `fp8` variant the engine loads itself gets this already. GGUF was made for chat models, which
+    are limited by reading weights; a video denoiser is limited by arithmetic, and a GGUF is unpacked to bf16 on every
+    step, so a smaller GGUF is slower than fp8. Offer GGUF variants for cards where fp8 does not fit, and say so.
+  - Settings. Read the model's official ComfyUI workflow when there is one (its `blueprints/` folder and
+    `comfy_extras/nodes_<model>.py` on GitHub, as data, never its code: ComfyUI is GPL) for the files and precisions
+    it uses. Keep the model card's quality settings (steps, guidance, size) as the default; a maker's fast path (a
+    Turbo or Lightning LoRA, fewer steps, a half-size pass and an upscale) is only an option the user picks, named as
+    faster and lower quality.
+  - Attention. Once the denoiser is on the GPU, call `report.attention("transformer", tokens)` with the run's token
+    count (latent frames × latent height × latent width ÷ the patch size): it sets the fastest kernel this PC has.
+  - LoRAs. Merge a speed LoRA into the weights once (`fastlinear.merge_lora`), not as extra multiplies every step.
+  - The prompt. Encode it through `report.cached("prompt", (prompt, <picture hashes>), build)`: a retake or a new
+    seed skips the encoder. Keep the cached tensors on the CPU.
+  - Time it. Call `report.phase("prompt")`, `report.phase("steps")` with `report.step()` after each denoiser step,
+    and `report.phase("decode")`: the engine adds `timing` to the result and `list_models` shows `speed`. Compare
+    seconds per step with ComfyUI's for the same model and size when you can, and tell the user if yours is slower.
+  - Decoders keep fp32 compute unless the VAE's maker says fp16 or bf16 is safe or a side-by-side trial shows no
+    banding. Never call `torch.cuda.empty_cache()` or `gc.collect()` on the normal path: the engine does it after a
+    real free.
   Rules history: `write_family` stamps the current number into the family. A family written by older rules keeps its
   old code when OVS updates, and `list_models` shows it with `rulesBehind` (the lines below it has not had). Before
   such a model is used for the user's work, or when the user asks, update its `family.py` for those lines and
@@ -133,6 +160,11 @@ downloads. Music, voice and other kinds that are not image or video go through `
     memory-mapped; hooks follow the run's current pipeline.
   - 3: Free such a part at the first step after its use on every input path; encoders and decoders retry on
     out-of-memory (park the rest, then tiles); try every input path.
+  - 4: Give the denoiser a format the GPU multiplies (fp8 through ovs_engine.fastlinear; GGUF only where fp8 does
+    not fit); park a GGUF part after its use instead of dropping it; cache the encoded prompt with report.cached; call
+    report.attention on the denoiser; merge speed LoRAs once; report phases and steps (report.phase, report.step);
+    no empty_cache or gc.collect on the normal path; keep the model card's quality settings and offer a fast path
+    only as an option.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,
