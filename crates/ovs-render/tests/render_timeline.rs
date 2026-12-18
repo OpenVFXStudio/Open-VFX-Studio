@@ -2556,6 +2556,10 @@ async fn other_rate_sources_show_the_same_frames_in_chunks() {
     let one = frames(100.0, "한 번 one.mp4").await;
     let chunked = frames(0.4, "조각 chunked.mp4").await;
     assert_eq!(one.len() as i64, total);
+    // Every frame shows a coded source frame, the first one source frame 0: renders that both lost the picture would
+    // otherwise agree.
+    assert_eq!(one[0], 0, "{one:?}");
+    assert!(!one.contains(&-1), "a frame without its code: {one:?}");
     let bad: Vec<(usize, i64, i64)> = (0..one.len())
         .filter(|&t| one[t] != chunked[t])
         .map(|t| (t, one[t], chunked[t]))
