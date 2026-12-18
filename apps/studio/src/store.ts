@@ -37,15 +37,13 @@ export const EFFECTS_EVENT = 'ovs:effects'
 export const EFFECT_COALESCE_MS = 150
 
 /** The effect a file under `effects/` belongs to (`effects/<name>.html`, or the folder `effects/<name>` for any
- *  file in it), or null for any other path. */
+ *  file in it), or null for any other path; hidden names (`.cache`, `.x.html`) are no effect (the catalog skips
+ *  them too). */
 export function effectOfFile(path: string): string | null {
   const parts = path.split('/')
-  if (parts[0] !== 'effects' || parts.length < 2 || !parts[1]) return null
+  if (parts[0] !== 'effects' || parts.length < 2 || !parts[1] || parts[1].startsWith('.')) return null
   return parts.slice(0, 2).join('/')
 }
-/** Effect changes not yet told (effect → its newest file version), and the timer that tells them. */
-let effectChanges: Record<string, string> = {}
-let effectTimer: ReturnType<typeof setTimeout> | null = null
 /** The codes of a download Hugging Face refused for want of the account (connect, connect again, accept the terms,
  *  a token that cannot read gated models): connecting makes those answers stale. */
 export const ACCOUNT_REFUSALS = ['NeedsAccount', 'AcceptTerms', 'NoGatedAccess']
@@ -498,6 +496,8 @@ const LEFT_PROJECT = {
   generateRan: null,
   toast: null,
   toastAbout: null,
+  // Effect versions name the left project's effect files.
+  effectVersions: {},
 } satisfies Partial<StudioState>
 
 /** No project open (the welcome screen). */
@@ -525,6 +525,11 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
   let buffered: OpsEvent[] = []
   /** `recording` events applied so far (load() keeps its own read only when none came meanwhile). */
   let recordingEvents = 0
+  /** Effect changes not yet told (effect → its newest file version), the project they came from, and the timer that
+   *  tells them: a burst from one project never lands in the next. */
+  let effectChanges: Record<string, string> = {}
+  let effectChangesDir: string | null = null
+  let effectTimer: ReturnType<typeof setTimeout> | null = null
 
   const store = create<StudioState>()((set, get) => {
     const dropPending = (id: string | undefined) => {
@@ -917,11 +922,18 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             // A preview running the effect reloads it once for a burst of its files (the watcher tells each file).
             const effect = effectOfFile(e.path)
             if (!effect) return
+            if (Object.keys(effectChanges).length === 0) effectChangesDir = get().dir
+            else if (effectChangesDir !== get().dir) {
+              effectChanges = {}
+              effectChangesDir = get().dir
+            }
             effectChanges[effect] = e.version
             effectTimer ??= setTimeout(() => {
               effectTimer = null
               const changes = effectChanges
               effectChanges = {}
+              // Another project opened meanwhile: these were its effects.
+              if (effectChangesDir !== get().dir) return
               set({ effectVersions: { ...get().effectVersions, ...changes } })
             }, EFFECT_COALESCE_MS)
             return

@@ -616,7 +616,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
 
   void ready.then(() => {
     if (disposed) return
-    if (studio) parent.postMessage({ type: 'ovs:host-ready' } satisfies HostReady, '*')
+    if (studio) parent.postMessage({ type: 'ovs:host-ready', forms: pages.map((pg) => pg.form) } satisfies HostReady, '*')
     else connect()
   })
 

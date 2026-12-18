@@ -1521,6 +1521,7 @@ export const ko: Messages = {
     loadingEffect: '효과 불러오는 중…',
     effectFailed: (title: string) => `효과를 그리지 못했어요: ${title}`,
     effectsUnavailable: '여기서는 효과를 보여 줄 수 없어요',
+    effectsNotRead: '효과를 읽지 못했어요. 다시 해 볼게요',
     effectHung: '효과가 응답하지 않아요. 프레임을 끝까지 그리지 못하는 효과가 있을 수 있어요.',
     play: '재생',
     pause: '일시정지',

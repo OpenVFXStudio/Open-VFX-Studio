@@ -11,8 +11,8 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { EffectFrame, pickEffectHosts, type EffectLayer } from './EffectFrame'
-import { effectStandby, followLinked, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type Clock, type Picture, type PlayerLayer } from './player'
+import { EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
+import { effectStandby, followLinked, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
 
@@ -26,8 +26,6 @@ function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = 
   return { box: { ...box, zIndex: l.z, pointerEvents: 'none' }, inner }
 }
 
-/** Playing video elements by item id, so a linked copy can follow its original's clock. */
-const videoEls = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
 
 /** The masked preview proxy of a masked layer: its project path once made (asks the core, then checks again; the
  *  paths made are kept in the player model's `maskedReady`). */
@@ -149,9 +147,9 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
   useEffect(() => {
     const el = ref.current
     if (!el || layer.type !== 'video') return
-    videoEls.set(layer.itemId, { el, clock: { base: clock.base, sign: clock.sign } })
+    videoClocks.set(layer.itemId, { el, clock: { base: clock.base, sign: clock.sign } })
     return () => {
-      if (videoEls.get(layer.itemId)?.el === el) videoEls.delete(layer.itemId)
+      if (videoClocks.get(layer.itemId)?.el === el) videoClocks.delete(layer.itemId)
     }
   }, [layer.itemId, layer.type, clock.base, clock.sign])
   useEffect(() => {
@@ -168,7 +166,7 @@ function Media({ layer, url, at, play = at, fps, rate, clock = { base: 0, sign: 
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
     // the same source time (a copy has its original's time map), each through its own clock.
-    const orig = playing && layer.type === 'video' && layer.linkedTo ? videoEls.get(layer.linkedTo) : undefined
+    const orig = playing && layer.type === 'video' && layer.linkedTo ? videoClocks.get(layer.linkedTo) : undefined
     if (orig) {
       const t = followLinked(clock.base + clock.sign * el.currentTime, orig.clock.base + orig.clock.sign * orig.el.currentTime, fps)
       if (t !== null) el.currentTime = clock.sign * (t - clock.base)
@@ -443,12 +441,18 @@ export function Preview() {
   // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
   const onScreenFx = useMemo(() => layers.filter((l): l is EffectLayer => (l.type === 'video' || l.type === 'image') && !!l.pages), [layers])
   const standbyFx = useMemo(() => effectStandby(playhead, { project, sequences, currentSequence }) as EffectLayer[], [playhead, project, sequences, currentSequence, made])
+  // What the effects' pages turned out to be (free-form ones count toward the WebGL context budget), and restarts.
+  const fxState = useEffectHostState()
+  const effectVersions = useStudio((s) => s.effectVersions)
+  const [badges, setBadges] = useState<HTMLDivElement | null>(null)
   const effects = useMemo(() => {
-    const ids = pickEffectHosts(onScreenFx.map((l) => l.itemId), standbyFx.map((l) => l.itemId))
+    const pagesOf = new Map([...onScreenFx, ...standbyFx].map((l) => [l.itemId, l.pages ?? []] as const))
+    const ids = pickEffectHosts(onScreenFx.map((l) => l.itemId), standbyFx.map((l) => l.itemId), (id) => effectContexts(pagesOf.get(id) ?? [], effectVersions))
     const on = onScreenFx.filter((l) => ids.includes(l.itemId)).map((l) => ({ l, hidden: false }))
     const off = standbyFx.filter((l) => ids.includes(l.itemId) && !on.some((o) => o.l.itemId === l.itemId)).map((l) => ({ l, hidden: true }))
     return [...on, ...off].sort((a, b) => (a.l.itemId < b.l.itemId ? -1 : a.l.itemId > b.l.itemId ? 1 : 0))
-  }, [onScreenFx, standbyFx])
+    // fxState: the page forms learnt change the budget.
+  }, [onScreenFx, standbyFx, effectVersions, fxState])
   const [fxEls, setFxEls] = useState<Record<string, HTMLVideoElement | HTMLImageElement>>({})
   const [fxShown, setFxShown] = useState<Record<string, boolean>>({})
   const onFxElement = useCallback<OnElement>((id, el) => {
@@ -589,8 +593,10 @@ export function Preview() {
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
-              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} />
+              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
             ))}
+          {/* The effect frames' badges, one list so several clips' badges never cover each other. */}
+          <div ref={setBadges} className="effect-badges" />
           <Overlay />
           <FoundBox />
           {!editing && <BlurEditor />}

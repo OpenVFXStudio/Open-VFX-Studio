@@ -168,9 +168,14 @@ export interface HostFrame {
   clock?: { seek?: number; rate: number; play: boolean }
 }
 
-/** Host → studio: its pages have answered (failed ones too); frames are drawn from now on. */
+/**
+ * Host → studio: its pages have answered (failed ones too); frames are drawn from now on. `forms`: what each effect
+ * turned out to be, by index (a free-form page keeps a frame of its own, which may hold a WebGL context: the studio
+ * counts them toward its context budget).
+ */
 export interface HostReady {
   type: 'ovs:host-ready'
+  forms?: ('pending' | 'shader' | 'free' | 'failed')[]
 }
 
 /**

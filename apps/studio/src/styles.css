@@ -2328,6 +2328,22 @@ button.primary:disabled {
   font-size: var(--fs-small);
 }
 
+/* The effect frames' badges (preview): one list at the stage's top left, under the review overlay. */
+.effect-badges {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+.effect-badges .mask-badge {
+  position: static;
+}
+
 /* The Select tool (VFX): picking a subject on the preview. */
 .subject-picker {
   position: absolute;

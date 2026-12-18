@@ -3,9 +3,9 @@
 // its answers are posted to the studio's window with the iframe's window as their source.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { EffectFrame, HOST_HANG_MS, HOST_RESTART_MS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
+import { CARDS_RETRY_MS, EffectFrame, effectContexts, HOST_HANG_MS, HOST_RESTART_MS, HOST_RETRY_MS, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
-import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, videoClocks, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { EFFECT_COALESCE_MS, useStudio } from '../src/store'
 import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
@@ -41,6 +41,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  resetEffectCards()
 })
 
 /** The fixture with clip `id` given page effects (and `edit`ed). */
@@ -81,6 +82,14 @@ const answer = (frame: HTMLIFrameElement, data: unknown) =>
     window.dispatchEvent(new MessageEvent('message', { data, source: frame.contentWindow as Window }))
   })
 const frames = (posted: any[]) => posted.filter((m) => m.type === 'ovs:host-frame')
+/** An effect page written again (fake timers): the store's burst is told, and the effects read again. */
+async function changeEffect(path: string, version: string) {
+  act(() => useStudio.getState().handleEvent({ type: 'effect', path, version }))
+  act(() => vi.advanceTimersByTime(EFFECT_COALESCE_MS + 1))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10)
+  })
+}
 
 describe('the effect frame', () => {
   it('posts_init_with_effect_urls_and_source', async () => {
@@ -214,6 +223,29 @@ describe('the effect frame', () => {
     expect(made).toHaveLength(1)
   })
 
+  it('bitmap mode: a playing video posts its values with its pictures, not between them', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 4, height: 4, close: () => undefined }))
+    const s = paged(['effects/x.html'], undefined, 'clipB') // no proxy: bitmaps
+    const v = document.createElement('video')
+    Object.defineProperty(v, 'readyState', { value: 4 })
+    Object.defineProperty(v, 'videoWidth', { value: 4 })
+    let paused = false
+    Object.defineProperty(v, 'paused', { get: () => paused })
+    const { frame, posted, rerender } = await mount(layerOf(s, 110, 'clipB'), { mediaEl: v, rate: 1 })
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    await waitFor(() => expect(frames(posted)).toHaveLength(1))
+    answer(frame, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 4, h: 4 } })
+    // The playhead moves on before the video's next picture: nothing is drawn in between.
+    rerender({ layer: layerOf(s, 111, 'clipB'), mediaEl: v, rate: 1 })
+    expect(frames(posted)).toHaveLength(1)
+    act(() => v.dispatchEvent(new Event('seeked')))
+    await waitFor(() => expect(frames(posted)).toHaveLength(2))
+    expect(frames(posted)[1]).toMatchObject({ frame: 11 })
+    expect(frames(posted)[1].bitmap).toBeTruthy()
+    paused = true
+  })
+
   it('a_failing_effect_shows_a_badge', async () => {
     const { frame, container, getByText } = await mount(layerOf(paged(['effects/x.html', 'effects/글리치 효과.html']), 10))
     act(() => frame.dispatchEvent(new Event('load')))
@@ -271,14 +303,229 @@ describe('the effect frame', () => {
     act(() => vi.advanceTimersByTime(HOST_RESTART_MS + 10))
     expect(container.querySelector('iframe')).toBeNull()
     expect(container.querySelector('[data-testid="effect-clipA"]')).toBeNull()
-    // Once an effect page changes (the agent rewrote the one that never yields, here another clip's), a fresh host is tried.
-    act(() => useStudio.getState().handleEvent({ type: 'effect', path: 'effects/other.html', version: 'fixed' }))
-    act(() => vi.advanceTimersByTime(EFFECT_COALESCE_MS + 1))
+    // Another effect's page changing is not this one changing: it stays down.
+    await changeEffect('effects/other.html', 'o1')
+    expect(container.querySelector('iframe')).toBeNull()
+    // Once its own page changes (the agent rewrote the one that never yields), a fresh host is tried.
+    await changeEffect('effects/x.html', 'fixed')
+    expect(container.querySelector('iframe')).toBeTruthy()
+    expect(container.querySelector('iframe')).not.toBe(frame)
+  })
+
+  it('the blame stays when its frame is mounted again (left the window, came back)', async () => {
+    const s = paged(['effects/x.html'])
+    const { frame, container, unmount } = await mount(layerOf(s, 10))
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    expect(container.querySelector('iframe')).toBeNull()
+    unmount()
+    const again = render(<EffectFrame layer={layerOf(s, 12)} mt="tok en" W={1920} H={1080} stageW={960} fps={30} rate={0} />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(again.container.querySelector('iframe')).toBeNull()
+    expect(again.getByText(en.preview.effectsUnavailable)).toBeTruthy()
+  })
+
+  it('turning the blamed set\'s effect off while another stays on clears the blame', async () => {
+    const s = paged(['effects/x.html', 'effects/물결'])
+    const { frame, container, rerender } = await mount(layerOf(s, 10))
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    expect(container.querySelector('iframe')).toBeNull()
+    const off = paged(['effects/x.html', 'effects/물결'], (c) => (c.effects[0].on = false))
+    rerender({ layer: layerOf(off, 10) })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10)
     })
     expect(container.querySelector('iframe')).toBeTruthy()
-    expect(container.querySelector('iframe')).not.toBe(frame)
+  })
+
+  it('every host running the frozen set goes down with it; a frozen host while that set is down takes the blame over', async () => {
+    const props = { mt: 'tok en', W: 1920, H: 1080, stageW: 960, fps: 30, rate: 0 }
+    const a = paged(['effects/x.html'])
+    const b = paged(['effects/x.html'], undefined, 'clipB')
+    const c = paged(['effects/물결'], (clip) => (clip.id = 'clipC'))
+    const r = render(
+      <>
+        <EffectFrame {...props} layer={layerOf(a, 10)} />
+        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} />
+      </>,
+    )
+    const [a0, b0] = await waitFor(() => {
+      const f = [...r.container.querySelectorAll('iframe')]
+      expect(f).toHaveLength(2)
+      return f
+    })
+    vi.useFakeTimers()
+    act(() => a0!.dispatchEvent(new Event('load')))
+    act(() => b0!.dispatchEvent(new Event('load')))
+    answer(a0!, { type: 'ovs:host-ready' })
+    answer(b0!, { type: 'ovs:host-ready' })
+    answer(b0!, { type: 'ovs:host-drawn', frame: 10, time: 0, picture: { w: 1, h: 1 } })
+    // clipA's frame is never answered: clipA froze; clipB runs the same pages, so it stays down too (one round).
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    expect(r.container.querySelectorAll('iframe')).toHaveLength(0)
+    expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(2)
+    // Another clip freezes while that set is down: the blame moves to its pages, and the first set comes back.
+    r.rerender(
+      <>
+        <EffectFrame {...props} layer={layerOf(a, 10)} />
+        <EffectFrame {...props} layer={layerOf(b, 110, 'clipB')} />
+        <EffectFrame {...props} layer={layerOf(c, 10, 'clipC')} key="c" />
+      </>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const c0 = r.container.querySelector('iframe')!
+    act(() => c0.dispatchEvent(new Event('load')))
+    answer(c0, { type: 'ovs:host-ready' })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RESTART_MS + 20))
+    expect(r.container.querySelectorAll('iframe')).toHaveLength(2)
+    expect(r.getAllByText(en.preview.effectsUnavailable)).toHaveLength(1)
+  })
+
+  it('a hidden window while playing never counts as a frozen host', async () => {
+    const s = paged(['effects/x.html'])
+    const { frame, container, rerender } = await mount(layerOf(s, 20), { rate: 1 })
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    let state = 'hidden'
+    const vis = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state as DocumentVisibilityState)
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    // Frames still go now and then (the playhead), but nothing answers while hidden.
+    for (let i = 0; i < 6; i++) {
+      rerender({ layer: layerOf(s, 21 + i), rate: 1 })
+      act(() => vi.advanceTimersByTime(10_000))
+    }
+    rerender({ layer: layerOf(s, 30), rate: 0 })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 10))
+    expect(container.querySelector('iframe')).toBe(frame)
+    expect(container.textContent).not.toContain(en.preview.effectsUnavailable)
+    state = 'visible'
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    answer(frame, { type: 'ovs:host-drawn', frame: 30, time: 1, picture: { w: 1, h: 1 } })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + 10))
+    expect(container.querySelector('iframe')).toBe(frame)
+    vis.mockRestore()
+  })
+
+  it('a host that failed as a whole is not waited on, and is mounted afresh once', async () => {
+    const s = paged(['effects/x.html'])
+    const { frame, container, rerender } = await mount(layerOf(s, 10))
+    vi.useFakeTimers()
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    answer(frame, { type: 'ovs:host-error', effect: null, message: 'the WebGL context was lost again, so effects cannot be drawn' })
+    // Frames posted to it get no answer (it draws nothing more): that is no freeze.
+    rerender({ layer: layerOf(s, 11) })
+    act(() => vi.advanceTimersByTime(HOST_RETRY_MS - 100))
+    expect(container.querySelector('iframe')).toBe(frame)
+    act(() => vi.advanceTimersByTime(200))
+    const fresh = container.querySelector('iframe')!
+    expect(fresh).not.toBe(frame)
+    // Failing again: it stays (with its badge), and nothing counts as frozen.
+    act(() => fresh.dispatchEvent(new Event('load')))
+    answer(fresh, { type: 'ovs:host-ready' })
+    answer(fresh, { type: 'ovs:host-error', effect: null, message: 'lost again' })
+    rerender({ layer: layerOf(s, 12) })
+    act(() => vi.advanceTimersByTime(HOST_HANG_MS + HOST_RETRY_MS))
+    expect(container.querySelector('iframe')).toBe(fresh)
+    expect(container.textContent).toContain(en.preview.effectsUnavailable)
+  })
+
+  it('paused, a drawn frame\'s video time moves no clock (no seek back and forth)', async () => {
+    const s = paged(['effects/x.html'])
+    const { frame, posted, rerender } = await mount(layerOf(s, 10))
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    answer(frame, { type: 'ovs:host-drawn', frame: 10, time: 1 / 3, picture: { w: 1, h: 1 }, mediaTime: 0.2 })
+    rerender({ layer: layerOf(s, 10) })
+    expect(frames(posted)).toHaveLength(1)
+  })
+
+  it('a linked copy with page effects keeps its host video to its original clock while playing', async () => {
+    const s = paged(['effects/x.html'], (c) => (c.linkedTo = 'clipB'))
+    const l = layerOf(s, 20) as Extract<PlayerLayer, { type: 'video' }>
+    expect(l.linkedTo).toBe('clipB')
+    const orig = document.createElement('video')
+    videoClocks.set('clipB', { el: orig, clock: { base: 0, sign: 1 } })
+    try {
+      const { frame, posted, rerender } = await mount(l, { rate: 1 })
+      act(() => frame.dispatchEvent(new Event('load')))
+      answer(frame, { type: 'ovs:host-ready' })
+      // In step at first; then the original runs 0.2 s ahead: the copy's host video follows it.
+      expect(frames(posted)[0].clock.seek).toBeCloseTo(l.playSec + SEEK_INTO_FRAME, 9)
+      orig.currentTime = l.playSec + 0.2
+      rerender({ layer: layerOf(s, 21), rate: 1 })
+      expect(frames(posted).at(-1).clock.seek).toBeCloseTo(l.playSec + 0.2, 6)
+    } finally {
+      videoClocks.delete('clipB')
+    }
+  })
+
+  it('a changed header remounts the host once, with the new settings', async () => {
+    const { frame, container } = await mount(layerOf(paged(['effects/x.html']), 10))
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    const newCards = CARDS.map((c) => (c.path === 'effects/x.html' ? { ...c, settings: [{ name: 'k', kind: 'number', min: 0, max: 1, default: 1 }] } : c))
+    vi.stubGlobal('fetch', async (url: string) => {
+      const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+      if (String(url) === '/api/effects') {
+        await held
+        return ok({ builtin: [], kept: [], project: newCards })
+      }
+      return ok({})
+    })
+    act(() => useStudio.getState().handleEvent({ type: 'effect', path: 'effects/x.html', version: 'v2' }))
+    await new Promise((r) => setTimeout(r, EFFECT_COALESCE_MS + 30))
+    // The new header is still being read: the host runs what it ran.
+    expect(container.querySelector('iframe')).toBe(frame)
+    release()
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBe(frame))
+    const next = container.querySelector('iframe')!
+    const posted: any[] = []
+    vi.spyOn(next.contentWindow!, 'postMessage').mockImplementation(((d: unknown) => posted.push(d)) as any)
+    act(() => next.dispatchEvent(new Event('load')))
+    expect(posted[0].config.effects[0]).toMatchObject({ url: expect.stringContaining('&v=v2'), specs: [{ name: 'k' }] })
+  })
+
+  it('a failed read of the effects says so and is tried again, never run with empty settings', async () => {
+    let fail = true
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = String(url)
+      if (u === '/api/effects') {
+        if (fail) return new Response(JSON.stringify({ error: { code: 'Internal', message: 'disk said no' } }), { status: 500 })
+        return new Response(JSON.stringify({ builtin: [], kept: [], project: CARDS }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    const r = render(<EffectFrame layer={layerOf(paged(['effects/x.html']), 10)} mt="tok en" W={1920} H={1080} stageW={960} fps={30} rate={0} />)
+    const badge = await waitFor(() => r.getByText(en.preview.effectsNotRead))
+    expect(badge.getAttribute('title')).toContain('disk said no')
+    expect(r.container.querySelector('iframe')).toBeNull()
+    fail = false
+    await waitFor(() => expect(r.container.querySelector('iframe')).toBeTruthy(), { timeout: CARDS_RETRY_MS[0]! + 2000 })
+  })
+
+  it('the badges of several effect clips stack in one list', async () => {
+    const list = document.createElement('div')
+    document.body.appendChild(list)
+    const props = { mt: 'tok en', W: 1920, H: 1080, stageW: 960, fps: 30, rate: 0, badges: list }
+    render(
+      <>
+        <EffectFrame {...props} layer={layerOf(paged(['effects/x.html']), 10)} />
+        <EffectFrame {...props} layer={layerOf(paged(['effects/x.html'], undefined, 'clipB'), 110, 'clipB')} />
+      </>,
+    )
+    await waitFor(() => expect(list.querySelectorAll('.mask-badge')).toHaveLength(2))
+    list.remove()
   })
 
   it('a frozen host takes every host down at once; the others come back afresh after the pause', async () => {
@@ -358,6 +605,19 @@ describe('the effect frame', () => {
 })
 
 describe('effect versions in the store', () => {
+  it('a burst from one project never lands in the next, and hidden names are no effect', async () => {
+    vi.useFakeTimers()
+    const h = useStudio.getState().handleEvent
+    h({ type: 'effect', path: 'effects/.cache/x.html', version: 'h' })
+    h({ type: 'effect', path: 'effects/.x.html', version: 'h' })
+    vi.advanceTimersByTime(EFFECT_COALESCE_MS)
+    expect(useStudio.getState().effectVersions).toEqual({})
+    h({ type: 'effect', path: 'effects/x.html', version: 'p1' })
+    useStudio.setState({ dir: 'C:/other' })
+    vi.advanceTimersByTime(EFFECT_COALESCE_MS)
+    expect(useStudio.getState().effectVersions).toEqual({})
+  })
+
   it('coalesces the files of one effect into one version change', async () => {
     vi.useFakeTimers()
     const seen: Record<string, string>[] = []
@@ -377,6 +637,27 @@ describe('effect versions in the store', () => {
 })
 
 describe('the context budget', () => {
+  it('free-form pages count toward the WebGL context budget', () => {
+    // Each host holds a context, each free-form page may hold one more; one that does not fit is left out.
+    // Chrome keeps about 16 contexts alive in the one process they share: the budget stays under it.
+    expect(MAX_EFFECT_CONTEXTS).toBe(12)
+    const cost: Record<string, number> = { a: 10, b: 4, c: 1, d: 1, e: 9 }
+    expect(pickEffectHosts(['a'], ['b', 'c', 'd'], (id) => cost[id]!)).toEqual(['a', 'c', 'd'])
+    // The first on screen always mounts, even alone past the budget.
+    expect(pickEffectHosts(['e', 'a'], ['c'], (id) => cost[id]! + 5)).toEqual(['e'])
+    // A page not known yet counts as free-form; the forms the host reports make it exact.
+    const page = (effect: `effects/${string}`) => ({ id: effect, effect, on: true, settings: {} })
+    expect(effectContexts([page('effects/x.html'), page('effects/물결')], {})).toBe(3)
+  })
+
+  it('the forms a host reports make the count exact', async () => {
+    const pages = [{ id: 'a', effect: 'effects/x.html' as const, on: true, settings: {} }, { id: 'b', effect: 'effects/물결' as const, on: true, settings: {} }]
+    const { frame } = await mount(layerOf(paged(['effects/x.html', 'effects/물결']), 10))
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready', forms: ['shader', 'free'] })
+    expect(effectContexts(pages, {})).toBe(2)
+  })
+
   it('pickEffectHosts: on screen first, then standby, at most six', () => {
     expect(MAX_EFFECT_HOSTS).toBe(6)
     expect(pickEffectHosts(['a', 'b'], ['c', 'a', 'd', 'e', 'f', 'g', 'h'])).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])

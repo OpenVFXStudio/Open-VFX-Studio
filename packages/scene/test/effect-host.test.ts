@@ -275,6 +275,8 @@ describe('the host and its pages', () => {
     h.post(0, { type: 'ovs:fx-shader', index: 0, glsl: GLSL })
     h.post(1, { type: 'ovs:fx-ready', index: 1 })
     await h.until(() => h.of('ovs:host-ready').length > 0)
+    // The studio counts the free-form pages (each may hold a WebGL context of its own) toward its budget.
+    expect(h.of('ovs:host-ready')[0].forms).toEqual(['shader', 'free'])
     expect(h.painters[0]!.shaders.get(0)).toBe(GLSL)
     // The shader page has done its part: its frame is let go.
     expect(h.frames[0]!.isConnected).toBe(false)

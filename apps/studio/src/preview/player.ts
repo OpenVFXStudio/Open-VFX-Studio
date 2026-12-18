@@ -147,6 +147,10 @@ export function mediaStep(
  *  backwards from the range's last frame). */
 export type Clock = { base: number; sign: 1 | -1 }
 
+/** Playing video elements by item id with their clocks (Preview's Media fills it), so a linked copy, and its effect
+ *  host's video, can follow its original's clock. */
+export const videoClocks = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
+
 /** Where a video layer's element is kept: `at` and `play` as `mediaStep` takes them, its `clock`, and `stepped`. */
 export type MediaTiming = { at: number; play: number; clock: Clock; stepped: boolean }
 

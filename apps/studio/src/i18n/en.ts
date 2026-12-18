@@ -1605,6 +1605,8 @@ export const en = {
     effectFailed: (title: string) => `Effect failed: ${title}`,
     /** The effect host itself cannot draw (no WebGL, its context lost twice): the clip shows without its effects. */
     effectsUnavailable: 'Effects cannot be shown here',
+    /** The project's effects could not be read (their settings): it is tried again; the message is the tooltip. */
+    effectsNotRead: 'Could not read the effects; trying again',
     /** Why (the badge's tooltip) when the effect host stopped answering: a page that never finishes a frame. */
     effectHung: 'The effects stopped answering: one of them may never finish drawing a frame.',
     play: 'Play',
