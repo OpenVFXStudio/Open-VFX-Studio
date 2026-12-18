@@ -2028,3 +2028,75 @@ async fn measure_output_size_speedup() {
         close(rig).await;
     }
 }
+
+/// A span that makes room by closing other chains' idle pages never waits for Chrome to answer those closes (it can
+/// answer one late, 5 s, the worker's close timeout): they close in the background, at most the budget of them at a
+/// time (a span that would start more waits for earlier ones), and none is left open. Chrome's late answer is made
+/// here: every close waits 6 s first.
+#[tokio::test(flavor = "multi_thread")]
+async fn making_room_never_waits_for_a_late_close() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    for (i, name) in ["one", "two", "three"].iter().enumerate() {
+        let glsl = format!(
+            "void main() {{ ovs_color = texture(ovs_input, ovs_uv) * {}.0 / 3.0; }}",
+            i + 1
+        );
+        std::fs::write(
+            p.dir.join(format!("effects/{name}.html")),
+            shader_page(name, json!([]), &glsl),
+        )
+        .unwrap();
+    }
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[
+        with_page(clip("a", 0, "src", (0, 10)), "effects/one.html", json!({})),
+        with_page(
+            clip("b", 10, "src", (10, 20)),
+            "effects/two.html",
+            json!({}),
+        ),
+        with_page(
+            clip("c", 20, "src", (20, 30)),
+            "effects/three.html",
+            json!({}),
+        ),
+    ]);
+    let rig = rig_of(2);
+    let late = Duration::from_secs(6);
+    rig.delay_closes(late);
+    let go = |id: &'static str| {
+        pump(
+            &rig,
+            &p,
+            &state,
+            id,
+            None,
+            2,
+            CancellationToken::new(),
+            None,
+        )
+    };
+    go("a").await.unwrap();
+    assert_eq!((rig.pages_open(), rig.pages_closing()), (2, 0));
+    // b closes a's two idle pages to make room, and does not wait for them.
+    let t = std::time::Instant::now();
+    go("b").await.unwrap();
+    assert!(t.elapsed() < late, "{:?}", t.elapsed());
+    assert_eq!((rig.pages_open(), rig.pages_closing()), (2, 2));
+    // c would close b's two as well: four closes outstanding is past the budget, so it waits for a's to end first.
+    let t = std::time::Instant::now();
+    go("c").await.unwrap();
+    assert!(rig.pages_open() <= 2 && rig.pages_closing() <= 2);
+    assert!(t.elapsed() < late * 2, "{:?}", t.elapsed());
+    // Every close ends; Chrome holds only the pages still open (and its first blank tab).
+    let until = std::time::Instant::now() + late * 2;
+    while rig.pages_closing() > 0 && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(rig.pages_closing(), 0);
+    assert_eq!(rig.chrome_pages().await, rig.pages_open() + 1);
+    close(rig).await;
+}

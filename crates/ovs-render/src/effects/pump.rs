@@ -59,16 +59,19 @@ const NVENC_ARGS: [&str; 10] = [
 /// The effect pages a render runs: one browser (launched when a span is first rendered, never for cache hits) with the
 /// pump's listener in its proxy's allow list, and at most `budget` host pages in it ([`super::effect_pages_for`]). A
 /// chain's workers are kept between spans (idle); a span that needs more pages than are free closes the least recently
-/// used idle workers of other chains first, and waits for a busy one to come back when every page is busy. Closing the
-/// rig (or dropping it, which kills the browser) ends them all.
+/// used idle workers of other chains first, in the background (never waiting for Chrome to answer; at most `budget`
+/// closes outstanding, past which it waits for earlier ones to end), and waits for a busy one to come back when every
+/// page is busy. Closing the rig (or dropping it, which kills the browser) ends them all.
 pub struct EffectRig {
     gpu: bool,
     hold: Duration,
     budget: usize,
     running: OnceCell<Running>,
-    pool: std::sync::Mutex<Pool>,
-    /// Told when a page comes back or goes.
-    freed: Notify,
+    pool: Arc<std::sync::Mutex<Pool>>,
+    /// Told when a page comes back or goes, or a close ends.
+    freed: Arc<Notify>,
+    /// Waited before each close of a page made to make room (a test's stand-in for Chrome answering it late).
+    close_delay: std::sync::Mutex<Duration>,
     opened: AtomicUsize,
     drawn: AtomicU64,
 }
@@ -88,11 +91,12 @@ impl Idle {
     }
 }
 
-/// Idle workers and how many pages are open (idle and busy).
+/// Idle workers, how many pages are open (idle and busy), and how many closes made to make room have not ended.
 #[derive(Default)]
 struct Pool {
     idle: Vec<Idle>,
     live: usize,
+    closing: usize,
     tick: u64,
 }
 
@@ -152,8 +156,9 @@ impl EffectRig {
             hold,
             budget: budget.max(1),
             running: OnceCell::new(),
-            pool: std::sync::Mutex::default(),
-            freed: Notify::new(),
+            pool: Arc::default(),
+            freed: Arc::new(Notify::new()),
+            close_delay: std::sync::Mutex::new(Duration::ZERO),
             opened: AtomicUsize::new(0),
             drawn: AtomicU64::new(0),
         }
@@ -167,6 +172,26 @@ impl EffectRig {
     /// Effect host pages open now (idle and busy); never above the budget.
     pub fn pages_open(&self) -> usize {
         self.lock().live
+    }
+
+    /// Closes of pages made to make room that have not ended yet (Chrome can answer one late).
+    pub fn pages_closing(&self) -> usize {
+        self.lock().closing
+    }
+
+    /// Waits `d` before each close of a page made to make room: a test's stand-in for Chrome answering it late.
+    #[doc(hidden)]
+    pub fn delay_closes(&self, d: Duration) {
+        *self.close_delay.lock().unwrap_or_else(|p| p.into_inner()) = d;
+    }
+
+    /// How many pages the rig's Chrome has open, its first blank tab too (0 before it is launched).
+    #[doc(hidden)]
+    pub async fn chrome_pages(&self) -> usize {
+        match self.running.get() {
+            Some(r) => r.browser.page_count().await,
+            None => 0,
+        }
     }
 
     /// Frames drawn through effect pages so far.
@@ -247,9 +272,10 @@ impl EffectRig {
                         pool.live -= 1;
                     }
                 }
-                // Room for the rest: other chains' idle workers go, least recently used first.
+                // Room for the rest: other chains' idle workers go, least recently used first, while fewer closes than
+                // the budget are outstanding (Chrome answering them late: past that, wait for earlier ones to end).
                 let mut need = n - got.len();
-                while pool.live + need > self.budget {
+                while pool.live + need > self.budget && pool.closing + closed.len() < self.budget {
                     let Some(i) = (0..pool.idle.len()).min_by_key(|&i| pool.idle[i].at) else {
                         break;
                     };
@@ -257,6 +283,7 @@ impl EffectRig {
                     pool.live -= 1;
                 }
                 need = need.min(self.budget - pool.live.min(self.budget));
+                pool.closing += closed.len();
                 if got.is_empty() && need == 0 {
                     None
                 } else {
@@ -264,9 +291,9 @@ impl EffectRig {
                     Some((got, need))
                 }
             };
-            // Closed together, never one after another: Chrome can answer a page's close late after drawing (5 s, the
-            // worker's timeout, in the app), so a span that makes room waits at most one such close.
-            futures::future::join_all(closed.into_iter().map(EffectWorker::close)).await;
+            // Closed in the background, never waited for: Chrome can answer a page's close late after drawing (5 s,
+            // the worker's timeout, in the app). Each counts in `closing` until its close has ended.
+            self.close_in_background(closed);
             match got {
                 Some((got, need)) => {
                     break (
@@ -325,6 +352,24 @@ impl EffectRig {
             return Err(e);
         }
         Ok(lease)
+    }
+
+    /// Closes `workers` (counted in `closing` already) without waiting: each one's close runs on its own task, which
+    /// takes it off `closing` and tells `freed` when it ends (answered, failed or timed out: `EffectWorker::close`). A
+    /// close still running when the rig closes ends with the browser.
+    fn close_in_background(&self, workers: Vec<EffectWorker>) {
+        let delay = *self.close_delay.lock().unwrap_or_else(|p| p.into_inner());
+        for w in workers {
+            let (pool, freed) = (self.pool.clone(), self.freed.clone());
+            tokio::spawn(async move {
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                w.close().await;
+                pool.lock().unwrap_or_else(|p| p.into_inner()).closing -= 1;
+                freed.notify_waiters();
+            });
+        }
     }
 
     /// Workers that drew their span without a failure, back to the pool.

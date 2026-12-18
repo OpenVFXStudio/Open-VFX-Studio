@@ -362,6 +362,11 @@ impl SceneBrowser {
             .map_err(|e| self.err(format!("cannot open a page: {e}")))
     }
 
+    /// How many pages Chrome has open (its first blank tab too).
+    pub(crate) async fn page_count(&self) -> usize {
+        self.browser.pages().await.map_or(0, |p| p.len())
+    }
+
     /// A browser error with the tail of Chrome's log.
     pub(crate) fn err(&self, msg: String) -> RenderError {
         let log = tail_of(&self.stderr);
