@@ -979,7 +979,8 @@ async fn a_setting_change_renders_only_that_clip() {
 /// Waits (up to five seconds: a killed ffmpeg may hold its file a moment on Windows) until the cache folder holds
 /// nothing.
 async fn cache_empties(p: &Proj) -> Vec<String> {
-    for _ in 0..100 {
+    // As long as a temp file's own removal keeps trying (ovs-media atomic.rs), and a little more.
+    for _ in 0..450 {
         if cache_entries(p).is_empty() {
             break;
         }

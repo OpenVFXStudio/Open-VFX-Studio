@@ -17,14 +17,14 @@ impl Drop for TempGuard {
     }
 }
 
-/// Removes `path` now, or, when that fails, keeps trying off-thread for five seconds: on Windows a just-killed ffmpeg
-/// (TerminateProcess is asynchronous) may still hold a file. Off-thread so a Drop never blocks a tokio worker.
+/// Removes `path` now, or, when that fails, keeps trying off-thread for twenty seconds: on Windows a just-killed ffmpeg
+/// (TerminateProcess is asynchronous) may still hold a file, for seconds on a busy machine. Off-thread so a Drop never blocks a tokio worker.
 fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>) {
     if remove(&path).is_ok() || !path.exists() {
         return;
     }
     std::thread::spawn(move || {
-        for _ in 0..100 {
+        for _ in 0..400 {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if remove(&path).is_ok() || !path.exists() {
                 return;

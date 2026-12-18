@@ -1056,7 +1056,8 @@ describe('the context budget', () => {
     const { frame } = await mount(layerOf(paged(['effects/x.html', 'effects/물결']), 10))
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready', forms: ['shader', 'free'] })
-    expect(effectContexts(pages, {})).toBe(2)
+    // The reported forms are kept once the message is handled, which a busy machine may finish after this line.
+    await waitFor(() => expect(effectContexts(pages, {})).toBe(2))
   })
 
   it('pickEffectHosts: on screen first, then standby, at most six', () => {
