@@ -241,3 +241,369 @@ async fn a_scene_opens_at_its_own_path_so_relative_files_load() {
         .await;
     assert!(out.status == 403 || out.status == 404, "{}", out.status);
 }
+
+// ---- effect pages and their host in the preview (stage 3 Task 11) ----------------------------------------------
+
+const EFFECT_PAGE: &str = "<!-- ovs-effect: {\"title\":\"Glow <head> test\",\"about\":\"draws <html> glow\",\"settings\":[]} -->\n\
+<!doctype html>\n<html><head><title>glow</title></head><body><script>\n\
+ovs.onFrame(() => { const c = ovs.output.getContext('2d'); c.clearRect(0, 0, ovs.output.width, ovs.output.height); if (ovs.input) c.drawImage(ovs.input, 0, 0) })\n\
+</script></body></html>\n";
+
+/// A 25 fps 640x360 project with `effects/glow.html`, the folder effect `effects/내 글로우/` and a non-effect page
+/// `scenes/plain.html`; returns the core and the project folder.
+async fn core_with_effects() -> (Core, std::path::PathBuf) {
+    let core = core_with_scene().await;
+    let dir = core.tmp.path().join("내 프로젝트");
+    let fx = dir.join("effects");
+    std::fs::create_dir_all(fx.join("내 글로우")).unwrap();
+    std::fs::write(fx.join("glow.html"), EFFECT_PAGE).unwrap();
+    std::fs::write(fx.join("내 글로우").join("index.html"), EFFECT_PAGE).unwrap();
+    std::fs::write(fx.join("내 글로우").join("style.css"), "body { margin: 0 }").unwrap();
+    std::fs::write(
+        dir.join("scenes").join("plain.html"),
+        "<!doctype html><html><head></head><body>hi</body></html>",
+    )
+    .unwrap();
+    (core, dir)
+}
+
+/// The effect page as served: 200, its head starts with the config, then the effect runtime (by URL, with the
+/// token), then the libraries' import map, before anything of the page's own; the header stays its first line.
+fn assert_effect_page(r: &Resp, own: &str, mt: &str) {
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(r.header("content-type").unwrap().starts_with("text/html"));
+    let body = r.text();
+    assert!(
+        body.starts_with("<!-- ovs-effect: {\"title\":\"Glow <head> test\""),
+        "{body}"
+    );
+    let header_end = body.find("-->").unwrap();
+    let config = body.find("__OVS_CONFIG__").unwrap();
+    let runtime = body
+        .find(&format!(
+            "<script src=\"{own}/media/effect-libs/effect-runtime.js?mt={mt}\"></script>"
+        ))
+        .expect("the effect runtime by URL");
+    let map = body.find("type=\"importmap\"").unwrap();
+    let title = body.find("<title>").unwrap();
+    assert!(
+        header_end < config && config < runtime && runtime < map && map < title,
+        "{body}"
+    );
+    // The project frame before the runtime makes ovs.output; assets resolve under /media/ with the token.
+    assert!(
+        body.contains("\"width\":640")
+            && body.contains("\"height\":360")
+            && body.contains("\"fps\":25"),
+        "{body}"
+    );
+    assert!(
+        body.contains(&format!("__OVS_ASSET_BASE__=\"{own}/media/\"")),
+        "{body}"
+    );
+    assert!(
+        body.contains(&format!("__OVS_ASSET_QUERY__=\"?mt={mt}\"")),
+        "{body}"
+    );
+    assert!(
+        body.contains(&format!("{own}/media/scene-libs/three.js?mt={mt}")),
+        "{body}"
+    );
+    // Only the effect runtime: never the scene runtime nor the scene page's seek bridge.
+    assert!(
+        !body.contains("ovs:seek") && !body.contains("forwardOnly"),
+        "{body}"
+    );
+    assert!(!body.contains("scene-html-runtime"), "{body}");
+    // The scene page's CSP: sandboxed, the internet over https/wss, no frames.
+    let csp = r.header("content-security-policy").unwrap();
+    assert_eq!(
+        csp,
+        format!(
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' {own}/media/ https:; style-src 'unsafe-inline' {own}/media/ https:; img-src {own}/media/ data: blob: https:; media-src {own}/media/ data: blob: https:; font-src {own}/media/ data: https:; connect-src {own}/media/ https: wss:; form-action 'none'; base-uri 'none'"
+        )
+    );
+    assert_eq!(r.header("access-control-allow-origin").unwrap(), "*");
+    assert_eq!(r.header("x-content-type-options").unwrap(), "nosniff");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_effect_page_gets_the_effect_runtime_first_and_the_scene_csp() {
+    let (core, _dir) = core_with_effects().await;
+    let mt = core.media_token.clone();
+    let own = format!("http://127.0.0.1:{}", core.port);
+    let r = core
+        .raw(
+            "GET",
+            &format!("/media/__ovs__/{mt}/effects/glow.html?effect=1"),
+            &[],
+            None,
+        )
+        .await;
+    assert_effect_page(&r, &own, &mt);
+    // A folder effect: without its slash it goes to the folder with it, so its relative files resolve inside.
+    let base = format!("/media/__ovs__/{mt}/effects/%EB%82%B4%20%EA%B8%80%EB%A1%9C%EC%9A%B0");
+    let r = core
+        .raw("GET", &format!("{base}?effect=1"), &[], None)
+        .await;
+    assert_eq!(r.status, 308, "{}", r.text());
+    assert_eq!(r.header("location").unwrap(), format!("{base}/?effect=1"));
+    let r = core
+        .raw("GET", &format!("{base}/?effect=1"), &[], None)
+        .await;
+    assert_effect_page(&r, &own, &mt);
+    let css = core
+        .raw("GET", &format!("{base}/style.css"), &[], None)
+        .await;
+    assert_eq!(css.status, 200);
+    assert_eq!(css.header("access-control-allow-origin").unwrap(), "*");
+    // The page's raw file through this route is not an effect page: the strict CSP, no runtime.
+    let raw = core
+        .raw(
+            "GET",
+            &format!("/media/__ovs__/{mt}/effects/glow.html"),
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(raw.status, 200);
+    assert!(!raw.text().contains("effect-runtime.js"));
+    let csp = raw.header("content-security-policy").unwrap();
+    assert!(
+        !csp.contains("https:") && !csp.contains("frame-src"),
+        "{csp}"
+    );
+    // Scene pages keep their CSP: no frames.
+    let scene = core
+        .raw(
+            "GET",
+            &format!("/media/__ovs__/{mt}/scenes/plain.html?scene=1"),
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(scene.status, 200, "{}", scene.text());
+    assert!(
+        !scene
+            .header("content-security-policy")
+            .unwrap()
+            .contains("frame-src")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn korean_effect_path_serves_with_runtime() {
+    let (core, dir) = core_with_effects().await;
+    std::fs::write(dir.join("effects").join("글리치 효과.html"), EFFECT_PAGE).unwrap();
+    let mt = core.media_token.clone();
+    let own = format!("http://127.0.0.1:{}", core.port);
+    let path = format!(
+        "/media/__ovs__/{mt}/effects/{}?effect=1",
+        enc("글리치 효과.html")
+    );
+    let r = core.raw("GET", &path, &[], None).await;
+    assert_effect_page(&r, &own, &mt);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn effect_pages_refuse_what_is_not_an_effect_page() {
+    let (core, dir) = core_with_effects().await;
+    let mt = core.media_token.clone();
+    std::fs::write(core.tmp.path().join("secret.html"), EFFECT_PAGE).unwrap();
+    std::fs::write(dir.join("secret.html"), EFFECT_PAGE).unwrap();
+    let get = |p: String| {
+        let core = &core;
+        async move { core.raw("GET", &p, &[], None).await }
+    };
+    // A wrong token.
+    let r = get("/media/__ovs__/wrong/effects/glow.html?effect=1".into()).await;
+    assert_eq!(r.status, 401);
+    // Out of the project, and out of effects/.
+    for rest in [
+        "..%2F..%2Fsecret.html",
+        "effects%2F..%2F..%2Fsecret.html",
+        "effects/..%2Fsecret.html",
+        "effects%2F..%2Fsecret.html",
+        "secret.html",
+        "scenes/plain.html",
+        "effects/%EB%82%B4%20%EA%B8%80%EB%A1%9C%EC%9A%B0/style.css",
+        "effects/%EB%82%B4%20%EA%B8%80%EB%A1%9C%EC%9A%B0/index.html",
+        "effects/missing.html",
+        "effects/missing",
+        "effects",
+        "effects/",
+    ] {
+        let r = get(format!("/media/__ovs__/{mt}/{rest}?effect=1")).await;
+        assert_eq!(r.status, 404, "{rest}: {}", r.text());
+        assert!(!r.text().contains("effect-runtime.js"), "{rest}");
+    }
+    // Not a scene page and an effect page at once.
+    let r = get(format!(
+        "/media/__ovs__/{mt}/effects/glow.html?effect=1&scene=1"
+    ))
+    .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    // An effect page reached through a link is not served (the catalog never follows one).
+    #[cfg(windows)]
+    {
+        let outside = Tmp::new("ovs-outside-fx-");
+        std::fs::write(outside.path().join("x.html"), EFFECT_PAGE).unwrap();
+        let link = dir.join("effects").join("linked");
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(outside.path())
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if ok {
+            let r = get(format!("/media/__ovs__/{mt}/effects/linked/?effect=1")).await;
+            assert_eq!(r.status, 404, "{}", r.text());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_effect_host_page_frames_only_effect_pages() {
+    let (core, _dir) = core_with_effects().await;
+    let mt = core.media_token.clone();
+    let own = format!("http://127.0.0.1:{}", core.port);
+    let r = core
+        .raw("GET", &format!("/media/effect-host?mt={mt}"), &[], None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(r.header("content-type").unwrap().starts_with("text/html"));
+    let body = r.text();
+    assert!(body.starts_with("<!doctype html>"), "{body}");
+    assert!(
+        body.contains(&format!(
+            "<script src=\"{own}/media/effect-libs/effect-host.js?mt={mt}\"></script>"
+        )),
+        "{body}"
+    );
+    // The host frames effect pages (/media/__ovs__/…) and reads the clip's proxy (/media/), nothing on the internet.
+    assert_eq!(
+        r.header("content-security-policy").unwrap(),
+        format!(
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' {own}/media/; style-src 'unsafe-inline' {own}/media/; img-src {own}/media/ data: blob:; media-src {own}/media/ data: blob:; font-src {own}/media/ data:; connect-src {own}/media/; frame-src {own}/media/__ovs__/; form-action 'none'; base-uri 'none'"
+        )
+    );
+    assert_eq!(r.header("access-control-allow-origin").unwrap(), "*");
+    // The token is needed.
+    assert_eq!(
+        core.raw("GET", "/media/effect-host", &[], None)
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        core.raw("GET", "/media/effect-host?mt=wrong", &[], None)
+            .await
+            .status,
+        401
+    );
+    // OVS's two effect scripts, and nothing else by that route.
+    for file in ["effect-host.js", "effect-runtime.js"] {
+        let js = core
+            .raw(
+                "GET",
+                &format!("/media/effect-libs/{file}?mt={mt}"),
+                &[],
+                None,
+            )
+            .await;
+        assert_eq!(js.status, 200, "{file}: {}", js.text());
+        assert!(
+            js.header("content-type")
+                .unwrap()
+                .starts_with("text/javascript")
+        );
+        assert_eq!(js.header("access-control-allow-origin").unwrap(), "*");
+        assert!(js.header("content-security-policy").is_none());
+        assert!(js.text().len() > 1000, "{file}");
+    }
+    for file in [
+        "scene-runtime.js",
+        "scene-html-runtime.js",
+        "..%2Fscene-runtime.js",
+        "effect-host.ts",
+        "x",
+    ] {
+        let r = core
+            .raw(
+                "GET",
+                &format!("/media/effect-libs/{file}?mt={mt}"),
+                &[],
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 404, "{file}");
+    }
+    assert_eq!(
+        core.raw("GET", "/media/effect-libs/effect-host.js", &[], None)
+            .await
+            .status,
+        401
+    );
+}
+
+/// Regression: the route that serves files from anywhere on disk stays closed to an opaque origin (the effect host and
+/// its pages are sandboxed: their Origin is `null`).
+#[tokio::test(flavor = "multi_thread")]
+async fn media_asset_still_refuses_an_opaque_origin() {
+    let (core, dir) = core_with_effects().await;
+    std::fs::create_dir_all(dir.join("media")).unwrap();
+    std::fs::write(dir.join("media").join("a.mp4"), "BYTES").unwrap();
+    let r = core
+        .post(
+            "/api/ops",
+            json!({ "actor": human(), "ops": [{ "op": "addAsset", "asset": asset_json() }] }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let url = format!("/media/asset/av?mt={}", core.media_token);
+    assert_eq!(core.raw("GET", &url, &[], None).await.status, 200);
+    let r = core.raw("GET", &url, &[("origin", "null")], None).await;
+    assert_eq!(r.status, 403);
+    assert!(r.header("access-control-allow-origin").is_none());
+}
+
+/// In Chrome, with the core's real CSP: the host page loads its script, frames a project effect page (frame-src), the
+/// page loads the effect runtime and answers, and the host says it is ready to the studio (here: the page itself).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_effect_host_runs_a_project_effect_page_in_chrome() {
+    let (core, _dir) = core_with_effects().await;
+    let mt = core.media_token.clone();
+    let own = format!("http://127.0.0.1:{}", core.port);
+    let c = chrome().await;
+    let page = c
+        .browser
+        .new_page(format!("{own}/media/effect-host?mt={mt}").as_str())
+        .await
+        .unwrap();
+    let effect = format!(
+        "{own}/media/__ovs__/{mt}/effects/{}/?effect=1",
+        enc("내 글로우")
+    );
+    let js = format!(
+        "(async () => {{
+          const got = new Promise((res) => {{
+            addEventListener('message', (e) => {{
+              const d = e.data
+              if (d && (d.type === 'ovs:host-ready' || (d.type === 'ovs:host-error' && d.effect !== null))) res(JSON.stringify(d))
+            }})
+            setTimeout(() => res('timeout'), 20000)
+          }})
+          postMessage({{ type: 'ovs:host-init', config: {{ w: 64, h: 36, fps: 25, input: 'bitmap', holdTimeoutMs: 5000,
+            effects: [{{ url: {url}, specs: [] }}] }} }}, '*')
+          return await got
+        }})()",
+        url = serde_json::to_string(&effect).unwrap()
+    );
+    let got = page
+        .evaluate(js)
+        .await
+        .unwrap()
+        .into_value::<String>()
+        .unwrap();
+    assert_eq!(got, "{\"type\":\"ovs:host-ready\"}");
+}

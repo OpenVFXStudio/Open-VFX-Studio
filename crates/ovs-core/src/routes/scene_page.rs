@@ -1,5 +1,11 @@
 //! `GET /media/scene-page`: the studio preview's scene page (R20/R26/C2), port of the scene-page route and
 //! `injectScenePage` of `routes.ts`. The sandbox CSP is added by `auth::media_headers` (keyed on this route).
+//!
+//! Effect pages in the preview (stage 3 Task 11, Open-VFX-Studio-dev plans/2026-12-18-effect-pages): an effect page
+//! at its own path, `/media/__ovs__/<mt>/effects/<name>.html?effect=1` (a folder effect: `effects/<name>/?effect=1`),
+//! with the frame size and `effect-runtime.js` first in its head (never the scene runtime) and the scenes' CSP; the
+//! effect host at `/media/effect-host?mt=` (the studio posts its config), the one page that may frame, and only those
+//! pages; both scripts at `/media/effect-libs/`.
 use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, Uri, header};
@@ -19,6 +25,176 @@ pub fn router() -> Router<AppState> {
         .route("/media/scene-page", get(scene_page))
         .route(crate::auth::SCENE_PATH_ROUTE, get(scene_at_path))
         .route("/media/scene-libs/{file}", get(scene_lib))
+        .route(crate::auth::EFFECT_HOST_ROUTE, get(effect_host))
+        .route("/media/effect-libs/{file}", get(effect_lib))
+}
+
+/// The OVS scripts `/media/effect-libs/` serves (built next to the scene runtime by `@ovs/scene`).
+const EFFECT_LIBS: [&str; 2] = ["effect-host.js", "effect-runtime.js"];
+
+/// `effect-host.js` (the host page's script) or `effect-runtime.js` (what effect pages get first).
+async fn effect_lib(
+    State(app): State<AppState>,
+    axum::extract::Path(file): axum::extract::Path<String>,
+) -> ApiResult<Response> {
+    if !EFFECT_LIBS.contains(&file.as_str()) {
+        return Err(ApiError::not_found(format!("no effect script {file}")));
+    }
+    let path = app.svc.scene_runtime().with_file_name(&file);
+    let js = tokio::fs::read(&path).await.map_err(|_| {
+        ApiError::not_found(format!(
+            "no effect script {file} (run `pnpm --filter @ovs/scene build`)"
+        ))
+    })?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        js,
+    )
+        .into_response())
+}
+
+/// The origin of a /media request (its Host was checked by `auth::guard`).
+fn origin_of(headers: &HeaderMap) -> String {
+    format!(
+        "http://{}",
+        headers
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or_default()
+    )
+}
+
+/// `?mt=<media token>`, escaped as a URL component.
+fn token_query(mt: &str) -> String {
+    format!(
+        "?mt={}",
+        percent_encoding::utf8_percent_encode(mt, COMPONENT)
+    )
+}
+
+/// `/media/effect-host?mt=`: the preview's effect host, a page that only loads `effect-host.js`; the studio posts its
+/// config (`ovs:host-init`). Its CSP (`auth::media_headers`) lets it frame the effect pages and read the clip's proxy
+/// under /media/, and reach nothing else.
+async fn effect_host(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    let src = format!(
+        "{}/media/effect-libs/effect-host.js{}",
+        origin_of(&headers),
+        token_query(&app.tokens.media)
+    );
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><script src=\"{src}\"></script></head><body></body></html>"
+        ),
+    )
+        .into_response()
+}
+
+/// Where an effect page's header comment ends (its first line, `<!-- ovs-effect: … -->`), or 0 without one: what OVS
+/// puts in the head goes after it, and a `<head>` written inside the header is not taken for the page's.
+fn after_header(page: &str) -> usize {
+    if page.starts_with("<!--") {
+        page.find("-->").map_or(0, |i| i + 3)
+    } else {
+        0
+    }
+}
+
+/// An effect page as the preview gets it: after its header, first in its head the frame size and rate
+/// (`__OVS_CONFIG__`, read before the runtime makes `ovs.output`), the asset base and token, `effect-runtime.js`
+/// (by URL, with the token), then the scene libraries' import map; never the scene runtime nor the scene bridge.
+pub fn inject_effect_page(page: &str, origin: &str, query: &str, config: &Value) -> String {
+    let head = format!(
+        "<script>globalThis.__OVS_CONFIG__={};globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={}</script>\
+         <script src=\"{origin}/media/effect-libs/effect-runtime.js{query}\"></script>",
+        lit(config),
+        lit(&json!(format!("{origin}/media/"))),
+        lit(&json!(query)),
+    );
+    let (header, rest) = page.split_at(after_header(page));
+    // `at_head_start` puts each snippet first: the import map goes in first, then the runtime before it.
+    let rest = ovs_render::scene::at_head_start(
+        rest,
+        &ovs_render::scene::import_map(&format!("{origin}/media/scene-libs/"), query),
+    );
+    format!("{header}{}", ovs_render::scene::at_head_start(&rest, &head))
+}
+
+/// `/media/__ovs__/<mt>/<path>?effect=1`: the effect page of project effect `<path>` (`effects/<name>.html`, or the
+/// folder `effects/<name>/`: without its slash it is sent to the one with it). Anything else, a page reached through a
+/// link or one outside the project is 404.
+async fn effect_at_path(
+    app: &AppState,
+    headers: &HeaderMap,
+    uri: &Uri,
+    mt: &str,
+    rest: &str,
+) -> ApiResult<Response> {
+    let (dir, state) = app.svc.require()?;
+    let slash = rest.ends_with('/');
+    let path = rest.strip_suffix('/').unwrap_or(rest).to_string();
+    let entry = {
+        let (dir, path) = (dir.clone(), path.clone());
+        tokio::task::spawn_blocking(move || {
+            let e = crate::effects::catalog::project_entry(&dir, &path).ok()?;
+            let page = if e.single {
+                path.clone()
+            } else {
+                format!("{path}/{}", crate::effects::catalog::INDEX)
+            };
+            crate::effects::catalog::check_real_folders(&dir, &page).ok()?;
+            Some(e)
+        })
+        .await
+        .ok()
+        .flatten()
+    };
+    let not_found =
+        || ApiError::not_found(format!("{path:?} is not an effect page of the project"));
+    let Some(entry) = entry else {
+        return Err(not_found());
+    };
+    if entry.single == slash {
+        if entry.single {
+            return Err(not_found());
+        }
+        let to = format!(
+            "{}/{}",
+            uri.path(),
+            uri.query().map(|q| format!("?{q}")).unwrap_or_default()
+        );
+        return Ok((
+            axum::http::StatusCode::PERMANENT_REDIRECT,
+            [(header::LOCATION, to)],
+        )
+            .into_response());
+    }
+    let file = entry.page();
+    let text = tokio::task::spawn_blocking(move || crate::effects::catalog::read_page(&file))
+        .await
+        .map_err(|e| ApiError::internal(format!("reading the effect page failed: {e}")))?
+        .map_err(|why| ApiError::invalid(format!("{path}: {why}")))?;
+    let p = &state.project;
+    let config = json!({
+        "fps": js_json_number(p.fps),
+        "width": p.width,
+        "height": p.height,
+    });
+    let html = inject_effect_page(&text, &origin_of(headers), &token_query(mt), &config);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        html,
+    )
+        .into_response())
 }
 
 /// OVS's build of a checked scene library (`three.js`, …), for the preview's HTML scenes (motion graphics 2, goal 4).
@@ -84,7 +260,8 @@ pub fn inject_scene_page(
 }
 
 /// `/media/__ovs__/<mt>/<path>`: with `?scene=1` the scene page of `<path>` (a folder without its trailing slash is
-/// sent to the one with it, so relative URLs resolve inside it); otherwise the project file, for the page's
+/// sent to the one with it, so relative URLs resolve inside it); with `?effect=1` the effect page of `<path>`
+/// ([`effect_at_path`]); otherwise the project file, for the page's
 /// relative URLs. The token in the path was checked by `auth::authorize`.
 async fn scene_at_path(
     State(app): State<AppState>,
@@ -92,7 +269,15 @@ async fn scene_at_path(
     headers: HeaderMap,
     uri: Uri,
 ) -> ApiResult<Response> {
-    if !crate::auth::wants_scene_page(&uri) {
+    if crate::auth::wants_effect_page(&uri) {
+        if crate::auth::wants_scene(&uri) {
+            return Err(ApiError::invalid(
+                "a page is a scene page (scene=1) or an effect page (effect=1), not both",
+            ));
+        }
+        return effect_at_path(&app, &headers, &uri, &mt, &rest).await;
+    }
+    if !crate::auth::wants_scene(&uri) {
         return super::media::media_file(&app, &rest, &headers).await;
     }
     let (dir, _) = app.svc.require()?;
@@ -175,18 +360,9 @@ async fn scene_page_for(
                 other.to_string(),
             ),
         })?;
-    let origin = format!(
-        "http://{}",
-        headers
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or_default()
-    );
+    let origin = origin_of(headers);
     let query = match mt {
-        Some(mt) if !mt.is_empty() => format!(
-            "?mt={}",
-            percent_encoding::utf8_percent_encode(&mt, COMPONENT)
-        ),
+        Some(mt) if !mt.is_empty() => token_query(&mt),
         _ => String::new(),
     };
     let html = inject_scene_page(

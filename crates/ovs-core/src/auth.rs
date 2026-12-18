@@ -33,6 +33,9 @@ pub const SCENE_PAGE_ROUTE: &str = "/media/scene-page";
 /// The preview's scene pages at their own path, with the media token in the path (`/media/__ovs__/<mt>/scenes/x/`),
 /// so a folder scene's relative URLs resolve inside its folder and carry the token (motion graphics 2).
 pub const SCENE_PATH_ROUTE: &str = "/media/__ovs__/{mt}/{*rest}";
+/// The preview's effect host page (stage 3): the one /media route allowed to frame, and only the pages at
+/// [`SCENE_PATH_ROUTE`] (`frame-src <origin>/media/__ovs__/`).
+pub const EFFECT_HOST_ROUTE: &str = "/media/effect-host";
 
 /// The token in a [`SCENE_PATH_ROUTE`] path.
 fn path_token(uri: &Uri) -> Option<&str> {
@@ -42,9 +45,21 @@ fn path_token(uri: &Uri) -> Option<&str> {
         .next()
 }
 
-/// A [`SCENE_PATH_ROUTE`] request for the scene page itself (`?scene=1`), not one of the scene's files.
+/// A [`SCENE_PATH_ROUTE`] request for a page that gets the scene page's CSP (the internet over https and wss): the
+/// scene page (`?scene=1`) or an effect page (`?effect=1`: effect pages follow the scenes' network rules), not one of
+/// their files.
 pub fn wants_scene_page(uri: &Uri) -> bool {
+    wants_scene(uri) || wants_effect_page(uri)
+}
+
+/// `?scene=1`: the scene page itself.
+pub fn wants_scene(uri: &Uri) -> bool {
     query_param(uri, "scene").as_deref() == Some("1")
+}
+
+/// `?effect=1`: an effect page with the effect runtime (stage 3), not the page's raw file.
+pub fn wants_effect_page(uri: &Uri) -> bool {
+    query_param(uri, "effect").as_deref() == Some("1")
 }
 
 /// What a matched route requires.
@@ -243,13 +258,21 @@ pub async fn authorize(State(app): State<AppState>, req: Request, next: Next) ->
 /// plain http, so neither the core nor a local-network service is reachable (the shell also refuses local hosts by
 /// what they resolve to). Such a page *can* send what it reads, its media token included, to the internet: accepted
 /// (ARCHITECTURE.md (Open-VFX-Studio-dev), Scenes).
-pub fn media_csp(origin: &str, web: bool) -> String {
+///
+/// With `frames` (the effect host only, [`EFFECT_HOST_ROUTE`]) it may frame the effect pages at [`SCENE_PATH_ROUTE`]
+/// (`frame-src <origin>/media/__ovs__/`); every other page frames nothing (`default-src 'none'`).
+pub fn media_csp(origin: &str, web: bool, frames: bool) -> String {
     let o = origin;
     let w = if web { " https:" } else { "" };
     let ws = if web { " https: wss:" } else { "" };
+    let f = if frames {
+        format!(" frame-src {o}/media/__ovs__/;")
+    } else {
+        String::new()
+    };
     format!(
         "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' {o}/media/{w}; style-src 'unsafe-inline' {o}/media/{w}; \
-         img-src {o}/media/ data: blob:{w}; media-src {o}/media/ data: blob:{w}; font-src {o}/media/ data:{w}; connect-src {o}/media/{ws}; \
+         img-src {o}/media/ data: blob:{w}; media-src {o}/media/ data: blob:{w}; font-src {o}/media/ data:{w}; connect-src {o}/media/{ws};{f} \
          form-action 'none'; base-uri 'none'"
     )
 }
@@ -273,6 +296,7 @@ pub async fn media_headers(req: Request, next: Next) -> Response {
     );
     let scene_page =
         route == SCENE_PAGE_ROUTE || (route == SCENE_PATH_ROUTE && wants_scene_page(req.uri()));
+    let host = route == EFFECT_HOST_ROUTE;
     let mut resp = next.run(req).await;
     let h = resp.headers_mut();
     h.insert(
@@ -294,8 +318,8 @@ pub async fn media_headers(req: Request, next: Next) -> Response {
     let active = ty.starts_with("text/html")
         || ty.starts_with("image/svg+xml")
         || ty.starts_with("application/xhtml+xml");
-    if (scene_page || active)
-        && let Ok(v) = HeaderValue::from_str(&media_csp(&origin, scene_page))
+    if (scene_page || host || active)
+        && let Ok(v) = HeaderValue::from_str(&media_csp(&origin, scene_page, host))
     {
         h.insert(header::CONTENT_SECURITY_POLICY, v);
     }
