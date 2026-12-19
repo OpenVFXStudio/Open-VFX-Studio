@@ -67,10 +67,6 @@ pub struct Recipe {
     /// for OVS's own (verified) recipes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// No longer offered (Wan 2.1 left the store, spec 2026-12-19-retire-wan-design.md in ovs-dev): left out of every
-    /// list and install unless this PC installed it, where it keeps working and can be removed.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub retired: bool,
     /// The folder the recipe was read from (not in the file).
     #[serde(skip)]
     pub dir: PathBuf,

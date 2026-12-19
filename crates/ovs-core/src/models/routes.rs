@@ -443,13 +443,9 @@ async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body
         .opt_actor("actor")?
         .unwrap_or_else(default_actor);
     let m = app.models.clone();
-    let r = m.recipe(&id).ok_or_else(|| {
-        crate::errors::ApiError::not_found(if m.retired(&id) {
-            format!("{id} is no longer offered in OVS: ask your agent for a current model that does this")
-        } else {
-            format!("model {id} not found")
-        })
-    })?;
+    let r = m
+        .recipe(&id)
+        .ok_or_else(|| crate::errors::ApiError::not_found(format!("model {id} not found")))?;
     super::store::check_install(&m, &app.svc, &r, &actor).await?;
     let label = format!("Install {} ({:.0} GB)", r.name, r.disk_gb);
     let subject = r.name.clone();

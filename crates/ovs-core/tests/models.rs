@@ -695,67 +695,6 @@ async fn installs_in_one_job_then_generates_captions_lined_up_on_the_timeline() 
     );
 }
 
-/// A retired recipe (Wan 2.1 left the store, spec 2026-12-19-retire-wan-design.md in ovs-dev) is offered to no one,
-/// but a PC that installed it keeps a working model it can remove.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_retired_model_is_offered_to_no_one_but_kept_where_installed() {
-    let s = setup().await;
-    let file = s.recipes.path().join("whisper-test").join("recipe.json");
-    let retire = || {
-        let mut r: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        r["retired"] = json!(true);
-        std::fs::write(&file, r.to_string()).unwrap();
-    };
-    let listed = |r: &Value| {
-        r["models"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|m| m["id"] == "whisper-test")
-            .cloned()
-    };
-    let carded = |r: &Value| {
-        r["cards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"] == "whisper-test")
-    };
-    // installed before it was retired: still listed, installed, and in the store's installed cards
-    let job = s
-        .core
-        .api("POST", "/api/models/whisper-test/install", None)
-        .await
-        .json();
-    job_done(&s.core, job["id"].as_str().unwrap()).await;
-    retire();
-    let m = listed(&s.core.get("/api/models").await.json())
-        .expect("an installed retired model stays listed");
-    assert_eq!(m["installed"], true, "{m}");
-    let installed = s
-        .core
-        .api("GET", "/api/models/store?source=installed", None)
-        .await
-        .json();
-    assert!(carded(&installed), "{installed}");
-    // removed: offered to no one, and installing it again is refused with why
-    let r = s.core.api("DELETE", "/api/models/whisper-test", None).await;
-    assert_eq!(r.status, 200, "{}", r.text());
-    assert!(listed(&s.core.get("/api/models").await.json()).is_none());
-    let verified = s
-        .core
-        .api("GET", "/api/models/store?source=verified", None)
-        .await
-        .json();
-    assert!(!carded(&verified), "{verified}");
-    let r = s
-        .core
-        .api("POST", "/api/models/whisper-test/install", None)
-        .await;
-    assert_eq!(r.status, 404, "{}", r.text());
-    assert!(r.text().contains("no longer offered"), "{}", r.text());
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn refuses_inputs_the_form_does_not_allow_and_removes_an_install() {
     let s = setup().await;
@@ -822,8 +761,9 @@ async fn refuses_inputs_the_form_does_not_allow_and_removes_an_install() {
     );
 }
 
-/// The recipes OVS ships all read, each has its family, adapter or runner, and every one is free for commercial use
-/// except DWPose (its training data is non-commercial, and its recipe says so).
+/// The recipes OVS ships all read (one generator, Z-Image Turbo; Wan 2.1 left: spec 2026-12-19-retire-wan-design.md
+/// in ovs-dev), each has its family, adapter or runner, and every one is free for commercial use except DWPose (its
+/// training data is non-commercial, and its recipe says so).
 #[test]
 fn shipped_recipes_load() {
     let (list, errors) = ovs_core::models::recipe::load_recipes(&repo_root().join("recipes"));
@@ -839,18 +779,10 @@ fn shipped_recipes_load() {
             "grounding-dino-tiny",
             "sam2-hiera-large",
             "vitpose",
-            "wan-t2v-1.3b",
             "whisper-turbo",
             "z-image-turbo"
         ]
     );
-    // Z-Image Turbo is the one generator offered; Wan 2.1 left the store (spec 2026-12-19-retire-wan-design.md).
-    let offered: Vec<&str> = list
-        .iter()
-        .filter(|r| !r.retired && ["image", "video"].contains(&r.kind.as_str()))
-        .map(|r| r.id.as_str())
-        .collect();
-    assert_eq!(offered, vec!["z-image-turbo"]);
     // A recipe that names a family names one that ships; z-image-turbo's has one decoder.
     let (families, problems) =
         ovs_core::models::family::load_families(&repo_root().join("families"));

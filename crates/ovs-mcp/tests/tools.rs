@@ -1285,9 +1285,9 @@ async fn generator_tools_list_models_by_capability_and_say_when_one_is_not_insta
         "{m}"
     );
     let listed = s.tool("list_models", json!({})).await.json();
-    // Three generators and the four VFX models. The three control detectors (ViTPose, DWPose, Depth Anything) make
+    // Two generators (Z-Image Turbo, Whisper; Wan 2.1 left, spec 2026-12-19-retire-wan-design.md) and the four VFX models. The three control detectors (ViTPose, DWPose, Depth Anything) make
     // control maps, not media: they are listed apart, for make_control_map, and generate refuses them.
-    assert_eq!(listed["models"].as_array().unwrap().len(), 7, "{listed}");
+    assert_eq!(listed["models"].as_array().unwrap().len(), 6, "{listed}");
     let detectors: Vec<&str> = listed["controlDetectors"]
         .as_array()
         .unwrap()

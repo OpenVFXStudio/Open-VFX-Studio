@@ -388,7 +388,6 @@ export const en = {
     /** The shipped recipes' one-line descriptions (others show the recipe's own). */
     summary: {
       'z-image-turbo': 'Photoreal or illustrated images in a few seconds; good at lettering in English and Chinese.',
-      'wan-t2v-1.3b': 'Short video shots (up to 5 s, 480p) from a description; runs on most NVIDIA GPUs.',
       'whisper-turbo': 'Captions from speech in about 100 languages, Korean and English included, timed to each word.',
     },
     generate: 'Generate',

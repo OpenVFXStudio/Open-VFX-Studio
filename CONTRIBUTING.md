@@ -58,8 +58,7 @@ How the maintainer works on the code (and what developer mode points to).
 - `playbooks/` — what `ovs connect` installs for an agent (Claude Code skill, Codex `AGENTS.md`).
 - `recipes/` — the models OVS ships, one folder each (`recipe.json`, and `adapter.py` or a family): one generator
   (Z-Image Turbo) and the tool models OVS features call (Whisper, SAM 2.1, BiRefNet, LaMa, Grounding DINO, Depth
-  Anything, DWPose, ViTPose). `"retired": true` keeps a recipe for the PCs that installed it and offers it to no one
-  (Wan 2.1 1.3B, 2026-12-19). Other models come from Hugging Face through the agent.
+  Anything, DWPose, ViTPose). Other models come from Hugging Face through the agent.
 - `engine/` — the generator engine (`ovs_engine`, Python), run by the core in its own environment under `~/.ovs`.
 - `conformance/` — language-neutral JSON cases the TypeScript project model and the Rust core both pass.
 - `tests/contract`, `tests/e2e` — black-box suites that drive the `ovs` binary over HTTP, WebSocket, MCP and the CLI.

@@ -378,7 +378,6 @@ export const ko: Messages = {
     installingAt: (percent: number) => `설치 중 · ${percent}%`,
     summary: {
       'z-image-turbo': '사진 같은 이미지나 일러스트를 몇 초 만에 만들어요. 영어·중국어 글자도 잘 써요.',
-      'wan-t2v-1.3b': '설명만으로 짧은 영상 샷(최대 5초, 480p)을 만들어요. 대부분의 NVIDIA GPU에서 돌아가요.',
       'whisper-turbo': '말소리에서 자막을 만들어요. 한국어·영어를 포함해 약 100개 언어, 단어마다 시간이 맞춰져요.',
     },
     generate: '생성',
