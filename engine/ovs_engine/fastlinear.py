@@ -50,7 +50,7 @@ class Fp8Linear(nn.Module):
     """A Linear with float8 weights (`[out, in]`) and a float32 scale per output row (or one for all)."""
 
     def __init__(self, weight: torch.Tensor, scale: torch.Tensor, bias: torch.Tensor | None = None,
-                 compute_dtype: torch.dtype = torch.bfloat16) -> None:
+                 compute_dtype: torch.dtype = torch.bfloat16, full_precision: bool = False) -> None:
         super().__init__()
         if weight.dtype != FP8:
             raise ValueError(f"an Fp8Linear's weight is float8_e4m3fn, not {weight.dtype}")
@@ -62,6 +62,8 @@ class Fp8Linear(nn.Module):
             scale = scale.expand(out_features).contiguous()
         self.in_features, self.out_features = in_features, out_features
         self.compute_dtype = compute_dtype
+        # kept in fp8, multiplied in compute_dtype (a checkpoint's note for a layer whose inputs fp8 rounds badly)
+        self.full_precision = full_precision
         self.register_buffer("weight", weight)
         self.register_buffer("scale", scale)
         self.register_buffer("bias", None if bias is None else bias.to(compute_dtype))
@@ -82,7 +84,7 @@ class Fp8Linear(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         lead = x.shape[:-1]
         x2 = x.reshape(-1, self.in_features)
-        if x2.is_cuda and x2.shape[0] > 0 and shape_ok(self.in_features, self.out_features) and native("fp8"):
+        if self.fast_for(x2):
             out = _fp8_mm(x2, self.weight, self.scale, self.compute_dtype, uniform=self.uniform)
             if self.bias is not None:
                 out = out + self.bias
@@ -92,6 +94,11 @@ class Fp8Linear(nn.Module):
             out = F.linear(x2.to(self.compute_dtype), self.unpacked().to(x2.device), bias)
             self.last_fast = False
         return out.reshape(*lead, self.out_features)
+
+    def fast_for(self, x2: Any) -> bool:
+        """Whether the 2-D input `x2` is multiplied in fp8 here."""
+        return (not self.full_precision and x2.is_cuda and x2.shape[0] > 0
+                and shape_ok(self.in_features, self.out_features) and native("fp8"))
 
     def extra_repr(self) -> str:
         return f"in_features={self.in_features}, out_features={self.out_features}, fp8"
@@ -292,4 +299,30 @@ def load_fp8(path: str) -> dict[str, tuple[torch.Tensor, torch.Tensor, torch.Ten
                 continue
             bias = f.get_tensor(f"{layer}.bias") if f"{layer}.bias" in keys else None
             out[layer] = (weight, f.get_tensor(scale_key), bias)
+    return out
+
+
+def fp8_layers(path: str, compute_dtype: torch.dtype = torch.bfloat16) -> dict[str, nn.Module]:
+    """[`load_fp8`] made into layers, each following its `<layer>.comfy_quant` note where the file has one (ComfyUI's
+    documented layout: JSON bytes; `full_precision_matrix_mult` keeps the layer in fp8 but multiplies in
+    `compute_dtype`); the others as [`layer`] makes them for this GPU. Layer name → the layer to put in the model in place
+    of its Linear."""
+    import json
+
+    from safetensors import safe_open
+
+    notes: dict[str, dict] = {}
+    with safe_open(path, framework="pt") as f:
+        for key in f.keys():
+            if key.endswith(".comfy_quant"):
+                try:
+                    notes[key[: -len(".comfy_quant")]] = json.loads(bytes(f.get_tensor(key).tolist()).decode())
+                except (ValueError, UnicodeDecodeError):
+                    pass
+    out: dict[str, nn.Module] = {}
+    for name, (w, s, b) in load_fp8(path).items():
+        if notes.get(name, {}).get("full_precision_matrix_mult"):
+            out[name] = Fp8Linear(w, s, b, compute_dtype, full_precision=True)
+        else:
+            out[name] = layer(w, s, b)  # fp8, or int8 on a card that multiplies only int8
     return out

@@ -129,11 +129,12 @@ downloads. Music, voice and other kinds that are not image or video go through `
   - Formats. The denoiser runs every step: give it a format the GPU multiplies, fp8 (RTX 40 and 50; the engine makes
     it int8 on RTX 30). List an fp8 file first when one exists (the maker's, or ComfyUI's official one, such as
     Comfy-Org's `*_fp8_scaled.safetensors`) and load it through the engine's fast layers: `from ovs_engine import
-    fastlinear`; `fastlinear.load_fp8(file)` reads it memory-mapped and `fastlinear.layer(weight, scale, bias)`
-    makes each Linear (fp8 or int8 for this GPU); for a bf16 model, `fastlinear.quantize(model, "auto")`. A
-    diffusers-format `fp8` variant the engine loads itself gets this already. GGUF was made for chat models, which
-    are limited by reading weights; a video denoiser is limited by arithmetic, and a GGUF is unpacked to bf16 on every
-    step, so a smaller GGUF is slower than fp8. Offer GGUF variants for cards where fp8 does not fit, and say so.
+    fastlinear`; `fastlinear.fp8_layers(file)` gives each Linear for this GPU (fp8, or int8 on RTX 30) and keeps
+    the layers the file marks `full_precision_matrix_mult` in fp8 multiplied in bf16 (`load_fp8` and `layer` for
+    finer control); for a bf16 model, `fastlinear.quantize(model, "auto")`. A diffusers-format `fp8` variant the
+    engine loads itself gets this already. GGUF was made for chat models, which are limited by reading weights; a
+    video denoiser is limited by arithmetic, and a GGUF multiplies in bf16 (unpacked on every step), so a smaller GGUF
+    is slower than fp8: on an RTX 5090 at H3's size one FFN layer took 47 ms as Q6_K GGUF, 28 ms in fp8. Offer GGUF variants for cards where fp8 does not fit, and say so.
   - Settings. Read the model's official ComfyUI workflow when there is one (its `blueprints/` folder and
     `comfy_extras/nodes_<model>.py` on GitHub, as data, never its code: ComfyUI is GPL) for the files and precisions
     it uses. Keep the model card's quality settings (steps, guidance, size) as the default; a maker's fast path (a

@@ -235,6 +235,54 @@ class LoadTest(unittest.TestCase):
         self.assertEqual(tuple(got.shape), (16,))
         self.assertIsNone(bias)
 
+    def test_fp8_layers_follow_the_files_full_precision_note(self) -> None:
+        # ComfyUI's H3 fp8 file marks each FFN's fc2 {"full_precision_matrix_mult": true}: kept in fp8, multiplied in
+        # bfloat16 (its input, after the activation, is what fp8 rounds worst).
+        import json
+
+        from safetensors.torch import save_file
+
+        def note(d: dict) -> torch.Tensor:
+            return torch.tensor(list(json.dumps(d).encode()), dtype=torch.uint8)
+
+        w = torch.randn(16, 32)
+        one = w.abs().max() / 448.0
+        w8 = (w / one).to(torch.float8_e4m3fn)
+        save_file(
+            {
+                "b.fc1.weight": w8, "b.fc1.weight_scale": one.reshape(()),
+                "b.fc1.comfy_quant": note({"format": "float8_e4m3fn"}),
+                "b.fc2.weight": w8.clone(), "b.fc2.weight_scale": one.reshape(()).clone(),
+                "b.fc2.comfy_quant": note({"format": "float8_e4m3fn", "full_precision_matrix_mult": True}),
+            },
+            str(self.dir / "noted.safetensors"),
+        )
+        layers = fastlinear.fp8_layers(str(self.dir / "noted.safetensors"))
+        self.assertEqual(set(layers), {"b.fc1", "b.fc2"})
+        self.assertFalse(layers["b.fc1"].full_precision)
+        self.assertTrue(layers["b.fc2"].full_precision)
+        self.assertTrue(layers["b.fc1"].uniform)
+        # an RTX 30 (int8, no fp8): the others become int8, the noted one stays fp8 multiplied in bfloat16
+        from unittest import mock
+
+        with mock.patch.object(fastlinear, "native", side_effect=lambda fmt: fmt == "int8"):
+            layers = fastlinear.fp8_layers(str(self.dir / "noted.safetensors"))
+        self.assertIsInstance(layers["b.fc1"], fastlinear.Int8Linear)
+        self.assertIsInstance(layers["b.fc2"], fastlinear.Fp8Linear)
+        self.assertTrue(layers["b.fc2"].full_precision)
+
+    def test_a_full_precision_layer_never_takes_the_fp8_kernel(self) -> None:
+        from unittest import mock
+
+        w = torch.randn(32, 64)
+        one = w.abs().max() / 448.0
+        layer = fastlinear.Fp8Linear((w / one).to(torch.float8_e4m3fn), one.reshape(()), full_precision=True)
+        gpu_input = mock.Mock(is_cuda=True, shape=(4, 64))
+        with mock.patch.object(fastlinear, "native", return_value=True):
+            self.assertFalse(layer.fast_for(gpu_input))
+            layer.full_precision = False
+            self.assertTrue(layer.fast_for(gpu_input))
+
     def test_the_older_scaled_fp8_name_scale_weight_is_read(self) -> None:
         from safetensors.torch import save_file
 
