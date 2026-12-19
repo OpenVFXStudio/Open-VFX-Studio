@@ -154,6 +154,45 @@ class RowwiseTest(unittest.TestCase):
         self.assertEqual(out.shape, (4, 32))
         self.assertEqual(out.dtype, torch.bfloat16)
 
+    def kernel_without_rowwise(self, calls: list):
+        """`torch._scaled_mm` as an RTX 50 card has it under torch 2.11: one scale per side only."""
+
+        def fake(a, b, scale_a, scale_b, out_dtype):
+            if scale_a.numel() > 1 or scale_b.numel() > 1:
+                raise RuntimeError("Rowwise scaling is not currently supported on your device")
+            calls.append({"a": scale_a.numel(), "b": float(scale_b), "out": out_dtype})
+            return ((a.float() * scale_a) @ (b.float() * scale_b)).to(out_dtype)
+
+        return fake
+
+    def test_without_rowwise_a_one_scale_weight_needs_nothing_after_the_kernel(self) -> None:
+        # The kernel with a scale per side ran at 21.9 ms on an RTX 5090 (28600 x 5376 x 28672); the float32 output
+        # then two multiplies took 37.3 ms against bf16's 43.0 (2026-12-19).
+        from unittest import mock
+
+        w = torch.randn(32, 64)
+        one = w.abs().max() / 448.0
+        layer = fastlinear.Fp8Linear((w / one).to(torch.float8_e4m3fn), one.reshape(()))
+        calls: list = []
+        with mock.patch.object(torch, "_scaled_mm", side_effect=self.kernel_without_rowwise(calls)):
+            out = fastlinear._fp8_mm(self.x, layer.weight, layer.scale, torch.bfloat16, uniform=layer.uniform)
+        self.assertEqual(calls[-1]["a"], 1)
+        self.assertAlmostEqual(calls[-1]["b"], float(one), places=6)
+        self.assertEqual(calls[-1]["out"], torch.bfloat16, "no float32 output to scale afterwards")
+        cos, _ = close(out, self.x.float() @ (layer.weight.float() * one).t())
+        self.assertGreaterEqual(cos, 0.999)
+
+    def test_without_rowwise_a_per_row_weight_scales_the_output_once(self) -> None:
+        from unittest import mock
+
+        calls: list = []
+        with mock.patch.object(torch, "_scaled_mm", side_effect=self.kernel_without_rowwise(calls)):
+            out = fastlinear._fp8_mm(self.x, self.w8, self.scale, torch.bfloat16)
+        self.assertEqual(calls[-1]["b"], 1.0)
+        self.assertEqual(calls[-1]["out"], torch.bfloat16)
+        cos, _ = close(out, self.x.float() @ (self.w8.float() * self.scale[:, None]).t())
+        self.assertGreaterEqual(cos, 0.999)
+
 
 class LoadTest(unittest.TestCase):
     def setUp(self) -> None:

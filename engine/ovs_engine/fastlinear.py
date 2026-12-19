@@ -56,6 +56,8 @@ class Fp8Linear(nn.Module):
             raise ValueError(f"an Fp8Linear's weight is float8_e4m3fn, not {weight.dtype}")
         out_features, in_features = weight.shape
         scale = scale.float().reshape(-1)
+        # one scale for the whole weight (ComfyUI's fp8_scaled files): the kernel takes it as is, nothing after it
+        self.uniform = scale.numel() == 1
         if scale.numel() == 1:
             scale = scale.expand(out_features).contiguous()
         self.in_features, self.out_features = in_features, out_features
@@ -81,7 +83,7 @@ class Fp8Linear(nn.Module):
         lead = x.shape[:-1]
         x2 = x.reshape(-1, self.in_features)
         if x2.is_cuda and x2.shape[0] > 0 and shape_ok(self.in_features, self.out_features) and native("fp8"):
-            out = _fp8_mm(x2, self.weight, self.scale, self.compute_dtype)
+            out = _fp8_mm(x2, self.weight, self.scale, self.compute_dtype, uniform=self.uniform)
             if self.bias is not None:
                 out = out + self.bias
             self.last_fast = True
@@ -99,13 +101,16 @@ class Fp8Linear(nn.Module):
 _ROWWISE: bool | None = None
 
 
-def _fp8_mm(x: torch.Tensor, weight: torch.Tensor, w_scale: torch.Tensor, out_dtype: torch.dtype) -> torch.Tensor:
-    """`x @ (weight * w_scale).T` with both sides in fp8: each input row scaled to fp8's range."""
+def _fp8_mm(x: torch.Tensor, weight: torch.Tensor, w_scale: torch.Tensor, out_dtype: torch.dtype,
+            uniform: bool = False) -> torch.Tensor:
+    """`x @ (weight * w_scale).T` with both sides in fp8. Where the kernel takes a scale per row (Hopper, Ada), each
+    input row is scaled to fp8's range; where it takes one per side (RTX 50 under torch 2.11), the input gets one scale
+    and the weight its own (`uniform`) or, scaled per row, multiplies the output once."""
     global _ROWWISE
-    a_scale = (x.abs().amax(dim=1, keepdim=True).float() / FP8_MAX).clamp(min=1e-12)
-    a8 = (x.float() / a_scale).clamp(-FP8_MAX, FP8_MAX).to(FP8)
     b = weight.t()  # column-major, as the kernel wants
     if _ROWWISE is not False:
+        a_scale = (x.abs().amax(dim=1, keepdim=True).float() / FP8_MAX).clamp(min=1e-12)
+        a8 = (x.float() / a_scale).clamp(-FP8_MAX, FP8_MAX).to(FP8)
         try:
             out = torch._scaled_mm(a8, b, scale_a=a_scale, scale_b=w_scale.view(1, -1), out_dtype=out_dtype)
             _ROWWISE = True
@@ -114,11 +119,15 @@ def _fp8_mm(x: torch.Tensor, weight: torch.Tensor, w_scale: torch.Tensor, out_dt
             raise  # the kernel works; the GPU is short now: the family's own retry decides
         except RuntimeError:
             _ROWWISE = False  # this GPU's kernel takes no rowwise scales
-    # Scales of one for the kernel, then each output scaled by its row's and column's own, in place: the same product.
+    # One scale per side: 21.9 ms against bf16's 43.0 on an RTX 5090 at H3's size; a float32 output scaled afterwards
+    # by row and column took 37.3 ms (2026-12-19).
+    a_one = (x.abs().amax().float() / FP8_MAX).clamp(min=1e-12)
+    a8 = (x / a_one.to(x.dtype)).clamp(-FP8_MAX, FP8_MAX).to(FP8)
+    if uniform:
+        return torch._scaled_mm(a8, b, scale_a=a_one, scale_b=w_scale[:1].reshape(()), out_dtype=out_dtype)
     one = torch.ones((), device=x.device, dtype=torch.float32)
-    out = torch._scaled_mm(a8, b, scale_a=one, scale_b=one, out_dtype=torch.float32)
-    out.mul_(a_scale).mul_(w_scale.view(1, -1))
-    return out.to(out_dtype)
+    out = torch._scaled_mm(a8, b, scale_a=a_one, scale_b=one, out_dtype=out_dtype)
+    return out.mul_(w_scale.view(1, -1).to(out_dtype))
 
 
 INT8_MAX = 127.0
