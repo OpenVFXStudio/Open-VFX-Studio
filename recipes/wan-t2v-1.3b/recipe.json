@@ -2,6 +2,7 @@
   "id": "wan-t2v-1.3b",
   "name": "Wan 2.1 (1.3B)",
   "kind": "video",
+  "retired": true,
   "capabilities": ["text-to-video"],
   "summary": "Short video shots (up to 5 s, 480p) from a description; runs on most NVIDIA GPUs.",
   "summaryKo": "설명으로 짧은 영상을 만들어요(최대 5초, 480p). 대부분의 NVIDIA 그래픽카드에서 돌아가요.",

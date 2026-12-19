@@ -356,7 +356,17 @@ impl Models {
                 out.push(r);
             }
         }
+        // A retired recipe only where it was installed (its marker; not installed(), which reads the recipes).
+        out.retain(|r| !r.retired || self.paths.marker(&r.id).is_file());
         out
+    }
+
+    /// Whether `id` is a recipe OVS no longer offers (and this PC has not installed).
+    pub fn retired(&self, id: &str) -> bool {
+        recipe::load_recipes(&self.recipes_dir)
+            .0
+            .iter()
+            .any(|r| r.id == id && r.retired)
     }
 
     /// The Hugging Face account changed (connected, replaced, signed in, removed, found refused): what an earlier
