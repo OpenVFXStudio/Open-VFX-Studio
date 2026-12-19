@@ -234,6 +234,17 @@ class EngineTest(unittest.TestCase):
         recent = e.until(ends("recent"))[-1]["result"]
         self.assertEqual(recent["encodes"], again["encodes"], "p8 is still kept")
 
+    def test_unload_forgets_the_encoded_prompts_too(self) -> None:
+        # An encoded prompt can sit on the GPU: "unload" frees the memory, so it goes with the parts.
+        e = self.start()
+        e.send(**self.run_msg("r1", {"cache": "a fox"}))
+        first = e.until(ends("r1"))[-1]["result"]
+        e.send(op="unload")
+        e.until(lambda line: line.get("unloaded"))
+        e.send(**self.run_msg("r2", {"cache": "a fox"}))
+        second = e.until(ends("r2"))[-1]["result"]
+        self.assertEqual(second["encodes"] - first["encodes"], 1, "encoded again after unload")
+
     def test_cache_forgets_when_the_family_changes(self) -> None:
         fam = self.tmp / "fam"
         shutil.copytree(FAKE, fam)

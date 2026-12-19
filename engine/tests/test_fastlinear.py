@@ -196,6 +196,24 @@ class LoadTest(unittest.TestCase):
         self.assertEqual(tuple(got.shape), (16,))
         self.assertIsNone(bias)
 
+    def test_the_older_scaled_fp8_name_scale_weight_is_read(self) -> None:
+        from safetensors.torch import save_file
+
+        torch.manual_seed(1)
+        w = torch.randn(16, 32)
+        per_tensor = w.abs().max() / 448.0
+        save_file(
+            {"l.weight": (w / per_tensor).to(torch.float8_e4m3fn), "l.scale_weight": per_tensor.reshape(1),
+             "l.scale_input": torch.ones(1)},
+            str(self.dir / "old.safetensors"),
+        )
+        found = fastlinear.load_fp8(str(self.dir / "old.safetensors"))
+        self.assertEqual(set(found), {"l"})
+        weight, scale, _ = found["l"]
+        x = torch.randn(4, 32)
+        cos, _ = close(fastlinear.Fp8Linear(weight, scale)(x.to(torch.bfloat16)), x @ w.t())
+        self.assertGreaterEqual(cos, 0.999)
+
 
 class Int8Test(unittest.TestCase):
     """int8 for cards that multiply int8 but not fp8 (RTX 30): made from the same fp8 or bf16 weights at load, with

@@ -678,7 +678,13 @@ pub async fn run(
         .ok_or_else(|| JobError::failed("the model finished without a result"))?
     };
     if let Some(timing) = result.get("timing") {
-        super::speed::record(&m.paths.models(), &req.recipe.id, timing, &req.inputs);
+        super::speed::record(
+            &m.paths.models(),
+            &req.recipe.id,
+            timing,
+            &req.inputs,
+            variants_of(&result),
+        );
     }
     let card = finish_card(&m, &req, &result).await;
     let req = Request { card, ..req };

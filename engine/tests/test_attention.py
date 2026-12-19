@@ -73,6 +73,32 @@ class PickTest(unittest.TestCase):
         timer, _ = timer_of({"_native_cudnn": boom, "_native_efficient": boom, "native": boom})
         self.assertEqual(self.pick(timer), "native")
 
+    def test_a_pick_where_nothing_ran_is_not_remembered(self) -> None:
+        boom = RuntimeError("no GPU")
+        timer, _ = timer_of({"_native_cudnn": boom, "_native_efficient": boom, "native": boom})
+        self.pick(timer)
+        again, calls = timer_of({"_native_cudnn": 2.0, "_native_efficient": 1.0, "native": 3.0})
+        self.assertEqual(self.pick(again), "_native_efficient")
+        self.assertEqual(len(calls), 3, "timed again: the failed pick was not kept")
+
+    def test_a_pick_cut_short_by_a_full_gpu_is_not_remembered(self) -> None:
+        class OutOfMemoryError(RuntimeError):  # torch.OutOfMemoryError's name; the GPU was busy, not the kernel bad
+            pass
+
+        full = OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB")
+        timer, _ = timer_of({"_native_cudnn": full, "_native_efficient": 5.0, "native": 4.0})
+        self.assertEqual(self.pick(timer), "native")
+        again, calls = timer_of({"_native_cudnn": 1.0, "_native_efficient": 5.0, "native": 4.0})
+        self.assertEqual(self.pick(again), "_native_cudnn")
+        self.assertEqual(len(calls), 3)
+
+    def test_a_kernel_this_gpu_cannot_run_is_remembered_as_skipped(self) -> None:
+        timer, _ = timer_of({"_native_cudnn": RuntimeError("no cuDNN attention"), "_native_efficient": 5.0, "native": 4.0})
+        self.pick(timer)
+        again, calls = timer_of({})
+        self.assertEqual(self.pick(again), "native")
+        self.assertEqual(calls, [])
+
     def test_cache_is_per_gpu_and_torch_version(self) -> None:
         timer, _ = timer_of({"_native_cudnn": 2.0, "_native_efficient": 1.0, "native": 3.0})
         self.pick(timer)

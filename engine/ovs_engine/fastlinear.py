@@ -273,7 +273,9 @@ def load_fp8(path: str) -> dict[str, tuple[torch.Tensor, torch.Tensor, torch.Ten
             if not key.endswith(".weight"):
                 continue
             layer = key[: -len(".weight")]
-            scale_key = next((k for k in (f"{layer}.weight_scale", f"{layer}.scale") if k in keys), None)
+            # weight_scale: current layout; scale_weight: the older "scaled fp8" files; scale: our own
+            names = (f"{layer}.weight_scale", f"{layer}.scale_weight", f"{layer}.scale")
+            scale_key = next((k for k in names if k in keys), None)
             if scale_key is None:
                 continue
             weight = f.get_tensor(key)

@@ -200,6 +200,7 @@ async fn play_engine(
                         say(
                             &mut out,
                             json!({"id": id, "result": {"kind": "image", "files": ["image.png"], "seed": 7,
+                                "variants": {"transformer": "fp8"},
                                 "timing": {"loadS": 3.0, "stepS": 1.5, "steps": 8, "totalS": 20.0}}}),
                         )
                         .await;
@@ -594,6 +595,8 @@ async fn a_generate_result_with_timing_is_kept_for_list_models() {
     assert_eq!(s["stepS"], 1.5, "{s}");
     assert_eq!(s["steps"], 8, "{s}");
     assert_eq!(s["aspect"], "9:16", "{s}");
+    // which variants ran: an fp8 run and a GGUF run of one model are not the same speed
+    assert_eq!(s["variants"], json!({"transformer": "fp8"}), "{s}");
     assert!(s["at"].as_u64().unwrap() > 1_700_000_000, "{s}");
     // Kept with the model: it survives a new core (a file under the models folder).
     assert!(m.paths.models().join("speed.json").exists());

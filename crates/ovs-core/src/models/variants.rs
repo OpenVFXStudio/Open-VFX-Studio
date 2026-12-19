@@ -150,12 +150,15 @@ fn slots<'a>(
         {
             allowed.retain(|v| v.precision.rank() <= Precision::Q8.rank());
         }
-        // Fastest: the denoiser runs every step, so it starts at fp8, which the GPU multiplies (or the engine makes int8
-        // at load); a GGUF, though smaller, is unpacked on every step. It steps down to one only when fp8 does not fit.
-        // Other parts run once per prompt or clip: the smallest loads fastest.
-        let fp8 = allowed.iter().position(|v| v.precision == Precision::Fp8);
-        let at = if q == Quality::Fastest && part.role == Role::Denoiser && fp8.is_some() {
-            fp8.unwrap_or(0)
+        // Fastest: the denoiser runs every step, so it starts at the smallest format the GPU multiplies as stored: fp8
+        // (or int8 the engine makes from it at load), else fp16/bf16. A GGUF, though smaller, is unpacked on every step;
+        // the denoiser steps down to one only when none of those fits. Other parts run once per prompt or clip: the
+        // smallest loads fastest. `allowed` is in rank order, so the last native one is the smallest.
+        let native = allowed
+            .iter()
+            .rposition(|v| v.precision.rank() <= Precision::Fp8.rank());
+        let at = if q == Quality::Fastest && part.role == Role::Denoiser && native.is_some() {
+            native.unwrap_or(0)
         } else if q == Quality::Fastest {
             let mut best = 0;
             for (i, v) in allowed.iter().enumerate() {
@@ -667,6 +670,22 @@ mod tests {
         assert_eq!(at(&r, "transformer"), ("fp8".to_string(), Place::Gpu));
         assert_eq!(at(&r, "text_encoder"), ("fp8".to_string(), Place::Gpu));
         assert_eq!(at(&r, "vae").1, Place::Gpu);
+    }
+
+    #[test]
+    fn fastest_without_fp8_takes_bf16_over_a_smaller_gguf_when_it_fits() {
+        // An RTX 30 install, or a model with no fp8: bf16 multiplies on the GPU as it is, a GGUF is unpacked every step.
+        let f = family();
+        let mut inst = all_installed(&f);
+        inst.insert(
+            "transformer".to_string(),
+            vec!["bf16".to_string(), "q8".to_string(), "q4".to_string()],
+        );
+        let r = pick_run(&f, &inst, b(32.0), Quality::Fastest).unwrap();
+        assert_eq!(at(&r, "transformer"), ("bf16".to_string(), Place::Gpu));
+        // and steps down to a GGUF only when bf16 does not fit
+        let r = pick_run(&f, &inst, b(6.2), Quality::Fastest).unwrap();
+        assert_eq!(at(&r, "transformer").0, "q4");
     }
 
     #[test]

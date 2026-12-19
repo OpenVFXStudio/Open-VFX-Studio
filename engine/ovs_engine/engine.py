@@ -399,6 +399,8 @@ class Engine:
             self._after_moves()
             self.say(parked=True)
         elif op == "unload":
+            with self._cached_lock:
+                self._cached.clear()  # an encoded prompt can hold GPU memory; a running run builds its own again
             self.mm.drop_all(protect=self._running_keys())
             self._after_moves()
             self.say(unloaded=True)

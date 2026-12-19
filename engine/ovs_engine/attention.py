@@ -52,13 +52,18 @@ def pick(
         return known[key]
     time_one = timer or _torch_timer
     best, best_s = NATIVE, float("inf")
+    timed, busy = 0, False
     for backend in CANDIDATES:
         try:
             s = float(time_one(backend, heads, dim, bucket(tokens)))
-        except Exception:  # noqa: BLE001 - a kernel this GPU or torch cannot run is simply not a candidate
+        except Exception as e:  # noqa: BLE001 - a kernel this GPU or torch cannot run is simply not a candidate
+            busy = busy or _out_of_memory(e)
             continue
+        timed += 1
         if s < best_s:
             best, best_s = backend, s
+    if timed == 0 or busy:
+        return best  # nothing ran, or a full GPU cut the race short: timed again next time
     known[key] = best
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -66,6 +71,11 @@ def pick(
     except OSError:
         pass  # not remembered: timed again next time
     return best
+
+
+def _out_of_memory(e: BaseException) -> bool:
+    """Whether `e` is the GPU being full (torch.OutOfMemoryError), which says nothing about the kernel."""
+    return type(e).__name__ == "OutOfMemoryError" or "out of memory" in str(e).lower()
 
 
 def apply(module: Any, backend: str) -> str:
