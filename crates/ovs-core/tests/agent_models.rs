@@ -1449,6 +1449,60 @@ fn a_recipe_input_named_addons_is_refused() {
     assert!(e.contains("addons") && e.contains("recipe.inputs"), "{e}");
 }
 
+/// An input that trades quality for speed (a Turbo LoRA, fewer steps) is one the agent asks the user about before the
+/// first run (`ask`); it is a choice whose hint says what each option is, so the user can be told exactly
+/// (the user, 2026-12-19: "물어보고 해야지", "정확이 뭔지 알려줘야지 유저한테").
+#[test]
+fn an_asked_input_is_kept_and_listed() {
+    let mut r = recipe("musicgen-small");
+    r["inputs"] = json!([
+        { "id": "prompt", "type": "text", "label": "Prompt", "required": true },
+        { "id": "speed", "type": "choice", "label": "Speed", "options": ["full", "turbo"], "default": "full",
+          "ask": true,
+          "hint": "full: the base model as its makers run it, 30 steps. turbo: lightx2v's Turbo LoRA (not the maker's), 8 steps, about 4x faster; fine background, hands and fast motion can break." }
+    ]);
+    let checked = agent::check(&submitted(r, ADAPTER), &[]).unwrap();
+    let speed = checked.inputs.iter().find(|i| i.id == "speed").unwrap();
+    assert!(speed.ask);
+    let listed = serde_json::to_value(speed).unwrap();
+    assert_eq!(listed["ask"], true, "{listed}");
+    // an ordinary input says nothing about asking
+    let prompt =
+        serde_json::to_value(checked.inputs.iter().find(|i| i.id == "prompt").unwrap()).unwrap();
+    assert!(prompt.get("ask").is_none(), "{prompt}");
+}
+
+#[test]
+fn an_asked_input_must_be_a_choice_whose_hint_names_every_option() {
+    let asked = |input: Value| {
+        let mut r = recipe("musicgen-small");
+        r["inputs"] =
+            json!([{ "id": "prompt", "type": "text", "label": "Prompt", "required": true }, input]);
+        agent::check(&submitted(r, ADAPTER), &[])
+    };
+    let e = asked(
+        json!({ "id": "steps", "type": "integer", "label": "Steps", "ask": true,
+        "hint": "fewer steps are faster and rougher" }),
+    )
+    .unwrap_err();
+    assert!(e.contains("\"steps\"") && e.contains("choice"), "{e}");
+    let e = asked(
+        json!({ "id": "speed", "type": "choice", "label": "Speed", "options": ["full", "turbo"],
+        "default": "full", "ask": true }),
+    )
+    .unwrap_err();
+    assert!(e.contains("\"speed\"") && e.contains("hint"), "{e}");
+    let e = asked(
+        json!({ "id": "speed", "type": "choice", "label": "Speed", "options": ["full", "turbo"],
+        "default": "full", "ask": true, "hint": "turbo: a LoRA for 8 steps, faster and rougher" }),
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("full"),
+        "the option the hint leaves out is named: {e}"
+    );
+}
+
 /// An input type the generate form does not know (an audio file is `asset`) is refused up front, not at the first try.
 #[tokio::test(flavor = "multi_thread")]
 async fn write_model_refuses_an_unknown_input_type_and_names_the_allowed_ones() {

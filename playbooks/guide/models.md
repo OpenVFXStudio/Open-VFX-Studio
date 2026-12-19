@@ -15,6 +15,17 @@ Before `generate`, read the model's `guide` and `promptNotes` in `list_models` a
 they say (both come from the model's official documentation). When a model has no `promptNotes` (or its `guide` is
 empty), read its documentation first (the model card, the maker's prompting guide: prompt structure, length, words
 that help or hurt, recommended settings) and save that advice with `set_model_guide(model, notes)`, with the link.
+
+**Asked inputs (quality or speed).** An input marked `ask: true` in `list_models` trades quality for speed (a Turbo or
+Lightning LoRA, fewer steps). Before the first `generate` with that model in a project, ask the user which option, and
+tell them exactly what each one is, from its `hint`: what it does, who made it (the model's makers or another team),
+what gets worse (fine background, hands, fast motion) and how long each takes on this PC (from the model's `speed` in
+`list_models`: seconds per step times the steps, plus loading and decoding; say it is a guess when there is no record).
+For MiniMax H3, for example: "Full: MiniMax's own settings, 30 steps, about 9 minutes here. Turbo: lightx2v's Turbo LoRA
+(another team's), 8 steps, about 4 minutes; fine background, hands and fast motion can break." Never pick the fast one
+yourself. Keep the answer for the rest of the project; ask again for another model or when the user changes their
+mind. With no one to ask (a scheduled or unattended job), use the default (the quality one). When you report a result,
+say which option it used.
 Every agent after you reads it in `list_models`. Voice lines a model makes can come out at very
 different loudness (20 dB apart): after adding narration, or when the user says lines are too quiet or too loud, call
 `level_audio` on the narration track (or the clips) to set every line to one loudness. `find_models(capability?, query?)` also searches Hugging Face (masks/SAM, depth, background removal, more) and gives

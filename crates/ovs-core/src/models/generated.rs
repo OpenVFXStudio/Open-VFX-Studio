@@ -902,6 +902,7 @@ fn input(id: &str, kind: &str, label: &str) -> Input {
         max: None,
         accepts: vec![],
         hint: None,
+        ask: false,
     }
 }
 

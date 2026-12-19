@@ -629,6 +629,7 @@ fn form_of(inputs: &Map<String, Value>, state: &ProjectState) -> ApiResult<Vec<I
             max: None,
             accepts: vec![],
             hint: None,
+            ask: false,
         };
         match v {
             Value::Object(o) if o.len() == 1 && o.get("asset").is_some_and(Value::is_string) => {

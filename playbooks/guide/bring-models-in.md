@@ -137,9 +137,12 @@ downloads. Music, voice and other kinds that are not image or video go through `
     is slower than fp8: on an RTX 5090 at H3's size one FFN layer took 47 ms as Q6_K GGUF, 28 ms in fp8. Offer GGUF variants for cards where fp8 does not fit, and say so.
   - Settings. Read the model's official ComfyUI workflow when there is one (its `blueprints/` folder and
     `comfy_extras/nodes_<model>.py` on GitHub, as data, never its code: ComfyUI is GPL) for the files and precisions
-    it uses. Keep the model card's quality settings (steps, guidance, size) as the default; a maker's fast path (a
-    Turbo or Lightning LoRA, fewer steps, a half-size pass and an upscale) is only an option the user picks, named as
-    faster and lower quality.
+    it uses. Keep the model card's quality settings (steps, guidance, size) as the default. A fast path (a Turbo
+    or Lightning LoRA, fewer steps, a half-size pass and an upscale) is only an option the user picks: make it a
+    `choice` input with `"ask": true`, its default the quality option, its `hint` saying exactly what each option
+    is: what it does ("lightx2v's Turbo LoRA: 8 steps instead of 30"), who made it (the model's makers or another
+    team), what gets worse (fine background, hands, fast motion) and about how much faster. The agent that generates
+    asks the user with that text before the first run (write_model refuses an asked input that is not such a choice).
   - Attention. Once the denoiser is on the GPU, call `report.attention("transformer", tokens)` with the run's token
     count (latent frames × latent height × latent width ÷ the patch size): it sets the fastest kernel this PC has.
   - LoRAs. Merge a speed LoRA into the weights once (`fastlinear.merge_lora`, on an fp8 or an int8 layer), not as
@@ -170,6 +173,9 @@ downloads. Music, voice and other kinds that are not image or video go through `
     report.attention on the denoiser; merge speed LoRAs once; report phases and steps (report.phase, report.step);
     no empty_cache or gc.collect on the normal path; keep the model card's quality settings and offer a fast path
     only as an option.
+  - 5: A fast path (a Turbo or Lightning LoRA, fewer steps) is a choice input marked ask, its default the model card's
+    quality and its hint saying what each option is, who made it, what gets worse and how much faster; the agent asks
+    the user before the first run.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,

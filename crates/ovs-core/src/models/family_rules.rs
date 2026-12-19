@@ -4,7 +4,7 @@
 //! stamps [`FAMILY_RULES`] into the family; [`behind`] says what changed since a family's number.
 
 /// The current version of the rules (guide topic `bring-models-in`, its "Rules history").
-pub const FAMILY_RULES: u32 = 4;
+pub const FAMILY_RULES: u32 = 5;
 
 /// What each version of the rules added, oldest first. Version 1 is everything before 0.1.3. The guide's "Rules
 /// history" lists the same lines (a test keeps them in step).
@@ -27,6 +27,12 @@ pub const HISTORY: &[(u32, &str)] = &[
          report.step); no empty_cache or gc.collect on the normal path; keep the model card's quality settings and \
          offer a fast path only as an option.",
     ),
+    (
+        5,
+        "A fast path (a Turbo or Lightning LoRA, fewer steps) is a choice input marked ask, its default the model \
+         card's quality and its hint saying what each option is, who made it, what gets worse and how much faster; \
+         the agent asks the user before the first run.",
+    ),
 ];
 
 /// The lines of every version newer than `rules` (a family without a number counts as 1).
@@ -46,8 +52,12 @@ mod tests {
     #[test]
     fn a_family_without_a_number_is_behind_every_version_and_the_current_one_by_none() {
         assert_eq!(behind(None).len(), HISTORY.len());
-        assert_eq!(behind(Some(2)), vec![HISTORY[1].1, HISTORY[2].1]);
-        assert_eq!(behind(Some(3)), vec![HISTORY[2].1]);
+        assert_eq!(
+            behind(Some(2)),
+            vec![HISTORY[1].1, HISTORY[2].1, HISTORY[3].1]
+        );
+        assert_eq!(behind(Some(4)), vec![HISTORY[3].1]);
+        assert_eq!(FAMILY_RULES, 5, "rule 5: a fast path is an asked choice");
         assert!(behind(Some(FAMILY_RULES)).is_empty());
     }
 

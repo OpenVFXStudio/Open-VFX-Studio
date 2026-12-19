@@ -177,8 +177,37 @@ pub(crate) fn check_recipe(
             ));
         }
     }
+    for i in r.inputs.iter().filter(|i| i.ask) {
+        check_asked(i)?;
+    }
     recipe::check_inputs(&r, example).map_err(|e| format!("example: {e}"))?;
     Ok(r)
+}
+
+/// An input the agent asks the user about (`ask`): a choice, and its hint says what each option is, so the user
+/// can be told exactly what they pick (what the fast one does, who made it, what gets worse).
+fn check_asked(i: &recipe::Input) -> Result<(), String> {
+    if i.kind != "choice" || i.options.len() < 2 {
+        return Err(format!(
+            "recipe.inputs {:?}: an input with ask is a choice of two or more options (e.g. \"full\" and \"turbo\")",
+            i.id
+        ));
+    }
+    let hint = i.hint.as_deref().unwrap_or_default();
+    if hint.trim().is_empty() {
+        return Err(format!(
+            "recipe.inputs {:?}: an input with ask needs a hint saying what each option is: what it does, who made it \
+             (the model's makers or another team), what gets worse, how much faster",
+            i.id
+        ));
+    }
+    if let Some(o) = i.options.iter().find(|o| !hint.contains(o.as_str())) {
+        return Err(format!(
+            "recipe.inputs {:?}: the hint says nothing about the option {o:?}; say what each option is",
+            i.id
+        ));
+    }
+    Ok(())
 }
 
 /// Files an agent names (`what`: where, for the message): a Hugging Face repository and plain patterns, so the user

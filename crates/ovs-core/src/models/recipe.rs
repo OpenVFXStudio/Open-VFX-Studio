@@ -123,6 +123,10 @@ pub struct Input {
     pub accepts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// A choice that trades quality for speed (a Turbo LoRA, fewer steps): the agent asks the user before the first
+    /// run, telling them what each option is from `hint`; its default is the model card's quality.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
 }
 
 /// Every `recipes/<id>/recipe.json` under `dir`, by id; a recipe that does not read is reported, not fatal.
