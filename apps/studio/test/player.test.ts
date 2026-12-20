@@ -3,7 +3,7 @@ import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { withSpeed } from '@ovs/project/timemap'
 import { valueAt, type Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
-import { effectCrop, effectStandby, effectTiming, framesPast, layersAt, transportClock, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { effectCrop, effectStandby, effectTiming, framesPast, layersAt, transportClock, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, shownClocks, shownTime, videoClocks, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -244,6 +244,24 @@ describe('masks in the preview (VFX spec)', () => {
   it('shows nothing of a masked clip outside its mask range, as the render', () => {
     // At frame 150 clipA shows source 5 s; a mask covering 6–8 s keeps nothing there.
     expect(layersAt(150, masked(6, 8)).map((l) => l.itemId)).not.toContain('clipA')
+  })
+
+  it('a clip is shown where its effect host\'s video is, else where its own element is (the ghost of 2026-12-21)', () => {
+    // A Subject-on-top copy follows the picture the viewer sees of its original. With page effects that picture is
+    // the effect host's own video, which runs apart from the clip's hidden element: following the element left the
+    // copy one to two frames off, a double of the person while playing.
+    const el = document.createElement('video')
+    el.currentTime = 2
+    videoClocks.set('orig', { el, clock: { base: 1, sign: 1 } })
+    try {
+      expect(shownTime('orig')).toBeCloseTo(3, 9)
+      shownClocks.set('orig', () => 3.25)
+      expect(shownTime('orig')).toBeCloseTo(3.25, 9)
+      expect(shownTime('none')).toBeUndefined()
+    } finally {
+      videoClocks.delete('orig')
+      shownClocks.delete('orig')
+    }
   })
 
   it('a linked copy follows its original within half a frame', () => {

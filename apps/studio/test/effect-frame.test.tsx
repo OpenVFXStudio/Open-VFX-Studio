@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { CARDS_RETRY_MS, EffectFrame, effectContexts, effectHostMemory, HELD_LOADING_MS, HOST_HANG_MS, HOST_RETRY_MS, hostOrigin, MAX_EFFECT_CONTEXTS, pickEffectHosts, resetEffectCards, MAX_EFFECT_HOSTS } from '../src/preview/EffectFrame'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
-import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, videoClocks, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { effectCrop, layersAt, placeStyle, SEEK_INTO_FRAME, shownClocks, videoClocks, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { EFFECT_COALESCE_MS, useStudio } from '../src/store'
 import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
@@ -537,6 +537,45 @@ describe('the effect frame', () => {
       expect(frames(posted).at(-1).clock.seek).toBeCloseTo(l.playSec + 0.2, 6)
     } finally {
       videoClocks.delete('clipB')
+    }
+  })
+
+  it('a playing host video says where the picture it shows is, for a linked copy to follow', async () => {
+    const s = paged(['effects/x.html'])
+    const l = layerOf(s, 20) as Extract<PlayerLayer, { type: 'video' }>
+    const { frame, posted, rerender, unmount } = await mount(l, { rate: 1 })
+    act(() => frame.dispatchEvent(new Event('load')))
+    answer(frame, { type: 'ovs:host-ready' })
+    rerender({ layer: layerOf(s, 21), rate: 1 })
+    const f = frames(posted).at(-1).frame
+    // The host drew a frame of its video a little off the clock (not enough for a seek): the picture shown is where
+    // the video is, not where the studio steered it (plus the time since).
+    const at = (layerOf(s, 21) as Extract<PlayerLayer, { type: 'video' }>).playSec + 0.012
+    answer(frame, { type: 'ovs:host-drawn', frame: f, time: f / 30, picture: { w: 1, h: 1 }, mediaTime: at })
+    const shown = shownClocks.get(l.itemId)
+    expect(shown).toBeDefined()
+    expect(shown!()).toBeGreaterThanOrEqual(at)
+    expect(shown!()).toBeLessThan(at + 0.25)
+    unmount()
+    expect(shownClocks.get(l.itemId)).toBeUndefined()
+  })
+
+  it('a linked copy keeps to the picture shown of its original, its effect host\'s video, not its hidden element', async () => {
+    const s = paged(['effects/x.html'], (c) => (c.linkedTo = 'clipB'))
+    const l = layerOf(s, 20) as Extract<PlayerLayer, { type: 'video' }>
+    const orig = document.createElement('video')
+    orig.currentTime = l.playSec + SEEK_INTO_FRAME // the hidden element is in step
+    videoClocks.set('clipB', { el: orig, clock: { base: 0, sign: 1 } })
+    shownClocks.set('clipB', () => l.playSec + 0.2) // the original's effect host shows a picture 0.2 s on
+    try {
+      const { frame, posted, rerender } = await mount(l, { rate: 1 })
+      act(() => frame.dispatchEvent(new Event('load')))
+      answer(frame, { type: 'ovs:host-ready' })
+      rerender({ layer: layerOf(s, 21), rate: 1 })
+      expect(frames(posted).at(-1).clock.seek).toBeCloseTo(l.playSec + 0.2, 6)
+    } finally {
+      videoClocks.delete('clipB')
+      shownClocks.delete('clipB')
     }
   })
 

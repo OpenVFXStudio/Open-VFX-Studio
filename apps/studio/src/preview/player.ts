@@ -209,6 +209,20 @@ export type Clock = { base: number; sign: 1 | -1 }
  *  host's video, can follow its original's clock. */
 export const videoClocks = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
 
+/** Where the picture shown of a clip is, in source seconds, while its effect host's own video shows it (EffectFrame
+ *  fills it): that video runs apart from the clip's hidden element, one to two frames off while playing. */
+export const shownClocks = new Map<string, () => number>()
+
+/** Where the picture shown of a clip is now, in source seconds: its effect host's video when one shows it, else its
+ *  own element; undefined when neither plays. A linked copy (Subject on top) keeps to this, so the cut-out lies on the
+ *  picture the viewer sees (following the hidden element showed the person twice, 2026-12-21). */
+export function shownTime(itemId: string): number | undefined {
+  const host = shownClocks.get(itemId)
+  if (host) return host()
+  const v = videoClocks.get(itemId)
+  return v ? v.clock.base + v.clock.sign * v.el.currentTime : undefined
+}
+
 /** Where a video layer's element is kept: `at` and `play` as `mediaStep` takes them, its `clock`, and `stepped`. */
 export type MediaTiming = { at: number; play: number; clock: Clock; stepped: boolean }
 

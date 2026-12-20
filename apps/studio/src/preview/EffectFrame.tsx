@@ -33,7 +33,7 @@ import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, 
 import { useStudio } from '../store'
 import gradeFrag from './grade.frag?raw'
 import { gradeUniforms } from './GradedMedia'
-import { effectCrop, effectTiming, followLinked, framesPast, MAX_EFFECT_HOSTS, mediaStep, placeStyle, shownPicture, videoClocks, type Picture, type PlayerLayer } from './player'
+import { effectCrop, effectTiming, followLinked, framesPast, MAX_EFFECT_HOSTS, mediaStep, placeStyle, shownClocks, shownPicture, shownTime, type Picture, type PlayerLayer } from './player'
 
 export { MAX_EFFECT_HOSTS }
 
@@ -557,6 +557,22 @@ function HostFrame({
   const [error, setError] = useState<{ effect: number | null; message: string } | null>(null)
   const latest = useRef({ layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken })
   latest.current = { layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken }
+  // In video mode the picture shown of the clip is this host's own video: where it is (in source seconds, from the
+  // clock as steered and corrected by each drawn frame's video time) is what a linked copy follows (`shownTime`).
+  useEffect(() => {
+    if (init.config.input !== 'video' || retiring) return
+    const id = layer.itemId
+    const now = () => {
+      const c = clock.current
+      const cur = c.paused ? c.t : c.t + ((performance.now() - c.wall) / 1000) * c.rate
+      const t = effectTiming(latest.current.layer, fps)
+      return t ? t.clock.base + t.clock.sign * cur : cur
+    }
+    shownClocks.set(id, now)
+    return () => {
+      if (shownClocks.get(id) === now) shownClocks.delete(id)
+    }
+  }, [init.config.input, retiring, layer.itemId, fps])
 
   const settle = () => {
     if (inflight.current) clearTimeout(inflight.current)
@@ -634,11 +650,11 @@ function HostFrame({
       // Above 16x its video steps as a paused one does: a frame at a time, each drawn before the next.
       if (step.scrub) playing = false
       let seekTo = step.seekTo
-      // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame, as the clip's
-      // own element does (Media): both show the same source time, each through its own clock.
-      const orig = playing && seekTo === null && l.type === 'video' && l.linkedTo ? videoClocks.get(l.linkedTo) : undefined
-      if (orig) {
-        const follow = followLinked(t.clock.base + t.clock.sign * cur, orig.clock.base + orig.clock.sign * orig.el.currentTime, fps)
+      // A linked copy (Subject on top) keeps to the picture shown of its original while playing, within half a frame,
+      // as the clip's own element does (Media): both show the same source time, each through its own clock.
+      const orig = playing && seekTo === null && l.type === 'video' && l.linkedTo ? shownTime(l.linkedTo) : undefined
+      if (orig !== undefined) {
+        const follow = followLinked(t.clock.base + t.clock.sign * cur, orig, fps)
         if (follow !== null) seekTo = t.clock.sign * (follow - t.clock.base)
       }
       const seek = seekTo !== null ? { seek: seekTo } : {}

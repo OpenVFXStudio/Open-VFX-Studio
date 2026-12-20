@@ -13,7 +13,7 @@ import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { resumeAudio, setGain } from './gain'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
-import { effectStandby, followLinked, framesPast, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { effectStandby, followLinked, framesPast, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 
 const MAX_RATE = 8
 
@@ -173,11 +173,11 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     // preview (the transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
     setGain(el, el.muted ? 0 : layer.volume * previewVolume)
     if (step.seekTo !== null) el.currentTime = step.seekTo
-    // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
-    // the same source time (a copy has its original's time map), each through its own clock.
-    const orig = playing && layer.type === 'video' && layer.linkedTo ? videoClocks.get(layer.linkedTo) : undefined
-    if (orig) {
-      const t = followLinked(clock.base + clock.sign * el.currentTime, orig.clock.base + orig.clock.sign * orig.el.currentTime, fps)
+    // A linked copy (Subject on top) keeps to the picture shown of its original while playing, within half a frame:
+    // both show the same source time (a copy has its original's time map), each through its own clock.
+    const orig = playing && layer.type === 'video' && layer.linkedTo ? shownTime(layer.linkedTo) : undefined
+    if (orig !== undefined) {
+      const t = followLinked(clock.base + clock.sign * el.currentTime, orig, fps)
       if (t !== null) el.currentTime = clock.sign * (t - clock.base)
     }
     // Speed changes the tempo, never the pitch.
