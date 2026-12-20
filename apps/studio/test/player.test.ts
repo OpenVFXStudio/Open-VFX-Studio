@@ -216,10 +216,12 @@ describe('player helpers', () => {
     // Media playing its own sound keeps the click-free tolerance.
     expect(needsResync(5.0, 5.1, 30)).toBe(false)
   })
-  it('converts dB to linear volume clamped to 1', () => {
+  it('converts dB to a linear gain, above 1 for positive dB (the render applies the full gain too)', () => {
     expect(dbToVolume(0)).toBe(1)
-    expect(dbToVolume(6)).toBe(1)
+    expect(dbToVolume(6)).toBeCloseTo(1.995, 3)
+    expect(dbToVolume(10)).toBeCloseTo(3.162, 3)
     expect(dbToVolume(-20)).toBeCloseTo(0.1)
+    expect(dbToVolume(-Infinity)).toBe(0)
   })
 })
 

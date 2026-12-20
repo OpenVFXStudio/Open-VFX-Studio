@@ -11,6 +11,7 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
+import { resumeAudio, setGain } from './gain'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, framesPast, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 
@@ -165,11 +166,12 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     )
     nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
-    // The clip's own volume, times how loud the user wants the preview (the transport's volume control).
-    el.volume = layer.volume * previewVolume
     // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp
     // or a reversed clip plays muted too: its sound is its speed WAV. Above 16x the picture steps without sound.
     el.muted = previewMuted || step.scrub || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
+    // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the
+    // preview (the transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
+    setGain(el, el.muted ? 0 : layer.volume * previewVolume)
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to its original's clock while playing, within half a frame: both show
     // the same source time (a copy has its original's time map), each through its own clock.
@@ -181,7 +183,10 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     // Speed changes the tempo, never the pitch.
     el.preservesPitch = true
     el.playbackRate = step.playbackRate
-    if (step.run === 'play') void Promise.resolve(el.play?.()).catch(() => undefined)
+    if (step.run === 'play') {
+      resumeAudio()
+      void Promise.resolve(el.play?.()).catch(() => undefined)
+    }
     else if (step.run === 'pause') el.pause?.()
   })
   if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" onError={onError} />
