@@ -434,6 +434,30 @@ pub struct EffectSpanReq {
     pub progress: Option<SpanProgress>,
 }
 
+impl EffectSpanReq {
+    /// The same span again, on the same rig, without its progress callback (the caller sets one): a span Chrome failed
+    /// on is drawn again from it in a fresh Chrome.
+    pub fn again(&self) -> EffectSpanReq {
+        EffectSpanReq {
+            rig: self.rig.clone(),
+            project_dir: self.project_dir.clone(),
+            layer: self.layer.clone(),
+            clip_start: self.clip_start,
+            span: self.span,
+            fps: self.fps,
+            w: self.w,
+            h: self.h,
+            scale: self.scale,
+            use_proxies: self.use_proxies,
+            speed_files: self.speed_files.clone(),
+            alpha_files: self.alpha_files.clone(),
+            pages: self.pages,
+            cancel: self.cancel.clone(),
+            progress: None,
+        }
+    }
+}
+
 /// What a span needs worked out before it is looked up or made.
 struct SpanPlan {
     key: String,

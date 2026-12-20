@@ -224,6 +224,20 @@ pub struct SceneBrowser {
     _proxy: super::net::NetProxy,
 }
 
+/// How long one command to Chrome may take before it fails. Busy drawing effect pages, Chrome opened a page in a median
+/// 21 s and up to 68 s (a 16-minute episode, 2026-12-21); chromiumoxide's default of 30 s failed the whole render there.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The connection's settings: no viewport of its own, no request interception, [`COMMAND_TIMEOUT`].
+fn handler_config() -> HandlerConfig {
+    HandlerConfig {
+        viewport: None,
+        request_intercept: false,
+        request_timeout: COMMAND_TIMEOUT,
+        ..HandlerConfig::default()
+    }
+}
+
 impl SceneBrowser {
     /// Launches Chrome found by `chrome_path()`, WebGL on the GPU unless `OVS_SCENE_GPU=0`.
     pub async fn launch() -> Result<Self, RenderError> {
@@ -322,12 +336,8 @@ impl SceneBrowser {
                 }));
             }
         };
-        let config = HandlerConfig {
-            viewport: None,
-            request_intercept: false,
-            ..HandlerConfig::default()
-        };
-        let (browser, mut handler) = match Browser::connect_with_config(ws, config).await {
+        let (browser, mut handler) = match Browser::connect_with_config(ws, handler_config()).await
+        {
             Ok(b) => b,
             Err(e) => {
                 let _ = child.kill().await;
@@ -493,6 +503,14 @@ async fn drain(mut lines: StderrLines, log: Arc<Mutex<String>>) {
 #[cfg(test)]
 mod gpu_tests {
     use super::*;
+
+    /// A page open while effect pages draw took a median 21 s and up to 68 s (IRL Tonight ep01, 2026-12-21): past
+    /// chromiumoxide's default 30 s command timeout one open failed the whole render. Chrome is busy then, not gone.
+    #[test]
+    fn a_command_to_chrome_may_take_two_minutes() {
+        assert!(handler_config().request_timeout >= Duration::from_secs(120));
+        assert!(handler_config().viewport.is_none());
+    }
 
     fn has(a: &[std::ffi::OsString], flag: &str) -> bool {
         a.iter().any(|x| x == flag)

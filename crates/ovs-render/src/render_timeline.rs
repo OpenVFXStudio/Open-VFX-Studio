@@ -757,10 +757,25 @@ struct EffectJob {
     chunk: usize,
     key: String,
     span: (i64, i64),
+    /// The clip's chain of pages (their paths, in order): spans of one chain draw on the same pages.
+    chain: String,
 }
 
-/// The effect spans of the chunks: one per chunk and use of a clip with page effects, one clip's spans together and in
-/// order (its chain's pages stay open from one to the next).
+/// The order spans are drawn in: by chain of pages, then each clip's spans together and in order. The rig keeps a
+/// chain's pages between its spans and closes other chains' to make room, and Chrome opens and closes pages slowly
+/// while it draws (a median 21 s an open, up to 68 s, in a 16-minute episode whose chain changed at almost every span
+/// in clip order: 50 opens, and the one past the 30 s command timeout failed the render).
+fn sort_effect_jobs(jobs: &mut [EffectJob]) {
+    jobs.sort_by(|a, b| {
+        a.chain
+            .cmp(&b.chain)
+            .then_with(|| a.key.cmp(&b.key))
+            .then(a.chunk.cmp(&b.chunk))
+    });
+}
+
+/// The effect spans of the chunks: one per chunk and use of a clip with page effects, one chain's spans together and
+/// each clip's in order (its chain's pages stay open from one to the next).
 fn effect_jobs(
     chunks: &[ChunkPlan],
     uses: &HashMap<String, EffectUse>,
@@ -786,11 +801,17 @@ fn effect_jobs(
                     chunk: i,
                     key,
                     span,
+                    chain: l
+                        .pages
+                        .iter()
+                        .map(|p| p.effect.as_str())
+                        .collect::<Vec<_>>()
+                        .join("|"),
                 }),
             }
         }
     }
-    jobs.sort_by(|a, b| a.key.cmp(&b.key).then(a.chunk.cmp(&b.chunk)));
+    sort_effect_jobs(&mut jobs);
     Ok(jobs)
 }
 
@@ -806,30 +827,105 @@ async fn effect_cached(req: &EffectSpanReq, held: &mut SpanHold) -> Result<bool,
     blocking(move || covering(&dir, &key, span, cs).is_some()).await
 }
 
+/// How many times the effects stage starts a fresh Chrome for the spans Chrome failed on.
+const CHROME_RESTARTS: usize = 2;
+
+/// Whether `e` is Chrome failing (a page it would not open, a command it never answered, the browser gone), not an
+/// effect page's own error: drawn again in a fresh Chrome, the span may well work.
+fn chrome_failed(e: &RenderError) -> bool {
+    matches!(e, RenderError::Browser(_))
+}
+
+/// Draws `items` (index, request) with `draw`, `at_once` at a time. The ones Chrome failed on ([`chrome_failed`])
+/// are drawn again, `again` making each one's copy and `fresh` moving them to a new Chrome, at most
+/// [`CHROME_RESTARTS`] times; any other error ends it. A fresh Chrome, because the one that stalled stays stalled:
+/// while effect pages drew, Chrome left page opens and closes unanswered for minutes (a 16-minute episode,
+/// 2026-12-21) while it still answered other commands. Drawn spans are kept (each is its own file in the effect cache).
+async fn with_chrome_restarts<T, R, Fut>(
+    items: Vec<(usize, T)>,
+    at_once: usize,
+    again: impl Fn(&T) -> T,
+    mut fresh: impl FnMut(Vec<(usize, T)>) -> Vec<(usize, T)>,
+    draw: impl Fn(usize, T) -> Fut,
+) -> Result<Vec<(usize, R)>, RenderError>
+where
+    Fut: std::future::Future<Output = Result<R, RenderError>>,
+{
+    use futures::StreamExt;
+    let mut done = Vec::with_capacity(items.len());
+    let mut todo = items;
+    for round in 0..=CHROME_RESTARTS {
+        let mut failed = vec![];
+        {
+            let running = futures::stream::iter(todo.into_iter().map(|(k, item)| {
+                let copy = again(&item);
+                let d = draw(k, item);
+                async move { (k, copy, d.await) }
+            }))
+            .buffer_unordered(at_once.max(1));
+            futures::pin_mut!(running);
+            while let Some((k, copy, r)) = running.next().await {
+                match r {
+                    Ok(v) => done.push((k, v)),
+                    Err(e) if round < CHROME_RESTARTS && chrome_failed(&e) => {
+                        failed.push((k, copy))
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if failed.is_empty() {
+            break;
+        }
+        failed.sort_by_key(|(k, _)| *k);
+        todo = fresh(failed);
+    }
+    Ok(done)
+}
+
 /// Draws (or takes from the effect cache) every effect span, `at_once` at a time; span `k` reports its progress as
-/// effect `k` of the meter. Each chunk's spans by use key.
+/// effect `k` of the meter. Each chunk's spans by use key. Spans Chrome failed on are drawn again in a fresh Chrome
+/// (a new rig of `budget` pages; [`with_chrome_restarts`]); the rig used last is given back for the render to close.
 async fn effect_files(
     reqs: Vec<EffectSpanReq>,
     jobs: &[EffectJob],
     chunks: usize,
     at_once: usize,
     prog: &Prog,
-) -> Result<Vec<HashMap<String, EffectFile>>, RenderError> {
-    use futures::StreamExt;
+    rig: Arc<EffectRig>,
+    budget: usize,
+) -> Result<(Vec<HashMap<String, EffectFile>>, Arc<EffectRig>), RenderError> {
     let mut files = vec![HashMap::new(); chunks];
-    let running = futures::stream::iter(reqs.into_iter().enumerate().map(|(k, mut req)| {
-        let p = prog.clone();
-        req.progress = Some(Box::new(move |f| p.effect(k, f)));
-        async move { (k, effect_span(req).await) }
-    }))
-    .buffer_unordered(at_once.max(1));
-    futures::pin_mut!(running);
-    while let Some((k, r)) = running.next().await {
-        let f = r?;
+    let latest = Mutex::new(rig);
+    let made = with_chrome_restarts(
+        reqs.into_iter().enumerate().collect(),
+        at_once,
+        EffectSpanReq::again,
+        |failed: Vec<(usize, EffectSpanReq)>| {
+            // The stalled Chrome goes once nothing holds its rig any more (its drop kills it).
+            let rig = Arc::new(EffectRig::new(budget));
+            *latest.lock().unwrap_or_else(|p| p.into_inner()) = rig.clone();
+            failed
+                .into_iter()
+                .map(|(k, mut r)| {
+                    r.rig = rig.clone();
+                    (k, r)
+                })
+                .collect()
+        },
+        |k, mut req: EffectSpanReq| {
+            let p = prog.clone();
+            req.progress = Some(Box::new(move |f| p.effect(k, f)));
+            effect_span(req)
+        },
+    )
+    .await?;
+    for (k, f) in made {
         prog.effect(k, 1.0);
         files[jobs[k].chunk].insert(jobs[k].key.clone(), f);
     }
-    Ok(files)
+    let rig = latest.into_inner().unwrap_or_else(|p| p.into_inner());
+    Ok((files, rig))
 }
 
 /// What a chunk's hash takes from a speed cache file it reads: its size. The file is named by a hash of all it is made
@@ -1126,12 +1222,20 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     prog.emit(1.0, RenderStage::Speed);
 
     // 1c. Effects (before the chunks, which place them). Dropping the rig (error, cancel) kills its browser.
-    let chunk_effects = if effect_jobs.is_empty() {
-        vec![HashMap::new(); plan.chunks.len()]
+    let (chunk_effects, rig) = if effect_jobs.is_empty() {
+        (vec![HashMap::new(); plan.chunks.len()], rig)
     } else {
         prog.emit(0.0, RenderStage::Effects);
-        let made =
-            effect_files(effect_reqs, &effect_jobs, plan.chunks.len(), at_once, &prog).await?;
+        let made = effect_files(
+            effect_reqs,
+            &effect_jobs,
+            plan.chunks.len(),
+            at_once,
+            &prog,
+            rig,
+            effect_budget,
+        )
+        .await?;
         prog.emit(1.0, RenderStage::Effects);
         made
     };
@@ -1576,6 +1680,129 @@ pub async fn speed_media_in_use(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spans of one chain of pages are drawn one after another (IRL Tonight ep01, 2026-12-21): in clip order the chain
+    /// changed at almost every span, so each span closed the other chain's pages and opened its own (50 page opens),
+    /// and Chrome, busy drawing, took a median 21 s and up to 68 s to open a page.
+    /// Chrome stopped answering page opens for minutes while effect pages drew (a 16-minute episode, 2026-12-21): the
+    /// spans it failed on are drawn again in a fresh Chrome, the spans already drawn are kept.
+    #[tokio::test]
+    async fn spans_chrome_failed_on_are_drawn_again_in_a_fresh_chrome() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let rigs = AtomicUsize::new(0);
+        let tries = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
+        let t = tries.clone();
+        let got = with_chrome_restarts(
+            vec![
+                (0, "a@0".to_string()),
+                (1, "b@0".to_string()),
+                (2, "c@0".to_string()),
+            ],
+            2,
+            |s: &String| s.clone(),
+            |items: Vec<(usize, String)>| {
+                let n = rigs.fetch_add(1, Ordering::SeqCst) + 1;
+                items
+                    .into_iter()
+                    .map(|(k, s)| (k, format!("{}@{n}", &s[..1])))
+                    .collect()
+            },
+            move |k: usize, s: String| {
+                t.lock().unwrap().push((k, s.clone()));
+                async move {
+                    if s == "b@0" {
+                        Err(RenderError::Browser(
+                            "cannot open a page: Request timed out.".into(),
+                        ))
+                    } else {
+                        Ok(s)
+                    }
+                }
+            },
+        )
+        .await
+        .unwrap();
+        let mut got = got;
+        got.sort();
+        assert_eq!(
+            got,
+            vec![(0, "a@0".into()), (1, "b@1".into()), (2, "c@0".into())]
+        );
+        assert_eq!(rigs.load(Ordering::SeqCst), 1, "one fresh Chrome");
+        assert_eq!(tries.lock().unwrap().len(), 4, "a and c once, b twice");
+    }
+
+    #[tokio::test]
+    async fn an_effect_error_fails_at_once_and_chrome_is_restarted_twice_at_most() {
+        // An effect page's own error (a broken page) is no Chrome stall: it fails the render as before.
+        let r = with_chrome_restarts(
+            vec![(0, "a".to_string())],
+            1,
+            |s: &String| s.clone(),
+            |items: Vec<(usize, String)>| {
+                panic!("no fresh Chrome for an effect's error: {items:?}")
+            },
+            |_k: usize, _s: String| async {
+                Err::<String, _>(RenderError::Effect {
+                    path: "effects/x.html".into(),
+                    frame: Some(3),
+                    message: "boom".into(),
+                })
+            },
+        )
+        .await;
+        assert!(matches!(r, Err(RenderError::Effect { .. })), "{r:?}");
+        // Chrome failing every time: two fresh ones, then the error.
+        let fresh = std::sync::atomic::AtomicUsize::new(0);
+        let r = with_chrome_restarts(
+            vec![(0, "a".to_string())],
+            1,
+            |s: &String| s.clone(),
+            |items: Vec<(usize, String)>| {
+                fresh.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                items
+            },
+            |_k: usize, _s: String| async { Err::<String, _>(RenderError::Browser("hung".into())) },
+        )
+        .await;
+        assert!(matches!(r, Err(RenderError::Browser(_))), "{r:?}");
+        assert_eq!(
+            fresh.load(std::sync::atomic::Ordering::SeqCst),
+            CHROME_RESTARTS
+        );
+    }
+
+    #[test]
+    fn effect_spans_of_one_chain_are_drawn_together_each_clip_in_order() {
+        let job = |chain: &str, key: &str, chunk: usize| EffectJob {
+            chunk,
+            key: key.into(),
+            span: (0, 10),
+            chain: chain.into(),
+        };
+        let mut jobs = vec![
+            job("soft-cut", "a", 0),
+            job("whip-pan", "b", 0),
+            job("soft-cut", "c", 1),
+            job("whip-pan", "b", 1),
+            job("soft-cut", "a", 1),
+        ];
+        sort_effect_jobs(&mut jobs);
+        let order: Vec<(&str, &str, usize)> = jobs
+            .iter()
+            .map(|j| (j.chain.as_str(), j.key.as_str(), j.chunk))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                ("soft-cut", "a", 0),
+                ("soft-cut", "a", 1),
+                ("soft-cut", "c", 1),
+                ("whip-pan", "b", 0),
+                ("whip-pan", "b", 1),
+            ]
+        );
+    }
 
     #[test]
     fn parse_loudness_reads_the_last_json_block_and_rejects_silence() {
