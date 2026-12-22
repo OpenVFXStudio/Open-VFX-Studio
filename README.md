@@ -147,7 +147,7 @@ in front of your titles.
 | --- | --- | --- |
 | **Operating system** | 🪟 Windows 10 / 11 | 🍎 macOS · 🐧 Linux |
 | **Graphics (local models)** | 🟢 NVIDIA: every model<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
-| **Agents** | Claude Code · Codex · Claude Code desktop app · any ACP agent (Gemini, …) · any MCP client | |
+| **Agents** | **Chat in OVS**: Claude Code · any ACP agent (Gemini, …)<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
 ## 🚀 Get started
@@ -162,19 +162,19 @@ By hand:
    **More info**, then **Run anyway**.
 2. 📂 **Open OVS.** On first start it downloads its own FFmpeg. Models download when you first use them, into your
    `.ovs` folder; video models are several GB.
-3. 🤝 **Connect your agent** in the **Agent** tab:
-   - **Claude Code**: OVS runs it for you; sign in once with your Claude account (your plan covers it) or use an API
-     key.
-   - **Codex**: sign in with your ChatGPT account, or use an OpenAI API key.
-   - **Claude Code desktop app**: keep talking to Claude in its own app; it edits the project open in OVS.
-   - **Another agent**: any agent that speaks ACP (for example `gemini --experimental-acp`), or any MCP client.
+3. 🤝 **Open the agent window** (the round button at the bottom right, or Ctrl+J) and choose where you talk:
+   - **Chat here**: OVS runs Claude Code for you. Sign in once with your Claude account (your plan covers it), or pay
+     by API key. **Another agent…** takes the start command of any agent that speaks ACP (for example
+     `gemini --experimental-acp`).
+   - **In your own app**: keep talking to Claude Code (desktop app or terminal), Codex or another agent where you
+     always do. Press **Connect** beside it, start a new session there, and what it changes shows in OVS at once.
 4. 💬 **Ask for something**, for example: "Add a 3-second title 'Launch day' at the start." The edit appears live on
    your timeline.
 
 🔄 OVS keeps itself up to date: it downloads a new version in the background and tells you when to restart. Turn on
 **Get beta versions** in Settings to try new features early.
 
-## 🔌 Connect your agent through MCP
+## 🔌 Use your agent in its own app (MCP)
 
 An agent that runs on its own (Claude Code in the terminal or its desktop app, Codex, or any MCP client) works in OVS
 through two things: the **`ovs` MCP server**, which gives it the tools, and OVS's **skills**, which tell it how to use
@@ -185,6 +185,8 @@ them.
 ```text
 Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open-VFX-Studio
 ```
+
+**Or press Connect** beside Claude Code or Codex in OVS's agent window, under **In your own app**.
 
 **Or run it yourself.** One command sets up both, in PowerShell, with OVS installed in the default place.
 
@@ -208,8 +210,7 @@ For **any other MCP client**: add a stdio server named `ovs` with the command `.
 argument `mcp`, and give the agent [`playbooks/AGENTS.md`](playbooks/AGENTS.md) to read.
 
 Then open your project in OVS, start a **new** session in your agent (tools and skills load when a session starts),
-and ask. In OVS's **Agent** tab, pick **Claude Code desktop app** (for Claude Code outside OVS) or **Another agent
-(MCP)**, so editing control goes to it (one editor at a time).
+and ask. It edits without a question, unless the agent in OVS is working at that moment: then OVS asks you who goes on.
 
 ### 🤖 If you are an AI agent setting this up
 
