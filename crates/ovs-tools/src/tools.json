@@ -1623,7 +1623,7 @@
   },
   {
     "name": "add_blur",
-    "description": "Blurs or pixelates a rectangle of the picture for a time range, to hide names, e-mail addresses or keys in a screen recording: a blur item on a video track that blurs whatever is beneath it (tracks above it stay sharp). Look with get_frame to find the rectangle. Without track it goes on the first video track above every picture in that time that is free there (not locked or hidden), or on a new video track \"Blur\" right above them. Move, trim, split or delete it like any item; change it with set_blur. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Blurs or pixelates a rectangle of the picture for a time range, to hide names, e-mail addresses or keys in a screen recording: a blur item on a video track that blurs whatever is beneath it (tracks above it stay sharp, captions too). Look with get_frame to find the rectangle. Without track it goes on the first video track above every picture in that time that is free there (not locked or hidden), or on a new video track \"Blur\" right above them. Move, trim, split or delete it like any item; change it with set_blur. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1908,7 +1908,7 @@
   },
   {
     "name": "add_track",
-    "description": "Adds a track to a sequence and returns it ({id, tag, kind, name}). Video tracks added later draw on top of earlier ones, so a new video track is the one to put an overlay on. Name it for what it holds (default: V<n>, A<n> or Captions). Look for a track that is free there first: do not add one per item.",
+    "description": "Adds a track to a sequence and returns it ({id, tag, kind, name}). A new video track lies in front of every picture and behind the captions, so it is the one to put an overlay on. Name it for what it holds (default: V<n>, A<n> or Captions). Look for a track that is free there first: do not add one per item.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

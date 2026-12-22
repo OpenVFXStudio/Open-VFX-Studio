@@ -75,7 +75,8 @@ fonts and images. The internet is https only, and never the user's machine or lo
 
 Use it: `write_scene("lower-third.html", <the code>)`, then `add_scene({ src: "scenes/lower-third.html", track: <a video
 track above the footage>, startSec: 2, durationSec: 4, props: { name: "Jamie Park" } })`, then `get_frame` at 2.1 s,
-4 s and 5.9 s. Tracks later in `get_timeline` draw on top; `add_track({kind: "video"})` makes one.
+4 s and 5.9 s. Tracks later in `get_timeline` draw on top; `add_track({kind: "video"})` makes one
+in front of every picture and behind the captions.
 
 What OVS cannot make exact: `<video>`/`<audio>` in a scene (use the timeline), Web Workers, and data that changes
 between loads. A page that defines `window.__ovs` itself takes over seeking and gets none of the above.

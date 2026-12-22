@@ -121,6 +121,12 @@ impl Core for World {
                 let b = body.unwrap();
                 let who: Actor = serde_json::from_value(b["actor"].clone()).unwrap();
                 let ops = ovs_project::with_ids(b["ops"].as_array().unwrap());
+                // As the core does: only undo gives a new track a place.
+                assert!(
+                    !ops.iter()
+                        .any(|o| o["op"] == "addTrack" && o.get("index").is_some()),
+                    "the index field is internal"
+                );
                 match apply_json(&mut st, &who, &ops, ApplyOpts::default()) {
                     Ok(r) => {
                         self.edits.lock().unwrap().push(b["ops"].clone());
@@ -646,6 +652,74 @@ async fn add_blur_passes_over_locked_and_hidden_tracks() {
         (&r["track"]["tag"], &r["track"]["name"]),
         (&json!("V5"), &json!("Blur"))
     );
+}
+
+/// In front of every picture, so an overlay shows and a blur covers what is there; behind the captions, which stay
+/// readable.
+#[tokio::test]
+async fn a_new_video_track_goes_behind_the_captions() {
+    let none = || json!({});
+    let talk = || {
+        World::new(json!([
+            track(
+                "t1",
+                "video",
+                "V1",
+                json!([clip("a", 0, 90, none())]),
+                none()
+            ),
+            track(
+                "t2",
+                "video",
+                "Webcam",
+                json!([clip("b", 0, 90, none())]),
+                none()
+            ),
+            track("t3", "audio", "A1", json!([]), none()),
+            track(
+                "t4",
+                "caption",
+                "Captions",
+                json!([cap("k", 0, 60)]),
+                none()
+            ),
+        ]))
+    };
+    let w = talk();
+    let r = ok(
+        &agent(),
+        &w,
+        "add_track",
+        json!({"kind": "video", "name": "Logo"}),
+    )
+    .await;
+    assert_eq!(r["tag"], "V3");
+    ok(&agent(), &w, "add_track", json!({"kind": "audio"})).await;
+    let names = |w: &World| -> Vec<String> {
+        let rows = w.picture().into_iter();
+        rows.map(|r| r.split(':').next().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(names(&w), ["V1", "Webcam", "Logo", "A1", "Captions", "A2"]);
+
+    let w = talk();
+    let region = json!({"x": 0, "y": 0, "w": 9, "h": 9});
+    let r = ok(
+        &agent(),
+        &w,
+        "add_blur",
+        json!({"region": region, "startSec": 0, "durationSec": 3}),
+    )
+    .await;
+    assert_eq!(
+        (&r["track"]["tag"], &r["track"]["name"]),
+        (&json!("V3"), &json!("Blur"))
+    );
+    assert_eq!(names(&w), ["V1", "Webcam", "Blur", "A1", "Captions"]);
+
+    let w = World::new(json!([track("t4", "caption", "C", json!([]), none())]));
+    ok(&agent(), &w, "add_track", json!({"kind": "video"})).await;
+    assert_eq!(names(&w), ["V1", "C"], "the first picture too");
 }
 
 // Ripple ---------------------------------------------------------------------------------------------------------

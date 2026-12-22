@@ -176,7 +176,7 @@ fn open(track: &Value) -> bool {
 
 /// Where a blur over frames `[lo, hi)` goes when no track is given (spec 2026-12-12-hide-track-blur-area): the first
 /// video track above every video track with something in that time that is itself free there, not locked and not
-/// hidden; `None` when there is none (a new track goes on top).
+/// hidden; `None` when there is none (a new one goes in front of every picture, [`new_track`]).
 pub(crate) fn blur_track(seq: &Value, lo: i64, hi: i64) -> Option<TrackRef> {
     let tracks = tracks_of(seq);
     let video = |t: &Value| t["kind"] == "video";
@@ -225,8 +225,9 @@ pub(crate) fn caption_track(
     ))
 }
 
-/// The track an edit adds when it chose none: `(its addTrack op, the track)`.
-pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Value, TrackRef) {
+/// A new track: `(the ops that make it, the track)`. A video track goes right after the last video track in the file, so it is
+/// in front of every picture and does not cover the captions (as the planned edits put theirs); the others to the end.
+pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Value>, TrackRef) {
     let n = 1 + tracks_of(seq).iter().filter(|t| t["kind"] == kind).count();
     let parsed = serde_json::from_value(json!(kind)).unwrap_or(ovs_project::TrackKind::Video);
     let track = TrackRef {
@@ -234,8 +235,20 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Value, 
         tag: track_tag(kind, n),
         name: name.map_or_else(|| new_track_name(parsed, n), str::to_string),
     };
-    let op = json!({ "op": "addTrack", "sequence": seq["id"], "kind": kind, "name": track.name, "id": track.id });
-    (op, track)
+    let mut ops = vec![
+        json!({ "op": "addTrack", "sequence": seq["id"], "kind": kind, "name": track.name, "id": track.id }),
+    ];
+    if kind == "video" {
+        let tracks = tracks_of(seq);
+        let last = tracks.iter().rposition(|t| t["kind"] == kind);
+        let at = last.map_or(0, |i| i + 1);
+        if at < tracks.len() {
+            ops.push(
+                json!({ "op": "moveTrack", "sequence": seq["id"], "track": track.id, "index": at }),
+            );
+        }
+    }
+    (ops, track)
 }
 
 /// Frames as seconds, to the thousandth (enough to come back to the same frame).
