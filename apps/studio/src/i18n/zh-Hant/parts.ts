@@ -154,7 +154,7 @@ export const track: Partly<typeof trackEn> = {
     remove: '移除',
     measuring: (percent) => `正在測量晃動，${percent}`,
     cancel: '取消',
-    zoom: (percent) => `已放大 ${percent}，所以不會露出邊緣。`,
+    zoom: (percent) => `已放大 ${percent}，以免露出邊緣。`,
     preparing: '正在穩定畫面…',
     shownUnsteady: '未穩定的畫面',
     shownUnsteadyWhy: '無法製作預覽。匯出的影片仍會是穩定的。',
@@ -191,9 +191,9 @@ export const track: Partly<typeof trackEn> = {
 }
 
 export const spoken: Partly<typeof spokenEn> = {
-  title: '說到的字詞',
+  title: '正在說的字詞',
   shows: '突顯',
-  ways: { none: '無', color: '顏色', box: '底框', size: '大小' },
+  ways: { none: '無', color: '顏色', box: '底框', size: '放大' },
   color: '顏色',
   reveal: '逐字顯示',
   presets: { lit: '逐字變色', wordBox: '逐字底框', pop: '逐字放大' },
@@ -275,7 +275,7 @@ export const noise: Partly<typeof noiseEn> = {
   remove: '去除雜訊',
   removeHint: '保留人聲，去除其他聲音：車聲、風聲、打字聲、人群的嘈雜聲。',
   notCleaned: '這個片段有一部分還沒去除雜訊，所以會播放原本錄到的聲音。',
-  exportNotCleaned: '有片段的一部分還沒去除雜訊。請到它的「聲音」按「去除雜訊」，或重設雜訊工具。',
+  exportNotCleaned: '有片段還有一部分沒去除雜訊。請在那個片段的「聲音」裡按「去除雜訊」，或重設雜訊工具。',
   keep: '要保留的人聲',
   everyVoice: '全部人聲',
   mainVoice: '主要人聲',
@@ -354,7 +354,7 @@ export const collection: Partly<typeof collectionEn> = {
     update: '更新',
     page: '模型網頁',
     askTitle: '要安裝還沒有人在這類電腦上試過的模型嗎？',
-    askBody: (name) => `${name} 是為這類電腦製作的，但還沒有人實際執行過。如果無法運作，移除它就好，其他都不會變更。`,
+    askBody: (name) => `${name} 是為這類電腦製作的，但還沒有人實際執行過。如果無法運作，移除它就好，其他都不受影響。`,
     install: '安裝',
     cancel: '取消',
     agentAsks: (client, name, size) => `${client} 想安裝 ${name}（${size}）。還沒有人在這類電腦上試過。`,
@@ -365,7 +365,7 @@ export const collection: Partly<typeof collectionEn> = {
       Withdrawn: 'OVS 已下架這個模型，無法再安裝。',
       NotTried: '還沒有人在這類電腦上試過這個模型。',
       NoUpdate: '已經是最新版本。',
-      RegistryUnavailable: '無法更新清單。目前的清單會保留。',
+      RegistryUnavailable: '無法更新清單。會繼續使用目前的清單。',
     },
   },
 }
@@ -406,7 +406,7 @@ export const own: Partly<typeof ownEn> = {
       props: { title: '一句話說完重點', sub: '這和你有什麼關係' },
     },
     'text-hook': {
-      title: '開場金句',
+      title: '吸睛開場',
       fields: { text: '文字', accent: '最後一行的底框' },
       props: { text: '從來沒人告訴你\n剪輯影片的\n這件事' },
     },
