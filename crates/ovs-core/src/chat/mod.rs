@@ -639,6 +639,11 @@ impl ChatHub {
         Self::busy(&self.lock())
     }
 
+    /// The agent's questions that wait for the user's answer.
+    pub fn asks(&self) -> usize {
+        self.lock().perms.len()
+    }
+
     fn check_busy(g: &Inner, force: bool) -> ApiResult<()> {
         if Self::busy(g) && !force {
             return Err(ApiError::new(
