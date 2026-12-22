@@ -360,7 +360,8 @@
   background: var(--brand);
 }
 /* The rows fit 280 px and more: label, slider, number, keys. */
-.inspector .props-panel {
+.inspector .props-panel,
+.inspector .vfx-panel {
   --prop-label: 76px;
   --prop-field: 76px;
   --prop-unit: 18px;

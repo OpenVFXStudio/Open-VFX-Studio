@@ -3007,6 +3007,10 @@ button.danger:hover:not(:disabled) {
 
 /* The VFX tab. */
 .vfx-panel {
+  --prop-label: 84px;
+  --prop-field: 84px;
+  --prop-unit: 20px;
+  --prop-keys: 54px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3067,7 +3071,8 @@ button.danger:hover:not(:disabled) {
 }
 /* Longer words take a second row, never a second line in a button. */
 .vfx-row,
-.vfx-actions {
+.vfx-actions,
+.vfx-find {
   flex-wrap: wrap;
 }
 .vfx-row button,
@@ -3081,8 +3086,13 @@ button.danger:hover:not(:disabled) {
 .vfx-row span {
   min-width: 110px;
 }
+.vfx-panel .prop-label {
+  line-height: 1.25;
+  white-space: normal;
+}
 .vfx-find input {
-  flex: 1;
+  flex: 1 1 120px;
+  min-width: 0;
 }
 .vfx-warn {
   margin: 0;
@@ -3159,6 +3169,7 @@ button.danger:hover:not(:disabled) {
   overflow-y: auto;
 }
 .vfx-bgs .vfx-bg {
+  flex: none;
   display: flex;
   gap: 8px;
   align-items: center;
