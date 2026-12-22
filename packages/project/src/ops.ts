@@ -153,6 +153,7 @@ export type Op =
   | ({ op: 'addComment'; sequence: string; comment: Omit<Comment, 'id'> & { id?: string } } & At)
   | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'at' | 'status' | 'resolution'>> }
   | { op: 'addAsset'; asset: Asset }
+  /** Merges the patch into the asset. In a field an asset need not have (`missing`, `alpha`, ..) null takes it away. */
   | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
   /** Pins (or re-pins) a look's version, family version and variants in this project. */
   | { op: 'setLookPin'; look: string; pin: LookPin }
@@ -1182,8 +1183,11 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const next: Record<string, unknown> = { ...old }
       const back: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(op.patch)) {
-        back[k] = (old as Record<string, unknown>)[k]
-        if (v === undefined) delete next[k]
+        // A null takes an optional field away; what the asset lacked is given back so.
+        const optional = ASSET_OPTIONAL.includes(k)
+        const was = (old as Record<string, unknown>)[k]
+        back[k] = was === undefined && optional ? null : was
+        if (v === undefined || (v === null && optional)) delete next[k]
         else next[k] = v
       }
       const r = AssetSchema.safeParse(next)

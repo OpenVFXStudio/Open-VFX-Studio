@@ -2361,11 +2361,23 @@ impl Ctx<'_> {
         let mut next = to_map(&old);
         let mut back = Map::new();
         for (k, v) in patch {
-            // A key the asset lacks would be `undefined` in TS, which JSON (and so the history) drops.
-            if let Some(ov) = next.get(k) {
-                back.insert(k.clone(), ov.clone());
+            // What the asset lacked is given back as null, which takes it away again. (A key no asset has is
+            // `undefined` in TS, which JSON, and so the history, drops.)
+            let optional = ASSET_OPTIONAL.contains(&k.as_str());
+            match next.get(k) {
+                Some(ov) => {
+                    back.insert(k.clone(), ov.clone());
+                }
+                None if optional => {
+                    back.insert(k.clone(), Value::Null);
+                }
+                None => {}
             }
-            next.insert(k.clone(), v.clone());
+            if optional && v.is_null() {
+                next.remove(k);
+            } else {
+                next.insert(k.clone(), v.clone());
+            }
         }
         let a: Asset =
             parse_json(Value::Object(next)).map_err(|e| invalid(format!("asset: {e}"), None))?;
