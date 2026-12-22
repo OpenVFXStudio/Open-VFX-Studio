@@ -176,7 +176,9 @@ describe('a missing file', () => {
   it('is asked for; what differs and what else was found is said before anything changes', async () => {
     relink = { found: { asset: 'g', name: 'z.mp4', path: 'E:/new/z.mp4', differs: [{ code: 'length', was: 300, now: 90 }, { code: 'short', clips: 2 }] }, others: [{ asset: 'h', name: 'y.mp4', path: 'E:/new/y.mp4', differs: [] }] }
     render(<MediaPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Find' }))
+    const find = screen.getByRole('button', { name: 'Find' })
+    find.focus()
+    fireEvent.click(find)
     const ask = await screen.findByRole('dialog', { name: 'Find a missing file' })
     fireEvent.change(within(ask).getByRole('textbox'), { target: { value: '"E:/new/z.mp4"' } })
     fireEvent.click(within(ask).getByRole('button', { name: 'Next' }))
@@ -185,9 +187,13 @@ describe('a missing file', () => {
     expect(dialog.textContent).toContain('2 clips go past its end')
     expect(dialog.textContent).toContain('y.mp4')
     expect(sent('/api/media/relink')).toEqual([{ asset: 'g', path: 'E:/new/z.mp4', actor: HUMAN }])
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Use this file' }))
+    const use = within(dialog).getByRole('button', { name: 'Use this file' })
+    use.focus()
+    fireEvent.click(use)
     await waitFor(() => expect(sent('/api/media/relink')[1]).toEqual({ asset: 'g', path: 'E:/new/z.mp4', apply: true, others: true, actor: HUMAN }))
     await waitFor(() => expect(useStudio.getState().toast).toBe('2 files in place.'))
+    // The keyboard is back where it was.
+    await waitFor(() => expect(document.activeElement).toBe(find))
   })
 
   it('the same file elsewhere goes in at once', async () => {

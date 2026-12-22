@@ -448,6 +448,14 @@ export const en = {
     showFewer: 'Show fewer',
   },
 
+  /** One question before another project is opened or made, or this one closed: all that it would cost. */
+  leaving: {
+    pose: 'Your pose changes will be lost.',
+    agent: 'The agent will stop.',
+    jobs: (names: string, more: number) => `Not finished, so lost: ${names}${more ? ` and ${more} more` : ''}.`,
+    go: { open: 'Open', create: 'Create', close: 'Close' },
+  },
+
   newProject: {
     title: 'New project',
     name: 'Name',
@@ -1044,6 +1052,8 @@ export const en = {
     },
     install: 'Install',
     remove: 'Remove',
+    /** Asked before Remove. `agentMade`: its code goes too, and is nowhere else. */
+    removeAsk: (name: string, agentMade: boolean) => `Remove ${name} from this computer?${agentMade ? " Your agent made it, so it can't be downloaded again." : ''}`,
     installing: (percent: number) => `Installing · ${percent}%`,
     verifiedBadge: 'Verified',
     downloads: (n: number) => `${n.toLocaleString('en')} downloads`,
@@ -1625,6 +1635,8 @@ export const en = {
     needsProject: 'Make or open a project to record into.',
     finding: 'Finding screens and windows…',
     noSources: 'OVS could not list the screens and windows.',
+    /** Under a camera or mic of last time that is not plugged in now. */
+    notConnected: 'Not connected. OVS records without it.',
     titleBar: (time: string) => `Recording ${time}`,
     /** A recording saved while its project was not open: kept there, added when it opens. */
     keptInProject: (name: string) => `Recording kept in its project: ${name}. It's added when you open ${name}.`,
@@ -2093,6 +2105,7 @@ export const en = {
   preview: {
     noProject: 'Open a project to see the preview.',
     preparingMask: 'Preparing mask…',
+    maskFailed: 'Mask not shown',
     /** A reversed clip while its reversed preview is made (until then it shows the frame under the playhead). */
     preparingReverse: 'Preparing reverse…',
     /** A clip with page effects while its effect host and pages load (the clip's own picture shows meanwhile). */
@@ -2367,8 +2380,6 @@ export const en = {
     cancel: 'Cancel',
     workingAsk: 'The agent is working. Stop it and switch conversations?',
     stopAndSwitch: 'Switch',
-    openWhileWorking: 'The agent is working. Stop it and open the project?',
-    stopAndOpen: 'Open',
     when: { now: 'Just now', minutes: (n: number) => `${n} min ago`, hours: (n: number) => `${n} h ago`, yesterday: 'Yesterday' },
   },
   updates: {

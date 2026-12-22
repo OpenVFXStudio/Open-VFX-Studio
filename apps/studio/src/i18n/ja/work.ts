@@ -482,8 +482,6 @@ export const workJa: Pick<Messages, Part> = {
     cancel: 'キャンセル',
     workingAsk: 'エージェントが作業中です。停止して会話を切り替えますか？',
     stopAndSwitch: '切り替える',
-    openWhileWorking: 'エージェントが作業中です。停止してプロジェクトを開きますか？',
-    stopAndOpen: '開く',
     when: { now: 'たった今', minutes: (n) => `${n}分前`, hours: (n) => `${n}時間前`, yesterday: '昨日' },
   },
   updates: {

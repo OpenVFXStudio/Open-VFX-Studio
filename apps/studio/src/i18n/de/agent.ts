@@ -489,8 +489,6 @@ export const agent: Agent = {
     cancel: 'Abbrechen',
     workingAsk: 'Der Agent arbeitet. Ihn stoppen und die Unterhaltung wechseln?',
     stopAndSwitch: 'Wechseln',
-    openWhileWorking: 'Der Agent arbeitet. Ihn stoppen und das Projekt öffnen?',
-    stopAndOpen: 'Öffnen',
     when: { now: 'Gerade eben', minutes: (x) => `vor ${f.num(x)} Min.`, hours: (x) => `vor ${f.num(x)} Std.`, yesterday: 'Gestern' },
   },
 

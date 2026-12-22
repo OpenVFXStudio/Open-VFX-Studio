@@ -99,6 +99,17 @@ describe('Generate tab', () => {
     }))
   })
 
+  it('two quick presses on Generate start one run', async () => {
+    render(<GeneratePanel />)
+    await screen.findByRole('radio', { name: /Z-Image Turbo/ })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'a red bicycle' } })
+    const go = screen.getByRole('button', { name: 'Generate' })
+    fireEvent.click(go)
+    fireEvent.click(go)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true))
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1)
+  })
+
   it('an asset input lists the project media it accepts', async () => {
     render(<GeneratePanel />)
     fireEvent.click(await screen.findByRole('radio', { name: /Whisper/ }))

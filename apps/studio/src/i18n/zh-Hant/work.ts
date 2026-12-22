@@ -722,8 +722,6 @@ export const work: Pick<
     cancel: '取消',
     workingAsk: 'AI 代理正在工作。要停止它並切換對話嗎？',
     stopAndSwitch: '切換',
-    openWhileWorking: 'AI 代理正在工作。要停止它並開啟專案嗎？',
-    stopAndOpen: '開啟',
     when: { now: '剛剛', minutes: (n) => `${n} 分鐘前`, hours: (n) => `${n} 小時前`, yesterday: '昨天' },
   },
   updates: {

@@ -433,6 +433,13 @@ export const ko: Messages = {
     showFewer: '접기',
   },
 
+  leaving: {
+    pose: '포즈에서 바꾼 것이 사라져요.',
+    agent: '에이전트가 작업을 멈춰요.',
+    jobs: (names: string, more: number) => `끝나지 않아서 사라져요: ${names}${more ? ` 외 ${more}개` : ''}.`,
+    go: { open: '열기', create: '만들기', close: '닫기' },
+  },
+
   newProject: {
     title: '새 프로젝트',
     name: '이름',
@@ -994,6 +1001,7 @@ export const ko: Messages = {
     },
     install: '설치',
     remove: '삭제',
+    removeAsk: (name: string, agentMade: boolean) => `이 컴퓨터에서 삭제할까요? ${name}${agentMade ? '. 에이전트가 만든 모델이라 다시 내려받을 수 없어요.' : ''}`,
     installing: (percent: number) => `설치 중 · ${percent}%`,
     verifiedBadge: '검증됨',
     downloads: (n: number) => `다운로드 ${n.toLocaleString('ko')}회`,
@@ -1531,6 +1539,7 @@ export const ko: Messages = {
     needsProject: '녹화를 담을 프로젝트를 만들거나 열어 주세요.',
     finding: '화면과 창을 찾는 중…',
     noSources: '화면과 창 목록을 가져오지 못했어요.',
+    notConnected: '연결되어 있지 않아요. 빼고 녹화해요.',
     titleBar: (time: string) => `녹화 중 ${time}`,
     keptInProject: (name: string) => `녹화를 원래 프로젝트에 보관했어요: ${name}. 그 프로젝트를 열면 녹화가 추가돼요.`,
     openItsProject: '열기',
@@ -1974,6 +1983,7 @@ export const ko: Messages = {
   preview: {
     noProject: '프로젝트를 열면 미리보기가 보여요.',
     preparingMask: '마스크 준비 중…',
+    maskFailed: '마스크를 보여 줄 수 없어요',
     preparingReverse: '역재생 준비 중…',
     loadingEffect: '효과 불러오는 중…',
     effectFailed: (title: string) => `효과를 그리지 못했어요: ${title}`,
@@ -2211,8 +2221,6 @@ export const ko: Messages = {
     cancel: '취소',
     workingAsk: '에이전트가 작업 중이에요. 작업을 멈추고 대화를 바꿀까요?',
     stopAndSwitch: '바꾸기',
-    openWhileWorking: '에이전트가 작업 중이에요. 작업을 멈추고 프로젝트를 열까요?',
-    stopAndOpen: '열기',
     when: { now: '방금', minutes: (n: number) => `${n}분 전`, hours: (n: number) => `${n}시간 전`, yesterday: '어제' },
   },
   updates: {

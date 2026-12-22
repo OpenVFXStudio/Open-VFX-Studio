@@ -2,7 +2,7 @@
 // plays/pauses with the store playhead as the clock, and hosts the draw-and-comment overlay.
 // It is a preview, not the render: the final export may differ (spec).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
-import { api, assetUrl, getMediaToken } from '../api'
+import { api, ApiError, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { useGraded } from '../colour/live'
@@ -34,6 +34,7 @@ import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swa
 import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, type CommandId } from '../timeline/commands'
+import { dialogOpen } from '../ui/dialogKeys'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
@@ -52,11 +53,14 @@ function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = 
 
 
 /** The masked preview proxy of a masked layer: its project path once made (asks the core, then checks again; the
- *  paths made are kept in the player model's `maskedReady`). */
-function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boolean } {
+ *  paths made are kept in the player model's `maskedReady`). The core starts a job at every question it has no file
+ *  and no running job for: one that failed twice is `failed`, and not asked for again until the clip is changed. */
+function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boolean; failed: boolean } {
   const q = maskRequest(layer)
   const [path, setPath] = useState<string | null>(() => (q ? (maskedReady.get(q) ?? null) : null))
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
+    setFailed(false)
     if (!q) return
     if (maskedReady.has(q)) {
       setPath(maskedReady.get(q)!)
@@ -65,25 +69,34 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
     setPath(null)
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    const jobs = new Set<string>()
     const ask = () =>
       api
-        .get<{ state: string; path: string }>(`/api/vfx/preview?${q}`)
+        .get<{ state: string; path: string; job?: string }>(`/api/vfx/preview?${q}`)
         .then((r) => {
           if (!live) return
           if (r.state === 'ready') {
             maskedReady.set(q, r.path)
             madeMediaChanged()
             setPath(r.path)
-          } else timer = setTimeout(ask, 1000)
+            return
+          }
+          // Another job than before: the one before ended with no file.
+          if (r.job) jobs.add(r.job)
+          if (jobs.size > 2) setFailed(true)
+          else timer = setTimeout(ask, 1000)
         })
-        .catch(() => undefined)
+        // The core said no: this stays so until the clip is changed. No answer at all: asked again.
+        .catch((e) => {
+          if (live && !(e instanceof ApiError)) timer = setTimeout(ask, 2000)
+        })
     void ask()
     return () => {
       live = false
       if (timer) clearTimeout(timer)
     }
   }, [q])
-  return { path, making: !!q && !path }
+  return { path, making: !!q && !path && !failed, failed }
 }
 
 /** Forgets the speed media made (tests: each starts with none). */
@@ -373,7 +386,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
 function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; frame: number; fps: number; rate: number; effect?: EffectSlot; parked?: boolean }) {
   const m = useT()
   const graded = useGraded(layer)
-  const { path, making } = useMaskedPath(layer)
+  const { path, making, failed } = useMaskedPath(layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
   const proxy = useSpeedMedia(reverse && !layer.mask ? speedRequest(layer) : null, reverse?.version)
   const reversed = proxy.path
@@ -397,6 +410,7 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
         <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
+      {failed && <span className="mask-badge">{m.preview.maskFailed}</span>}
       {/* A reversed clip shows the frame under the playhead until its reversed proxy is made: say so meanwhile. */}
       {proxy.state === 'making' && <span className="mask-badge sweep">{m.preview.preparingReverse}</span>}
     </div>
@@ -454,7 +468,7 @@ function BlurLayer({ layer, W, stageW }: { layer: Extract<PlayerLayer, { type: '
 function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, { type: 'image' }>; mt: string; W: number; H: number; effect?: EffectSlot }) {
   const m = useT()
   const graded = useGraded(layer)
-  const { path, making } = useMaskedPath(layer)
+  const { path, making, failed } = useMaskedPath(layer)
   const wrap = useRef<HTMLDivElement>(null)
   const onElement = effect?.onElement
   // Its picture element (the image, or its masked preview), for its effect frame.
@@ -483,6 +497,7 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
         )}
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
+      {failed && <span className="mask-badge">{m.preview.maskFailed}</span>}
     </div>
   )
 }
@@ -763,7 +778,7 @@ export function Preview() {
   toggleRef.current = toggle
   useEffect(() => {
     const onSpace = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || dialogOpen()) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       // Also on a focused button: no click of that button, one toggle.

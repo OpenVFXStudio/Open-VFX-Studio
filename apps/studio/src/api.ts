@@ -49,11 +49,19 @@ export function getToken(): string | null {
   return token
 }
 
+/** The page is closing: what it still sends (words that were in a field) has to outlive it. */
+let closing = false
+if (typeof window !== 'undefined') window.addEventListener('beforeunload', () => (closing = true), true)
+/** The most a request that outlives its page may carry (the browser's limit is 64 KB for all of them). */
+const KEEP_MAX = 30_000
+
 async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  const sent = body === undefined ? undefined : JSON.stringify(body)
   const res = await fetch(path, {
     method,
     headers: { authorization: `Bearer ${getToken() ?? ''}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(sent !== undefined ? { body: sent } : {}),
+    ...(closing && (sent?.length ?? 0) < KEEP_MAX ? { keepalive: true } : {}),
   })
   const text = await res.text()
   let json: unknown = null

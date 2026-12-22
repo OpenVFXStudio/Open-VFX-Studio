@@ -1,12 +1,13 @@
 // Finding a file that moved: what is different about the one picked, and the other missing files found with it. Asked
 // only when there is something to say; a file that is just the same goes in at once (mediaLibrary.ts).
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../i18n'
 import { applyRelink, lookAt, useLibrary, type Difference, type Found, type Relink } from '../mediaLibrary'
 import { clock } from '../media'
 import { useStudio } from '../store'
-import { Leave } from '../ui/Leave'
+import { Leave, useFocusBack } from '../ui/Leave'
+import { Backdrop } from '../ui/Backdrop'
 
 export function RelinkDialog() {
   const relink = useLibrary((s) => s.relink)
@@ -22,15 +23,9 @@ function Ask({ relink }: { relink: Relink }) {
   const [typed, setTyped] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
-  const back = useRef<Element | null>(null)
-  useEffect(() => {
-    back.current = document.activeElement
-    ;(field.current ?? cancel.current)?.focus()
-  }, [])
-  const close = () => {
-    useLibrary.setState({ relink: null })
-    ;(back.current as HTMLElement | null)?.focus?.()
-  }
+  const box = useRef<HTMLFormElement>(null)
+  useFocusBack(box, () => field.current ?? cancel.current)
+  const close = () => useLibrary.setState({ relink: null })
   const said = (d: Difference): string => {
     switch (d.code) {
       case 'length':
@@ -60,8 +55,9 @@ function Ask({ relink }: { relink: Relink }) {
   }
   const title = relink.missing ? w.findTitle : w.replaceTitle
   return (
-    <div className="dialog-backdrop" onClick={close}>
+    <Backdrop onClose={close}>
       <form
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -121,6 +117,6 @@ function Ask({ relink }: { relink: Relink }) {
           </button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   )
 }

@@ -9,6 +9,7 @@ import { typedNumber } from '../i18n/format'
 import { toggleKey } from '../keyed'
 import { useColourClip, type ColourTools } from './clip'
 import { clearPatch, puckOf, tidy, valuesOf, wheelAt, wheelKeys, wheelPatch, type ColorPatch, type Rgb } from './edit'
+import { useDropWhenHeld } from '../ui/half'
 import { endDraft, showDraft } from './live'
 import { ResetButton } from './ResetButton'
 import '../styles/colour.css'
@@ -51,15 +52,17 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
     setDraftState(null)
     endDraft()
   }
-  const commit = (next?: Rgb) => {
+  const commit = (next?: Rgb, key?: string) => {
     const now = next ? { at: moving.current?.at ?? c.keyFrame, v: next } : moving.current
-    if (now && !locked) c.send(wheelPatch(color, Object.fromEntries(keys.map((k, i) => [k, now.v[i]!])), now.at))
+    if (now && !locked) c.send(wheelPatch(color, Object.fromEntries(keys.map((k, i) => [k, now.v[i]!])), now.at), key)
     drop()
   }
   // An agent starting drops the half-made change; so does leaving.
-  useEffect(() => {
-    if (locked && moving.current) drop()
-  }, [locked])
+  useDropWhenHeld(
+    locked,
+    () => moving.current !== null,
+    () => moving.current && drop(),
+  )
   useEffect(
     () => () => {
       if (moving.current) endDraft()
@@ -98,7 +101,7 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
     if (d) {
       e.preventDefault()
       e.stopPropagation()
-      if (!locked) commit(valuesOf(puck.x + d[0]!, puck.y + d[1]!, puck.level))
+      if (!locked) commit(valuesOf(puck.x + d[0]!, puck.y + d[1]!, puck.level), wheel)
     } else if (e.key === 'Escape' && grab.current) {
       e.stopPropagation()
       grab.current = null
@@ -220,6 +223,11 @@ function NumberField({ channel, label, testid, value, disabled, onChange }: { ch
     const n = typedNumber(t ?? '')
     if (Number.isFinite(n)) onChange(n)
   }
+  useDropWhenHeld(
+    disabled,
+    () => typed.current !== null,
+    () => set(null),
+  )
   const shown = value.toFixed(2)
   return (
     <label className={`colour-number ch-${channel}`}>

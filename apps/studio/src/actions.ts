@@ -4,27 +4,11 @@ import { api, ApiError } from './api'
 import { plainError } from './errors'
 import { baseName, hasPickers, pick, type PickRequest } from './desktop'
 import { t } from './i18n'
-import { formats } from './i18n/format'
-import { jobLine } from './panels/JobsPanel'
+import { mayLeave, named, projectJobs } from './leaving'
 import { askLicences, hasLicenceNews } from './panels/LicenceCheckDialog'
 import { HUMAN, useStudio, type LicenceNotes, type PathAction } from './store'
-import { askConfirm } from './ui/ConfirmDialog'
 import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
-
-/**
- * On the welcome screen, the agent may be in the middle of a task: opening a project now would let its remaining
- * steps edit that project. Asks first; yes stops the agent. True when the project may open.
- */
-async function welcomeAgentLetsGo(): Promise<boolean> {
-  const st = useStudio.getState()
-  const busy = st.chat.status.state === 'working' || st.chat.status.queued > 0
-  if (st.project || !busy) return true
-  const m = t()
-  if (!(await askConfirm(m.conversations.openWhileWorking, m.conversations.stopAndOpen))) return false
-  await api.post('/api/chat/stop').catch(() => undefined)
-  return true
-}
 
 /** `<project folder>/<project name>.mp4`, with characters Windows refuses in file names replaced. */
 export function suggestedRenderPath(dir: string | null, name: string | undefined): string | undefined {
@@ -60,7 +44,7 @@ export type NewProject = { dir: string; name: string; fps: number; width: number
 
 /** Makes and opens a project (the New project dialog). False (and a toast) when the core refuses. */
 export async function createProject(p: NewProject): Promise<boolean> {
-  if (!(await welcomeAgentLetsGo())) return false
+  if (!(await mayLeave('create'))) return false
   try {
     await api.post('/api/project/create', p)
     await showOpened()
@@ -76,7 +60,7 @@ export async function perform(kind: PathAction, paths: string[]): Promise<boolea
   const st = useStudio.getState()
   const first = paths[0]
   if (!first) return false
-  if ((kind === 'open' || kind === 'new') && !(await welcomeAgentLetsGo())) return false
+  if ((kind === 'open' || kind === 'new') && !(await mayLeave(kind === 'open' ? 'open' : 'create'))) return false
   try {
     if (kind === 'open') await api.post('/api/project/open', { dir: first })
     else if (kind === 'new') await api.post('/api/project/create', { dir: first, name: baseName(first) || 'Untitled' })
@@ -95,10 +79,6 @@ export async function perform(kind: PathAction, paths: string[]): Promise<boolea
   }
 }
 
-/** Jobs that are not the open project's (the core's `APP_WIDE_JOBS`): they never hold Close project. */
-const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model']
-const LIVE = ['queued', 'running']
-
 /** Why the core would not close the project, in the user's language (the jobs it waits for named as Jobs names them). */
 function closeRefusal(err: unknown): string {
   const m = t()
@@ -107,11 +87,8 @@ function closeRefusal(err: unknown): string {
   if (code === 'AgentWorking') return m.menu.closeAgentWorking
   if (code === 'RecordingRunning') return m.menu.closeRecording
   if (code === 'JobsRunning') {
-    const names = useStudio
-      .getState()
-      .jobs.filter((j) => LIVE.includes(j.state) && !APP_WIDE_JOBS.includes(j.kind))
-      .map((j) => jobLine(j, m))
-    if (names.length) return m.menu.closeJobsRunning(formats().list(names.slice(0, 3)), Math.max(0, names.length - 3))
+    const jobs = projectJobs()
+    if (jobs.length) return m.menu.closeJobsRunning(...named(jobs))
   }
   return plainError(err, m)
 }
@@ -122,11 +99,7 @@ function closeRefusal(err: unknown): string {
 export async function closeProject(): Promise<boolean> {
   const st = useStudio.getState()
   if (!st.project) return false
-  // Pose edits in the control editor not kept yet: asked first, as leaving the editor does.
-  if (st.controlEdit?.dirty) {
-    const m = t()
-    if (!(await askConfirm(m.control.discard, m.control.discardOk, m.control.keepEditing, true))) return false
-  }
+  if (!(await mayLeave('close'))) return false
   try {
     await api.post('/api/project/close', {})
   } catch (err) {

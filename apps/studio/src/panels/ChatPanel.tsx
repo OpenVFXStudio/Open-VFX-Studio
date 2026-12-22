@@ -11,6 +11,7 @@ import { t, useT, type Messages } from '../i18n'
 import { useStudio } from '../store'
 import { AgentLine } from './agent/AgentLine'
 import { AgentProblem } from './agent/AgentProblem'
+import { sendDraft, useDraft } from './agent/drafts'
 import { EditQuestion } from './agent/EditQuestion'
 import { OwnApp } from './agent/OwnApp'
 import { panelId, TalkTabs } from './agent/TalkTabs'
@@ -252,15 +253,12 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
   )
 }
 
-/** A message sent: the status and the transcript's length then, and the conversation it went to. */
-type Sent = { text: string; status: ChatStatus; from: number; current: string | null }
-
 export function ChatPanel() {
   const chat = useStudio((s) => s.chat)
   const open = openComments(useStudio((s) => s.comments))
   const settings = useStudio((s) => s.agentSettings)
   const { loadAgentSettings, saveAgentSettings } = useStudio.getState()
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft()
   const box = useRef<HTMLTextAreaElement>(null)
   const m = useT()
   // The tab is the user's, kept in the settings; a click shows it at once, before the core has written it down.
@@ -341,37 +339,15 @@ export function ChatPanel() {
   const working = status.state === 'working' ? chat.entries.filter((e) => isSubagent(e) && (e.tool?.status === 'in_progress' || e.tool?.status === 'pending')).length : 0
   const agent = chosenName(settings, status.agent, m.chat.theAgentLower)
 
-  // Messages sent that the agent has not begun (one it began stands in the chat). When the agent fails, the core drops them:
-  // they go back into the box, above what was typed meanwhile, so "send it again" is one key.
-  const waiting = useRef<Sent[]>([])
-  const began = (w: Sent) => useStudio.getState().chat.entries.slice(w.from).some((e) => e.role === 'user' && e.text === w.text)
-  useEffect(() => {
-    waiting.current = waiting.current.filter((w) => (w.current === null || w.current === current) && !began(w))
-    if (status.state !== 'error') return
-    const back = waiting.current.filter((w) => w.status !== status).map((w) => w.text)
-    if (back.length === 0) return
-    waiting.current = []
-    setText((typed) => (back.includes(typed.trim()) ? back.join('\n') : [...back, typed].filter((l) => l.trim()).join('\n')))
-  }, [chat, current])
-  const send = async () => {
-    const t = text.trim()
-    if (!t) return
-    const mine = { text: t, status, from: chat.entries.length, current }
-    waiting.current.push(mine)
-    try {
-      await api.post('/api/chat/prompt', { text: t })
-      // Given back already (the agent failed before this answer came): it stays.
-      if (waiting.current.includes(mine) || began(mine)) setText('')
-      asked.current = null
-    } catch (e) {
-      waiting.current = waiting.current.filter((w) => w !== mine)
-      toastError(e)
-    }
+  const send = () => {
+    asked.current = null
+    void sendDraft((text) => api.post('/api/chat/prompt', { text })).catch(toastError)
   }
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (ev.key === 'Enter' && !ev.shiftKey) {
+    // Korean and Japanese: the Enter that ends a syllable is not this one.
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) {
       ev.preventDefault()
-      void send()
+      send()
     }
   }
 
@@ -433,7 +409,7 @@ export function ChatPanel() {
                   </svg>
                 </button>
               ) : (
-                <button type="button" className="composer-send" aria-label={m.chat.send} title={m.chat.send} onClick={() => void send()} disabled={!text.trim()}>
+                <button type="button" className="composer-send" aria-label={m.chat.send} title={m.chat.send} onClick={send} disabled={!text.trim()}>
                   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                     <path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>

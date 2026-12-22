@@ -5,6 +5,7 @@ import { useT } from '../i18n'
 import { useStudio, type LicenceNotes } from '../store'
 import { LicenceBadge, licenceName } from '../ui/LicenceBadge'
 import { Leave } from '../ui/Leave'
+import { Backdrop } from '../ui/Backdrop'
 
 /** Shows the notes and resolves true for Render anyway, false for Cancel or Escape. */
 export function askLicences(notes: LicenceNotes): Promise<boolean> {
@@ -54,7 +55,7 @@ export function LicenceCheckDialog() {
   }
   return (
     <Leave>
-      <div className="dialog-backdrop" onClick={() => answer(false)}>
+      <Backdrop onClose={() => answer(false)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -118,7 +119,7 @@ export function LicenceCheckDialog() {
             </button>
           </div>
         </div>
-      </div>
+      </Backdrop>
     </Leave>
   )
 }

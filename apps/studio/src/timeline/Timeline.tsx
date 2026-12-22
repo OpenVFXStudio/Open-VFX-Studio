@@ -191,8 +191,7 @@ export function Timeline() {
   /** The cut a transition would land on: the nearest one of that track, from half a clip away. */
   const cutFor = (e: React.DragEvent): Joint | null => {
     const { x, y } = local(e)
-    const joint = jointAt(view, rows, tracks, x, y, 90)
-    return joint && !joint.track.locked ? joint : null
+    return jointAt(view, rows, tracks, x, y, 90)
   }
   const holdOver = (id: string | null) => {
     if (over.current === id) return
@@ -263,7 +262,8 @@ export function Timeline() {
             e.preventDefault()
             const joint = cutFor(e)
             e.dataTransfer.dropEffect = joint ? 'copy' : 'none'
-            return holdOver(joint?.from.id ?? null)
+            // Let go on a locked track, it is told that the track is locked.
+            return holdOver(joint && !joint.track.locked ? joint.from.id : null)
           }
           if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) && !e.dataTransfer.types.includes(TEXT_DRAG_TYPE) && !hasFiles(e.dataTransfer)) return
           e.preventDefault()

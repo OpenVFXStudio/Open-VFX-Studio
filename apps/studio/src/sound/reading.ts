@@ -46,6 +46,8 @@ export function useLoudness(sequence: string): Measure & { measure: () => void }
       )
     step(how, false)
   }
+  // Another sequence's reading says nothing of this one.
+  useEffect(() => setM({ reading: null, old: false, state: 'idle' }), [sequence])
   const read = () => api.get<Answer>(`/api/audio/mix?sequence=${encodeURIComponent(sequence)}`)
   useEffect(() => {
     // What is known is of the sound before this edit.

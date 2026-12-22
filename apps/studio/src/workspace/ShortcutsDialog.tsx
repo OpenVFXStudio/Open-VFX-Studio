@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { shortcutList } from '../timeline/commands'
+import { Backdrop } from '../ui/Backdrop'
 import { useFocusBack } from '../ui/Leave'
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
@@ -15,7 +16,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     .map((g) => ({ ...g, rows: g.rows.filter((r) => words.every((w) => `${r.title} ${r.keys}`.normalize('NFC').toLowerCase().includes(w))) }))
     .filter((g) => g.rows.length > 0)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={m.shortcuts.title} tabIndex={-1} className="dialog shortcuts" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
         <div className="shortcuts-head">
           <h2>{m.shortcuts.title}</h2>
@@ -46,6 +47,6 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   )
 }

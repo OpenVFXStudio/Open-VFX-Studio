@@ -2208,8 +2208,6 @@ export const fr: Messages = {
     cancel: 'Annuler',
     workingAsk: 'L’agent travaille. L’arrêter et changer de conversation ?',
     stopAndSwitch: 'Changer',
-    openWhileWorking: 'L’agent travaille. L’arrêter et ouvrir le projet ?',
-    stopAndOpen: 'Ouvrir',
     when: { now: 'À l’instant', minutes: (n: number) => `Il y a ${f.num(n)} min`, hours: (n: number) => `Il y a ${f.num(n)} h`, yesterday: 'Hier' },
   },
   updates: {

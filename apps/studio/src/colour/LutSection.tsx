@@ -91,6 +91,7 @@ export function ColourLut() {
       {path === undefined && !bad && usable.length === 0 && <p className="colour-hint">{hasPickers() ? m.colour.lutHint : m.colour.lutHintBrowser}</p>}
       {path !== undefined && (
         <KeyedRow
+          key={c.item.id}
           id="lutStrength"
           label={m.colour.strength}
           keyed={color?.lutStrength ?? 1}

@@ -1,10 +1,12 @@
-// The keyboard stays with the open dialog. A button that is switched off while it works (Export, Save, Install) drops
+// The keyboard stays with the open dialog: no command, no Space and no Ctrl+J behind it (dialogOpen). A button that is switched off while it works (Export, Save, Install) drops
 // the focus onto the page's body, and from there Escape reaches no dialog and Tab starts at the top of the window.
 // With a dialog open and the focus nowhere, the next key puts it back into the dialog, and Escape closes it.
 
 /** The dialog on top, or null. The control editor is not one: it takes its keys from the window itself. */
 const onTop = (): HTMLElement | null =>
   [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]:not(.control-editor)')].filter((d) => !d.closest('[data-leaving]')).at(-1) ?? null
+/** A dialog has the window: a key does nothing behind it. */
+export const dialogOpen = (): boolean => onTop() !== null
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]'
 

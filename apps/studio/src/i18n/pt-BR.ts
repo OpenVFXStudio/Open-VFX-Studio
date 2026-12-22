@@ -2201,8 +2201,6 @@ export const ptBR: Messages = {
     cancel: 'Cancelar',
     workingAsk: 'O agente está trabalhando. Pará-lo e trocar de conversa?',
     stopAndSwitch: 'Trocar',
-    openWhileWorking: 'O agente está trabalhando. Pará-lo e abrir o projeto?',
-    stopAndOpen: 'Abrir',
     when: { now: 'Agora mesmo', minutes: (x) => `há ${int(x)} min`, hours: (x) => `há ${int(x)} h`, yesterday: 'Ontem' },
   },
   updates: {

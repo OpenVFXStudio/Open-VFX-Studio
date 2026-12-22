@@ -11,6 +11,7 @@ import { useCut } from '../src/cut/state'
 import { changeOps, linesOf, partsOf } from '../src/graph/values'
 import { t } from '../src/i18n'
 import { agentBusy, useStudio } from '../src/store'
+import { COMMANDS, onCommandKey } from '../src/timeline/commands'
 import { itemKeyTimes } from '../src/timeline/draw'
 import { buildFixture } from './fixtures'
 
@@ -49,13 +50,29 @@ beforeEach(() => {
       put('clipB', Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v ?? undefined])))
     },
   })
-  useCut.setState({ tool: null, chosen: null, draft: null })
+  useCut.setState({ tool: null, chosen: null, draft: null, inHand: false })
   put('clipB', { transform: T })
 })
 afterEach(() => {
   cleanup()
   useStudio.setState({ applyLocal: realApply })
 })
+
+/** The timeline's own keys, heard as in the app: how often they would have deleted the clip, or undone an edit. */
+function withTimeline() {
+  let [clips, undos] = [0, 0]
+  const del = vi.spyOn(COMMANDS.find((c) => c.id === 'delete')!, 'run').mockImplementation(() => void clips++)
+  const undo = vi.spyOn(COMMANDS.find((c) => c.id === 'undo')!, 'run').mockImplementation(() => void undos++)
+  window.addEventListener('keydown', onCommandKey)
+  undoKeys = () => {
+    window.removeEventListener('keydown', onCommandKey)
+    del.mockRestore()
+    undo.mockRestore()
+  }
+  return { clips: () => clips, undos: () => undos }
+}
+let undoKeys = () => {}
+afterEach(() => undoKeys())
 
 const patch = () => (applied.at(-1)![0] as unknown as { patch: { chroma?: unknown; shapes?: Shape[] | null } }).patch
 /** A place of the frame in project pixels from its middle, as the pointer has it. */
@@ -152,6 +169,38 @@ describe('drawing a mask', () => {
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(patch().shapes![0]!.points).toHaveLength(3)
   })
+  it('Delete and Ctrl+Z take back what is being drawn, never the clip or the last edit', () => {
+    const { clips, undos } = withTimeline()
+    const el = draw('Pen')
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(clips()).toBe(0)
+    for (const p of [[0, 0], [200, 0], [200, 200], [0, 200], [0, 100]] as [number, number][]) go(el, el, p, p)
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    expect([clips(), undos()]).toEqual([0, 0])
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(patch().shapes![0]!.points).toHaveLength(3)
+    // Nothing is being drawn now: undo is the project's.
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    expect(undos()).toBe(1)
+  })
+  it('a box half dragged goes with them, too', () => {
+    const { clips, undos } = withTimeline()
+    const el = draw('Rectangle')
+    fireEvent.pointerDown(el, at(0, 0))
+    fireEvent.pointerMove(el, at(100, 100))
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    fireEvent.pointerUp(el, at(200, 200))
+    expect([clips(), undos(), applied.length]).toEqual([0, 0, 0])
+  })
+  it('a key typed in a field is the field\'s', () => {
+    const el = draw('Pen')
+    render(<input aria-label="f" />)
+    for (const p of [[0, 0], [200, 0], [200, 200]] as [number, number][]) go(el, el, p, p)
+    expect(fireEvent.keyDown(screen.getByLabelText('f'), { key: 'Backspace' })).toBe(true)
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(patch().shapes![0]!.points).toHaveLength(3)
+  })
 })
 
 describe('the chosen shape on the picture', () => {
@@ -204,6 +253,36 @@ describe('the chosen shape on the picture', () => {
     const n = applied.length
     fireEvent.keyDown(window, { key: 'Delete' })
     expect(applied).toHaveLength(n)
+  })
+  it('Delete takes the shape that was worked on, and the clip once another place is pressed', () => {
+    const { clips } = withTimeline()
+    const el = show([RECT, { ...RECT, id: 'b' }])
+    // Chosen with its clip, not touched yet: the key is the clip's.
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(clips()).toBe(1)
+    go(screen.getByTestId('cut-body'), el, [0, 0], [30, 30])
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect([clips(), patch().shapes!.map((s) => s.id)]).toEqual([1, ['b']])
+    fireEvent.pointerDown(document.body)
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(clips()).toBe(2)
+  })
+  it('a shape just drawn goes with Delete, too', () => {
+    const { clips } = withTimeline()
+    render(<><ShapesSection /><CutTools /></>)
+    fireEvent.click(screen.getByRole('button', { name: 'Rectangle' }))
+    const el = screen.getByTestId('cut-draw')
+    go(el, el, [0, 0], [300, 100])
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect([clips(), patch().shapes]).toEqual([0, null])
+  })
+  it('while an agent works Delete says it cannot, and leaves the clip alone', () => {
+    const { clips } = withTimeline()
+    show([RECT])
+    fireEvent.pointerDown(screen.getByTestId('cut-body'), at(0, 0))
+    act(() => useStudio.setState({ toast: null, agentWork: { editing: [{ kind: 'agent', name: 'a' }], stopped: null } as never }))
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect([clips(), applied.length, useStudio.getState().toast]).toEqual([0, 0, expect.stringMatching(/^Your edit was not applied\./)])
   })
   it('is there only while the playhead is on the clip and its section is open', () => {
     show([RECT])

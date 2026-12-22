@@ -2,6 +2,7 @@
 // whatever the studio speaks. This one takes both (typedNumber) and shows the point, as every other field does.
 import { useState } from 'react'
 import { typedNumber } from '../i18n/format'
+import { useDropWhenHeld } from './half'
 
 type Props = {
   label: string
@@ -25,6 +26,11 @@ const read = (text: string): number | null => {
 
 export function NumberField({ label, value, min, max, step = 1, disabled, className, onChange, late }: Props) {
   const [text, setText] = useState<string | null>(null)
+  useDropWhenHeld(
+    disabled === true,
+    () => late === true && text !== null,
+    () => setText(null),
+  )
   // What is typed stays as it is written ("0,50") for as long as it is what the value says.
   const shown = text !== null && (late || read(text) === value) ? text : value === null ? '' : String(value)
   const put = (typed: string) => {

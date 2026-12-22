@@ -2,7 +2,7 @@
 // the Technique view the tiles (the preview, else the name; Update on a newer version), and the chosen one: its
 // description, the version and this project's pin with Update, the form built from its declared inputs, Uses (its
 // models and add-ons, with Install for what is missing), Show code (the version in use, said to run on this PC), Run.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { t as words, useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { plainError } from '../errors'
@@ -154,6 +154,7 @@ export function GenerateTechnique({ entries, models }: { entries: TechniqueEntry
   // The last run's line, under the technique it ran only.
   const ran = form.ran && form.ran.technique === x?.id ? jobs.find((j) => j.id === form.ran!.job) : undefined
   const busy = !!ran && LIVE.includes(ran.state)
+  const asking = useRef(false)
   const vals = useMemo(() => {
     const out: Record<string, unknown> = {}
     for (const i of x?.inputs ?? []) if (i.default !== undefined) out[i.id] = i.default
@@ -174,10 +175,12 @@ export function GenerateTechnique({ entries, models }: { entries: TechniqueEntry
   const empty = x?.inputs.find((i) => i.required && (vals[i.id] === undefined || String(vals[i.id]).trim() === ''))
   const why = !x ? null : missingModel ? m.whyMissing : empty ? t.generate.why.field(techniqueLabel(empty, t)) : null
   const run = () => {
-    if (!x) return
+    if (!x || asking.current) return
+    // A second press before the core has answered the first is the same press.
+    asking.current = true
     // Only the fields of the version in use, and none left empty (the core fills defaults).
     const inputs = Object.fromEntries(Object.entries(vals).filter(([k, v]) => v !== undefined && v !== '' && x.inputs.some((i) => i.id === k)))
-    void runTechnique(x, inputs, { modelName: (id) => models.find((y) => y.id === id)?.name ?? id })
+    void runTechnique(x, inputs, { modelName: (id) => models.find((y) => y.id === id)?.name ?? id }).finally(() => void (asking.current = false))
   }
   const label = x ? licence(x, models, installed) : null
   return (

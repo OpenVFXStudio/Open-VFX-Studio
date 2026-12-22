@@ -9,6 +9,7 @@ import { formats } from '../i18n/format'
 import { installVariant, makeAgain, openModelIn } from '../recipes'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
+import { Backdrop } from '../ui/Backdrop'
 
 export function MakeAgainDialog() {
   const ask = useStudio((s) => s.againAsk)
@@ -31,7 +32,7 @@ export function MakeAgainDialog() {
   const text = one ? m.text(name, one.part, one.variant) : m.textMany(name, formats().list(ask.missing.map((x) => `${x.part} ${x.variant}`)))
   return (
     <Leave>
-      <div className="dialog-backdrop" onClick={close}>
+      <Backdrop onClose={close}>
         <div
           role="dialog"
           aria-modal="true"
@@ -75,7 +76,7 @@ export function MakeAgainDialog() {
             </button>
           </div>
         </div>
-      </div>
+      </Backdrop>
     </Leave>
   )
 }

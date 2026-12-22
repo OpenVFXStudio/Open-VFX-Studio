@@ -90,8 +90,11 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selected = useStudio((s) => s.selection[0] ?? null)
   const playhead = useStudio((s) => s.playhead)
-  const held = useStudio(agentBusy)
-  const found = seq?.tracks.flatMap((t) => t.items).find((i) => i.id === selected)
+  const busy = useStudio(agentBusy)
+  const its = seq?.tracks.find((t) => t.items.some((i) => i.id === selected))
+  const found = its?.items.find((i) => i.id === selected)
+  // Edits wait: an agent works, or the track is locked.
+  const held = busy || !!its?.locked
   if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene' && found.type !== 'adjustment')) return <EmptyState icon="sliders" text={m.properties.empty} />
   const item: Item = found
   const asset = item.type === 'clip' ? project.assets[item.asset] : undefined

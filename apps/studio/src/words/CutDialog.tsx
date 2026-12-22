@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { applyPlan, note } from '../timeline/act'
 import { trackCalled } from '../timeline/rows'
+import { Backdrop } from '../ui/Backdrop'
 import { sequenceNow } from './edit'
 import { lineTime, type Line } from './lines'
 
@@ -77,7 +78,7 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
     }
   }
   return createPortal(
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -122,7 +123,7 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
           </button>
         </div>
       </div>
-    </div>,
+    </Backdrop>,
     document.body,
   )
 }

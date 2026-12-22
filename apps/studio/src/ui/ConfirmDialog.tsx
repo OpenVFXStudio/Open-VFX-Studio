@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { Leave } from './Leave'
+import { Backdrop } from './Backdrop'
 
 /** Asks `text`; resolves true when the user picks `ok`, false on Cancel (or `cancel`'s words) or Escape. `danger`: the
  *  answer deletes or throws work away, so it is a plain button with red words, not the brand's primary (DESIGN.md §5). */
@@ -33,7 +34,7 @@ export function ConfirmDialog() {
   }
   return (
     <Leave>
-      <div className="dialog-backdrop" onClick={() => answer(false)}>
+      <Backdrop onClose={() => answer(false)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -59,7 +60,7 @@ export function ConfirmDialog() {
             </button>
           </div>
         </div>
-      </div>
+      </Backdrop>
     </Leave>
   )
 }

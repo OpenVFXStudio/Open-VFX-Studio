@@ -1,7 +1,7 @@
 // The Generate tab: free local models on this PC's GPU (Open-VFX-Studio-dev specs/2026-12-07-generator-design.md).
 // Choose a model (what it makes, installed or not, whether it fits); install it in one click, its size shown first;
 // fill its form (built from the recipe's inputs) and generate. Results land in Media (captions on the timeline).
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
@@ -256,6 +256,8 @@ export function GeneratePanel() {
   const runs = useRuns(model)
   const differs = runs?.differs && Object.keys(runs.differs).length ? runsText(runs.differs) : null
   const busy = job && (job.state === 'queued' || job.state === 'running')
+  /** A second press before the core has answered the first is the same press. */
+  const asking = useRef(false)
   const vals = useMemo(() => {
     const out: Record<string, unknown> = {}
     for (const i of model?.inputs ?? []) if (i.default !== undefined) out[i.id] = i.default
@@ -351,13 +353,15 @@ export function GeneratePanel() {
 
   const set = (id: string, v: unknown) => model && setValues((all) => ({ ...all, [model.id]: { ...all[model.id], [id]: v } }))
   const generate = () => {
-    if (!model) return
+    if (!model || asking.current) return
+    asking.current = true
+    const answered = () => void (asking.current = false)
     const st = useStudio.getState()
     const asked = { form: st.generateForm, guides: st.guides[model.id] }
     if (look) {
       // What the look sets comes from the core; only the fields shown are sent.
       const sent = Object.fromEntries(Object.entries(vals).filter(([k, v]) => v !== undefined && v !== '' && shown.some((i) => i.id === k)))
-      void generateWithLook(look, sent, asked, { addonName: (id) => installedAddons.find((a) => a.id === id)?.name ?? id })
+      void generateWithLook(look, sent, asked, { addonName: (id) => installedAddons.find((a) => a.id === id)?.name ?? id }).finally(answered)
       return
     }
     const inputs = Object.fromEntries(Object.entries(vals).filter(([, v]) => v !== undefined && v !== ''))
@@ -366,6 +370,7 @@ export function GeneratePanel() {
       .post<Job>('/api/generate', { model: model.id, inputs, ...(uses.length ? { addons: uses } : {}), actor: HUMAN })
       .then((j) => useStudio.setState((s) => ({ jobs: s.jobs.some((x) => x.id === j.id) ? s.jobs : [...s.jobs, j], generateRan: { job: j.id, ...asked } })))
       .catch((e) => useStudio.getState().showToast(addonRefusal(e, m)))
+      .finally(answered)
   }
   const trigger = (word: string) => {
     const now = String(vals.prompt ?? '')

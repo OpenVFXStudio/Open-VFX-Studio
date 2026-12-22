@@ -52,6 +52,18 @@ describe('the loudness of the video', () => {
     await wait(500)
     expect(screen.getByRole('status').className).not.toContain('old')
   })
+  it('another sequence does not show the loudness of the one before', async () => {
+    mix = { state: 'ready', lufs: -19.62, truePeak: -3, target: -14 }
+    const project = useStudio.getState().project!
+    const { rerender } = render(<Loudness project={project} sequence="q" />)
+    await wait(500)
+    expect(screen.getByRole('status').textContent).toBe('-19.6 LUFS')
+    mix = { state: 'none', target: -14 }
+    rerender(<Loudness project={project} sequence="r" />)
+    expect(screen.getByRole('status').textContent).toBe('Not measured')
+    await wait(500)
+    expect(screen.getByRole('status').textContent).toBe('Not measured')
+  })
   it('says so when it could not be measured, and lets one try again', async () => {
     render(<Shown />)
     fireEvent.click(screen.getByRole('button', { name: 'Measure' }))

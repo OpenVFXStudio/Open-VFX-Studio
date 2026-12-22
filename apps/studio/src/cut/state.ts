@@ -6,7 +6,7 @@ import { CHROMA_DEFAULTS } from '@ovs/project/chroma'
 import type { ShapeAt } from '@ovs/project/values'
 import { keyedItem, type Found } from '../graph/state'
 import { t } from '../i18n'
-import { agentBusy, useStudio, type StudioState } from '../store'
+import { useStudio, type StudioState } from '../store'
 import { shapesOp, type ShapeKind } from './shapes'
 
 /** `for` 'grade': the colour a clip's grade is kept to (colour/OneColour.tsx), not its key's. */
@@ -18,8 +18,10 @@ export interface CutState {
   chosen: { item: string; shape: string } | null
   /** An item's shapes as a drag would leave them: the preview shows these until it ends. */
   draft: { item: string; shapes: ShapeAt[] } | null
+  /** The last press was on the chosen shape in the picture, or drew it: Delete means the shape, not its clip. */
+  inHand: boolean
 }
-export const useCut = create<CutState>(() => ({ tool: null, chosen: null, draft: null }))
+export const useCut = create<CutState>(() => ({ tool: null, chosen: null, draft: null, inHand: false }))
 
 export const setTool = (tool: CutTool | null): void => useCut.setState({ tool, draft: null })
 export const chooseShape = (item: string, shape: string | null): void => useCut.setState({ chosen: shape === null ? null : { item, shape }, draft: null })
@@ -31,10 +33,10 @@ export function cutItem(s: Pick<StudioState, 'project' | 'sequences' | 'currentS
   return f
 }
 
-/** Whether an edit of this item may go now; says why on a locked track. */
+/** Whether an edit of this item may go now; says why when it may not. */
 function open(f: Found): boolean {
   const s = useStudio.getState()
-  if (agentBusy(s)) return false
+  if (s.refusedNow()) return false
   if (f.locked) s.showToast(t().cut.locked)
   return !f.locked
 }

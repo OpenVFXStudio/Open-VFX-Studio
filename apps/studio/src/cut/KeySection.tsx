@@ -52,7 +52,7 @@ export function KeySection() {
           </div>
           {NUMBERS.map((k) => (
             <KeyedRow
-              key={k}
+              key={`${item.id} ${k}`}
               id={`chroma-${k}`}
               label={m.cut[k]}
               keyed={c[k]}

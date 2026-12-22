@@ -176,6 +176,16 @@ describe('track headers', () => {
     expect(document.activeElement).toBe(header('Track V1: Interview'))
   })
 
+  it('a name typed is kept when its header goes (scrolled out of sight), once', async () => {
+    await setTracks([T('v1', 'video', { name: 'Main' })])
+    const { unmount } = render(<Timeline />)
+    fireEvent.doubleClick(screen.getByText('Main'))
+    ;(screen.getByRole('textbox', { name: 'Track name' }) as HTMLInputElement).value = 'Interview'
+    unmount()
+    expect(await sent(1)).toEqual([{ op: 'setTrack', sequence: seqId, track: 'v1', patch: { name: 'Interview' } }])
+    expect(posts).toHaveLength(1)
+  })
+
   it('a name typed while an agent starts to work is not dropped without a word; one left alone takes nothing back', async () => {
     await setTracks([T('v1', 'video', { name: 'Main' })])
     render(<Timeline />)

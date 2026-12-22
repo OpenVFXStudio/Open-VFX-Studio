@@ -8,6 +8,7 @@ import { saveLook } from '../looks'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
 import { Reason } from '../ui/Reason'
+import { Backdrop } from '../ui/Backdrop'
 
 export function SaveLookDialog() {
   const ask = useStudio((s) => s.saveLook)
@@ -57,7 +58,7 @@ export function SaveLookDialog() {
   }
   return (
     <Leave>
-      <div className="dialog-backdrop" onClick={close}>
+      <Backdrop onClose={close}>
         <div
           role="dialog"
           aria-modal="true"
@@ -107,7 +108,7 @@ export function SaveLookDialog() {
             </form>
           )}
         </div>
-      </div>
+      </Backdrop>
     </Leave>
   )
 }

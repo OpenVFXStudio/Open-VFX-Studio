@@ -18,7 +18,7 @@ import { KeyedRow } from './KeyedRow'
 import { Thumb } from './MediaPanel'
 
 type Found = { id: number; label: string; score: number; box: FrameBox; /** The object's box on the found picture (0..1). */ crop?: FrameBox }
-type FoundSet = { item: string; objects: Found[]; image: string; /** The found picture's size. */ size?: { w: number; h: number } }
+type FoundSet = { item: string; /** The moment of the frame that was searched: the boxes are of that one. */ atSec: number; objects: Found[]; image: string; /** The found picture's size. */ size?: { w: number; h: number } }
 
 /** A found object's thumbnail box (px). */
 const THUMB_W = 48
@@ -92,7 +92,7 @@ export function VfxPanel() {
     useStudio.setState({ vfxShow: c ? { item: clip.id, box: c.box, n: c.id } : null })
   }
   const choose = (o: Found) => {
-    useStudio.setState({ vfxTarget: { item: clip.id, target: { box: o.box }, atSec, from: 'find', n: o.id }, vfxShow: { item: clip.id, box: o.box, n: o.id } })
+    useStudio.setState({ vfxTarget: { item: clip.id, target: { box: o.box }, atSec: found!.atSec, from: 'find', n: o.id }, vfxShow: { item: clip.id, box: o.box, n: o.id } })
   }
   const thumb = (o: Found) => {
     if (!found?.image || !o.crop || !found.size) return null
@@ -128,12 +128,12 @@ export function VfxPanel() {
           <>
             {outside && maskAsset && <p className="vfx-warn">{m.vfx.range(clock(Math.max(shown.from, maskAsset.maskFromSec ?? 0)), clock(Math.min(shown.to, maskAsset.maskToSec ?? 0)))}</p>}
             <label className="vfx-row">
-              <input type="checkbox" checked={mask.invert} onChange={(e) => void setMask({ invert: e.target.checked })} />
+              <input type="checkbox" checked={mask.invert} disabled={busy} onChange={(e) => void setMask({ invert: e.target.checked })} />
               {m.vfx.invert}
             </label>
             <Amount key={`${clip.id}-${mask.asset}`} id="mask-feather" label={m.vfx.feather} value={mask.feather} min={0} max={50} unit={m.properties.unit.px} held={busy} onChange={(feather) => void setMask({ feather })} />
             <Amount key={`g-${clip.id}-${mask.asset}`} id="mask-grow" label={m.vfx.grow} value={mask.grow} min={-20} max={20} unit={m.properties.unit.px} held={busy} onChange={(grow) => void setMask({ grow })} />
-            <button type="button" onClick={() => void setMask({ remove: true })}>
+            <button type="button" disabled={busy} onClick={() => void setMask({ remove: true })}>
               {m.vfx.removeMask}
             </button>
           </>
@@ -158,8 +158,8 @@ export function VfxPanel() {
             e.preventDefault()
             if (!query.trim()) return
             void run(async () => {
-              const r = await api.post<Omit<FoundSet, 'item'>>('/api/vfx/find', { item: clip.id, sequence: s.currentSequence, query: query.trim(), atSec })
-              setFound({ ...r, item: clip.id })
+              const r = await api.post<Omit<FoundSet, 'item' | 'atSec'>>('/api/vfx/find', { item: clip.id, sequence: s.currentSequence, query: query.trim(), atSec })
+              setFound({ ...r, item: clip.id, atSec })
               // A new search: the last one's choice and mark go.
               useStudio.setState((st) => ({ vfxShow: null, vfxTarget: st.vfxTarget?.from === 'find' ? null : st.vfxTarget }))
             }, false)
@@ -185,10 +185,10 @@ export function VfxPanel() {
                       <span className="found-name">{m.vfx.match(o.id, o.label)}</span>
                       <span className="found-score">{formats().percent(percent)}</span>
                     </button>
-                    <button type="button" disabled={busy} aria-label={m.vfx.maskN(o.id)} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'select', atSec, target: { box: o.box } }))}>
+                    <button type="button" disabled={busy} aria-label={m.vfx.maskN(o.id)} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'select', atSec: found.atSec, target: { box: o.box } }))}>
                       {m.vfx.mask}
                     </button>
-                    <button type="button" disabled={busy} aria-label={m.vfx.removeN(o.id)} onClick={() => void run(() => api.post('/api/vfx/remove-object', { ...base, atSec, target: { box: o.box } }))}>
+                    <button type="button" disabled={busy} aria-label={m.vfx.removeN(o.id)} onClick={() => void run(() => api.post('/api/vfx/remove-object', { ...base, atSec: found.atSec, target: { box: o.box } }))}>
                       {m.vfx.removeOne}
                     </button>
                   </li>

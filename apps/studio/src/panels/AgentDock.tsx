@@ -11,6 +11,7 @@ import { forgetKept, readKept, writeKept } from '../kept'
 import { newConversation } from '../conversations'
 import { ChatPanel } from './ChatPanel'
 import { ConversationList } from './ConversationList'
+import { dialogOpen } from '../ui/dialogKeys'
 import { Leave } from '../ui/Leave'
 import { ORB, useOrb } from '../workspace/orbRoom'
 
@@ -101,7 +102,7 @@ export function AgentDock() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
         e.preventDefault()
-        useStudio.getState().toggleAgent()
+        if (!dialogOpen()) useStudio.getState().toggleAgent()
       }
     }
     window.addEventListener('keydown', onKey)

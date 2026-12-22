@@ -3,11 +3,12 @@
 // value at the playhead; a change there is one undoable edit: a plain number stays plain, a keyed one gets or moves its
 // key at the playhead. Frames here are the item's own key time (itemKeyFrame; the Speed row's speed frames), never
 // timeline frames; `timelineOf` places them on the timeline for the arrows.
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { memo, useId, useRef, useState } from 'react'
 import { isKeyed, keyFrames, valueAt, type Keyed } from '@ovs/project/keys'
 import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { editKeyed, toggleKey } from '../keyed'
+import { useDropWhenHeld } from '../ui/half'
 
 export { editKeyed, toggleKey }
 
@@ -144,12 +145,15 @@ function KeyedRowView(p: KeyedRowProps) {
   }
 
   // An agent starting (or anything else locking the row) drops the half-made change.
-  useEffect(() => {
-    if (!locked) return
-    setDraft(null)
-    setText(null)
-    setEditAt(null)
-  }, [locked])
+  useDropWhenHeld(
+    locked,
+    () => draftRef.current !== null || textRef.current !== null,
+    () => {
+      setDraft(null)
+      setText(null)
+      setEditAt(null)
+    },
+  )
 
   const commit = (shownNext: number) => {
     const began = editAtRef.current

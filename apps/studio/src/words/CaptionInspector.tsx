@@ -43,10 +43,10 @@ export function CaptionInspector() {
   const own = chosen.some((c) => c.item.look)
 
   const change = (next: (now: CaptionLook) => CaptionLook | null, where = scope) =>
-    edit((s) => lookPlan(s, chosenCaptions(s, useStudio.getState().selection), where, next), 'captionLook')
+    edit((s) => lookPlan(s, chosenCaptions(s, selection), where, next), 'captionLook')
   const set = (patch: CaptionLook) => void change((now) => ({ ...now, ...patch }))
   const number = (key: Num, min: number, max: number, unit?: string) => (
-    <NumberRow key={key} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
+    <NumberRow key={`${one.item.id} ${key}`} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
   )
   const choice = <K extends 'place' | 'align'>(key: K, options: readonly ShownLook[K][]) => (
     <Row label={l[key]}>
@@ -130,7 +130,10 @@ function Words({ id, text, held }: { id: string; text: string; held: boolean }) 
   const w = useT().words
   const [draft, setDraft] = useState<string | null>(null)
   const save = () => {
-    if (draft !== null && draft !== text)
+    const changed = draft !== null && draft !== text
+    // An agent works: what was typed waits here.
+    if (changed && useStudio.getState().refusedNow()) return
+    if (changed)
       edit((s) => {
         const l = lineNow(s, id)
         return l ? setText(s, l, draft) : null
@@ -143,7 +146,7 @@ function Words({ id, text, held }: { id: string; text: string; held: boolean }) 
       aria-label={w.text}
       rows={2}
       value={draft ?? text}
-      disabled={held}
+      disabled={held && draft === null}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {

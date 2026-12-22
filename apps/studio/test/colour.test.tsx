@@ -11,6 +11,9 @@ import { GradeBar, useCopiedGrade } from '../src/colour/GradeBar'
 import { endDraft, showBefore, useColourLive } from '../src/colour/live'
 import { forgetLuts } from '../src/colour/lut'
 import { chromaOf, drawScope, SCOPE_H, SCOPE_W, vectorPoint, type Pixels } from '../src/colour/scope'
+import { dragKeys } from '../src/graph/onClip'
+import { linesNow } from '../src/graph/state'
+import { changeOps } from '../src/graph/values'
 import { itemKeyTimes } from '../src/timeline/draw'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -41,7 +44,9 @@ const ColourMore = () => (
 )
 
 let applied: Op[][] = []
-const realApply = useStudio.getState().applyLocal
+const { applyLocal: realApply, holdLocal: realHold } = useStudio.getState()
+/** Each step of a held key as it is asked for (held-keys.test.tsx has them as the one edit they become). */
+const hold = (_: string, make: (all: unknown, going: boolean) => Op[]) => void applied.push(make(useStudio.getState().sequences, false))
 /** What the core answers, by the start of the path. */
 let answers: Record<string, unknown> = {}
 let asked: { path: string; body: unknown }[] = []
@@ -63,6 +68,7 @@ beforeEach(() => {
     applyLocal: async (ops: Op[]) => {
       applied.push(ops)
     },
+    holdLocal: hold as never,
   })
   vi.stubGlobal('fetch', async (path: string, init?: { body?: string }) => {
     asked.push({ path, body: init?.body ? JSON.parse(init.body) : undefined })
@@ -77,7 +83,7 @@ afterEach(() => {
     showBefore(null)
     useCopiedGrade.setState({ color: null })
   })
-  useStudio.setState({ applyLocal: realApply })
+  useStudio.setState({ applyLocal: realApply, holdLocal: realHold })
   vi.unstubAllGlobals()
   delete (globalThis as { ovsDesktop?: unknown }).ovsDesktop
 })
@@ -147,6 +153,23 @@ describe('a whole grade', () => {
     expect(pasteOps(seq, ids, { gainR: 0.2 }, () => true).map((o) => (o as { item: string }).item)).toEqual(clips.map((x) => x.id))
     const locked = { ...seq, tracks: seq.tracks.map((t) => ({ ...t, locked: true as const })) }
     expect(pasteOps(locked, ids, { gainR: 0.2 }, () => true)).toEqual([])
+  })
+  it('every key it has on the clip can be taken: a drag moves the wheels and the LUT\'s strength with the others', () => {
+    const keys = (v: number) => ({ keys: [{ f: 80, v }] })
+    const item: ClipItem = { ...(seqNow().tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as ClipItem), color: { exposure: keys(1), liftR: keys(0.1), gammaG: keys(0.2), gainB: keys(0.3), lut: 'luts/a.cube', lutStrength: keys(0.5) } }
+    const [t] = itemKeyTimes(item)
+    useStudio.setState({ lang: 'en' })
+    const s = useStudio.getState()
+    const found = { seq: seqNow(), item, asset: s.project!.assets[item.asset], locked: false }
+    const { plan, times } = dragKeys(found, { item: item.id, t: t! }, { startFrame: 0, framesPerPx: 1, scrollY: 0 }, 0, 10, null)
+    expect(times).toEqual([t! + 10])
+    expect([...plan.changes.keys()].sort()).toEqual(['color.exposure', 'color.gainB', 'color.gammaG', 'color.liftR', 'color.lutStrength'])
+    const [op] = changeOps(found.seq, item, plan.changes) as unknown as [{ patch: { color: Record<string, unknown> } }]
+    expect(op.patch.color.gainB).toEqual({ keys: [{ f: 90, v: 0.3 }] })
+    const names = linesNow(found).filter((l) => l.id.startsWith('color.g') || l.id === 'color.lutStrength').map((l) => l.label)
+    expect(names.slice(-2)).toEqual(['Gain blue', 'LUT: Strength'])
+    // Without a LUT its strength is nothing.
+    expect(linesNow({ ...found, item: { ...item, color: {} } }).some((l) => l.id === 'color.lutStrength')).toBe(false)
   })
   it('its curves and LUT are no keys on the timeline', () => {
     expect(itemKeyTimes({ ...(seqNow().tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as ClipItem), color: { curve: [[0, 0], [1, 0.5]], lut: 'luts/a.cube', gainR: { keys: [{ f: 80, v: 1 }] } } })).toEqual([150])

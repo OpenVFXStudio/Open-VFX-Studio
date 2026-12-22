@@ -676,8 +676,6 @@ export const appEs = {
     cancel: 'Cancelar',
     workingAsk: 'El agente está trabajando. ¿Detenerlo y cambiar de conversación?',
     stopAndSwitch: 'Cambiar',
-    openWhileWorking: 'El agente está trabajando. ¿Detenerlo y abrir el proyecto?',
-    stopAndOpen: 'Abrir',
     when: { now: 'Ahora mismo', minutes: (n) => `Hace ${n} min`, hours: (n) => `Hace ${n} h`, yesterday: 'Ayer' },
   },
 

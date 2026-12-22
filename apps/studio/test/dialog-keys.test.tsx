@@ -1,12 +1,19 @@
 // A dialog keeps the keyboard when its button switches itself off while it works (ui/dialogKeys.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { AgentDock } from '../src/panels/AgentDock'
+import { Preview } from '../src/preview/Preview'
+import { useStudio } from '../src/store'
+import { useCommandKeys } from '../src/timeline/commands'
 import { keepKeysInDialog } from '../src/ui/dialogKeys'
+import { clean, clip, openProject, track } from './pressed'
 
 let stop = () => {}
 beforeEach(() => {
+  clean()
   stop = keepKeysInDialog()
 })
 afterEach(() => {
@@ -56,6 +63,44 @@ describe('keys while a dialog is open and the focus is nowhere', () => {
     screen.getByLabelText('other').focus()
     fireEvent.keyDown(screen.getByLabelText('other'), { key: 'Escape' })
     expect(esc).not.toHaveBeenCalled()
+  })
+
+  it('nothing behind it answers: no undo, no new project, no play, no agent window', async () => {
+    await openProject([track('V1', 'video', [clip('p', 0)])])
+    const step = { id: 'h', actor: { kind: 'human', name: 'user' }, runId: null, description: '', at: '', undone: false }
+    useStudio.setState({ history: { entries: [step], runs: [] }, agentOpen: false, newProjectOpen: false } as never)
+    const undone = vi.spyOn(useStudio.getState(), 'sendHeld')
+    const Studio = ({ children }: { children?: ReactNode }) => {
+      useCommandKeys()
+      return (
+        <>
+          <Preview />
+          <AgentDock />
+          {children}
+        </>
+      )
+    }
+    const { rerender } = render(
+      <Studio>
+        <Box name="a" onEscape={vi.fn()} />
+      </Studio>,
+    )
+    const all = async (on: Element) => {
+      const taken = [{ key: 'z', ctrlKey: true }, { key: 'n', ctrlKey: true }, { key: 'j', ctrlKey: true }, { key: ' ' }].map((k) => {
+        const e = new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true })
+        act(() => void on.dispatchEvent(e))
+        return e.defaultPrevented
+      })
+      await act(() => new Promise((r) => setTimeout(r, 10)))
+      const s = useStudio.getState()
+      return { taken, did: [undone.mock.calls.length, s.newProjectOpen, s.agentOpen, screen.getByTestId('btn-play').getAttribute('aria-label')] }
+    }
+    // Space is the dialog's own button's press.
+    expect(await all(screen.getByText('Cancel a'))).toEqual({ taken: [true, true, true, false], did: [0, false, false, 'Play'] })
+    rerender(<Studio />)
+    expect((await all(document.body)).did).toEqual([1, true, true, 'Pause'])
+    useStudio.setState({ project: null, agentOpen: false, newProjectOpen: false })
+    vi.unstubAllGlobals()
   })
 
   it('is on in the studio', () => {

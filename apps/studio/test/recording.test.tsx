@@ -232,7 +232,7 @@ describe('the Record dialog', () => {
     expect(bridge.start.mock.calls[0]![0]).toEqual({ sources: { screen: 'window:7:0', systemSound: true, mic: 'mic1' }, timeline: true, sequence: fx.seqId, actor: HUMAN })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record' })).toBeNull())
     // Kept for next time.
-    expect(JSON.parse(localStorage.getItem(RECORD_CHOICES_KEY)!)).toEqual({ screen: 'window:7:0', systemSound: true, webcam: null, mic: 'mic1', timeline: true })
+    expect(JSON.parse(localStorage.getItem(RECORD_CHOICES_KEY)!)).toEqual({ screen: 'window:7:0', systemSound: true, webcam: null, mic: 'mic1', timeline: true, names: { mic: 'USB Mic' } })
   })
 
   it('restores the last choices', async () => {
@@ -246,6 +246,29 @@ describe('the Record dialog', () => {
     expect((within(d).getByRole('checkbox', { name: 'Computer sound' }) as HTMLInputElement).checked).toBe(true)
     expect((within(d).getByRole('checkbox', { name: 'Put on the timeline' }) as HTMLInputElement).checked).toBe(false)
     await waitFor(() => expect((within(d).getByRole('combobox', { name: 'Webcam' }) as HTMLSelectElement).value).toBe('cam1'))
+  })
+
+  it('a kept mic: Start waits until it is known to be there; one that is gone is named, left out, and still chosen the next time', async () => {
+    withProject()
+    const kept = { screen: 'primary', systemSound: false, webcam: null, mic: 'mic9', timeline: true, names: { mic: 'Studio Mic' } }
+    localStorage.setItem(RECORD_CHOICES_KEY, JSON.stringify(kept))
+    let list = (_: unknown) => {}
+    ;(navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockReturnValueOnce(new Promise((r) => (list = r)))
+    render(<ProjectBar />)
+    recordKeys()
+    const d = await screen.findByRole('dialog', { name: 'Record' })
+    await within(d).findByRole('radio', { name: /Notes/ })
+    const start = within(d).getByRole('button', { name: 'Start recording' }) as HTMLButtonElement
+    expect(start.disabled).toBe(true)
+    await act(async () => list(DEVICES))
+    expect(start.disabled).toBe(false)
+    expect((within(d).getByRole('combobox', { name: 'Mic' }) as HTMLSelectElement).selectedOptions[0]!.text).toBe('Studio Mic')
+    expect(within(d).getByText('Not connected. OVS records without it.')).toBeTruthy()
+    fireEvent.click(start)
+    await waitFor(() => expect(bridge.start).toHaveBeenCalledTimes(1))
+    expect(bridge.start.mock.calls[0]![0].sources).not.toHaveProperty('mic')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record' })).toBeNull())
+    expect(loadChoices()).toMatchObject({ mic: 'mic9', names: { mic: 'Studio Mic' } })
   })
 
   it('shows the webcam live and stops the preview when the dialog closes', async () => {

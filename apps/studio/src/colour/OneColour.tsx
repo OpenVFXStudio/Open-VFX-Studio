@@ -66,7 +66,7 @@ export function OneColour() {
       {on &&
         NUMBERS.map(([key, name]) => (
           <KeyedRow
-            key={key}
+            key={`${item.id} ${key}`}
             id={key}
             label={m.cut[name]}
             keyed={color[key] ?? PICK_DEFAULTS[name]}

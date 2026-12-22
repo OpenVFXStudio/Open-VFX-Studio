@@ -649,6 +649,30 @@ describe('ImageCache', () => {
   })
 })
 
+describe('a picture or waveform that did not load', () => {
+  it('is asked for again after a while, not at every drawing', async () => {
+    vi.useFakeTimers()
+    const cache = new ImageCache()
+    let ok = false
+    const load = vi.fn(async (into: AssetImages) => {
+      if (!ok) throw new Error('500')
+      into.peaks = [1]
+    })
+    const get = () => cache.get('a', 'k', load, () => undefined)
+    get()
+    await vi.advanceTimersByTimeAsync(10)
+    get()
+    expect(load).toHaveBeenCalledTimes(1)
+    ok = true
+    await vi.advanceTimersByTimeAsync(10_000)
+    get()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(get()?.peaks).toEqual([1])
+    vi.useRealTimers()
+  })
+})
+
 describe('broken thumbnails', () => {
   it('skips images that failed to load without throwing', () => {
     const { ctx, calls } = spyCtx()

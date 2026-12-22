@@ -321,7 +321,8 @@ describe('VFX tab', () => {
     withMask()
     useStudio.setState({ agentWork: { editing: [{ actor: 'Claude', runId: 'r9', description: 'Cut', sinceSec: 1 }], stopped: null } })
     render(<VfxPanel />)
-    expect((screen.getByRole('button', { name: 'Subject on top' }) as HTMLButtonElement).disabled).toBe(true)
+    const waits = (e: HTMLElement) => (e as HTMLButtonElement).disabled
+    expect([screen.getByRole('button', { name: 'Subject on top' }), screen.getByRole('checkbox', { name: 'Invert' }), screen.getByRole('button', { name: 'Remove mask' })].map(waits)).toEqual([true, true, true])
     useStudio.setState({ agentWork: { editing: [], stopped: null } })
   })
 
@@ -375,10 +376,14 @@ describe('VFX tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find' }))
     await waitFor(() => expect(posts('/api/vfx/find')[0]).toMatchObject({ item: 'clipA', query: 'cup', atSec: 5 }))
     expect(await screen.findByText('1 · cup')).toBeTruthy()
+    // The boxes are of the frame that was searched, wherever the playhead is by now.
+    act(() => useStudio.setState({ playhead: 270 }))
+    fireEvent.click(screen.getByRole('button', { name: '1 · cup · 90%' }))
+    expect(useStudio.getState().vfxTarget).toMatchObject({ atSec: 5 })
     fireEvent.click(screen.getByRole('button', { name: 'Mask 1' }))
-    await waitFor(() => expect(posts('/api/vfx/mask')[0]).toMatchObject({ item: 'clipA', method: 'select', target: { box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } } }))
+    await waitFor(() => expect(posts('/api/vfx/mask')[0]).toMatchObject({ item: 'clipA', method: 'select', atSec: 5, target: { box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } } }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove 1' }))
-    await waitFor(() => expect(posts('/api/vfx/remove-object')[0]).toMatchObject({ item: 'clipA', target: { box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } } }))
+    await waitFor(() => expect(posts('/api/vfx/remove-object')[0]).toMatchObject({ item: 'clipA', atSec: 5, target: { box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } } }))
     expect(screen.getByText(/Busy backgrounds may flicker/)).toBeTruthy()
   })
 

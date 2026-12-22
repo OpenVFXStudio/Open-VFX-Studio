@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
+import { Backdrop } from '../ui/Backdrop'
 
 export function SaveStyleDialog() {
   const open = useStudio((s) => s.saveStyle)
@@ -33,7 +34,7 @@ export function SaveStyleDialog() {
   }
   return (
     <Leave>
-      <div className="dialog-backdrop" onClick={close}>
+      <Backdrop onClose={close}>
         <div
           role="dialog"
           aria-modal="true"
@@ -64,7 +65,7 @@ export function SaveStyleDialog() {
             </div>
           </form>
         </div>
-      </div>
+      </Backdrop>
     </Leave>
   )
 }

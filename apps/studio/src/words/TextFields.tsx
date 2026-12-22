@@ -45,7 +45,7 @@ export function TextFields() {
       case 'text':
         return <TextRow key={`${item.id} ${f.name}`} label={label} value={text} lines={f.lines ?? 1} held={held} onLive={(t) => live(f, t)} onChange={(t) => set(f, t)} onLeave={() => setDraft(null)} />
       case 'number':
-        return <NumberRow key={f.name} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} onLive={(n) => live(f, n)} onChange={(n) => set(f, n)} />
+        return <NumberRow key={`${item.id} ${f.name}`} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} onLive={(n) => live(f, n)} onChange={(n) => set(f, n)} />
       case 'font':
         return <FontRow key={f.name} label={label} value={text} held={held} onChange={(t) => set(f, t)} />
       case 'color':
@@ -93,7 +93,10 @@ export function TextFields() {
 function TextRow({ label, value, lines, held, onLive, onChange, onLeave }: { label: string; value: string; lines: number; held: boolean; onLive(v: string): void; onChange(v: string): void; onLeave(): void }) {
   const [draft, setText] = useState<string | null>(null)
   const save = () => {
-    if (draft !== null && draft !== value) onChange(draft)
+    const changed = draft !== null && draft !== value
+    // An agent works: what was typed waits here.
+    if (changed && useStudio.getState().refusedNow()) return
+    if (changed) onChange(draft)
     else onLeave()
     setText(null)
   }
@@ -104,7 +107,7 @@ function TextRow({ label, value, lines, held, onLive, onChange, onLeave }: { lab
         aria-label={label}
         rows={lines}
         value={draft ?? value}
-        disabled={held}
+        disabled={held && draft === null}
         onChange={(e) => {
           const v = lines > 1 ? e.target.value : e.target.value.replace(/\n/g, ' ')
           setText(v)

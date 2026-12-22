@@ -1,5 +1,6 @@
 // The rows of the inspector's parts for captions and texts: a label, then its control.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useDropWhenHeld } from '../ui/half'
 import { NumberField } from '../ui/NumberField'
 import { fonts } from './fonts'
 
@@ -68,6 +69,11 @@ export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, o
     el?.addEventListener('change', done)
     return () => el?.removeEventListener('change', done)
   }, [])
+  useDropWhenHeld(
+    held,
+    () => drag !== null,
+    () => setDrag(null),
+  )
   const live = (v: number) => {
     setDrag(v)
     onLive?.(v)

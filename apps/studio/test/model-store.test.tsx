@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ModelStore } from '../src/panels/ModelStore'
+import { ConfirmDialog } from '../src/ui/ConfirmDialog'
 import { GeneratePanel } from '../src/panels/GeneratePanel'
 import { ProjectBar } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
@@ -76,7 +77,12 @@ describe('Model library', () => {
   })
 
   it('says why a model does not run here, every reason under Details, and only the action it allows', async () => {
-    render(<ModelStore onClose={() => {}} />)
+    render(
+      <>
+        <ModelStore onClose={() => {}} />
+        <ConfirmDialog />
+      </>,
+    )
     const huge = (await screen.findByText('Huge video')).closest('[data-testid=store-card]') as HTMLElement
     expect(within(huge).getByText('Too big for this PC')).toBeTruthy()
     expect(within(huge).getByText('Needs 40 GB GPU memory, this PC has 31.8 GB.')).toBeTruthy()
@@ -87,6 +93,8 @@ describe('Model library', () => {
     const z = screen.getByText('Z-Image Turbo').closest('[data-testid=store-card]') as HTMLElement
     expect(within(z).getByText('Installed')).toBeTruthy()
     fireEvent.click(within(z).getByRole('button', { name: 'Remove' }))
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Remove Z-Image Turbo from this computer?' })).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/models/z-image-turbo')).toBe(true))
   })
 
@@ -266,7 +274,12 @@ describe('Model library', () => {
         card({ id: 'voice-model', name: 'Voice model', kind: 'audio', source: 'agent', agentState: 'notWorkingYet', agentError: 'boom: no module named scipy', verdict: { status: 'installable', reasons: reasons({ verified: false }) } }),
       ],
     })
-    render(<ModelStore onClose={() => undefined} />)
+    render(
+      <>
+        <ModelStore onClose={() => undefined} />
+        <ConfirmDialog />
+      </>,
+    )
     const cards = await screen.findAllByTestId('store-card')
     const music = cards.find((c) => c.textContent?.includes('MusicGen small'))!
     expect(music.textContent).toContain('Made by your agent')
@@ -276,6 +289,8 @@ describe('Model library', () => {
     expect(voice.textContent).toContain('boom: no module named scipy')
     expect(within(voice).queryByRole('button', { name: 'Install' })).toBeNull()
     fireEvent.click(within(voice).getByRole('button', { name: 'Remove' }))
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: "Remove Voice model from this computer? Your agent made it, so it can't be downloaded again." })).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/models/voice-model')).toBe(true))
   })
 

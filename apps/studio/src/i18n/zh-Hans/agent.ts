@@ -380,8 +380,6 @@ export const agent: Pick<Messages, Agent> = {
     cancel: '取消',
     workingAsk: '智能体正在工作。停止它并切换对话？',
     stopAndSwitch: '切换',
-    openWhileWorking: '智能体正在工作。停止它并打开项目？',
-    stopAndOpen: '打开',
     when: { now: '刚刚', minutes: (n) => `${n} 分钟前`, hours: (n) => `${n} 小时前`, yesterday: '昨天' },
   },
 }

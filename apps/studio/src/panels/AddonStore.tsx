@@ -324,7 +324,7 @@ function AddFile({ family, picked, onDone, onClose }: { family: string; picked?:
       </p>
       <label>
         <span>{a.licence}</span>
-        <select aria-label={a.licence} value={licence} onChange={(e) => setLicence(e.target.value)}>
+        <select aria-label={a.licence} autoFocus={!!picked} value={licence} onChange={(e) => setLicence(e.target.value)}>
           {LICENCES.map((l) => (
             <option key={l} value={l}>
               {a.licences[l]}
