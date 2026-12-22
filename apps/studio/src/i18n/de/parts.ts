@@ -177,7 +177,7 @@ export const alertsDe: typeof alertsEn = {
     go: { close: 'OVS schließen', update: 'Jetzt aktualisieren' },
     waiting: 'wartet',
     working: 'arbeitet',
-    lost: { close: 'Geht beim Schließen verloren', update: 'Geht beim Aktualisieren verloren' },
+    lost: { close: 'Geht dabei verloren', update: 'Geht dabei verloren' },
     more: (x) => `und ${f.num(x)} weitere`,
     region: 'Schließt danach',
     strip: { close: 'OVS schließt sich, sobald die Arbeit fertig ist', update: 'OVS wird aktualisiert, sobald die Arbeit fertig ist' },
