@@ -1,6 +1,7 @@
 // Render options (Open-VFX-Studio-dev specs/2026-12-12-render-dialog-design.md): the output's size in the project's shape,
 // a quality and where to save, then Render; with an in / out range on the timeline, also the whole video or that range.
-// The last size and quality are kept on this computer.
+// The last size and quality are kept on this computer. Since stage 6 of the pro editor also where the video goes (a place
+// with its own shape), its format, and the export queue under it.
 import { useRef, useState, type FormEvent } from 'react'
 import { useFocusBack } from '../ui/Leave'
 import { api } from '../api'
@@ -13,11 +14,15 @@ import { contentEnd } from '../timeline/hitTest'
 import { playSpan } from '../timeline/marks'
 import { trackCalled } from '../timeline/rows'
 import { openLibrary } from '../workspace/state'
+import { barsIn, FORMATS, hasPicture, hasQuality, PLACE_SHAPE, PLACE_SIZE, PLACES, roughBytes, sizeOf, takesAlpha, withExt, type Format, type Place, type Quality } from './exportFormats'
+import { ExportQueue } from './ExportQueue'
+import '../styles/media.css'
 
-type Quality = 'standard' | 'high' | 'small'
 /** A size is the output's short side; 0 is the project's own size. */
-type Size = 0 | 720 | 1440 | 2160
+type Size = 0 | 360 | 480 | 720 | 1440 | 2160
 const SIZES: Size[] = [720, 0, 1440, 2160]
+/** A GIF at a video's size is too big to send to anyone. */
+const GIF_SIZES: Size[] = [360, 480, 720, 0]
 const QUALITIES: Quality[] = ['standard', 'high', 'small']
 export const RENDER_OPTIONS_KEY = 'ovs.renderOptions'
 
@@ -80,29 +85,54 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   // The suggested name says when the file is a part; one the user gave stays as it is.
   const [given, setPath] = useState<string | null>(null)
   const fps = project?.fps ?? 30
-  const suggested = suggestedRenderPath(dir, project?.name) ?? ''
-  const path = given ?? (chosen && suggested ? partFile(suggested, chosen.from, chosen.to, fps) : suggested)
+  const [place, setPlace] = useState<Place>('project')
+  const [format, setFormat] = useState<Format>('h264')
+  const [alphaOn, setAlpha] = useState(false)
+  const alpha = alphaOn && takesAlpha(format)
+  const suggested = withExt(suggestedRenderPath(dir, project?.name) ?? '', format)
+  // Lined up for several places, each file says which it is for.
+  const forPlace = place !== 'project' && hasPicture(format) ? suggested.replace(/(\.[^./\\]*)$/, `-${place}$1`) : suggested
+  const path = given ?? (chosen && suggested ? partFile(forPlace, chosen.from, chosen.to, fps) : forPlace)
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useFocusBack(ref, () => ref.current?.querySelector<HTMLButtonElement>('button[type=submit]'))
   const [pw, ph] = [project?.width ?? 1920, project?.height ?? 1080]
   const projectShort = Math.min(pw, ph)
   // A fixed size equal to the project's own is shown once, as the project's.
-  const sizes = SIZES.filter((s) => s === 0 || s !== projectShort)
+  const [gifSize, setGifSize] = useState<Size>(480)
+  const isGif = format === 'gif'
+  const sizes = isGif ? GIF_SIZES.filter((s) => s < projectShort) : SIZES.filter((s) => s === 0 || s !== projectShort)
+  const shownSize = isGif ? (sizes.includes(gifSize) ? gifSize : 0) : size
+  const [outW, outH] = place === 'project' ? sizeIn(shownSize || projectShort, pw, ph) : PLACE_SIZE[place]
+  const frames = chosen ? chosen.to - chosen.from : end
+  const about = sizeOf({ format, quality, alpha, width: outW, height: outH, fps, seconds: frames / fps })
+  const bars = hasPicture(format) ? barsIn(place, pw, ph) : null
 
   const clock = (frame: number) => m.preview.timecode(frame, fps).split(' ')[0]
 
   const choose = async () => {
-    const [p] = await pick({ kind: 'renderTo', lang, ...(path.trim() ? { defaultPath: path.trim() } : {}) })
+    const [p] = await pick({ kind: 'renderTo', lang, ...(format === 'h264' ? {} : { format }), ...(path.trim() ? { defaultPath: path.trim() } : {}) })
     if (p) setPath(p)
   }
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
+  const changeFormat = (f: Format) => {
+    setFormat(f)
+    if (given !== null) setPath(withExt(given, f))
+  }
+  /** Starts it (it waits its turn while others are made); `stay`: the dialog stays, for the next one. */
+  const start = async (stay: boolean) => {
     if (!path.trim() || busy || gone) return
     setBusy(true)
     localStorage.setItem(RENDER_OPTIONS_KEY, JSON.stringify({ size, quality }))
     try {
-      await api.post('/api/render', { outFile: path.trim(), size: size || projectShort, quality, ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}) })
+      await api.post('/api/render', {
+        outFile: path.trim(),
+        ...(!hasPicture(format) ? {} : place === 'project' ? { size: shownSize || projectShort } : { preset: place }),
+        ...(hasQuality(format) ? { quality } : {}),
+        ...(format === 'h264' ? {} : { format }),
+        ...(alpha ? { alpha } : {}),
+        ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}),
+      })
+      if (stay) return
       openLibrary('jobs')
       onClose()
     } catch (err) {
@@ -129,7 +159,12 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <h2 id="render-title">{r.title}</h2>
-        <form onSubmit={(e) => void submit(e)}>
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault()
+            void start(false)
+          }}
+        >
           <div className="dialog-body scroll-area np-fields">
             {/* Short fixed sets: radio pills, every option visible, one click (DESIGN.md §5). */}
             {(part || gone) && (
@@ -150,27 +185,71 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
                 )}
               </>
             )}
-            <span id="render-size" className="np-label">{r.size}</span>
-            <div role="radiogroup" aria-labelledby="render-size" className="gen-pills np-pills">
-              {sizes.map((s) => {
-                const [w, h] = sizeIn(s || projectShort, pw, ph)
-                return (
-                  <label key={s} className={size === s ? 'gen-pill on' : 'gen-pill'}>
-                    <input type="radio" name="render-size" value={s} checked={size === s} onChange={() => setSize(s)} />
-                    {`${s === 0 ? r.project : r.short[s]} · ${w}×${h}`}
-                  </label>
-                )
-              })}
-            </div>
-            <span id="render-quality" className="np-label">{r.quality}</span>
-            <div role="radiogroup" aria-labelledby="render-quality" className="gen-pills np-pills">
-              {QUALITIES.map((q) => (
-                <label key={q} className={quality === q ? 'gen-pill on' : 'gen-pill'}>
-                  <input type="radio" name="render-quality" value={q} checked={quality === q} onChange={() => setQuality(q)} />
-                  {r.qualities[q]}
+            <span id="render-format" className="np-label">{r.format}</span>
+            <div role="radiogroup" aria-labelledby="render-format" aria-describedby="render-format-note" className="gen-pills np-pills">
+              {FORMATS.map((f) => (
+                <label key={f} className={format === f ? 'gen-pill on' : 'gen-pill'}>
+                  <input type="radio" name="render-format" value={f} checked={format === f} onChange={() => changeFormat(f)} />
+                  {r.formats[f]}
                 </label>
               ))}
             </div>
+            <p id="render-format-note" className="export-note">
+              {r.formatNote[format]}
+            </p>
+            {hasPicture(format) && (
+              <>
+                <span id="render-place" className="np-label">{r.place}</span>
+                <div role="radiogroup" aria-labelledby="render-place" className="gen-pills np-pills">
+                  {PLACES.map((x) => (
+                    <label key={x} className={place === x ? 'gen-pill on' : 'gen-pill'}>
+                      <input type="radio" name="render-place" value={x} checked={place === x} onChange={() => setPlace(x)} />
+                      {r.places[x]}
+                    </label>
+                  ))}
+                </div>
+                {place === 'project' ? (
+                  <>
+                    <span id="render-size" className="np-label">{r.size}</span>
+                    <div role="radiogroup" aria-labelledby="render-size" className="gen-pills np-pills">
+                      {sizes.map((s) => {
+                        const [w, h] = sizeIn(s || projectShort, pw, ph)
+                        return (
+                          <label key={s} className={shownSize === s ? 'gen-pill on' : 'gen-pill'}>
+                            <input type="radio" name="render-size" value={s} checked={shownSize === s} onChange={() => (isGif ? setGifSize(s) : setSize(s))} />
+                            {`${s === 0 ? r.project : r.short[s]} · ${w}×${h}`}
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <p className="export-note">
+                    {r.placeSize(outW, outH, PLACE_SHAPE[place])}
+                    {bars && ` ${r.bars[bars]}`}
+                  </p>
+                )}
+              </>
+            )}
+            {hasQuality(format) && (
+              <>
+                <span id="render-quality" className="np-label">{r.quality}</span>
+                <div role="radiogroup" aria-labelledby="render-quality" className="gen-pills np-pills">
+                  {QUALITIES.map((q) => (
+                    <label key={q} className={quality === q ? 'gen-pill on' : 'gen-pill'}>
+                      <input type="radio" name="render-quality" value={q} checked={quality === q} onChange={() => setQuality(q)} />
+                      {r.qualities[q]}
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            {takesAlpha(format) && (
+              <label className="export-check">
+                <input type="checkbox" checked={alphaOn} onChange={(e) => setAlpha(e.target.checked)} />
+                {r.alpha}
+              </label>
+            )}
             <label htmlFor="render-path">{r.saveTo}</label>
             <div className="np-row">
               <input id="render-path" value={path} onChange={(e) => setPath(e.target.value)} />
@@ -180,11 +259,16 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
                 </button>
               )}
             </div>
-            {solo && <p className="render-solo">{r.solo(solo)}</p>}
+            {about && <p className="export-note">{about.most ? r.sizeMost(roughBytes(about.bytes)) : r.sizeAbout(roughBytes(about.bytes))}</p>}
+            {solo && format !== 'gif' && <p className="render-solo">{r.solo(solo)}</p>}
+            <ExportQueue />
           </div>
           <div className="np-actions">
             <button type="button" onClick={onClose}>
               {r.cancel}
+            </button>
+            <button type="button" disabled={!path.trim() || busy || gone} onClick={() => void start(true)}>
+              {r.addToQueue}
             </button>
             <button type="submit" className="primary" disabled={!path.trim() || busy || gone}>
               {r.render}

@@ -8,12 +8,12 @@ import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
 
 /** The video a finished render wrote. */
-const renderedFile = (j: Job): string | null => {
+export const renderedFile = (j: Job): string | null => {
   const out = (j.result as { outFile?: unknown } | null)?.outFile
   return j.kind === 'render' && j.state === 'done' && typeof out === 'string' ? out : null
 }
 
-const fmtEta = (s: number, m: Messages): string => (s >= 90 ? m.jobs.minutesLeft(Math.round(s / 60)) : m.jobs.secondsLeft(Math.round(s)))
+export const fmtEta = (s: number, m: Messages): string => (s >= 90 ? m.jobs.minutesLeft(Math.round(s / 60)) : m.jobs.secondsLeft(Math.round(s)))
 /** A chain's steps and its time left (spec: agent chains). */
 type ChainResult = { etaSec?: number | null; guess?: boolean; steps?: { tool: string; state: string; jobId?: string }[] }
 const chainOf = (j: Job): ChainResult | null => (j.kind === 'chain' && j.result && typeof j.result === 'object' ? (j.result as ChainResult) : null)

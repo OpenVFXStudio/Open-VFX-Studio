@@ -72,6 +72,7 @@ const NAMES: [&str; 106] = [
     "add_track",
     "apply_ops",
     "render",
+    "export_queue",
     "get_job",
     "export_otio",
     "list_models",

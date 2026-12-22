@@ -520,13 +520,17 @@ impl Store {
 }
 
 /// `project.json` of a state: `missing` is derived at load time, never persisted; the schema version follows what the
-/// sequences use.
+/// sequences use, and is 3 with folders in the media library.
 fn saved_project(state: &State) -> Project {
     let mut project = state.project.clone();
     for a in project.assets.values_mut() {
         a.missing = None;
     }
-    project.schema = crate::schema::schema_version(state.sequences.values());
+    project.schema = if project.bins.is_empty() {
+        crate::schema::schema_version(state.sequences.values())
+    } else {
+        3
+    };
     project
 }
 

@@ -7,10 +7,13 @@ export const PICK_CHANNEL = 'ovs:pick'
 /** Shows a file in Explorer / Finder (a finished render). */
 export const REVEAL_CHANNEL = 'ovs:reveal'
 
-export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'addonFile' } | { kind: 'renderTo'; defaultPath?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
+export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'addonFile' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
 /** Video, audio and image types ffmpeg reads; "All files" stays available. */
 export const MEDIA_EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mxf', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'tif', 'tiff', 'bmp']
+
+/** The file type of an export format; H.264 and H.265 are MP4. */
+const EXPORT_TYPES: Record<string, string> = { prores: 'mov', gif: 'gif', wav: 'wav', m4a: 'm4a' }
 
 export type DialogPlan =
   | { type: 'open'; options: { title: string; properties: ('openDirectory' | 'createDirectory' | 'openFile' | 'multiSelections')[]; filters?: { name: string; extensions: string[] }[] } }
@@ -40,8 +43,10 @@ export function dialogPlan(req: unknown): DialogPlan | null {
         options: { title: s.addonFile, properties: ['openFile'], filters: [{ name: s.addonFilter, extensions: ['safetensors'] }, { name: s.allFiles, extensions: ['*'] }] },
       }
     case 'renderTo': {
-      const d = (r as { defaultPath?: unknown }).defaultPath
-      return { type: 'save', options: { title: s.renderVideo, ...(typeof d === 'string' && d ? { defaultPath: d } : {}), filters: [{ name: s.mp4Filter, extensions: ['mp4'] }] } }
+      const { defaultPath: d, format } = r as { defaultPath?: unknown; format?: unknown }
+      const ext = typeof format === 'string' && Object.hasOwn(EXPORT_TYPES, format) ? EXPORT_TYPES[format] : null
+      const filter = ext ? { name: ext.toUpperCase(), extensions: [ext] } : { name: s.mp4Filter, extensions: ['mp4'] }
+      return { type: 'save', options: { title: s.renderVideo, ...(typeof d === 'string' && d ? { defaultPath: d } : {}), filters: [filter] } }
     }
     case 'styleFile':
       return { type: 'open', options: { title: s.importStyle, properties: ['openFile'], filters: [{ name: s.styleFilter, extensions: ['ovsstyle'] }] } }

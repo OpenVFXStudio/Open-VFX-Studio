@@ -73,6 +73,9 @@ describe('project store', () => {
     seq.tracks[0]!.items = []
     await saveProject(dir, { project: { ...project, schema: 2 }, sequences }, [seqId])
     expect(await readFile(file, 'utf8')).toBe(made)
+    // A folder in the media library is of the pro editor: 3.
+    await saveProject(dir, { project: { ...project, bins: [{ id: 'x', name: 'X', assets: [] }] }, sequences }, [])
+    expect(JSON.parse(await readFile(file, 'utf8')).schema).toBe(3)
   })
 
   it('saves only dirty sequence files', async () => {

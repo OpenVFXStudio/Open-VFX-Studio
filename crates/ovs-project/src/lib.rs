@@ -3,6 +3,7 @@
 //! (`store.ts`) and OTIO export (`otio.ts`).
 pub mod cut_range;
 pub mod cuts;
+pub mod bins;
 pub mod effect_page;
 pub mod error;
 pub mod history;
@@ -18,6 +19,7 @@ pub mod store;
 pub mod timemap;
 
 pub use cuts::{CutAlign, CutSettings, Transition};
+pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,

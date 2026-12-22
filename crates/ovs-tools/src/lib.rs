@@ -2,6 +2,7 @@
 //! the core's chains (in process) both run them through [`ToolSession::call`] against a [`Core`].
 mod answers;
 mod models;
+mod media;
 pub mod schema;
 mod session;
 mod sound;

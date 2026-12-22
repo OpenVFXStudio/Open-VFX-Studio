@@ -15,6 +15,7 @@ mod effect_builtins;
 mod effect_probe;
 mod effect_pump;
 mod effect_worker;
+mod formats;
 mod graph;
 mod js_num;
 mod output_colour;

@@ -113,9 +113,10 @@ export async function saveProject(dir: string, state: StoreState, dirtySequences
     const seq = state.sequences.get(id)
     if (seq) await writeJsonAtomic(seqFile(dir, id), seq)
   }
-  // `missing` is derived at load time, never persisted; the schema version follows what the sequences use.
+  // `missing` is derived at load time, never persisted; the schema version follows what the sequences use, and is 3 with
+  // folders in the media library.
   const assets = Object.fromEntries(Object.entries(state.project.assets).map(([k, { missing: _m, ...a }]) => [k, a]))
-  await writeJsonAtomic(path.join(dir, 'project.json'), { ...state.project, schema: schemaVersion(state.sequences.values()), assets })
+  await writeJsonAtomic(path.join(dir, 'project.json'), { ...state.project, schema: state.project.bins?.length ? 3 : schemaVersion(state.sequences.values()), assets })
   for (const id of dirty) if (!state.sequences.has(id)) await rm(seqFile(dir, id), { force: true })
 }
 

@@ -80,6 +80,13 @@ export function RecoveryNotice() {
     if (!(await askConfirm(words.deleteRecordingAsk, words.deleteRecording, undefined, true))) return
     await act(() => api.post(recordingPath(id, 'delete')), withoutRecording(id), id)
   }
+  const resumeAll = async () => {
+    for (const x of r.renders) {
+      await api.post(`/api/recovery/renders/${encodeURIComponent(x.jobId)}/resume`)
+      setR((v) => (v ? withoutRender(x.jobId)(v) : v))
+    }
+    openLibrary('jobs')
+  }
   const dismiss = async () => {
     setHidden(true)
     await Promise.allSettled([
@@ -121,12 +128,22 @@ export function RecoveryNotice() {
                 )}
               </li>
             ))}
+            {/* The queue as it was: all of it goes on in its order. */}
+            {r.renders.length > 1 && (
+              <li>
+                <span>{m.recovery.queueLeft(r.renders.length)}</span>
+                <button type="button" className="primary" disabled={working.includes('queue')} onClick={() => void act(resumeAll, (v) => v, 'queue')}>
+                  {m.recovery.resumeAll}
+                </button>
+              </li>
+            )}
             {r.renders.map((x) => (
               <li key={x.jobId}>
-                <span>{m.recovery.renderStopped(fileName(x.outFile), Math.round(x.progress * 100))}</span>
+                <span>{x.progress > 0 ? m.recovery.renderStopped(fileName(x.outFile), Math.round(x.progress * 100)) : m.recovery.renderNotStarted(fileName(x.outFile))}</span>
                 <button
                   type="button"
-                  className="primary"
+                  className={r.renders.length > 1 ? undefined : 'primary'}
+                  disabled={working.includes('queue')}
                   onClick={() =>
                     void act(async () => {
                       await api.post(`/api/recovery/renders/${encodeURIComponent(x.jobId)}/resume`)

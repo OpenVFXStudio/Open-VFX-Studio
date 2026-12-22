@@ -743,6 +743,22 @@ fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFil
 }
 
 pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphError> {
+    build_graph_on(layers, o, false)
+}
+
+/// [`build_graph`], on black, or with `clear` on a transparent background that stays transparent where nothing is
+/// drawn (ProRes 4444 and GIF exports). A layer that blends (add, screen, multiply) changes the colours of what is
+/// under it, never how transparent it is: over nothing it does not show.
+pub fn build_graph_on(
+    layers: &[Layer],
+    o: &GraphOptions,
+    clear: bool,
+) -> Result<Graph, GraphError> {
+    let (ground, picture) = if clear {
+        ("black@0", "yuva420p")
+    } else {
+        ("black", "yuv420p")
+    };
     let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
     let sr_n = o.sample_rate.unwrap_or(f64::from(SAMPLE_RATE));
     let sr = js_num(sr_n);
@@ -780,7 +796,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     let fps_s = js_num(fps);
     if want_v {
         parts.push(format!(
-            "color=c=black:s={}x{}:r={fps_s}:d={},format=yuv420p,{}[v0]",
+            "color=c={ground}:s={}x{}:r={fps_s}:d={},format={picture},{}[v0]",
             js_num(w),
             js_num(h),
             sec(len_sec),
@@ -799,6 +815,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         fps,
         first: range.start,
         seconds: len_sec,
+        clear,
     };
 
     for Clipped { l, start, end, cut } in clipped {
@@ -865,13 +882,18 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             if cw < 2.0 || ch < 2.0 {
                 continue;
             }
+            // On a transparent background its colours only: a blurred edge would let what is under it show through.
+            let colours = if clear { ":planes=7" } else { "" };
             let effect = match effect {
                 ovs_project::BlurKind::Blur => {
-                    format!("gblur=sigma={}:steps=6:{enable}", sec(strength * kx))
+                    format!(
+                        "gblur=sigma={}:steps=6{colours}:{enable}",
+                        sec(strength * kx)
+                    )
                 }
                 ovs_project::BlurKind::Pixelate => {
                     let b = js_num(js_round(strength * kx).max(1.0));
-                    format!("pixelize=width={b}:height={b}:{enable}")
+                    format!("pixelize=width={b}:height={b}{colours}:{enable}")
                 }
             };
             let (x0, y0) = (js_num(x0), js_num(y0));
@@ -1023,15 +1045,21 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
                 let moves = anim.moving.contains(&format!("overlay@v{idx}"));
                 let direct = goes_direct(vi, l);
-                // An adjusted picture that is moved or resized leaves the frame black where it no longer reaches, as a
-                // full-frame clip does; what it was drawn from must not show there.
+                // An adjusted picture that is moved or resized leaves the ground bare where it no longer reaches, as a
+                // full-frame clip does; what it was drawn from must not show there. On a transparent ground it takes the
+                // place of what it was drawn from even where it stays: laid over it, soft edges would grow denser.
+                let moved = |v: &FrameValues| (v.x, v.y, v.scale) != (0.0, 0.0, 1.0);
+                let whole = |v: &FrameValues| {
+                    let crop = [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom];
+                    v.opacity >= 1.0 && crop == [0.0; 4]
+                };
                 if adjusts
-                    && per_frame
-                        .iter()
-                        .any(|(_, v)| (v.x, v.y, v.scale) != (0.0, 0.0, 1.0))
+                    && (per_frame.iter().any(|(_, v)| moved(v))
+                        || clear && per_frame.iter().all(|(_, v)| whole(v)))
                 {
+                    let bare = if clear { "black@0:replace=1" } else { "black" };
                     parts.push(format!(
-                        "[v{vi}]drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=black:{enable}[v{}]",
+                        "[v{vi}]drawbox=x=0:y=0:w=iw:h=ih:t=fill:color={bare}:{enable}[v{}]",
                         vi + 1
                     ));
                     vi += 1;
@@ -1110,14 +1138,15 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     // then blended with the picture so far in full-range RGB.
                     Some((canvas, mode)) => {
                         parts.push(format!("color=c={canvas}:{canvas_size}{on_main}[k{idx}]"));
+                        let (rgb, mode) = transition::blend_mode(mode, clear);
                         // Overlaid in planar RGB, so the layer's edges are not chroma-subsampled before the blend.
                         parts.push(format!(
-                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{idx}]"
+                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format={rgb}[kb{idx}]"
                         ));
-                        parts.push(format!("[v{vi}]format=gbrp[vb{idx}]"));
+                        parts.push(format!("[v{vi}]format={rgb}[vb{idx}]"));
                         parts.push(format!(
-                            "[vb{idx}][kb{idx}]blend=all_mode={mode}:{enable},{}[v{}]",
-                            matrix::TO_YUV,
+                            "[vb{idx}][kb{idx}]blend={mode}:{enable},{}[v{}]",
+                            matrix::to_yuv(clear),
                             vi + 1
                         ));
                     }
@@ -1230,7 +1259,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         flush_blurs(&mut blurs, &mut parts, &mut vi);
         parts.push(format!(
             "[v{vi}]{},{}[vout]",
-            matrix::TO_YUV,
+            matrix::to_yuv(clear),
             matrix::TAG
         ));
     }

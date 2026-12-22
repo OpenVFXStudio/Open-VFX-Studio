@@ -180,6 +180,15 @@ fn writes_schema_2_only_while_a_stage_1_field_is_used() {
     st.project.schema = 2;
     store.save(&st, std::slice::from_ref(&seq_id)).unwrap();
     assert_eq!(fs::read(&file).unwrap(), made);
+    // A folder in the media library is of the pro editor: 3.
+    st.project.bins = vec![ovs_project::Bin {
+        id: "x".into(),
+        name: "X".into(),
+        assets: vec![],
+    }];
+    store.save(&st, &[]).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(written["schema"], json!(3));
 }
 
 #[test]

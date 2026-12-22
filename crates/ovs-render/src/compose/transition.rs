@@ -8,6 +8,7 @@ use ovs_project::Blend;
 use ovs_project::cuts::{CutLook, CutSide, LayerCut};
 
 use super::graph::{escape_filter_text, sec};
+use super::matrix;
 use crate::js::{js_num, js_round};
 
 /// One side of a transition, drawn on `[p{idx}]` for output frames `start..end`.
@@ -27,6 +28,8 @@ pub(crate) struct Frame {
     /// The timeline frame of output frame 0.
     pub first: i64,
     pub seconds: f64,
+    /// The ground is transparent and stays so (`graph::build_graph_on`).
+    pub clear: bool,
 }
 
 /// Whether the layer with `cut` is the other side of the one waiting.
@@ -308,6 +311,16 @@ fn ramp(axis: &str, size: &str, back: bool) -> String {
     }
 }
 
+/// The RGB a layer blends in and `blend`'s options: on a transparent ground the colours only, never how transparent it is.
+pub(crate) fn blend_mode(mode: &str, clear: bool) -> (&'static str, String) {
+    if clear {
+        let colours = format!("c0_mode={mode}:c1_mode={mode}:c2_mode={mode}");
+        ("gbrap", colours)
+    } else {
+        ("gbrp", format!("all_mode={mode}"))
+    }
+}
+
 /// Lays the joined picture over the picture so far, blended as its clips are.
 fn lay(joined: &str, one: &Side, f: &Frame, parts: &mut Vec<String>, vi: &mut usize) {
     let (i, s) = (one.idx, *vi);
@@ -325,6 +338,7 @@ fn lay(joined: &str, one: &Side, f: &Frame, parts: &mut Vec<String>, vi: &mut us
         )),
         // As a clip that blends (graph.rs): on a canvas that changes nothing, in full-range RGB.
         Some((canvas, mode)) => {
+            let (rgb, mode) = blend_mode(mode, f.clear);
             parts.push(format!(
                 "color=c={canvas}:s={}x{}:r={}:d={}[k{i}]",
                 js_num(f.w),
@@ -333,11 +347,12 @@ fn lay(joined: &str, one: &Side, f: &Frame, parts: &mut Vec<String>, vi: &mut us
                 sec(f.seconds)
             ));
             parts.push(format!(
-                "[k{i}][{joined}]overlay=x=0:y=0:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{i}]"
+                "[k{i}][{joined}]overlay=x=0:y=0:eof_action=pass:format=gbrp:{enable},format={rgb}[kb{i}]"
             ));
-            parts.push(format!("[v{s}]format=gbrp[vb{i}]"));
+            parts.push(format!("[v{s}]format={rgb}[vb{i}]"));
             parts.push(format!(
-                "[vb{i}][kb{i}]blend=all_mode={mode}:{enable},format=yuv420p[v{}]",
+                "[vb{i}][kb{i}]blend={mode}:{enable},{}[v{}]",
+                matrix::to_yuv(f.clear),
                 s + 1
             ));
         }

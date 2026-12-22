@@ -1465,7 +1465,7 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 34] = [
+pub const READ_TOOLS: [&str; 35] = [
     "list_looks",
     "list_effects",
     "list_techniques",
@@ -1498,6 +1498,7 @@ pub const READ_TOOLS: [&str; 34] = [
     "get_recipe",
     "export_otio",
     "render",
+    "export_queue",
     "list_recording_sources",
     "get_recording",
 ];
@@ -1511,7 +1512,8 @@ struct FpsInfo {
 /// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
 /// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
 /// run agent code: one at a time, each looked at before the next (plan 3c, Decision 8).
-pub const NOT_IN_A_CHAIN: [&str; 12] = [
+pub const NOT_IN_A_CHAIN: [&str; 13] = [
+    "export_queue",
     "write_model",
     "write_family",
     "begin_run",
@@ -1574,7 +1576,7 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
-        | "delete_marker" => strict_keys(schema, args, &[]),
+        | "delete_marker" | "export_queue" => strict_keys(schema, args, &[]),
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
         "set_master" | "set_sound" | "set_ducking" => strict_keys(schema, args, &[]),
@@ -4074,7 +4076,7 @@ impl ToolSession {
             "render" => {
                 let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality"] {
+                for k in ["size", "quality", "format", "alpha"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }
@@ -4103,6 +4105,7 @@ impl ToolSession {
                 }
                 Ok(json_result(&job))
             }
+            "export_queue" => self.export_queue(c, a).await,
             "get_status" => Ok(json_result(&c.request("GET", "/api/status", None).await?)),
             "run_chain" => {
                 let steps = arg(a, "steps");
