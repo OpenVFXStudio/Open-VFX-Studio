@@ -9,6 +9,7 @@ conformance/
   ops/*.json       apply cases      -> applyOps            (Rust task 4)
   history/*.json   undo-plan cases  -> History.undoPlan    (Rust task 5)
   resolve/*.json   resolve cases    -> resolveTimeline     (Rust task 7)
+  grade/tables.json a colour block at a frame -> gradeAt, gradeTable (pro editor stage 4; TS grade.ts, Rust grade.rs)
   graph/graph.json filter graphs    -> buildGraph          (Rust task 7; frozen, see below)
   keys/scalar.json keyed numbers    -> valueAt             (keyframes stage 1; TS keys.ts, Rust keys.rs)
   keys/values.json a layer per frame -> layerValuesAt, layerPagePropsAt (keyframes stage 1, effect pages stage 3;

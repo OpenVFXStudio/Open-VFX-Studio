@@ -256,13 +256,19 @@ mod tests {
                 .untagged_hd
         };
         assert!(of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p""#));
-        assert!(of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p10le","color_space":"unknown""#));
+        assert!(of(
+            r#""width":1920,"height":1080,"pix_fmt":"yuv420p10le","color_space":"unknown""#
+        ));
         // A tall phone clip, narrower than 1280.
         assert!(of(r#""width":720,"height":1280,"pix_fmt":"yuv420p""#));
-        assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p","color_space":"bt709""#));
+        assert!(!of(
+            r#""width":1920,"height":1080,"pix_fmt":"yuv420p","color_space":"bt709""#
+        ));
         assert!(!of(r#""width":640,"height":480,"pix_fmt":"yuv420p""#));
         assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"gbrp""#));
-        assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p","tags":{"alpha_mode":"1"}"#));
+        assert!(!of(
+            r#""width":1920,"height":1080,"pix_fmt":"yuv420p","tags":{"alpha_mode":"1"}"#
+        ));
     }
 
     #[test]

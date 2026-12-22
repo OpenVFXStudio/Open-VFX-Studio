@@ -9,6 +9,7 @@
 // Alpha is straight throughout. Bitmaps are made with `premultiplyAlpha: 'none'` on both sides (the host's of the GL
 // canvas, which is not premultiplied; the effect runtime's of `ovs.output`; the studio's posted pictures), since
 // WebGL uploads an ImageBitmap as it was made, whatever UNPACK_PREMULTIPLY_ALPHA_WEBGL says.
+import { gradeTables, type GradeTables, type LutPixels } from './grade-gl'
 import { shaderPrelude, type HostGrade, type PictureRect, type SettingSpec, type UniformValue } from './effect-protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,8 +46,8 @@ export interface Painter {
   toBitmap(): Promise<ImageBitmap>
   /** Makes a page's output the current picture (stretched to the frame if it is another size). */
   fromBitmap(bitmap: ImageBitmap): void
-  /** The grade pass on the current picture. */
-  grade(u: HostGrade): void
+  /** The grade pass on the current picture; `lut` holds the points of the LUT it names. */
+  grade(u: HostGrade, lut?: LutPixels): void
   /** Shows the current picture on the host's canvas (studio). */
   present(): Promise<void>
   /** The current picture's bytes, rows top-down (socket). */
@@ -230,7 +231,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
   }
 
   const steps = new Map<number, { prog: WebGLProgram; loc: Map<string, WebGLUniformLocation | null> }>()
-  let grade: { prog: WebGLProgram; loc: Map<string, WebGLUniformLocation | null> } | null = null
+  let grade: { prog: WebGLProgram; loc: Map<string, WebGLUniformLocation | null>; tables: GradeTables } | null = null
 
   const toBitmap = async (): Promise<ImageBitmap> => {
     copy(ping[cur]!, full, true, null)
@@ -249,7 +250,8 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
     setGrade(frag) {
       const built = program(GRADE_VERT, frag)
       if ('error' in built) return built.error
-      grade = { prog: built.prog, loc: locations(built.prog, GRADE_UNIFORMS) }
+      grade?.tables.dispose()
+      grade = { prog: built.prog, loc: locations(built.prog, GRADE_UNIFORMS), tables: gradeTables(g, built.prog) }
       return null
     },
     load(source, rect) {
@@ -307,9 +309,9 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
         step((t) => copy(scratch, full, false, t))
       }
     },
-    grade(u) {
+    grade(u, lut) {
       if (!grade) return
-      const { prog, loc } = grade
+      const { prog, loc, tables } = grade
       g.useProgram(prog)
       g.uniform1i(loc.get('uImage') ?? null, 0)
       g.uniform1f(loc.get('uExposure') ?? null, u.uExposure)
@@ -320,6 +322,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
       g.uniform3fv(loc.get('uWashColor') ?? null, u.uWashColor)
       g.uniform1fv(loc.get('uWashAmount') ?? null, u.uWashAmount)
       g.uniform1i(loc.get('uWashes') ?? null, u.uWashes)
+      tables.set(u, lut)
       step((t) => pass(prog, ping[cur]!, t))
     },
     async present() {
@@ -334,6 +337,7 @@ export function createGlPainter(win: Win, w: number, h: number, visible: HTMLCan
     dispose() {
       for (const t of [src, scratch, ...ping]) g.deleteTexture(t)
       for (const f of fbo) g.deleteFramebuffer(f)
+      grade?.tables.dispose()
       for (const p of programs) g.deleteProgram(p)
       for (const s of shaders) g.deleteShader(s)
       g.deleteBuffer(quad)

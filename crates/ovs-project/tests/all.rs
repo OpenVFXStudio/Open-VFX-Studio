@@ -5,6 +5,7 @@
 mod common;
 
 mod conformance_effect_header;
+mod conformance_grade;
 mod conformance_history;
 mod conformance_keys;
 mod conformance_ops;

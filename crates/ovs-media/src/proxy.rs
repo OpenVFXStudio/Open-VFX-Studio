@@ -125,10 +125,13 @@ pub(crate) fn proxy_args(
     }
     if info.untagged_hd {
         // BT.709 by its size, which the smaller proxy no longer shows: a browser would read it as BT.601.
-        args.extend([
-            "-bsf:v",
-            "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
-        ].map(os));
+        args.extend(
+            [
+                "-bsf:v",
+                "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+            ]
+            .map(os),
+        );
     }
     if has_audio {
         args.extend(["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"].map(os));
@@ -240,7 +243,10 @@ mod tests {
     fn a_proxy_of_untagged_hd_says_it_is_bt709() {
         for decode in [Decode::Cpu, Decode::Cuda] {
             let args = |info: &Probe| {
-                joined(&proxy_args(Path::new("in.mp4"), "h264_nvenc", 30.0, 540, info, decode).unwrap())
+                joined(
+                    &proxy_args(Path::new("in.mp4"), "h264_nvenc", 30.0, 540, info, decode)
+                        .unwrap(),
+                )
             };
             let untagged = args(&video(r#","pix_fmt":"yuv420p""#));
             assert!(untagged.contains("-bsf:v h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"), "{untagged}");

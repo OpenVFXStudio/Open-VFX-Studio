@@ -3,6 +3,7 @@
 //! (`store.ts`) and OTIO export (`otio.ts`).
 pub mod effect_page;
 pub mod error;
+pub mod grade;
 pub mod history;
 pub mod ids;
 pub mod keys;

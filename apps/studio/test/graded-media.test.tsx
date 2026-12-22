@@ -151,8 +151,8 @@ describe('GradedMedia', () => {
     expect(calls.filter(([k]) => k === 'drawArrays').length).toBeGreaterThan(draws)
     // A change of values draws again from the picture it has: no second upload of the same frame.
     expect(calls.filter(([k]) => k === 'texImage2D')).toHaveLength(1)
-    // The uniforms are looked up once, when the shader is built.
-    expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(9)
+    // The uniforms (the table's and the LUT's among them) are looked up once, when the shader is built.
+    expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(14)
   })
 
   it('a fifth flash shows while the first four rest', () => {

@@ -8,6 +8,7 @@
     "./store": "./src/store.ts",
     "./resolve": "./src/resolve.ts",
     "./keys": "./src/keys.ts",
+    "./grade": "./src/grade.ts",
     "./values": "./src/values.ts",
     "./timemap": "./src/timemap.ts"
   },

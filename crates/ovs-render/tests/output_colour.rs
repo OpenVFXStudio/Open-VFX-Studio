@@ -58,14 +58,25 @@ async fn video(dir: &Path, name: &str, size: &str, matrix: &str, tagged: bool) -
         (_, true) => {
             ",setparams=colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m:range=tv"
         }
-        _ => ",setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown:range=unknown",
+        _ => {
+            ",setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown:range=unknown"
+        }
     };
     let graph = format!(
         "color=c=0xd02828:s={size}:r=30,format=rgb24,scale=out_color_matrix={matrix}:out_range=tv,format=yuv420p{tag}"
     );
     ffmpeg(
         &[
-            "-f", "lavfi", "-i", &graph, "-frames:v", "30", "-c:v", "mpeg4", "-q:v", "2",
+            "-f",
+            "lavfi",
+            "-i",
+            &graph,
+            "-frames:v",
+            "30",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "2",
         ],
         &out,
     )
@@ -137,11 +148,19 @@ fn stored(file: &Path, n: i64) -> [u8; 3] {
         .args(ovs_media::KEEP_FILTERS)
         .arg("-i")
         .arg(file)
-        .args(["-vf", &format!("select=eq(n\\,{n}),format=yuv420p,crop=2:2")])
+        .args([
+            "-vf",
+            &format!("select=eq(n\\,{n}),format=yuv420p,crop=2:2"),
+        ])
         .args(["-frames:v", "1", "-f", "rawvideo", "-"])
         .output()
         .unwrap();
-    assert_eq!(out.stdout.len(), 6, "frame {n}: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.stdout.len(),
+        6,
+        "frame {n}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     [out.stdout[0], out.stdout[4], out.stdout[5]]
 }
 
@@ -203,7 +222,12 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
     let still = d.join("still.png");
     ffmpeg(
         &[
-            "-f", "lavfi", "-i", "color=c=0xd02828:s=640x360,format=rgb24", "-frames:v", "1",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0xd02828:s=640x360,format=rgb24",
+            "-frames:v",
+            "1",
         ],
         &still,
     )

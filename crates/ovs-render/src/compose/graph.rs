@@ -23,6 +23,7 @@ fn without_look(v: &mut FrameValues) {
     v.temperature = 0.0;
     v.vibrance = 0.0;
     v.washes.clear();
+    v.grade = None;
 }
 
 /// Build only the video or only the audio side (the other output label is then absent from the filter).
@@ -77,6 +78,10 @@ pub struct GraphOptions {
     /// through a proxy or reversed intermediate.
     #[serde(default)]
     pub untagged_hd: std::collections::HashSet<String>,
+    /// The LUTs of the clips' colour blocks: project path (`luts/film.cube`) to the file `lut3d` reads
+    /// ([`super::grade::lut_files`]).
+    #[serde(default)]
+    pub lut_files: HashMap<String, String>,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
@@ -146,6 +151,8 @@ pub enum GraphError {
     MissingSpeedSound { item: String },
     #[error("no effect span for {item}")]
     MissingEffectFile { item: String },
+    #[error("no LUT file for {item} ({lut})")]
+    MissingLut { item: String, lut: String },
 }
 
 /// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
@@ -854,6 +861,15 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             inputs.extend(source_inputs);
             // The legacy path's numbers (a layer with keys takes the full chain below).
             let t = PlainTransform::of(&l.transform);
+            let lut = match l.color.as_ref().and_then(|c| c.lut.as_ref()) {
+                Some(lut) if !scene => {
+                    Some(o.lut_files.get(lut).ok_or_else(|| GraphError::MissingLut {
+                        item: l.item_id.clone(),
+                        lut: lut.clone(),
+                    })?)
+                }
+                _ => None,
+            };
             // The full chain's values on each frame the layer shows in this chunk, what it needs over them, and the
             // per-frame commands for the values that change (none: the static chain).
             let full = (!chain::is_legacy(l)).then(|| {
@@ -875,7 +891,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                         (n, v)
                     })
                     .collect();
-                let u = ChunkUse::of(per_frame.iter().map(|(_, v)| v));
+                let u = ChunkUse::of(per_frame.iter().map(|(_, v)| v), lut.map(String::as_str));
                 let fit = chain::fit_box((w, h), u.ss);
                 let direct = goes_direct(vi, l);
                 let anim = chain::animate(
@@ -888,6 +904,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     kx,
                     u.ss,
                     u.color,
+                    &u.grade,
                     direct,
                 );
                 (per_frame, u, anim)
@@ -911,7 +928,10 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     .map(|t| format!("sendcmd=c={}", escape_filter_text(&t)))
             };
             let (sendcmd, overlay_cmd) = (
-                cmd(&|t: &str| t != overlay_name),
+                cmd(&|t: &str| {
+                    t != overlay_name
+                        && !full.as_ref().is_some_and(|(_, u, _)| u.grade.sends(t, idx))
+                }),
                 cmd(&|t: &str| t == overlay_name),
             );
             // `,sendcmd=…` for the overlay's generated input, or nothing.
@@ -925,16 +945,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             }
             if let Some((per_frame, u, anim)) = &full {
                 // The full chain, with the values of the layer's first frame in this chunk.
-                let (more, p) = chain::layer_filters(
-                    l,
-                    &per_frame[0].1,
-                    u,
-                    idx,
-                    (w, h),
-                    kx,
-                    scene,
-                    &anim.moving,
-                );
+                let (more, p) =
+                    chain::layer_filters(l, &per_frame[0].1, u, idx, (w, h), kx, scene, anim);
                 chain.extend(more);
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
                 let moves = anim.moving.contains(&format!("overlay@v{idx}"));
@@ -1100,11 +1112,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
 
     if want_v {
         flush_blurs(&mut blurs, &mut parts, &mut vi);
-        parts.push(format!(
-            "[v{vi}]{},{}[vout]",
-            matrix::TO_YUV,
-            matrix::TAG
-        ));
+        parts.push(format!("[v{vi}]{},{}[vout]", matrix::TO_YUV, matrix::TAG));
     }
 
     let done = |inputs, parts: Vec<String>| Graph {

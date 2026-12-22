@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
 import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed, valueAt } from '@ovs/project/keys'
 import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
@@ -36,7 +37,10 @@ type Graded = { graded?: boolean }
 
 /** A colour block that changes the picture: a value keyed or other than 0. An all-zero block takes no WebGL context. */
 function gradesColour(c: Color | undefined): boolean {
-  return !!c && [c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance].some((v) => v !== undefined && v !== 0)
+  if (!c) return false
+  if (WHEEL_KEYS.some((k) => c[k] !== undefined && c[k] !== 0) || CURVE_KEYS.some((k) => c[k] !== undefined)) return true
+  if (c.lut !== undefined && c.lutStrength !== 0) return true
+  return [c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance].some((v) => v !== undefined && v !== 0)
 }
 /**
  * A clip with speed (spec "Clip speed", stage 2, and plan 2026-12-17-clip-speed Task 12, in Open-VFX-Studio-dev). The

@@ -32,6 +32,7 @@ import {
   type SocketError,
 } from './effect-protocol'
 import { createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
+import { LUT_SIZE_MAX, type LutPixels } from './grade-gl'
 
 export { pageLog, createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
 
@@ -238,6 +239,8 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
   /** Why nothing can be drawn any more (no WebGL2, the context lost twice). */
   let dead: string | null = null
   let gradeOk = false
+  /** The points of the LUTs the studio sent, by name (kept over a lost context). */
+  const luts = new Map<string, LutPixels>()
   const pages: Page[] = []
 
   const dropFrame = (page: Page) => {
@@ -428,7 +431,7 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
       }
       if (p.lost()) return LOST
     }
-    if (meta.grade && gradeOk) p.grade(meta.grade)
+    if (meta.grade && gradeOk) p.grade(meta.grade, meta.grade.uLut === undefined ? undefined : luts.get(meta.grade.uLut))
     return null
   }
 
@@ -592,6 +595,8 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
     if (m.type !== 'ovs:host-frame') return
     const f = m as unknown as HostFrame
     if (typeof f.frame !== 'number' || !Number.isFinite(f.frame)) return
+    const lut = lutOf(f.lut)
+    if (lut) luts.set(lut.name, lut)
     const meta: Meta = {
       frame: f.frame,
       time: typeof f.time === 'number' ? f.time : f.frame / cfg.fps,
@@ -761,6 +766,9 @@ export function gradeOf(g: unknown): HostGrade | null {
   const uWashColor = list(g.uWashColor, MAX_WASHES * 3)
   const uWashAmount = list(g.uWashAmount, MAX_WASHES)
   const washes = g.uWashes
+  const { uTable, uLut, uLutStrength } = g
+  if (uTable !== undefined && !(uTable instanceof Uint8Array && uTable.length === 768)) return null
+  if (uLut !== undefined && !(typeof uLut === 'string' && num(uLutStrength))) return null
   if (!uWashColor || !uWashAmount || !(Number.isInteger(washes) && (washes as number) >= 0 && (washes as number) <= MAX_WASHES)) return null
   return {
     uExposure: g.uExposure as number,
@@ -771,5 +779,17 @@ export function gradeOf(g: unknown): HostGrade | null {
     uWashColor,
     uWashAmount,
     uWashes: washes as number,
+    ...(uTable !== undefined ? { uTable } : {}),
+    ...(uLut !== undefined ? { uLut, uLutStrength: uLutStrength as number } : {}),
   }
+}
+
+/** A frame's LUT when its texture is as large as its size says (grade-gl.ts `lutPixels`), else null. */
+export function lutOf(l: unknown): (LutPixels & { name: string }) | null {
+  if (!isRecord(l) || typeof l.name !== 'string' || !(l.data instanceof Uint8Array)) return null
+  const { name, size, width, height, data } = l
+  if (!Number.isInteger(size) || (size as number) < 2 || (size as number) > LUT_SIZE_MAX) return null
+  const s = size as number
+  if (width !== s * 8 || height !== s * Math.ceil(s / 8) * 2 || data.length !== width * height * 4) return null
+  return { name, size: s, width, height, data }
 }
