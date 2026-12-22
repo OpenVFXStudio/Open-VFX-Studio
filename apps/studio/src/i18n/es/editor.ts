@@ -2,12 +2,18 @@
 import type { Messages } from '../waiting'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
 import { bytes, El, el, f, joint, q } from './say'
+import { filtersEs, needsEs, noiseEs, spokenEs, trackEs } from './tools'
 
 export const editorEs = {
   app: { name: 'Open VFX Studio' },
   own: ownEs,
+  needs: needsEs,
+  track: trackEs,
   words: wordsEs,
+  spoken: spokenEs,
   cuts: cutsEs,
+  filters: filtersEs,
+  noise: noiseEs,
   projectSettings: projectEs,
 
   loading: {
@@ -412,6 +418,13 @@ export const editorEs = {
     format: (width, height, fps) => `${width}×${height} · ${f.num(fps, 3)} fps`,
     showAll: 'Mostrar todos',
     showFewer: 'Mostrar menos',
+  },
+
+  leaving: {
+    pose: 'Se perderán tus cambios en la pose.',
+    agent: 'El agente se detendrá.',
+    jobs: (names, more) => `Se perderá lo que no ha terminado: ${names}${more ? ` y ${more} más` : ''}.`,
+    go: { open: 'Abrir', create: 'Crear', close: 'Cerrar' },
   },
 
   newProject: {

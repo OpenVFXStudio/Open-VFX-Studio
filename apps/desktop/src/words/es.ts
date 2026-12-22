@@ -12,6 +12,7 @@ export const es: ShellWords = {
     addonFilter: 'Archivos LoRA (.safetensors)',
     lutFile: 'Añadir un LUT',
     lutFilter: 'Archivos LUT (.cube)',
+    modelsFolder: 'Carpeta de modelos',
     mediaFilter: 'Video, audio e imágenes',
     allFiles: 'Todos los archivos',
     renderVideo: 'Exportar video',
@@ -71,5 +72,6 @@ export const es: ShellWords = {
   },
   installer: {
     deleteModels: '¿Eliminar también los modelos de IA que descargó Open VFX Studio?',
+    modelsStayed: 'Esto no se eliminó:',
   },
 }
