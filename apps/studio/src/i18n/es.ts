@@ -4,5 +4,6 @@ import type { Messages } from './waiting'
 import { appEs } from './es/app'
 import { editorEs } from './es/editor'
 import { modelsEs } from './es/models'
+import { storageEs } from './es/storage'
 
-export const es: Messages = { ...editorEs, ...modelsEs, ...appEs }
+export const es: Messages = { ...editorEs, ...modelsEs, ...appEs, ...storageEs }
