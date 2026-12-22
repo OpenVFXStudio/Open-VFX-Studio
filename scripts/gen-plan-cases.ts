@@ -8,14 +8,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withSpeed, type ClipItem, type Item, type Keyed, type Track } from '../packages/project/src/index.js'
-import { ASSETS, cap, clip, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
+import { ASSETS, cap, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 
 const cases: PlanCase[] = []
-/** `markers`: the frames of the sequence's markers. */
-function add(name: string, tracks: Track[], call: PlanCall, markers: number[] = []) {
-  const input = { name, state: { project: projectOf(ASSETS), sequences: [marked(sequence(...tracks), ...markers)] }, sequence: 'q1', call }
+/** `markers`, `comments`: the frames of the sequence's markers and review comments. */
+function add(name: string, tracks: Track[], call: PlanCall, markers: number[] = [], comments: number[] = []) {
+  const input = { name, state: { project: projectOf(ASSETS), sequences: [commented(marked(sequence(...tracks), ...markers), ...comments)] }, sequence: 'q1', call }
   cases.push({ ...input, expect: runPlanCase(structuredClone(input)) })
 }
 const V = (id: string, items: Item[] = [], over: Partial<Track> = {}) => track(id, 'video', items, over)
@@ -54,6 +54,9 @@ function rippleDeletes() {
   add('ripple delete: markers over several gaps', [V('V1', [...abc, clip('d', 30, 35), clip('e', 35, 40)])], { fn: 'rippleDelete', items: ['b', 'd'] }, [5, 15, 25, 32, 35, 38])
   add('ripple delete: markers follow past a locked track and after the last item', [V('V1', abc), A('A1', [clip('k', 30, 40)], LOCKED)], { fn: 'rippleDelete', items: ['c'] }, [25, 30, 40])
   add('ripple delete: markers stay when only locked items are named', [V('V1', abc, LOCKED)], { fn: 'rippleDelete', items: ['b'] }, [15, 25])
+  add('ripple delete: comments follow as markers do, resolved or not', [V('V1', abc)], { fn: 'rippleDelete', items: ['b'] }, [13, 20], [0, 10, 13, 19, 20, 25, 500])
+  add('ripple delete: comments follow as far as the items do', [V('V1', abc), V('V2', [clip('t', 8, 16), clip('u', 20, 25)])], { fn: 'rippleDelete', items: ['b'] }, [], [12, 16, 18, 20, 25])
+  add('ripple delete: comments over several gaps', [V('V1', [...abc, clip('d', 30, 35), clip('e', 35, 40)])], { fn: 'rippleDelete', items: ['b', 'd'] }, [], [5, 15, 25, 32, 35, 38])
 }
 
 function insertGaps() {
@@ -67,6 +70,8 @@ function insertGaps() {
   add('insert gap: markers there or later follow', tracks(), { fn: 'insertGap', at: 10, length: 7 }, [0, 9, 10, 14, 500])
   add('insert gap: markers follow where no item does', tracks(), { fn: 'insertGap', at: 100, length: 7 }, [99, 100])
   add('insert gap on named tracks: markers stay', tracks(), { fn: 'insertGap', at: 10, length: 7, tracks: ['V1', 'C1'] }, [9, 10, 14])
+  add('insert gap: comments there or later follow', tracks(), { fn: 'insertGap', at: 10, length: 7 }, [10], [9, 10, 500])
+  add('insert gap on named tracks: comments stay', tracks(), { fn: 'insertGap', at: 10, length: 7, tracks: ['V1', 'C1'] }, [], [9, 10, 14])
 }
 
 function detaches() {
@@ -101,7 +106,7 @@ function moves() {
   add('move neighbours to the left', [V('V1', abc)], move(['c', 'b', 'a'], -5))
   add('move stops at frame 0, all by one amount', [V('V1', abc), C('C1', [cap('x', 3, 6)])], move(['b', 'x'], -10))
   add('move of nothing', [V('V1', abc)], move(['a'], 0))
-  add('move leaves markers alone', [V('V1', abc)], move(['a', 'b', 'c'], 5), [12, 40])
+  add('move leaves markers and comments alone', [V('V1', abc)], move(['a', 'b', 'c'], 5), [12, 40], [12, 40])
   const p = pair('1', 0, 10)
   add('move up a track: every kind', [V('V1', [p.v]), A('A1', [p.a]), V('V2'), A('A2')], move(['v1', 'a1'], 3, 1))
   add('move up a track: one kind only', [V('V1', [p.v]), A('A1', [p.a]), V('V2'), A('A2')], move(['v1', 'a1'], 3, 1, { kind: 'video' }))

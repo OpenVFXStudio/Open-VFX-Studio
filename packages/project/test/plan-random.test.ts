@@ -29,7 +29,7 @@ import {
   type Sequence,
   type Track,
 } from '../src/index.js'
-import { ASSETS, cap, clip, hasSound, human, idMaker, marked, marks, scene, sequence, sourceFrames, stateOf, track } from './plan-kit.js'
+import { ASSETS, cap, clip, commented, hasSound, human, idMaker, marked, marks, notes, scene, sequence, sourceFrames, stateOf, track } from './plan-kit.js'
 
 const RUNS = Number(process.env.PLAN_RUNS ?? 250)
 const ONLY = process.env.PLAN_SEED === undefined ? undefined : Number(process.env.PLAN_SEED)
@@ -125,9 +125,12 @@ function randomSequence(r: Rand): Sequence {
         const got = applyOps(stateOf(seq), [{ op: 'splitItem', sequence: 'q1', item: it.id, at: r.int(it.start + 1, itemEnd(it) - 1), rightId: id() }], human, new Map())
         if (got.ok) seq = got.state.sequences.get('q1')!
       }
-  // Markers at the starts of items and anywhere.
+  // Markers and comments at the starts of items and anywhere.
   const starts = seq.tracks.flatMap((t) => t.items.map((it) => it.start))
-  return marked(seq, ...Array.from({ length: r.int(0, 8) }, () => (starts.length && r.chance(0.5) ? r.pick(starts) : r.int(0, 110))))
+  const frames = (most: number) => Array.from({ length: r.int(0, most) }, () => (starts.length && r.chance(0.5) ? r.pick(starts) : r.int(0, 110)))
+  // Comments where the markers are, and some of their own: they must go the same way.
+  const at = frames(8)
+  return commented(marked(seq, ...at), ...at, ...frames(3))
 }
 
 const freeze = <T>(o: T): T => {
@@ -165,7 +168,11 @@ function check(seq: Sequence, plan: Plan, gone: Iterable<string>, done: (after: 
   const now = places(after)
   done(after)
   expect(after.markers.map((m) => ({ ...m, at: 0 }))).toEqual(seq.markers.map((m) => ({ ...m, at: 0 })))
-  for (const at of marks(after)) expect(at).toBeGreaterThanOrEqual(0)
+  expect(after.comments.map((c) => ({ ...c, at: 0 }))).toEqual(seq.comments.map((c) => ({ ...c, at: 0 })))
+  for (const at of [...marks(after), ...notes(after)]) expect(at).toBeGreaterThanOrEqual(0)
+  // A comment goes where a marker on its frame goes.
+  const went = new Map(seq.markers.map((m, i) => [m.at, after.markers[i]!.at]))
+  seq.comments.forEach((c, i) => went.has(c.at) && expect(after.comments[i]!.at, `comment at ${c.at}`).toBe(went.get(c.at)))
   const lost = [...was.keys()].filter((id) => !now.has(id)).sort()
   expect(lost).toEqual([...gone].sort())
   for (const t of seq.tracks) if (t.locked) expect(after.tracks.find((x) => x.id === t.id)).toEqual(t)
@@ -434,6 +441,7 @@ describe('random plans', () => {
         try {
           run({ r, seq, was, ids, open, go: (plan, gone = []) => ((ops = plan.ops), check(seq, plan, gone, (after) => (to = marks(after)))), marks: () => to })
           if (!RIPPLES.has(name)) expect(to).toEqual(marks(seq))
+          if (!RIPPLES.has(name)) expect(ops.filter((o) => o.op === 'setComment')).toEqual([])
         } catch (e) {
           ;(e as Error).message = `seed ${s}: ${(e as Error).message}\nids ${JSON.stringify(ids)}\nops ${JSON.stringify(ops)}`
           throw e

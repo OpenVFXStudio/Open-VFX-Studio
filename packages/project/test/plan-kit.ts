@@ -54,6 +54,17 @@ export const marked = (seq: Sequence, ...frames: number[]): Sequence => ({
 })
 /** Where the markers are. */
 export const marks = (seq: Sequence): number[] => seq.markers.map((m) => m.at)
+/** The sequence with a review comment at each of these frames: n0, n1, ... (every other one resolved). */
+export const commented = (seq: Sequence, ...frames: number[]): Sequence => ({
+  ...seq,
+  comments: frames.map((at, i) => ({
+    id: `n${i}`, at, region: null, drawing: null, itemIds: [], text: `from ${at}`, screenshot: null, author: 'josh',
+    ...(i % 2 ? { status: 'resolved' as const, resolution: 'done' } : { status: 'pending' as const, resolution: null }),
+    createdAt: '2026-12-22T00:00:00.000Z',
+  })),
+})
+/** Where the comments are. */
+export const notes = (seq: Sequence): number[] => seq.comments.map((c) => c.at)
 
 export const projectOf = (assets: Record<string, Asset> = ASSETS): Project => ({
   schema: 1, id: 'p1', name: 'Plans', fps: 30, width: 1920, height: 1080, sampleRate: 48000, mainSequence: 'q1', sequenceIds: ['q1'], assets, settings: { loudnessLufs: -14 },

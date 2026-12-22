@@ -7,6 +7,7 @@
 // - A Subject-on-top copy (`linkedTo`) comes along with its original; clips that share a `link` come along only when the
 //   caller passes them (`withLinked`), so the UI's linking switch is the caller's.
 // - Nothing is overwritten and nothing is deleted but what was named.
+// - Markers and review comments (resolved ones too) follow a ripple by one rule, and no other plan.
 // - The first op on an item carries `expect`, the version the plan was made for.
 // The Rust plans (ovs-project plan.rs) follow the same rules; conformance/plan/plan-cases.json pins both.
 // Runtime imports: schema.ts and timemap.ts only.
@@ -40,8 +41,8 @@ type Cell = {
   named: boolean
 }
 type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; cells: Cell[] }
-/** A marker of the sequence: its frame, and where a ripple is taking it. */
-type Mark = { id: string; at: number; to: number }
+/** A marker or review comment of the sequence: its frame, and where a ripple is taking it. */
+type Mark = { of: 'marker' | 'comment'; id: string; at: number; to: number }
 
 /** The first cell of the row that starts at or after `frame`. */
 function firstFrom(row: Row, frame: number): number {
@@ -81,7 +82,8 @@ class Board {
       for (const c of row.cells) this.cells.set(c.item.id, c)
       return row
     })
-    this.marks = seq.markers.map(({ id, at }) => ({ id, at, to: at }))
+    const mark = (of: Mark['of']) => ({ id, at }: { id: string; at: number }): Mark => ({ of, id, at, to: at })
+    this.marks = [...seq.markers.map(mark('marker')), ...seq.comments.map(mark('comment'))]
   }
 
   /** The first reason stays. */
@@ -214,11 +216,15 @@ class Board {
     const targets = new Map<Cell, { row: Row; to: number }>()
     for (const row of this.rows) for (const c of row.cells) if (c.to !== c.start) targets.set(c, { row, to: c.to })
     this.place(targets)
-    for (const m of this.marks) if (m.to !== m.at) this.ops.push({ op: 'setMarker', sequence: this.seq.id, marker: m.id, patch: { at: m.to } })
+    for (const m of this.marks) {
+      if (m.to === m.at) continue
+      const [sequence, patch] = [this.seq.id, { at: m.to }]
+      this.ops.push(m.of === 'marker' ? { op: 'setMarker', sequence, marker: m.id, patch } : { op: 'setComment', sequence, comment: m.id, patch })
+    }
   }
 
-  /** Takes everything that starts at or after `from` on the unlocked rows along by `by` frames, and the markers from there
-   *  on unless only some rows are named. */
+  /** Takes everything that starts at or after `from` on the unlocked rows along by `by` frames, and the markers and
+   *  comments from there on unless only some rows are named. */
   shift(from: number, by: number, rows?: readonly Row[]) {
     for (const row of rows ?? this.rows) if (!row.locked) for (let i = firstFrom(row, from); i < row.cells.length; i++) row.cells[i]!.to += by
     if (!rows) for (const m of this.marks) if (m.at >= from) m.to += by
@@ -227,8 +233,8 @@ class Board {
   /** Closes one gap. `ends` are the frames it may end at (one, unless what leaves the gap ends on different frames), `want`
    *  how much there is to close before each. Everything from the end on moves left by one amount, at most as far as every
    *  unlocked row has room; of several ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted
-   *  pair then moves together). Markers in the frames that go (those right before the end) go to where they began. Close
-   *  the last gap first. */
+   *  pair then moves together). Markers and comments in the frames that go (those right before the end) go
+   *  to where they began. Close the last gap first. */
   close(ends: readonly number[], want: (end: number) => number) {
     let best: { end: number; by: number; want: number; row?: Row } | undefined
     for (const end of new Set([...ends].sort((a, b) => a - b))) {
@@ -624,7 +630,7 @@ function gapsOf(cells: readonly Cell[], edge: 'start' | 'end'): { at: number; ce
  * With `ripple` everything after follows on every unlocked track: an end moved in pulls it up, one moved out pushes it on;
  * a start keeps the clip where it began and changes what it shows first. Items trimmed at the same time (a pair, also one
  * that has drifted) make one gap. An item spanning the gap stays; when the rest would run into it, that closes up as far as
- * it can (`collision`). Markers follow as in `rippleDelete`.
+ * it can (`collision`). Markers and comments follow as in `rippleDelete`.
  */
 export function trimItems(seq: Sequence, ids: readonly string[], edge: 'start' | 'end', delta: number, o: { ripple: boolean } & Source): Plan {
   const b = new Board(seq)
@@ -752,8 +758,8 @@ export function slipItems(seq: Sequence, ids: readonly string[], delta: number, 
  * track by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a gap
  * stays, and when the rest would run into it, that closes up as far as it can (`collision`). Items that end on different
  * frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is taken, the
- * earliest on a tie. Markers from the gap's end on move by the same amount, whatever is locked; one in the closed part goes
- * to its start.
+ * earliest on a tie. Markers and comments from the gap's end on move by the same amount, whatever is locked; one in the
+ * closed part goes to its start.
  */
 export function rippleDelete(seq: Sequence, ids: readonly string[]): Plan {
   const b = new Board(seq)
@@ -773,7 +779,7 @@ export function rippleDelete(seq: Sequence, ids: readonly string[]): Plan {
   return b.plan()
 }
 
-/** Closes the empty place at frame `at` of a track, as a ripple over every unlocked track, markers too. No ops when an item is there or
+/** Closes the empty place at frame `at` of a track, as a ripple over every unlocked track, markers and comments too. No ops when an item is there or
  *  none follows. */
 export function closeGap(seq: Sequence, track: string, at: number): Plan {
   const b = new Board(seq)
@@ -794,7 +800,7 @@ export function closeGap(seq: Sequence, track: string, at: number): Plan {
 }
 
 /** Opens `length` empty frames at `at`: everything that starts there or later moves right on every unlocked track, and the
- *  markers with it; or on `tracks` only, and the markers stay. An item spanning `at` stays whole where it is. */
+ *  markers and comments with it; or on `tracks` only, and those stay. An item spanning `at` stays whole where it is. */
 export function insertGap(seq: Sequence, at: number, length: number, o: { tracks?: readonly string[] } = {}): Plan {
   const b = new Board(seq)
   const n = whole(length)

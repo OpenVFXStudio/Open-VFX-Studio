@@ -25,7 +25,7 @@ import {
   type Op,
   type Sequence,
 } from '../src/index.js'
-import { applied, cap, clip, find, hasSound, idMaker, marked, marks, scene, sequence, sourceFrames, track, view } from './plan-kit.js'
+import { applied, cap, clip, commented, find, hasSound, idMaker, marked, marks, notes, scene, sequence, sourceFrames, track, view } from './plan-kit.js'
 
 const sped = (c: Item, speed: Parameters<typeof withSpeed>[1]): Item => withSpeed(c as ClipItem, speed, null)
 const RAMP = { keys: [{ f: 0, v: 1 }, { f: 8, v: 3 }] }
@@ -360,9 +360,12 @@ describe('closeGap, insertGap', () => {
 
 describe('markers follow a ripple', () => {
   const abc = track('V1', 'video', [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 30)])
+  // Review comments go exactly where markers do, in every one of these.
   const after = (seq: Sequence, frames: number[], plan: (s: Sequence) => { ops: Op[] }): number[] => {
-    const s = marked(seq, ...frames)
-    return marks(applied(s, plan(s)))
+    const s = commented(marked(seq, ...frames), ...frames)
+    const now = applied(s, plan(s))
+    expect(notes(now)).toEqual(marks(now))
+    return marks(now)
   }
   it('rippleDelete: from the end of the gap on they move with the items, inside it they go to its start', () => {
     expect(after(sequence(abc), [0, 9, 10, 13, 19, 20, 25, 500], (s) => rippleDelete(s, ['b']))).toEqual([0, 9, 10, 10, 10, 10, 15, 490])
@@ -372,6 +375,16 @@ describe('markers follow a ripple', () => {
     const p = rippleDelete(s, ['b'])
     expect(applied(s, p).markers).toEqual(s.markers.map((m) => ({ ...m, at: m.at - 10 })))
     expect(p.ops.filter((o) => o.op === 'setMarker')).toEqual([15, 16].map((at, i) => ({ op: 'setMarker', sequence: 'q1', marker: `m${i}`, patch: { at } })))
+  })
+  it('comments keep all but their frame, whatever their status, and come after the markers', () => {
+    const s = commented(marked(sequence(abc), 25), 25, 26, 5)
+    const p = rippleDelete(s, ['b'])
+    expect(applied(s, p).comments).toEqual(s.comments.map((c) => ({ ...c, at: c.at === 5 ? 5 : c.at - 10 })))
+    expect(p.ops.slice(-3)).toEqual([
+      { op: 'setMarker', sequence: 'q1', marker: 'm0', patch: { at: 15 } },
+      { op: 'setComment', sequence: 'q1', comment: 'n0', patch: { at: 15 } },
+      { op: 'setComment', sequence: 'q1', comment: 'n1', patch: { at: 16 } },
+    ])
   })
   it('rippleDelete: several gaps', () => {
     const seq = sequence(track('V1', 'video', [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 25), clip('d', 25, 30), clip('e', 30, 40)]))
