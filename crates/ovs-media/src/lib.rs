@@ -57,7 +57,7 @@ use std::io;
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
     /// The core maps this to `{error:{code:'MissingTool',message}}`.
-    #[error("{tool} not found. Open VFX Studio downloads its own copy when it starts (see the Jobs tab); or set OVS_{} to one you have.", .tool.to_uppercase())]
+    #[error("{tool} not found. Open VFX Studio downloads its own copy when it starts (see Jobs); or set OVS_{} to one you have.", .tool.to_uppercase())]
     MissingTool { tool: String },
     #[error("{bin} exited with code {code}: {stderr_tail}")]
     Failed {

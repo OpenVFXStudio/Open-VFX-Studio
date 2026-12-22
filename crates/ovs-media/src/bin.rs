@@ -314,7 +314,7 @@ mod tests {
             resolve_tool("ffmpeg", Some("/usr/bin/ffmpeg"), Some(&own), &|_| None)
                 .unwrap_err()
                 .to_string(),
-            "ffmpeg not found. Open VFX Studio downloads its own copy when it starts (see the Jobs tab); or set OVS_FFMPEG to one you have.",
+            "ffmpeg not found. Open VFX Studio downloads its own copy when it starts (see Jobs); or set OVS_FFMPEG to one you have.",
             "an override that is missing is an error, never a silent fallback"
         );
         let gone = Path::new("C:/no/such/ovs/runtime/ffmpeg/bin/ffmpeg.exe");

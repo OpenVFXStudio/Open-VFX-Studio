@@ -4093,7 +4093,12 @@ impl ToolSession {
             }
             "apply_ops" => {
                 let ops = arg(a, "ops").as_array().cloned().unwrap_or_default();
-                self.apply(c, a, ops).await
+                let rate = ops.iter().any(|o| o["op"] == "setProject");
+                let r = self.apply(c, a, ops).await;
+                if rate {
+                    *self.fps.lock().unwrap() = None;
+                }
+                r
             }
             "render" => {
                 let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});
