@@ -39,6 +39,7 @@ import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
 import { exportLoudness, FADER_DB, LOUDNESS, withSound, type ClipSound, type Duck } from './sound.js'
 import { BinEditSchema, editBins, type BinEdit } from './bins.js'
+import { retext, shiftWords, splitWords, type CaptionWord } from './caption-words.js'
 import { nothingPlaced, projectEditIssue, recount, refitItems, refitLooks, type ProjectEdit, type ProjectPatch } from './refit.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
@@ -60,6 +61,9 @@ export type ItemPatch = Partial<{
   style: string
   /** Replaces a caption's own look; null removes it. */
   look: CaptionLook | null
+  /** A caption's words with their times, whole; null removes them. A new `text` alone keeps the times of the words that
+   *  stay in it (caption-words.ts). */
+  words: CaptionWord[] | null
   /** A clip's mask; null removes it. */
   mask: Mask | null
   /** A clip's chroma key, whole; null removes it. */
@@ -633,7 +637,12 @@ function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
   }
   if (item.type === 'scene') return [{ ...item, duration: at - item.start }, withSceneIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
   if (item.type === 'adjustment') return [{ ...item, duration: at - item.start }, withKeyIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
-  return [{ ...item, duration: at - item.start }, { ...item, id: rightId, start: at, duration: end - at }]
+  const pieces: [Item, Item] = [{ ...item, duration: at - item.start }, { ...item, id: rightId, start: at, duration: end - at }]
+  if (item.type !== 'caption' || !item.words) return pieces
+  // Each word goes to the piece it is said in, and the text with it; a cut beside all of them leaves both the whole text.
+  const words = splitWords(item.words, at - item.start)
+  if (words) return [{ ...pieces[0], ...words[0] } as Item, { ...pieces[1], ...words[1] } as Item]
+  return [pieces[0], { ...pieces[1], words: shiftWords(item.words, item.start - at) } as Item]
 }
 
 /** A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
@@ -907,6 +916,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         else if (item.type === 'clip' || item.type === 'sequence') next = { ...item, start: op.to, in: item.in + (op.to - item.start) }
         else if (item.type === 'scene') next = withSceneIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
         else if (item.type === 'adjustment') next = withKeyIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
+        else if (item.type === 'caption' && item.words) next = { ...item, start: op.to, duration: end - op.to, words: shiftWords(item.words, item.start - op.to) }
         else next = { ...item, start: op.to, duration: end - op.to }
       } else {
         need(op.to > item.start, `trim would leave ${item.id} empty`, item.id)
@@ -976,7 +986,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const allowed: Record<Item['type'], readonly string[]> = {
         clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
         scene: ['transform', 'props', 'in', 'shapes', ...EDGE_FIELDS],
-        caption: ['text', 'style', 'look'],
+        caption: ['text', 'style', 'look', 'words'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
         adjustment: ['color', 'effects', 'shapes'],
@@ -1008,10 +1018,15 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           else next.sound = sound
         } else if (k === 'beats' && (v === null || v === false)) delete next.beats
         else if (k === 'shapes' && Array.isArray(v) && v.length === 0) delete next[k]
-        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'shapes' || k === 'look' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
+      }
+      if (item.type === 'caption' && item.words && typeof op.patch.text === 'string' && !('words' in op.patch)) {
+        const words = retext(item.words, op.patch.text, item.duration)
+        if (words) next.words = words
+        else delete next.words
       }
       if (isObj(op.patch.transition)) {
         const t = op.patch.transition as Transition

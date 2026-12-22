@@ -6,11 +6,21 @@ speech the user wants subtitled, one or two lines at a time, each on screen whil
 speech-to-text model (`list_models("speech-to-text")`) makes them from the audio of a clip that is on the timeline.
 Do it after the cutting: each clip of the file (trimmed, cut in pieces, sped up) gets the words it plays then. One that plays
 backwards gets none; the job's `note` says so.
-Keep them all on one caption track: `add_caption` without `track` does, and refuses where one is already.
+Keep them all on one caption track: `add_caption` without `track` does, and refuses where one is already. A second track is for
+a second text at the same time (another language, another speaker): captions shown together stand over each other by themselves,
+the first track's in their place; one whose look has `dx` or `dy` stays where it was put.
 **Many lines, or how they look**: `set_captions` writes, changes and deletes any number of lines in one edit, and sets the
 look of the whole track (`look`) or of one line (`lines[].look`): font, size, weight, colours, outline, box, shadow, place,
 width, align. A track with a look is drawn the same in the preview and the render, and long lines wrap (Korean between
 words); one without a look keeps the plain text of older projects. Change a look rather than writing a scene for subtitles.
+
+**The word being said** (short-video style) is part of a look: `look: {spoken: "color" | "box" | "size", spokenColor?, reveal?}`; with
+`reveal` each word appears when it is said. Big and heavy reads best (`size` 72 to 110 at 1080p, `weight` 800, `outline` 7), a few
+words a line. It needs to know when each word is said. Captions made by `generate` with a speech model know it. For lines that
+do not: `generate({model, inputs, wordsOf: "<caption track id>"})` with a speech model that is installed listens again and leaves
+the texts as they are; or give the times yourself, `lines: [{item, words: [{text: "This", startSec: 1.2, endSec: 1.4}, …]}]` (the
+pieces make the line's text: spaces go with the word after them, and languages without spaces need none); or `words: "even"` shares
+the line's time out by the length of the words, close enough for short lines. Splits, trims, moves and new texts keep the times.
 
 **Titles and texts**: start from a text template, not from an empty file. `add_scene({ example: "text-headline.html", props:
 { title: "…" }, track, startSec, durationSec })` copies it into the project and puts it on the timeline; the user can then
@@ -23,7 +33,7 @@ text, number (min, max, step, unit), color, toggle, font, choice (options: value
 `"i18n": {"ko": {"title": "…", "props": {…}, "labels": {"title": "제목"}, "options": {"<field>": {"<value>": "…"}}}}`. Mark the element that shows a
 text with `data-text="<prop>"`: a double click on it in the picture edits it there.
 
-**Styled captions** (short-video style, the word being spoken highlighted) are a scene: start from
+**Captions no look can draw** (words flying in, two or three at a time on their own path) are a scene: start from
 `captions-social.html` and give it word timings as props (`{"words": [["This", 0], ["is", 0.25], …]}`, seconds from
 the scene's start; take them from the transcript). Show two or three words at a time, big (90–120 px at 1080p), with a
 dark outline (`-webkit-text-stroke` with `paint-order: stroke fill`) so they read over any footage; keep them in the

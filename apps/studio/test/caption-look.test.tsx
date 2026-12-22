@@ -2,6 +2,7 @@
 // How captions look: the preview draws a look with the drawing the render shares, and the inspector sets it for one line
 // or for the whole track.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { createPortal } from 'react-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as P from '@ovs/project'
 import type { CaptionLook, Op, Track } from '@ovs/project'
@@ -74,6 +75,19 @@ describe('the preview of a caption', () => {
     rerender(<CaptionLayer text="둘" look={{}} z={3} W={1920} H={1080} stageW={960} />)
     expect(frame.textContent).toBe('둘')
     expect(container.innerHTML).toMatch(/font-size: 56px/)
+  })
+})
+
+describe('a line that comes on while the video plays', () => {
+  it('is drawn again once its place on the stage has it: before that no letter has a size', async () => {
+    const place = document.createElement('div')
+    render(createPortal(<CaptionLayer text="later" look={{}} z={3} W={1920} H={1080} stageW={960} />, place))
+    const drawn = place.querySelector('.caption-frame > div')!.firstElementChild
+    expect(drawn!.textContent).toBe('later')
+    document.body.append(place)
+    await Promise.resolve()
+    expect(place.querySelector('.caption-frame > div')!.firstElementChild).not.toBe(drawn)
+    place.remove()
   })
 })
 

@@ -1,3 +1,20 @@
 [
- "errors.noFolder"
+ "errors.noFolder",
+ "spoken.color",
+ "spoken.edit",
+ "spoken.even",
+ "spoken.evenHint",
+ "spoken.missing",
+ "spoken.presets.lit",
+ "spoken.presets.pop",
+ "spoken.presets.wordBox",
+ "spoken.reveal",
+ "spoken.shows",
+ "spoken.sound",
+ "spoken.soundHint",
+ "spoken.title",
+ "spoken.ways.box",
+ "spoken.ways.color",
+ "spoken.ways.none",
+ "spoken.ways.size"
 ]

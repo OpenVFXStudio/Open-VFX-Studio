@@ -5,6 +5,8 @@
 mod common;
 
 mod adjust_parity;
+mod caption_stack;
+mod caption_words;
 mod captions;
 mod color_parity;
 mod combos;

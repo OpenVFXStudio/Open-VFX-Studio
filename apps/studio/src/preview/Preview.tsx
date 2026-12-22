@@ -412,10 +412,6 @@ function AudioLayer({ layer, mt, frame, fps, rate, parked }: { layer: Extract<Pl
   return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} parked={parked} onError={wav ? sound.retry : undefined} />
 }
 
-/** A caption under an adjustment clip that moves the picture: moved with it, about the frame's middle. */
-const captionMove = (v: PlayerLayer['values'], W: number, H: number): CSSProperties =>
-  v.x === 0 && v.y === 0 && v.scale === 1 ? {} : { left: 0, right: 0, bottom: 0, height: '100%', boxSizing: 'border-box', padding: '0 10%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', paddingBottom: `${(8 * H) / W}%`, transform: `translate(${(v.x / W) * 100}%, ${(v.y / H) * 100}%) scale(${v.scale})` }
-
 /**
  * A blur item: a box over the picture at its place in the stack whose backdrop is blurred (CSS blur, its strength as
  * the radius) or pixelated (an SVG mosaic: one sample per block, blocks `strength` project pixels wide). A preview:
@@ -823,12 +819,7 @@ export function Preview() {
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
-                  if (l.look) return <CaptionLayer id={l.itemId} text={l.text} look={l.look} z={l.z} W={W} H={H} stageW={stageW} at={l.values} />
-                  return (
-                    <div className="caption-layer" data-caption={l.itemId} data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
-                      {l.text}
-                    </div>
-                  )
+                  return <CaptionLayer id={l.itemId} text={l.text} look={l.look} spoken={l.spoken} z={l.z} W={W} H={H} stageW={stageW} at={l.values} />
                 case 'blur':
                   return <BlurLayer layer={l} W={W} stageW={stageW} />
                 case 'adjustment':

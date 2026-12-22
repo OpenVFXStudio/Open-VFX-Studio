@@ -16,6 +16,10 @@ export const PRESETS = [
   { id: 'card', look: () => ({ color: '#141414', outline: 0, background: '#ffffff', backgroundOpacity: 100 }) },
   { id: 'big', look: (k: number) => ({ size: Math.round(k * 1.4), weight: 900, outline: Math.round(k * 0.14) }) },
   { id: 'yellow', look: (k: number) => ({ size: Math.round(k * 1.4), weight: 900, color: '#ffe14a', outline: Math.round(k * 0.14) }) },
+  // The word being said stands out.
+  { id: 'lit', look: (k: number) => ({ size: Math.round(k * 1.2), weight: 800, outline: Math.round(k * 0.12), spoken: 'color' }) },
+  { id: 'wordBox', look: (k: number) => ({ size: Math.round(k * 1.2), weight: 800, outline: 0, shadow: true, spoken: 'box' }) },
+  { id: 'pop', look: (k: number) => ({ size: Math.round(k * 1.4), weight: 900, outline: Math.round(k * 0.14), spoken: 'size', spokenColor: '#ffe14a', reveal: true }) },
 ] as const satisfies readonly { id: string; look: (k: number) => CaptionLook }[]
 export type PresetId = (typeof PRESETS)[number]['id']
 

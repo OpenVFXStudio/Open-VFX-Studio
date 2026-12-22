@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withSpeed, type ClipItem, type Item, type Track } from '../packages/project/src/index.js'
 import { runCutCase, type CutCase } from '../packages/project/test/cut-kit.js'
-import { ASSETS, cap, clip, commented, marked, projectOf, scene, sequence, track } from '../packages/project/test/plan-kit.js'
+import { ASSETS, cap, capWords, clip, commented, marked, projectOf, scene, sequence, track } from '../packages/project/test/plan-kit.js'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 const cases: CutCase[] = []
@@ -48,6 +48,8 @@ add('over a cut with a transition', [V('V1', mixed())], [[25, 35]])
 add('the whole clip after a transition', [V('V1', [...mixed(), clip('c', 60, 90)])], [[30, 60]])
 add('past the end of everything', [V('V1', abc())], [[80, 200]])
 add('an empty range', [V('V1', abc())], [[20, 20]])
+add('a caption across loses the time of its words with the frames', [V('V1', [clip('a', 0, 100)]), C('C1', [capWords('x', 10, 90, [['One', 0, 20], [' two', 20, 45], [' three', 50, 80]])])], [[40, 60]])
+add('and one the range begins or ends in keeps them where they are said', [V('V1', [clip('a', 0, 100)]), C('C1', [capWords('x', 10, 45, [['One', 0, 20], [' two', 20, 35]]), capWords('y', 50, 90, [['Three', 0, 20], [' four', 20, 40]])])], [[40, 60]])
 
 mkdirSync(OUT, { recursive: true })
 const block = (c: object) => `  {\n${Object.entries(c).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`

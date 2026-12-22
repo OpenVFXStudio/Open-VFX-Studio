@@ -556,3 +556,10 @@
   color: var(--ink-2);
   font-size: var(--fs-tiny);
 }
+
+/* Where the times of the words come from (SpokenWord). */
+.words-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}

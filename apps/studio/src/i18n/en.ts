@@ -3,6 +3,7 @@
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
 import { wordsEn } from './words'
+import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
@@ -414,6 +415,8 @@ export const en = {
 
   /** Captions, cutting by the words, caption looks, text templates (words.ts). */
   words: wordsEn,
+  /** The word being said in a caption (spoken.ts). */
+  spoken: spokenEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 

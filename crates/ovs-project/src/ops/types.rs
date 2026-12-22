@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::caption_look::CaptionLook;
+use crate::caption_words::CaptionWord;
 use crate::cuts::Transition;
 use crate::keys::Keyed;
 use crate::schema::{
@@ -99,7 +100,7 @@ fn some_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 /// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`/`color`/`effects` and the speed fields, scene
-/// `transform`/`props`, caption `text`/`style`/`look`, blur `region`/`kind`/`strength`.
+/// `transform`/`props`, caption `text`/`style`/`look`/`words`, blur `region`/`kind`/`strength`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemPatch {
@@ -131,6 +132,14 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub look: Option<Option<CaptionLook>>,
+    /// A caption's words with their times; `Some(None)` (JSON null) removes them. A new `text` alone keeps the times of
+    /// the words that stay in it ([`crate::caption_words::retext`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub words: Option<Option<Vec<CaptionWord>>>,
     /// A blur item's rectangle, kind and strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<BlurRegion>,

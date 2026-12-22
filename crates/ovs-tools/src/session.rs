@@ -3657,6 +3657,12 @@ impl ToolSession {
                 if let Some(n) = takes {
                     body["takes"] = json!(n as u64);
                 }
+                if let Some(t) = a.get("wordsOf").filter(|t| !t.is_null()) {
+                    if takes.is_some() || look.is_some() {
+                        return Ok(fail("wordsOf goes with a speech model alone: leave takes and look out."));
+                    }
+                    body["wordsOf"] = t.clone();
+                }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
                 }

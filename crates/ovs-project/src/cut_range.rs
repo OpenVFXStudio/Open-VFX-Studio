@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
+use crate::caption_words::cut_words;
 use crate::error::OpError;
 use crate::ops::{Actor, ActorKind, ApplyOpts, State, apply_json};
 use crate::plan::{IdMaker, Plan, Stop, Why, ripple_delete};
@@ -148,6 +149,13 @@ pub fn cut_ranges(
                 trims.push(w.trim(it, "end", start));
                 if it.end() > end {
                     shorter.push(json!({ "op": "trimItem", "sequence": sequence, "item": it.id(), "edge": "end", "to": it.end() - (end - start) }));
+                    if let Item::Caption(CaptionItem {
+                        words: Some(words), ..
+                    }) = it
+                    {
+                        let words = cut_words(words, start - it.start(), end - it.start());
+                        shorter.push(json!({ "op": "setItem", "sequence": sequence, "item": it.id(), "patch": { "words": words } }));
+                    }
                 }
             } else if it.end() > end {
                 trims.push(w.trim(it, "start", end));
@@ -171,6 +179,7 @@ pub fn cut_ranges(
             text: String::new(),
             style: "default".into(),
             look: None,
+            words: None,
         });
         let mut virt = seq.tracks[0].with_items(vec![cut]);
         virt.id = VIRTUAL.into();

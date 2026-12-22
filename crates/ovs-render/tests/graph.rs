@@ -198,6 +198,7 @@ fn escapes_caption_text_and_the_font_path() {
             text: "a:b 'c'".into(),
             style: "default".into(),
             look: None,
+            words: None,
         },
     );
     let mut o = opts();

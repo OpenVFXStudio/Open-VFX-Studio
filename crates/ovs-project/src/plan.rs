@@ -27,6 +27,7 @@ use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::caption_words::cut_words;
 use crate::schema::{ClipItem, DEFAULT_TRANSFORM, Item, Sequence, TrackKind};
 
 /// A caption that a ripple cuts shorter than this many frames goes: it would only flash (0.2 s at 30 fps).
@@ -122,8 +123,10 @@ struct Cell {
     /// The ripple is made on it: it does not lead its partners.
     edited: bool,
     caption: bool,
-    /// A caption: the frames a ripple is cutting out of it.
+    /// A caption: the frames a ripple is cutting out of it, how many and which (as the sequence has them, the last
+    /// first).
     lost: i64,
+    cuts: Vec<(i64, i64)>,
 }
 
 impl Cell {
@@ -209,6 +212,7 @@ impl<'a> Board<'a> {
                 edited: false,
                 caption: matches!(it, Item::Caption(_)),
                 lost: 0,
+                cuts: vec![],
             }));
             rows.push(Row {
                 id: t.id.clone(),
@@ -451,6 +455,7 @@ impl<'a> Board<'a> {
             edited: false,
             caption: item["type"] == "caption",
             lost: 0,
+            cuts: vec![],
         });
         let track = &self.rows[row].id;
         self.ops.push(
@@ -720,7 +725,25 @@ impl<'a> Board<'a> {
         } else {
             self.push("trimItem", c, json!({ "edge": "end", "to": start + left }));
             self.cells[c].len = left;
+            self.words(c);
         }
+    }
+
+    /// Takes the frames cut out of a caption out of its words' times.
+    fn words(&mut self, c: usize) {
+        let (id, start) = (&self.cells[c].id, self.cells[c].start);
+        let mut items = self.seq.tracks.iter().flat_map(|t| &t.items);
+        let Some(Item::Caption(caption)) = items.find(|i| i.id() == id) else {
+            return;
+        };
+        let (Some(words), false) = (&caption.words, self.cells[c].cuts.is_empty()) else {
+            return;
+        };
+        let mut words = words.clone();
+        for (from, to) in std::mem::take(&mut self.cells[c].cuts) {
+            words = cut_words(&words, (from - start).max(0), to - start);
+        }
+        self.push("setItem", c, json!({ "patch": { "words": words } }));
     }
 
     /// Takes everything that starts at or after `from` along by `by` frames on the rows that ripple, and the markers and
@@ -850,6 +873,7 @@ impl<'a> Board<'a> {
                 };
                 c.to = c.to.min(end - by);
                 c.lost = c.len - (to - c.to);
+                c.cuts.push((end - by, end));
             }
         }
     }

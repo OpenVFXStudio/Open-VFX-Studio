@@ -18,6 +18,9 @@ conformance/
   keys/cuts.json   transitions, fades -> cutLook, rampOpacity, rampGain, sequenceCuts, heldFrames, layerValuesAt
                                                          (TS cuts.ts, Rust cuts.rs)
   plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
+  captions/stack.json captions shown together -> stackShifts / stack_shifts (TS caption-stack.ts, Rust ovs-render caption_stack.rs)
+  captions/words.json the times of a caption's words -> retext, cutWords, … (TS caption-words.ts, Rust caption_words.rs;
+                                                         written by scripts/gen-caption-words.ts)
   sound/levels.json how loud each source is on each side at a frame -> layerLevels (mixer; TS levels.ts; the Rust side
                                                          renders the project and measures it, ovs-render tests/sound.rs)
   effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;

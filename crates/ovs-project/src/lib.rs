@@ -3,6 +3,7 @@
 //! (`store.ts`) and OTIO export (`otio.ts`).
 pub mod bins;
 pub mod caption_look;
+pub mod caption_words;
 pub mod cut_range;
 pub mod cuts;
 pub mod effect_page;
@@ -22,7 +23,8 @@ pub mod store;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
-pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace};
+pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace, CaptionSpoken};
+pub use caption_words::CaptionWord;
 pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{

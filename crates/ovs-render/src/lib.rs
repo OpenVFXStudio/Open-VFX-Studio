@@ -1,6 +1,9 @@
 //! Render core: timeline resolve, FFmpeg filter-graph builder, export presets and preflight checks
 //! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
 pub mod beats;
+pub mod caption_plain;
+pub mod caption_sheet;
+pub mod caption_stack;
 pub mod captions;
 pub mod compose;
 pub mod duck;
@@ -14,7 +17,9 @@ pub mod speed_media;
 pub mod speed_sound;
 pub mod tone;
 
-pub use captions::{CaptionFile, CaptionSizes, caption_key, draw_captions};
+pub use caption_plain::wrap_plain;
+pub use caption_stack::CaptionStack;
+pub use captions::{CaptionFile, CaptionSizes, caption_key, draw_captions, key_of};
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
 pub use compose::formats::{Format, GIF_SHORT};

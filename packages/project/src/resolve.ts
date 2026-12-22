@@ -3,13 +3,14 @@ import { isKeyed, type Keyed } from './keys.js'
 import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type Chroma, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Shape, type Transform } from './schema.js'
 import { cutPage, footage, footageFrame, isCutKind, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
+import { saidWords, type SaidWord } from './caption-words.js'
 import { mixStep, toneOf, type DuckRef, type MixStep, type Tone } from './sound.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
   | { scene: string; props: Record<string, unknown>; inSec: number; /** The scene's length in frames (its useScene().durationInFrames): the item's in point plus its duration. */ durationFrames?: number }
   /** `look`: the line's own over its track's, absent when neither has one (drawn as captions always were). */
-  | { text: string; style: string; look?: CaptionLook }
+  | { text: string; style: string; look?: CaptionLook; /** With a look that shows which word is said (caption-words.ts). */ words?: SaidWord[] }
   /** A blur item: what is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels. */
   | { region: BlurRegion; effect: 'blur' | 'pixelate'; strength: number }
   /** An adjustment clip: its picture is everything beneath it, whole. */
@@ -257,7 +258,8 @@ export function resolveTimeline(
             break
           case 'caption': {
             const look = lookOf(track, item)
-            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style, ...(look ? { look } : {}) }, transform: IDENTITY, volumeDb: 0 }, key })
+            const words = saidWords(look, item.words, s)
+            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style, ...(look ? { look } : {}), ...(words ? { words } : {}) }, transform: IDENTITY, volumeDb: 0 }, key })
             break
           }
           case 'blur':

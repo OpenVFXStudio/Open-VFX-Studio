@@ -40,6 +40,7 @@ fn caption(id: &str, start: i64, end: i64, text: &str, look: Option<CaptionLook>
             text: text.into(),
             style: "default".into(),
             look,
+            words: None,
         },
         transform: DEFAULT_TRANSFORM,
         volume_db: Keyed::Num(0.0),
@@ -125,6 +126,8 @@ fn a_caption_with_a_look_is_laid_on_and_one_without_is_written_as_before() {
         file: Some("C:/x/두 번째.png".into()),
         x: 200,
         y: 600,
+        area: None,
+        sheet: None,
     };
     let files = HashMap::from([(caption_key("two", &look), file)]);
     let g = build_graph(&layers, &opts(1280.0, 720.0, files)).unwrap();

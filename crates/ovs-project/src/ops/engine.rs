@@ -3,9 +3,10 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::types::*;
+use crate::caption_words::{retext, shift_words, split_words};
 use crate::error::{OpError, codes};
 use crate::ids::new_id;
 use crate::refit;
@@ -263,6 +264,20 @@ fn split_pieces(seq: &Sequence, item: &Item, at: i64, right_id: &str) -> (Item, 
         }
         (Item::Caption(l), Item::Caption(r)) => {
             l.duration = at - l.start;
+            // Each word goes to the piece it is said in, and the text with it; a cut beside all of them leaves both the
+            // whole text.
+            if let Some(words) = l.words.take() {
+                match split_words(&words, at - l.start) {
+                    Some((a, b)) => {
+                        (l.text, l.words) = (a.0, Some(a.1));
+                        (r.text, r.words) = (b.0, Some(b.1));
+                    }
+                    None => {
+                        r.words = Some(shift_words(&words, l.start - at));
+                        l.words = Some(words);
+                    }
+                }
+            }
             (r.start, r.duration) = (at, end - at);
         }
         (Item::Blur(l), Item::Blur(r)) => {
@@ -1643,7 +1658,10 @@ impl Ctx<'_> {
                 Item::Scene(c) => {
                     (c.r#in, c.start, c.duration) = ((c.r#in + (to - c.start)).max(0), to, end - to)
                 }
-                Item::Caption(c) => (c.start, c.duration) = (to, end - to),
+                Item::Caption(c) => {
+                    c.words = c.words.as_deref().map(|w| shift_words(w, c.start - to));
+                    (c.start, c.duration) = (to, end - to);
+                }
                 Item::Blur(c) => (c.start, c.duration) = (to, end - to),
                 Item::Adjustment(c) => {
                     c.set_in(c.r#in.unwrap_or(0) + (to - c.start));
@@ -1800,7 +1818,7 @@ impl Ctx<'_> {
                 "fadeIn",
                 "fadeOut",
             ],
-            Item::Caption(_) => &["text", "style", "look"],
+            Item::Caption(_) => &["text", "style", "look", "words"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
             Item::Adjustment(_) => &["color", "effects", "shapes"],
@@ -1886,6 +1904,7 @@ impl Ctx<'_> {
                     || k == "chroma"
                     || k == "shapes"
                     || k == "look"
+                    || k == "words"
                     || k == "linkedTo"
                     || k == "link"
                     || EDGE_FIELDS.contains(&k.as_str())
@@ -1897,6 +1916,16 @@ impl Ctx<'_> {
             } else {
                 next.insert(k.clone(), v.clone());
             }
+        }
+        if let Item::Caption(old) = &item
+            && let (Some(words), Some(text)) =
+                (&old.words, patch.get("text").and_then(Value::as_str))
+            && !patch.contains_key("words")
+        {
+            match retext(words, text, old.duration) {
+                Some(w) => next.insert("words".into(), json!(w)),
+                None => next.remove("words"),
+            };
         }
         if let Item::Clip(old) = &item {
             // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`), ended at the next

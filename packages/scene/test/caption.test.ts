@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { JSDOM } from 'jsdom'
 import { CAPTION_DEFAULTS, captionSize, drawCaption, shownLook } from '../src/caption'
+import { drawPlain } from '../src/caption-plain'
 
 const frame = { width: 1920, height: 1080 }
 function drawn(text: string, look = {}, size = frame) {
@@ -54,6 +55,41 @@ describe('a caption with a look', () => {
     expect(drawn('a', { background: '#101010' }).box.style.backgroundColor).toBe('rgba(16, 16, 16, 0.7)')
     expect(drawn('a', { background: '#101010', backgroundOpacity: 25 }).box.style.backgroundColor).toBe('rgba(16, 16, 16, 0.25)')
     expect(drawn('a', { background: '#101010', backgroundOpacity: 0 }).box.style.background).toBe('')
+  })
+
+  it('the word being said: another colour, a box behind it, and with reveal the words after it not there yet', () => {
+    const words = ['One', ' two,', '\nthree']
+    const said = (look: object, at: number) => {
+      const root = new JSDOM('<!doctype html><body><div id="r"></div></body>').window.document.getElementById('r')!
+      drawCaption(root, words.join(''), { outline: 0, ...look }, frame, { words, at })
+      return { root, spans: [...root.querySelectorAll('span')] }
+    }
+    const { root, spans } = said({ spoken: 'color' }, 1)
+    expect(root.textContent).toBe('One two,\nthree')
+    expect(spans.map((s) => [s.textContent, s.style.color, s.style.visibility])).toEqual([['One', '', ''], ['two,', 'rgb(255, 225, 74)', ''], ['three', '', '']])
+    expect(said({ spoken: 'color', spokenColor: '#00ff00' }, 0).spans[0]!.style.color).toBe('rgb(0, 255, 0)')
+    expect(said({ spoken: 'color' }, -1).spans.every((s) => !s.style.color)).toBe(true)
+    expect(said({ spoken: 'color', reveal: true }, 0).spans.map((s) => s.style.visibility)).toEqual(['', 'hidden', 'hidden'])
+    expect(said({ reveal: true }, 1).spans.map((s) => s.style.visibility + s.style.color)).toEqual(['', '', 'hidden'])
+    // The outline is under all the letters, not over the word before.
+    const outlined = said({ spoken: 'color', outline: 4 }, 1)
+    expect(outlined.spans).toHaveLength(6)
+    expect(outlined.spans[1]!.style.color).toBe('')
+    expect(outlined.spans[4]!.style.color).toBe('rgb(255, 225, 74)')
+  })
+
+  it('without a look: the plain letters of older projects on their own lines, and wrapped when they are wider than the picture', () => {
+    const root = new JSDOM('<!doctype html><body><div id="r"></div></body>').window.document.getElementById('r')!
+    const wide = (px: number) => Object.defineProperty(root.ownerDocument.defaultView!.HTMLElement.prototype, 'offsetWidth', { value: px, configurable: true })
+    expect(drawPlain(root, 'a line\nanother', frame)).toBe(false)
+    const words = root.firstElementChild as HTMLElement
+    expect([words.style.whiteSpace, words.style.fontSize, words.style.fontWeight]).toEqual(['pre', '56px', '400'])
+    wide(1921)
+    expect(drawPlain(root, 'far too long', frame)).toBe(true)
+    expect(root.style.width).toBe('1728px')
+    // Its last line 12 % above the bottom.
+    expect(root.style.bottom).toBe('129px')
+    expect((root.firstElementChild!.firstElementChild as HTMLElement).style.whiteSpace).toBe('pre-wrap')
   })
 
   it('draws again in place: the second drawing leaves nothing of the first', () => {

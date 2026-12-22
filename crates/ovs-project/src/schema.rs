@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::caption_look::CaptionLook;
+use crate::caption_words::{CaptionWord, words_issue};
 use crate::cuts::Transition;
 use crate::error::SchemaError;
 use crate::grade::{CURVE_POINTS_MAX, CurvePoint, WHEEL_KEYS, is_lut_path};
@@ -1225,6 +1226,9 @@ fn default_style() -> String {
     "default".to_string()
 }
 
+/// More words than this are no caption.
+const WORDS_MAX: usize = 5000;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptionItem {
@@ -1245,6 +1249,13 @@ pub struct CaptionItem {
         deserialize_with = "present"
     )]
     pub look: Option<CaptionLook>,
+    /// Its words with their times ([`crate::caption_words`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub words: Option<Vec<CaptionWord>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1595,6 +1606,22 @@ impl Schema for Item {
                 is.min(c.duration, 1, &join(path, "duration"));
                 if let Some(l) = &c.look {
                     l.check(is, &join(path, "look"));
+                }
+                if let Some(w) = &c.words {
+                    let p = join(path, "words");
+                    is.check(
+                        !w.is_empty(),
+                        &p,
+                        "Array must contain at least 1 element(s)",
+                    );
+                    is.check(
+                        w.len() <= WORDS_MAX,
+                        &p,
+                        &format!("Array must contain at most {WORDS_MAX} element(s)"),
+                    );
+                    if let Some(why) = words_issue(w, &c.text) {
+                        is.check(false, &p, why);
+                    }
                 }
             }
             Item::Sequence(s) => is.check(
@@ -2275,7 +2302,7 @@ fn pro_item(it: &Item) -> bool {
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(Color::has_grade))
         || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.shapes.is_some())
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
-        || matches!(it, Item::Caption(c) if c.look.is_some())
+        || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some())
         // A curve with handles, wherever the item keeps its keys.
         || serde_json::to_string(it).is_ok_and(|s| s.contains(r#""ease":"bezier""#))
 }

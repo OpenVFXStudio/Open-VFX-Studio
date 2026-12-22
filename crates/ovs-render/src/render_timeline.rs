@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::captions::{CaptionFile, caption_key};
+use crate::captions::{CaptionFile, key_of};
 use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_code};
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph_on, effect_use, input_args,
@@ -1417,20 +1417,37 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         }
         result?;
     }
-    // 1a. The captions with a look, each drawn once (cached by draw_captions).
+    // 1a. The captions with a look, each drawn once (cached by draw_captions), and those at the same time clear of each
+    // other, by where they are in the whole timeline, so none jumps at a chunk's border.
+    let caption_sizes = crate::captions::CaptionSizes {
+        width: project_w as u32,
+        height: project_h as u32,
+        out_width: preset.width,
+        out_height: preset.height,
+    };
+    for c in &mut plan.chunks {
+        if crate::caption_plain::wrap_plain(&mut c.video, caption_sizes) {
+            // Not the chunk an earlier render kept, whose captions ran off the picture.
+            c.video_key.0.push_str("wrapped");
+        }
+    }
+    let stack = {
+        let (s, q) = (state.clone(), seq_id.clone());
+        blocking(move || crate::caption_stack::CaptionStack::of(&s, &q, caption_sizes)).await??
+    };
     let caption_files = crate::captions::draw_captions(
-        plan.chunks.iter().flat_map(|c| &c.video),
+        (plan.chunks.iter().flat_map(|c| &c.video))
+            .chain(stack.needed(plan.chunks.iter().flat_map(|c| &c.video))),
         &project_dir,
-        crate::captions::CaptionSizes {
-            width: project_w as u32,
-            height: project_h as u32,
-            out_width: preset.width,
-            out_height: preset.height,
-        },
+        caption_sizes,
         &runtime_js,
         &cancel,
     )
     .await?;
+    let shifts = stack.shifts(&caption_files);
+    let moved: Vec<Vec<i64>> = (plan.chunks.iter_mut())
+        .map(|c| shifts.apply(&mut c.video))
+        .collect();
     prog.emit(1.0, RenderStage::Scenes);
 
     // 1b. Speed media (before the chunks, which read it).
@@ -1612,18 +1629,16 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         let captions_used: Vec<&CaptionFile> = c
             .video
             .iter()
-            .filter_map(|l| match &l.source {
-                LayerSource::Text {
-                    text,
-                    look: Some(look),
-                    ..
-                } => caption_files.get(&caption_key(text, look)),
-                _ => None,
-            })
+            .filter_map(|l| caption_files.get(&key_of(&l.source)?))
             .collect();
         let captions_s = serde_json::to_string(&captions_used).unwrap_or_default();
         if !captions_used.is_empty() {
             parts.push(&captions_s);
+        }
+        // And how far they were moved for each other.
+        let moved_s = format!("captions moved {:?}", moved[i as usize]);
+        if !moved[i as usize].is_empty() {
+            parts.push(&moved_s);
         }
         let h = hash(&parts);
         let file = dir.join(chunk_name(i));

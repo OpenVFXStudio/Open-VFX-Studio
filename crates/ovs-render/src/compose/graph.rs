@@ -16,7 +16,9 @@ use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::shapes::{MaskFile, shapes_at};
 use super::transition;
 use super::values::{FrameValues, values_at};
-use crate::captions::{CaptionFile, caption_key};
+use crate::caption_sheet;
+use crate::caption_stack::shift_of;
+use crate::captions::{CaptionFile, key_of};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
 use crate::speed_media::frame_pts;
@@ -91,7 +93,7 @@ pub struct GraphOptions {
     /// ([`super::grade::lut_files`]).
     #[serde(default)]
     pub lut_files: HashMap<String, String>,
-    /// The captions with a look, drawn, by [`caption_key`] (`crate::captions`). A caption without a look is written
+    /// The captions with a look, drawn, by [`key_of`] (`crate::captions`). A caption without a look is written
     /// here as text, as it always was.
     #[serde(default)]
     pub caption_files: HashMap<String, CaptionFile>,
@@ -282,7 +284,7 @@ fn even(n: f64) -> f64 {
     js_round(n).max(2.0)
 }
 
-fn default_font() -> String {
+pub(crate) fn default_font() -> String {
     match std::env::var("OVS_FONT") {
         Ok(f) if !f.is_empty() => f,
         _ => "C:/Windows/Fonts/malgun.ttf".to_string(),
@@ -878,32 +880,54 @@ pub fn build_graph_on(
             if !want_v {
                 continue;
             }
-            let LayerSource::Text { text, look, .. } = &l.source else {
+            let LayerSource::Text { text, words, .. } = &l.source else {
                 continue;
             };
-            if let Some(look) = look {
-                let drawn = o.caption_files.get(&caption_key(text, look));
+            let k = h / o.project_height.unwrap_or(h);
+            // Moved to stand clear of the captions shown with it (`crate::caption_stack`).
+            let shift = shift_of(l, kx.min(k));
+            if let Some(key) = key_of(&l.source) {
+                let drawn = o.caption_files.get(&key);
                 let drawn = drawn.ok_or_else(|| GraphError::MissingCaptionFile {
                     item: l.item_id.clone(),
                 })?;
                 // Nothing but spaces: nothing to see.
                 let Some(file) = &drawn.file else { continue };
+                let (x, y) = (drawn.x, drawn.y + shift);
+                if let (Some(sheet), Some(words)) = (&drawn.sheet, words) {
+                    let at: Vec<i64> = words.iter().map(|w| w.at - range.start).collect();
+                    for s in caption_sheet::shown(sheet, &at, start, end, &fps_s) {
+                        let file = s.file.checked_sub(1).map_or(file, |i| &sheet.more[i]);
+                        let idx = inputs.len();
+                        inputs.push(vec!["-i".into(), file.clone()]);
+                        parts.push(format!("[{idx}:v]format=rgba,{}[l{idx}]", s.filter));
+                        parts.push(format!(
+                            "[v{vi}][l{idx}]overlay=x={x}:y={y}:eof_action=repeat{threads}:enable='between(n,{},{})'[v{}]",
+                            s.from,
+                            s.to,
+                            vi + 1
+                        ));
+                        vi += 1;
+                    }
+                    continue;
+                }
                 let idx = inputs.len();
                 inputs.push(vec!["-i".into(), file.clone()]);
                 // One picture, held for as long as the caption shows.
                 parts.push(format!("[{idx}:v]format=rgba[l{idx}]"));
                 parts.push(format!(
-                    "[v{vi}][l{idx}]overlay=x={}:y={}:eof_action=repeat{threads}:{enable}[v{}]",
-                    drawn.x,
-                    drawn.y,
+                    "[v{vi}][l{idx}]overlay=x={x}:y={y}:eof_action=repeat{threads}:{enable}[v{}]",
                     vi + 1
                 ));
                 vi += 1;
                 continue;
             }
-            let k = h / o.project_height.unwrap_or(h);
+            let moved = match shift {
+                0 => String::new(),
+                s => format!("{s:+}"),
+            };
             parts.push(format!(
-                "[v{vi}]drawtext=fontfile={font}:text={}:expansion=none:fontsize={}:fontcolor=white:borderw={}:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':{enable}[v{}]",
+                "[v{vi}]drawtext=fontfile={font}:text={}:expansion=none:fontsize={}:fontcolor=white:borderw={}:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h{moved}':{enable}[v{}]",
                 escape_filter_text(text),
                 js_num(js_round(56.0 * k)),
                 js_num(js_round(4.0 * k).max(1.0)),

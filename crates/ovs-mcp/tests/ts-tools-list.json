@@ -589,7 +589,7 @@
     },
     {
       "name": "set_captions",
-      "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
+      "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -698,6 +698,25 @@
                             "center",
                             "right"
                           ]
+                        },
+                        "spoken": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "color",
+                            "box",
+                            "size"
+                          ],
+                          "description": "How the word being said stands out (needs the words' times): in another colour, in a box, or bigger. Default none"
+                        },
+                        "spokenColor": {
+                          "type": "string",
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "description": "Of the word being said, or of its box"
+                        },
+                        "reveal": {
+                          "type": "boolean",
+                          "description": "Each word appears when it is said"
                         }
                       },
                       "additionalProperties": false
@@ -707,6 +726,47 @@
                     }
                   ],
                   "description": "This line only"
+                },
+                "words": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "startSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "endSec": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "startSec",
+                          "endSec"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "even"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "When each word is said, in seconds of the video, in order; even: the line's time shared out by the length of the words; null takes the times off. Left out, a new text keeps the times of the words that stay"
                 },
                 "delete": {
                   "type": "boolean"
@@ -796,6 +856,25 @@
                       "center",
                       "right"
                     ]
+                  },
+                  "spoken": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "color",
+                      "box",
+                      "size"
+                    ],
+                    "description": "How the word being said stands out (needs the words' times): in another colour, in a box, or bigger. Default none"
+                  },
+                  "spokenColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "description": "Of the word being said, or of its box"
+                  },
+                  "reveal": {
+                    "type": "boolean",
+                    "description": "Each word appears when it is said"
                   }
                 },
                 "additionalProperties": false
@@ -4892,6 +4971,11 @@
             "minimum": 1,
             "maximum": 4,
             "description": "How many to make at once, each with its own seed (default 1; the first keeps a seed given in inputs). For a model with a seed input; not with look, nor in run_chain."
+          },
+          "wordsOf": {
+            "type": "string",
+            "minLength": 1,
+            "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay."
           },
           "addons": {
             "type": "array",

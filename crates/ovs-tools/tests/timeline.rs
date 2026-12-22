@@ -684,6 +684,10 @@ async fn add_caption_makes_a_track_when_there_is_none_to_use() {
         (&json!("C2"), &json!("Captions 2"))
     );
     assert_eq!(w.seq()["tracks"][1]["items"][0]["text"], "hi");
+    // As the studio's own: drawn alike in the preview and the export.
+    assert_eq!(w.seq()["tracks"][1]["look"], json!({}));
+    ok(&agent(), &w, "add_track", json!({"kind": "caption"})).await;
+    assert_eq!(w.seq()["tracks"][2]["look"], json!({}));
 }
 
 #[tokio::test]
@@ -1742,6 +1746,47 @@ async fn set_captions_starts_an_empty_track_and_a_new_one_with_a_look() {
     .await;
     assert_eq!(w.seq()["tracks"][0]["look"], json!({"size": 80}));
     assert_eq!(r["track"], w.seq()["tracks"][0]["id"]);
+}
+
+#[tokio::test]
+async fn set_captions_gives_words_their_times() {
+    let (w, s) = (lines(), agent());
+    let said = |w: &World, i: usize| -> Vec<Value> {
+        let words = w.seq()["tracks"][0]["items"][i]["words"].clone();
+        let short = |w: &Value| json!([w["text"], w["start"], w["end"]]);
+        words.as_array().unwrap().iter().map(short).collect()
+    };
+    // In seconds of the video, written as they were heard; and nobody's, shared out.
+    let a = json!({"look": {"spoken": "color"}, "lines": [
+        {"item": "a", "text": "Hi there.", "words": [{"text": "hi", "startSec": 0, "endSec": 0.2}, {"text": "there", "startSec": 0.4, "endSec": 0.8}]},
+        {"text": "one two", "startSec": 5, "endSec": 6, "words": "even"},
+    ]});
+    ok(&s, &w, "set_captions", a).await;
+    assert_eq!(
+        said(&w, 0),
+        [json!(["Hi", 0, 6]), json!([" there.", 12, 24])]
+    );
+    assert_eq!(
+        said(&w, 3),
+        [json!(["one", 0, 15]), json!([" two", 15, 30])]
+    );
+    // A new start with the end where it was: they stay where they are said. A new text: those that stay keep theirs.
+    let a = json!({"lines": [{"item": "a", "startSec": 0.1, "endSec": 1, "text": "Hey there."}]});
+    ok(&s, &w, "set_captions", a).await;
+    assert_eq!(
+        said(&w, 0),
+        [json!(["Hey", -3, 3]), json!([" there.", 9, 21])]
+    );
+    let a = json!({"lines": [{"item": "a", "words": null}]});
+    ok(&s, &w, "set_captions", a).await;
+    assert!(w.seq()["tracks"][0]["items"][0].get("words").is_none());
+    let back =
+        json!({"lines": [{"item": "b", "words": [{"text": "x", "startSec": 2, "endSec": 1}]}]});
+    assert!(
+        refused(&s, &w, "set_captions", back)
+            .await
+            .contains("order")
+    );
 }
 
 #[tokio::test]

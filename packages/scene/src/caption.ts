@@ -2,6 +2,8 @@
 // (caption-runtime-entry.ts, crates/ovs-render/src/captions.rs) share, so both break the lines and place the words alike.
 // It draws in project pixels; the preview scales the whole, the render sets the page's scale.
 
+import { drawSpoken, spokenReach, type Spoken } from './caption-spoken'
+
 /** The fields of `CaptionLookSchema` (@ovs/project), written out here: this package does not import that one. */
 export type Look = {
   font?: string | undefined
@@ -18,6 +20,9 @@ export type Look = {
   dy?: number | undefined
   width?: number | undefined
   align?: 'left' | 'center' | 'right' | undefined
+  spoken?: 'none' | 'color' | 'box' | 'size' | undefined
+  spokenColor?: string | undefined
+  reveal?: boolean | undefined
 }
 type Frame = { width: number; height: number }
 
@@ -38,6 +43,10 @@ export const CAPTION_DEFAULTS = {
   dy: 0,
   width: 80,
   align: 'center',
+  spoken: 'none',
+  /** Its own for each way (caption-spoken.ts). */
+  spokenColor: '',
+  reveal: false,
 } as const
 
 /** The size words get in a frame when none is set: the same share of its shorter side. */
@@ -56,9 +65,10 @@ const rgba = (hex: string, percent: number): string => `rgba(${[1, 3, 5].map((i)
 
 /**
  * Draws `text` with `look` into `root`, which becomes the band the words stand in (a child of something as large as the
- * frame, in project pixels). Drawing again replaces what was there.
+ * frame, in project pixels). Drawing again replaces what was there. `spoken`: which of its words is being said, for a look
+ * that shows it.
  */
-export function drawCaption(root: HTMLElement, text: string, look: Look, frame: Frame): void {
+export function drawCaption(root: HTMLElement, text: string, look: Look, frame: Frame, spoken?: Spoken): void {
   const doc = root.ownerDocument
   const l = shownLook(look, frame)
   const wide = Math.round((frame.width * l.width) / 100)
@@ -107,7 +117,8 @@ export function drawCaption(root: HTMLElement, text: string, look: Look, frame: 
   if (l.shadow) words.style.textShadow = `0 ${Math.round(l.size * 0.05)}px ${Math.round(l.size * 0.16)}px rgba(0, 0, 0, 0.75)`
   box.append(words)
   root.replaceChildren(box)
-  fit(words)
+  if (spoken) drawSpoken(words, spoken, l, fit)
+  else fit(words)
 }
 
 /** Text that wraps is as wide as it may be, not as its longest line: the box is drawn around the lines. */
@@ -132,9 +143,25 @@ export function captionBounds(root: HTMLElement, look: Look, frame: Frame, scale
   const l = shownLook(look, frame)
   if (!root.textContent?.trim()) return null
   const r = (root.firstElementChild as HTMLElement).getBoundingClientRect()
-  const around = l.outline + (l.shadow ? Math.round(l.size * 0.4) : 0) + 4
+  const around = l.outline + (l.shadow ? Math.round(l.size * 0.4) : 0) + 4 + spokenReach(root, l, 1)
   const down = (v: number) => Math.max(0, 2 * Math.floor(((v - around) * scale) / 2))
   const up = (v: number, max: number) => Math.min(Math.round(max * scale), 2 * Math.ceil(((v + around) * scale) / 2))
   const [x, y, right, bottom] = [down(r.left), down(r.top), up(r.right, frame.width), up(r.bottom, frame.height)]
   return right > x && bottom > y ? { x, y, w: right - x, h: bottom - y } : null
+}
+
+/**
+ * Where the letters of a drawn caption are in the frame, in whole project pixels: what other captions at the same time keep
+ * clear of (`stackShifts`, @ovs/project). The empty strip above and below the letters is left out, so two lines whose letters
+ * do not touch are no overlap. Drawn at its own size, not on a scaled stage. Null: nothing to see.
+ */
+export function captionBox(root: HTMLElement, look: Look, frame: Frame): { x: number; y: number; w: number; h: number } | null {
+  if (!root.textContent?.trim() || !root.parentElement) return null
+  const l = shownLook(look, frame)
+  const boxed = l.background !== '' && l.backgroundOpacity > 0
+  const strip = boxed ? 0 : Math.max(0, Math.round(l.size * 0.16) - l.outline)
+  const [r, page] = [(root.firstElementChild as HTMLElement).getBoundingClientRect(), root.parentElement.getBoundingClientRect()]
+  const [x, y] = [Math.round(r.left - page.left), Math.round(r.top - page.top) + strip]
+  const [w, h] = [Math.round(r.width), Math.round(r.height) - 2 * strip]
+  return w > 0 && h > 0 ? { x, y, w, h } : null
 }

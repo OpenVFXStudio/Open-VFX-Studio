@@ -1,0 +1,73 @@
+[
+  {
+    "name": "two at the bottom at once: the second track goes over the first",
+    "height": 1000,
+    "lines": [
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 850, "w": 800, "h": 60 } },
+      { "start": 50, "end": 150, "place": "bottom", "fixed": false, "box": { "x": 200, "y": 850, "w": 600, "h": 60 } }
+    ],
+    "shifts": [0, -68]
+  },
+  {
+    "name": "one place for as long as it shows: over the taller of the two it meets",
+    "height": 1000,
+    "lines": [
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 850, "w": 800, "h": 60 } },
+      { "start": 100, "end": 200, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 780, "w": 800, "h": 130 } },
+      { "start": 50, "end": 150, "place": "bottom", "fixed": false, "box": { "x": 200, "y": 850, "w": 600, "h": 60 } }
+    ],
+    "shifts": [0, 0, -138]
+  },
+  {
+    "name": "one after the other, and side by side: nothing moves",
+    "height": 1000,
+    "lines": [
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 0, "y": 850, "w": 400, "h": 60 } },
+      { "start": 100, "end": 200, "place": "bottom", "fixed": false, "box": { "x": 0, "y": 850, "w": 400, "h": 60 } },
+      { "start": 0, "end": 200, "place": "bottom", "fixed": false, "box": { "x": 400, "y": 850, "w": 400, "h": 60 } }
+    ],
+    "shifts": [0, 0, 0]
+  },
+  {
+    "name": "at the top and in the middle they go down",
+    "height": 1000,
+    "lines": [
+      { "start": 0, "end": 100, "place": "top", "fixed": false, "box": { "x": 100, "y": 90, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "middle", "fixed": false, "box": { "x": 100, "y": 470, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "top", "fixed": false, "box": { "x": 100, "y": 90, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "middle", "fixed": false, "box": { "x": 100, "y": 470, "w": 800, "h": 60 } }
+    ],
+    "shifts": [0, 0, 68, 68]
+  },
+  {
+    "name": "one put by hand stays, whichever track it is on, and the other steps around it",
+    "height": 1000,
+    "lines": [
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 850, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": true, "box": { "x": 100, "y": 840, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": true, "box": { "x": 100, "y": 820, "w": 800, "h": 60 } }
+    ],
+    "shifts": [-98, 0, 0]
+  },
+  {
+    "name": "no room on its way: the other way, and else inside the frame",
+    "height": 300,
+    "lines": [
+      { "start": 0, "end": 100, "place": "bottom", "fixed": true, "box": { "x": 0, "y": 20, "w": 400, "h": 120 } },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 0, "y": 100, "w": 400, "h": 100 } },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 0, "y": 100, "w": 400, "h": 100 } }
+    ],
+    "shifts": [0, 42, -100]
+  },
+  {
+    "name": "three tracks, and one line with nothing to see",
+    "height": 1000,
+    "lines": [
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 850, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": null },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 850, "w": 800, "h": 60 } },
+      { "start": 0, "end": 100, "place": "bottom", "fixed": false, "box": { "x": 100, "y": 850, "w": 800, "h": 60 } }
+    ],
+    "shifts": [0, 0, -68, -136]
+  }
+]

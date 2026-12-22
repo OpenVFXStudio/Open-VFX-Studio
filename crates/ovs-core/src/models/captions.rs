@@ -7,8 +7,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use ovs_project::caption_words::{shift_words, words_issue};
 use ovs_project::timemap::TimeMap;
-use ovs_project::{ClipItem, Item, Sequence};
+use ovs_project::{CaptionWord, ClipItem, Item, Sequence};
 use serde_json::{Value, json};
 
 use super::generate::{Request, pin_ops};
@@ -130,10 +131,12 @@ impl Shown {
 }
 
 /// A line where it is said on the timeline (frames), and the part of the timeline its clip plays, where it is shown.
-struct Said {
+pub(super) struct Said {
     start: i64,
     end: i64,
     text: String,
+    /// Its words where they are said (timeline frames), when the model gave their times.
+    pub(super) words: Option<Vec<CaptionWord>>,
     from: i64,
     until: i64,
 }
@@ -144,8 +147,37 @@ struct Piece<'a> {
     /// Where the first of its clips starts.
     from: i64,
     words: Range<usize>,
+    /// When each of the line's words is said, of those it plays.
+    times: Vec<Option<(i64, i64)>>,
     start: i64,
     end: i64,
+}
+
+/// The words of a line as a caption keeps them: in order, together its text exactly. None where they are not.
+fn timed(words: &[Word], times: &[Option<(i64, i64)>], text: &str) -> Option<Vec<CaptionWord>> {
+    let mut out: Vec<CaptionWord> = Vec::new();
+    for (w, time) in words.iter().zip(times) {
+        let (start, end) = (*time)?;
+        let text = if out.is_empty() {
+            w.text.trim_start()
+        } else {
+            &w.text
+        };
+        if !text.is_empty() {
+            let start = out.last().map_or(start, |l| start.max(l.start));
+            let (text, end) = (text.to_string(), end.max(start));
+            out.push(CaptionWord { text, start, end });
+        }
+    }
+    // The spaces after the last one.
+    while let Some(l) = out.last_mut() {
+        l.text.truncate(l.text.trim_end().len());
+        if !l.text.is_empty() {
+            break;
+        }
+        out.pop();
+    }
+    (!out.is_empty() && words_issue(&out, text).is_none()).then_some(out)
 }
 
 /// Where `clips` play each line. A line is cut between its words where a clip
@@ -172,10 +204,16 @@ fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<Said> {
                 continue;
             };
             let last = line.words.iter().rposition(plays).unwrap_or(first);
+            let time = |(i, w): (usize, &Word)| {
+                (first..=last)
+                    .contains(&i)
+                    .then(|| (clip.at(frame(w.start)), clip.at(frame(w.end))))
+            };
             let piece = Piece {
                 clip,
                 from: clip.start,
                 words: first..last + 1,
+                times: line.words.iter().enumerate().map(time).collect(),
                 start: clip.at(frame(line.words[first].start)),
                 end: clip.at(frame(line.words[last].end)),
             };
@@ -187,6 +225,9 @@ fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<Said> {
                 {
                     p.words =
                         p.words.start.min(piece.words.start)..p.words.end.max(piece.words.end);
+                    for (have, more) in p.times.iter_mut().zip(piece.times) {
+                        *have = have.or(more);
+                    }
                     if piece.end > p.end {
                         (p.end, p.clip) = (piece.end, piece.clip);
                     }
@@ -194,23 +235,39 @@ fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<Said> {
                 _ => pieces.push(piece),
             }
         }
-        said.extend(pieces.into_iter().map(|p| Said {
-            start: p.start,
-            end: p.end,
-            text: text_of(&line.words[p.words]),
-            from: p.from,
-            until: p.clip.end(),
+        said.extend(pieces.into_iter().map(|p| {
+            let words = &line.words[p.words.clone()];
+            let text = text_of(words);
+            Said {
+                start: p.start,
+                end: p.end,
+                words: line
+                    .split
+                    .then(|| timed(words, &p.times[p.words], &text))
+                    .flatten(),
+                text,
+                from: p.from,
+                until: p.clip.end(),
+            }
         }));
     }
     said
 }
 
-/// The caption items to add for lines on the timeline: start, duration and text, in order, none over another. The lines
+/// A caption to add: its words count from its start.
+struct Placed {
+    start: i64,
+    len: i64,
+    text: String,
+    words: Option<Vec<CaptionWord>>,
+}
+
+/// The caption items to add for lines on the timeline, in order, none over another. The lines
 /// may come out of order, start together or have no length (whisper hears long audio in windows): every line is kept,
 /// and a line another cuts short stays long enough to read, the next one starting that much later. None runs past its
 /// clip's end (it would lengthen the video, or stand over the next clip): it starts earlier instead, and the lines
 /// before it make room.
-fn caption_lines(mut said: Vec<Said>, fps: f64) -> Vec<(i64, i64, String)> {
+fn caption_lines(mut said: Vec<Said>, fps: f64) -> Vec<Placed> {
     said.sort_by_key(|l| (l.start, l.end));
     // Each line, and how long it has to stay.
     let mut placed: Vec<(Said, i64)> = Vec::new();
@@ -230,18 +287,37 @@ fn caption_lines(mut said: Vec<Said>, fps: f64) -> Vec<(i64, i64, String)> {
         placed.push((line, stay));
     }
     // From the last back: each before the line after it, still within its clip.
-    let mut out: Vec<(i64, i64, String)> = Vec::new();
+    let mut out: Vec<Placed> = Vec::new();
     for (line, stay) in placed.into_iter().rev() {
-        let next = out.last().map_or(i64::MAX, |l| l.0);
+        let next = out.last().map_or(i64::MAX, |l| l.start);
         let end = line.end.min(next);
         let start = line.start.min(end - stay).max(line.from);
         match out.last_mut() {
             // Its clip has no frame left for it: it shares the next line's.
-            Some(l) if start >= end => l.2 = format!("{} {}", line.text, l.2),
-            _ => out.push((start, end - start, line.text)),
+            Some(l) if start >= end => {
+                l.text = format!("{} {}", line.text, l.text);
+                l.words = line.words.zip(l.words.take()).map(|(mut words, mut next)| {
+                    next[0].text.insert(0, ' ');
+                    let from = words[words.len() - 1].start;
+                    for w in &mut next {
+                        (w.start, w.end) = (w.start.max(from), w.end.max(from));
+                    }
+                    words.append(&mut next);
+                    words
+                });
+            }
+            _ => out.push(Placed {
+                start,
+                len: end - start,
+                text: line.text,
+                words: line.words,
+            }),
         }
     }
     out.reverse();
+    for l in &mut out {
+        l.words = l.words.as_deref().map(|w| shift_words(w, -l.start));
+    }
     out
 }
 
@@ -329,7 +405,14 @@ pub(super) fn place(
             "every clip of the file there plays backwards, and captions cannot follow that.",
         );
     }
-    let wanted = caption_lines(on_clips(&lines, &shown, fps), fps);
+    let said = on_clips(&lines, &shown, fps);
+    if let Some(track) = &req.words_of {
+        if clips.is_empty() {
+            return only_lines("the file is not on the main sequence.");
+        }
+        return super::caption_times::set(svc, req, &said, track);
+    }
+    let wanted = caption_lines(said, fps);
     if wanted.is_empty() {
         return only_lines(match backwards {
             0 => "the file's clips there play none of its words.",
@@ -340,9 +423,11 @@ pub(super) fn place(
     }
     // The first caption track in use where every line fits between what is already there, else a new one.
     let free = |t: &&ovs_project::Track| {
-        wanted
-            .iter()
-            .all(|(s, d, _)| t.items.iter().all(|i| s + d <= i.start() || *s >= i.end()))
+        wanted.iter().all(|l| {
+            t.items
+                .iter()
+                .all(|i| l.start + l.len <= i.start() || l.start >= i.end())
+        })
     };
     let usable = |t: &&ovs_project::Track| {
         t.kind == ovs_project::TrackKind::Caption && !t.locked && !t.muted
@@ -363,13 +448,16 @@ pub(super) fn place(
                 0 => "Captions".to_string(),
                 n => format!("Captions {}", n + 1),
             };
-            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id }));
+            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id, "patch": { "look": {} } }));
             id
         }
     };
-    for (start, duration, text) in &wanted {
-        ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track,
-            "item": { "type": "caption", "start": start, "duration": duration, "text": text, "style": "default" } }));
+    for l in &wanted {
+        let mut item = json!({ "type": "caption", "start": l.start, "duration": l.len, "text": l.text, "style": "default" });
+        if let Some(words) = &l.words {
+            item["words"] = json!(words);
+        }
+        ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track, "item": item }));
     }
     ops.extend(pin_ops(svc, req));
     let run = svc.open_run(req.run_id.as_deref());
@@ -396,8 +484,9 @@ pub(super) fn place(
 
 #[cfg(test)]
 mod tests {
-    use super::{Shown, caption_lines, heard_lines, on_clips};
-    use ovs_project::{ClipItem, Keyed};
+    use super::{Placed, Shown, caption_lines, heard_lines, on_clips};
+    use ovs_project::caption_words::words_issue;
+    use ovs_project::{CaptionWord, ClipItem, Keyed};
     use serde_json::{Value, json};
 
     fn clip(start: i64, from: i64, to: i64) -> ClipItem {
@@ -425,11 +514,80 @@ mod tests {
     }
 
     fn placed(segments: &Value, clips: &[ClipItem]) -> Vec<(i64, i64, String)> {
-        let shown: Vec<Shown> = clips.iter().filter_map(Shown::of).collect();
-        let got = caption_lines(on_clips(&heard_lines(segments), &shown, 30.0), 30.0);
+        let got = with_words(segments, clips).into_iter();
+        let got: Vec<_> = got.map(|l| (l.start, l.len, l.text)).collect();
         assert!(got.iter().all(|(s, d, _)| *s >= 0 && *d >= 1), "{got:?}");
         assert!(got.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0), "{got:?}");
         got
+    }
+
+    fn with_words(segments: &Value, clips: &[ClipItem]) -> Vec<Placed> {
+        let shown: Vec<Shown> = clips.iter().filter_map(Shown::of).collect();
+        let got = caption_lines(on_clips(&heard_lines(segments), &shown, 30.0), 30.0);
+        for l in &got {
+            let why = l.words.as_ref().and_then(|w| words_issue(w, &l.text));
+            assert_eq!(why, None, "{}", l.text);
+        }
+        got
+    }
+
+    /// The words of each line with the frames they start and end at, counted from the line's start.
+    fn times(segments: &Value, clips: &[ClipItem]) -> Vec<Vec<(String, i64, i64)>> {
+        let word = |w: CaptionWord| (w.text, w.start, w.end);
+        let line = |l: Placed| l.words.unwrap_or_default().into_iter().map(word).collect();
+        with_words(segments, clips).into_iter().map(line).collect()
+    }
+
+    #[test]
+    fn each_word_keeps_the_time_it_is_said_at() {
+        let w = |t: &str, a: i64, b: i64| (t.to_string(), a, b);
+        assert_eq!(
+            times(&segments(), &[clip(300, 0, 200)]),
+            [
+                vec![
+                    w("One", 0, 15),
+                    w(" two", 15, 30),
+                    w(" three", 45, 60),
+                    w(" four.", 60, 75)
+                ],
+                vec![w("Five", 0, 15), w(" six.", 15, 30)]
+            ]
+        );
+        // Each half of a line cut apart has its own; a cut nobody sees takes none; twice the speed, half the time.
+        assert_eq!(
+            times(&segments(), &[clip(0, 0, 50), clip(150, 50, 100)]),
+            [
+                vec![w("One", 0, 15), w(" two", 15, 30)],
+                vec![w("three", 0, 15), w(" four.", 15, 30)]
+            ]
+        );
+        assert_eq!(
+            times(&segments(), &[clip(0, 0, 50), clip(50, 50, 100)]),
+            [vec![
+                w("One", 0, 15),
+                w(" two", 15, 30),
+                w(" three", 45, 60),
+                w(" four.", 60, 75)
+            ]]
+        );
+        let fast = at_speed(clip(0, 0, 200), json!(2));
+        assert_eq!(
+            times(&segments(), &[fast])[1],
+            [w("Five", 0, 8), w(" six.", 8, 15)]
+        );
+        // No spaces of their own; and a model that gives none.
+        let ko = json!([{"start": 0.0, "end": 2.0, "text": "안녕 하세요", "words": [
+            {"start": 0.0, "end": 1.0, "text": "안녕"}, {"start": 1.0, "end": 2.0, "text": "하세요"}]}]);
+        assert_eq!(
+            times(&ko, &[clip(0, 0, 100)]),
+            [vec![w("안녕", 0, 30), w(" 하세요", 30, 60)]]
+        );
+        let none = json!([{"start": 0.0, "end": 2.0, "text": "Hi there"}]);
+        assert_eq!(times(&none, &[clip(0, 0, 100)]), [vec![]]);
+        // Lines that share a caption for want of frames keep the words of both.
+        let word = |t: &str| json!({"start": 0.01, "end": 0.01, "text": t, "words": [{"start": 0.01, "end": 0.01, "text": t}]});
+        let many = times(&json!([word("a"), word("b"), word("c")]), &[clip(10, 0, 2)]);
+        assert_eq!(many.iter().map(Vec::len).sum::<usize>(), 3, "{many:?}");
     }
 
     fn want(lines: &[(i64, i64, &str)]) -> Vec<(i64, i64, String)> {

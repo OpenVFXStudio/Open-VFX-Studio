@@ -23,6 +23,7 @@ import type { NewItem, Op } from './ops.js'
 import { DEFAULT_TRANSFORM, itemEnd, newId as randomId, type ClipItem, type Item, type Sequence, type Track } from './schema.js'
 import { DURATION_MAX, FRAME_LIMIT, clipSpeedMap, isReverse, keyTime, shownFrame, withShownRange } from './timemap.js'
 import { isKeyed } from './keys.js'
+import { cutWords, type CaptionWord } from './caption-words.js'
 
 /** `locked`: items on a locked track were left out. `noRoom`: the source, frame 0, one frame or the last track was
  *  reached. `collision`: another item is in the way. `drifted`: a partner of something that went (on a track that does not follow
@@ -56,8 +57,9 @@ type Cell = {
   named: boolean
   /** The ripple is made on it: it does not lead its partners. */
   edited: boolean
-  /** A caption: the frames a ripple is cutting out of it. */
+  /** A caption: the frames a ripple is cutting out of it, how many and which (as the sequence has them, the last first). */
   lost: number
+  cuts: [from: number, to: number][]
 }
 /** `ripples`: a ripple moves its items and is held up by them. `own`: the ripple is made on it. */
 type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; solo: boolean; ripples: boolean; own: boolean; cells: Cell[] }
@@ -105,7 +107,7 @@ class Board {
   ) {
     this.rows = seq.tracks.map((t) => {
       const row: Row = { id: t.id, kind: t.kind, locked: t.locked === true, muted: t.muted, solo: t.solo === true, ripples: !t.locked && t.ripple !== false, own: false, cells: [] }
-      row.cells = t.items.map((item) => ({ item, row, start: item.start, len: itemEnd(item) - item.start, to: item.start, named: false, edited: false, lost: 0 }))
+      row.cells = t.items.map((item) => ({ item, row, start: item.start, len: itemEnd(item) - item.start, to: item.start, named: false, edited: false, lost: 0, cuts: [] }))
       for (const c of row.cells) this.cells.set(c.item.id, c)
       return row
     })
@@ -197,7 +199,7 @@ class Board {
   add(row: Row, item: NewItem & { id: string }) {
     this.ops.push({ op: 'addItem', sequence: this.seq.id, track: row.id, item })
     const made = { ...item, version: 1 } as Item
-    const c: Cell = { item: made, row, start: item.start, len: itemEnd(made) - item.start, to: item.start, named: true, edited: false, lost: 0 }
+    const c: Cell = { item: made, row, start: item.start, len: itemEnd(made) - item.start, to: item.start, named: true, edited: false, lost: 0, cuts: [] }
     row.cells.splice(firstFrom(row, c.start), 0, c)
     this.cells.set(item.id, c)
   }
@@ -347,8 +349,17 @@ class Board {
     const len = Math.min(c.len - c.lost, next ? next.to - to : Infinity)
     if (len >= c.len) return
     if (len < CAPTION_MIN) this.remove(c)
-    else this.trim(c, 'end', c.start + len)
+    else {
+      this.trim(c, 'end', c.start + len)
+      const words = c.item.type === 'caption' ? c.item.words : undefined
+      if (words && c.cuts.length) this.words(c, c.cuts.reduce((w, [a, b]) => cutWords(w, Math.max(0, a - c.start), b - c.start), words))
+    }
     c.to = to
+  }
+
+  /** Gives a caption's words the times they have now. */
+  words(c: Cell, words: CaptionWord[]) {
+    this.ops.push({ op: 'setItem', ...this.name(c), patch: { words } })
   }
 
   /** Takes everything that starts at or after `from` along by `by` frames on the rows that ripple, and the markers and
@@ -421,6 +432,7 @@ class Board {
         const to = c.start + c.len >= end ? until - by : Math.min(until, end - by)
         c.to = Math.min(c.to, end - by)
         c.lost = c.len - (to - c.to)
+        c.cuts.push([end - by, end])
       }
     }
   }
@@ -1060,6 +1072,10 @@ export function rippleOn(seq: Sequence, target: Sequence): Plan {
   for (const m of b.marks) m.to = marks.get(m.id) ?? m.at
   b.settle(true)
   for (const c of [...b.cells.values()]) if (c.lost < 0) b.trim(c, 'end', c.start + c.len - c.lost)
+  for (const c of b.cells.values()) {
+    const i = items.get(c.item.id)
+    if (i?.type === 'caption' && i.words && c.item.type === 'caption' && JSON.stringify(i.words) !== JSON.stringify(c.item.words)) b.words(c, i.words)
+  }
   for (const row of b.rows)
     for (const { version: _version, ...i } of target.tracks.find((t) => t.id === row.id)?.items ?? []) if (i.type === 'caption' && !b.cells.has(i.id)) b.add(row, i)
   return b.plan()
