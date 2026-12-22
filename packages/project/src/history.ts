@@ -307,6 +307,7 @@ export class History {
         else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
         else if (op.op === 'setMaster') foreign.add(`master:${op.sequence}`)
         else if (op.op === 'setLoudness') foreign.add('loudness')
+        else if (op.op === 'setProject') for (const k of Object.keys(op.patch)) foreign.add(`project:${k}`)
         else if (op.op === 'setTrack' || op.op === 'setMarker' || op.op === 'setComment') {
           const id = op.op === 'setTrack' ? `track:${op.track}` : op.op === 'setMarker' ? `marker:${op.marker}` : `comment:${op.comment}`
           for (const k of Object.keys(op.patch)) {
@@ -357,6 +358,8 @@ export class History {
           return `technique:${op.technique}`
         case 'setStylePin':
           return `style:${op.style}`
+        case 'setProject':
+          return 'project'
         default:
           return op.op
       }
@@ -370,6 +373,7 @@ export class History {
         case 'setMaster':
         case 'setLoudness':
           return foreign.has(label(op))
+        case 'setProject':
         case 'setTrack':
         case 'setMarker':
         case 'setComment':

@@ -97,8 +97,8 @@ fn conformance_history_corpus() {
     files.sort();
     assert_eq!(
         files.len(),
-        4,
-        "expected undo-plan.json, non-item-guards.json, tracks.json and sound.json"
+        5,
+        "expected undo-plan, non-item-guards, tracks, sound and project-settings"
     );
     let mut failures = Vec::new();
     let mut total = 0;
