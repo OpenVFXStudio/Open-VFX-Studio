@@ -15,6 +15,8 @@ import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
 import { HUMAN } from '../src/store'
+import { addLinePlan } from '../src/words/addLine'
+import { joinLine, linesOf, replaceIn, retime, setText, splitLine } from '../src/words/lines'
 import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
 
 const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
@@ -45,6 +47,10 @@ const drag = (mode: 'move' | 'trim' | 'slip', id: string, o: object) => {
     { frames: 20, pointer: 20, track: i, points: [], within: 0, ripple: true, magnet: false, linking: true, ...src, ...o },
   ).ops
 }
+
+/** The same, with a second caption line after the first. */
+const two: Sequence = { ...seq, tracks: [v1, v2, a1, track('CC', 'caption', [{ ...cc, text: 'Hi there' }, { ...cc, id: 'c2', start: 120, duration: 30 }])] }
+const line = () => linesOf(two.tracks, null)[0]!
 
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
@@ -81,6 +87,14 @@ const BUILT: Record<string, () => Op[]> = {
   unlink: () => P.unlinkItems(seq, ['p']).ops,
   'a track fader': () => trackFaderOps('s', 'A1', { volumeDb: -6 }),
   'the master': () => masterOps('s', -3),
+  'a caption line': () => (addLinePlan(seq, null, 200, 30) as { ops: Op[] }).ops,
+  'a caption line on a new track': () => (addLinePlan({ ...seq, tracks: [v1, v2, a1] }, null, 200, 30) as { ops: Op[] }).ops,
+  'caption words': () => setText(two, line(), 'Hello').ops,
+  'caption times': () => retime(two, line(), 10, 60).ops,
+  'split a caption': () => splitLine(two, line(), 2, 'half')!.ops,
+  'join captions': () => joinLine(two, line()).ops,
+  'cut from the video': () => P.cutRanges({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', two]]) }, 's', [{ start: 20, end: 60 }]).ops,
+  'replace in captions': () => replaceIn(two, linesOf(two.tracks, null), { text: 'h', exact: false }, 'J').ops,
 }
 
 describe('what the studio sends', () => {
@@ -89,7 +103,7 @@ describe('what the studio sends', () => {
     expect(ops.length).toBeGreaterThan(0)
     expect(refused(ops)).toBeNull()
     const { project } = P.createProject('T')
-    const state = { project: { ...project, assets: { a: asset, m: sound }, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', { ...seq, tracks: build === BUILT['a clip across to a new sound track'] ? [v1, a1, seq.tracks[3]!] : seq.tracks }]]) }
+    const state = { project: { ...project, assets: { a: asset, m: sound }, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', { ...seq, tracks: build === BUILT['a clip across to a new sound track'] ? [v1, a1, seq.tracks[3]!] : two.tracks }]]) }
     const done = P.applyOps(state, ops, HUMAN, new Map())
     if (!done.ok) throw new Error(done.error.message)
     const kinds = done.state.sequences.get('s')!.tracks.map((t) => t.kind)

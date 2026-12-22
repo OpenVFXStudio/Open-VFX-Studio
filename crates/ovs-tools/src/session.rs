@@ -1576,6 +1576,8 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" => strict_keys(schema, args, &[]),
         "set_master" => strict_keys(schema, args, &[]),
+        "cut_range" => crate::schema::strict_items(schema, args, "ranges")
+            .and_then(|()| strict_keys(schema, args, &[])),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -2972,6 +2974,7 @@ impl ToolSession {
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,
+            "cut_range" => self.cut_range(c, a).await,
             "close_gap" => self.close_gap(c, a).await,
             "insert_gap" => self.insert_gap(c, a).await,
             "move_items" => self.move_items(c, a).await,

@@ -1477,3 +1477,64 @@ async fn markers_take_a_colour_change_and_go() {
     let t = refused(&s, &w, "delete_marker", json!({"marker": id})).await;
     assert!(t.starts_with("NotFound"), "{t}");
 }
+
+// Cutting by the words -------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn cut_range_takes_time_out_of_every_track_that_follows_cuts() {
+    let (w, s) = (cut(), agent());
+    let ranges = json!([{"startSec": 0.5, "endSec": 1.5}]);
+    let r = ok(&s, &w, "cut_range", json!({"ranges": ranges})).await;
+    assert_eq!(r["shorter"], json!(["a", "b", "s"]));
+    assert_eq!((&r["deleted"], &r["created"]), (&json!([]), &json!([])));
+    assert_eq!(r["closedSec"], 1.0);
+    assert!(r.get("stopped").is_none(), "{r}");
+    has(&r["note"], &["Music (A2)", "locked"]);
+    assert_eq!(
+        w.picture(),
+        [
+            "Picture: a@0+15 b@15+15 c@30+30",
+            "Voice: s@15+15",
+            "Captions: k@30+30",
+            "Titles: t@30+15",
+            "Music: x@0+50 y@50+70"
+        ]
+    );
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+}
+
+#[tokio::test]
+async fn cut_range_on_named_tracks_leaves_the_others_and_says_so() {
+    let (w, s) = (cut(), agent());
+    let ranges = json!([{"startSec": 0.2, "endSec": 0.4}, {"startSec": 2, "endSec": 3}]);
+    let a = json!({"ranges": ranges, "tracks": ["Picture", "A1"]});
+    let r = ok(&s, &w, "cut_range", a).await;
+    assert_eq!(r["deleted"], json!(["c"]));
+    assert_eq!(r["created"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_eq!(r["closedSec"], 1.2);
+    has(
+        &r["note"],
+        &["still running there", "Titles (V2)", "Captions (C1)"],
+    );
+    let p = w.picture();
+    assert!(p[0].starts_with("Picture: a@0+6 "), "{p:?}");
+    assert_eq!(p[1], "Voice: s@24+30");
+    assert_eq!(p[2], "Captions: k@60+30");
+}
+
+#[tokio::test]
+async fn cut_range_says_why_it_cut_nothing() {
+    let (w, s) = (cut(), agent());
+    let none = json!({"ranges": [{"startSec": 1, "endSec": 1}]});
+    assert!(refused(&s, &w, "cut_range", none).await.contains("endSec"));
+    let locked = json!({"ranges": [{"startSec": 0, "endSec": 1}], "tracks": ["Music"]});
+    let said = refused(&s, &w, "cut_range", locked).await;
+    assert!(said.contains("Music (A2) is locked"), "{said}");
+    let misspelt = json!({"ranges": [{"startSec": 0, "endSec": 1, "end": 2}]});
+    assert!(
+        refused(&s, &w, "cut_range", misspelt)
+            .await
+            .contains("'end'")
+    );
+    assert_eq!(w.edits().len(), 0);
+}

@@ -286,7 +286,7 @@ export function mergeHistory(h: History, entries: HistoryEntry[], runs: HistoryR
 }
 
 /** A section of the library (workspace/panels.tsx), by its id. */
-export type SideTab = 'media' | 'generate' | 'vfx' | 'edits' | 'history' | 'jobs' | (string & {})
+export type SideTab = 'media' | 'generate' | 'captions' | 'vfx' | 'edits' | 'history' | 'jobs' | (string & {})
 /** Project-bar actions that need a path (a system picker in the desktop app, else a typed path). */
 export type PathAction = 'open' | 'new' | 'import' | 'render'
 

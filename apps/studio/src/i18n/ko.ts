@@ -1,5 +1,6 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
+import { wordsKo } from './words'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -380,7 +381,9 @@ export const ko: Messages = {
     selectHint: '타임라인에서 클립을 선택하면 여기서 바꿀 수 있어요.',
   },
 
-  tabs: { media: '미디어', generate: '생성', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
+  words: wordsKo,
+
+  tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
   actions: {
     label: { new: '새 프로젝트', open: '프로젝트 열기', import: '미디어 가져오기', render: '영상 렌더' },
@@ -1416,6 +1419,7 @@ export const ko: Messages = {
       delete_item: '클립 삭제',
       move_items: '여러 클립 함께 이동',
       ripple_delete: '클립 지우고 당기기',
+      cut_range: '영상에서 시간 잘라내기',
       close_gap: '빈틈 메우기',
       insert_gap: '타임라인에 빈자리 만들기',
       duplicate_items: '클립 복제',

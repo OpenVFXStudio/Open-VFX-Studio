@@ -660,6 +660,64 @@
       }
     },
     {
+      "name": "cut_range",
+      "description": "Cuts stretches of time out of the whole video and closes the gaps, as one undo: on every unlocked track that follows cuts (not those with ripple false), what lies in a stretch goes, what reaches over its edge is trimmed to it, what lies across it is cut in two (a caption only gets shorter), and everything after moves earlier with the markers and review comments. Use this to take a spoken sentence, a pause or a mistake out: its caption line's startSec and endSec (get_timeline) are the stretch. Give all the stretches of one pass in one call, with the times as they are now. Answers {deleted, shorter, created, closedSec, moved, stopped?, note?}: item ids; stopped and note say what was left as it was: pass both on to the user.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "startSec": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endSec": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "startSec",
+                "endSec"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "description": "The stretches to cut out, in seconds of the sequence"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Cut and close only these tracks (tag, name or id); the others stay. Default: every track that follows cuts"
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "ranges"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "close_gap",
       "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track (not those with ripple false), with markers and review comments, as far as each has room; captions lose the time that goes. Answers {closedSec, moved, captions?: {shortened, removed}, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
       "inputSchema": {

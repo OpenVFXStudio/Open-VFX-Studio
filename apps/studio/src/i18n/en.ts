@@ -2,6 +2,8 @@
 // the same shape (`Messages`); the type check and test/i18n.test.tsx fail when one is missing a string.
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
+import { wordsEn } from './words'
+
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
 
@@ -392,7 +394,10 @@ export const en = {
     selectHint: 'Select a clip on the timeline to change it here.',
   },
 
-  tabs: { media: 'Media', generate: 'Generate', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
+  /** Captions, cutting by the words, caption looks, text templates (words.ts). */
+  words: wordsEn,
+
+  tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
   actions: {
     label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Render video' },
@@ -1502,6 +1507,7 @@ export const en = {
       delete_item: 'Delete a clip',
       move_items: 'Move clips together',
       ripple_delete: 'Delete clips and close the gap',
+      cut_range: 'Cut time out of the video',
       close_gap: 'Close a gap',
       insert_gap: 'Make room on the timeline',
       duplicate_items: 'Duplicate clips',

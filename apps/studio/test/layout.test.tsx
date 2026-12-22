@@ -13,7 +13,7 @@ describe('studio layout', () => {
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     render(<Layout />)
     for (const id of ['preview-panel', 'side-panel', 'timeline-panel', 'project-bar']) expect(screen.getByTestId(id)).toBeTruthy()
-    for (const t of ['generate', 'edits', 'media']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
+    for (const t of ['generate', 'captions', 'edits', 'media']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
     expect(screen.getByTestId('btn-render')).toBeTruthy()
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'View', 'Help'])
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
