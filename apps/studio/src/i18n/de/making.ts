@@ -387,6 +387,7 @@ export const making: Making = {
     remove: 'Entfernen',
     installing: (percent) => `Wird installiert · ${f.percent(percent)}`,
     verifiedBadge: 'Geprüft',
+    removeAsk: (name, agentMade) => `${name} von diesem Computer entfernen?${agentMade ? ' Ihr Agent hat das Modell erstellt, daher lässt es sich nicht noch einmal herunterladen.' : ''}`,
     downloads: (x) => n(x, 'Download', 'Downloads'),
     size: (gb) => f.gb(gb, 2),
     confirmTitle: 'Ein Modell installieren, das eigenen Code ausführt?',

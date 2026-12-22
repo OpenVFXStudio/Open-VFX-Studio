@@ -4,7 +4,7 @@ import { f, n, von } from './say'
 
 type Editing = Pick<
   Messages,
-  | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'newProject' | 'renderDialog'
+  | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'newProject' | 'renderDialog'
   | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
 >
 
@@ -180,6 +180,13 @@ export const editing: Editing = {
     format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'Alle anzeigen',
     showFewer: 'Weniger',
+  },
+
+  leaving: {
+    pose: 'Ihre Änderungen an der Pose gehen verloren.',
+    agent: 'Der Agent wird gestoppt.',
+    jobs: (names, more) => `Noch nicht fertig und daher verloren: ${names}${more ? ` und ${f.num(more)} weitere` : ''}.`,
+    go: { open: 'Öffnen', create: 'Erstellen', close: 'Schließen' },
   },
 
   newProject: {
@@ -574,6 +581,7 @@ export const editing: Editing = {
   preview: {
     noProject: 'Öffnen Sie ein Projekt, um die Vorschau zu sehen.',
     preparingMask: 'Maske wird vorbereitet…',
+    maskFailed: 'Maske nicht angezeigt',
     preparingReverse: 'Rückwärtslauf wird vorbereitet…',
     loadingEffect: 'Effekt wird geladen…',
     effectFailed: (title) => `Effekt fehlgeschlagen: ${title}`,
@@ -626,7 +634,7 @@ export const editing: Editing = {
     nothing: 'Hier hat noch nichts Ton.',
     tone: 'Klang',
     voice: 'Stimme',
-    field: { low: 'Bässe', mid: 'Mitten', high: 'Höhen', even: 'Ausgleichen', clarity: 'Klarheit', denoise: 'Entrauschen' },
+    field: { low: 'Bässe', mid: 'Mitten', high: 'Höhen', even: 'Ausgleichen', clarity: 'Klarheit', denoise: 'Brummen und Rauschen' },
     reset: 'Zurücksetzen',
     making: 'Der Ton wird berechnet. Bis dahin hören Sie ihn ohne diese Einstellungen.',
     notMade: 'Dieser Ton konnte nicht berechnet werden. Sie hören den Clip ohne diese Einstellungen.',
