@@ -4764,3 +4764,68 @@ async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
     assert_eq!(after["c1"], [0, 20, 0, 20]);
     assert_eq!(after["c3"], [0, 20, 0, 20]);
 }
+
+/// The colour tools write `color` patches as the studio's Colour tab does.
+#[tokio::test]
+async fn colour_tools_set_copy_and_match() {
+    let core = FakeCore::default();
+    let mut clip = clip_json(30, 60);
+    clip["color"] = json!({"exposure": {"keys": [{"f": 60, "v": 0.0}, {"f": 80, "v": 1.0}]}, "gainR": 0.2,
+        "lut": "luts/a.cube", "lutStrength": 0.5});
+    *core.item.lock().unwrap() = Some(clip);
+    let s = ToolSession::new("external");
+    let call = async |name: &str, a: Value| s.call(&core, name, args(a)).await;
+
+    let r = call(
+        "set_grade",
+        json!({"item": "c1", "lift": [0.1, 0, -0.1], "curve": [[0, 0], [1, 0.9]]}),
+    )
+    .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core),
+        json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"color":
+            {"liftR": 0.1, "liftG": null, "liftB": -0.1, "curve": [[0, 0], [1, 0.9]]}}})
+    );
+    for bad in [json!({"item": "c1"}), json!({"item": "c1", "tint": 1})] {
+        assert_eq!(
+            call("set_grade", bad.clone()).await.is_error,
+            Some(true),
+            "{bad}"
+        );
+    }
+
+    // A value with keys is copied as it is at the moment asked for: frame 40, footage frame 70.
+    let r = call(
+        "copy_grade",
+        json!({"from": "c1", "to": ["c2", "c1", "c3"], "atSec": 40.0 / 30.0}),
+    )
+    .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
+    assert_eq!(ops.as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&ops[0]["item"], &ops[1]["item"]),
+        (&json!("c2"), &json!("c3"))
+    );
+    let color = &ops[0]["patch"]["color"];
+    assert_eq!(color["exposure"], json!(0.5));
+    assert_eq!(color["gainR"], json!(0.2));
+    assert_eq!(
+        (&color["lut"], &color["lutStrength"]),
+        (&json!("luts/a.cube"), &json!(0.5))
+    );
+    assert!(color.as_object().unwrap()["contrast"].is_null());
+
+    // The seconds go to the core as frames.
+    call(
+        "match_grade",
+        json!({"item": "c1", "to": "c2", "toAtSec": 2}),
+    )
+    .await;
+    let body = sent_body(&core, "/api/colour/match");
+    assert_eq!(
+        body,
+        json!({"sequence": "s1", "item": "c1", "to": "c2", "toAt": 60})
+    );
+}

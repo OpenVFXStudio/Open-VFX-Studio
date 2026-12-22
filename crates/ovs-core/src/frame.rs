@@ -33,7 +33,23 @@ fn even(n: f64) -> i64 {
     (2.0 * js_round(n / 2.0)).max(2.0) as i64
 }
 
+/// The frame as a PNG.
 pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
+    render_as(o, &["-c:v", "png", "-f", "image2"]).await
+}
+
+/// The frame's pixels.
+pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
+    let raw = render_as(
+        o,
+        &["-c:v", "rawvideo", "-pix_fmt", "rgb24", "-f", "rawvideo"],
+    )
+    .await?;
+    Ok(raw.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect())
+}
+
+/// The frame as ffmpeg writes it with these output options.
+async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     let project = &o.state.project;
     let fps = project.fps;
     if o.at < 0 {
@@ -152,16 +168,10 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
         args.extend(ovs_render::compose::graph::input_args(&g.inputs));
         args.push("-/filter_complex".into());
         args.push(script.clone().into_os_string());
-        for a in [
-            "-map",
-            &g.video_out,
-            "-frames:v",
-            "1",
-            "-c:v",
-            "png",
-            "-f",
-            "image2",
-        ] {
+        for a in ["-map", &g.video_out, "-frames:v", "1"]
+            .iter()
+            .chain(output)
+        {
             args.push(a.into());
         }
         args.push(out.clone().into_os_string());

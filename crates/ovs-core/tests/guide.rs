@@ -24,6 +24,7 @@ async fn lists_the_topics_and_gives_one() {
         "vfx",
         "keyframes-looks",
         "sound",
+        "colour",
         "effects",
         "recording",
         "pipelines",
