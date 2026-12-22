@@ -14,7 +14,7 @@ import { PathPrompt } from './PathPrompt'
 import { ModelApprovals } from './ModelApprovals'
 import { RecoveryNotice } from './RecoveryNotice'
 import { RecordingAsk } from './RecordingAsk'
-import { ClosingAsk, ClosingNotice } from './ClosingAsk'
+import { ClosingAsk, ClosingNotice, ClosingStrip } from './ClosingAsk'
 import { watchNotifications } from '../notify'
 import { elapsedAt, formatElapsed } from '../recording'
 import { UpdateNotice } from './UpdateNotice'
@@ -201,6 +201,7 @@ export function Layout() {
       <div className="studio">
         <GlassLens />
         <ProjectBar />
+        <ClosingStrip />
         <Notices />
         <Welcome />
         <AgentDock />
@@ -214,6 +215,7 @@ export function Layout() {
     <div className="studio editor">
       <GlassLens />
       <ProjectBar />
+      <ClosingStrip />
       <Notices />
       <Work />
       <AgentDock />

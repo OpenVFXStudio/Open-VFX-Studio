@@ -53,6 +53,32 @@
   margin-right: 0;
 }
 
+/* While OVS waits to close: in the layout, under the title bar. */
+.closing-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--g3);
+  background: var(--g2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.closing-strip p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.closing-strip button {
+  flex: none;
+  margin-right: 0;
+}
+
 .notify-kinds .settings-hint {
   margin-left: 24px;
 }

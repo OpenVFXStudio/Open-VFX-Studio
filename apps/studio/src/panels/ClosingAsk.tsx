@@ -103,25 +103,30 @@ function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] })
   )
 }
 
-/** The strip among the notices: OVS closes when the work is done, or why it did not. */
+/** While OVS waits to close: a slim line of its own under the title bar. It may be there for hours, so unlike the notices
+ *  it covers nothing. */
+export function ClosingStrip() {
+  const c = useT().closing
+  const view = useClosing()
+  if (view.kind !== 'waiting') return null
+  return (
+    <section role="region" aria-label={c.region} className="closing-strip">
+      <p>{c.strip[view.why]}</p>
+      <button type="button" onClick={() => answer('open')}>
+        {c.keepOpen}
+      </button>
+    </section>
+  )
+}
+
+/** Among the notices: OVS was to close when the work was done, and why it did not. */
 export function ClosingNotice() {
   const m = useT()
   const c = m.closing
   const view = useClosing()
   return (
     <Leave>
-      {view.kind === 'waiting' ? (
-        <NoticeCard
-          label={c.region}
-          tone="ask"
-          text={c.strip[view.why]}
-          actions={
-            <button type="button" onClick={() => answer('open')}>
-              {c.keepOpen}
-            </button>
-          }
-        />
-      ) : view.kind === 'stayed' ? (
+      {view.kind === 'stayed' ? (
         <NoticeCard
           label={c.region}
           tone="error"

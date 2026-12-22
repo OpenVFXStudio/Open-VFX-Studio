@@ -111,7 +111,10 @@ describe('closing when the work is done', () => {
     const { closing } = bridge()
     render(<Layout />)
     tell({ kind: 'waiting', why: 'close' })
-    expect(screen.getByText('OVS closes when the work is done')).toBeTruthy()
+    const strip = screen.getByRole('region', { name: 'Closing when done' })
+    expect(strip.textContent).toContain('OVS closes when the work is done')
+    // It may be there for hours: a line of its own, not one of the cards that lie over the editor.
+    expect(strip.closest('.notices')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Keep open' }))
     expect(closing.answer).toHaveBeenLastCalledWith('open')
   })
