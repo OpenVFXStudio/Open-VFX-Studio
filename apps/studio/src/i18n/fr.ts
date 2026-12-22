@@ -3,9 +3,15 @@
 import type { Messages, WhyParams } from './waiting'
 import { formatsOf } from './intl'
 import { alertsFr } from './fr/alerts'
+import { collectionFr } from './fr/collection'
 import { cutsFr } from './fr/cuts'
+import { filtersFr } from './fr/filters'
+import { needsFr } from './fr/needs'
+import { noiseFr, noiseJobsFr } from './fr/noise'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
+import { spokenFr } from './fr/spoken'
+import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
 
 const f = formatsOf('fr')
@@ -19,6 +25,8 @@ const first = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 export const fr: Messages = {
   app: { name: 'Open VFX Studio' },
   own: ownFr,
+  needs: needsFr,
+  track: trackFr,
 
   loading: {
     recent: 'Chargement des projets récents',
@@ -396,6 +404,7 @@ export const fr: Messages = {
   },
 
   words: wordsFr,
+  spoken: spokenFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 
@@ -424,6 +433,13 @@ export const fr: Messages = {
     format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Tout afficher',
     showFewer: 'Afficher moins',
+  },
+
+  leaving: {
+    pose: 'Vos changements de pose seront perdus.',
+    agent: 'L’agent s’arrêtera.',
+    jobs: (names: string, more: number) => `Non terminé, donc perdu : ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
+    go: { open: 'Ouvrir', create: 'Créer', close: 'Fermer' },
   },
 
   newProject: {
@@ -988,6 +1004,7 @@ export const fr: Messages = {
     },
     install: 'Installer',
     remove: 'Supprimer',
+    removeAsk: (name: string, agentMade: boolean) => `Supprimer « ${name} » de cet ordinateur ?${agentMade ? ' Votre agent l’a créé : il ne pourra pas être retéléchargé.' : ''}`,
     installing: (percent: number) => `Installation · ${f.percent(percent)}`,
     verifiedBadge: 'Vérifié',
     downloads: (n: number) => s(n, 'téléchargement', 'téléchargements'),
@@ -1533,6 +1550,7 @@ export const fr: Messages = {
     asks: (agent: string, what: string) => `${agent} veut capturer : ${what}.`,
     webcamFallback: 'La webcam choisie est introuvable : OVS capture la webcam par défaut.',
     micFallback: 'Le micro choisi est introuvable : OVS capture le micro par défaut.',
+    notConnected: 'Non connecté. OVS capture sans cet appareil.',
   },
 
   notices: { more: 'Afficher plus', less: 'Afficher moins' },
@@ -1627,6 +1645,7 @@ export const fr: Messages = {
       level_audio: 'Niveler le son',
       set_master: 'Modifier le niveau du master',
       set_sound: 'Modifier le son des clips',
+      remove_noise: 'Retirer le bruit',
       set_ducking: 'Baisser la musique sous la voix',
       mark_beats: 'Marquer les temps de la musique',
       measure_loudness: 'Mesurer le volume perçu',
@@ -1651,6 +1670,8 @@ export const fr: Messages = {
       add_adjustment: 'Ajouter un clip d’effets',
       set_chroma_key: 'Retirer une couleur',
       set_shape_masks: 'Dessiner des masques',
+      set_steady: 'Stabiliser un clip',
+      track_object: 'Suivre un objet',
       set_blur: 'Modifier une zone floutée',
       add_marker: 'Ajouter un marqueur',
       set_marker: 'Modifier un marqueur',
@@ -1950,6 +1971,8 @@ export const fr: Messages = {
       install: (s: string) => `Téléchargement : ${s}`,
       chain: (s: string) => `Enchaînement : ${s}`,
       'export-otio': (s: string) => `Export OTIO : ${s}`,
+      ...trackJobsFr,
+      ...noiseJobsFr,
     },
     minutesLeft: (n: number) => `reste ${f.num(n)} min`,
     secondsLeft: (n: number) => `reste ${f.num(n)} s`,
@@ -1970,6 +1993,7 @@ export const fr: Messages = {
   preview: {
     noProject: 'Ouvrez un projet pour voir l’aperçu.',
     preparingMask: 'Préparation du masque…',
+    maskFailed: 'Masque non affiché',
     preparingReverse: 'Préparation de la lecture à l’envers…',
     loadingEffect: 'Chargement de l’effet…',
     effectFailed: (title: string) => `Échec de l’effet : ${title}`,
@@ -2022,7 +2046,7 @@ export const fr: Messages = {
     nothing: 'Rien ici n’a encore de son.',
     tone: 'Timbre',
     voice: 'Voix',
-    field: { low: 'Graves', mid: 'Médiums', high: 'Aigus', even: 'Niveler', clarity: 'Clarté', denoise: 'Débruiter' },
+    field: { low: 'Graves', mid: 'Médiums', high: 'Aigus', even: 'Niveler', clarity: 'Clarté', denoise: 'Ronflement et souffle' },
     reset: 'Réinitialiser',
     making: 'Préparation du son. En attendant, vous l’entendez sans ces réglages.',
     notMade: 'Ce son n’a pas pu être préparé. Vous entendez le clip sans ces réglages.',
@@ -2061,8 +2085,11 @@ export const fr: Messages = {
   },
 
   cuts: cutsFr,
+  filters: filtersFr,
+  noise: noiseFr,
   projectSettings: projectFr,
   ...alertsFr,
+  ...collectionFr,
   timeline: {
     tracks: 'Pistes',
     resize: 'Redimensionner la timeline',
@@ -2302,15 +2329,18 @@ export const fr: Messages = {
     heldElsewhere: 'Ceci est en cours de modification dans une autre fenêtre. Réessayez dans un instant.',
     gone: 'Cet élément n’est plus là : il a été supprimé ou déplacé entre-temps.',
     noProjectThere: (folder: string) => `Il n’y a pas de projet OVS dans ce dossier : ${folder}`,
+    noFolder: (folder: string) => `Ce dossier ne peut pas être utilisé : ${folder}. Choisissez-en un autre.`,
     fileGone: (file: string) => `Le fichier n’est plus là : ${file}. Il a peut-être été déplacé, renommé ou supprimé.`,
     fileUnreadable: (file: string) => `OVS ne peut pas ouvrir ce fichier : ${file}. Il est peut-être endommagé, ou d’un type qu’OVS ne lit pas.`,
     lut1d: (file: string) => `${file} est une LUT 1D. OVS utilise des LUT 3D ; les courbes font ce que fait une LUT 1D.`,
     lutBroken: (file: string) => `${file} n’est pas une LUT 3D lisible par OVS. Le fichier est peut-être endommagé.`,
+    notFromNpm: (name: string) => `« ${name} » a été laissé de côté et rien n’a été installé : ce paquet vient de Git ou d’une adresse web, pas de npm, et un tel paquet peut exécuter des programmes sur ce PC pendant son installation.`,
     needsModel: (model: string, size: string) => `Il faut pour cela un modèle qui n’est pas encore installé : ${model} (${size} à télécharger).`,
     diskFull: 'Le disque est plein. Libérez de l’espace, puis réessayez.',
     gpuMemory: 'La carte graphique n’a plus assez de mémoire. Fermez les autres applications qui l’utilisent, puis réessayez.',
     noAccess: 'Windows n’a pas laissé OVS utiliser un fichier ou un dossier. S’il est ouvert dans une autre application, fermez-le là-bas et réessayez.',
     code: {
+      ...trackErrorsFr,
       StaleVersion: 'Ceci a été modifié entre-temps. Vous voyez maintenant la dernière version : réessayez.',
       Overlap: 'Il y a déjà quelque chose ici. Choisissez un endroit libre.',
       NoProject: 'Aucun projet n’est ouvert. Ouvrez-en un d’abord.',

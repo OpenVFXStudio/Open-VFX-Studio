@@ -14,6 +14,7 @@ export const fr: ShellWords = {
     addonFile: 'Ajouter un fichier LoRA',
     addonFilter: 'Fichiers LoRA (.safetensors)',
     lutFile: 'Ajouter une LUT',
+    modelsFolder: 'Dossier des modèles',
     lutFilter: 'Fichiers LUT (.cube)',
     mediaFilter: 'Vidéos, sons et images',
     allFiles: 'Tous les fichiers',
@@ -74,5 +75,6 @@ export const fr: ShellWords = {
   },
   installer: {
     deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio ?',
+    modelsStayed: 'Ceci n’a pas été supprimé :',
   },
 }
