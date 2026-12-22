@@ -1,7 +1,7 @@
 // The one line under "Chat here": the agent, its state and who pays. A click opens the choice under it: which agent, and
 // for Claude Code how it is paid for. "Another agent" takes a start command, for people who know one.
 import { useEffect, useId, useRef, useState } from 'react'
-import { chatAgents, lacks, pays, type ChatAgent } from '../../agents'
+import { CHAT_AGENTS, lacks, pays, type ChatAgent } from '../../agents'
 import { api } from '../../api'
 import { chosenName, keyProvider, type AgentProgram, type AgentSettings, type ClaudeAuth } from '../../chat'
 import { plainError } from '../../errors'
@@ -86,7 +86,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
       <Grow open={open} id={id} className="agent-choice-grow">
         <fieldset className="agent-choice-list">
           <legend className="sr-only">{m.agentWindow.choice}</legend>
-          {chatAgents(settings.agent).map((a) => (
+          {CHAT_AGENTS.map((a) => (
             <div key={a} className="agent-option" data-chosen={settings.agent === a || undefined}>
               <label className="agent-option-head">
                 <input type="radio" name={`${id}-agent`} checked={settings.agent === a} onChange={() => pick(a)} />
@@ -110,7 +110,6 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
                   <button type="submit" disabled={!command.trim() || command.trim() === settings.customCommand}>
                     {m.chat.save}
                   </button>
-                  <p className="hint">{m.agentWindow.commandHint}</p>
                 </form>
               )}
             </div>
@@ -149,7 +148,7 @@ function PayWith({ settings, change }: { settings: AgentSettings; change: (patch
           </label>
         ))}
       </div>
-      <p className="hint">{m.agentWindow.payHint[settings.claudeAuth]}</p>
+      {byKey && <p className="hint">{m.agentWindow.billed}</p>}
       {byKey && saved && !other && (
         <button type="button" className="link" onClick={() => setOther(true)}>
           {m.agentWindow.otherKey}

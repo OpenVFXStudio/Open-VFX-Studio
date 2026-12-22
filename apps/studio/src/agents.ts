@@ -13,11 +13,8 @@ export type ConnectedAgent = { id: string; client: string; connectedAt: string; 
 export const inOwnApp = (a: ConnectedAgent): boolean => !a.inApp
 
 export type ChatAgent = 'claude' | 'codex' | 'custom'
-/** The agents offered for the chat here: only what has been tried for real. To offer Codex, put 'codex' after 'claude';
- *  its row, sign-in and key are built. One that is saved already shows either way. */
-export const CHAT_AGENTS: readonly ChatAgent[] = ['claude', 'custom']
-export const chatAgents = (current: ChatAgent | undefined): ChatAgent[] =>
-  (['claude', 'codex', 'custom'] as const).filter((a) => CHAT_AGENTS.includes(a) || a === current)
+/** The agents offered for the chat here: only what has been tried for real. */
+export const CHAT_AGENTS: readonly ChatAgent[] = ['claude', 'codex', 'custom']
 
 /** What a chat with these settings still lacks before a message can start it. */
 export function lacks(s: AgentSettings): 'key' | 'command' | null {

@@ -2,7 +2,7 @@
 // specs/2026-12-22-agent-window-design.md) Two tabs, here and in the agent's own app; neither locks the project.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { appOf, chatAgents, clientName, otherApps } from '../src/agents'
+import { appOf, clientName, otherApps } from '../src/agents'
 import { EMPTY_CHAT, type ChatStatus } from '../src/chat'
 import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
@@ -138,14 +138,14 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(line().getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('a click opens the choice; paying by key is inside Claude Code, and Codex is not offered yet', async () => {
+  it('a click opens the choice; paying by key is inside Claude Code, and Codex goes by its own plan', async () => {
     render(<ChatPanel />)
     await screen.findByTestId('chat-billing')
     fireEvent.click(line())
     const group = screen.getByRole('group', { name: en.agentWindow.choice })
     expect(within(group).getByRole('radio', { name: 'Claude Code' })).toBeTruthy()
     expect(within(group).getByRole('radio', { name: 'Another agent…' })).toBeTruthy()
-    expect(within(group).queryByRole('radio', { name: 'Codex' })).toBeNull()
+    expect(within(group).getByRole('radio', { name: 'Codex' })).toBeTruthy()
     fireEvent.click(within(group).getByRole('radio', { name: 'API key' }))
     await waitFor(() => expect(puts()).toEqual([{ claudeAuth: 'apiKey' }]))
     // No key yet: the line says so and the field for it is there.
@@ -192,7 +192,7 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(within(screen.getByTestId('chat-permission')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Allow in this conversation', 'Allow', "Don't allow", 'Something new'])
   })
 
-  it('a saved Codex still shows, and is offered as long as it is the one', async () => {
+  it('a saved Codex shows as the one chosen', async () => {
     settings.agent = 'codex'
     render(<ChatPanel />)
     await waitFor(() => expect(screen.getByTestId('chat-billing').textContent).toBe('your ChatGPT plan'))
@@ -378,7 +378,6 @@ describe('names and words', () => {
     expect(['claude-code', 'codex-mcp-client', 'antigravity-client', 'claude-ai'].map(appOf)).toEqual(['claude', 'codex', 'other', 'other'])
     expect(['claude-code', 'codex-mcp-client', 'antigravity-client', 'my-tool'].map(clientName)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'my-tool'])
     expect(otherApps([session('a', 'my-tool'), session('b', 'my-tool'), session('c', 'my-tool', true)])).toEqual([{ name: 'my-tool', sessions: 2 }])
-    expect(chatAgents('claude')).toEqual(['claude', 'custom'])
   })
 
   it('never says ACP, MCP or "outside agent", but for the one line in the fold', () => {
