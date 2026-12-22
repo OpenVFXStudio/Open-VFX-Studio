@@ -497,8 +497,14 @@ const PAGE_WORDS: [(&str, &str); 9] = [
     ("en", include_str!("../../assets/signed-in/en.json")),
     ("ko", include_str!("../../assets/signed-in/ko.json")),
     ("ja", include_str!("../../assets/signed-in/ja.json")),
-    ("zh-Hans", include_str!("../../assets/signed-in/zh-Hans.json")),
-    ("zh-Hant", include_str!("../../assets/signed-in/zh-Hant.json")),
+    (
+        "zh-Hans",
+        include_str!("../../assets/signed-in/zh-Hans.json"),
+    ),
+    (
+        "zh-Hant",
+        include_str!("../../assets/signed-in/zh-Hant.json"),
+    ),
     ("es", include_str!("../../assets/signed-in/es.json")),
     ("pt-BR", include_str!("../../assets/signed-in/pt-BR.json")),
     ("fr", include_str!("../../assets/signed-in/fr.json")),
