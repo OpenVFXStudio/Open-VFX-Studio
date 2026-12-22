@@ -27,7 +27,7 @@ describe('the Properties section', () => {
     render(<Layout />)
     const column = screen.getByTestId('side-column')
     expect([...column.children].map((c) => (c as HTMLElement).dataset.testid ?? c.getAttribute('role'))).toEqual(['side-panel', 'separator', 'properties-panel'])
-    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-generate', 'tab-vfx', 'tab-edits', 'tab-history', 'tab-jobs'])
+    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-generate', 'tab-vfx', 'tab-captions', 'tab-edits', 'tab-history', 'tab-jobs'])
     expect(screen.queryByTestId('tab-properties')).toBeNull()
   })
 
