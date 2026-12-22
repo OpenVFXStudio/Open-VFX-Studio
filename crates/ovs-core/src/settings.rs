@@ -156,9 +156,8 @@ pub fn load_settings(home: &Path) -> Settings {
 
 /// Blocking.
 pub fn save_settings(home: &Path, s: &Settings) -> io::Result<()> {
-    std::fs::create_dir_all(home)?;
     let text = serde_json::to_string_pretty(s).map_err(io::Error::other)?;
-    std::fs::write(settings_file(home), text)
+    ovs_disk::write_whole(&settings_file(home), text)
 }
 
 #[cfg(test)]

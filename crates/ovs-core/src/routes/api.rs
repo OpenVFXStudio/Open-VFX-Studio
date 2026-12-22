@@ -405,7 +405,7 @@ async fn scenes(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(ApiError::invalid("scene path must be inside scenes/"));
     }
     let to = abs.clone();
-    tokio::task::spawn_blocking(move || super::write_whole(&to, source.as_bytes()))
+    tokio::task::spawn_blocking(move || ovs_disk::write_whole(&to, source))
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?
         .map_err(|e| ApiError::internal(e.to_string()))?;

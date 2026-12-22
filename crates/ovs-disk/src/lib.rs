@@ -1,0 +1,119 @@
+//! Files that must outlive a power cut.
+//!
+//! Writing a file, and even renaming it into place, only reaches Windows' memory: the disk gets the bytes seconds or
+//! minutes later. The file's name and length are kept apart from its bytes and arrive on their own, so a PC that loses
+//! power in between comes back with the right name, the right length and only zeros inside. Every file that holds
+//! someone's work is therefore flushed to the disk before it gets its name:
+//! - [`write_whole`]: a text or JSON file, written beside, flushed, renamed over the old one;
+//! - [`publish`]: a file or folder made under a temporary name, flushed, then renamed;
+//! - [`flush`]: a file or folder another program wrote (ffmpeg, a model's engine), before anything points at it.
+//!
+//! All blocking: async callers use a blocking thread.
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub mod watch;
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// The temporary file a write of `file` goes through: beside it, `<name>.<pid>.<n>.tmp`.
+fn temp_beside(file: &Path) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    PathBuf::from(name)
+}
+
+/// Writes `bytes` as `file`, whole or not at all: beside it (its folder made when missing), flushed to the disk, then
+/// renamed over it. On an error the old file stays as it was and the temporary one goes.
+pub fn write_whole(file: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    write_whole_then(file, bytes, || Ok(()))
+}
+
+/// [`write_whole`], with `before_rename` run once the temporary file is on the disk; its error stops the write.
+pub fn write_whole_then(
+    file: &Path,
+    bytes: impl AsRef<[u8]>,
+    before_rename: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = temp_beside(file);
+    let written = (|| {
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        // Whoever could not read the old file cannot read the new one.
+        #[cfg(unix)]
+        if let Ok(old) = fs::metadata(file) {
+            f.set_permissions(old.permissions())?;
+        }
+        f.write_all(bytes.as_ref())?;
+        sync(&f, &tmp)?;
+        drop(f);
+        before_rename()?;
+        rename(&tmp, file)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Gives `from` (a file, or a folder with everything in it) the name `to`, once its bytes are on the disk.
+pub fn publish(from: &Path, to: &Path) -> io::Result<()> {
+    flush(from)?;
+    rename(from, to)
+}
+
+/// Waits until the bytes of `path` are on the disk: a file, or every file in a folder (links are not followed).
+/// A file that cannot be opened for writing (read-only, or held by another program) is not one being written here
+/// and is left as it is.
+pub fn flush(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        for e in fs::read_dir(path)? {
+            flush(&e?.path())?;
+        }
+        return Ok(());
+    }
+    if !meta.is_file() {
+        return Ok(());
+    }
+    // Windows flushes only through a handle that may write.
+    match OpenOptions::new().write(true).open(path) {
+        Ok(f) => sync(&f, path),
+        Err(e) if not_ours(&e) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Flushes a file already open for writing; `path` is its name.
+pub fn sync(f: &fs::File, path: &Path) -> io::Result<()> {
+    watch::flushing(path)?;
+    f.sync_all()
+}
+
+fn not_ours(e: &io::Error) -> bool {
+    const SHARING_VIOLATION: i32 = 32;
+    e.kind() == io::ErrorKind::PermissionDenied
+        || (cfg!(windows) && e.raw_os_error() == Some(SHARING_VIOLATION))
+}
+
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    watch::renamed(from, to);
+    // Unix keeps a rename in the folder, which is flushed on its own; NTFS journals it. Best effort: without it a power
+    // cut brings back the old file, whole.
+    #[cfg(unix)]
+    if let Some(dir) = to.parent()
+        && let Ok(d) = fs::File::open(dir)
+    {
+        let _ = d.sync_all();
+    }
+    Ok(())
+}

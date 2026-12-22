@@ -1675,8 +1675,8 @@ async fn a_crash_mid_turn_keeps_what_was_said() {
     drop(tmp);
 }
 
-/// A mid-turn write that fails (here: a folder where the temp file goes, as an antivirus holding it would) is tried
-/// again in the next window, though no more text arrives.
+/// A mid-turn write that fails (here: the disk refuses it) is tried again in the next window, though no
+/// more text arrives.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_tried_again() {
     let c = chat().await;
@@ -1696,14 +1696,8 @@ async fn a_failed_write_is_tried_again() {
     .await;
     let (_, st) = c.core.handle().service().require().unwrap();
     let folder = c.core.home.path().join("chats").join(&st.project.id);
-    let file = std::fs::read_dir(&folder)
-        .unwrap()
-        .flatten()
-        .map(|f| f.path())
-        .find(|p| p.file_stem().and_then(|s| s.to_str()) != Some("index"))
-        .unwrap();
-    let blocker = file.with_extension("json.tmp");
-    std::fs::create_dir(&blocker).unwrap();
+    let disk = ovs_disk::watch::Watch::below(&folder);
+    disk.fail_flushes(|_| true);
     c.agent.release();
     until("the streamed text", || {
         agent_text(&hub.transcript()) == "start more"
@@ -1712,7 +1706,7 @@ async fn a_failed_write_is_tried_again() {
     // Its trailing write (within 2 s) fails.
     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
     assert_eq!(agent_text(&on_disk(&c)), "start ");
-    std::fs::remove_dir(&blocker).unwrap();
+    disk.fail_flushes(|_| false);
     let freed = std::time::Instant::now();
     until("the text written on a retry", || {
         agent_text(&on_disk(&c)) == "start more"

@@ -134,6 +134,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
     let script = dir.join(format!("{id}.txt"));
     let out = dir.join(format!("{id}.png"));
     let result = async {
+        // Not flushed: scratch of one frame.
         tokio::fs::write(&script, g.filter.as_bytes())
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;

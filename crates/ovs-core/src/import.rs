@@ -85,6 +85,19 @@ pub fn asset_path(project_dir: &Path, file: &Path) -> String {
     }
 }
 
+/// Waits until `path` (a file or folder a job or another program wrote) is on the disk ([`ovs_disk::flush`]), before
+/// the project names it or its job counts as done. The error says which file.
+pub(crate) async fn on_disk(path: &Path) -> Result<(), String> {
+    let p = path.to_path_buf();
+    let flushed = tokio::task::spawn_blocking(move || ovs_disk::flush(&p))
+        .await
+        .map_err(std::io::Error::other)
+        .flatten();
+    flushed.map_err(|e| format!("could not write {} to the disk: {e}", path.display()))
+}
+
+/// The asset of a media file. A file inside the project is on the disk when this returns ([`on_disk`]); one elsewhere
+/// is the user's own.
 pub async fn probe_asset(project_dir: &Path, fps: f64, file: &str) -> ApiResult<Asset> {
     let abs = resolve(project_dir, file);
     // A wrong path is the user's to fix whether or not ffprobe is there yet: say that first.
@@ -106,9 +119,13 @@ pub async fn probe_asset(project_dir: &Path, fps: f64, file: &str) -> ApiResult<
             )));
         }
     };
+    let path = asset_path(project_dir, &abs);
+    if !Path::new(&path).is_absolute() {
+        on_disk(&abs).await.map_err(ApiError::internal)?;
+    }
     Ok(Asset {
         id: new_id("a"),
-        path: asset_path(project_dir, &abs),
+        path,
         kind: match info.kind {
             MediaKind::Video => AssetKind::Video,
             MediaKind::Audio => AssetKind::Audio,

@@ -427,18 +427,10 @@ fn plan_refs<'a>(
         .collect()
 }
 
-/// Writes `bytes` as `dir/name` whole (a temporary file renamed over it).
-fn write_whole(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = dir.join(format!(".{name}.tmp"));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, dir.join(name))
-}
-
 fn write_json(dir: &Path, name: &str, s: &Style) -> std::io::Result<()> {
-    write_whole(
-        dir,
-        name,
-        &serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?,
+    ovs_disk::write_whole(
+        &dir.join(name),
+        serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?,
     )
 }
 
@@ -451,11 +443,11 @@ fn put_refs(dir: &Path, plan: &[(StyleRef, Put)]) -> ApiResult<()> {
             continue;
         }
         match put {
-            Put::Bytes(b) => write_whole(&refs, &r.file, b).map_err(internal)?,
+            Put::Bytes(b) => ovs_disk::write_whole(&refs.join(&r.file), b).map_err(internal)?,
             Put::Copy(src) => {
                 let tmp = refs.join(format!(".{}.tmp", r.file));
                 std::fs::copy(src, &tmp)
-                    .and_then(|_| std::fs::rename(&tmp, refs.join(&r.file)))
+                    .and_then(|_| ovs_disk::publish(&tmp, &refs.join(&r.file)))
                     .map_err(|e| {
                         let _ = std::fs::remove_file(&tmp);
                         ApiError::internal(format!("could not copy the picture {}: {e}", r.file))
@@ -525,27 +517,24 @@ fn retired_names(root: &Path) -> Map<String, Value> {
 fn keep_name(root: &Path, id: &str, name: &str) {
     let mut names = retired_names(root);
     names.insert(id.to_string(), json!(name));
-    let tmp = root.join(format!(
-        "{RETIRED_NAMES}.{}.tmp",
-        crate::jobs::random_uuid()
-    ));
     let written = serde_json::to_vec_pretty(&names)
         .map_err(std::io::Error::other)
-        .and_then(|b| std::fs::write(&tmp, b))
-        .and_then(|()| std::fs::rename(&tmp, root.join(RETIRED_NAMES)));
+        .and_then(|b| ovs_disk::write_whole(&root.join(RETIRED_NAMES), b));
     if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
         eprintln!("warning: could not keep the removed style {id}'s name: {e}");
     }
 }
 
 fn retire(root: &Path, id: &str) -> std::io::Result<()> {
     use std::io::Write;
+    let file = root.join(RETIRED);
+    // Flushed: below.
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(root.join(RETIRED))?;
-    writeln!(f, "{id}")
+        .open(&file)?;
+    writeln!(f, "{id}")?;
+    ovs_disk::sync(&f, &file)
 }
 
 /// 409 `StyleExists`: `other` already has that name.
@@ -612,7 +601,7 @@ fn make(home: &Path, mut s: Style, plan: &[(StyleRef, Put)]) -> ApiResult<Style>
     let made = (|| {
         put_refs(&partial, plan)?;
         write_json(&partial, RECORD, &s).map_err(internal)?;
-        std::fs::rename(&partial, root.join(&s.id)).map_err(internal)?;
+        ovs_disk::publish(&partial, &root.join(&s.id)).map_err(internal)?;
         Ok(s)
     })();
     if made.is_err() {
@@ -796,6 +785,7 @@ pub fn remove(home: &Path, id: &str) -> ApiResult<()> {
     let trash_root = root.join(PARTIAL);
     std::fs::create_dir_all(&trash_root).map_err(internal)?;
     let trash = trash_root.join(format!(".removing-{}", crate::jobs::random_uuid()));
+    // Not flushed: it is being removed.
     std::fs::rename(&dir, &trash).map_err(|e| {
         ApiError::new(
             StatusCode::CONFLICT,

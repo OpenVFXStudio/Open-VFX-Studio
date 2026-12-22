@@ -148,6 +148,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
                         e.id, f.path
                     ));
                 }
+                // Flushed: with its folder, as the list is put in place (`swap_in`).
                 std::fs::write(dir.join(&f.path), bytes).map_err(|e| e.to_string())?;
             }
         }
@@ -183,6 +184,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
                         f.path
                     ));
                 }
+                // Flushed: as above.
                 std::fs::write(addons_staging.join(&f.path), bytes).map_err(|e| e.to_string())?;
             }
         }
@@ -195,6 +197,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
                     ));
                 }
             }
+            // Flushed: as above.
             std::fs::write(
                 addons_staging.join(super::addons::BLOCKED_FILE),
                 serde_json::to_vec(blocked).map_err(|e| e.to_string())?,
@@ -221,8 +224,8 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             swap_in(&addons_staging, &addons_target)?;
         }
         swap_in(&staging, &target)?;
-        let _ = std::fs::write(
-            root.join("fetched.json"),
+        let _ = ovs_disk::write_whole(
+            &root.join("fetched.json"),
             serde_json::json!({
                 "at": crate::jobs::now_ms(),
                 "count": index.recipes.len(),
@@ -253,10 +256,12 @@ fn swap_in(staging: &Path, target: &Path) -> Result<(), String> {
     let backup = target.with_file_name(format!(".old-{}", crate::jobs::random_uuid()));
     let had_old = target.exists();
     if had_old {
+        // Not flushed: the old list, moved aside and back.
         std::fs::rename(target, &backup).map_err(|e| e.to_string())?;
     }
-    if let Err(e) = std::fs::rename(staging, target) {
+    if let Err(e) = ovs_disk::publish(staging, target) {
         if had_old {
+            // Not flushed: as above.
             let _ = std::fs::rename(&backup, target);
         }
         return Err(e.to_string());

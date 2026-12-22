@@ -41,6 +41,7 @@ pub fn write_session(home: &Path, s: &Session) -> io::Result<()> {
         fastrand::u64(..)
     ));
     let mut opts = std::fs::OpenOptions::new();
+    // Flushed: below. Its own, not `ovs_disk`'s, for a file only its owner may read from the start.
     opts.write(true).create_new(true);
     #[cfg(unix)]
     {
@@ -51,6 +52,7 @@ pub fn write_session(home: &Path, s: &Session) -> io::Result<()> {
         f.write_all(text.as_bytes())?;
         f.sync_all()
     });
+    // Flushed: above.
     let done = written.and_then(|()| std::fs::rename(&tmp, session_file(home)));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);

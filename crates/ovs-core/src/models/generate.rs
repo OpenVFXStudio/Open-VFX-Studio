@@ -919,6 +919,8 @@ pub(crate) async fn import_files(
                 "the model wrote {f}, which is not a file in its folder"
             )));
         }
+        // On the disk before anything names it: the project, or landing.json.
+        crate::import::on_disk(&p).await.map_err(JobError::failed)?;
         paths.push(format!("{rel}/{f}"));
     }
     let count = paths.len();
@@ -949,7 +951,7 @@ pub(crate) async fn import_files(
                 card: card.clone(),
             };
             let body = serde_json::to_vec_pretty(&waiting).map_err(JobError::failed)?;
-            std::fs::write(out.join(LANDING), body).map_err(JobError::failed)?;
+            ovs_disk::write_whole(&out.join(LANDING), body).map_err(JobError::failed)?;
             Ok(json!({
                 "waitingFor": project.to_string_lossy(),
                 "waitingForName": crate::recording::project_name(project),
@@ -985,10 +987,12 @@ pub async fn land_waiting(svc: &Arc<ProjectService>, project: &Path) {
     for d in dirs.flatten() {
         let out = d.path();
         let taking = out.join("landing.taking");
+        // Not flushed: the file was when it was written; only its name changes, here and back.
         if std::fs::rename(out.join(LANDING), &taking).is_err() {
             continue;
         }
         let back = || {
+            // Not flushed: as above.
             let _ = std::fs::rename(&taking, out.join(LANDING));
         };
         let Some(w) = std::fs::read(&taking)

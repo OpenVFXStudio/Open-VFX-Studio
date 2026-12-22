@@ -1,6 +1,7 @@
 // After a crash: what it left (GET /api/recovery) and one click to pick each piece up. Shown under the title bar on
 // the welcome screen and in a project; nothing when a crash left nothing. Edits themselves are never lost (they are
-// saved as they happen), so this is only about renders, agent runs, recordings that never finished and the crash report.
+// saved as they happen), so this is about renders, agent runs, recordings that never finished, the crash report, and a
+// project file that a power cut damaged and the core put back.
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { plainError, Said } from '../errors'
@@ -16,7 +17,9 @@ type Render = { jobId: string; outFile: string; progress: number }
 type Run = { id: string; description: string; steps: string[] }
 /** A recording of the open project that never finished (`id`: its folder; `startedAt`: epoch ms). */
 type Recording = { id: string; dir: string; startedAt: number; sources: string[]; bytes: number }
-type Recovery = { crashes: Crash[]; renders: Render[]; runs: Run[]; recordings: Recording[] }
+/** A project file that was damaged and put back as the project opened (`kept`: the damaged one, beside it). */
+type Restored = { file: string; kept: string; to: 'lastSave' | 'lastOpened' }
+type Recovery = { crashes: Crash[]; renders: Render[]; runs: Run[]; recordings: Recording[]; restored: Restored[] }
 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? p
 
@@ -40,7 +43,7 @@ export function RecoveryNotice() {
     api
       .get<Recovery>('/api/recovery')
       .then((v) => {
-        if (live) setR({ crashes: v.crashes ?? [], renders: v.renders ?? [], runs: v.runs ?? [], recordings: v.recordings ?? [] })
+        if (live) setR({ crashes: v.crashes ?? [], renders: v.renders ?? [], runs: v.runs ?? [], recordings: v.recordings ?? [], restored: v.restored ?? [] })
       })
       .catch(() => undefined)
     return () => {
@@ -48,7 +51,8 @@ export function RecoveryNotice() {
     }
   }, [dir, failed])
 
-  if (!r || hidden || (r.crashes.length === 0 && r.renders.length === 0 && r.runs.length === 0 && r.recordings.length === 0)) return <Leave>{null}</Leave>
+  const rows = r ? r.renders.length + r.runs.length + r.recordings.length + r.restored.length : 0
+  if (!r || hidden || (r.crashes.length === 0 && rows === 0)) return <Leave>{null}</Leave>
 
   const act = async (fn: () => Promise<unknown>, drop: (v: Recovery) => Recovery, row?: string) => {
     if (row) setWorking((w) => [...w, row])
@@ -77,7 +81,10 @@ export function RecoveryNotice() {
   }
   const dismiss = async () => {
     setHidden(true)
-    await Promise.allSettled(r.crashes.map((c) => api.post(`/api/crashes/${encodeURIComponent(c.id)}/seen`)))
+    await Promise.allSettled([
+      ...r.crashes.map((c) => api.post(`/api/crashes/${encodeURIComponent(c.id)}/seen`)),
+      ...(r.restored.length > 0 ? [api.post('/api/recovery/restored/seen')] : []),
+    ])
   }
   const report = r.crashes[0]
 
@@ -86,8 +93,8 @@ export function RecoveryNotice() {
       <NoticeCard
         label={m.recovery.region}
         tone="error"
-        text={<strong>{report ? m.recovery.crashed : m.recovery.unfinished}</strong>}
-        defaultOpen={r.renders.length > 0 || r.runs.length > 0 || r.recordings.length > 0}
+        text={<strong>{r.restored.length > 0 ? m.recovery.restored : report ? m.recovery.crashed : m.recovery.unfinished}</strong>}
+        defaultOpen={rows > 0}
         actions={
           <>
             {report && canReveal() && (
@@ -101,8 +108,18 @@ export function RecoveryNotice() {
           </>
         }
       >
-        {(r.renders.length > 0 || r.runs.length > 0 || r.recordings.length > 0) ? (
+        {rows > 0 ? (
           <ul>
+            {r.restored.map((x) => (
+              <li key={x.kept}>
+                <span>{(x.to === 'lastSave' ? m.recovery.restoredLastSave : m.recovery.restoredLastOpened)(fileName(x.file))}</span>
+                {canReveal() && (
+                  <button type="button" onClick={() => void reveal(x.kept)}>
+                    {m.recovery.showDamaged}
+                  </button>
+                )}
+              </li>
+            ))}
             {r.renders.map((x) => (
               <li key={x.jobId}>
                 <span>{m.recovery.renderStopped(fileName(x.outFile), Math.round(x.progress * 100))}</span>

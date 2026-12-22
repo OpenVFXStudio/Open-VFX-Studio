@@ -83,18 +83,8 @@ pub fn record(
         },
     );
     if let Ok(text) = serde_json::to_string_pretty(&all) {
-        let _ = write_whole(&file(models), &text);
+        let _ = ovs_disk::write_whole(&file(models), text);
     }
-}
-
-/// Writes beside `path` and renames over it, so a crash mid-write leaves the old file, never half of a new one.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
 }
 
 /// `model`'s last recorded speed.

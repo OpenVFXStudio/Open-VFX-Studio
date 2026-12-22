@@ -425,7 +425,7 @@ impl Models {
                 _ => Ok(()),
             }
         } else {
-            std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&f, notes))
+            ovs_disk::write_whole(&f, notes)
         })
     }
 

@@ -198,6 +198,8 @@ struct Inner {
     run_began: HashMap<String, i64>,
     /// The user pressed Stop: agents may not edit until they let them again.
     stopped: Option<Stopped>,
+    /// Damaged files put back as the project was opened, until the user has read it.
+    restored: Vec<ovs_project::Restored>,
 }
 
 /// Render options (spec 2026-12-12-render-dialog): the output's short side (`None`: the preset's size) and quality, and
@@ -415,22 +417,41 @@ impl ProjectService {
         }
     }
 
+    /// Opens the project in `dir`. A project or sequence file a power cut emptied is put back from the history
+    /// ([`Store::open`]; [`restored`](Self::restored) says so); one that cannot be is 409 `ProjectDamaged` with its
+    /// `file`, and nothing is written.
     pub async fn open(&self, dir: &Path) -> ApiResult<()> {
         let abs = resolve(Path::new("."), dir);
         // Write pending changes first: reopening the same folder must see them.
         self.flush().await?;
         let d = abs.clone();
-        let loaded = match blocking(move || Store::new(d).load()).await? {
+        let loaded = match blocking(move || Store::new(d).open()).await? {
             Ok(l) => l,
-            Err(StoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            Err(StoreError::Io { path, source })
+                if source.kind() == std::io::ErrorKind::NotFound
+                    && path == abs.join("project.json") =>
+            {
                 return Err(ApiError::not_found(format!(
                     "no project at {}",
                     abs.display()
                 )));
             }
+            Err(e @ StoreError::Damaged { .. }) => {
+                let message = e.to_string();
+                let StoreError::Damaged { path, .. } = e else {
+                    unreachable!()
+                };
+                return Err(ApiError::new(
+                    axum::http::StatusCode::CONFLICT,
+                    "ProjectDamaged",
+                    message,
+                )
+                .with_fields(json!({ "file": path })));
+            }
             Err(e) => return Err(ApiError::internal(e.to_string())),
         };
         let mut g = self.lock();
+        g.restored = loaded.restored;
         g.dir = Some(abs);
         g.state = Some(Arc::new(loaded.state));
         g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
@@ -458,6 +479,15 @@ impl ProjectService {
         Ok(())
     }
 
+    /// The damaged files put back when the open project was opened, until [`seen_restored`](Self::seen_restored).
+    pub fn restored(&self) -> Vec<ovs_project::Restored> {
+        self.lock().restored.clone()
+    }
+
+    pub fn seen_restored(&self) {
+        self.lock().restored.clear();
+    }
+
     /// Closes the open project (the welcome screen): its pending changes are written first (a failed write keeps it
     /// open), then nothing is open. False when nothing was. Jobs are not touched: callers decide what may still run.
     pub async fn close_project(&self) -> ApiResult<bool> {
@@ -475,6 +505,7 @@ impl ProjectService {
             }
             g.dir = None;
             g.state = None;
+            g.restored.clear();
             g.rev += 1;
             g.history = History::default();
             g.runs_here.clear();

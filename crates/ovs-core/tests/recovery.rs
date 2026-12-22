@@ -281,6 +281,84 @@ async fn recovery_without_a_project_lists_only_crashes() {
     let core = Core::boot().await;
     assert_eq!(
         recovery(&core).await,
-        json!({ "crashes": [], "renders": [], "runs": [], "recordings": [] })
+        json!({ "crashes": [], "renders": [], "runs": [], "recordings": [], "restored": [] })
     );
+}
+
+/// The file as a power cut leaves it: its length kept, only zeros inside.
+fn zero(file: &std::path::Path) {
+    let len = std::fs::metadata(file).unwrap().len() as usize;
+    std::fs::write(file, vec![0u8; len]).unwrap();
+}
+
+/// A project with one marker made since it was opened, saved and closed.
+async fn closed_project(core: &Core) -> (std::path::PathBuf, String) {
+    let (dir, seq, _) = core.with_project().await;
+    let op = json!({ "op": "addMarker", "sequence": seq,
+        "marker": { "id": "m_here", "at": 12, "kind": "marker", "label": "여기" } });
+    let r = core
+        .post("/api/ops", json!({ "actor": human(), "ops": [op] }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = core.post("/api/project/close", json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    (dir, seq)
+}
+
+#[tokio::test]
+async fn a_sequence_a_power_cut_emptied_is_put_back_and_told() {
+    let core = Core::boot().await;
+    let (dir, seq) = closed_project(&core).await;
+    let file = dir.join("sequences").join(format!("{seq}.json"));
+    let good = std::fs::read(&file).unwrap();
+    zero(&file);
+    let r = core.post("/api/project/open", json!({ "dir": dir })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(std::fs::read(&file).unwrap(), good);
+    let told = recovery(&core).await["restored"].clone();
+    assert_eq!(told.as_array().unwrap().len(), 1, "{told}");
+    assert_eq!(told[0]["to"], json!("lastSave"));
+    assert_eq!(told[0]["file"], json!(file));
+    let kept = std::path::PathBuf::from(told[0]["kept"].as_str().unwrap());
+    assert!(std::fs::read(kept).unwrap().iter().all(|b| *b == 0));
+    // Once it was read it is not told again.
+    assert_eq!(
+        core.post("/api/recovery/restored/seen", json!({}))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(recovery(&core).await["restored"], json!([]));
+}
+
+#[tokio::test]
+async fn a_damaged_project_that_cannot_be_put_back_is_named_and_not_written_over() {
+    let core = Core::boot().await;
+    let (dir, _) = closed_project(&core).await;
+    std::fs::remove_file(dir.join("history").join("base.json")).unwrap();
+    let file = dir.join("project.json");
+    zero(&file);
+    let bad = std::fs::read(&file).unwrap();
+    let r = core.post("/api/project/open", json!({ "dir": dir })).await;
+    let e = r.json()["error"].clone();
+    assert_eq!(
+        (r.status, &e["code"]),
+        (409, &json!("ProjectDamaged")),
+        "{e}"
+    );
+    assert_eq!(e["file"], json!(file));
+    assert!(
+        e["message"].as_str().unwrap().contains("project.json"),
+        "{e}"
+    );
+    // Nor does making a project there start over it.
+    let r = core
+        .post(
+            "/api/project/create",
+            json!({ "dir": dir, "name": "Again" }),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    assert_eq!(std::fs::read(&file).unwrap(), bad);
+    assert_eq!(core.get("/api/project").await.status, 400);
 }

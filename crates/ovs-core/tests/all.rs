@@ -44,6 +44,7 @@ mod look_generate;
 mod looks;
 mod media_ffmpeg;
 mod models;
+mod on_disk;
 mod pipelines;
 mod presets_route;
 mod project_close;
