@@ -21,6 +21,7 @@ import { fitted, useShapeMask } from './shapes'
 import { CutTools } from '../cut/CutTools'
 import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
+import { cutProgress, isCutKind } from '@ovs/project/cuts'
 import { channelGain } from '@ovs/project/levels'
 import { useFollowDucking } from '../sound/ducking'
 import { useLiveSound } from '../sound/live'
@@ -802,7 +803,10 @@ export function Preview() {
           <CutStage groups={cuts.groups} stageW={stageW} stageH={(stageW * H) / W}>
           {mt &&
             played.map(({ l: kept, parked, key }) => {
-              const l = withDraft(kept, draft)
+              const own = withDraft(kept, draft)
+              // The second picture of a transition page comes in as a dissolve until its page has drawn it.
+              const waits = own.cut?.side === 'to' && !isCutKind(own.cut.kind) && (own.type === 'video' || own.type === 'image') && !fxShown[own.itemId]
+              const l = waits ? { ...own, values: { ...own.values, opacity: own.values.opacity * cutProgress(own.cut!, playhead) } } : own
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
               const layer = () => { switch (l.type) {
                 case 'video':
@@ -826,7 +830,7 @@ export function Preview() {
                 case 'adjustment':
                   return <AdjustmentLayer layer={l} W={W} H={H} />
               } }
-              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(l)}>{layer()}</Placed>
+              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(kept)}>{layer()}</Placed>
             })}
           {mt &&
             scenes.map(({ l, hidden, key }) => (

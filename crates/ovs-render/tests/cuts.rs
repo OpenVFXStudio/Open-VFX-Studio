@@ -288,6 +288,7 @@ fn drawn(look: &CutLook, x: usize, y: usize) -> [f64; 3] {
         other => panic!("{other}"),
     };
     match look {
+        CutLook::Over => panic!("a page draws it"),
         CutLook::Mix { mix: m, wash, .. } => {
             let c = mix(RED, BLUE, *m);
             let hex = |c: &str, i: usize| f64::from(u8::from_str_radix(&c[i..i + 2], 16).unwrap());
@@ -860,6 +861,112 @@ async fn a_change_of_a_transition_makes_only_its_chunks_again() {
         }),
     );
     assert_eq!(go(&state).await, (4, 3), "only the chunk after the cut");
+}
+
+/// A transition page: the second picture comes in from the left behind a bar of the page's colour, and the first one
+/// darkens to it. OVS tells it how far the transition is and which picture it has.
+const CURTAIN: &str = r##"<!-- ovs-effect: {"title": "Curtain", "about": "A bar uncovers the next picture.", "alpha": true, "settings": [{"name": "progress", "kind": "number", "min": 0, "max": 1, "default": 0.5}, {"name": "side", "kind": "choice", "options": ["from", "to"], "default": "to"}, {"name": "tint", "kind": "color", "default": "#00ff00"}]} -->
+<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<script>
+ovs.shader({glsl: `
+void main() {
+  vec4 c = texture(ovs_input, ovs_uv);
+  if (side == 0) ovs_color = vec4(c.rgb * (1.0 - progress), c.a);
+  else if (ovs_uv.x < progress - 0.1) ovs_color = c;
+  else ovs_color = vec4(tint, ovs_uv.x < progress ? 1.0 : 0.0);
+}
+`})
+</script>
+</body></html>
+"##;
+
+/// A page's transition in the real render, over a chunk border: what each frame shows is what the page was told for it,
+/// the clips outside the window are untouched, and a changed setting makes only the chunks it is in again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transition_page_draws_both_pictures() {
+    let dir = Dir::new();
+    std::fs::create_dir_all(dir.0.join("effects")).unwrap();
+    std::fs::write(dir.0.join("effects/커튼 curtain.html"), CURTAIN).unwrap();
+    let kind = "effects/커튼 curtain.html";
+    let (mut state, seq) = two(&dir, kind, &json!(null)).await;
+    let out = dir.0.join("out.mp4");
+    let go = async |state: &State| {
+        let (progress, _) = tokio::sync::mpsc::channel(4096);
+        let r = ovs_render::render_timeline(TimelineRenderReq {
+            project_dir: dir.0.clone(),
+            state: Arc::new(state.clone()),
+            seq_id: seq.clone(),
+            preset: *preset("preview").unwrap(),
+            out_file: out.clone(),
+            chunk_sec: Some(10.0 / 30.0),
+            cancel: CancellationToken::new(),
+            progress,
+            runtime_js: ovs_render::scene::scene_runtime_path(),
+            range: None,
+        })
+        .await
+        .unwrap();
+        let raw = dir.0.join("out.raw");
+        // In the colours the file says it has.
+        let size = format!("scale={W}x{H}:flags=area,format=rgb24");
+        let args = [
+            "-y".into(),
+            "-hide_banner".into(),
+            "-i".into(),
+            r.out_file.clone().into_os_string(),
+            "-vf".into(),
+            size.into(),
+            "-f".into(),
+            "rawvideo".into(),
+            raw.clone().into_os_string(),
+        ];
+        ffmpeg(args.to_vec(), "read back").await;
+        (Film(std::fs::read(raw).unwrap()), r.chunks, r.resumed)
+    };
+    let seen = |f: &Film, tint: [f64; 3]| {
+        for n in 0..40usize {
+            for x in [8usize, 60, 130, 200, 260, 312] {
+                let at = (x as f64 + 0.5) / W as f64;
+                let p = cut_progress(14, 26, n as f64);
+                let want = match n {
+                    0..14 => RED,
+                    26.. => BLUE,
+                    _ if at < p - 0.1 => BLUE,
+                    _ if at < p => tint,
+                    _ => RED.map(|c| c * (1.0 - p)),
+                };
+                // Not right on an edge: the encoder softens it.
+                if (14..26).contains(&n) && [p, p - 0.1].iter().any(|e| (at - e).abs() < 0.03) {
+                    continue;
+                }
+                let got = f.at(n, x, 90);
+                assert!(
+                    near(got, want, 14.0),
+                    "frame {n} x {x}: {got:?}, not {want:?}"
+                );
+            }
+        }
+    };
+    let (f, chunks, _) = go(&state).await;
+    assert_eq!(chunks, 4);
+    seen(&f, [0.0, 255.0, 0.0]);
+    assert_eq!(go(&state).await.2, 4, "nothing changed");
+    let q = state.sequences.get_mut(&seq).unwrap();
+    let Item::Clip(a) = &mut q.tracks[0].items[0] else {
+        panic!()
+    };
+    a.transition = Some(into("b", kind, 12, &json!({"tint": "#ffffff"})));
+    let (f, _, resumed) = go(&state).await;
+    assert_eq!(resumed, 2, "the two it lies in");
+    seen(&f, [255.0; 3]);
+    // Its page gone: said by name before anything is made.
+    std::fs::remove_file(dir.0.join(kind)).unwrap();
+    let errors = ovs_render::preflight(&state, &seq, &dir.0.to_string_lossy()).errors;
+    assert_eq!(
+        serde_json::to_value(errors).unwrap(),
+        json!([{"code": "MissingEffect", "path": kind}])
+    );
 }
 
 /// A scene in a transition past its end reads its own frames, then its last one.

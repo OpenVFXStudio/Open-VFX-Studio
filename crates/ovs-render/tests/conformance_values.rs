@@ -17,7 +17,7 @@ fn corpus() -> Vec<Value> {
 #[test]
 fn values_corpus_matches_exactly() {
     let cases = corpus();
-    assert_eq!(cases.len(), 22, "corpus size changed");
+    assert_eq!(cases.len(), 23, "corpus size changed");
     let mut with_pages = 0;
     let mut failures = vec![];
     for c in &cases {
@@ -81,7 +81,7 @@ fn values_corpus_matches_exactly() {
             None => {}
         }
     }
-    assert_eq!(with_pages, 5, "page cases changed");
+    assert_eq!(with_pages, 7, "page cases changed");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

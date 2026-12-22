@@ -708,7 +708,8 @@ export function effectStandby(frame: number, src: LayerSource = useStudio.getSta
     return []
   }
   const out: { l: PlayerLayer; gap: number }[] = []
-  const shown = onScreen(all, frame)
+  // One on screen with its pages has its host; one without them yet gets a transition's page made ready.
+  const shown = new Set(all.filter((l) => l.start <= frame && frame < l.end && l.pages).map((l) => l.itemId))
   for (const l of all) {
     const s = l.source
     if (!('file' in s) || l.kind !== 'video' || !l.pages || (l.start <= frame && frame < l.end) || shown.has(l.itemId)) continue

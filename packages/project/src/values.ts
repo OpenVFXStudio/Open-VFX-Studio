@@ -2,7 +2,7 @@
 // its page effects get (stage 3).
 // Pure. The Rust `values_at` (ovs-render compose/values.rs) repeats this operation for operation and both are
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
-import { cutScale, rampOpacity } from './cuts.js'
+import { cutPageProps, cutScale, isCutKind, rampOpacity } from './cuts.js'
 import { gradeAt, type GradeValues } from './grade.js'
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
@@ -171,9 +171,12 @@ export function pagePropsAt(e: PageEffect, keyTime: number): PageProps {
 
 /** The props of each of the layer's page effects at timeline `frame`, in order (empty when it has none), read at the
  *  key time `layerValuesAt` reads its keys at. The Rust `page_props_at_layer`. */
-export function layerPagePropsAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'pages'>, frame: number): PageProps[] {
+export function layerPagePropsAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'pages' | 'cut'>, frame: number): PageProps[] {
   const pages = layer.pages ?? []
   if (pages.length === 0) return []
   const k = layerKeyTime(layer, frame)
-  return pages.map((e) => pagePropsAt(e, k))
+  const props = pages.map((e) => pagePropsAt(e, k))
+  // The last page is the transition's own.
+  if (layer.cut && !isCutKind(layer.cut.kind)) Object.assign(props[props.length - 1]!, cutPageProps(layer.cut, frame))
+  return props
 }

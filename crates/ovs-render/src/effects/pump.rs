@@ -843,6 +843,14 @@ async fn key_base(
     if let Some(c) = &l.chroma {
         clip["chroma"] = json!(c);
     }
+    // What the transition page of this part is told, besides its settings.
+    if let Some(c) = l.cut.as_ref().filter(|c| c.is_page()) {
+        clip["cut"] = json!({
+            "side": c.side,
+            "from": c.start - req.clip_start,
+            "to": c.end - req.clip_start,
+        });
+    }
     let clip = clip.to_string();
     let mut pages = vec![];
     for p in &l.pages {
@@ -896,7 +904,8 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
         || l.chroma.is_some()
         || alpha
         || leaves_margins((pw, ph), req.w, req.h)
-        || chain.iter().any(|(_, h)| h.alpha);
+        || chain.iter().any(|(_, h)| h.alpha)
+        || l.cut.as_ref().is_some_and(|c| c.is_page());
     let nvenc = !transparent
         && ovs_media::detect_encoders()
             .await?

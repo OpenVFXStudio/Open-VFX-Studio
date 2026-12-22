@@ -26,7 +26,8 @@
 // gone, and would put a new frame of that site in it meanwhile).
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { isPageEffect, type PageEffect } from '@ovs/project'
+import { isPageEffect, type Item, type PageEffect } from '@ovs/project'
+import { cutPage, trackCuts } from '@ovs/project/cuts'
 import type { HostFrame, HostInit, HostToStudio } from '@ovs/scene/effect-protocol'
 import { useT } from '../i18n'
 import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, type ProjectCards } from '../effectCatalog'
@@ -168,12 +169,20 @@ export function resetEffectCards(): void {
   siteGens.clear()
 }
 
-/** The clips of the open project and the page effects they run (on, in order), from the store. */
-function liveClips(): Map<string, PageEffect[]> {
-  const out = new Map<string, PageEffect[]>()
+/** The clips of the open project and the chains of page effects they run (on, in order), from the store: a clip's own,
+ *  and in a transition that a page draws, its own and that one. */
+function liveClips(): Map<string, PageEffect[][]> {
+  const own = (i: Item): PageEffect[] => (i.type === 'clip' ? (i.effects ?? []).filter((e): e is PageEffect => e.on && isPageEffect(e)) : [])
+  const out = new Map<string, PageEffect[][]>()
   for (const seq of useStudio.getState().sequences.values())
     for (const t of seq.tracks)
-      for (const i of t.items) if (i.type === 'clip') out.set(i.id, (i.effects ?? []).filter((e): e is PageEffect => e.on && isPageEffect(e)))
+{
+      for (const i of t.items) if (i.type === 'clip') out.set(i.id, [own(i)])
+      for (const c of trackCuts(t).values()) {
+        const drawn = cutPage(c.transition)
+        if (drawn) for (const i of [c.from, c.to]) out.get(i.id)?.push([...own(i), drawn])
+      }
+    }
   return out
 }
 
@@ -186,14 +195,14 @@ function prune(): void {
   const st = useStudio.getState()
   const clips = liveClips()
   let changed = false
-  const running = new Set([...clips.values()].filter((pages) => pages.length > 0).map((pages) => pageSet(pages, st.effectVersions)))
+  const running = new Set([...clips.values()].flat().filter((pages) => pages.length > 0).map((pages) => pageSet(pages, st.effectVersions)))
   for (const set of [...blamed]) {
     if (!running.has(set)) {
       blamed.delete(set)
       changed = true
     }
   }
-  const paths = new Set<string>([...clips.values()].flatMap((pages) => pages.map((p) => p.effect)))
+  const paths = new Set<string>([...clips.values()].flat(2).map((p) => p.effect))
   for (const k of [...forms.keys()]) if (!paths.has(k)) forms.delete(k)
   for (const k of [...retried.keys()]) if (!clips.has(k)) retried.delete(k)
   if (changed) tell()

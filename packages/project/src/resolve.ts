@@ -1,7 +1,7 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
 import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type Chroma, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Shape, type Transform } from './schema.js'
-import { footage, footageFrame, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
+import { cutPage, footage, footageFrame, isCutKind, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 import { mixStep, toneOf, type DuckRef, type MixStep, type Tone } from './sound.js'
 
@@ -232,10 +232,11 @@ export function resolveTimeline(
             const tone = toneOf(item.sound)
             const heardAs = { ...mix, ...(own.length > 0 ? { mix: [...own, ...steps] } : {}), ...(tone ? { tone } : {}) }
             // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
-            const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
+            const keyed = speed ? { speed } : itemUsesKeys(item) || (extra.cut && !isCutKind(extra.cut.kind)) ? { keyFrom: itemKeyFrame(item, cut) } : {}
             const effects = (item.effects ?? []).filter((e) => e.on)
             const presets = effects.filter((e): e is PresetEffect => !isPageEffect(e))
-            const pages = effects.filter(isPageEffect)
+            const drawn = extra.cut ? cutPage(extra.cut) : null
+            const pages = [...effects.filter(isPageEffect), ...(drawn ? [drawn] : [])]
             const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}), ...(item.chroma ? { chroma: item.chroma } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
               if (sound && span?.only !== 'picture') out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...extra, ...heardAs }, key })
@@ -282,6 +283,8 @@ export function resolveTimeline(
         for (const p of pictureParts(item, e)) {
           const cut = p.cut && p.side ? layerCut(p.cut, p.side, shift, prefix, item.id) : undefined
           const ramps = fades.filter((r) => r.start < p.end + shift && r.end > p.start + shift)
+          // A scene has no effect pages: over a clip that a transition page draws it comes in as a dissolve.
+          if (cut && cut.side === 'to' && item.type === 'scene' && !isCutKind(cut.kind)) ramps.push({ start: cut.start, end: cut.end, dir: 'in' })
           emit(item, ii, { start: p.start, end: p.end, only: 'picture', ...(cut ? { cut } : {}), ramps })
         }
         if (item.type === 'clip') {

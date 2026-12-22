@@ -177,3 +177,17 @@
   align-self: flex-start;
   margin-top: 8px;
 }
+.cut-tile-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cut-head {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.cut-describe {
+  align-self: flex-start;
+}

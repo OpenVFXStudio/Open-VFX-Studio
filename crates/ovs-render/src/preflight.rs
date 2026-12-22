@@ -55,6 +55,8 @@ struct Used<'a> {
     seen: HashSet<String>,
     assets: HashSet<String>,
     pages: Vec<(&'a ovs_project::ClipItem, TrackKind)>,
+    /// The pages of its transitions that play.
+    cuts: Vec<&'a str>,
 }
 
 /// Walks sequence `id`: all of it, or only its items that show in `part`.
@@ -69,6 +71,20 @@ fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) 
     let used = |t: &&ovs_project::Track| !t.muted && (t.kind != TrackKind::Audio || seq.heard(t));
     let shows = |it: &&Item| part.is_none_or(|p| it.start() < p.end && it.end() > p.start);
     for t in seq.tracks.iter().filter(used) {
+        for c in ovs_project::cuts::track_cuts(t) {
+            if part.is_some_and(|p| c.start >= p.end || c.end <= p.start) {
+                continue;
+            }
+            // Both its clips show in it, past their own ends too.
+            for it in [c.from, c.to] {
+                if let Item::Clip(c) = it {
+                    u.assets.insert(c.asset.clone());
+                }
+            }
+            if t.kind == TrackKind::Video && !ovs_project::cuts::is_cut_kind(&c.transition.kind) {
+                u.cuts.push(&c.transition.kind);
+            }
+        }
         for it in t.items.iter().filter(shows) {
             match it {
                 Item::Clip(c) => {
@@ -92,6 +108,7 @@ fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) 
 fn effect_errors(
     state: &State,
     pages: &[(&ovs_project::ClipItem, TrackKind)],
+    cuts: &[&str],
     project_dir: &str,
 ) -> Vec<PreflightError> {
     let mut errors = vec![];
@@ -119,6 +136,13 @@ fn effect_errors(
             {
                 missing.push(p.effect.clone());
             }
+        }
+    }
+    for p in cuts {
+        if !missing.iter().any(|m| m == p)
+            && crate::effects::page_file(Path::new(project_dir), p).is_none()
+        {
+            missing.push(p.to_string());
         }
     }
     missing.sort();
@@ -165,7 +189,7 @@ pub fn preflight_part(
     if !missing.is_empty() {
         errors.push(PreflightError::MissingMedia { assets: missing });
     }
-    errors.extend(effect_errors(state, &used.pages, project_dir));
+    errors.extend(effect_errors(state, &used.pages, &used.cuts, project_dir));
 
     if total == 0 {
         errors.push(PreflightError::EmptyTimeline);
