@@ -12,9 +12,9 @@ import type { Blend } from '@ovs/project'
 import type { PlayerLayer } from './player'
 import '../styles/cuts.css'
 
-/** A transition on screen: its place in the stack, how it is laid over what is below, and how its sides are put
- *  together now. */
-export type CutGroup = { key: string; z: number; blend: Blend; look: CutLook }
+/** A transition on screen: its place in the stack, how it is laid over what is below, how its sides are put
+ *  together now, and how adjustment clips above move the whole of it. */
+export type CutGroup = { key: string; z: number; blend: Blend; look: CutLook; moved?: { x: number; y: number; scale: number } }
 export type Side = 'from' | 'to'
 
 /** The transitions among the layers on screen at `frame`, and the side each of their layers is. Two sides that blend
@@ -30,7 +30,7 @@ export function cutGroups(layers: readonly PlayerLayer[], frame: number): { grou
     const key = alone ? `${pair}:${l.cut.side}` : pair
     const was = groups.get(key)
     if (was) was.z = Math.min(was.z, l.z)
-    else groups.set(key, { key, z: l.z, blend, look: cutLook(l.cut.kind, l.cut.settings, cutProgress(l.cut, frame)) })
+    else groups.set(key, { key, z: l.z, blend, look: cutLook(l.cut.kind, l.cut.settings, cutProgress(l.cut, frame)), ...(l.cut.moved ? { moved: l.cut.moved } : {}) })
     sideOf.set(l, { group: key, side: l.cut.side })
   }
   return { groups: [...groups.values()], sideOf }
@@ -120,7 +120,7 @@ export function CutStage({ groups, stageW, stageH, children }: { groups: CutGrou
         const id = `ovs-cut-${n}`
         const filtered = g && ((g.look.how === 'strip' && g.look.blur > 0) || (g.look.how === 'mix' && g.look.wash))
         return (
-          <div key={n} className="cut-group" data-cut={g?.key} hidden={!g} style={g ? { zIndex: g.z, mixBlendMode: BLEND[g.blend] } : undefined}>
+          <div key={n} className="cut-group" data-cut={g?.key} hidden={!g} style={g ? { zIndex: g.z, mixBlendMode: BLEND[g.blend], ...(g.moved ? { transform: `translate(${pct(g.moved.x)}, ${pct(g.moved.y)}) scale(${g.moved.scale})` } : {}) } : undefined}>
             <svg width="0" height="0" aria-hidden="true">{g && <Fx id={id} look={g.look} stageW={stageW} stageH={stageH} />}</svg>
             <div className="cut-mix" style={filtered ? { filter: `url(#${id})` } : undefined}>
               {side(n, 'from', g?.look)}

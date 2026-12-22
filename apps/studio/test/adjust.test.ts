@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { adjustFilter, filterMarkup, withAdjustments } from '../src/preview/adjust'
+import { cutGroups } from '../src/preview/CutStage'
 import type { PlayerLayer } from '../src/preview/player'
 
 const v = (o: Partial<FrameValues> = {}): FrameValues => ({ ...NEUTRAL, ...o })
@@ -46,6 +47,15 @@ describe('an adjustment clip in the preview', () => {
     expect((b as { strength: number }).strength).toBe(20)
     expect(b!.bounds).toEqual({ x: 0.5 - 0.5 + 0.03, y: 0.5, w: 1, h: 0.4 })
     expect(d!.values).toEqual(v())
+  })
+  it('moves the two sides of a transition as one picture', () => {
+    const cut = (side: string) => ({ id: 'a', start: 0, end: 10, side, kind: 'push' })
+    const [from, to] = [layer('video', { cut: cut('from'), values: v({ x: 100 }) }), layer('image', { cut: cut('to') })]
+    const moving = (x: number, scale: number) => layer('adjustment', { values: v({ x, scale }) })
+    const out = withAdjustments([from, to, moving(100, 0.5), moving(0, 2)], 1000, 500)
+    expect(out[0]!.values).toEqual(from.values)
+    expect(out.slice(0, 2).map((l) => l.cut!.moved)).toEqual([{ x: 0.2, y: 0, scale: 1 }, { x: 0.2, y: 0, scale: 1 }])
+    expect(cutGroups(out, 5).groups).toMatchObject([{ moved: { x: 0.2, y: 0, scale: 1 } }])
   })
   it('leaves the list as it is when no adjustment moves', () => {
     const list = [layer('video'), layer('adjustment', { values: v({ exposure: 1 }) })]

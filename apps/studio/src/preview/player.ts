@@ -31,8 +31,9 @@ type Common = Look & {
   picture: Picture | null
   /** Normalized (0..1) on-screen box, null = whole frame. */
   bounds: Bounds | null
-  /** One side of a transition (CutStage.tsx): its blend goes on the two sides together, not on the layer. */
-  cut?: LayerCut & { blend?: Blend }
+  /** One side of a transition (CutStage.tsx): its blend goes on the two sides together, not on the layer, and so do the
+   *  moves of an adjustment clip above (`moved`: shares of the frame). */
+  cut?: LayerCut & { blend?: Blend; moved?: { x: number; y: number; scale: number } }
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
 type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
@@ -606,6 +607,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   let sourceSec = s.inSec + (frame - l.start) / fps
   let mediaSec = sourceSec
   const rated: Rated = { rate: 1, playSec: mediaSec }
+  const version = soundVersion(project, s.assetId)
   const seq = found ? sequences.get(found.sequence) : undefined
   // Past its footage (a transition) the nearest frame stands still.
   const hold = l.hold

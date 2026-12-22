@@ -126,6 +126,12 @@ export function withAdjustments(layers: PlayerLayer[], W: number, H: number): Pl
     for (let k = 0; k < i; k++) {
       const l = out[k]!
       if (l.type === 'audio' || l.type === 'adjustment') continue
+      // A transition's two sides are put together in the frame's own size, then moved as one picture.
+      if (l.cut) {
+        const was = l.cut.moved ?? { x: 0, y: 0, scale: 1 }
+        out[k] = { ...l, cut: { ...l.cut, moved: { x: was.x * scale + x / W, y: was.y * scale + y / H, scale: was.scale * scale } } }
+        continue
+      }
       const values = { ...l.values, x: l.values.x * scale + x, y: l.values.y * scale + y, scale: l.values.scale * scale }
       if (l.type === 'blur') {
         const at = (n: number, side: number, by: number) => 0.5 + (n - 0.5) * scale + by / side
