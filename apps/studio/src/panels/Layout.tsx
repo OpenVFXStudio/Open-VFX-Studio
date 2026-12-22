@@ -15,12 +15,7 @@ import { setTracks } from '../timeline/trackEdits'
 import { AgentWorkBar } from './AgentWorkBar'
 import { AppMark } from './AppMark'
 import { AgentDock } from './AgentDock'
-import { EditsPanel } from './EditsPanel'
 import { GlassLens } from './GlassLens'
-import { GeneratePanel } from './GeneratePanel'
-import { HistoryPanel } from './HistoryPanel'
-import { JobsPanel } from './JobsPanel'
-import { MediaPanel } from './MediaPanel'
 import { MenuBar } from './MenuBar'
 import { PROPERTIES_ID, PropertiesCard } from './PropertiesCard'
 import { PathPrompt } from './PathPrompt'
@@ -30,8 +25,9 @@ import { RecordingAsk } from './RecordingAsk'
 import { elapsedAt, formatElapsed } from '../recording'
 import { UpdateNotice } from './UpdateNotice'
 import { UsageMeters } from './UsageMeters'
-import { VfxPanel } from './VfxPanel'
 import { WindowControls } from './WindowControls'
+import { LIBRARY } from '../workspace/panels'
+import { shownIn } from '../workspace/registry'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { LicenceCheckDialog } from './LicenceCheckDialog'
 import { MakeAgainDialog } from './MakeAgainDialog'
@@ -107,15 +103,6 @@ function RecordingTimer() {
   )
 }
 
-const TABS: { id: SideTab; label: keyof ReturnType<typeof useT>['tabs'] }[] = [
-  { id: 'media', label: 'media' },
-  { id: 'generate', label: 'generate' },
-  { id: 'vfx', label: 'vfx' },
-  { id: 'edits', label: 'comments' },
-  { id: 'history', label: 'history' },
-  { id: 'jobs', label: 'jobs' },
-]
-
 /** The glass highlight under the chosen tab: placed from the tab's box, it slides when the choice changes. `words`: the
  *  tabs' names, which change the boxes and not the list's. */
 function useTabThumb(tab: SideTab, words: unknown) {
@@ -140,19 +127,23 @@ function SidePanel() {
   const tab = useStudio((s) => s.tab)
   const setTab = useStudio((s) => s.setTab)
   const m = useT()
+  // One string, so the panel renders again only when a section comes or goes.
+  const ids = useStudio((s) => shownIn(LIBRARY, s).map((t) => t.id).join(' ')).split(' ')
+  const sections = LIBRARY.filter((t) => ids.includes(t.id))
+  const Shown = sections.find((t) => t.id === tab)?.component
   const { list, thumb } = useTabThumb(tab, m)
   return (
     <aside data-testid="side-panel" className="panel side">
       <div role="tablist" className="tabs" ref={list}>
         <span className="tab-thumb" aria-hidden="true" ref={thumb} />
-        {TABS.map((t) => (
+        {sections.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} data-testid={`tab-${t.id}`} onClick={() => setTab(t.id)}>
-            {m.tabs[t.label]}
+            {t.name(m)}
           </button>
         ))}
       </div>
       <div key={tab} role="tabpanel" data-testid={`tab-panel-${tab}`} className="tab-body scroll-area">
-        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
+        {Shown && <Shown />}
       </div>
     </aside>
   )
