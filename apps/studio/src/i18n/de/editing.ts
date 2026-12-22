@@ -300,7 +300,7 @@ export const editing: Editing = {
   properties: {
     title: 'Eigenschaften',
     resize: 'Größe der Eigenschaften ändern',
-    offItem: 'Abspielkopf daneben',
+    offItem: 'Neben dem Clip',
     offItemWhy: 'Setzen Sie den Abspielkopf auf den Clip, um dies zu ändern.',
     empty: 'Wählen Sie einen Clip aus, um seine Eigenschaften zu sehen.',
     position: 'Position und Größe',

@@ -5,22 +5,27 @@
   min-height: 0;
   display: grid;
   gap: 2px;
+  --rail: 60px;
   /* The viewer keeps 360 px: the panels beside it give way first, down to their least. */
-  grid-template-columns: 60px minmax(240px, var(--library-w)) minmax(360px, 1fr) minmax(280px, var(--inspector-w));
+  grid-template-columns: var(--rail) minmax(240px, var(--library-w)) minmax(360px, 1fr) minmax(280px, var(--inspector-w));
   /* The timeline's share of the window; the viewer always keeps 220 px. */
   grid-template-rows: minmax(0, 1fr) clamp(160px, calc(var(--tl-share, 0.4) * 100vh), calc(100% - 222px));
   grid-template-areas: 'rail library preview inspector' 'timeline timeline timeline timeline';
 }
+/* Languages whose name of a section needs more: “Kommentare”, “Transiciones”, “Comentários”. */
+:root:is(:lang(de), :lang(es), :lang(pt)) .grid {
+  --rail: 70px;
+}
 .grid.no-library {
-  grid-template-columns: 60px minmax(360px, 1fr) minmax(280px, var(--inspector-w));
+  grid-template-columns: var(--rail) minmax(360px, 1fr) minmax(280px, var(--inspector-w));
   grid-template-areas: 'rail preview inspector' 'timeline timeline timeline';
 }
 .grid.no-inspector {
-  grid-template-columns: 60px minmax(240px, var(--library-w)) minmax(360px, 1fr);
+  grid-template-columns: var(--rail) minmax(240px, var(--library-w)) minmax(360px, 1fr);
   grid-template-areas: 'rail library preview' 'timeline timeline timeline';
 }
 .grid.no-library.no-inspector {
-  grid-template-columns: 60px minmax(360px, 1fr);
+  grid-template-columns: var(--rail) minmax(360px, 1fr);
   grid-template-areas: 'rail preview' 'timeline timeline';
 }
 .grid > .panel {
@@ -307,7 +312,7 @@
 .insp-tabs {
   flex: none;
   display: flex;
-  padding: 0 6px;
+  padding: 0 3px;
   overflow-x: auto;
   background: var(--head);
   border-bottom: 1px solid var(--ground);
@@ -321,7 +326,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   height: 32px;
-  padding: 0 6px;
+  /* The least: the room left over is shared out by flex-grow. */
+  padding: 0 3px;
   border-radius: 0;
   background: none;
   color: var(--ink-2);
@@ -347,8 +353,8 @@
 .insp-tabs button[aria-selected='true']::after {
   content: '';
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 3px;
+  right: 3px;
   bottom: 0;
   height: 2px;
   background: var(--brand);

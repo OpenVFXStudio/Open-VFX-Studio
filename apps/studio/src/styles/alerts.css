@@ -1,6 +1,7 @@
 /* Closing while work runs (panels/ClosingAsk.tsx) and notifications (NotificationSettings.tsx, NotifyBell.tsx). */
 .dialog.closing-ask {
-  width: min(420px, calc(100vw - 48px));
+  /* Its three buttons side by side in every language. */
+  width: min(460px, calc(100vw - 48px));
 }
 .closing-ask ul {
   display: flex;

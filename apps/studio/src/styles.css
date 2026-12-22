@@ -2862,7 +2862,11 @@ button.danger:hover:not(:disabled) {
 }
 .prop-toggles {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-1);
+}
+.prop-toggle {
+  white-space: nowrap;
 }
 
 /* A setting that takes no keys keeps the room of ‹ ◇ › so its field lines up with the rows above. */

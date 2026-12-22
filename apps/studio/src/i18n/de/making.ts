@@ -389,7 +389,7 @@ export const making: Making = {
     installing: (percent) => `Wird installiert · ${f.percent(percent)}`,
     verifiedBadge: 'Geprüft',
     downloads: (x) => n(x, 'Download', 'Downloads'),
-    size: (gb) => f.gb(gb),
+    size: (gb) => f.gb(gb, 2),
     confirmTitle: 'Ein Modell installieren, das eigenen Code ausführt?',
     confirmBody: (repo) => `${repo} führt auf diesem PC eigenen Python-Code aus. OVS hat ihn nicht geprüft. Installieren Sie es nur, wenn Sie ihm vertrauen.`,
     installAnyway: 'Trotzdem installieren',
