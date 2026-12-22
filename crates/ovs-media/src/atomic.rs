@@ -109,18 +109,18 @@ fn temp_path(dest: &Path) -> PathBuf {
 /// Runs `f` with a temp path beside `dest` (same extension, so ffmpeg infers the format);
 /// renames onto `dest` on success, removes the temp file on failure or cancellation. Generic over the error type so
 /// other crates (the scene renderer) can use it with their own errors.
-pub async fn with_temp_output<F, Fut, E>(dest: &Path, f: F) -> std::result::Result<(), E>
+pub async fn with_temp_output<F, Fut, T, E>(dest: &Path, f: F) -> std::result::Result<T, E>
 where
     F: FnOnce(PathBuf) -> Fut,
-    Fut: Future<Output = std::result::Result<(), E>>,
+    Fut: Future<Output = std::result::Result<T, E>>,
     E: From<std::io::Error>,
 {
     let tmp = temp_path(dest);
     let mut guard = TempGuard::new(tmp.clone());
-    f(tmp.clone()).await?;
+    let made = f(tmp.clone()).await?;
     tokio::fs::rename(&tmp, dest).await?;
     guard.armed = false;
-    Ok(())
+    Ok(made)
 }
 
 #[cfg(test)]

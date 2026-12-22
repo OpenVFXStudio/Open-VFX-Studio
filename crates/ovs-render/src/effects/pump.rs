@@ -33,7 +33,7 @@ use super::cache::{
 };
 use super::worker::{page_file, read_scripts};
 use super::{EffectChain, EffectWorker, FrameMeta, Transport};
-use crate::compose::graph::{GraphOptions, Only, SourcePart, SpeedFiles, source_part};
+use crate::compose::graph::{GraphOptions, Only, SourcePart, SpeedFiles, input_args, source_part};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range};
 use crate::compose::values::{layer_key_time, page_props_at_layer};
 use crate::js::js_num;
@@ -487,10 +487,12 @@ fn file_source(l: &Layer) -> Result<(), RenderError> {
     }
 }
 
+/// What the span cache's key says about the read. "in-time-1": made with `KEEP_FILTERS`; a span from before may show
+/// frames out of time where its source changes part-way.
 fn part_text(sp: &SourcePart) -> String {
     let inputs: Vec<String> = sp.inputs.iter().map(|g| g.join("\u{1f}")).collect();
     format!(
-        "{}\n{}\n[{}]{}",
+        "in-time-1\n{}\n{}\n[{}]{}",
         inputs.join("\u{1e}"),
         sp.filters.join(";"),
         sp.label,
@@ -1136,7 +1138,7 @@ async fn pump(
     tokio::fs::write(&script, graph.join(";")).await?;
     let os = |s: &str| OsString::from(s);
     let mut dec_args: Vec<OsString> = ["-hide_banner", "-v", "error", "-nostdin"].map(os).to_vec();
-    dec_args.extend(sp.inputs.iter().flatten().map(|a| os(a)));
+    dec_args.extend(input_args(&sp.inputs));
     dec_args.push(os("-/filter_complex"));
     dec_args.push(script.into_os_string());
     dec_args.extend(

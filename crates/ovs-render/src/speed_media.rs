@@ -74,7 +74,8 @@ async fn reversed_dest(
         ("utvideo", &[])
     };
     let hash = sha(&[
-        b"speed-reversed-2",
+        // 3: a source that changes part-way loses no frame (2 kept only those after the change).
+        b"speed-reversed-3",
         stamp(src)?.as_bytes(),
         format!("{}-{}", range.0, range.1).as_bytes(),
         js_num(fps).as_bytes(),

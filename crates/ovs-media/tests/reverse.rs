@@ -67,6 +67,39 @@ async fn indices(file: &Path) -> Vec<i64> {
         .collect()
 }
 
+/// The source's colour tag changes inside a piece: ffmpeg started the piece over there and lost the frames before.
+#[tokio::test]
+async fn a_colour_tag_that_changes_inside_a_piece_loses_no_frame() {
+    let dir = tmp("retagged");
+    let src = crate::media::retagged(&dir).await;
+    let dest = dir.join("뒤로 재생.mkv");
+    let mut opts = ReverseOpts::new(30.0);
+    opts.piece_frames = Some(100);
+    reverse_range(&src, 10, 100, &dest, opts).await.unwrap();
+    // Source frames 10..110 backwards: 50 dark ones (from 60 on), then 50 white ones.
+    let raw = dest.with_extension("gray");
+    let mut a = os(&["-y", "-hide_banner", "-loglevel", "error", "-i"]);
+    a.push(dest.into_os_string());
+    a.extend(os(&[
+        "-vf",
+        "scale=1:1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+    ]));
+    a.push(raw.clone().into_os_string());
+    run(&ffmpeg_path().unwrap(), &a, RunOpts::default())
+        .await
+        .unwrap();
+    let white: Vec<bool> = std::fs::read(&raw)
+        .unwrap()
+        .iter()
+        .map(|&g| g > 128)
+        .collect();
+    assert_eq!(white, [[false; 50], [true; 50]].concat());
+}
+
 #[tokio::test]
 async fn reverse_range_reads_only_the_range_in_pieces() {
     if ffmpeg_path().is_err() {

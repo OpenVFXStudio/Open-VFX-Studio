@@ -630,6 +630,219 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
     scene
 }
 
+/// 120 grey pictures (30 fps, 320×180) as two joined H.264 parts, frame N with the level 2 N, the second part tagged
+/// with another colour matrix: what a file joined from separately encoded parts can look like (OVS's own renders did).
+async fn retagged(dir: &Path) -> PathBuf {
+    let enc = ovs_media::detect_encoders().await.unwrap().h264;
+    let mut both = Vec::new();
+    for (first, tag) in [(0, "2"), (60, "6")] {
+        let part = dir.join(format!("{first}.h264"));
+        let ramp = format!("color=black:s=320x180:r=30,format=gray,geq=lum='(N+{first})*2'");
+        let tags = format!(
+            "h264_metadata=colour_primaries={tag}:transfer_characteristics={tag}:matrix_coefficients={tag}"
+        );
+        ffmpeg_make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                &ramp,
+                "-frames:v",
+                "60",
+                "-c:v",
+                &enc,
+                "-bf",
+                "0",
+                "-b:v",
+                "2M",
+                "-pix_fmt",
+                "yuv420p",
+                "-bsf:v",
+                &tags,
+            ],
+            &part,
+        )
+        .await;
+        both.extend(std::fs::read(&part).unwrap());
+    }
+    let joined = dir.join("joined.h264");
+    std::fs::write(&joined, both).unwrap();
+    let out = dir.join("retagged 이음.mp4");
+    ffmpeg_make(
+        &[
+            "-framerate",
+            "30",
+            "-i",
+            joined.to_str().unwrap(),
+            "-c",
+            "copy",
+        ],
+        &out,
+    )
+    .await;
+    out
+}
+
+/// A scene whose picture is a grey square in the middle, its level 2 N on frame N.
+const RAMP_SCENE: &str = r#"<!doctype html>
+<html><body style="margin:0;background:transparent">
+<div id="box" style="position:absolute;left:40%;top:40%;width:20%;height:20%"></div>
+<script>
+  window.__ovs = {
+    ready: Promise.resolve(),
+    durationInFrames: 120,
+    seek: async (f) => { document.getElementById('box').style.background = `rgb(${f * 2},${f * 2},${f * 2})` },
+    setProps: async () => {},
+  }
+</script>
+</body></html>
+"#;
+
+/// Found on an IRL Tonight Short: the colour tag of the clip under its captions scene changes part-way, ffmpeg rebuilt
+/// the whole filter graph there, and the scene ran ahead and then ran out. The render said done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_whose_colour_tag_changes_part_way_keeps_every_layer_in_time() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    let joined = retagged(b.root()).await;
+    let mut a = asset("joined", joined.to_str().unwrap(), AssetKind::Video, 120);
+    (a.width, a.height) = (Some(320.0), Some(180.0));
+    b.state.project.assets.insert("joined".into(), a);
+    let scene = b.project_dir.join("scenes").join("ramp.html");
+    std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    std::fs::write(&scene, RAMP_SCENE).unwrap();
+    let above = Item::Scene(SceneItem {
+        id: "above".into(),
+        start: 0,
+        version: 1,
+        src: "scenes/ramp.html".into(),
+        r#in: 0,
+        duration: 120,
+        props: Map::new(),
+        transform: DEFAULT_TRANSFORM,
+    });
+    b.seq_mut().tracks = vec![
+        video_track("v1", vec![clip("under", 0, "joined", 120)]),
+        video_track("v2", vec![above]),
+    ];
+    let r = render(&b, &b.root().join("out.mp4"), 60.0).await.unwrap();
+
+    for (layer, at) in [("above", "crop=8:8"), ("under", "crop=8:8:8:8")] {
+        let raw = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+            .args(["-v", "error", "-i"])
+            .arg(&r.out_file)
+            .args([
+                "-vf",
+                &format!("{at},scale=1:1"),
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(raw.len(), 120);
+        let shown: Vec<i64> = raw
+            .iter()
+            .map(|&g| (g as f64 / 2.0).round() as i64)
+            .collect();
+        assert!(
+            shown
+                .iter()
+                .enumerate()
+                .all(|(n, s)| (n as i64 - s).abs() <= 3),
+            "each frame of the layer {layer}, as shown: {shown:?}"
+        );
+    }
+}
+
+/// The same for sound cannot be kept whole by ffmpeg: the render says so instead of giving a file with its sound in
+/// the wrong places.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_whose_sound_changes_format_part_way_fails_the_render() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    let mut joined = Vec::new();
+    for ch in ["1", "2"] {
+        let part = b.root().join(format!("{ch}.aac"));
+        ffmpeg_make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:r=48000:d=2",
+                "-ac",
+                ch,
+                "-c:a",
+                "aac",
+                "-f",
+                "adts",
+            ],
+            &part,
+        )
+        .await;
+        joined.extend(std::fs::read(&part).unwrap());
+    }
+    let raw = b.root().join("joined.aac");
+    std::fs::write(&raw, joined).unwrap();
+    let src = b.root().join("mono then stereo.mka");
+    ffmpeg_make(&["-i", raw.to_str().unwrap(), "-c", "copy"], &src).await;
+    let toned = TempDir::new();
+    let beep = tone(&toned, "beep.wav", 880, 4).await;
+    for (id, file) in [("joined", src.to_str().unwrap()), ("beep", &beep)] {
+        b.state
+            .project
+            .assets
+            .insert(id.into(), asset(id, file, AssetKind::Audio, 120));
+    }
+    b.seq_mut().tracks = vec![
+        audio_track("a1", vec![clip("under", 0, "joined", 115)]),
+        audio_track("a2", vec![clip("late", 90, "beep", 25)]),
+    ];
+    let e = render(&b, &b.root().join("out.mp4"), 60.0)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("changes its format part-way"), "{e}");
+}
+
+/// A cached scene file with frames missing (the disk filled up, an ffmpeg that lost one) is drawn again, never shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_scene_with_frames_missing_is_drawn_again() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    add_scenes(&mut b, &[0]);
+    let out_file = b.root().join("out.mp4");
+    assert_eq!(render(&b, &out_file, 60.0).await.unwrap().scenes_drawn, 1);
+    let cached: Vec<PathBuf> = std::fs::read_dir(b.project_dir.join("cache").join("scenes"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "mov"))
+        .collect();
+    assert_eq!(cached.len(), 1);
+    let short = b.root().join("short.mov");
+    ffmpeg_make(
+        &[
+            "-i",
+            cached[0].to_str().unwrap(),
+            "-c",
+            "copy",
+            "-frames:v",
+            "20",
+        ],
+        &short,
+    )
+    .await;
+    std::fs::copy(&short, &cached[0]).unwrap();
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!((r.scenes_drawn, r.scenes_cached), (1, 0));
+    assert_eq!(ovs_media::frame_count(&cached[0]).await.unwrap(), 30);
+}
+
 /// One HTML scene: drawn, then taken from the cache with no browser launched, then drawn again once its file changes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cached_scene_is_not_drawn_again_until_its_file_changes() {

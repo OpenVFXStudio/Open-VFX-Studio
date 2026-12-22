@@ -184,6 +184,7 @@ fn piece_args(
     // piece's length can end a hair before its last frame. On the grid from the file's start, as the render reads a
     // clip: pieces of a source at another rate join without a frame shifted at their boundaries.
     let grid = grid_read(start, n + 2, fps);
+    args.extend(crate::KEEP_FILTERS.map(os));
     args.extend([
         os("-ss"),
         os(&grid.ss),

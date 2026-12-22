@@ -1,6 +1,7 @@
 //! FFmpeg filter-graph builder. Port of `packages/render/src/compose/graph.ts`; the text is byte-identical to
 //! the TypeScript output (numbers are printed with [`js_num`], rounding follows `Math.round`).
 use std::collections::HashMap;
+use std::ffi::OsString;
 
 use ovs_project::AssetKind;
 use serde::{Deserialize, Serialize};
@@ -114,6 +115,20 @@ pub struct Graph {
     pub filter: String,
     pub video_out: String,
     pub audio_out: String,
+}
+
+/// `inputs` as ffmpeg takes them, every video among them read with [`ovs_media::KEEP_FILTERS`]: a source that changes
+/// part-way must not start the other layers over. ([`Graph::inputs`] itself is the frozen contract with the studio.)
+pub fn input_args(inputs: &[Vec<String>]) -> Vec<OsString> {
+    inputs
+        .iter()
+        .flat_map(|input| {
+            ovs_media::KEEP_FILTERS
+                .into_iter()
+                .chain(input.iter().map(String::as_str))
+                .map(OsString::from)
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

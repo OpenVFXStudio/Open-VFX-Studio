@@ -19,12 +19,13 @@ mod waveform;
 
 pub use atomic::{TempDir, remove_dir_soon, with_temp_output};
 pub use bin::{
-    ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
+    KEEP_FILTERS, ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool,
+    rebuilt_filters, resolve_tool, run,
 };
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
-pub use probe::{MediaKind, Probe, probe};
+pub use probe::{MediaKind, Probe, frame_count, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};

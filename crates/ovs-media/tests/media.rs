@@ -358,6 +358,95 @@ async fn makes_a_thumbnail_sheet_with_a_tile_count() {
     assert!(dest.exists());
 }
 
+/// A file joined from parts with different colour tags: ffmpeg started the sheet over at the change, and the tiles
+/// before it were lost.
+#[tokio::test]
+async fn a_colour_tag_that_changes_part_way_keeps_every_tile() {
+    let dir = out_dir("retagged");
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = retagged(&dir).await;
+    let dest = dir.join("sheet.jpg");
+    let opts = ThumbOpts {
+        every_sec: Some(1.0),
+        width: Some(160),
+    };
+    make_thumbs(&src, &dest, opts).await.unwrap();
+    // The first part (2 s) is white, the second dark grey.
+    let raw = dir.join("sheet.gray");
+    ff(&[
+        "-y",
+        "-i",
+        dest.to_str().unwrap(),
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        raw.to_str().unwrap(),
+    ])
+    .await;
+    let px = std::fs::read(&raw).unwrap();
+    // Four tiles of 160×90 in a row, one a second.
+    assert_eq!(px.len(), 640 * 90);
+    let tiles: Vec<bool> = (0..4).map(|t| px[45 * 640 + t * 160 + 80] > 128).collect();
+    assert_eq!(tiles, [true, true, false, false]);
+    // And the proxy has every frame.
+    let proxy = dir.join("proxy.mp4");
+    make_proxy(&src, &proxy, ProxyOpts::new(30.0))
+        .await
+        .unwrap();
+    assert_eq!(frame_count(&proxy).await.unwrap(), 120);
+}
+
+/// 60 white frames, then 60 dark grey ones (30 fps) tagged with another colour matrix, joined without re-encoding.
+pub(crate) async fn retagged(dir: &Path) -> PathBuf {
+    let enc = detect_encoders().await.unwrap().h264;
+    let mut joined = Vec::new();
+    for (color, tag) in [("white", "2"), ("0x202020", "6")] {
+        let part = dir.join(format!("{color}.h264"));
+        let src = format!("color=c={color}:s=320x180:r=30");
+        let tags = format!(
+            "h264_metadata=colour_primaries={tag}:transfer_characteristics={tag}:matrix_coefficients={tag}"
+        );
+        ff(&[
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &src,
+            "-frames:v",
+            "60",
+            "-c:v",
+            &enc,
+            "-bf",
+            "0",
+            "-b:v",
+            "1M",
+            "-pix_fmt",
+            "yuv420p",
+            "-bsf:v",
+            &tags,
+            part.to_str().unwrap(),
+        ])
+        .await;
+        joined.extend(std::fs::read(&part).unwrap());
+    }
+    let raw = dir.join("joined.h264");
+    std::fs::write(&raw, joined).unwrap();
+    let out = dir.join("retagged 이음.mp4");
+    ff(&[
+        "-y",
+        "-framerate",
+        "30",
+        "-i",
+        raw.to_str().unwrap(),
+        "-c",
+        "copy",
+        out.to_str().unwrap(),
+    ])
+    .await;
+    out
+}
+
 #[tokio::test]
 async fn makes_a_one_tile_thumbnail_of_a_picture_and_keeps_its_alpha() {
     require_ffmpeg!();

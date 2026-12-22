@@ -138,7 +138,7 @@ async fn make(
     if let Some(d) = dest.parent() {
         std::fs::create_dir_all(d).map_err(JobError::failed)?;
     }
-    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
     if alpha {
         args.extend(ovs_media::alpha_decoder_args(source));
     }

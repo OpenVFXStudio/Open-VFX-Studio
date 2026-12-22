@@ -17,14 +17,14 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use ovs_media::{CancellationToken, RunOpts, run, with_temp_output};
+use ovs_media::{CancellationToken, RunOpts, rebuilt_filters, run, with_temp_output};
 use ovs_project::State;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::compose::graph::{
-    GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, effect_use,
+    GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, effect_use, input_args,
 };
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
@@ -965,10 +965,35 @@ async fn ffmpeg_to(
     with_temp_output(dest, |tmp| async move {
         let mut a = args;
         a.push(tmp.into_os_string());
-        run(ffmpeg, &a, opts).await?;
-        Ok::<(), RenderError>(())
+        let r = run(ffmpeg, &a, opts).await?;
+        in_time(&r.stderr, &a)
     })
     .await
+}
+
+/// ffmpeg calls it a success when a source changed its format part-way and it built its filters again there: every
+/// layer or sound then started over, in the wrong place. Pictures are read so that this cannot happen
+/// ([`ovs_media::KEEP_FILTERS`]); sounds cannot be, so such a render fails, saying why. A change before anything was
+/// written (a decoder settling on its format) does no harm: times that go back show that it did.
+fn in_time(stderr: &str, args: &[OsString]) -> Result<(), RenderError> {
+    let kind = match rebuilt_filters(stderr) {
+        Some("sound") if !stderr.contains("Non-monotonic DTS") => return Ok(()),
+        Some(kind) => kind,
+        None => return Ok(()),
+    };
+    let mut files: Vec<String> = args
+        .windows(2)
+        .filter(|w| w[0] == "-i")
+        .filter_map(|w| Path::new(&w[1]).file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    files.dedup();
+    Err(RenderError::Ffmpeg(format!(
+        "the {kind} of a source changes its format part-way (for sound, from mono to stereo for example), which would \
+         put what follows in the wrong place. Convert that file to one format, then render again. It is one of: {}",
+        files.join(", ")
+    )))
 }
 
 /// Renders a sequence in resumable chunks: scenes -> video-only chunks -> one loudness-normalised audio file ->
@@ -1327,6 +1352,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &args_s,
             &size,
             &scenes_s,
+            // How it is made: a chunk from before its sources were read with KEEP_FILTERS may show layers out of time.
+            "in-time-1",
         ];
         // Only when there are any, so a chunk without them keeps its hash (and an earlier render's file).
         let speed_s = serde_json::to_string(&speed_used).unwrap_or_default();
@@ -1372,7 +1399,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         tokio::fs::write(&script, &g.filter).await?;
         let frames = c.range.end - c.range.start;
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
-        args.extend(g.inputs.iter().flatten().map(os));
+        args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);
         args.extend([os("-map"), os(&g.video_out), os("-an")]);
         args.extend(video_args.iter().map(os));
