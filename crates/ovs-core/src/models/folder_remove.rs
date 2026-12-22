@@ -108,7 +108,9 @@ pub fn delete_all(home: &Path) -> io::Result<Option<Deleted>> {
         }
         if real(&models) {
             // How fast each one ran.
-            let _ = std::fs::remove_file(models.join("speed.json"));
+            for f in ["speed.json", "sound-speed.json"] {
+                let _ = std::fs::remove_file(models.join(f));
+            }
         }
     }
     let _ = std::fs::remove_dir(&models); // only when nothing is in it
@@ -134,13 +136,13 @@ pub fn made(home: &Path) -> Vec<String> {
                 .map(|(_, n)| n.replace(char::is_control, " ")),
         );
     }
-    for n in MADE {
+    for &n in MADE {
         let dir = home.join("models").join(n);
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let p = PathBuf::from(e.file_name());
-            // A guide is `<id>.md`; an id may have points in it.
+            // A guide is `<id>.md` and `<id>.json`; an id may have points in it.
             let name = match p.extension() {
-                Some(x) if x == "md" => p.file_stem(),
+                Some(x) if n == "guides" && (x == "md" || x == "json") => p.file_stem(),
                 _ => Some(p.as_os_str()),
             };
             out.extend(name.map(|n| n.to_string_lossy().into_owned()));

@@ -453,18 +453,25 @@ fn removing_the_program_finds_and_deletes_the_models_wherever_they_are() {
     let agents = [
         "models/agent/mine/recipe.json",
         "models/families/mine/family.py",
+        "models/guides/mine.json",
         "models/guides/mine.md",
         "models/recipes/name/recipe.json",
     ];
     for f in agents {
         put(&h.join(f), b"made");
     }
+    for f in ["speed.json", "sound-speed.json"] {
+        put(&h.join("models").join(f), b"{}");
+    }
+    assert_eq!(made(h), ["mine"], "a guide is two files");
     assert!(delete_all(h).unwrap().unwrap().kept.is_empty());
     let left: Vec<String> = crate::model_move::files(h)
         .into_keys()
         .filter(|k| k != "models.lock")
         .collect();
     assert_eq!(left, agents);
+    assert!(delete_made(h).unwrap().unwrap().is_empty());
+    assert!(!h.join("models").exists());
 
     // An add-on from the person's own file is no download either: its own question names it.
     let t = crate::model_move::home();

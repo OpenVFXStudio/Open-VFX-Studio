@@ -848,6 +848,8 @@ fn a_copy_goes_only_while_its_file_is_there_and_the_same() {
     drop(held);
     // What stayed may be the last there is of it: the move can go on, and then OVS has it.
     assert!(matches!(folder_move::left(h.path()), Left::Copy(_)));
+    let stop = run(h.path(), Some(&to), None).unwrap_err();
+    assert_eq!(stop.code(), "differs"); // said once, then put aside
     run(h.path(), Some(&to), None).unwrap();
     assert_eq!(
         std::fs::read(to.join("addons/lora/lora.safetensors")).unwrap(),

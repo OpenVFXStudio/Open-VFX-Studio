@@ -258,6 +258,8 @@ fn bring(m: &Models, id: &str, own: &BTreeSet<String>) -> Result<(), String> {
         if newer.is_dir() && !collection::is_update(m, id, &new, &newer) {
             std::fs::remove_dir_all(&newer).map_err(|e| e.to_string())?;
         }
+        // A home that has not fetched a list yet has no folder for one.
+        std::fs::create_dir_all(m.paths.registry_recipes()).map_err(|e| e.to_string())?;
         registry::swap_in(&new, &target)
     };
     let done = put();
