@@ -84,6 +84,7 @@ describe('history labels', () => {
     expect(actorName({ kind: 'human', name: 'user' }, en)).toBe('You')
     expect(actorName({ kind: 'human', name: 'user' }, ko)).toBe('나')
     expect(actorName({ kind: 'agent', name: 'Claude Code' }, en)).toBe('Claude Code')
+    expect(actorName({ kind: 'agent', name: 'claude-code' }, ko)).toBe('Claude Code')
     // An agent that did not give its name is recorded as "agent": shown as the word, in the user's language.
     expect(actorName({ kind: 'agent', name: 'agent' }, ko)).toBe('에이전트')
   })

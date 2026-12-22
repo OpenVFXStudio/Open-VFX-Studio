@@ -10,7 +10,7 @@ type Call = { method: string; url: string; body: any }
 let calls: Call[] = []
 let opsReply: () => Response
 
-const working: AgentWork = { editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut the intro', sinceSec: 30 }], stopped: null }
+const working: AgentWork = { editing: [{ actor: 'claude-code', runId: 'r1', description: 'Cut the intro', sinceSec: 30 }], stopped: null }
 const idle: AgentWork = { editing: [], stopped: null }
 
 beforeEach(() => {
@@ -37,7 +37,7 @@ describe('agent at work', () => {
   it('shows the bar and holds the user\'s edits while an agent works', async () => {
     useStudio.setState({ agentWork: working })
     render(<AgentWorkBar />)
-    expect(screen.getByText('Claude is editing · Cut the intro')).toBeTruthy()
+    expect(screen.getByText('Claude Code is editing · Cut the intro')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
   })
 
@@ -77,8 +77,8 @@ describe('agent at work', () => {
     const long = 'Make the intro title bigger, add a lower third with the speaker\x27s name, and fade the music out at the end'
     useStudio.setState({ agentWork: { editing: [{ ...working.editing[0]!, description: long }], stopped: null } })
     render(<AgentWorkBar />)
-    const text = screen.getByText(`Claude is editing · ${long}`)
-    expect(text.getAttribute('title')).toBe(`Claude is editing · ${long}`)
+    const text = screen.getByText(`Claude Code is editing · ${long}`)
+    expect(text.getAttribute('title')).toBe(`Claude Code is editing · ${long}`)
     expect(text.className).toContain('agent-bar-text')
   })
 
@@ -90,7 +90,7 @@ describe('agent at work', () => {
   it('says it in Korean', () => {
     useStudio.setState({ agentWork: working, language: 'ko', lang: 'ko' })
     render(<AgentWorkBar />)
-    expect(screen.getByText('Claude 편집 중 · Cut the intro')).toBeTruthy()
+    expect(screen.getByText('Claude Code 편집 중 · Cut the intro')).toBeTruthy()
     expect(screen.getByRole('button', { name: '정지' })).toBeTruthy()
     useStudio.setState({ language: 'en', lang: 'en' })
   })

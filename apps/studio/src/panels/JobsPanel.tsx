@@ -1,6 +1,7 @@
 // The Jobs panel: everything OVS works on, whoever asked for it, in three parts: now, waiting (in the order it starts, to
 // be changed) and done (newest first). Which job stands where: jobParts.ts.
 import { useEffect, type ReactNode } from 'react'
+import { agentName } from '../agents'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { canReveal, reveal } from '../desktop'
@@ -28,10 +29,7 @@ export const jobLine = (j: Job, m: Messages): string => {
 }
 
 /** The agent that asked, as its app is called; null when it was the person. */
-function askedBy(j: Job, m: Messages): string | null {
-  if (!j.by) return null
-  return { agent: m.chat.agent, 'claude-code': 'Claude Code', 'claude-ai': 'Claude', codex: 'Codex', 'codex-mcp-client': 'Codex' }[j.by] ?? j.by
-}
+const askedBy = (j: Job, m: Messages): string | null => (j.by ? agentName(j.by, m) : null)
 
 /** "42s left"; a chain's own estimate says "about" when part of it is a guess. */
 const timeLeft = (j: Job, m: Messages): string | null => {

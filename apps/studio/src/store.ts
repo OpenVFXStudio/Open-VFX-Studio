@@ -24,7 +24,7 @@ import { en } from './i18n/en'
 import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from './i18n/prefs'
 import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
-import { clientName, type ConnectedAgent } from './agents'
+import { agentName, type ConnectedAgent } from './agents'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
@@ -1061,7 +1061,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
                 if (!actor) return
                 const news = styleNews(e.style, e.what, styles)
                 const m = MESSAGES[get().lang]
-                const who = actor.name === 'agent' ? m.chat.agent : clientName(actor.name)
+                const who = agentName(actor.name, m)
                 get().showToast(styleToast(who, news, m), { style: { id: 'id' in news ? news.id : null } })
               }),
             )

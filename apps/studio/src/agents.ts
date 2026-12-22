@@ -48,6 +48,8 @@ const NAMES: [RegExp, string][] = [
 ]
 /** The name people know an agent by, from what its program calls itself ("claude-code"); any other name as it is. */
 export const clientName = (client: string): string => NAMES.find(([re]) => re.test(client))?.[1] ?? client
+/** An agent as the person reads it, wherever it is named: `agent` is the one that did not say what it is. */
+export const agentName = (name: string, m: Messages): string => (name === 'agent' ? m.chat.agent : clientName(name))
 
 /** Another app's own agents, one entry for each name, with how many sessions it has. */
 export function otherApps(agents: ConnectedAgent[]): { name: string; sessions: number }[] {

@@ -2,6 +2,7 @@
 // (settings, range, remove), the ways to make one (Select subject on the preview, Cut out person, find by words),
 // and the effects (Subject on top, Replace background, Remove object). The same core actions the agent's tools use.
 import { useEffect, useState } from 'react'
+import { agentName } from '../agents'
 import { api, ApiError } from '../api'
 import { plainError, plainRefusal } from '../errors'
 import { useT } from '../i18n'
@@ -101,7 +102,7 @@ export function VfxPanel() {
     <div className="vfx-panel">
       {offers.map((o) => (
         <div key={o.id} className="vfx-offer">
-          <span>{m.vfx.offer(o.by)}</span>
+          <span>{m.vfx.offer(agentName(o.by, m))}</span>
           <button type="button" className="primary" onClick={() => void run(() => api.post(`/api/vfx/offers/${encodeURIComponent(o.id)}/apply`, {}), false)}>
             {m.vfx.applyOffer}
           </button>

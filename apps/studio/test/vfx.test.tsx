@@ -356,9 +356,9 @@ describe('VFX tab', () => {
 
   it('applies a mask a job could not apply', async () => {
     reply = (u) => (u.startsWith('/api/vfx/offers/') ? ok({ item: 'clipA' }) : undefined)
-    useStudio.setState({ vfxOffers: [{ id: 'o1', item: 'clipA', sequence: 'q', asset: {}, by: 'claude', at: 0 }] })
+    useStudio.setState({ vfxOffers: [{ id: 'o1', item: 'clipA', sequence: 'q', asset: {}, by: 'claude-code', at: 0 }] })
     render(<VfxPanel />)
-    expect(screen.getByText('A mask made by claude is ready for this clip.')).toBeTruthy()
+    expect(screen.getByText('A mask made by Claude Code is ready for this clip.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Apply mask' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/vfx/offers/o1/apply')).toBe(true))
   })
