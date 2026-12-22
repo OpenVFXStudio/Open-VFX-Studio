@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { formatsOf, typedNumber } from '../src/i18n/format'
+import { longer, longWords } from '../src/i18n/long'
+import { LANGUAGES } from '../src/i18n/prefs'
 import { KNOWN } from '../src/i18n/tags'
 
 const ROOT = join(__dirname, '../../..')
@@ -85,5 +87,21 @@ describe('formats', () => {
   it('a typed number: a comma or a point for the decimals', () => {
     expect(['1.5', '1,5', '-,5', '+2', ' 3 ', '1e3'].map(typedNumber)).toEqual([1.5, 1.5, -0.5, 2, 3, 1000])
     for (const bad of ['', ' ', '1,2,3', '1.234,5', 'a']) expect(typedNumber(bad), bad).toBeNaN()
+  })
+})
+
+describe('the long language', () => {
+  it('is 40 % longer, with what a text is given and its places as they are', () => {
+    const say = longWords({ a: 'Export video', b: (name: string, n: number) => `${name}: ${n} clips of {version}`, c: ['Save'] })
+    expect(say.a).toBe(longer('Export video'))
+    expect(say.a.normalize('NFD').replace(/[^a-z ]/gi, '')).toMatch(/^Ee+xpo+rt vi+de+o+$/)
+    expect(say.b('Eine Datei', 3)).toContain('Eine Datei: 3 c')
+    expect(say.b('x.mp4', 3)).toContain('{version}')
+    for (const t of ['Export', 'Open the settings of this project', 'Undo']) expect(longer(t).length).toBeGreaterThanOrEqual(Math.floor(t.length * 1.35))
+    expect(longer('4K · 60')).toBe('4K · 60')
+  })
+  it('is never offered', () => {
+    expect(LANGUAGES.map((l) => l.id)).not.toContain('en-x-long')
+    expect(() => new Intl.NumberFormat('en-x-long')).not.toThrow()
   })
 })
