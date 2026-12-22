@@ -203,7 +203,6 @@ export const en = {
     check: 'Check',
     invalidSignIn: 'Hugging Face no longer accepts this sign-in.',
     invalidToken: 'Hugging Face no longer accepts this token.',
-    signInAgain: 'Sign in again',
     pasteNewToken: 'Replace token',
     signInFailed: 'Signing in did not work. Try again.',
     signInErrors: {
@@ -1228,7 +1227,7 @@ export const en = {
     replaceTitle: 'Replace a file',
     whereIs: (name: string) => `Where is ${name} now? The whole path`,
     next: 'Next',
-    use: 'Use this file',
+    use: 'Use file',
     notTheSame: 'This file is not the same:',
     differs: {
       length: (was: string, now: string) => `Its length is ${now}, not ${was}.`,
@@ -1302,7 +1301,7 @@ export const en = {
       change: 'Edit prompt',
       more: 'Similar',
       title: 'Recipe',
-      back: 'Back to Media',
+      back: 'Back',
       model: 'Model',
       parts: 'Versions',
       addons: 'Add-ons',
@@ -1549,7 +1548,7 @@ export const en = {
     usedBy: (n: number) => `Used by this project · version ${n}`,
     updateTo: (n: number) => `Update to version ${n}`,
     useHere: 'Use',
-    useThisVersion: 'Use this version',
+    useThisVersion: 'Use version',
     stopUsing: 'Stop using',
     deletedPin: (name: string) => `This project used the style ${name}, which was deleted.`,
     /** The card's ⋯ button and its menu. */

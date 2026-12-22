@@ -180,7 +180,6 @@ export const editorEs = {
     check: 'Comprobar',
     invalidSignIn: 'Hugging Face ya no acepta este inicio de sesión.',
     invalidToken: 'Hugging Face ya no acepta este token.',
-    signInAgain: 'Iniciar sesión',
     pasteNewToken: 'Reemplazar token',
     signInFailed: 'No se pudo iniciar sesión. Inténtalo de nuevo.',
     signInErrors: {

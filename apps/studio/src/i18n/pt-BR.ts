@@ -187,7 +187,6 @@ export const ptBR: Messages = {
     check: 'Verificar',
     invalidSignIn: 'O Hugging Face não aceita mais este login.',
     invalidToken: 'O Hugging Face não aceita mais este token.',
-    signInAgain: 'Entrar de novo',
     pasteNewToken: 'Trocar token',
     signInFailed: 'O login não funcionou. Tente de novo.',
     signInErrors: {

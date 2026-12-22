@@ -86,7 +86,6 @@ export const de: Messages = {
     check: 'Prüfen',
     invalidSignIn: 'Hugging Face akzeptiert diese Anmeldung nicht mehr.',
     invalidToken: 'Hugging Face akzeptiert dieses Token nicht mehr.',
-    signInAgain: 'Neu anmelden',
     pasteNewToken: 'Token ersetzen',
     signInFailed: 'Die Anmeldung hat nicht funktioniert. Versuchen Sie es erneut.',
     signInErrors: {

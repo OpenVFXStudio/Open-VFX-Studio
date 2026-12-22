@@ -29,7 +29,6 @@ export const models: Pick<Messages, Models> = {
     check: '检查',
     invalidSignIn: 'Hugging Face 不再接受此登录。',
     invalidToken: 'Hugging Face 不再接受此令牌。',
-    signInAgain: '重新登录',
     pasteNewToken: '更换令牌',
     signInFailed: '登录失败。请重试。',
     signInErrors: {

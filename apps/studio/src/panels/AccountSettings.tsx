@@ -224,7 +224,7 @@ export function AccountSettings() {
               {needsFix &&
                 (via === 'signIn' ? (
                   <button type="button" className="primary" disabled={waiting} onClick={() => void signIn()}>
-                    {m.signInAgain}
+                    {m.signIn}
                   </button>
                 ) : (
                   !tokenForm && (

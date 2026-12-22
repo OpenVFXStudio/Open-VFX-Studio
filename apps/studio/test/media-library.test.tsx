@@ -187,7 +187,7 @@ describe('a missing file', () => {
     expect(dialog.textContent).toContain('2 clips go past its end')
     expect(dialog.textContent).toContain('y.mp4')
     expect(sent('/api/media/relink')).toEqual([{ asset: 'g', path: 'E:/new/z.mp4', actor: HUMAN }])
-    const use = within(dialog).getByRole('button', { name: 'Use this file' })
+    const use = within(dialog).getByRole('button', { name: 'Use file' })
     use.focus()
     fireEvent.click(use)
     await waitFor(() => expect(sent('/api/media/relink')[1]).toEqual({ asset: 'g', path: 'E:/new/z.mp4', apply: true, others: true, actor: HUMAN }))

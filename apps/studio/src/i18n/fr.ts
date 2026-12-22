@@ -193,7 +193,6 @@ export const fr: Messages = {
     check: 'Vérifier',
     invalidSignIn: 'Hugging Face n’accepte plus cette connexion.',
     invalidToken: 'Hugging Face n’accepte plus ce jeton.',
-    signInAgain: 'Se reconnecter',
     pasteNewToken: 'Remplacer le jeton',
     signInFailed: 'La connexion n’a pas fonctionné. Réessayez.',
     signInErrors: {

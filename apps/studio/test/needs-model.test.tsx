@@ -75,13 +75,13 @@ describe('Needs model', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     act(() => openNeedsModel(pick))
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Connect an agent'))
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Connect agent'))
   })
 
   it('without an agent the button says so', async () => {
     show(pick)
     act(() => openNeedsModel(pick))
-    expect(await screen.findByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Connect agent' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Ask agent' })).toBeNull()
   })
 
@@ -90,7 +90,7 @@ describe('Needs model', () => {
     show(need)
     fireEvent.click(await screen.findByRole('button', { name: 'Follow object: needs a model' }))
     expect(await screen.findByText('A model that follows points through a video.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Connect an agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect agent' }))
     const draft = String(useStudio.getState().agentDraft)
     for (const t of ['track-points', 'collection', 'Follow object', '바다 영상', 'RTX 5080, 16\u00a0GB', 'write_model', "A model for one of OVS's tools"]) expect(draft).toContain(t)
     expect(draft).not.toMatch(/SAM|AllTracker/)

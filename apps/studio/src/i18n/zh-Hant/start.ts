@@ -198,7 +198,6 @@ export const start: Pick<
     check: '檢查',
     invalidSignIn: 'Hugging Face 不再接受這次登入。',
     invalidToken: 'Hugging Face 不再接受這個 Token。',
-    signInAgain: '重新登入',
     pasteNewToken: '更換 Token',
     signInFailed: '登入沒有成功。請再試一次。',
     signInErrors: {

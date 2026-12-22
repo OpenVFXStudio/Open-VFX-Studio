@@ -725,7 +725,7 @@ describe('words', () => {
     expect(within(form).getByRole('button', { name: '실행' })).toBeTruthy()
     expect(within(form).getByRole('button', { name: '코드 보기' })).toBeTruthy()
     expect(within(form).getByRole('button', { name: '업데이트' })).toBeTruthy()
-    expect(form.textContent).toContain('업데이트가 있어요: 버전 2. 이 프로젝트는 버전 1을(를) 써요.')
+    expect(form.textContent).toContain('업데이트가 있어요: 버전 2. 이 프로젝트는 버전 1을 써요.')
     // The labels OVS made from a card's keys read in Korean; the why-line too.
     expect(within(form).getByRole('combobox', { name: '사진' })).toBeTruthy()
     expect(within(form).getByRole('textbox', { name: '프롬프트' })).toBeTruthy()

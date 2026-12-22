@@ -220,12 +220,12 @@ describe('the Hugging Face card', () => {
     expect(await screen.findByText('Connected with a token · Can download gated models')).toBeTruthy()
   })
 
-  it('a sign-in that cannot read gated models says so and offers Sign in again', async () => {
+  it('a sign-in that cannot read gated models says so and offers Sign in', async () => {
     account = { ...ON, via: 'signIn', gatedRead: false }
     await openAccounts()
     expect(await screen.findByText('This sign-in cannot download gated models')).toBeTruthy()
     expect(screen.queryByText(/Can download gated models/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
   })
 
@@ -307,11 +307,11 @@ describe('missed events and invalid accounts', () => {
     expect(screen.getByText('mira')).toBeTruthy()
   })
 
-  it('an invalid sign-in offers Sign in again', async () => {
+  it('an invalid sign-in offers Sign in', async () => {
     account = { ...ON, via: 'signIn', invalid: true }
     await openAccounts()
     expect(await screen.findByText('Hugging Face no longer accepts this sign-in.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
   })
 
@@ -319,7 +319,7 @@ describe('missed events and invalid accounts', () => {
     account = { ...ON, via: 'token', invalid: true }
     await openAccounts()
     expect(await screen.findByText('Hugging Face no longer accepts this token.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Replace token' }))
     fireEvent.change(screen.getByLabelText('Paste your token'), { target: { value: 'hf_new' } })
     putReply = { status: 200, body: ON }
@@ -496,7 +496,7 @@ describe('gated answers', () => {
   it('Check waits while a browser sign-in is being waited for', async () => {
     account = { ...ON, via: 'signIn', invalid: true }
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
     expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(true)
   })

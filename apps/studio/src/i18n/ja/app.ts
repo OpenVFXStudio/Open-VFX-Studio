@@ -168,7 +168,6 @@ export const appJa: Pick<Messages, Part> = {
     check: '確認',
     invalidSignIn: 'このログインは Hugging Face で無効になっています。',
     invalidToken: 'このトークンは Hugging Face で無効になっています。',
-    signInAgain: '再ログイン',
     pasteNewToken: 'トークンを変更',
     signInFailed: 'ログインできませんでした。もう一度お試しください。',
     signInErrors: {
