@@ -64,7 +64,7 @@ describe('corpus shape', () => {
     }
     expect([...seen].filter((o) => o !== 'explode').sort()).toEqual(
       [
-        'addAsset', 'addComment', 'addItem', 'addMarker', 'addSequence', 'addTrack', 'deleteItem', 'moveItem',
+        'addAsset', 'addComment', 'addItem', 'addMarker', 'addSequence', 'addTrack', 'deleteItem', 'editBins', 'moveItem',
         'removeAsset', 'removeComment', 'removeMarker', 'removeSequence', 'removeTrack', 'restoreItems', 'setAsset',
         'setComment', 'setItem', 'setTrack', 'splitItem', 'trimItem', 'moveTrack', 'setMarker',
       ].sort(),

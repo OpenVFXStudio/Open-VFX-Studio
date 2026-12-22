@@ -31,6 +31,7 @@ import {
 } from './schema.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
+import { BinEditSchema, editBins, type BinEdit } from './bins.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -130,6 +131,8 @@ export type Op =
   | { op: 'setStylePin'; style: string; version: number }
   /** Drops the style pin; with none set it is a no-op. */
   | { op: 'removeStylePin' }
+  /** Makes, renames and removes the media library's folders and moves files between them (bins.ts). */
+  | ({ op: 'editBins' } & BinEdit)
   | ({ op: 'addSequence'; sequence: Sequence } & At)
   // The ops below exist so every op has an exact inverse; `inverse` arrays use them (R15: internal only).
   /**
@@ -1097,6 +1100,16 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const old: StylePin | undefined = d.project.stylePin
       d.projectMut().stylePin = r.data
       return [old ? { op: 'setStylePin', style: old.id, version: old.version } : { op: 'removeStylePin' }]
+    }
+    case 'editBins': {
+      const r = BinEditSchema.safeParse(op)
+      if (!r.success) fail('Invalid', `editBins: ${zodMessage(r.error)}`)
+      const e = editBins(d.project.bins ?? [], r.data)
+      if ('missing' in e) fail('NotFound', `folder ${e.missing} not found`)
+      if (Object.keys(e.back).length === 0) return []
+      if (e.bins.length) d.projectMut().bins = e.bins
+      else delete d.projectMut().bins
+      return [{ op: 'editBins', ...e.back }]
     }
     case 'removeStylePin': {
       const old: StylePin | undefined = d.project.stylePin

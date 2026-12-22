@@ -464,6 +464,8 @@ pub enum Op {
     },
     /// Drops the style pin; with none set it is a no-op.
     RemoveStylePin,
+    /// Makes, renames and removes the media library's folders and moves files between them (`crate::bins`).
+    EditBins(crate::bins::BinEdit),
     AddSequence {
         sequence: Sequence,
         #[serde(default, skip_serializing_if = "Option::is_none")]

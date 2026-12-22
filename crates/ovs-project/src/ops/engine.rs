@@ -553,6 +553,9 @@ enum Undo {
     StylePinReplaced {
         old: Option<StylePin>,
     },
+    BinsReplaced {
+        old: Vec<crate::bins::Bin>,
+    },
     SequenceInserted {
         id: String,
     },
@@ -696,6 +699,7 @@ impl Ctx<'_> {
                     }
                 },
                 Undo::StylePinReplaced { old } => st.project.style_pin = old,
+                Undo::BinsReplaced { old } => st.project.bins = old,
                 Undo::SequenceInserted { id } => {
                     st.sequences.shift_remove(&id);
                 }
@@ -1023,6 +1027,7 @@ impl Ctx<'_> {
             "removeTechniquePin" => self.remove_technique_pin(o),
             "setStylePin" => self.set_style_pin(o),
             "removeStylePin" => self.remove_style_pin(),
+            "editBins" => self.edit_bins(o),
             "addSequence" => self.add_sequence(o),
             "removeSequence" => self.remove_sequence(o),
             _ => Err(invalid(format!("unknown op {}", js(o.get("op"))), None)),
@@ -2172,6 +2177,19 @@ impl Ctx<'_> {
             style: old.id,
             version: old.version,
         }])
+    }
+
+    fn edit_bins(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let edit: crate::bins::BinEdit = parse_json(Value::Object(o.clone()))
+            .map_err(|e| invalid(format!("editBins: {e}"), None))?;
+        let (next, back) = crate::bins::edit_bins(&self.st.project.bins, &edit)
+            .map_err(|id| not_found(format!("folder {id} not found"), None))?;
+        if back == Default::default() {
+            return Ok(vec![]);
+        }
+        let old = std::mem::replace(&mut self.st.project.bins, next);
+        self.journal.push(Undo::BinsReplaced { old });
+        Ok(vec![Op::EditBins(back)])
     }
 
     fn add_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {

@@ -1,6 +1,7 @@
 //! Project model of the OVS core: schema (serde mirror of `packages/project/src/schema.ts`) and the versioned,
 //! lock-aware edit ops (`packages/project/src/ops.ts`), history and undo (`history.ts`), the project folder store
 //! (`store.ts`) and OTIO export (`otio.ts`).
+pub mod bins;
 pub mod effect_page;
 pub mod error;
 pub mod history;
@@ -14,6 +15,7 @@ pub mod schema;
 pub mod store;
 pub mod timemap;
 
+pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,

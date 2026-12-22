@@ -79,7 +79,7 @@ impl Issues {
             self.0.push(format!("{p}: {message}"));
         }
     }
-    fn id(&mut self, id: &str, path: &str) {
+    pub(crate) fn id(&mut self, id: &str, path: &str) {
         self.check(validate_id(id), path, ID_MESSAGE);
     }
     fn min(&mut self, v: i64, min: i64, path: &str) {
@@ -91,7 +91,7 @@ impl Issues {
     }
 }
 
-fn join(path: &str, key: &str) -> String {
+pub(crate) fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
         key.to_string()
     } else {
@@ -1488,6 +1488,9 @@ pub struct Project {
     /// The one style this project pins, at one version. Written only when set, like the other pins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_pin: Option<StylePin>,
+    /// The media library's folders. Written only when there are any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bins: Vec<crate::bins::Bin>,
 }
 
 /// The style a project is made in, at the version it was pinned (`stylePin`).
@@ -1607,6 +1610,9 @@ impl Schema for Project {
         if let Some(p) = &self.style_pin {
             p.check(is, &join(path, "stylePin"));
         }
+        for (i, b) in self.bins.iter().enumerate() {
+            b.check(is, &join(path, &format!("bins.{i}")));
+        }
     }
 }
 
@@ -1711,6 +1717,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         look_pins: IndexMap::new(),
         technique_pins: IndexMap::new(),
         style_pin: None,
+        bins: vec![],
     };
     (project, sequence)
 }

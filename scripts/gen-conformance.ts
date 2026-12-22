@@ -626,6 +626,17 @@ function context() {
   ops(G, 'setAsset with a wrongly typed value is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { durationFrames: 'long' } } as unknown as Op], { want: 'Invalid' })
   ops(G, 'removeAsset removes an unused asset', r, [{ op: 'removeAsset', asset: 'a9' }])
   ops(G, 'removeAsset of an asset a clip still uses is Invalid', two, [{ op: 'removeAsset', asset: 'a1' }], { want: 'Invalid' })
+  // The media library's folders (bins.ts).
+  const binned = build(two, [{ op: 'editBins', bins: [{ id: 'b2', name: 'Music' }, { id: 'b1', name: '인터뷰' }], put: [{ asset: 'a1', bin: 'b1' }] }])
+  ops(G, 'editBins makes folders and moves a file in', two, [{ op: 'editBins', bins: [{ id: 'b1', name: 'B-roll' }], put: [{ asset: 'a1', bin: 'b1' }] }])
+  ops(G, 'editBins renames, moves and removes at once', binned, [{ op: 'editBins', removed: ['b1'], bins: [{ id: 'b2', name: 'Sound' }], put: [{ asset: 'a1', bin: 'b2' }] }])
+  ops(G, 'editBins takes a file out of its folder', binned, [{ op: 'editBins', put: [{ asset: 'a1', bin: null }] }])
+  ops(G, 'editBins of the last folders leaves none', binned, [{ op: 'editBins', removed: ['b1', 'b2'] }])
+  ops(G, 'editBins that changes nothing', binned, [{ op: 'editBins', removed: ['nope'], put: [{ asset: 'a1', bin: 'b1' }] }])
+  ops(G, 'editBins to a folder that is not there is NotFound', binned, [{ op: 'editBins', put: [{ asset: 'a1', bin: 'nope' }] }], { want: 'NotFound' })
+  ops(G, 'editBins with an empty name is Invalid', two, [{ op: 'editBins', bins: [{ id: 'b1', name: '' }] }], { want: 'Invalid' })
+  ops(G, 'editBins without the folder a file goes to is Invalid', binned, [{ op: 'editBins', put: [{ asset: 'a1' }] } as unknown as Op], { want: 'Invalid' })
+  ops(G, 'a file removed from the project keeps its folder for undo', binned, [{ op: 'editBins', put: [{ asset: 'gone', bin: 'b2' }] }])
   ops(G, 'addSequence registers a sequence after the existing ones', two, [{ op: 'addSequence', sequence: emptySeq('q-nested', 'B-roll') }])
   ops(G, 'addSequence with items validates and inserts them (overlap, kinds, sources)', two, [{
     op: 'addSequence',

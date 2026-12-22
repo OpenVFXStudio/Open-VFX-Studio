@@ -369,6 +369,13 @@ export const StylePinSchema = z.object({
 })
 export type StylePin = z.infer<typeof StylePinSchema>
 
+/** The longest name of a media folder. */
+export const BIN_NAME_MAX = 60
+/** A folder of the media library (bins.ts). A file is in one at most. An id the project has no file for is kept: undoing
+ *  its removal brings it back here. */
+export const BinSchema = z.object({ id: IdSchema, name: z.string().min(1).max(BIN_NAME_MAX), assets: z.array(IdSchema) })
+export type Bin = z.infer<typeof BinSchema>
+
 /** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
  *  scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when
  *  it does, so an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
@@ -392,6 +399,8 @@ export const ProjectSchema = z.object({
   techniquePins: z.record(TechniquePinSchema).optional(),
   /** The style this project pins. Written only when set. */
   stylePin: StylePinSchema.optional(),
+  /** The media library's folders. Written only when there are any. */
+  bins: z.array(BinSchema).min(1).optional(),
 })
   // An explicit empty map is dropped, so it is written back as absent (as the Rust side does).
   .transform((p): typeof p => {
