@@ -789,9 +789,9 @@ async fn install_locked(
 }
 
 /// Installs `reqs` for `r` into the shared engine environment: OVS's own packages from the lock ([`install_locked`]);
-/// any other (a recipe of the online list) from PyPI as wheels, with every package that is there held at its version, so
-/// it may add packages but never move one. All of an agent-made family's go that second way too, after the lock had its
-/// say.
+/// any other (a recipe of the online list) from PyPI as wheels, with the packages that are there held at their versions,
+/// so it may add packages but not move one. All of an agent-made family's go that second way too, after the lock had its
+/// say, and only when every version can be held.
 async fn install_packages(
     m: &Models,
     ctx: &JobCtx,
@@ -805,9 +805,10 @@ async fn install_packages(
         .iter()
         .cloned()
         .partition(|p| lock.name_of(p).is_some());
-    if agent_family(r) {
+    let by_agent = agent_family(r);
+    if by_agent {
         // Its versions can be held, or nothing installs.
-        hold_engine(m, &python).await?;
+        hold_engine(m, &python, true).await?;
         others = reqs.to_vec();
     }
     if !ours.is_empty() {
@@ -816,7 +817,7 @@ async fn install_packages(
     if others.is_empty() {
         return Ok(());
     }
-    let held = hold_engine(m, &python).await?;
+    let held = hold_engine(m, &python, by_agent).await?;
     let mut args = pip_install(&python);
     args.extend(["--only-binary".to_string(), ":all:".into()]);
     args.extend(others);
@@ -873,8 +874,8 @@ async fn freeze(m: &Models, python: &Path) -> Result<String, String> {
 /// families use, e.g. timm, einops, kornia, ftfy). An error when they cannot be read, when the engine's own packages
 /// are not among them, or when one is installed from a file or URL or as an editable (`-e`) one (its version cannot be
 /// held). huggingface_hub is held only when it already meets OVS's own requirement ([`HF_HUB`]), which otherwise
-/// upgrades it.
-async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
+/// upgrades it. Not `every` (a recipe OVS ships or lists): what cannot be held is passed over.
+async fn engine_pins(m: &Models, python: &Path, every: bool) -> Result<Vec<String>, String> {
     let out = freeze(m, python).await?;
     let hub_min = HF_HUB.split(">=").nth(1).unwrap_or("0");
     let mut pins = Vec::new();
@@ -884,6 +885,9 @@ async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         if l.starts_with('-') {
+            if !every {
+                continue;
+            }
             return Err(format!(
                 "a package is installed as \"{l}\" (editable), whose version OVS cannot hold"
             ));
@@ -898,6 +902,9 @@ async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
             .map(str::trim)
             .filter(|v| !name.is_empty() && !v.is_empty())
         else {
+            if !every {
+                continue;
+            }
             return Err(format!(
                 "its {name} is installed as \"{l}\", whose version OVS cannot hold"
             ));
@@ -909,7 +916,7 @@ async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
         }
         pins.push(format!("{name}=={version}"));
     }
-    if !engine_found {
+    if every && !engine_found {
         return Err("none of the engine's packages were found".into());
     }
     Ok(pins)
@@ -939,12 +946,13 @@ struct Held {
     pins: Vec<String>,
 }
 
-/// [`Held`] for an agent-made family's packages, which go into the shared engine environment: nothing they pull in may
-/// move a package that is there. Fails closed: when the versions cannot be held, nothing is installed.
-async fn hold_engine(m: &Models, python: &Path) -> Result<Held, JobError> {
-    let pins = engine_pins(m, python).await.map_err(|why| {
+/// [`Held`] for packages that go into the shared engine environment and are not in OVS's lock: nothing they pull in may
+/// move a package that is there. `every` (an agent-made family's) fails closed: when a version cannot be held, nothing
+/// is installed.
+async fn hold_engine(m: &Models, python: &Path, every: bool) -> Result<Held, JobError> {
+    let pins = engine_pins(m, python, every).await.map_err(|why| {
         JobError::failed(format!(
-            "OVS could not hold the engine's own package versions while installing a family's packages ({why}), so nothing was installed."
+            "OVS could not hold the engine's own package versions while installing a model's packages ({why}), so nothing was installed."
         ))
     })?;
     let list = TempList::new("ovs-constraints", &(pins.join("\n") + "\n"))?;
@@ -962,7 +970,7 @@ fn held_failure(e: JobError, held: &Held) -> JobError {
     match e {
         JobError::Cancelled => JobError::Cancelled,
         e => JobError::failed(format!(
-            "{} (a family must work with the engine's own package versions: it may add packages but not change any of the {} installed; uv's answer above says which one is in the way)",
+            "{} (a model in the shared engine must work with the engine's own package versions: it may add packages but not change any of the {} installed; uv's answer above says which one is in the way)",
             e.message().unwrap_or("its packages did not install"),
             held.pins.len()
         )),
