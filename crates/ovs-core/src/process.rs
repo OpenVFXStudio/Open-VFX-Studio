@@ -372,7 +372,7 @@ pub enum Ended {
 const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(2);
 
 /// Reads `\n`-separated lines (a trailing `\r` removed, invalid UTF-8 replaced; a last line without `\n` included).
-fn pump(r: BoxRead, kind: Stream, tx: mpsc::UnboundedSender<(Stream, String)>) {
+pub(crate) fn pump(r: BoxRead, kind: Stream, tx: mpsc::UnboundedSender<(Stream, String)>) {
     tokio::spawn(async move {
         let mut r = BufReader::new(r);
         let mut buf = Vec::new();

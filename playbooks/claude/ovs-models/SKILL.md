@@ -320,6 +320,9 @@ ends a run at the next kit call or the next turn of a loop.
   outside the engine; `kit.run` waits for them, and they take no add-ons. Depth Anything makes a control map from
   `{"kind": "depth", "image": picture}` (or `"normal"`); a pose detector from `{"image": picture}`. For masks,
   cut-outs, object removal and captions use the VFX and caption tools, not a pipeline.
+- **Agent-made models** (a voice, music) run on their own too and load again at each `kit.run`, unless their recipe says
+  `keepLoaded` (`get_guide("models")`): such a one stays loaded until another model runs or the pipeline ends, so put its
+  calls one after the other. It holds GPU memory meanwhile: do your own GPU work before it or after another model's step.
 - **`kit.pipe` and `kit.parts`** give objects that are only good until another model runs: call it again after
   another model's `kit.run` or a detector's step. Their parts are where this PC's run puts them: on a PC where the
   model does not fit the GPU (`fit: "tight"` in `list_models`) some sit in system memory, and a direct call can fail.

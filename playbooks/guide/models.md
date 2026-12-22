@@ -145,6 +145,14 @@ one that worked as a technique the user can run again (`save_technique`, `list_t
    offline: anything the recipe does not list fails), and use `ovs_engine.util.ffmpeg()`, never an ffmpeg from pip.
    Load the decoder (VAE or vocoder) in float32 (`torch.float32`), never bfloat16 or float16: in half precision it
    adds noise (hiss in audio, banding in pictures). The rest of the model may stay in half precision.
+
+   **`keepLoaded`.** Each `generate` runs in a new process and loads the model again. For a model a pipeline calls many
+   times (a voice, line by line) put `"keepLoaded": true` in the recipe: a pipeline then keeps one process for its calls,
+   until it ends or another model runs. Only when both hold: the adapter loads the model once into a module-level variable
+   (`if "m" not in _STATE: _STATE["m"] = load()`), and a call gives what it gives in a new process: it seeds every random
+   generator it draws from, after loading, and leaves nothing behind that changes the next call (a cache is emptied or
+   keyed by its input; nothing patched or set per call stays). Check it once: a pipeline that makes line A, line B and A
+   again with the same seed gives the same file for both A. Without `keepLoaded` nothing changes.
 4. OVS asks the user (`waitingForUser`): tell them and wait. Then `get_status` / `get_job` on the install job:
    `works: true` with what the try made, or the error and `logTail`. While it is being made, fix and call
    `write_model` again with the same id: a fix that downloads nothing new goes straight to a try; one that downloads

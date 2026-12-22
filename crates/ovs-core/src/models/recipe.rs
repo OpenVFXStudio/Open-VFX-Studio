@@ -63,6 +63,10 @@ pub struct Recipe {
     /// Its download includes Python code that runs on this PC (allowed by the user for this revision).
     #[serde(default)]
     pub remote_code: bool,
+    /// Its `adapter.py` may stay loaded between a pipeline's calls: each `generate` gives what it gives in a new
+    /// process ([`Recipe::kept_loaded`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_loaded: bool,
     /// `huggingface` for a model installed from a Hugging Face search, `agent` for one the user's agent made; absent
     /// for OVS's own (verified) recipes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,6 +74,13 @@ pub struct Recipe {
     /// The folder the recipe was read from (not in the file).
     #[serde(skip)]
     pub dir: PathBuf,
+}
+
+impl Recipe {
+    /// Whether a pipeline keeps this model's process between its calls: only its own `adapter.py` can say so.
+    pub fn kept_loaded(&self) -> bool {
+        self.keep_loaded && self.runner.is_none() && self.family.is_none()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

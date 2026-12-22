@@ -880,6 +880,7 @@ pub fn build_with(
         repo: Some(id_repo.to_string()),
         revision: Some(sha.clone()),
         remote_code: false,
+        keep_loaded: false,
         source: Some("huggingface".into()),
         dir: Default::default(),
     };
