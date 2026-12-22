@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-disk"
-version = "0.1.9"
+version = "0.1.10"
 
 [[package]]
 name = "ovs-mcp"
@@ -1811,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-signature"
-version = "0.1.9"
+version = "0.1.10"
 
 [[package]]
 name = "ovs-tools"
