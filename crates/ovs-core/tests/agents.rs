@@ -40,18 +40,6 @@ async fn add_comments(core: &Core, seq: &str, n: usize) -> Vec<String> {
     ids
 }
 
-fn save(core: &Core, agent: AgentChoice, custom: Option<&str>) {
-    save_settings(
-        core.home.path(),
-        &Settings {
-            agent,
-            custom_command: custom.map(str::to_string),
-            ..Settings::default()
-        },
-    )
-    .unwrap();
-}
-
 /// The user talks to an agent in its own app.
 fn save_own_app(core: &Core) {
     let s = Settings {

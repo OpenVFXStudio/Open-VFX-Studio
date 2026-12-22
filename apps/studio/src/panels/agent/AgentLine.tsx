@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { chatAgents, lacks, pays, type ChatAgent } from '../../agents'
 import { api } from '../../api'
-import { agentName, keyProvider, type AgentProgram, type AgentSettings, type ClaudeAuth } from '../../chat'
+import { chosenName, keyProvider, type AgentProgram, type AgentSettings, type ClaudeAuth } from '../../chat'
 import { plainError } from '../../errors'
 import { t, useT } from '../../i18n'
 import { useStudio } from '../../store'
@@ -44,7 +44,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
   const line = useRef<HTMLButtonElement>(null)
   const [command, setCommand] = useState(settings.customCommand ?? '')
   useEffect(() => setCommand(settings.customCommand ?? ''), [settings.customCommand])
-  const name = settings.agent === 'custom' ? (status.agent ?? m.agentWindow.anotherAgent) : agentName(settings, m)
+  const name = chosenName(settings, status.agent, m.agentWindow.anotherAgent)
   const lacksNow = missing && (status.state === 'idle' || status.state === 'error')
   // Not started is ready too: it starts with the first message.
   const state = lacksNow ? 'needsSignIn' : status.state === 'idle' ? 'ready' : status.state

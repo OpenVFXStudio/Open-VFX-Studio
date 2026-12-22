@@ -89,6 +89,7 @@ export function AgentDock() {
   // The click that ends a drag of the orb must not also open or close the window.
   const dragged = useRef(false)
   const win = useRef<HTMLElement>(null)
+  const orb = useRef<HTMLButtonElement>(null)
   // The window shows the conversation, or the list of conversations.
   const [pane, setPane] = useState<'chat' | 'list'>('chat')
 
@@ -253,7 +254,10 @@ export function AgentDock() {
                 e.stopPropagation()
                 // From the list, Escape goes back to the conversation (wherever the focus is); from there it closes.
                 if (pane === 'list') setPane('chat')
-                else close()
+                else {
+                  close()
+                  orb.current?.focus({ preventScroll: true })
+                }
               }
             }}
           >
@@ -301,6 +305,7 @@ export function AgentDock() {
       </Leave>
       <button
         type="button"
+        ref={orb}
         className={`agent-orb${working ? ' working' : ''}`}
         aria-label={m.agentDock.orb}
         aria-expanded={open}

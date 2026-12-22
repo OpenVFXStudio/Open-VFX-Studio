@@ -1528,6 +1528,9 @@ textarea {
   background: var(--cue);
   border-color: var(--cue);
 }
+.tool-row.is-stopped .tool-dot {
+  border-color: var(--ink-3);
+}
 .tool-row.is-failed .tool-status {
   color: var(--cue-ink);
 }

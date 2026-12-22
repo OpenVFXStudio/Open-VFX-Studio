@@ -216,6 +216,12 @@ describe('ChatPanel in current Chromium', () => {
     total = 2000
     act(() => useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [entry({ id: 'e1', role: 'user', text: 'go' }), entry({ id: 'e2', text: 'Hello there, a long answer' }), entry({ id: 'e3', role: 'tool', tool: { title: 'Check', kind: 'read', status: 'in_progress' } })] } }))
     await waitFor(() => expect(log.scrollTop).toBe(2000))
+    expect(screen.getByTestId('chat-tool').textContent).toContain('Running')
+    // An error or a sign-in under the last line comes into view too, and nothing is said to run any more.
+    total = 2400
+    act(() => useStudio.setState((s) => ({ chat: { ...s.chat, status: status({ state: 'error', error: 'It crashed' }) } })))
+    await waitFor(() => expect(log.scrollTop).toBe(2400))
+    expect(screen.getByTestId('chat-tool').textContent).toContain('Stopped')
   })
 
   it('leaves the reader where they are when they scrolled up to read', async () => {

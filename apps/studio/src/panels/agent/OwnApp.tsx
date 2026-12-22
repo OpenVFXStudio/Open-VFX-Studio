@@ -1,6 +1,6 @@
 // "In your own app": the agent talked to in its own window (Claude Code's app or terminal, Codex, or any other). Each app
 // has one row that says whether it is connected and what to do next; then what agents there are doing here, with Stop.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { appOf, clientName, inOwnApp, lastOwnAppRuns, otherApps, ownAppRuns } from '../../agents'
 import { plainError } from '../../errors'
@@ -23,6 +23,7 @@ export function OwnApp() {
     <div className="own-app scroll-area">
       <p className="own-app-intro">{m.intro}</p>
       <Handed />
+      <Doing />
       <section aria-labelledby="own-app-apps">
         <h3 id="own-app-apps" className="sr-only">
           {m.apps}
@@ -33,7 +34,6 @@ export function OwnApp() {
           <OtherApps />
         </div>
       </section>
-      <Doing />
     </div>
   )
 }
@@ -77,20 +77,29 @@ function Handed() {
   )
 }
 
-function Connected({ sessions }: { sessions: number }) {
-  const m = useT().agentWindow.own
+function Connected({ sessions, working }: { sessions: number; working: boolean }) {
+  const all = useT()
+  const m = all.agentWindow.own
   return (
     <p className="app-row-line">
-      <span className="state state-ready">{m.connected}</span>
-      {sessions > 1 && <span> · {m.sessions(sessions)}</span>} <span className="app-row-next">{m.talkThere}</span>
+      {working ? <span className="state state-working">{all.chat.state.working}</span> : <span className="state state-ready">{m.connected}</span>}
+      {sessions > 1 && <span> · {m.sessions(sessions)}</span>}
     </p>
   )
+}
+
+/** The names of the agents that have a run open from their own apps. */
+const useAtWork = () => {
+  const work = useStudio((s) => s.agentWork)
+  const chatWorking = useStudio((s) => s.chat.status.state === 'working')
+  return ownAppRuns(work, chatWorking).map((r) => r.actor)
 }
 
 function AppRow({ app }: { app: 'claude' | 'codex' }) {
   const all = useT()
   const m = all.agentWindow.own
   const sessions = useStudio((s) => s.agents.filter((a) => inOwnApp(a) && appOf(a.client) === app).length)
+  const working = useAtWork().some((name) => appOf(name) === app)
   const [st, setSt] = useState<ConnectState | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -129,7 +138,7 @@ function AppRow({ app }: { app: 'claude' | 'codex' }) {
           {name} <span className="app-row-where">{m.where[app]}</span>
         </p>
         {sessions > 0 ? (
-          <Connected sessions={sessions} />
+          <Connected sessions={sessions} working={working} />
         ) : setUp ? (
           <p className="app-row-line">
             <span className="state">{m.setUp}</span> <span className="app-row-next">{m.startThere}</span>
@@ -162,6 +171,13 @@ function OtherApps() {
   const m = useT().agentWindow.own
   const agents = useStudio((s) => s.agents)
   const others = otherApps(agents)
+  const atWork = useAtWork().map((name) => clientName(name))
+  const [how, setHow] = useState(false)
+  const toCopy = useRef<HTMLDivElement>(null)
+  // Its button goes away as this opens: the keyboard goes on at Copy.
+  useEffect(() => {
+    if (how) toCopy.current?.querySelector('button')?.focus()
+  }, [how])
   const [open, setOpen] = useState(false)
   const [launch, setLaunch] = useState<{ command: string; args: string[] } | null>(null)
   useEffect(() => {
@@ -182,7 +198,7 @@ function OtherApps() {
           <AgentLogo of="other" />
           <div className="app-row-text">
             <p className="app-row-name">{o.name}</p>
-            <Connected sessions={o.sessions} />
+            <Connected sessions={o.sessions} working={atWork.includes(o.name)} />
           </div>
         </article>
       ))}
@@ -192,39 +208,46 @@ function OtherApps() {
           <p className="app-row-name">
             {m.other} <span className="app-row-where">{m.where.other}</span>
           </p>
-          <p className="app-row-line">{m.sendThis}</p>
-          <div className="copy-line">
-            <p className="copy-text">{m.sentence}</p>
-            <CopyButton text={m.sentence} label={m.copySentence} />
-          </div>
-          <button type="button" className="link" aria-expanded={open} aria-controls="own-app-by-hand" onClick={() => setOpen(!open)}>
-            {m.byHand}
-          </button>
-          <Grow open={open} id="own-app-by-hand">
-            <div className="by-hand">
-              <p>{m.addServer}</p>
-              {launch && (
-                <dl>
-                  <dt>{m.command}</dt>
-                  <dd>
-                    <code>{launch.command}</code>
-                    <CopyButton text={launch.command} label={m.copyCommand} />
-                  </dd>
-                  <dt>{m.args}</dt>
-                  <dd>
-                    <code>{launch.args.join(' ')}</code>
-                  </dd>
-                </dl>
-              )}
+          <Grow open={how} id="own-app-other">
+            <p className="app-row-line">{m.sendThis}</p>
+            <div ref={toCopy} className="copy-line">
+              <p className="copy-text">{m.sentence}</p>
+              <CopyButton text={m.sentence} label={m.copySentence} />
             </div>
+            <button type="button" className="link" aria-expanded={open} aria-controls="own-app-by-hand" onClick={() => setOpen(!open)}>
+              {m.byHand}
+            </button>
+            <Grow open={open} id="own-app-by-hand">
+              <div className="by-hand">
+                <p>{m.addServer}</p>
+                {launch && (
+                  <dl>
+                    <dt>{m.command}</dt>
+                    <dd>
+                      <code>{launch.command}</code>
+                      <CopyButton text={launch.command} label={m.copyCommand} />
+                    </dd>
+                    <dt>{m.args}</dt>
+                    <dd>
+                      <code>{launch.args.join(' ')}</code>
+                    </dd>
+                  </dl>
+                )}
+              </div>
+            </Grow>
           </Grow>
         </div>
+        {!how && (
+          <button type="button" aria-label={m.connectOther} aria-expanded={false} aria-controls="own-app-other" onClick={() => setHow(true)}>
+            {m.connect}
+          </button>
+        )}
       </article>
     </>
   )
 }
 
-/** The open runs of agents in their own apps, and the last ones they finished: so the window is never empty. */
+/** The open runs of agents in their own apps, and the last ones they finished. Nothing before the first. */
 function Doing() {
   const all = useT()
   const m = all.agentWindow.own
@@ -234,10 +257,12 @@ function Doing() {
   const now = ownAppRuns(work, chatWorking)
   const last = lastOwnAppRuns(history, 3)
   const post = (path: string) => void api.post(path, {}).catch(toastError)
+  const stopped = work.stopped && work.editing.length === 0
+  if (now.length + last.length === 0 && !stopped) return null
   return (
     <section aria-labelledby="own-app-doing" className="doing">
-      <h3 id="own-app-doing">{m.doing}</h3>
-      {work.stopped && work.editing.length === 0 && (
+      <h3 id="own-app-doing">{now.length > 0 ? m.doing : m.did}</h3>
+      {stopped && (
         <div className="doing-stopped">
           <span>{all.agentWork.stopped}</span>
           <button type="button" onClick={() => post('/api/agent-work/resume')}>
@@ -245,13 +270,14 @@ function Doing() {
           </button>
         </div>
       )}
-      {now.length + last.length === 0 && <p className="hint">{m.nothing}</p>}
       <ul>
         {now.map((r, i) => (
           <li key={r.runId} data-testid="doing-now" className="doing-row is-now">
             <span className="talk-dot is-working" aria-hidden="true" />
-            <span className="doing-what">{r.description}</span>
-            <span className="doing-who">{clientName(r.actor)}</span>
+            <span className="doing-text">
+              <span className="doing-what">{r.description}</span>
+              <span className="doing-who">{clientName(r.actor)}</span>
+            </span>
             {/* Stop ends all agent work at once, so there is one. */}
             {i === 0 && (
               <button type="button" onClick={() => post('/api/agent-work/stop')}>
@@ -263,9 +289,11 @@ function Doing() {
         {last.map((r) => (
           <li key={r.id} data-testid="doing-done" className="doing-row">
             <span className="talk-dot" aria-hidden="true" />
-            <span className="doing-what">{r.description}</span>
-            <span className="doing-who">
-              {clientName(r.actor.name)} · {relativeWhen(r.endedAt!, new Date(), all)}
+            <span className="doing-text">
+              <span className="doing-what">{r.description}</span>
+              <span className="doing-who">
+                {clientName(r.actor.name)} · {relativeWhen(r.endedAt!, new Date(), all)}
+              </span>
             </span>
           </li>
         ))}

@@ -1658,7 +1658,7 @@ export const en = {
   chat: {
     /** Not started reads as ready: it starts with the first message. */
     state: { idle: 'Ready', starting: 'Starting', needsSignIn: 'Sign-in needed', ready: 'Ready', working: 'Working', error: 'Stopped' },
-    tool: { pending: 'Waiting', in_progress: 'Running', completed: 'Done', failed: 'Failed' },
+    tool: { pending: 'Waiting', in_progress: 'Running', completed: 'Done', failed: 'Failed', stopped: 'Stopped' },
     method: {
       claude: 'Sign in with Claude',
       console: 'Use an Anthropic Console account',
@@ -1809,7 +1809,6 @@ export const en = {
     subagent: 'Subagent',
     earlierSteps: (n: number) => s(n, 'earlier step', 'earlier steps'),
     subagentsWorking: (n: number) => `${s(n, 'subagent', 'subagents')} working`,
-    theAgent: 'The agent',
     theAgentLower: 'the agent',
     agent: 'Agent',
     thinking: 'Thinking',
@@ -1894,7 +1893,6 @@ export const en = {
       where: { claude: 'desktop app and terminal', codex: 'app and terminal', other: 'Antigravity, Gemini and more' },
       connected: 'Connected',
       sessions: (n: number) => s(n, 'session', 'sessions'),
-      talkThere: 'Talk to it there.',
       setUp: 'Set up',
       startThere: 'Start a new session there and it connects by itself.',
       notSetUp: 'Not set up',
@@ -1909,6 +1907,7 @@ export const en = {
       updateWhat: 'Installs the skills of this version of OVS',
       fallback: 'You can also run this in a terminal:',
       other: 'Another app',
+      connectOther: 'Connect another app',
       sendThis: 'Send your agent this:',
       sentence: 'Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open-VFX-Studio',
       copy: 'Copy',
@@ -1921,7 +1920,7 @@ export const en = {
       command: 'Command',
       args: 'Arguments',
       doing: 'What it is doing',
-      nothing: 'Nothing yet. Its edits show here.',
+      did: 'What it did',
       yourRequest: 'Your request',
       pasteRequest: 'Paste this into your agent.',
       requestDone: 'Clear',

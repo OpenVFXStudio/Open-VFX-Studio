@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { api } from '../api'
 import { plainError } from '../errors'
 import { lacks, type Talk } from '../agents'
-import { agentName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry } from '../chat'
+import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry } from '../chat'
 import { t, useT, type Messages } from '../i18n'
 import { useStudio } from '../store'
 import { AgentLine } from './agent/AgentLine'
@@ -92,6 +92,21 @@ function SubagentCard({ e, steps, agent }: { e: ChatEntry; steps: Map<string, Ch
   )
 }
 
+/** One tool the agent used. A step the turn left open when it ended (stopped, crashed) is over too. */
+function ToolRow({ e }: { e: ChatEntry }) {
+  const m = useT()
+  const live = useStudio((s) => s.chat.status.state === 'working')
+  const said = e.tool?.status ?? 'pending'
+  const status = live || said === 'completed' || said === 'failed' ? said : 'stopped'
+  return (
+    <div data-testid="chat-tool" className={`tool-row is-${status}`}>
+      <span className="tool-dot" aria-hidden="true" />
+      <span className="tool-title">{toolTitle(e.tool?.title ?? '', m)}</span>
+      <span className="tool-status">{lookup(m.chat.tool, status)}</span>
+    </div>
+  )
+}
+
 function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<string, ChatEntry[]> }) {
   const m = useT()
   if (isSubagent(e)) return <SubagentCard e={e} steps={steps} agent={agent} />
@@ -119,16 +134,8 @@ function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<st
           <span>{m.conversations.continued}</span>
         </div>
       )
-    case 'tool': {
-      const status = e.tool?.status ?? 'pending'
-      return (
-        <div data-testid="chat-tool" className={`tool-row is-${status}`}>
-          <span className="tool-dot" aria-hidden="true" />
-          <span className="tool-title">{toolTitle(e.tool?.title ?? '', m)}</span>
-          <span className="tool-status">{lookup(m.chat.tool, status)}</span>
-        </div>
-      )
-    }
+    case 'tool':
+      return <ToolRow e={e} />
     case 'permission': {
       const p = e.permission
       if (!p) return null
@@ -305,7 +312,7 @@ export function ChatPanel() {
   useLayoutEffect(() => {
     const el = log.current
     if (el && following.current) el.scrollTop = el.scrollHeight
-  }, [grew, talk])
+  }, [grew, talk, chat.status.state])
 
   const { status } = chat
   const steps = stepsBySubagent(chat.entries)
@@ -321,7 +328,7 @@ export function ChatPanel() {
   const foldedWhen = relativeWhen(folded.at(-1)?.at ?? '', new Date(), m)
   // Subagents still at work in this turn (a turn that ended leaves none working).
   const working = status.state === 'working' ? chat.entries.filter((e) => isSubagent(e) && (e.tool?.status === 'in_progress' || e.tool?.status === 'pending')).length : 0
-  const agent = status.agent ?? (settings?.agent === 'custom' ? m.chat.theAgentLower : agentName(settings, m))
+  const agent = chosenName(settings, status.agent, m.chat.theAgentLower)
 
   const send = async () => {
     const t = text.trim()

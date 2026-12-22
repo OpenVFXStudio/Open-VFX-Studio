@@ -106,8 +106,10 @@ export type AgentSettings = {
   keys: { anthropic: boolean; openai: boolean }
 }
 
-/** The agent's display name for a choice (before the core reports the running one). */
-export const agentName = (s: AgentSettings | null, m: Messages): string => (s?.agent === 'codex' ? 'Codex' : s?.agent === 'custom' ? m.chat.theAgent : 'Claude Code')
+/** The name to show for the agent chosen. The status keeps the last one that ran (`ran`) until the next starts, so it
+ *  counts only for another agent, and only when it is not one of ours. */
+export const chosenName = (s: AgentSettings | null, ran: string | null | undefined, other: string): string =>
+  s?.agent === 'codex' ? 'Codex' : s?.agent !== 'custom' ? 'Claude Code' : s.customCommand && ran && ran !== 'Claude Code' && ran !== 'Codex' ? ran : other
 
 /** The keychain account whose key the agent uses (`null`: none). */
 export const keyProvider = (agent: AgentChoice): 'anthropic' | 'openai' | null => (agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai' : null)

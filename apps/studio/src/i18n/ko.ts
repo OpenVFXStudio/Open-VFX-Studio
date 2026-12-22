@@ -1561,7 +1561,7 @@ export const ko: Messages = {
 
   chat: {
     state: { idle: '준비됨', starting: '시작 중', needsSignIn: '로그인 필요', ready: '준비됨', working: '작업 중', error: '멈춤' },
-    tool: { pending: '대기', in_progress: '실행 중', completed: '완료', failed: '실패' },
+    tool: { pending: '대기', in_progress: '실행 중', completed: '완료', failed: '실패', stopped: '멈춤' },
     method: {
       claude: 'Claude로 로그인',
       console: 'Anthropic Console 계정 사용',
@@ -1710,7 +1710,6 @@ export const ko: Messages = {
     subagent: '하위 에이전트',
     earlierSteps: (n: number) => `이전 단계 ${n}개`,
     subagentsWorking: (n: number) => `하위 에이전트 ${n}개 작업 중`,
-    theAgent: '에이전트',
     theAgentLower: '에이전트',
     agent: '에이전트',
     thinking: '생각 중',
@@ -1789,7 +1788,6 @@ export const ko: Messages = {
       where: { claude: '데스크톱 앱과 터미널', codex: '앱과 터미널', other: 'Antigravity, Gemini 등' },
       connected: '연결됨',
       sessions: (n: number) => `세션 ${n}개`,
-      talkThere: '그 앱에서 말하세요.',
       setUp: '설정됨',
       startThere: '그 앱에서 새 세션을 시작하면 바로 연결돼요.',
       notSetUp: '설정 안 됨',
@@ -1804,6 +1802,7 @@ export const ko: Messages = {
       updateWhat: '이 버전 OVS의 스킬을 설치해요',
       fallback: '터미널에서 이렇게 실행해도 돼요:',
       other: '다른 앱',
+      connectOther: '다른 앱 연결',
       sendThis: '에이전트에게 이렇게 보내세요:',
       sentence: 'Open VFX Studio를 설치하고 설정해 줘: https://github.com/OpenVFXStudio/Open-VFX-Studio',
       copy: '복사',
@@ -1816,7 +1815,7 @@ export const ko: Messages = {
       command: '명령어',
       args: '인수',
       doing: '하고 있는 일',
-      nothing: '아직 없어요. 편집하면 여기에 보여요.',
+      did: '한 일',
       yourRequest: '내 요청',
       pasteRequest: '에이전트에 붙여 넣으세요.',
       requestDone: '지우기',

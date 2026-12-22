@@ -200,6 +200,14 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect((screen.getByRole('radio', { name: 'Codex' }) as HTMLInputElement).checked).toBe(true)
   })
 
+  it('after a change the message box goes by the agent chosen, not by the last one that ran', async () => {
+    const s = useStudio.getState()
+    useStudio.setState({ chat: { ...s.chat, status: { ...s.chat.status, agent: 'gemini' } } })
+    render(<ChatPanel />)
+    expect(await screen.findByRole('button', { name: /^Claude Code/ })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Message Claude Code' })).toBeTruthy()
+  })
+
   it('another agent without its command opens on the field for it', async () => {
     settings.agent = 'custom'
     render(<ChatPanel />)
@@ -273,25 +281,29 @@ describe('In your own app', () => {
     await waitFor(async () => expect(within(await row('claude')).queryByRole('button')).toBeNull())
   })
 
-  it('connected: talk to it there, and how many sessions when more than one', async () => {
+  it('connected: how many sessions when more than one, and which one works', async () => {
     useStudio.setState({ agents: [session('a', 'claude-code'), session('b', 'codex-mcp-client'), session('c', 'claude-code', true)] })
     render(<ChatPanel />)
     const claude = await row('claude')
     expect(claude.textContent).toContain('Connected')
-    expect(claude.textContent).toContain('Talk to it there.')
     expect(claude.textContent).not.toContain('session')
     expect((await row('codex')).textContent).toContain('Connected')
+    act(() => useStudio.setState({ agentWork: { editing: [{ actor: 'codex-mcp-client', runId: 'r1', description: 'Titles', sinceSec: 3, side: 'external' }], stopped: null } }))
+    expect((await row('codex')).textContent).toContain('Working')
+    expect(claude.textContent).not.toContain('Working')
     act(() => useStudio.setState({ agents: [session('a', 'claude-code'), session('d', 'claude-code')] }))
     expect(claude.textContent).toContain('2 sessions')
   })
 
-  it('another app: the sentence to send with Copy, and its settings in a fold; connected ones go by name', async () => {
+  it('another app: Connect shows the sentence to send with Copy, and its settings in a fold; connected ones go by name', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     useStudio.setState({ agents: [session('a', 'antigravity-client')] })
     render(<ChatPanel />)
     const other = await row('other')
     expect(screen.getByRole('article', { name: 'Antigravity' }).textContent).toContain('Connected')
+    expect(within(other).queryByText(en.agentWindow.own.sentence)).toBeNull()
+    fireEvent.click(within(other).getByRole('button', { name: 'Connect another app' }))
     fireEvent.click(within(other).getByRole('button', { name: en.agentWindow.own.copySentence }))
     expect(writeText).toHaveBeenCalledWith(en.agentWindow.own.sentence)
     expect(await within(other).findByText('Copied')).toBeTruthy()
@@ -301,9 +313,10 @@ describe('In your own app', () => {
     expect(other.textContent).toContain('MCP')
   })
 
-  it('what it is doing: the open run with Stop, the last ones, and a line when there is nothing', async () => {
+  it('what it is doing: the open run with Stop and the last ones, above the apps; nothing at all before the first', async () => {
     render(<ChatPanel />)
-    expect(await screen.findByText(en.agentWindow.own.nothing)).toBeTruthy()
+    await row('claude')
+    expect(screen.queryByRole('heading', { name: 'What it is doing' })).toBeNull()
     const run = (id: string, side: 'external' | 'inApp', description: string, endedAt: string | null) => ({ id, side, description, endedAt, startedAt: '2026-12-22T01:00:00Z', actor: { kind: 'agent' as const, name: 'claude-code' } })
     act(() =>
       useStudio.setState({
@@ -314,12 +327,15 @@ describe('In your own app', () => {
         },
       }),
     )
-    expect(screen.queryByText(en.agentWindow.own.nothing)).toBeNull()
+    const heading = screen.getByRole('heading', { name: 'What it is doing' })
+    expect(heading.compareDocumentPosition(await row('claude')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getAllByTestId('doing-now')).toHaveLength(1)
     expect(screen.getByTestId('doing-now').textContent).toContain('Claude Code')
     expect(screen.getAllByTestId('doing-done').map((r) => r.querySelector('.doing-what')!.textContent)).toEqual(['Add titles'])
     fireEvent.click(within(screen.getByTestId('doing-now')).getByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/agent-work/stop')).toBe(true))
+    act(() => useStudio.setState({ agentWork: { editing: [], stopped: null } }))
+    expect(screen.getByRole('heading', { name: 'What it did' })).toBeTruthy()
   })
 
   it('a handed-over request stays with Copy until it is cleared, and goes to the chat when the user goes there', async () => {
