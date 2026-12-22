@@ -189,7 +189,6 @@ fn deps(spawner: Arc<Scripted>, fetch: Arc<MapFetch>, dist: NodeDist) -> Install
         spawner,
         fetch,
         node_dist: Some(dist),
-        ffmpeg_dist: None,
     }
 }
 

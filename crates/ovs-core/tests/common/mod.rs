@@ -276,7 +276,7 @@ impl Core {
             secrets: Some(b.secrets.unwrap_or_else(|| {
                 std::sync::Arc::new(ovs_core::secrets::MemorySecrets::default())
             })),
-            install_ffmpeg: false,
+            remove_old_ffmpeg: false,
             crash_reports: false,
             models: b.models,
             fetch: b.fetch,

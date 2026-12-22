@@ -462,7 +462,6 @@ async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     let job = app.svc.jobs().add(
         JobSpec::new("install-model", label, false, move |ctx| {

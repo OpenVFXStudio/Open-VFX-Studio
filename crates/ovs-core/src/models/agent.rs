@@ -785,7 +785,6 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     let label = label_of(&r);
     let (model_id, jobs_of) = (r.id.clone(), m.clone());

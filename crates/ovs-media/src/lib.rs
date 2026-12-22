@@ -19,6 +19,7 @@ mod waveform;
 pub use atomic::{TempDir, with_temp_output};
 pub use bin::{
     ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
+    shipped_ffmpeg, shipped_tool,
 };
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use grid::{GridRead, grid_lead, grid_read};
@@ -45,7 +46,7 @@ use std::io;
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
     /// The core maps this to `{error:{code:'MissingTool',message}}`.
-    #[error("{tool} not found. Open VFX Studio downloads its own copy when it starts (see the Jobs tab); or set OVS_{} to one you have.", .tool.to_uppercase())]
+    #[error("{tool} not found. The installed app has its own: install Open VFX Studio again. If you built it yourself, install ffmpeg or set OVS_{} to one you have.", .tool.to_uppercase())]
     MissingTool { tool: String },
     #[error("{bin} exited with code {code}: {stderr_tail}")]
     Failed {

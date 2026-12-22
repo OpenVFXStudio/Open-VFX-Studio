@@ -155,7 +155,6 @@ fn start_install(app: &AppState, dir: PathBuf, spec: String) -> Job {
         spawner: app.spawner.clone(),
         fetch: app.models.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     };
     let node = app.chat.node();
     let home = app.home.clone();

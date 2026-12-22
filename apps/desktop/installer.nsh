@@ -1,7 +1,7 @@
 ; Open VFX Studio installer additions (electron-builder NSIS `include`).
 ;
 ; Uninstall removes what OVS downloaded for itself into its home (OVS_HOME, else %USERPROFILE%\.ovs, as the core):
-; ffmpeg, uv, Python and the generator's environment, the agent adapters. It asks before removing downloaded AI
+; uv, Python and the generator's environment, the ffmpeg of versions up to 0.1.9, the agent adapters. It asks before removing downloaded AI
 ; models (large; slow to fetch again). Projects are never touched: they live wherever the user saved them. Settings
 ; and the recent list stay, so a reinstall feels the same. An update (the old version's uninstaller run by the new
 ; installer) removes nothing.
