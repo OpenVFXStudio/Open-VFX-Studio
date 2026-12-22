@@ -50,7 +50,7 @@ export const storageDe: Partly<typeof storageEn> = {
     detachable: 'Modelle funktionieren nur, solange dieses Laufwerk angeschlossen ist.',
     stays: 'Python bleibt, wo es ist: Es funktioniert nur an seinem Platz.',
     safe: 'Die Modelle bleiben im alten Ordner, bis jede Kopie geprüft ist.',
-    others: (x) => (x === 1 ? 'Dort liegt 1 Datei, die nicht von OVS ist. Sie bleibt erhalten.' : `Dort liegen ${n(x, 'Datei', 'Dateien')}, die nicht von OVS sind. Sie bleiben erhalten.`),
+    others: (x) => (x === 1 ? 'Im jetzigen Ordner liegt 1 Datei, die nicht von OVS ist. Sie bleibt dort.' : `Im jetzigen Ordner liegen ${n(x, 'Datei', 'Dateien')}, die nicht von OVS sind. Sie bleiben dort.`),
     holds: (size) => `In diesem Ordner liegen schon OVS-Modelle (${size}). Es wird nichts kopiert.`,
     use: 'Verwenden',
     moving: (percent) => `Modelle werden verschoben: ${percent}`,

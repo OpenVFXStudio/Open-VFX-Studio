@@ -47,7 +47,7 @@ export const storage: Messages['storage'] = {
   detachable: '只有连接着此驱动器时，才能使用模型。',
   stays: 'Python 会留在原处：换了位置就无法运行。',
   safe: '在所有副本检查无误之前，OVS 会继续使用旧文件夹中的模型。',
-  others: (n) => `那里有 ${n} 个文件不属于 OVS，会保留不动。`,
+  others: (n) => `当前文件夹中有 ${n} 个文件不属于 OVS，会保留不动。`,
   holds: (size) => `此文件夹中已有 OVS 模型（${size}）。OVS 会改用这些模型，不会复制任何内容。`,
   use: '使用',
   moving: (percent) => `正在移动模型：${percent}`,

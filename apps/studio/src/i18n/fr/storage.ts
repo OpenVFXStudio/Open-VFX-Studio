@@ -54,8 +54,8 @@ export const storageFr: Partly<typeof storageEn> = {
     safe: 'Les modèles restent dans le dossier actuel tant que toutes les copies n’ont pas été vérifiées.',
     others: (n) =>
       f.count(n, {
-        one: 'Ce dossier contient 1 fichier qui ne vient pas d’OVS. Il y reste.',
-        other: `Ce dossier contient ${f.num(n)} fichiers qui ne viennent pas d’OVS. Ils y restent.`,
+        one: 'Le dossier actuel contient 1 fichier qui ne vient pas d’OVS. Il y reste.',
+        other: `Le dossier actuel contient ${f.num(n)} fichiers qui ne viennent pas d’OVS. Ils y restent.`,
       }),
     holds: (size) => `Ce dossier contient déjà des modèles d’OVS (${size}). Rien ne sera copié.`,
     use: 'Utiliser',

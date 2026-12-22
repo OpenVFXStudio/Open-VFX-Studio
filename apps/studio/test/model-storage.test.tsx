@@ -73,7 +73,7 @@ describe('what takes space', () => {
       'oldUnused Python3\u00a0GBRemove',
       'InkAdd-on512\u00a0MBRemove',
     ])
-    expect(screen.getByText('47\u00a0GB used, 120\u00a0GB free')).toBeTruthy()
+    expect(screen.getByText('47 GB used, 120 GB free')).toBeTruthy()
   })
 
   it('says what stops working before a model goes, and only then removes it', async () => {

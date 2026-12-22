@@ -50,7 +50,7 @@ export const storageEs: Pick<Messages, 'storage'> = {
     stays: 'Python se queda donde está: solo funciona en su lugar.',
     // Said before the move and while it runs.
     safe: 'Los modelos siguen en su carpeta actual hasta que se comprueban todas las copias.',
-    others: (n) => `Allí hay ${q(n, 'archivo que no es de OVS. Se queda', 'archivos que no son de OVS. Se quedan')}.`,
+    others: (n) => `En la carpeta actual hay ${q(n, 'archivo que no es de OVS. Se queda', 'archivos que no son de OVS. Se quedan')}.`,
     holds: (size) => `Esta carpeta ya tiene modelos de OVS (${size}). No se copia nada.`,
     use: 'Usar',
     moving: (percent) => `Moviendo los modelos: ${percent}`,

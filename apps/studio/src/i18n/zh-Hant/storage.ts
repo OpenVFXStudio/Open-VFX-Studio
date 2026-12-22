@@ -48,7 +48,7 @@ export const storage: typeof storageEn = {
     detachable: '只有連接著這個磁碟機時，才能使用模型。',
     stays: 'Python 會留在原處：它只能在自己的位置運作。',
     safe: '模型會留在舊資料夾，每個複本都檢查無誤後才改用新資料夾。',
-    others: (n) => `那裡有 ${n} 個檔案不是 OVS 的，會保留。`,
+    others: (n) => `目前的資料夾有 ${n} 個檔案不是 OVS 的，會保留。`,
     holds: (size) => `這個資料夾已經有 OVS 的模型（${size}）。不會複製任何東西。`,
     use: '使用',
     moving: (percent) => `正在移動模型：${percent}`,

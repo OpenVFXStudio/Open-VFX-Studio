@@ -132,7 +132,8 @@ function shows(f: (...a: unknown[]) => unknown): boolean[] {
     tries.some((args) => {
       try {
         const text = String(f(...args.slice(0, f.length))).replace(/(\d)[.,\s\u00a0\u202f](?=\d{3})/g, '$1')
-        return text.includes(words[i]!) || text.includes(String(numbers[i]))
+        // (A sentence set into another may begin small.)
+        return text.toLowerCase().includes(words[i]!.toLowerCase()) || text.includes(String(numbers[i]))
       } catch {
         return false
       }
