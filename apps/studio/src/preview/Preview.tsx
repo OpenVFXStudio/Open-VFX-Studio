@@ -2,7 +2,7 @@
 // plays/pauses with the store playhead as the clock, and hosts the draw-and-comment overlay.
 // It is a preview, not the render: the final export may differ (spec).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
-import { api, assetUrl, getMediaToken } from '../api'
+import { api, ApiError, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { useGraded } from '../colour/live'
@@ -77,7 +77,10 @@ function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boole
             setPath(r.path)
           } else timer = setTimeout(ask, 1000)
         })
-        .catch(() => undefined)
+        // The core said no: this stays so until the clip is changed. No answer at all: asked again.
+        .catch((e) => {
+          if (live && !(e instanceof ApiError)) timer = setTimeout(ask, 2000)
+        })
     void ask()
     return () => {
       live = false

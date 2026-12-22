@@ -103,7 +103,8 @@ export function itemsUnder(region: Region | null, layers: PlayerLayer[]): string
   return [...new Set(ids)]
 }
 
-type Draft = { region: Region; drawing: string | null }
+/** `at`: the frame it was drawn on, wherever the playhead is by the time it is sent. */
+type Draft = { region: Region; drawing: string | null; at: number }
 
 export function Overlay() {
   const playhead = useStudio((s) => s.playhead)
@@ -113,7 +114,7 @@ export function Overlay() {
   const tool = usePreviewPrefs((s) => s.tool)
   // Select subject (VFX) takes the picture's clicks alone while it is open.
   const picking = useStudio((s) => s.vfxPick !== null)
-  const [live, setLive] = useState<{ a: Pt; pts: Pt[] } | null>(null)
+  const [live, setLive] = useState<{ a: Pt; pts: Pt[]; at: number } | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -138,12 +139,12 @@ export function Overlay() {
       useStudio.getState().setSelection(top ? [top.itemId] : [])
       return
     }
-    setLive({ a: p, pts: [p] })
+    setLive({ a: p, pts: [p], at: playhead })
   }
   const move = (e: ReactMouseEvent) => {
     if (!live) return
     const p = pt(e)
-    setLive({ a: live.a, pts: tool === 'pen' ? [...live.pts, p] : [live.pts[0]!, p] })
+    setLive({ ...live, pts: tool === 'pen' ? [...live.pts, p] : [live.pts[0]!, p] })
   }
   const up = (e: { clientX: number; clientY: number }) => {
     if (!live) return
@@ -152,11 +153,11 @@ export function Overlay() {
     const end = { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }
     if (tool === 'pen' && live.pts.length > 1) {
       const pts = [...live.pts, end]
-      setDraft({ region: regionOfPoints(pts, s.w, s.h), drawing: pathFromPoints(pts, s.w, s.h) })
+      setDraft({ region: regionOfPoints(pts, s.w, s.h), drawing: pathFromPoints(pts, s.w, s.h), at: live.at })
     } else if (tool === 'box') {
-      setDraft({ region: normalizeBox(live.a, end, s.w, s.h), drawing: null })
+      setDraft({ region: normalizeBox(live.a, end, s.w, s.h), drawing: null, at: live.at })
     } else {
-      setDraft({ region: normalizeBox(end, end, s.w, s.h), drawing: null }) // click = point
+      setDraft({ region: normalizeBox(end, end, s.w, s.h), drawing: null, at: live.at }) // click = point
     }
     setLive(null)
   }
@@ -193,7 +194,7 @@ export function Overlay() {
         sequence,
         actor: HUMAN,
         captureFrame: true,
-        comment: { at: playhead, text, region: draft.region, drawing: draft.drawing, itemIds: itemsUnder(draft.region, layersAt(playhead)) },
+        comment: { at: draft.at, text, region: draft.region, drawing: draft.drawing, itemIds: itemsUnder(draft.region, layersAt(draft.at)) },
       })
       cancel()
       await useStudio.getState().refreshSide()

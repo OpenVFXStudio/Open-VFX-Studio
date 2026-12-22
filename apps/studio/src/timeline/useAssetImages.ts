@@ -9,6 +9,13 @@ import { ImageCache, imageKey } from './imageCache'
 /** A still picture is decoded once, this tall (CSS pixels), and drawn from that at every row height. */
 const PICTURE_H = 96
 
+/** A file OVS made for the asset; one that is not answered with is one that failed. */
+const read = async (url: string): Promise<unknown> => {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(String(r.status))
+  return r.json()
+}
+
 const sibling = (p: string, name: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '') + name
 
 export function useAssetImages(): { images: (assetId: string) => AssetImages | undefined; changed: number } {
@@ -42,7 +49,7 @@ export function useAssetImages(): { images: (assetId: string) => AssetImages | u
           jobs.push(
             (async () => {
               const jsonPath = thumbs.replace(/\.[^./]+$/, '.json')
-              const meta = (await (await fetch(mediaUrl(jsonPath, mt))).json()) as ThumbMeta
+              const meta = (await read(mediaUrl(jsonPath, mt))) as ThumbMeta
               const sheets = meta.sheets.map((name) => {
                 const img = new Image()
                 img.onload = arrived
@@ -57,11 +64,12 @@ export function useAssetImages(): { images: (assetId: string) => AssetImages | u
         if (typeof wf === 'string') {
           jobs.push(
             (async () => {
-              entry.peaks = ((await (await fetch(mediaUrl(wf, mt))).json()) as { peaks: number[] }).peaks
+              entry.peaks = ((await read(mediaUrl(wf, mt))) as { peaks: number[] }).peaks
             })(),
           )
         }
-        await Promise.allSettled(jobs)
+        const failed = (await Promise.allSettled(jobs)).find((r) => r.status === 'rejected')
+        if (failed) throw failed.reason
       },
       arrived,
     )

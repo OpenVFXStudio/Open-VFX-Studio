@@ -365,6 +365,21 @@ describe('Preview', () => {
     expect(posts[0]!.body.comment).toMatchObject({ text: 'brighter', region: { x: 0.4, y: 0.2, w: 0, h: 0 } })
   })
 
+  it('a comment belongs to the frame it was drawn on, wherever the playhead is when it is sent', async () => {
+    render(<Preview />)
+    const ov = screen.getByTestId('overlay')
+    ov.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => ({}) })
+    fireEvent.click(screen.getByTestId('tool-box'))
+    fireEvent.mouseDown(ov, { clientX: 100, clientY: 50, button: 0 })
+    fireEvent.mouseUp(ov, { clientX: 300, clientY: 150 })
+    act(() => useStudio.setState({ playhead: 5000 }))
+    fireEvent.change(screen.getByTestId('comment-text'), { target: { value: 'here' } })
+    fireEvent.click(screen.getByTestId('comment-submit'))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]!.body.comment).toMatchObject({ at: 150, text: 'here' })
+    expect(posts[0]!.body.comment.itemIds.sort()).toEqual(['cap1', 'clipA', 'scene1'])
+  })
+
   it('a drag released outside the overlay still finishes (window mouseup)', async () => {
     render(<Preview />)
     const ov = screen.getByTestId('overlay')
@@ -421,6 +436,25 @@ describe('Preview', () => {
     // The masked file starts at the mask's first second: source 5 s plays at 1 s.
     await waitFor(() => expect(v.currentTime).toBeCloseTo(1, 4))
     expect(screen.queryByText('Preparing mask…')).toBeNull()
+  })
+
+  it('asks again for the masked preview when the core did not answer', async () => {
+    const fx = buildFixture()
+    const project = structuredClone(fx.project)
+    project.assets.ka = { ...project.assets.a!, id: 'ka', path: 'generated/j/mask.mkv', proxy: null, hasAudio: false, role: 'mask', of: 'a', maskFromSec: 4, maskToSec: 8 }
+    const seqs = structuredClone(fx.sequences)
+    const c = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    c.mask = { asset: 'ka', invert: false, feather: 3, grow: 0 }
+    useStudio.setState({ project, sequences: seqs, currentSequence: fx.seqId })
+    let asks = 0
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = String(url)
+      if (u.startsWith('/api/vfx/preview?') && asks++ === 0) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify(u === '/api/session' ? { mediaToken: 't' } : u.startsWith('/api/vfx/') ? { state: 'ready', key: 'z', path: 'cache/masked/z.webm' } : {}), { status: 200 })
+    })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelector('video[src^="/media/cache/masked/z.webm"]')).toBeTruthy(), { timeout: 4000 })
+    expect(asks).toBe(2)
   })
 
   it('places a clip from its values at the frame: keyed move, turn, flip, crop after the flip, blend', async () => {
