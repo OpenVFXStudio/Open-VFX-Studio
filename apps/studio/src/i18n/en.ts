@@ -2393,7 +2393,7 @@ export const en = {
     dontAllow: 'Don’t allow',
     startsIn: 'Recording starts in',
     pause: 'Pause',
-    resume: 'Allow again',
+    resume: 'Resume',
     stop: 'Stop',
     paused: 'Paused',
     startedBy: (name: string) => `Started by ${name}`,
