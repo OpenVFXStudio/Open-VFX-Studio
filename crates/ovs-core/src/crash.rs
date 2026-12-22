@@ -220,6 +220,9 @@ pub fn begin_session(home: &Path) -> std::io::Result<Session> {
         // What it had started and could not end any more (Chrome, ffmpeg, the engine).
         ovs_media::started::end_left(&p.with_extension("started"));
         let Some(m) = marker else { continue };
+        if m.pid != std::process::id() {
+            ovs_render::scene::clear_left_of(m.pid);
+        }
         if panicked.contains(&m.pid) {
             continue; // its panic hook already wrote the report
         }

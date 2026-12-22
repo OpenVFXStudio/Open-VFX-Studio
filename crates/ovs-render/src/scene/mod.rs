@@ -7,7 +7,8 @@ mod render_scene;
 pub(crate) mod sandbox;
 
 pub use browser::{
-    SceneBrowser, chrome_path, chrome_platform, resolve_chrome, scene_gpu, system_chrome_paths,
+    SceneBrowser, chrome_path, chrome_platform, clear_left_of, resolve_chrome, scene_gpu,
+    system_chrome_paths,
 };
 pub use bundle::{
     SCENE_LIBS, SceneBundle, at_head_start, bundle_scene, effect_header_end, effect_page_with_head,
