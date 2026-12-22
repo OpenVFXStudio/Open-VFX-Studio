@@ -21,7 +21,7 @@ import gradeFrag from './grade.frag?raw'
 const VERT =
   'attribute vec2 aPos; varying vec2 vUv; void main() { vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }'
 
-/** How many washes (flashes) the shader draws, in effect order. */
+/** How many washes (flashes) the shader draws, in effect order. More at once are drawn all the same: `within`. */
 export const MAX_WASHES = 4
 
 export type GradeUniforms = {
@@ -51,6 +51,23 @@ export type GradeUniforms = {
 function rgb01(c: string): [number, number, number] {
   const hex = /^#[0-9a-fA-F]{6}$/.test(c) ? c.slice(1) : 'ffffff'
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
+}
+
+/** The washes that show, at most as many as the shader draws. The first ones of more are made one: two washes over each
+ *  other are one wash of a colour between theirs. The last ones, which show most, stay as they are. */
+function within(washes: FrameValues['washes']): { rgb: number[]; amount: number }[] {
+  const all = washes.filter((w) => w.amount > 0).map((w) => ({ rgb: rgb01(w.color) as number[], amount: Math.min(1, w.amount) }))
+  // The render's amount is a whole step of 255 (grade.frag, wash).
+  const step = (a: number) => Math.floor(a * 255 + 1e-3) / 255
+  while (all.length > MAX_WASHES) {
+    const [a, b] = all.splice(0, 2) as [(typeof all)[number], (typeof all)[number]]
+    const [under, over] = [step(a.amount) * (1 - step(b.amount)), step(b.amount)]
+    const amount = under + over
+    // Each wash cuts to whole levels, half a level on average: the one that is not drawn counts too.
+    const cut = ((1 - over) * 0.5) / 255
+    all.unshift({ rgb: a.rgb.map((x, i) => (amount > 0 ? Math.max(0, x * under + b.rgb[i]! * over - cut) / amount : 0)), amount: Math.round(amount * 255) / 255 })
+  }
+  return all
 }
 
 /** The last tables made, by what they were made of: a clip that holds its grade makes one, and the same grade gives the
@@ -87,17 +104,15 @@ export function gradeKey(u: GradeUniforms): string {
   return JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes, u.uTable && tableIds.get(u.uTable), u.uLut, u.uLutStrength, u.uPick && [tableIds.get(u.uPick), u.uPickRange, u.uPickEdge, u.uPickInvert]])
 }
 
-/** The shader's uniforms for a frame's values: the colour block as it is, up to four washes. */
+/** The shader's uniforms for a frame's values: the colour block as it is, and the washes. */
 export function gradeUniforms(v: FrameValues): GradeUniforms {
   const g = v.grade
-  // Only washes that show draw (the render leaves out one at 0 too), so a flash beyond the fourth still shows while
-  // the others rest.
-  const washes = v.washes.filter((w) => w.amount > 0).slice(0, MAX_WASHES)
+  const washes = within(v.washes)
   const uWashColor = new Float32Array(MAX_WASHES * 3)
   const uWashAmount = new Float32Array(MAX_WASHES)
   washes.forEach((w, i) => {
-    uWashColor.set(rgb01(w.color), i * 3)
-    uWashAmount[i] = Math.min(1, Math.max(0, w.amount))
+    uWashColor.set(w.rgb, i * 3)
+    uWashAmount[i] = w.amount
   })
   return {
     uExposure: v.exposure,
