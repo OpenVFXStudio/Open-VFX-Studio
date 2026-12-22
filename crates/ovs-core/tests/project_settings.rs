@@ -183,7 +183,7 @@ async fn a_rate_with_clips_and_what_only_an_undo_sends_are_refused() {
             json!({ "actor": agent(), "ops": [{ "op": "setProject", "patch": { "fps": 24 } }] }),
         )
         .await;
-    assert_eq!(r.status, 400);
+    assert_eq!(r.status, 409);
     assert!(
         r.text().contains("while the timeline is empty"),
         "{}",
