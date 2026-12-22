@@ -295,7 +295,7 @@ fn plays(engine: &ScriptedEngine, goes: (f64, f64)) -> Arc<Mutex<Vec<Value>>> {
         log.lock().unwrap().push(job["inputs"].clone());
         let out = PathBuf::from(job["out"].as_str().unwrap());
         let i = &job["inputs"];
-        if job["runner"] == "sam-mask" {
+        if i["source"].is_object() {
             assert!(PathBuf::from(i["source"]["path"].as_str().unwrap()).is_file());
             let b: Vec<f64> = (i["box"].as_str().unwrap().split(','))
                 .map(|v| v.parse().unwrap())
@@ -499,6 +499,55 @@ impl Project {
             std::fs::write(file, text).unwrap();
         }
     }
+}
+
+/// The outline is asked of what a model does, not of the way it runs: one the person's agent wrote (no runner of OVS's)
+/// outlines as well, and of two the one installed last. One that cannot be told where the thing is, is not asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn any_model_that_segments_outlines_an_object() {
+    let p = setup().await;
+    let outliner = |id: &str, without: &str| {
+        let text =
+            std::fs::read_to_string(repo_root().join("recipes/sam2-hiera-large/recipe.json"));
+        let mut r: Value = serde_json::from_str(&text.unwrap()).unwrap();
+        r["id"] = json!(id);
+        r.as_object_mut().unwrap().remove("runner");
+        (r["inputs"].as_array_mut().unwrap()).retain(|i| i["id"] != without);
+        // With a setting of its own.
+        (r["inputs"].as_array_mut().unwrap())
+            .push(json!({ "id": "detail", "type": "number", "label": "Detail", "default": 3 }));
+        let dir = p.models.paths.home.join("shipped-recipes").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("recipe.json"), r.to_string()).unwrap();
+        std::fs::write(dir.join("adapter.py"), ADAPTER).unwrap();
+        let marker = p.models.paths.marker(id);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, "{}").unwrap();
+    };
+    let asked = plays(&p.engine, (4.0, 1.0));
+    let body =
+        json!({ "recipe": tracker(), "adapter": ADAPTER, "example": {}, "actor": agent_actor() });
+    p.core.post("/api/models/agent", body).await;
+    approve_first(&p.core).await;
+    let ask = json!({ "item": "p", "box": around(10), "atSec": 10.0 / 30.0 });
+    outliner("only-words", "box");
+    let r = p.follow(ask.clone()).await;
+    assert_eq!(
+        r.json()["error"]["item"],
+        "sam2-hiera-large",
+        "{}",
+        r.text()
+    );
+    p.outline_installed();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    outliner("my-outliner", "");
+    asked.lock().unwrap().clear();
+    let j = p.done(ask).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let t = p.item("p").await["transform"].clone();
+    goes_with_the_card(&t["x"], &t["y"]);
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked[0]["detail"], json!(3), "{asked:?}");
 }
 
 /// Asked in one project, done while a copy of it is open: the keys wait for their own project.
