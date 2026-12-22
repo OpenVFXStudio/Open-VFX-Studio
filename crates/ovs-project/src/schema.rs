@@ -778,6 +778,23 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// The same for a flag written only when false.
+fn only_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    if bool::deserialize(d)? {
+        Err(serde::de::Error::custom("expected false (or no field)"))
+    } else {
+        Ok(false)
+    }
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// `#rrggbb`.
 fn is_hex_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
@@ -1148,6 +1165,14 @@ pub struct Track {
         deserialize_with = "only_true"
     )]
     pub solo: bool,
+    /// Off ("Follow cuts" in the studio): a ripple made on another track neither moves this one nor is held up by it
+    /// ([`crate::plan`]). Written only when false.
+    #[serde(
+        default = "yes",
+        skip_serializing_if = "is_true",
+        deserialize_with = "only_false"
+    )]
+    pub ripple: bool,
     /// Its row's height in the timeline, in pixels.
     #[serde(
         default,
@@ -1185,6 +1210,7 @@ impl Track {
             muted: self.muted,
             locked: self.locked,
             solo: self.solo,
+            ripple: self.ripple,
             height: self.height,
             color: self.color.clone(),
             group: self.group.clone(),
@@ -1651,6 +1677,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         muted: false,
         locked: false,
         solo: false,
+        ripple: true,
         height: None,
         color: None,
         group: None,

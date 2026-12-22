@@ -64,10 +64,10 @@ describe('setTrack fields', () => {
   it('sets each field, stores false and null as absent, and its inverse restores exactly the keys it changed', () => {
     const s = setup()
     const before = plain(s.s)
-    const patch = { name: 'Host', locked: true, solo: true, height: 60, color: '#12abEF', group: 'Talk' }
+    const patch = { name: 'Host', locked: true, solo: true, ripple: false, height: 60, color: '#12abEF', group: 'Talk' }
     const e = s.run([{ op: 'setTrack', sequence: s.seq, track: 'v1', patch }])
     expect(s.track('v1')).toMatchObject(patch)
-    expect(e.inverse).toEqual([{ op: 'setTrack', sequence: s.seq, track: 'v1', patch: { name: 'V1', locked: false, solo: false, height: null, color: null, group: null } }])
+    expect(e.inverse).toEqual([{ op: 'setTrack', sequence: s.seq, track: 'v1', patch: { name: 'V1', locked: false, solo: false, ripple: true, height: null, color: null, group: null } }])
     s.apply(e.inverse)
     expect(plain(s.s)).toStrictEqual(before)
     expect(Object.keys(s.track('v1')).sort()).toEqual(['id', 'items', 'kind', 'muted', 'name'])
@@ -76,7 +76,7 @@ describe('setTrack fields', () => {
   it('refuses an empty patch, an unknown key and bad values', () => {
     const s = setup()
     const code = (patch: unknown) => s.err({ op: 'setTrack', sequence: s.seq, track: 'v1', patch })?.code
-    for (const p of [{}, { kind: 'audio' }, { items: [] }, { locked: 1 }, { solo: null }, { muted: null }, { name: null }, { height: 23 }, { height: 201 }, { height: 40.5 }, { color: 'red' }, { color: '#fff' }, { group: '' }, { group: 'x'.repeat(61) }])
+    for (const p of [{}, { kind: 'audio' }, { items: [] }, { locked: 1 }, { solo: null }, { ripple: null }, { ripple: 0 }, { muted: null }, { name: null }, { height: 23 }, { height: 201 }, { height: 40.5 }, { color: 'red' }, { color: '#fff' }, { group: '' }, { group: 'x'.repeat(61) }])
       expect(code(p), JSON.stringify(p)).toBe('Invalid')
     for (const p of [{ height: 24 }, { height: 200 }, { group: 'x'.repeat(60) }]) expect(code(p)).toBeUndefined()
   })
@@ -86,6 +86,17 @@ describe('setTrack fields', () => {
     const old = JSON.parse(JSON.stringify(s.s))
     expect(SequenceSchema.parse(old)).toStrictEqual(old)
     old.tracks[0].locked = false
+    expect(SequenceSchema.safeParse(old).success).toBe(false)
+  })
+
+  it('a track follows ripples unless ripple is false; a stored true is refused', () => {
+    const s = setup()
+    s.run([{ op: 'setTrack', sequence: s.seq, track: 'a1', patch: { ripple: false } }])
+    expect(SequenceSchema.parse(JSON.parse(JSON.stringify(s.s))).tracks[1]!.ripple).toBe(false)
+    s.run([{ op: 'setTrack', sequence: s.seq, track: 'a1', patch: { ripple: true } }])
+    expect(s.track('a1')).not.toHaveProperty('ripple')
+    const old = JSON.parse(JSON.stringify(s.s))
+    old.tracks[1].ripple = true
     expect(SequenceSchema.safeParse(old).success).toBe(false)
   })
 })
@@ -103,7 +114,7 @@ describe('moveTrack and removeTrack', () => {
 
   it('removes a track with its items; undo brings back every field, item and place', () => {
     const s = setup()
-    s.run([{ op: 'setTrack', sequence: s.seq, track: 'a1', patch: { muted: true, solo: true, height: 80, color: '#112233', group: 'g' } }])
+    s.run([{ op: 'setTrack', sequence: s.seq, track: 'a1', patch: { muted: true, solo: true, ripple: false, height: 80, color: '#112233', group: 'g' } }])
     const before = plain(s.s)
     const e = s.run([{ op: 'removeTrack', sequence: s.seq, track: 'a1' }])
     expect(s.order()).toEqual(['v1', 'cc'])

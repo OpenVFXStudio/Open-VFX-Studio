@@ -320,7 +320,7 @@ async fn track_and_marker_ops_are_public_and_keep_every_field() {
         r.json()
     };
     ops(json!([
-        { "op": "setTrack", "sequence": seq, "track": v1, "patch": { "name": "Host", "solo": true, "height": 60, "color": "#112233", "group": "Talk" } },
+        { "op": "setTrack", "sequence": seq, "track": v1, "patch": { "name": "Host", "solo": true, "ripple": false, "height": 60, "color": "#112233", "group": "Talk" } },
         { "op": "moveTrack", "sequence": seq, "track": v1, "index": 1 },
         { "op": "addMarker", "sequence": seq, "marker": { "id": "m", "at": 0, "label": "x", "kind": "marker", "color": "#00ff00" } },
         { "op": "setMarker", "sequence": seq, "marker": "m", "patch": { "at": 4 } },
@@ -337,6 +337,7 @@ async fn track_and_marker_ops_are_public_and_keep_every_field() {
         for (k, v) in [
             ("name", json!("Host")),
             ("solo", json!(true)),
+            ("ripple", json!(false)),
             ("height", json!(60)),
             ("color", json!("#112233")),
             ("group", json!("Talk")),

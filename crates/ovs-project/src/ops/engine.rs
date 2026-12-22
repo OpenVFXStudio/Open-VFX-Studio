@@ -405,17 +405,19 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "muted" => back.muted = Some(track.muted),
             "locked" => back.locked = Some(track.locked),
             "solo" => back.solo = Some(track.solo),
+            "ripple" => back.ripple = Some(track.ripple),
             "name" => back.name = Some(track.name.clone()),
             "height" => back.height = Some(track.height),
             "color" => back.color = Some(track.color.clone()),
             "group" => back.group = Some(track.group.clone()),
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
-        let flag = matches!(k.as_str(), "muted" | "locked" | "solo");
+        let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
         need!(!flag || v.is_boolean(), None, "{k} must be true or false");
-        // Stored as absent: a false flag, a null height, colour or group.
+        // Stored as absent: a false flag (`ripple`: a true one), a null height, colour or group.
         let absent = match k.as_str() {
             "locked" | "solo" => v == &Value::Bool(false),
+            "ripple" => v == &Value::Bool(true),
             "height" | "color" | "group" => v.is_null(),
             _ => false,
         };
@@ -1114,6 +1116,7 @@ impl Ctx<'_> {
         let patch = TrackPatch {
             muted: t.muted.then_some(true),
             solo: t.solo.then_some(true),
+            ripple: (!t.ripple).then_some(false),
             height: t.height.map(Some),
             color: t.color.clone().map(Some),
             group: t.group.clone().map(Some),

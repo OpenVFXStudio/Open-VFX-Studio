@@ -72,12 +72,13 @@ export type ItemPatch = Partial<{
 }>
 
 /** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
- *  one field; false (`locked`, `solo`) and null are stored as absent. */
+ *  one field; false (`locked`, `solo`), true (`ripple`) and null are stored as absent. */
 export type TrackPatch = Partial<{
   muted: boolean
   name: string
   locked: boolean
   solo: boolean
+  ripple: boolean
   height: number | null
   color: string | null
   group: string | null
@@ -99,7 +100,7 @@ export type Op =
   /** `patch`: more of the new track's fields, as setTrack takes them. */
   | ({ op: 'addTrack'; sequence: string; kind: Track['kind']; name: string; id?: string; patch?: TrackPatch } & At & Beside)
   | { op: 'addItem'; sequence: string; track: string; item: NewItem }
-  /** Sets a track's fields: off (hidden / muted), name, locked, solo, height, colour, group. */
+  /** Sets a track's fields: off (hidden / muted), name, locked, solo, ripple, height, colour, group. */
   | { op: 'setTrack'; sequence: string; track: string; patch: TrackPatch }
   /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
   | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
@@ -416,11 +417,14 @@ function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch
       case 'muted':
       case 'locked':
       case 'solo':
+      case 'ripple': {
         need(typeof v === 'boolean', `${k} must be true or false`)
-        back[k] = t[k] === true
-        if (k === 'muted' || v) next[k] = v
+        const unset = k === 'ripple'
+        back[k] = t[k] ?? unset
+        if (k === 'muted' || v !== unset) next[k] = v
         else delete next[k]
         break
+      }
       case 'name':
         back[k] = t[k]
         next[k] = v

@@ -136,6 +136,9 @@ fn track_fields(t: &Track) -> Vec<(&'static str, Value)> {
     if t.solo {
         out.push(("solo", json!(true)));
     }
+    if !t.ripple {
+        out.push(("ripple", json!(false)));
+    }
     if let Some(h) = t.height {
         out.push(("height", json!(h)));
     }

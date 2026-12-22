@@ -162,7 +162,7 @@ pub struct ItemPatch {
 }
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
-/// one field; false (`locked`, `solo`) and null (`Some(None)`) are stored as absent.
+/// one field; false (`locked`, `solo`), true (`ripple`) and null (`Some(None)`) are stored as absent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,6 +173,8 @@ pub struct TrackPatch {
     pub locked: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solo: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ripple: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -344,7 +346,7 @@ pub enum Op {
         track: String,
         item: NewItem,
     },
-    /// Sets a track's fields: off (hidden / muted), name, locked, solo, height, colour, group.
+    /// Sets a track's fields: off (hidden / muted), name, locked, solo, ripple, height, colour, group.
     SetTrack {
         sequence: String,
         track: String,

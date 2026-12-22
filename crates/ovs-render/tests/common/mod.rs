@@ -70,6 +70,7 @@ pub fn track(id: &str, kind: TrackKind, name: &str, muted: bool, items: Vec<Item
         muted,
         locked: false,
         solo: false,
+        ripple: true,
         height: None,
         color: None,
         group: None,

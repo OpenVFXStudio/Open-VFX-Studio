@@ -276,7 +276,7 @@ fn a_track_s_and_a_marker_s_own_fields_and_a_link_ride_in_metadata_ovs_only_when
     s.push(s.v1, vec![c, clip("c2", 30, 0, 30)]);
     let seq = s.state.sequences.get_mut(&s.seq).unwrap();
     let t = &mut seq.tracks[0];
-    (t.locked, t.solo, t.height) = (true, true, Some(60));
+    (t.locked, t.solo, t.ripple, t.height) = (true, true, false, Some(60));
     (t.color, t.group) = (Some("#112233".into()), Some("Talk".into()));
     seq.markers.push(
         parse_json(
@@ -291,7 +291,7 @@ fn a_track_s_and_a_marker_s_own_fields_and_a_link_ride_in_metadata_ovs_only_when
     let tracks = &t["tracks"]["children"];
     assert_eq!(
         tracks[0]["metadata"]["ovs"],
-        json!({ "track": v1, "locked": true, "solo": true, "height": 60, "color": "#112233", "group": "Talk" })
+        json!({ "track": v1, "locked": true, "solo": true, "ripple": false, "height": 60, "color": "#112233", "group": "Talk" })
     );
     assert_eq!(tracks[1]["metadata"]["ovs"], json!({ "track": a1 }));
     let kids = &tracks[0]["children"];

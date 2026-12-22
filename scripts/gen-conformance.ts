@@ -1271,15 +1271,16 @@ function trackFields() {
   const F = 'track-fields'
   const two = twoClips()
   const st = (track: string, patch: Record<string, unknown>): Op => ({ op: 'setTrack', sequence: SEQ, track, patch }) as Op
-  const all = { name: 'Host', muted: true, solo: true, height: 60, color: '#12abEF', group: 'Talk 1' }
+  const all = { name: 'Host', muted: true, solo: true, ripple: false, height: 60, color: '#12abEF', group: 'Talk 1' }
   const set = ops(F, 'setTrack sets every field at once', two, [st(V1, { ...all, locked: true })])
   ops(F, 'the inverse of setTrack puts back exactly the fields it set', after(set), inverseOf(set))
-  ops(F, 'setTrack stores false and null as absent', after(set), [st(V1, { locked: false, solo: false, height: null, color: null, group: null })])
+  ops(F, 'setTrack stores what every track has at first as absent', after(set), [st(V1, { locked: false, solo: false, ripple: true, height: null, color: null, group: null })])
   ops(F, 'setTrack leaves the fields it does not name', after(set), [st(V1, { height: 24 })])
   for (const [name, patch] of [
     ['an empty patch', {}],
     ['locked null', { locked: null }],
     ['a solo that is not a boolean', { solo: 1 }],
+    ['ripple null', { ripple: null }],
     ['a name that is not text', { name: null }],
     ['a height under 24', { height: 23 }],
     ['a height over 200', { height: 201 }],
@@ -1315,7 +1316,7 @@ function trackFields() {
   ops(F, 'a removed track id cannot be used again in the batch', two, [{ op: 'removeTrack', sequence: SEQ, track: CC }, { op: 'addTrack', sequence: SEQ, kind: 'caption', name: 'CC', id: CC }], { want: 'Invalid' })
   const three = ops(F, 'removing three tracks in one batch', two, [{ op: 'removeTrack', sequence: SEQ, track: A1 }, { op: 'removeTrack', sequence: SEQ, track: V1 }, { op: 'removeTrack', sequence: SEQ, track: CC }])
   ops(F, 'undo of removing three tracks', after(three), inverseOf(three))
-  const addLocked = ops(F, 'addTrack takes more fields in patch', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2', patch: { locked: true, color: '#010203', group: '효과음' } }])
+  const addLocked = ops(F, 'addTrack takes more fields in patch', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2', patch: { locked: true, ripple: false, color: '#010203', group: '효과음' } }])
   ops(F, 'undo of adding a locked track', after(addLocked), inverseOf(addLocked))
   ops(F, 'addTrack with a bad patch is Invalid', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2', patch: { height: 1 } }], { want: 'Invalid' })
 

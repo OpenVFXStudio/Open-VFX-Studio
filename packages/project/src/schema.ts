@@ -255,7 +255,7 @@ const labelColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
 
 export const TRACK_HEIGHT = { min: 24, max: 200 } as const
 
-/** `locked` and `solo` are written only when true, `height`, `color` and `group` only when set. */
+/** `locked` and `solo` are written only when true, `ripple` only when false, `height`, `color` and `group` only when set. */
 export const TrackSchema = z.object({
   id: IdSchema,
   kind: z.enum(['video', 'audio', 'caption']),
@@ -265,6 +265,8 @@ export const TrackSchema = z.object({
   locked: z.literal(true).optional(),
   /** With a solo track in a sequence, only the sound of its solo tracks is heard (pictures are not affected). */
   solo: z.literal(true).optional(),
+  /** "Follow cuts" is off: a ripple made on another track neither moves this one nor is held up by it (plan.ts). */
+  ripple: z.literal(false).optional(),
   /** Its row's height in the timeline, in pixels. */
   height: int.min(TRACK_HEIGHT.min).max(TRACK_HEIGHT.max).optional(),
   color: labelColor.optional(),

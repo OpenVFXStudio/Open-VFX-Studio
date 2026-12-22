@@ -109,8 +109,8 @@ function trackOf(project: Project, sequences: Map<string, Sequence>, track: Trac
     cursor = itemEnd(it)
   }
   // The fields OTIO has no place for (absent when not set).
-  const { locked, solo, height, color, group } = track
-  const fields = Object.fromEntries(Object.entries({ locked, solo, height, color, group }).filter(([, v]) => v !== undefined))
+  const { locked, solo, ripple, height, color, group } = track
+  const fields = Object.fromEntries(Object.entries({ locked, solo, ripple, height, color, group }).filter(([, v]) => v !== undefined))
   return { OTIO_SCHEMA: 'Track.1', name: track.name, source_range: null, effects: [], markers: [], enabled: !track.muted, kind: track.kind === 'audio' ? 'Audio' : 'Video', children, metadata: { ovs: { track: track.id, ...fields } } }
 }
 
