@@ -47,7 +47,7 @@ export const storage: Messages['storage'] = {
   detachable: '只有连接着此驱动器时，才能使用模型。',
   stays: 'Python 会留在原处：换了位置就无法运行。',
   safe: '在所有副本检查无误之前，OVS 会继续使用旧文件夹中的模型。',
-  others: (n) => `当前文件夹中有 ${n} 个文件不属于 OVS，会保留不动。`,
+  others: (n) => `目前使用的文件夹中有 ${n} 个文件不属于 OVS，它们会留在原处。`,
   holds: (size) => `此文件夹中已有 OVS 模型（${size}）。OVS 会改用这些模型，不会复制任何内容。`,
   use: '使用',
   moving: (percent) => `正在移动模型：${percent}`,
@@ -55,11 +55,11 @@ export const storage: Messages['storage'] = {
   job: (folder) => z`移动模型到 ${folder}`,
 
   away: '存放模型的驱动器未连接。',
-  lost: 'OVS 无法读取模型的存放位置。',
+  lost: 'OVS 无法确定模型存放在哪个文件夹。',
   awayWhere: (folder) => z`请连接 ${folder} 所在的驱动器。OVS 不会自动重新下载任何内容。`,
   lookAgain: '重新查找',
   stillAway: '仍未找到。',
-  useUsual: '默认文件夹',
+  useUsual: '改回默认文件夹',
   usualAsk: '改回默认文件夹？另一个驱动器上的模型不会被删除，但 OVS 将看不到它们。想继续使用的模型，需要重新下载。',
 
   moved: (size) => `模型已移到新文件夹。旧文件夹仍占用 ${size}。`,
