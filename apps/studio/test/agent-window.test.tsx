@@ -230,7 +230,11 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     await screen.findByTestId('chat-billing')
     vi.stubGlobal('fetch', async (url: string) => ok(url === '/api/chat/programs' ? { claude: { state: 'missing', installUrl: '' }, codex: { state: 'ready' } } : settings))
     fireEvent.click(line())
-    expect((await screen.findByText('Not installed')).closest('label')!.textContent).toContain('Claude Code')
+    expect((await screen.findAllByText('Not installed')).at(-1)!.closest('label')!.textContent).toContain('Claude Code')
+    // And the line over it does not call it ready before the first message.
+    act(() => useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } }))
+    expect(screen.getByTestId('chat-state').textContent).toBe('Not installed')
+    expect(screen.getByTestId('chat-billing').textContent).toBe('')
   })
 
   it('names the answers to a question by what they do, not by the agent\'s own words', async () => {

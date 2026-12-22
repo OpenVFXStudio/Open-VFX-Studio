@@ -46,9 +46,11 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
   useEffect(() => setCommand(settings.customCommand ?? ''), [settings.customCommand])
   const name = chosenName(settings, status.agent, m.agentWindow.anotherAgent)
   const lacksNow = missing && (status.state === 'idle' || status.state === 'error')
+  // Found out as the choice opened, before a first message did.
+  const cannot = !lacksNow && status.state === 'idle' ? wrong(settings.agent) : null
   // Not started is ready too: it starts with the first message.
-  const state = lacksNow ? 'needsSignIn' : status.state === 'idle' ? 'ready' : status.state
-  const said = lacksNow ? m.agentWindow.lacks[missing] : status.problem ? m.agentWindow.problem[status.problem.kind].state : m.chat.state[status.state]
+  const state = lacksNow ? 'needsSignIn' : cannot ? 'error' : status.state === 'idle' ? 'ready' : status.state
+  const said = lacksNow ? m.agentWindow.lacks[missing] : cannot ? cannot : status.problem ? m.agentWindow.problem[status.problem.kind].state : m.chat.state[status.state]
 
   /** Changing the agent or who pays starts it anew: work under way is asked about first. */
   const change = async (patch: Partial<AgentSettings>) => {
@@ -77,7 +79,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
           {said}
         </span>
         <span data-testid="chat-billing" className="agent-line-pays">
-          {!lacksNow && !status.problem && pays(settings, m)}
+          {!lacksNow && !cannot && !status.problem && pays(settings, m)}
         </span>
         <svg className="agent-line-more" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4 6l4 4 4-4" />
