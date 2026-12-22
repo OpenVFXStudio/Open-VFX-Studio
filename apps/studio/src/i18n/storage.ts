@@ -73,6 +73,10 @@ export const storageEn = {
     goOn: 'Continue',
     deleteCopy: 'Delete copy',
     deleteCopyAsk: (folder: string) => `Delete what was copied to ${folder}? The models stay where they are.`,
+    /** What a move left is on a drive that is not there now. */
+    leftAway: (folder: string) => `An earlier move left files in ${folder}, which is not connected now.`,
+    forget: 'Forget',
+    forgetHint: 'OVS asks about them no more. The files stay on the drive.',
     deleted: (size: string) => `${size} freed.`,
     /** Files that were not deleted, by name after it. */
     kept: (n: number) => (n === 1 ? '1 file was not deleted:' : `${n} files were not deleted:`),
@@ -192,6 +196,9 @@ export const storageKo: typeof storageEn = {
     goOn: '계속',
     deleteCopy: '복사본 삭제',
     deleteCopyAsk: (folder) => `복사한 파일을 삭제할까요? ${folder}. 모델은 지금 자리에 그대로 있어요.`,
+    leftAway: (folder) => `옮기다 남은 파일이 있는 폴더가 지금 연결돼 있지 않아요: ${folder}`,
+    forget: '잊기',
+    forgetHint: '더는 묻지 않아요. 파일은 드라이브에 그대로 있어요.',
     deleted: (size) => `${size}를 비웠어요.`,
     kept: (n) => `삭제하지 않은 파일 ${n}개:`,
     later: '나중에',

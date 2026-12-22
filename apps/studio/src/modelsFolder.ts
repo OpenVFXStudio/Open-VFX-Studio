@@ -8,7 +8,7 @@ import { formats } from './i18n/format'
 import { useStudio, type Job } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
 
-export type FolderLeft = { state: 'old' | 'copy'; folder: string; usual: boolean; bytes: number; why: string | null; file: string | null }
+export type FolderLeft = { state: 'old' | 'copy'; folder: string; usual: boolean; /** False: its drive is not connected; it is kept in mind. */ there: boolean; bytes: number; why: string | null; file: string | null }
 export type ModelsFolder = { folder: string | null; usual: boolean; there: boolean; moving: boolean; left?: FolderLeft }
 export type FolderLook = { folder: string; usual: boolean; bytes: number; free: number; slow?: 'disk' | 'usb'; detachable: boolean; others: string[]; holds?: number; resumes: boolean }
 
@@ -80,17 +80,17 @@ export const adoptFolder = async (folder: string): Promise<boolean> => (await po
 
 export async function lookAgain(): Promise<void> {
   const v = await post<ModelsFolder>('again')
-  if (v && !v.there) useStudio.getState().showToast(t().storage.stillAway)
+  if (v && (!v.there || v.left?.there === false)) useStudio.getState().showToast(t().storage.stillAway)
 }
 export async function backToUsual(): Promise<void> {
   const m = t().storage
   if (await askConfirm(m.usualAsk, m.useUsual)) await post('usual')
 }
 
-type Deleted = { bytes: number; kept: string[]; /** The drive is not there: nothing was deleted. */ away?: boolean }
+type Deleted = { bytes: number; kept: string[]; /** The folder is not there: nothing was deleted. */ away?: boolean }
 /** What was freed, and the files that stayed, by name. */
-const freed = (d: Deleted, m: Messages): string => {
-  if (d.away) return m.storage.away
+const freed = (d: Deleted, left: FolderLeft, m: Messages): string => {
+  if (d.away) return m.storage.leftAway(left.folder)
   if (!d.kept.length) return m.storage.deleted(sizeOf(d.bytes))
   const names = formats().list(d.kept.slice(0, 3).map((p) => p.split(/[\\/]/).at(-1) ?? p))
   return `${m.storage.deleted(sizeOf(d.bytes))} ${m.storage.kept(d.kept.length)} ${names}${d.kept.length > 3 ? '…' : ''}`
@@ -101,7 +101,7 @@ export async function deleteLeft(left: FolderLeft): Promise<void> {
   const yes = left.state === 'old' ? await askConfirm(m.deleteOldAsk(left.folder, sizeOf(left.bytes)), m.deleteOld, undefined, true) : await askConfirm(m.deleteCopyAsk(left.folder), m.deleteCopy, undefined, true)
   if (!yes) return
   const d = await post<Deleted>(left.state === 'old' ? 'old/delete' : 'copy/delete')
-  if (d) useStudio.getState().showToast(freed(d, t()))
+  if (d) useStudio.getState().showToast(freed(d, left, t()))
 }
 export const keepOld = () => void post('old/keep')
 export const goOn = (left: FolderLeft) => startMove(left.usual ? undefined : left.folder)

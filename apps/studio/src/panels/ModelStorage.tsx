@@ -194,6 +194,20 @@ function Away({ folder }: { folder: string | null }) {
 function Left({ left }: { left: FolderLeft }) {
   const all = useT()
   const m = all.storage
+  if (left.there === false)
+    return (
+      <div className="storage-state is-ask">
+        <p>{m.leftAway(left.folder)}</p>
+        <div className="settings-dev-actions">
+          <button type="button" onClick={() => void lookAgain()}>
+            {m.lookAgain}
+          </button>
+          <button type="button" title={m.forgetHint} onClick={keepOld}>
+            {m.forget}
+          </button>
+        </div>
+      </div>
+    )
   return left.state === 'old' ? (
     <div className="storage-state is-ask">
       <p>{m.moved(sizeOf(left.bytes))}</p>

@@ -155,6 +155,34 @@ describe('moving the models', () => {
     await waitFor(() => expect(useStudio.getState().toast).toBe('39 GB freed. 1 file was not deleted: mine.txt'))
   })
 
+  it('keeps what a move left on a drive that is away in mind, and offers no way to change it', async () => {
+    const left = { state: 'old', folder: 'E:\\ovs-models', usual: false, there: false, bytes: GB, why: null, file: null }
+    folder = { folder: 'F:\\ovs-models', usual: false, there: true, moving: false, left }
+    answers['POST /api/models/folder/again'] = { body: folder }
+    show()
+    expect(await screen.findByText(en.storage.leftAway('E:\\ovs-models'))).toBeTruthy()
+    for (const b of ['Delete old', 'Continue', 'Delete copy']) expect(screen.queryByRole('button', { name: b })).toBeNull()
+    click('Look again')
+    await waitFor(() => expect(useStudio.getState().toast).toBe('Still not found.'))
+    click('Forget')
+    await waitFor(() => expect(sent('POST').at(-1)?.url).toBe('/api/models/folder/old/keep'))
+    // Nothing to decide now: not at the top of the window.
+    cleanup()
+    render(<ModelsNotice />)
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))))
+    expect(screen.queryByRole('region', { name: 'Models folder' })).toBeNull()
+  })
+
+  it('says so when the old folder went away before it was deleted', async () => {
+    const left = { state: 'old', folder: 'E:\\ovs-models', usual: false, there: true, bytes: GB, why: null, file: null }
+    folder = { folder: 'F:\\ovs-models', usual: false, there: true, moving: false, left }
+    answers['POST /api/models/folder/old/delete'] = { body: { files: 0, bytes: 0, kept: [], away: true } }
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete old' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete old' }))
+    await waitFor(() => expect(useStudio.getState().toast).toBe(en.storage.leftAway('E:\\ovs-models')))
+  })
+
   it('a stopped move says why and goes on to the same folder', async () => {
     folder.left = { state: 'copy', folder: 'E:\\ovs-models', usual: false, bytes: 40 * GB, why: 'full', file: null }
     show()
