@@ -32,6 +32,8 @@ function known({ code, message }: Refused, m: Messages): string | null {
     if (gone) return w.fileGone(fileName(gone[1]!))
     const unread = /^cannot read media (.+?): /m.exec(message)
     if (unread) return w.fileUnreadable(fileName(unread[1]!))
+    const lut = /([^\\/]+\.cube)(: | cannot be read)/i.exec(message)
+    if (lut) return lut[2] !== ': ' ? w.fileGone(lut[1]!) : /1D LUT/.test(message) ? w.lut1d(lut[1]!) : w.lutBroken(lut[1]!)
     return null
   }
   if (code === 'NeedsModel') {
