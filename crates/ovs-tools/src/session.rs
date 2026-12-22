@@ -98,7 +98,7 @@ pub fn tool_list() -> Vec<Tool> {
 
 /// What `set_keys` can key: the transform's numbers, the colour block, the volume and a clip's speed (its schema's
 /// enum, in order).
-const KEYABLE: [&str; 30] = [
+const KEYABLE: [&str; 32] = [
     "transform.x",
     "transform.y",
     "transform.scale",
@@ -127,6 +127,8 @@ const KEYABLE: [&str; 30] = [
     "color.gainG",
     "color.gainB",
     "color.lutStrength",
+    "color.pickRange",
+    "color.pickEdge",
     "volumeDb",
     "speed",
 ];
@@ -2782,6 +2784,9 @@ impl ToolSession {
             "get_frame" => {
                 let p = self.project(c).await?;
                 let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
+                if let Some(item) = arg_str(a, "picked") {
+                    return crate::colour::picked_frame(c, &seq_or(&p), &item, at).await;
+                }
                 let png = c.frame(Some(&seq_or(&p)), at, None).await?;
                 Ok(ok_result(vec![ContentBlock::image(
                     base64::engine::general_purpose::STANDARD.encode(png),

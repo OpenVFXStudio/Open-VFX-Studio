@@ -36,6 +36,11 @@ const SETS: Array<[string, Partial<FrameValues>]> = [
   ['a curve of 16 points under wheels', graded({ lift: [0.05, 0.1, -0.05], gamma: [0.1, 0.1, -0.1], gain: [0.1, -0.1, 0.05], curve: SIXTEEN, curveB: SIXTEEN })],
   ['LUT', graded({ lut: 'l', lutStrength: 1 })], ['LUT at 0.35', graded({ lut: 'l', lutStrength: 0.35 })],
   ['everything', { exposure: 0.3, contrast: 0.2, saturation: 0.15, temperature: -0.2, vibrance: 0.2, washes: [{ color: '#ffcc00', amount: 0.15 }], ...graded({ lift: [0.02, 0, 0.06], gamma: [0.05, 0, -0.05], gain: [0.1, 0, -0.05], curve: [[0, 0.03], [0.5, 0.52], [1, 0.97]], lut: 'l', lutStrength: 0.7 }) }],
+  ['one colour: red to grey', { saturation: -1, pick: { color: '#c81e1e', range: 0.2, edge: 0.1, invert: false } }],
+  ['one colour: all but blue', { saturation: -1, exposure: -1.5, pick: { color: '#2850c8', range: 0.3, edge: 0.3, invert: true } }],
+  ['one colour: a dull green to blue', { ...graded({ gain: [-0.3, -0.25, 0.5] }), pick: { color: '#26382a', range: 0.2, edge: 0.1, invert: false } }],
+  ['one colour: greys, a wide edge', { temperature: 1, pick: { color: '#808080', range: 0.1, edge: 0.5, invert: false } }],
+  ['one colour: no edge, under a wash', { exposure: 0.5, contrast: 0.3, vibrance: 0.4, washes: [{ color: '#ffcc00', amount: 0.15 }], ...graded({ gain: [0.4, 0, -0.4] }), pick: { color: '#30b040', range: 0.35, edge: 0, invert: false } }],
 ]
 const FILE = join(process.cwd(), 'conformance/adjust/filters.json').replace(/apps[\\/]studio[\\/]/, '')
 
@@ -45,6 +50,7 @@ describe('an adjustment clip in the preview', () => {
   it('puts no filter on for values that change nothing', () => {
     expect(adjustFilter(v())).toEqual([])
     expect(adjustFilter(v({ washes: [{ color: '#ff0000', amount: 0 }], scale: 1.2 }))).toEqual([])
+    expect(adjustFilter(v({ pick: { color: '#ff0000', range: 0.2, edge: 0.1, invert: false } }))).toEqual([])
   })
   // UPDATE_ADJUST=1 writes the file again.
   it('gives the parity test the filters it uses now', () => {

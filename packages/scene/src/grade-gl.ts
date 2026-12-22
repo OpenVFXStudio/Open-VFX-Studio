@@ -1,5 +1,5 @@
-// The two textures grade.frag reads beside the picture: the wheels and curves as a table, and a LUT (pro editor, stage
-// 4). Both places that draw the grade use them: GradedMedia's own canvas and the effect host's last pass. The shader
+// The textures grade.frag reads beside the picture: the wheels and curves as a table, a LUT (pro editor, stage 4), and
+// how far each colour is from the one the grade is kept to. Both places that draw the grade use them: GradedMedia's own canvas and the effect host's last pass. The shader
 // does the rest (its `table` and `lut`).
 import type { HostGrade } from './effect-protocol'
 
@@ -26,7 +26,11 @@ export function lutPixels(size: number, values: Uint16Array): LutPixels {
   return { size, width, height: half * 2, data }
 }
 
-export const GRADE_TABLE_UNIFORMS = ['uTableOn', 'uTable', 'uLutSize', 'uLutStrength', 'uLut'] as const
+/** Points a side of a picked colour's table (`PICK_SIZE` of @ovs/project's pick.ts). */
+const PICK_SIZE = 33
+export const PICK_POINTS = PICK_SIZE ** 3
+
+export const GRADE_TABLE_UNIFORMS = ['uTableOn', 'uTable', 'uLutSize', 'uLutStrength', 'uLut', 'uPickSize', 'uPick', 'uPickRange', 'uPickEdge', 'uPickInvert'] as const
 
 /** Sets the table and the LUT of a frame's grade for a program in use; the picture stays on texture unit 0. */
 export type GradeTables = { set(u: HostGrade, lut: LutPixels | undefined): void; dispose(): void }
@@ -51,6 +55,8 @@ export function gradeTables(g: WebGLRenderingContext | WebGL2RenderingContext, p
   let tableNow: Uint8Array | null = null
   let lutTex: WebGLTexture | null = null
   let lutNow: LutPixels | null = null
+  let pickTex: WebGLTexture | null = null
+  let pickNow: Uint8Array | null = null
   return {
     set(u, lut) {
       const t = u.uTable
@@ -79,6 +85,22 @@ export function gradeTables(g: WebGLRenderingContext | WebGL2RenderingContext, p
         }
         g.uniform1i(loc.uLut, 2)
         g.uniform1f(loc.uLutStrength, u.uLutStrength!)
+      }
+      const p = u.uPick
+      g.uniform1f(loc.uPickSize, p ? PICK_SIZE : 0)
+      if (p) {
+        pickTex ??= texture(3)
+        g.activeTexture(g.TEXTURE0 + 3)
+        g.bindTexture(g.TEXTURE_2D, pickTex)
+        if (!pickNow || (p !== pickNow && p.some((v, i) => v !== pickNow![i]))) {
+          const px = lutPixels(PICK_SIZE, Uint16Array.from({ length: p.length * 3 }, (_, i) => p[Math.floor(i / 3)]! * 257))
+          upload(px.width, px.height, px.data)
+        }
+        pickNow = p
+        g.uniform1i(loc.uPick, 3)
+        g.uniform1f(loc.uPickRange, u.uPickRange ?? 0)
+        g.uniform1f(loc.uPickEdge, u.uPickEdge ?? 0)
+        g.uniform1f(loc.uPickInvert, u.uPickInvert ? 1 : 0)
       }
       g.activeTexture(g.TEXTURE0)
     },

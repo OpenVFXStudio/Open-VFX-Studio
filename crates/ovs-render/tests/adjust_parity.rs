@@ -14,6 +14,12 @@ use std::sync::Arc;
 const LUT_MEAN_MAX: f64 = 10.5;
 const LUT_P99_MAX: u8 = 35;
 
+/// One colour only goes by a table of 33 points a side in the render and by its sums in 8-bit steps here
+/// (colour/pickFilter.ts). With a soft edge that is nothing to see; without one the few pixels right on the border fall
+/// on this side or that, by all that the grade does (measured: 2.2 and 80 on a chart that is all ramps).
+const HARD_MEAN_MAX: f64 = 3.0;
+const HARD_P99_MAX: u8 = 100;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_previews_adjustment_filter_matches_the_render() {
     prerequisites();
@@ -100,7 +106,9 @@ window.__ovs = {{
         eprintln!("{line}");
         // A LUT is brought down to curves and a matrix (colour/lutFit.ts): near, not the same.
         let has_lut = s.v.grade.as_ref().is_some_and(|g| g.lut.is_some());
-        let (mean, p99) = if has_lut {
+        let (mean, p99) = if s.v.pick.as_ref().is_some_and(|p| p.edge == 0.0) {
+            (HARD_MEAN_MAX, HARD_P99_MAX)
+        } else if has_lut {
             (LUT_MEAN_MAX, LUT_P99_MAX)
         } else {
             (MEAN_MAX, P99_MAX)

@@ -1196,6 +1196,26 @@ impl ProjectService {
         .await
     }
 
+    /// One composited frame of `state` as PNG bytes.
+    pub(crate) async fn frame_png(
+        &self,
+        project_dir: PathBuf,
+        state: Arc<State>,
+        sequence_id: &str,
+        at: i64,
+    ) -> ApiResult<Vec<u8>> {
+        render_frame(FrameReq {
+            project_dir,
+            state,
+            sequence_id: sequence_id.to_string(),
+            at,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        })
+        .await
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,

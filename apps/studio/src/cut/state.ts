@@ -1,7 +1,7 @@
 // What the cutting-out tools of the preview are doing: picking a key's colour off a clip's picture, or drawing and
 // changing a mask's shapes. One at a time, for one item; a tool ends when another item is chosen.
 import { create } from 'zustand'
-import type { Chroma, Shape } from '@ovs/project'
+import type { Chroma, Op, Shape } from '@ovs/project'
 import { CHROMA_DEFAULTS } from '@ovs/project/chroma'
 import type { ShapeAt } from '@ovs/project/values'
 import { keyedItem, type Found } from '../graph/state'
@@ -9,7 +9,8 @@ import { t } from '../i18n'
 import { agentBusy, useStudio, type StudioState } from '../store'
 import { shapesOp, type ShapeKind } from './shapes'
 
-export type CutTool = { kind: 'pick'; item: string } | { kind: 'draw'; item: string; shape: ShapeKind }
+/** `for` 'grade': the colour a clip's grade is kept to (colour/OneColour.tsx), not its key's. */
+export type CutTool = { kind: 'pick'; item: string; for?: 'grade' } | { kind: 'draw'; item: string; shape: ShapeKind }
 
 export interface CutState {
   tool: CutTool | null
@@ -41,6 +42,12 @@ function open(f: Found): boolean {
 /** Gives an item these masks, as one edit. */
 export function setShapes(f: Found, shapes: readonly Shape[]): void {
   if (open(f)) void useStudio.getState().applyLocal([shapesOp(f.seq, f.item, shapes)])
+}
+
+/** Keeps the clip's grade to a colour, as one edit. */
+export function setPick(f: Found, pick: string): void {
+  if (f.item.type === 'scene' || !open(f)) return
+  void useStudio.getState().applyLocal([{ op: 'setItem', sequence: f.seq.id, item: f.item.id, patch: { color: { pick } }, expect: f.item.version } as Op])
 }
 
 /** Changes (or makes, or with null takes away) a clip's key, as one edit. */

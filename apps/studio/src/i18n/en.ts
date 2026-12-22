@@ -5,6 +5,7 @@
 import { wordsEn } from './words'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
+import { filtersEn } from './filters'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { ownEn } from './own'
@@ -2198,6 +2199,7 @@ export const en = {
   },
 
   cuts: cutsEn,
+  filters: filtersEn,
   projectSettings: projectEn,
   ...alertsEn,
   timeline: {

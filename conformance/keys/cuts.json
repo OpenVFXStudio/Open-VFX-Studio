@@ -79,6 +79,62 @@
     "expect": {"looks":[{"how":"over"}]}
   },
   {
+    "name": "motion blur: push {\"motionBlur\":50}",
+    "kind": "push",
+    "settings": {"motionBlur":50},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"strip","direction":"left","shift":0.0018437500000000006,"blur":0.0006145833333333335},{"how":"strip","direction":"left","shift":0.04296875,"blur":0.004733821152457129},{"how":"strip","direction":"left","shift":0.24821875000000004,"blur":0.009496960873271553},{"how":"strip","direction":"left","shift":0.46253124999999995,"blur":0.010795998978948196},{"how":"strip","direction":"left","shift":0.53746875,"blur":0.010795998978948148},{"how":"strip","direction":"left","shift":0.81471875,"blur":0.008630935469487065},{"how":"strip","direction":"left","shift":0.99815625,"blur":0.0006145833333333443}]}
+  },
+  {
+    "name": "motion blur: wipe {\"motionBlur\":100}",
+    "kind": "wipe",
+    "settings": {"motionBlur":100},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"wipe","direction":"right","edge":0.05,"soft":0.05},{"how":"wipe","direction":"right","edge":0.15,"soft":0.05},{"how":"wipe","direction":"right","edge":0.35000000000000003,"soft":0.05},{"how":"wipe","direction":"right","edge":0.5,"soft":0.05},{"how":"wipe","direction":"right","edge":0.55,"soft":0.05},{"how":"wipe","direction":"right","edge":0.75,"soft":0.05},{"how":"wipe","direction":"right","edge":1,"soft":0.05}]}
+  },
+  {
+    "name": "motion blur: wipe {\"softness\":30,\"motionBlur\":100}",
+    "kind": "wipe",
+    "settings": {"softness":30,"motionBlur":100},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"wipe","direction":"right","edge":0.035980454781708276,"soft":0.30696090956341654},{"how":"wipe","direction":"right","edge":0.16598045478170828,"soft":0.30696090956341654},{"how":"wipe","direction":"right","edge":0.4259804547817083,"soft":0.30696090956341654},{"how":"wipe","direction":"right","edge":0.6209804547817082,"soft":0.30696090956341654},{"how":"wipe","direction":"right","edge":0.6859804547817083,"soft":0.30696090956341654},{"how":"wipe","direction":"right","edge":0.9459804547817083,"soft":0.30696090956341654},{"how":"wipe","direction":"right","edge":1.2709804547817083,"soft":0.30696090956341654}]}
+  },
+  {
+    "name": "motion blur: zoom {\"amount\":200,\"motionBlur\":75}",
+    "kind": "zoom",
+    "settings": {"amount":200,"motionBlur":75},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"mix","mix":0,"from":1.000078125,"to":2.828828125,"trail":{"from":1.0037497070541366,"to":1.0516998536275513}},{"how":"mix","mix":0,"from":1.022578125,"to":2.4663281249999995,"trail":{"from":1.018336007334403,"to":1.0532167632804335}},{"how":"mix","mix":0.01123046875000002,"from":1.187578125,"to":1.861328125,"trail":{"from":1.0410499309255972,"to":1.0543966421825814}},{"how":"mix","mix":0.4067382812499999,"from":1.416328125,"to":1.512578125,"trail":{"from":1.0503061393347675,"to":1.052063426475905}},{"how":"mix","mix":0.59326171875,"from":1.512578125,"to":1.416328125,"trail":{"from":1.052063426475905,"to":1.0503061393347675}},{"how":"mix","mix":1,"from":1.9975781249999998,"to":1.131328125,"trail":{"from":1.054440924557081,"to":1.0364615703335405}},{"how":"mix","mix":1,"from":2.828828125,"to":1.000078125,"trail":{"from":1.0516998536275513,"to":1.0037497070541366}}]}
+  },
+  {
+    "name": "motion blur: whip {\"motionBlur\":50}",
+    "kind": "whip",
+    "settings": {"motionBlur":50},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"strip","direction":"left","shift":0.00006250000000000001,"blur":0.00002083333333333334},{"how":"strip","direction":"left","shift":0.0078125,"blur":0.002014513128004791},{"how":"strip","direction":"left","shift":0.13731250000000003,"blur":0.0245161584415503},{"how":"strip","direction":"left","shift":0.42868749999999994,"blur":0.050923413480603585},{"how":"strip","direction":"left","shift":0.5713125000000001,"blur":0.050923413480603544},{"how":"strip","direction":"left","shift":0.9168125,"blur":0.016043059202898533},{"how":"strip","direction":"left","shift":0.9999375,"blur":0.000020833333333321786}]}
+  },
+  {
+    "name": "motion blur: whip {\"blur\":0,\"motionBlur\":100}",
+    "kind": "whip",
+    "settings": {"blur":0,"motionBlur":100},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"strip","direction":"left","shift":0.00006250000000000001,"blur":0.00002083333333333334},{"how":"strip","direction":"left","shift":0.0078125,"blur":0.0026041666666666665},{"how":"strip","direction":"left","shift":0.13731250000000003,"blur":0.01833087104677063},{"how":"strip","direction":"left","shift":0.42868749999999994,"blur":0.03911548073759718},{"how":"strip","direction":"left","shift":0.5713125000000001,"blur":0.03911548073759719},{"how":"strip","direction":"left","shift":0.9168125,"blur":0.013134718624064014},{"how":"strip","direction":"left","shift":0.9999375,"blur":0.000020833333333321786}]}
+  },
+  {
+    "name": "motion blur: dissolve {\"motionBlur\":100}",
+    "kind": "dissolve",
+    "settings": {"motionBlur":100},
+    "at": [0.025,0.125,0.325,0.475,0.525,0.725,0.975],
+    "frame": 0.05,
+    "expect": {"looks":[{"how":"mix","mix":0.025,"from":1,"to":1},{"how":"mix","mix":0.125,"from":1,"to":1},{"how":"mix","mix":0.325,"from":1,"to":1},{"how":"mix","mix":0.475,"from":1,"to":1},{"how":"mix","mix":0.525,"from":1,"to":1},{"how":"mix","mix":0.725,"from":1,"to":1},{"how":"mix","mix":0.975,"from":1,"to":1}]}
+  },
+  {
     "name": "a fade in and out",
     "ramps": [{"start":0,"end":10,"dir":"in"},{"start":30,"end":40,"dir":"out"}],
     "frames": [-5,0,0.25,1,4.5,9,9.99,10,25,30,34.5,39,40,50],
@@ -113,6 +169,18 @@
     "layer": {"start":50,"end":70,"itemId":"b","kind":"video","source":{"file":"media/with sound.mp4","assetId":"v2","proxy":null,"inSec":3,"hasAudio":true,"assetKind":"video"},"transform":{"x":0,"y":0,"scale":1,"rotation":30,"opacity":1,"anchorY":-8},"volumeDb":0,"cut":{"id":"a","side":"to","kind":"zoom","start":50,"end":70,"settings":{"amount":130}},"z":3},
     "frames": [50,55,60,69],
     "expect": {"values":[{"x":0,"y":-9.886499999999998,"scale":2.2358124999999998,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":0,"y":-5.4665,"scale":1.6833125,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":0,"y":-2.346499999999999,"scale":1.2933124999999999,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":0,"y":-0.0065000000000008384,"scale":1.0008125,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]}]}
+  },
+  {
+    "name": "the from picture of a zoom with motion blur",
+    "layer": {"start":50,"end":70,"itemId":"a","kind":"video","source":{"file":"media/with sound.mp4","assetId":"v2","proxy":null,"inSec":3,"hasAudio":true,"assetKind":"video"},"transform":{"x":120,"y":-30,"scale":0.5,"rotation":0,"opacity":0.8,"anchorX":15},"volumeDb":0,"cut":{"id":"a","side":"from","kind":"zoom","start":50,"end":70,"settings":{"amount":130,"motionBlur":100}},"z":1},
+    "frames": [50,55,60,69],
+    "expect": {"values":[{"x":120,"y":-30,"scale":0.5,"scaleX":1,"scaleY":1,"rotation":0,"opacity":0.8,"anchorX":15,"anchorY":0,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":130.96875,"y":-32.4375,"scale":0.540625,"scaleX":1,"scaleY":1,"rotation":0,"opacity":0.8,"anchorX":15,"anchorY":0,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":163.875,"y":-39.75,"scale":0.6625,"scaleX":1,"scaleY":1,"rotation":0,"opacity":0.8,"anchorX":15,"anchorY":0,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":278.38874999999996,"y":-65.19749999999999,"scale":1.086625,"scaleX":1,"scaleY":1,"rotation":0,"opacity":0.8,"anchorX":15,"anchorY":0,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]}]}
+  },
+  {
+    "name": "the to picture of a zoom with motion blur",
+    "layer": {"start":50,"end":70,"itemId":"b","kind":"video","source":{"file":"media/with sound.mp4","assetId":"v2","proxy":null,"inSec":3,"hasAudio":true,"assetKind":"video"},"transform":{"x":0,"y":0,"scale":1,"rotation":30,"opacity":1,"anchorY":-8},"volumeDb":0,"cut":{"id":"a","side":"to","kind":"zoom","start":50,"end":70,"settings":{"amount":130,"motionBlur":100}},"z":3},
+    "frames": [50,55,60,69],
+    "expect": {"values":[{"x":0,"y":-9.386,"scale":2.17325,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":0,"y":-5.096,"scale":1.637,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":0,"y":-2.106,"scale":1.26325,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]},{"x":0,"y":0,"scale":1,"scaleX":1,"scaleY":1,"rotation":30,"opacity":1,"anchorX":0,"anchorY":-8,"cropLeft":0,"cropRight":0,"cropTop":0,"cropBottom":0,"exposure":0,"contrast":0,"saturation":0,"temperature":0,"vibrance":0,"volumeDb":0,"washes":[]}]}
   },
   {
     "name": "windows of three clips",

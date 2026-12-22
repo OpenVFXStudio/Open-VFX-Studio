@@ -213,3 +213,75 @@ async fn a_clip_is_matched_to_another_and_the_scopes_agree() {
         assert_eq!(r.status, status, "{body}: {}", r.text());
     }
 }
+
+/// `/api/colour/picked`: the picked part of a clip as it is, the rest of it dark and grey, and the project as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_pick_picks_is_shown_and_a_picked_clip_is_not_matched() {
+    let ffmpeg = ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let core = Core::boot().await;
+    let (dir, seq, v1) = project(&core).await;
+    std::fs::create_dir_all(dir.join("media")).unwrap();
+    let a = dir.join("media/a.png");
+    let ok = std::process::Command::new(&ffmpeg)
+        .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+        .arg("color=c=0xc81e1e:s=640x360,format=rgb24,drawbox=x=320:y=0:w=320:h=360:color=0x2846b4:t=fill")
+        .args(["-frames:v", "1"])
+        .arg(&a)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let imp = core
+        .post("/api/import", json!({ "paths": [a] }))
+        .await
+        .json();
+    let item = |name: &str, start: i64, color: Value| {
+        json!({ "op": "addItem", "sequence": seq, "track": v1, "item": {
+            "id": name, "type": "clip", "start": start, "asset": imp["assets"][0]["id"], "in": 0, "out": 30, "volumeDb": 0,
+            "transform": transform(), "color": color }})
+    };
+    let ops = json!({ "actor": human(), "ops": [
+        item("red", 0, json!({ "gainB": 0.5, "pick": "#c81e1e" })),
+        item("all", 30, json!({ "exposure": 0.1 })),
+    ] });
+    let r = core.post("/api/ops", ops).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+
+    let r = core.get("/api/colour/picked?item=red&at=10").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    use base64::Engine;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(r.json()["png"].as_str().unwrap())
+        .unwrap();
+    let file = dir.join("picked.png");
+    std::fs::write(&file, png).unwrap();
+    let px = std::process::Command::new(&ffmpeg)
+        .args(["-loglevel", "error", "-i"])
+        .arg(&file)
+        .args([
+            "-vf",
+            "scale=2:1:flags=area,format=rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .unwrap()
+        .stdout;
+    let near = |got: &[u8], want: [i32; 3]| {
+        got.iter()
+            .zip(want)
+            .all(|(g, w)| (i32::from(*g) - w).abs() <= 5)
+    };
+    // Red as the picture has it, without the grade; the blue a dark grey.
+    assert!(near(&px[..3], [200, 30, 30]), "{px:?}");
+    assert!(near(&px[3..], [24, 24, 24]), "{px:?}");
+
+    let r = core.get("/api/colour/picked?item=all&at=40").await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    let r = core
+        .post("/api/colour/match", json!({ "item": "red", "to": "all" }))
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    let s = core.get(&format!("/api/sequence/{seq}")).await.json();
+    assert_eq!(s["tracks"][0]["items"][0]["color"]["gainB"], 0.5);
+}

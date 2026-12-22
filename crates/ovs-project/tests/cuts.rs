@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use ovs_project::cuts::{
-    CutSettings, Ramp, cut_look, held_frames, ramp_gain, ramp_opacity, track_cuts,
+    CutSettings, Ramp, cut_look_in, held_frames, ramp_gain, ramp_opacity, track_cuts,
 };
 use ovs_project::{Project, Sequence, parse_json};
 use serde_json::{Value, json};
@@ -29,11 +29,13 @@ fn transitions_and_fades_match_typescript() {
             let settings: Option<CutSettings> = c
                 .get("settings")
                 .map(|s| serde_json::from_value(s.clone()).unwrap());
+            let frame = c.get("frame").map_or(0.0, |f| f.as_f64().unwrap());
             for (p, want) in numbers(&c["at"])
                 .iter()
                 .zip(expect["looks"].as_array().unwrap())
             {
-                let got = serde_json::to_value(cut_look(kind, settings.as_ref(), *p)).unwrap();
+                let got =
+                    serde_json::to_value(cut_look_in(kind, settings.as_ref(), *p, frame)).unwrap();
                 assert_eq!(&got, want, "{name} at {p}");
             }
         } else if c.get("ramps").is_some() {
@@ -61,5 +63,5 @@ fn transitions_and_fades_match_typescript() {
             assert_eq!(Value::from(got), expect["cuts"], "{name}");
         }
     }
-    assert_eq!(asked, [12, 3, 3], "corpus size changed");
+    assert_eq!(asked, [19, 3, 3], "corpus size changed");
 }

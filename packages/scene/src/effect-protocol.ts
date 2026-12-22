@@ -165,6 +165,12 @@ export interface HostGrade {
   /** The LUT by name, and how much of it shows; its points came in a frame's `lut` before. */
   uLut?: string
   uLutStrength?: number
+  /** The one colour all of it is kept to: `pickTable` of @ovs/project's pick.ts, with its range, soft edge and whether
+   *  it is everything else that changes. */
+  uPick?: Uint8Array
+  uPickRange?: number
+  uPickEdge?: number
+  uPickInvert?: boolean
 }
 
 /**

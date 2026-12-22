@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
 import { gradeAt, gradeTable, type GradeFields } from '../packages/project/src/grade.js'
+import { pickAt, pickAxes, pickLevel, pickTable, type PickFields } from '../packages/project/src/pick.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
 import { shownRange, speedLength, withShownRange, withSpeed } from '../packages/project/src/timemap.js'
 import type { ClipItem } from '../packages/project/src/schema.js'
@@ -2513,6 +2514,10 @@ function cuts() {
   cutsCase({ name: 'whip up with all its blur', kind: 'whip', settings: { direction: 'up', blur: 100 }, at })
   cutsCase({ name: 'settings no kind takes fall back', kind: 'whip', settings: { direction: 'north', blur: 900 }, at: [0.4] })
   cutsCase({ name: 'a page draws both of its pictures', kind: 'effects/swirl.html', settings: { turns: 2 }, at: [0.2] })
+  // Motion blur, in a window of 20 frames.
+  const mid = [0.025, 0.125, 0.325, 0.475, 0.525, 0.725, 0.975]
+  for (const [kind, settings] of [['push', { motionBlur: 50 }], ['wipe', { motionBlur: 100 }], ['wipe', { softness: 30, motionBlur: 100 }], ['zoom', { amount: 200, motionBlur: 75 }], ['whip', { motionBlur: 50 }], ['whip', { blur: 0, motionBlur: 100 }], ['dissolve', { motionBlur: 100 }]] as const)
+    cutsCase({ name: `motion blur: ${kind} ${JSON.stringify(settings)}`, kind, settings, at: mid, frame: 0.05 })
   const frames = [-5, 0, 0.25, 1, 4.5, 9, 9.99, 10, 25, 30, 34.5, 39, 40, 50]
   cutsCase({ name: 'a fade in and out', ramps: [{ start: 0, end: 10, dir: 'in' }, { start: 30, end: 40, dir: 'out' }], frames })
   cutsCase({ name: 'a crossfade in and out', ramps: [{ start: 0, end: 10, dir: 'in', cross: true }, { start: 30, end: 40, dir: 'out', cross: true }], frames })
@@ -2522,6 +2527,8 @@ function cuts() {
   cutsCase({ name: 'a fading layer', layer: ls[0]!, frames: [0, 1, 3, 7, 20] })
   cutsCase({ name: 'the first picture of a zoom', layer: ls.find((l) => l.cut?.side === 'from')!, frames: [50, 55, 60, 69] })
   cutsCase({ name: 'the second picture of a zoom', layer: ls.find((l) => l.cut?.side === 'to')!, frames: [50, 55, 60, 69] })
+  const blurred = resolveTimeline(structuredClone(project), new Map([[SEQ, mk([T('v', 'video', [{ ...zoomed[0]!, transition: t('b', { kind: 'zoom', settings: { amount: 130, motionBlur: 100 } }) } as Item, zoomed[1]!])])]]), SEQ, all)
+  for (const side of ['from', 'to'] as const) cutsCase({ name: `the ${side} picture of a zoom with motion blur`, layer: blurred.find((l) => l.cut?.side === side)!, frames: [50, 55, 60, 69] })
   cutsCase({ name: 'windows of three clips', project, sequence: mk([T('v', 'video', three())]) })
   cutsCase({ name: 'windows held for want of footage', project, sequence: mk([T('v', 'video', [v('a', 0, 200, 95, { transition: t('b') }), v('b', 95, 3, 100)])]) })
   cutsCase({ name: 'clips of a frame or two have none or little', project, sequence: mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 60, 100, 1, { transition: t('c') }), v('c', 61, 100, 3, { transition: t('d') }), v('d', 64, 10, 3)])]) })
@@ -2559,6 +2566,32 @@ function gradeOps() {
   bad('a LUT outside luts/ is Invalid', { lut: 'media/film.cube' })
   bad('a LUT path with .. is Invalid', { lut: 'luts/../film.cube' })
   bad('a LUT strength over 1 is Invalid', { lut: 'luts/film.cube', lutStrength: 1.5 })
+  const picked = ops(F, 'a grade kept to one colour', after(on), [set('c1', { pick: '#C81E1e', pickRange: { keys: [{ f: 0, v: 0.1 }, { f: 9, v: 0.4 }] }, pickEdge: 0, pickInvert: true })])
+  ops(F, 'undo of the one colour', after(picked), inverseOf(picked))
+  ops(F, 'a null takes the one colour away', after(picked), [set('c1', { pick: null, pickRange: null, pickEdge: null, pickInvert: null })])
+  bad('a picked colour that is none is Invalid', { pick: 'red' })
+  bad('a range over 1 is Invalid', { pick: '#ff0000', pickRange: 1.1 })
+}
+
+/** The one colour a grade is kept to: its values, its table (a check sum of all, and each 4096th) and its levels. */
+function picks(): unknown[] {
+  const cases: [string, PickFields, number][] = [
+    ['a red coat', { pick: '#c81e1e' }, 0],
+    ['skin, keyed', { pick: '#dcaa8c', pickRange: { keys: [{ f: 0, v: 0 }, { f: 10, v: 0.3 }] }, pickEdge: 0.05 }, 5],
+    ['a grey, all but it', { pick: '#808080', pickRange: 0.1, pickEdge: 0.3, pickInvert: true }, 0],
+    ['black, without an edge', { pick: '#000000', pickRange: 0.25, pickEdge: 0 }, 0],
+    ['a pale blue', { pick: '#a0c8f0', pickRange: 1, pickEdge: 1 }, 0],
+    ['a dull green', { pick: '#26382a' }, 0],
+    ['hardly a colour', { pick: '#7c8080' }, 0],
+  ]
+  return cases.map(([name, color, frame]) => {
+    const v = pickAt(color, frame)!
+    const t = pickTable(v.color)
+    let sum = 0x811c9dc5
+    for (const n of t) sum = Math.imul(sum ^ n, 0x01000193) >>> 0
+    const some = [...t].filter((_, i) => i % 4096 === 0)
+    return { name, color, frame, expect: { pick: v, axes: pickAxes(v.color), sum, some, levels: Array.from({ length: 256 }, (_, d) => pickLevel(d, v)) } }
+  })
 }
 
 function gradeTables(): unknown[] {
@@ -2644,7 +2677,7 @@ function main() {
   write('resolve', resFiles as Map<string, unknown[]>)
   write('keys', scalarFiles as Map<string, unknown[]>)
   write('sound', new Map([['levels', levelCases]]))
-  write('grade', new Map([['tables', gradeTables()]]))
+  write('grade', new Map([['tables', gradeTables()], ['pick', picks()]]))
   const n = (m: Map<string, unknown[]>) => [...m.values()].reduce((s, a) => s + a.length, 0)
   console.log(`conformance: ${n(opsFiles)} ops cases in ${opsFiles.size} files, ${n(histFiles)} history cases in ${histFiles.size} files, ${n(resFiles)} resolve cases in ${resFiles.size} files`)
 }

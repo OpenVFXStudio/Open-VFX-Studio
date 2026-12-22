@@ -9,6 +9,7 @@ use ovs_project::cuts::{CutLook, CutSide, LayerCut};
 
 use super::graph::{escape_filter_text, sec};
 use super::matrix;
+use super::trail::trail_filters;
 use crate::js::{js_num, js_round};
 
 /// One side of a transition, drawn on `[p{idx}]` for output frames `start..end`.
@@ -75,7 +76,7 @@ pub(crate) fn flush(sides: &mut Vec<Side>, f: &Frame, parts: &mut Vec<String>, v
 
 /// `sendcmd=…` that gives `value(n)` to `target` on each output frame where it differs from the frame before, with the
 /// value of the first frame; the filter text is empty when nothing changes.
-fn commands(
+pub(crate) fn commands(
     f: &Frame,
     (start, end): (i64, i64),
     targets: &[(String, &dyn Fn(i64) -> String)],
@@ -142,7 +143,7 @@ fn join(
                 "[{a}][{b}]overlay=x=0:y=0:format=rgb:alpha=straight:eof_action=pass,format=rgba[{joined}]"
             ));
         }
-        CutLook::Mix { wash, .. } => {
+        CutLook::Mix { wash, trail, .. } => {
             // The second picture's weight as a picture of one grey, painted by a filter right behind its commands: a
             // command to the filter that joins the two would reach it before the frames that wait there for a slower
             // side (measured: three frames early).
@@ -154,8 +155,40 @@ fn join(
                 _ => String::new(),
             };
             let send = commands(f, frames, &[(format!("drawbox@tk{i} c"), &weight)]);
-            parts.push(format!("[{a}]{PREMULTIPLIED}[ta{i}]"));
-            parts.push(format!("[{b}]{PREMULTIPLIED}[tb{i}]"));
+            if trail.is_some() {
+                // How much each grows while the shutter is open; nothing while none of it shows.
+                let of = |n: i64, side: CutSide| match (look(n), side) {
+                    (
+                        CutLook::Mix {
+                            mix,
+                            trail: Some(t),
+                            ..
+                        },
+                        CutSide::From,
+                    ) if mix < 1.0 => t.from,
+                    (
+                        CutLook::Mix {
+                            mix,
+                            trail: Some(t),
+                            ..
+                        },
+                        CutSide::To,
+                    ) if mix > 0.0 => t.to,
+                    _ => 1.0,
+                };
+                for (picture, side, name) in [(&a, CutSide::From, "ta"), (&b, CutSide::To, "tb")] {
+                    parts.push(format!("[{picture}]{PREMULTIPLIED}[{name}r{i}]"));
+                    parts.extend(trail_filters(
+                        f,
+                        frames,
+                        (&format!("{name}r{i}"), &format!("{name}{i}")),
+                        &|n| of(n, side),
+                    ));
+                }
+            } else {
+                parts.push(format!("[{a}]{PREMULTIPLIED}[ta{i}]"));
+                parts.push(format!("[{b}]{PREMULTIPLIED}[tb{i}]"));
+            }
             let two = Frame {
                 w: 2.0,
                 h: 2.0,

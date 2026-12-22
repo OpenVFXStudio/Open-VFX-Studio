@@ -8,9 +8,11 @@
 //! A missing prerequisite fails with a hint, never a silent skip.
 use base64::Engine;
 use ovs_project::grade::{Cube, GradeValues};
+use ovs_project::pick::PickValues;
 use ovs_render::compose::chain::wash_filter;
 use ovs_render::compose::color::{ColorUse, color_filters};
 use ovs_render::compose::grade::{GradeUse, grade_filters};
+use ovs_render::compose::pick::{pick_filters, table_cube};
 use ovs_render::compose::values::{FrameValues, NEUTRAL, Wash};
 use ovs_render::scene::{SceneBrowser, SceneRenderReq, chrome_platform, render_scene};
 use serde_json::json;
@@ -105,6 +107,24 @@ pub(crate) fn lut() -> Cube {
     Cube::parse(&text).unwrap()
 }
 
+/// Colour kept to one colour.
+fn picked(
+    name: &'static str,
+    color: &str,
+    n: [f64; 2],
+    invert: bool,
+    f: impl FnOnce(&mut FrameValues),
+) -> Set {
+    let mut s = set(name, f);
+    s.v.pick = Some(PickValues {
+        color: color.into(),
+        range: n[0],
+        edge: n[1],
+        invert,
+    });
+    s
+}
+
 /// Every control alone at its ends, two mixes, a red flash, and nothing (what capture alone costs).
 pub(crate) fn sets() -> Vec<Set> {
     vec![
@@ -188,6 +208,61 @@ pub(crate) fn sets() -> Vec<Set> {
                 amount: 0.15,
             }];
         }),
+        picked(
+            "one colour: red to grey",
+            "#c81e1e",
+            [0.2, 0.1],
+            false,
+            |v| v.saturation = -1.0,
+        ),
+        picked(
+            "one colour: all but blue",
+            "#2850c8",
+            [0.3, 0.3],
+            true,
+            |v| {
+                v.saturation = -1.0;
+                v.exposure = -1.5;
+            },
+        ),
+        picked(
+            "one colour: a dull green to blue",
+            "#26382a",
+            [0.2, 0.1],
+            false,
+            |v| {
+                v.grade = Some(GradeValues {
+                    gain: [-0.3, -0.25, 0.5],
+                    ..GradeValues::NEUTRAL
+                });
+            },
+        ),
+        picked(
+            "one colour: greys, a wide edge",
+            "#808080",
+            [0.1, 0.5],
+            false,
+            |v| v.temperature = 1.0,
+        ),
+        picked(
+            "one colour: no edge, under a wash",
+            "#30b040",
+            [0.35, 0.0],
+            false,
+            |v| {
+                v.exposure = 0.5;
+                v.contrast = 0.3;
+                v.vibrance = 0.4;
+                v.grade = Some(GradeValues {
+                    gain: [0.4, 0.0, -0.4],
+                    ..GradeValues::NEUTRAL
+                });
+                v.washes = vec![Wash {
+                    color: "#ffcc00".into(),
+                    amount: 0.15,
+                }];
+            },
+        ),
     ]
 }
 
@@ -277,6 +352,13 @@ fn render_filters(v: &FrameValues, lut: &str) -> Vec<String> {
     f.extend(grade_filters(g, 0, &GradeUse::of([g], Some(lut)), &|_| {
         None
     }));
+    if let Some(p) = &v.pick {
+        // Its table lies beside the LUT.
+        let file = Path::new(lut).with_file_name(format!("pick-{}.cube", &p.color[1..]));
+        std::fs::write(&file, table_cube(&p.color).for_ffmpeg()).unwrap();
+        let file = file.to_string_lossy().replace('\\', "/");
+        f = vec![pick_filters(Some(p), 0, &file, &f, false, &|_| None)];
+    }
     for (n, w) in v.washes.iter().enumerate() {
         f.push(wash_filter(0, n, w));
     }
@@ -330,6 +412,9 @@ fn scene_html(chart_png: &[u8], frag: &str, sets: &[Set], lut: &Cube) -> String 
                 "vibrance": s.v.vibrance,
                 "table": s.v.grade.as_ref().filter(|g| !g.is_table_neutral()).map(|g| g.table().iter().flat_map(|t| t.to_vec()).collect::<Vec<u8>>()),
                 "lutStrength": s.v.grade.as_ref().map_or(0.0, |g| g.lut_strength),
+                "pick": s.v.pick.as_ref().map(|p| json!({
+                    "table": ovs_project::pick::pick_table(&p.color), "range": p.range, "edge": p.edge, "invert": p.invert,
+                })),
                 "washes": s.v.washes.iter().map(|w| json!({ "rgb": rgb01(&w.color), "amount": w.amount })).collect::<Vec<_>>(),
             })
         })
@@ -382,16 +467,17 @@ function data(unit, w, h, px) {{
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
   gl.activeTexture(gl.TEXTURE0);
 }}
-{{
-  const s = LUT_SIZE, w = s * 8, half = s * Math.ceil(s / 8), px = new Uint8Array(w * half * 8).fill(255);
+function cube(unit, s, of) {{
+  const w = s * 8, half = s * Math.ceil(s / 8), px = new Uint8Array(w * half * 8).fill(255);
   let i = 0;
   for (let b = 0; b < s; b++) for (let g = 0; g < s; g++) for (let r = 0; r < s; r++) for (let c = 0; c < 3; c++, i++) {{
     const at = (((b >> 3) * s + g) * w + (b % 8) * s + r) * 4 + c;
-    px[at] = LUT[i] >> 8;
-    px[at + w * half * 4] = LUT[i] & 255;
+    px[at] = of(i) >> 8;
+    px[at + w * half * 4] = of(i) & 255;
   }}
-  data(2, w, half * 2, px);
+  data(unit, w, half * 2, px);
 }}
+cube(2, LUT_SIZE, (i) => LUT[i]);
 function draw(v) {{
   gl.viewport(0, 0, {W}, {H});
   gl.uniform1i(u('uImage'), 0);
@@ -415,6 +501,14 @@ function draw(v) {{
   gl.uniform1f(u('uLutSize'), v.lutStrength > 0 ? LUT_SIZE : 0);
   gl.uniform1f(u('uLutStrength'), v.lutStrength);
   gl.uniform1i(u('uLut'), 2);
+  gl.uniform1f(u('uPickSize'), v.pick ? 33 : 0);
+  if (v.pick) {{
+    cube(3, 33, (i) => v.pick.table[Math.floor(i / 3)] * 257);
+    gl.uniform1i(u('uPick'), 3);
+    gl.uniform1f(u('uPickRange'), v.pick.range);
+    gl.uniform1f(u('uPickEdge'), v.pick.edge);
+    gl.uniform1f(u('uPickInvert'), v.pick.invert ? 1 : 0);
+  }}
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.finish();
 }}

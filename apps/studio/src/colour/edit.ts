@@ -3,6 +3,7 @@
 import type { AdjustmentItem, ClipItem, Color, Keyed, Op, Sequence } from '@ovs/project'
 import { CHANNELS, CURVE_KEYS, WHEEL_KEYS, type CurvePoint, type Wheel, type WheelKey } from '@ovs/project/grade'
 import { isKeyed, valueAt } from '@ovs/project/keys'
+import { PICK_KEYS } from '@ovs/project/pick'
 import { editKeyed } from '../keyed'
 
 export type ColorPatch = { [K in keyof Color]?: Color[K] | null }
@@ -11,7 +12,9 @@ export type Rgb = [number, number, number]
 /** The five values above the wheels. */
 export const BASIC_KEYS = ['exposure', 'contrast', 'saturation', 'temperature', 'vibrance'] as const
 const LUT_KEYS = ['lut', 'lutStrength'] as const
-export const COLOUR_KEYS: readonly (keyof Color)[] = [...BASIC_KEYS, ...WHEEL_KEYS, ...CURVE_KEYS, ...LUT_KEYS]
+export const COLOUR_KEYS: readonly (keyof Color)[] = [...BASIC_KEYS, ...WHEEL_KEYS, ...CURVE_KEYS, ...LUT_KEYS, ...PICK_KEYS]
+/** What changes nothing by itself: how much of a LUT shows, and the one colour the rest is kept to. */
+const HOW: readonly (keyof Color)[] = ['lutStrength', ...PICK_KEYS]
 
 const limit = (v: number) => Math.min(1, Math.max(-1, v))
 /** As the file keeps them: three places are finer than a level. */
@@ -91,7 +94,7 @@ export function addPoint(p: readonly CurvePoint[], x: number, y: number): { poin
 // ---- whole grades -------------------------------------------------------------------------------------------------
 
 /** Whether a clip's colour block changes nothing (or is not there). */
-export const isPlain = (c: Color | undefined): boolean => !c || COLOUR_KEYS.every((k) => k === 'lutStrength' || c[k] === undefined || c[k] === 0)
+export const isPlain = (c: Color | undefined): boolean => !c || COLOUR_KEYS.every((k) => HOW.includes(k) || c[k] === undefined || c[k] === 0)
 
 /** A clip's colour at key time `k` as plain values, to copy: keys belong to the clip they were made on. */
 export function gradeCopy(c: Color | undefined, k: number): Color {
@@ -99,10 +102,10 @@ export function gradeCopy(c: Color | undefined, k: number): Color {
   for (const n of COLOUR_KEYS) {
     const v = c?.[n]
     if (v === undefined) continue
-    if (typeof v === 'string' || Array.isArray(v)) out[n] = v
+    if (typeof v === 'string' || typeof v === 'boolean' || Array.isArray(v)) out[n] = v
     else {
       const plain = Math.round(valueAt(v as Keyed, k) * 1000) / 1000
-      if (plain !== 0 || n === 'lutStrength') out[n] = plain
+      if (plain !== 0 || HOW.includes(n)) out[n] = plain
     }
   }
   return out as Color

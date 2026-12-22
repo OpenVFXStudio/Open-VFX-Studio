@@ -1,0 +1,18 @@
+/* One colour only (colour/OneColour.tsx). */
+.one-colour {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.one-colour .colour-hint {
+  margin: 0;
+}
+.one-colour-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.one-colour-row .colour-icon {
+  margin-left: auto;
+}

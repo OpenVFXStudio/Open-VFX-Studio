@@ -13,6 +13,7 @@ use std::path::Path;
 use ovs_project::grade::{Cube, CurvePiece, CurvePoint, GradeValues, curve_pieces};
 
 use super::graph::{escape_filter_text, sec};
+use super::pick;
 use super::resolve::Layer;
 use crate::RenderError;
 use crate::js::js_num;
@@ -26,6 +27,8 @@ pub struct GradeUse {
     pub lut: Option<String>,
     /// The LUT shows in part on some frame.
     pub mixed: bool,
+    /// The prepared table of the one colour all of the block's colour is kept to ([`super::pick`]).
+    pub pick: Option<String>,
 }
 
 impl GradeUse {
@@ -55,6 +58,9 @@ impl GradeUse {
     /// Whether [`grade_filters`] sends the commands of filter instance `target` itself: the shares, and what stands
     /// behind the blend.
     pub fn sends(&self, target: &str, idx: usize) -> bool {
+        if self.pick.is_some() {
+            return super::pick::sends(target, idx);
+        }
         self.mixed
             && (target == format!("lutrgb@p{idx}")
                 || target == format!("lutrgb@q{idx}")
@@ -63,7 +69,7 @@ impl GradeUse {
 }
 
 /// Whether filter instance `target` of input `idx` comes after the grade in the layer's chain.
-fn is_behind(target: &str, idx: usize) -> bool {
+pub(crate) fn is_behind(target: &str, idx: usize) -> bool {
     ["drawbox@w", "colorchannelmixer@o", "rotate@r", "scale@s"]
         .iter()
         .any(|f| {
@@ -234,14 +240,21 @@ pub async fn lut_files(
     Ok(out)
 }
 
+/// The LUTs a layer's colour block uses by name: its own, and the table of the one colour it is kept to.
+pub(crate) fn names_of(l: &Layer) -> impl Iterator<Item = String> {
+    let c = l.color.as_ref();
+    let pick = c.and_then(|c| c.pick.as_deref()).map(pick::table_name);
+    c.and_then(|c| c.lut.clone()).into_iter().chain(pick)
+}
+
 /// The LUTs `layers` use, each once, with the first clip that uses it.
 pub fn luts_of<'a>(layers: impl IntoIterator<Item = &'a Layer>) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
     for l in layers {
-        if let Some(lut) = l.color.as_ref().and_then(|c| c.lut.as_ref())
-            && !out.iter().any(|(o, _)| o == lut)
-        {
-            out.push((lut.clone(), l.item_id.clone()));
+        for lut in names_of(l) {
+            if !out.iter().any(|(o, _)| *o == lut) {
+                out.push((lut, l.item_id.clone()));
+            }
         }
     }
     out
@@ -260,7 +273,11 @@ pub fn read_lut(project_dir: &Path, lut: &str) -> Result<Cube, String> {
 async fn prepared_lut(project_dir: &Path, lut: &str) -> Result<String, String> {
     let (dir, lut) = (project_dir.to_path_buf(), lut.to_string());
     tokio::task::spawn_blocking(move || {
-        let text = read_lut(&dir, &lut)?.for_ffmpeg();
+        let cube = match pick::table_colour(&lut) {
+            Some(color) => pick::table_cube(color),
+            None => read_lut(&dir, &lut)?,
+        };
+        let text = cube.for_ffmpeg();
         let to = dir.join("cache").join("luts");
         let file = to.join(format!("{}.cube", crate::scene::sha(&[text.as_bytes()])));
         if !file.is_file() {

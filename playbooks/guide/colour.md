@@ -41,10 +41,25 @@ Common looks: warm evening `temperature: 0.15, gain: [0.05, 0, -0.06], lift: [-0
 `exposure: -0.4, temperature: -0.2, saturation: -0.2, lift: [-0.01, 0, 0.03]`; teal and orange `lift: [-0.03, 0.01, 0.04],
 gain: [0.06, 0.01, -0.06]`.
 
+## One colour only
+
+`pick` keeps everything above to the parts of the picture near one colour: a red coat, the sky, a green wall. Take the
+colour as the clip's own picture shows it (`get_frame`, before its grade).
+
+- `pickRange` (0..1, 0.2 when not given): how far from it still counts whole. A colour's light and dark sides count as one;
+  other hues are far. Skin against wood or sand lies close: 0.05 to 0.1 there.
+- `pickEdge` (0..1, 0.1): how softly it ends. `pickInvert: true`: everything but that colour.
+- Look before you change anything: `get_frame(atSec, picked: <item>)` shows what is picked as it is, the rest dark and grey.
+- "Only this face", not every skin in the shot: an adjustment clip with a mask on the face, and the pick in its grade. Both
+  hold.
+- One thing in colour, the rest black and white: `pick`, `pickInvert: true`, `saturation: -1`.
+
+`pick: null` gives the whole picture back.
+
 ## Over time
 
 `set_keys(item, "color.<value>", keys)` keys the five basic values, each channel of a wheel (`color.liftR` … `color.gainB`)
-and `color.lutStrength`. Curves and the LUT itself do not change over time: cut the clip there, or key the LUT's strength.
+, `color.lutStrength`, `color.pickRange` and `color.pickEdge`. Curves and the LUT itself do not change over time: cut the clip there, or key the LUT's strength.
 `set_grade` replaces the keys of the values you give it.
 
 ## Two shots that should match: `match_grade(item, to, atSec?, toAtSec?)`

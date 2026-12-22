@@ -420,6 +420,31 @@ pub struct Color {
         deserialize_with = "present"
     )]
     pub lut_strength: Option<Keyed>,
+    /// The one colour (`#rrggbb`) near which the block changes the picture ([`crate::pick`]); absent: all of it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub pick: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub pick_range: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub pick_edge: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub pick_invert: Option<bool>,
 }
 
 impl Color {
@@ -453,6 +478,14 @@ impl Color {
         self.lut.is_some()
             || self.wheels().iter().any(|w| w.is_some())
             || self.curves().iter().any(|(_, c)| c.is_some())
+    }
+
+    /// Whether the block says anything of the one colour it is kept to.
+    pub fn has_pick(&self) -> bool {
+        self.pick.is_some()
+            || self.pick_range.is_some()
+            || self.pick_edge.is_some()
+            || self.pick_invert.is_some()
     }
 }
 
@@ -505,6 +538,17 @@ impl Schema for Color {
         }
         if let Some(k) = &self.lut_strength {
             k.check(is, &join(path, "lutStrength"), Some(0.0), Some(1.0));
+        }
+        if let Some(c) = &self.pick {
+            is.check(is_hex_color(c), &join(path, "pick"), "a colour is #rrggbb");
+        }
+        for (name, k) in [
+            ("pickRange", &self.pick_range),
+            ("pickEdge", &self.pick_edge),
+        ] {
+            if let Some(k) = k {
+                k.check(is, &join(path, name), Some(0.0), Some(1.0));
+            }
         }
     }
 }
@@ -2299,7 +2343,7 @@ fn pro_item(it: &Item) -> bool {
     matches!(it, Item::Adjustment(_))
         || it.transition().is_some()
         || it.fades() != (None, None)
-        || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(Color::has_grade))
+        || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(|c| c.has_grade() || c.has_pick()))
         || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.shapes.is_some())
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
         || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some())

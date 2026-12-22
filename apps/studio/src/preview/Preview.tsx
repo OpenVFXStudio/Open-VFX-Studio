@@ -387,7 +387,7 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
   const box = { ...place, ...shapes.style }
   // While its key's colour is picked the clip shows as it is.
-  const uncut = useCut((s) => s.tool?.kind === 'pick' && s.tool.item === layer.itemId)
+  const uncut = useCut((s) => s.tool?.kind === 'pick' && !s.tool.for && s.tool.item === layer.itemId)
   return (
     <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined} data-item={parked ? undefined : layer.itemId}>
       {shapes.svg}
@@ -469,7 +469,7 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
   const { box: place, inner } = boxStyle(layer, W, H, media)
   const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
   const box = { ...place, ...shapes.style }
-  const uncut = useCut((s) => s.tool?.kind === 'pick' && s.tool.item === layer.itemId)
+  const uncut = useCut((s) => s.tool?.kind === 'pick' && !s.tool.for && s.tool.item === layer.itemId)
   const url = path ? mediaUrl(path, mt) : assetUrl(layer.assetId, layer.variant, mt)
   return (
     <div ref={wrap} data-item={layer.itemId} style={effect?.shown ? { ...box, ...UNSEEN } : box}>

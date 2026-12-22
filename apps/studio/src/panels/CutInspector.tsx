@@ -58,7 +58,7 @@ export function CutInspector() {
   const specs: (CutSetting | SettingSpec)[] = card ? cutCardSettings(card) : settingsOf(tr.kind)
 
   const settingRow = (c: CutSetting | SettingSpec) => {
-    const label = card ? effectWords(card, s.lang).label(c.name) : (m.cuts.settings[c.name] ?? c.name)
+    const label = card ? effectWords(card, s.lang).label(c.name) : c.name === 'motionBlur' ? m.filters.motionBlur : (m.cuts.settings[c.name] ?? c.name)
     const v = tr.settings?.[c.name] ?? c.default
     if (c.kind === 'number') return <KeyedRow key={c.name} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? (card ? autoStep(c.min, c.max) : 1)} {...(card ? {} : { unit: m.properties.unit.percent })} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
     if (c.kind === 'toggle')

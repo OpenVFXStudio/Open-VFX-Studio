@@ -1604,7 +1604,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         let luts_used: Vec<&String> = c
             .video
             .iter()
-            .filter_map(|l| lut_files.get(l.color.as_ref()?.lut.as_ref()?))
+            .flat_map(crate::compose::grade::names_of)
+            .filter_map(|name| lut_files.get(&name))
             .filter_map(|f| lut_files.values().find(|v| *v == f))
             .collect();
         let luts_s = serde_json::to_string(&luts_used).unwrap_or_default();

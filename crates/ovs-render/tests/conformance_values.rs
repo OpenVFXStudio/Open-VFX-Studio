@@ -100,5 +100,5 @@ fn layers_in_transitions_have_the_values_typescript_gives_them() {
             assert_eq!(&got, want, "{} at {f}", c["name"]);
         }
     }
-    assert_eq!(asked, 3, "corpus size changed");
+    assert_eq!(asked, 5, "corpus size changed");
 }

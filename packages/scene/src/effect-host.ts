@@ -32,7 +32,7 @@ import {
   type SocketError,
 } from './effect-protocol'
 import { createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
-import { LUT_SIZE_MAX, type LutPixels } from './grade-gl'
+import { LUT_SIZE_MAX, PICK_POINTS, type LutPixels } from './grade-gl'
 
 export { pageLog, createGlPainter, type Painter, type Picture, type Source } from './effect-gl'
 
@@ -766,9 +766,10 @@ export function gradeOf(g: unknown): HostGrade | null {
   const uWashColor = list(g.uWashColor, MAX_WASHES * 3)
   const uWashAmount = list(g.uWashAmount, MAX_WASHES)
   const washes = g.uWashes
-  const { uTable, uLut, uLutStrength } = g
+  const { uTable, uLut, uLutStrength, uPick, uPickRange, uPickEdge } = g
   if (uTable !== undefined && !(uTable instanceof Uint8Array && uTable.length === 768)) return null
   if (uLut !== undefined && !(typeof uLut === 'string' && num(uLutStrength))) return null
+  if (uPick !== undefined && !(uPick instanceof Uint8Array && uPick.length === PICK_POINTS && num(uPickRange) && num(uPickEdge))) return null
   if (!uWashColor || !uWashAmount || !(Number.isInteger(washes) && (washes as number) >= 0 && (washes as number) <= MAX_WASHES)) return null
   return {
     uExposure: g.uExposure as number,
@@ -781,6 +782,7 @@ export function gradeOf(g: unknown): HostGrade | null {
     uWashes: washes as number,
     ...(uTable !== undefined ? { uTable } : {}),
     ...(uLut !== undefined ? { uLut, uLutStrength: uLutStrength as number } : {}),
+    ...(uPick !== undefined ? { uPick, uPickRange: uPickRange as number, uPickEdge: uPickEdge as number, uPickInvert: g.uPickInvert === true } : {}),
   }
 }
 
