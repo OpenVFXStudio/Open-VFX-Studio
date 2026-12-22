@@ -47,7 +47,7 @@ export const cutsJa: typeof cutsEn = {
   addTo: (count) => (count === 1 ? '編集点に追加' : `選択した編集点${count}か所に追加`),
   add: (name) => `追加: ${name}`,
   pages: '作成したもの',
-  describe: '新規作成',
+  describe: '新規トランジション',
   describeDraft: '新しいトランジションのページを作って、再生ヘッドの位置の編集点に入れてください: ',
   edit: { transition: 'トランジション', transitionOff: 'トランジションを削除', fade: 'フェード' },
 }
