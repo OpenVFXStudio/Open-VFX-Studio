@@ -662,6 +662,8 @@ export function Preview() {
   const onKey = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA') return
+    // Ctrl+L and the like are other commands (timeline/commands.ts).
+    if (e.ctrlKey || e.metaKey || e.altKey) return
     const k = e.key.toLowerCase()
     if (['j', 'k', 'l'].includes(k) && locked()) return e.preventDefault()
     if (k === 'k') setRate(0)

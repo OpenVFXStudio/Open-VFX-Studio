@@ -210,6 +210,19 @@ describe('Preview', () => {
     expect(container).toBeTruthy()
   })
 
+  it('a key with Ctrl, Alt or Command is another command’s: the preview neither plays nor steps, and passes it on', () => {
+    useStudio.setState({ playhead: 50 })
+    render(<Preview />)
+    const preview = screen.getByTestId('preview')
+    for (const mod of ['ctrlKey', 'altKey', 'metaKey'])
+      for (const key of ['j', 'k', 'l', 'L', 'ArrowLeft', 'ArrowRight', ' ']) expect(fireEvent.keyDown(preview, { key, [mod]: true }), `${mod} ${key}`).toBe(true)
+    expect(useStudio.getState().playhead).toBe(50)
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
+    // Shift is the preview's own: ten frames.
+    fireEvent.keyDown(preview, { key: 'ArrowRight', shiftKey: true })
+    expect(useStudio.getState().playhead).toBe(60)
+  })
+
   it('Play from the first frame keeps playing even when the first animation frame is stamped before the click', async () => {
     useStudio.setState({ playhead: 0 })
     const frames: FrameRequestCallback[] = []
