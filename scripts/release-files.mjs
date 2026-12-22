@@ -46,9 +46,10 @@ export function releaseFiles(dir, version, { source = false } = {}) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [dir, version, flag] = process.argv.slice(2)
+  const [dir, version, flag, ...rest] = process.argv.slice(2)
   try {
-    if (!dir || !version) throw new Error('usage: node scripts/release-files.mjs <folder> <version> [--with-source]')
+    // A word it does not know stops it: a check left out must not pass for one that was made.
+    if (!dir || !version || (flag && flag !== '--with-source') || rest.length) throw new Error('usage: node scripts/release-files.mjs <folder> <version> [--with-source]')
     console.log(releaseFiles(dir, version, { source: flag === '--with-source' }).join('\n'))
   } catch (e) {
     console.error(String(e?.message ?? e))

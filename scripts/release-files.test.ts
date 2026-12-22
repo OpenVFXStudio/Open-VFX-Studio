@@ -1,4 +1,5 @@
 // What the publish job lets into a release (scripts/release-files.mjs).
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,6 +37,12 @@ describe('the files of a release', () => {
     rmSync(path.join(dir, 'extra.exe'))
     rmSync(path.join(dir, `${exe}.blockmap`))
     expect(() => names()).toThrow(/no .*blockmap/)
+  })
+  it('stop the release when the check is asked for with a word it does not know', () => {
+    const check = (...words: string[]) => spawnSync(process.execPath, [path.join(__dirname, 'release-files.mjs'), dir, '0.2.0', ...words], { encoding: 'utf8' })
+    expect(check().status).toBe(0)
+    expect(check('--with-sources').stderr).toMatch(/^usage:/)
+    expect(check('--', '--with-source').stderr).toMatch(/^usage:/)
   })
   it('stop the release when latest.yml describes another installer or version', () => {
     put(exe, 'another!!')
