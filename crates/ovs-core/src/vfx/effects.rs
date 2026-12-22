@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{
     After, Found, Method, Target, Vfx, encode_mask, engine, ffmpeg_within, find_clip, pick_model,
-    resolve_target,
+    resolve_target, unless_cancelled,
 };
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobError, JobSpec};
@@ -318,7 +318,7 @@ pub fn remove_object(
         inputs["fps"] = json!(f.fps);
         ctx.log(format!("Following it with {}…", sam.name));
         let r = engine(&m, &ctx, &sam, &out.join("track"), inputs, (0.05, 0.4)).await?;
-        let mask = encode_mask(&f, &out.join("track"), &format!("{rel}/track"), &r).await?;
+        let mask = unless_cancelled(&ctx, encode_mask(&f, &out.join("track"), &format!("{rel}/track"), &r)).await?;
         let mask_path = f.dir.join(mask["path"].as_str().unwrap_or_default());
         ctx.log(format!("Painting it out with {}…", lama.name));
         let r = engine(&m, &ctx, &lama, &out.join("clean"), json!({
@@ -331,7 +331,7 @@ pub fn remove_object(
         } else {
             ctx.log("Encoding the cleaned video…".to_string());
             let frames = r["frames"].as_str().unwrap_or("frames/%05d.png");
-            encode_clean(&ovs_media::frame_pattern(&out.join("clean"), frames), r["fps"].as_f64().unwrap_or(f.fps), &f.src_path, from, to, &out.join("clean.mp4")).await?;
+            unless_cancelled(&ctx, encode_clean(&ovs_media::frame_pattern(&out.join("clean"), frames), r["fps"].as_f64().unwrap_or(f.fps), &f.src_path, from, to, &out.join("clean.mp4"))).await?;
             "clean.mp4"
         };
         let _ = std::fs::remove_dir_all(out.join("clean"));
@@ -467,10 +467,9 @@ async fn encode_clean(
             ]
             .map(Into::into),
         );
-        args.push(dest.as_os_str().to_owned());
         // A hung encoder (seen once with NVENC) is stopped and the next one tried.
         let limit = std::time::Duration::from_secs_f64(60.0 + (to - from) * 10.0);
-        match ffmpeg_within(&args, limit).await {
+        match ffmpeg_within(&args, dest, limit).await {
             Ok(()) => return Ok(()),
             Err(e) => last = e,
         }

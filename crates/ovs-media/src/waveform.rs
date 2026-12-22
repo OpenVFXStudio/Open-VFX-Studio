@@ -1,3 +1,4 @@
+use crate::atomic::TempGuard;
 use crate::bin::{ffmpeg_path, os, run};
 use crate::{Result, RunOpts, with_temp_output};
 use std::ffi::OsString;
@@ -45,33 +46,30 @@ pub async fn make_waveform(src: &Path, dest: &Path) -> Result<()> {
         fastrand::u32(..)
     ));
     let raw = PathBuf::from(raw);
-    let result = async {
-        let args: Vec<OsString> = vec![
-            os("-y"),
-            os("-hide_banner"),
-            os("-i"),
-            src.as_os_str().to_owned(),
-            os("-vn"),
-            os("-ac"),
-            os("1"),
-            os("-ar"),
-            os(RATE.to_string()),
-            os("-f"),
-            os("s16le"),
-            raw.as_os_str().to_owned(),
-        ];
-        run(&ffmpeg_path()?, &args, RunOpts::default()).await?;
-        let buf = tokio::fs::read(&raw).await?;
-        let json = to_json(&peaks(&buf));
-        with_temp_output(
-            dest,
-            |tmp| async move { Ok(tokio::fs::write(tmp, json).await?) },
-        )
-        .await
-    }
-    .await;
-    let _ = tokio::fs::remove_file(&raw).await;
-    result
+    // Removed when this ends, also by a cancel.
+    let _guard = TempGuard::new(raw.clone());
+    let args: Vec<OsString> = vec![
+        os("-y"),
+        os("-hide_banner"),
+        os("-i"),
+        src.as_os_str().to_owned(),
+        os("-vn"),
+        os("-ac"),
+        os("1"),
+        os("-ar"),
+        os(RATE.to_string()),
+        os("-f"),
+        os("s16le"),
+        raw.as_os_str().to_owned(),
+    ];
+    run(&ffmpeg_path()?, &args, RunOpts::default()).await?;
+    let buf = tokio::fs::read(&raw).await?;
+    let json = to_json(&peaks(&buf));
+    with_temp_output(
+        dest,
+        |tmp| async move { Ok(tokio::fs::write(tmp, json).await?) },
+    )
+    .await
 }
 
 #[cfg(test)]

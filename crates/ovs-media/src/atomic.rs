@@ -3,9 +3,15 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 /// Removes the temp file when dropped (failure, error, or the future being cancelled mid-run).
-struct TempGuard {
+pub(crate) struct TempGuard {
     path: PathBuf,
     armed: bool,
+}
+
+impl TempGuard {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
 }
 
 impl Drop for TempGuard {
@@ -88,10 +94,7 @@ where
     E: From<std::io::Error>,
 {
     let tmp = temp_path(dest);
-    let mut guard = TempGuard {
-        path: tmp.clone(),
-        armed: true,
-    };
+    let mut guard = TempGuard::new(tmp.clone());
     f(tmp.clone()).await?;
     tokio::fs::rename(&tmp, dest).await?;
     guard.armed = false;

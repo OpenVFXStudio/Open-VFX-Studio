@@ -960,18 +960,14 @@ pub async fn judge(kind: &str, files: &[PathBuf]) -> Result<Value, String> {
 /// The loudest sample of `f` in dB (ffmpeg `volumedetect`); -91 for digital silence.
 async fn max_volume(f: &Path) -> Result<f64, String> {
     let ffmpeg = ovs_media::ffmpeg_path().map_err(|e| e.to_string())?;
-    let mut cmd = tokio::process::Command::new(ffmpeg);
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let out = cmd
-        .args(["-nostdin", "-hide_banner", "-i"])
-        .arg(f)
-        .args(["-af", "volumedetect", "-f", "null", "-"])
-        .output()
+    let mut args: Vec<std::ffi::OsString> =
+        vec!["-hide_banner".into(), "-i".into(), f.as_os_str().to_owned()];
+    args.extend(["-af", "volumedetect", "-f", "null", "-"].map(Into::into));
+    let out = ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default())
         .await
         .map_err(|e| format!("ffmpeg: {e}"))?;
-    let text = String::from_utf8_lossy(&out.stderr);
-    Ok(text
+    Ok(out
+        .stderr
         .lines()
         .find_map(|l| l.split("max_volume:").nth(1))
         .and_then(|v| v.trim().trim_end_matches("dB").trim().parse::<f64>().ok())

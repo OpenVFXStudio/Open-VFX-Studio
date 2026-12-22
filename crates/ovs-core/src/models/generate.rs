@@ -8,7 +8,7 @@
 //!
 //! Images and videos become project media; captions become caption items lined up with the clip they came from.
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use ovs_project::Actor;
@@ -707,7 +707,8 @@ pub async fn run(
             let alpha = result["alpha"].as_bool() == Some(true);
             let name = if alpha { "video.webm" } else { "video.mp4" };
             ctx.log("Encoding the video…".to_string());
-            encode(&out, frames, fps, &out.join(name), alpha).await?;
+            crate::vfx::unless_cancelled(&ctx, encode(&out, frames, fps, &out.join(name), alpha))
+                .await?;
             let _ = std::fs::remove_dir_all(
                 out.join(Path::new(frames).parent().unwrap_or(Path::new("frames"))),
             );
@@ -1028,10 +1029,9 @@ async fn encode(
     out: &Path,
     frames: &str,
     fps: f64,
-    dest: &PathBuf,
+    dest: &Path,
     alpha: bool,
 ) -> Result<(), JobError> {
-    let ffmpeg = ovs_media::ffmpeg_path().map_err(|e| JobError::failed(format!("ffmpeg: {e}")))?;
     let h264 = ovs_media::detect_encoders()
         .await
         .map(|e| e.h264)
@@ -1054,29 +1054,22 @@ async fn encode(
     } else {
         vec!["-c:v", h264.as_str(), "-b:v", "12M"]
     };
-    let mut c = tokio::process::Command::new(ffmpeg);
-    c.args(["-y", "-hide_banner", "-loglevel", "error", "-framerate"])
-        .arg(format!("{fps}"))
-        .arg("-i")
-        .arg(ovs_media::frame_pattern(out, frames))
-        .args(&codec)
-        .args(if alpha {
-            vec![]
-        } else {
-            vec!["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-        })
-        .arg(dest)
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    c.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
-    let o = c.output().await.map_err(JobError::failed)?;
-    if !o.status.success() {
-        return Err(JobError::failed(format!(
-            "encoding failed: {}",
-            String::from_utf8_lossy(&o.stderr).trim()
-        )));
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "-framerate".into(),
+        format!("{fps}").into(),
+        "-i".into(),
+        ovs_media::frame_pattern(out, frames),
+    ];
+    args.extend(codec.iter().map(Into::into));
+    if !alpha {
+        args.extend(["-pix_fmt", "yuv420p", "-movflags", "+faststart"].map(Into::into));
     }
-    Ok(())
+    crate::vfx::ffmpeg(&args, dest).await.map_err(|e| {
+        JobError::failed(format!(
+            "encoding failed: {}",
+            e.message().unwrap_or_default()
+        ))
+    })
 }
 
 /// Caption items for the segments, on the first caption track (a new one when there is none), lined up with the

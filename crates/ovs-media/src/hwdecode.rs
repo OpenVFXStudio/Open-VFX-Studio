@@ -45,7 +45,7 @@ pub(crate) async fn nvidia_decode(info: &Probe) -> Decode {
 }
 
 /// Runs `attempt` with `decode`. When the GPU attempt fails inside ffmpeg (a codec NVDEC cannot read, a driver
-/// problem), runs it again on the CPU; a cancel or any other error is returned as it is. Gives the decode that
+/// problem) or hangs there, runs it again on the CPU; a cancel or any other error is returned as it is. Gives the decode that
 /// worked, so a caller with several runs on one source stops trying the GPU after it failed once.
 pub(crate) async fn with_cpu_fallback<F, Fut>(decode: Decode, mut attempt: F) -> Result<Decode>
 where
@@ -55,7 +55,7 @@ where
     if decode == Decode::Cuda {
         match attempt(Decode::Cuda).await {
             Ok(()) => return Ok(Decode::Cuda),
-            Err(MediaError::Failed { .. }) => {}
+            Err(MediaError::Failed { .. } | MediaError::Stalled { .. }) => {}
             Err(e) => return Err(e),
         }
     }
@@ -92,6 +92,23 @@ mod tests {
         .unwrap();
         assert_eq!(used, Decode::Cpu);
         assert_eq!(*tried.borrow(), [Decode::Cuda, Decode::Cpu]);
+    }
+
+    /// A hung NVDEC run is ended by the stall guard; the CPU may still read the file.
+    #[tokio::test]
+    async fn a_gpu_run_that_hung_is_made_again_on_the_cpu() {
+        let used = with_cpu_fallback(Decode::Cuda, |d| async move {
+            match d {
+                Decode::Cuda => Err(MediaError::Stalled {
+                    tool: "ffmpeg".into(),
+                    limit: crate::STALL_LIMIT,
+                }),
+                Decode::Cpu => Ok(()),
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(used, Decode::Cpu);
     }
 
     #[tokio::test]

@@ -224,6 +224,7 @@ async fn run_reports_progress_and_rejects_on_failure() {
         on_progress: Some(Box::new(move |f| sink.lock().unwrap().push(f))),
         duration_sec: Some(5.0),
         cancel: None,
+        ..Default::default()
     };
     run(&ffmpeg_path().unwrap(), &a, opts).await.unwrap();
     assert_eq!(seen.lock().unwrap().last().copied(), Some(1.0));

@@ -7,6 +7,7 @@ pub mod pick;
 pub mod preview;
 pub mod routes;
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -337,26 +338,43 @@ pub(crate) async fn engine(
     .ok_or_else(|| JobError::failed("the model finished without a result"))
 }
 
-/// Runs ffmpeg with `args`.
-pub(crate) async fn ffmpeg(args: &[std::ffi::OsString]) -> Result<(), JobError> {
-    ffmpeg_within(args, std::time::Duration::from_secs(3600)).await
+/// Runs ffmpeg with `args`, writing `dest` (it appears only when finished). Dropping the future ends ffmpeg and removes
+/// what it had written, so a job runs it in [`unless_cancelled`]. A hung encoder is ended by [`ovs_media::run`].
+pub(crate) async fn ffmpeg(args: &[std::ffi::OsString], dest: &Path) -> Result<(), JobError> {
+    let ff = ovs_media::ffmpeg_path().map_err(|e| JobError::failed(format!("ffmpeg: {e}")))?;
+    let mut all: Vec<std::ffi::OsString> = ["-nostdin", "-y", "-hide_banner", "-loglevel", "error"]
+        .map(Into::into)
+        .into();
+    all.extend_from_slice(args);
+    ovs_media::with_temp_output(dest, |tmp| async move {
+        all.push(tmp.clone().into_os_string());
+        ovs_media::run(&ff, &all, ovs_media::RunOpts::default()).await?;
+        // ffmpeg calls it a success when there was nothing to write (a time past the end).
+        if !tmp.is_file() {
+            return Err(ovs_media::MediaError::Failed {
+                bin: "ffmpeg".into(),
+                code: "0".into(),
+                stderr_tail: "it wrote nothing".into(),
+            });
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| match e {
+        ovs_media::MediaError::Failed { stderr_tail, .. } => {
+            JobError::failed(format!("ffmpeg: {}", stderr_tail.trim()))
+        }
+        e => JobError::failed(e),
+    })
 }
 
-/// Runs ffmpeg with `args`, stopping it after `limit` (a hung encoder must not hold a job forever). ffmpeg gets no
-/// stdin (live check: an encode started by the core sat idle until stopped; by hand it took 0.3 s).
+/// [`ffmpeg`], ended after `limit` however busy it is (for an encoder that has another to fall back on).
 pub(crate) async fn ffmpeg_within(
     args: &[std::ffi::OsString],
+    dest: &Path,
     limit: std::time::Duration,
 ) -> Result<(), JobError> {
-    let ff = ovs_media::ffmpeg_path().map_err(|e| JobError::failed(format!("ffmpeg: {e}")))?;
-    let mut c = tokio::process::Command::new(ff);
-    c.args(["-nostdin", "-y", "-hide_banner", "-loglevel", "error"])
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    c.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
-    let o = tokio::time::timeout(limit, c.output())
+    tokio::time::timeout(limit, ffmpeg(args, dest))
         .await
         .map_err(|_| {
             JobError::failed(format!(
@@ -364,14 +382,19 @@ pub(crate) async fn ffmpeg_within(
                 limit.as_secs()
             ))
         })?
-        .map_err(JobError::failed)?;
-    if !o.status.success() {
-        return Err(JobError::failed(format!(
-            "ffmpeg: {}",
-            String::from_utf8_lossy(&o.stderr).trim()
-        )));
+}
+
+/// Does `work` until the job is cancelled: then `work` is dropped where it waits (ending the ffmpeg it runs) and the
+/// job ends as cancelled.
+pub(crate) async fn unless_cancelled<T>(
+    ctx: &JobCtx,
+    work: impl Future<Output = Result<T, JobError>>,
+) -> Result<T, JobError> {
+    let cancel = ctx.cancel_token();
+    tokio::select! {
+        r = work => r,
+        () = cancel.cancelled() => Err(JobError::Cancelled),
     }
-    Ok(())
 }
 
 /// A mask the user may still put on a clip (its job ended when it could not be applied).
@@ -576,7 +599,7 @@ pub fn start_mask(
         }
         ctx.log(format!("Making the mask with {}…", recipe.name));
         let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
-        let asset = encode_mask(&f, &out, &rel, &r).await?;
+        let asset = unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?;
         Ok(match after {
             After::PutOnClip => apply_result(&vfx, &svc, &f, asset, &actor, run_id.as_deref()),
             other => effects::finish(&vfx, &svc, &f, asset, other, &actor, run_id.as_deref()),
@@ -608,17 +631,19 @@ pub(crate) async fn encode_mask(
     if image {
         std::fs::copy(frames_dir.join("00001.png"), out.join(name)).map_err(JobError::failed)?;
     } else {
-        ffmpeg(&[
-            "-framerate".into(),
-            format!("{fps}").into(),
-            "-i".into(),
-            ovs_media::frame_pattern(out, frames),
-            "-c:v".into(),
-            "ffv1".into(),
-            "-pix_fmt".into(),
-            "gray".into(),
-            out.join(name).into_os_string(),
-        ])
+        ffmpeg(
+            &[
+                "-framerate".into(),
+                format!("{fps}").into(),
+                "-i".into(),
+                ovs_media::frame_pattern(out, frames),
+                "-c:v".into(),
+                "ffv1".into(),
+                "-pix_fmt".into(),
+                "gray".into(),
+            ],
+            &out.join(name),
+        )
         .await?;
     }
     let _ = std::fs::remove_dir_all(&frames_dir);
@@ -709,7 +734,7 @@ pub async fn find(
                 )
                 .await;
                 let picture = match &r {
-                    Ok(v) => numbered(&out, v).await.ok(),
+                    Ok(v) => unless_cancelled(&ctx, numbered(&out, v)).await.ok(),
                     Err(_) => None,
                 };
                 let _ = std::fs::remove_dir_all(&out);
@@ -795,13 +820,15 @@ async fn numbered(out: &Path, r: &Value) -> Result<String, JobError> {
     } else {
         draw.join(",")
     };
-    let run = ffmpeg(&[
-        "-i".into(),
-        frame.clone().into_os_string(),
-        "-vf".into(),
-        vf.into(),
-        dest.clone().into_os_string(),
-    ])
+    let run = ffmpeg(
+        &[
+            "-i".into(),
+            frame.clone().into_os_string(),
+            "-vf".into(),
+            vf.into(),
+        ],
+        &dest,
+    )
     .await;
     if run.is_err() {
         // No font: the boxes alone.
@@ -814,13 +841,10 @@ async fn numbered(out: &Path, r: &Value) -> Result<String, JobError> {
         } else {
             boxes.join(",")
         };
-        ffmpeg(&[
-            "-i".into(),
-            frame.into_os_string(),
-            "-vf".into(),
-            vf.into(),
-            dest.clone().into_os_string(),
-        ])
+        ffmpeg(
+            &["-i".into(), frame.into_os_string(), "-vf".into(), vf.into()],
+            &dest,
+        )
         .await?;
     }
     Ok(base64(&std::fs::read(&dest).map_err(JobError::failed)?))

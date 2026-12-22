@@ -1385,6 +1385,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             })),
             duration_sec: Some(frames as f64 / fps),
             cancel: Some(cancel.clone()),
+            ..Default::default()
         };
         ffmpeg_to(&ffmpeg, &file, args, opts).await?;
         Manifest::finish(&mut manifest.chunks, i);
@@ -1509,6 +1510,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 })),
                 duration_sec: Some(duration_sec),
                 cancel: Some(cancel.clone()),
+                ..Default::default()
             },
         )
         .await?;
@@ -1533,6 +1535,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             })),
             duration_sec: Some(duration_sec),
             cancel: Some(cancel.clone()),
+            ..Default::default()
         };
         ffmpeg_to(&ffmpeg, &audio_file, args, opts).await?;
         if let Some(a) = manifest.audio.as_mut() {

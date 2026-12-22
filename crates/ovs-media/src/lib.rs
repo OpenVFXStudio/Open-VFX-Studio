@@ -13,6 +13,7 @@ mod probe;
 mod proxy;
 mod remux;
 mod reverse;
+mod stall;
 mod thumbs;
 mod waveform;
 
@@ -27,6 +28,7 @@ pub use probe::{MediaKind, Probe, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
+pub use stall::STALL_LIMIT;
 
 /// An ffmpeg numbered-file pattern (`frames/%05d.png`) under `dir`: a `%` in the folder's own name is written `%%`,
 /// so a project folder like "100% 프로젝트" still works.
@@ -53,6 +55,14 @@ pub enum MediaError {
         code: String,
         stderr_tail: String,
     },
+    #[error(
+        "{tool} stopped working: it used no CPU and wrote nothing for {}, so it was ended",
+        said(.limit)
+    )]
+    Stalled {
+        tool: String,
+        limit: std::time::Duration,
+    },
     #[error("aborted")]
     Cancelled,
     #[error("no usable H.264 encoder (tried h264_nvenc, h264_qsv, h264_amf, libopenh264)")]
@@ -65,6 +75,14 @@ pub enum MediaError {
     Parse(String),
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+/// `5 minutes`, `90 seconds`.
+fn said(d: &std::time::Duration) -> String {
+    match d.as_secs() {
+        s if s >= 60 && s % 60 == 0 => format!("{} minutes", s / 60),
+        s => format!("{s} seconds"),
+    }
 }
 
 pub type Result<T> = std::result::Result<T, MediaError>;

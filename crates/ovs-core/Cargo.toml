@@ -54,3 +54,9 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2
 [[test]]
 name = "all"
 path = "tests/all.rs"
+
+# Its own main: each case runs in a copy of the program, which is also the stand-in encoder.
+[[test]]
+name = "hung_encode"
+path = "tests/hung_encode.rs"
+harness = false

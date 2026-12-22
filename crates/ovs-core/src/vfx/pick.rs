@@ -147,15 +147,17 @@ impl Picks {
         let dir = f.dir.join("cache").join("pick");
         std::fs::create_dir_all(&dir).map_err(|e| ApiError::internal(e.to_string()))?;
         let frame = dir.join(format!("{id}-frame.png"));
-        ffmpeg(&[
-            "-ss".into(),
-            format!("{src_at:.6}").into(),
-            "-i".into(),
-            f.src_path.clone().into_os_string(),
-            "-frames:v".into(),
-            "1".into(),
-            frame.clone().into_os_string(),
-        ])
+        ffmpeg(
+            &[
+                "-ss".into(),
+                format!("{src_at:.6}").into(),
+                "-i".into(),
+                f.src_path.clone().into_os_string(),
+                "-frames:v".into(),
+                "1".into(),
+            ],
+            &frame,
+        )
         .await
         .map_err(|e| failed(format!("{e:?}")))?;
         // Clicks land on this frame as decoded (a phone video's turn applied), whatever size the asset says.

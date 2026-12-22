@@ -60,6 +60,7 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
             on_progress: progress.clone().map(shared_progress),
             duration_sec: Some(info.duration_sec),
             cancel: opts.cancel.clone(),
+            ..Default::default()
         };
         let ffmpeg = &ffmpeg;
         async move {
@@ -194,6 +195,7 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
         on_progress: opts.on_progress,
         duration_sec: Some(info.duration_sec),
         cancel: opts.cancel,
+        ..Default::default()
     };
     with_temp_output(dest, |tmp| async move {
         args.push(tmp.into_os_string());
