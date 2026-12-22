@@ -6,8 +6,8 @@ import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobs
 
 const f = formatsOf('pt-BR')
 const int = (x: number): string => f.num(x, 0)
-/** "1 clipe", "3 clipes". */
-const n = (x: number, one: string, other: string): string => `${int(x)} ${f.count(x, { one, other })}`
+/** "1 clipe", "3 clipes"; "0 clipes", as Windows writes it (the rule of Intl says "0 clipe"). */
+const n = (x: number, one: string, other: string): string => `${int(x)} ${x === 0 ? other : f.count(x, { one, other })}`
 /** A size as given: "0,35 GB". */
 const gb = (x: number): string => f.gb(x, 2)
 
@@ -432,7 +432,7 @@ export const ptBR: Messages = {
   leaving: {
     pose: 'Suas alterações na pose vão se perder.',
     agent: 'O agente vai parar.',
-    jobs: (names, more) => `Trabalho inacabado que vai se perder: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
+    jobs: (names, more) => `Isto não terminou e vai se perder: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
     go: { open: 'Abrir', create: 'Criar', close: 'Fechar' },
   },
 
@@ -701,7 +701,7 @@ export const ptBR: Messages = {
     flipX: 'Horizontal',
     flipY: 'Vertical',
     blend: 'Mesclagem',
-    blendMode: { normal: 'Normal', add: 'Adicionar', screen: 'Divisão', multiply: 'Multiplicação' },
+    blendMode: { normal: 'Normal', add: 'Adicionar', screen: 'Tela', multiply: 'Multiplicação' },
     colour: 'Cor',
     basic: 'Básico',
     exposure: 'Exposição',
@@ -1633,7 +1633,7 @@ export const ptBR: Messages = {
       set_master: 'Alterar o nível do master',
       set_sound: 'Alterar o som dos clipes',
       remove_noise: 'Remover ruído',
-      set_ducking: 'Baixar a música na fala',
+      set_ducking: 'Abaixar a música na fala',
       mark_beats: 'Marcar as batidas da música',
       measure_loudness: 'Medir o volume geral',
       set_loudness: 'Definir o volume geral da exportação',
@@ -2044,15 +2044,15 @@ export const ptBR: Messages = {
     findingBeats: 'Buscando as batidas…',
     beatsFound: (bpm, x) => `${n(bpm, 'batida', 'batidas')} por minuto, ${int(x)} neste clipe.`,
     noBeats: 'Nenhuma batida constante foi encontrada neste áudio.',
-    duck: 'Baixar na fala',
-    duckOn: 'Baixar esta trilha enquanto alguém fala',
+    duck: 'Abaixar na fala',
+    duckOn: 'Abaixar esta trilha enquanto alguém fala',
     duckHint: 'Para música: fica mais baixa enquanto outra trilha tem fala.',
     duckAlone: 'Ainda não há outra trilha com som.',
     duckBy: 'Quanto',
     duckFade: 'Em quanto tempo',
     seconds: 's',
-    duckUnder: 'Baixar enquanto estas falam',
-    duckTrack: (name) => `Baixar a trilha ${name} na fala`,
+    duckUnder: 'Abaixar enquanto estas falam',
+    duckTrack: (name) => `Abaixar a trilha ${name} na fala`,
     unduckTrack: (name) => `Manter o nível da trilha ${name} na fala`,
     loud: {
       title: 'Volume geral',

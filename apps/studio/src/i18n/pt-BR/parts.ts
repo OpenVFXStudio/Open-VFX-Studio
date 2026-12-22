@@ -14,8 +14,8 @@ import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
 
 const f = formatsOf('pt-BR')
-/** "1 legenda", "3 legendas". */
-const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${f.count(x, { one, other })}`
+/** "1 legenda", "3 legendas", "0 legendas". */
+const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${x === 0 ? other : f.count(x, { one, other })}`
 /** An agent at the start of a sentence: "O agente" when it has no name of its own, else its name, which takes no article. */
 export const who = (name: string): string => (/^(o )?agente$/i.test(name) ? 'O agente' : name)
 
@@ -332,7 +332,7 @@ export const trackPtBR: Partly<typeof trackEn> = {
 }
 export const trackErrorsPtBR: Partly<typeof trackErrorsEn> = {
   NotThere: 'Não há vídeo embaixo neste momento. Leve o indicador de reprodução até onde os dois aparecem.',
-  TooLongToFollow: 'É longo demais para rastrear de uma vez. Primeiro deixe o clipe com dois minutos ou menos.',
+  TooLongToFollow: 'É longo demais para rastrear de uma vez. Primeiro corte o clipe para dois minutos ou menos.',
 }
 export const trackJobsPtBR: Partly<typeof trackJobsEn> = {
   steady: (s) => `Estabilizar: ${s}`,
@@ -352,7 +352,7 @@ export const filtersPtBR: Partly<typeof filtersEn> = {
     showWhy: 'Mostrar as partes escolhidas, só na prévia',
     next: 'Agora altere a cor.',
   },
-  motionBlur: 'Desfoque de movimento',
+  motionBlur: 'Motion blur',
 }
 
 export const collectionPtBR: Partly<typeof collectionEn> = {
