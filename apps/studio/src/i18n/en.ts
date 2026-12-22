@@ -475,6 +475,7 @@ export const en = {
     range: 'Range',
     whole: 'Whole video',
     selected: 'Selected range',
+    rangeGone: 'The selected range is not in the video any more. Choose the whole video, or close this and select a range again.',
     size: 'Size',
     project: 'Project',
     short: { 720: '720p', 1440: '1440p', 2160: '4K' } as Record<720 | 1440 | 2160, string>,

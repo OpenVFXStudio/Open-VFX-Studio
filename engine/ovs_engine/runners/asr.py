@@ -18,27 +18,30 @@ from ovs_engine.util import device, dtype, read_audio_16k
 MAX_CHARS = 42
 MAX_SECONDS = 6.0
 PAUSE = 0.6
-# A word this much before the one it follows starts another window; less is only two windows timing a word differently.
+# A word this much before the one it follows starts another window. Less is mostly two windows timing words differently,
+# where a word that comes again was said again ("no no no").
 STEP_BACK = 1.0
 # The same word heard by two windows is timed this close by both (seconds, its start's and end's difference together).
 SAME_WORD = 3.0
 
 
-def _seam(left: list[dict], right: list[dict]) -> tuple[int, int] | None:
-    """Where two windows' words for the same seconds meet: `left` up to the first index, then `right` from the second.
-    At the word both heard whose times agree best; `None` when there is none."""
+def _seam(left: list[dict], right: list[dict]) -> tuple[int, int, int] | None:
+    """Where two windows' words for the same seconds meet: `left` up to the first index, then `right` from the second,
+    and how many different words both heard. At the word both heard whose times agree best; `None` when there is none."""
 
     def key(w: dict) -> str:
         return "".join(c for c in w["text"].casefold() if c.isalnum())
 
     a, b = [key(w) for w in left], [key(w) for w in right]
-    best = None
+    best, same = None, set()
     for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
         for i, j in zip(range(m.a, m.a + m.size), range(m.b, m.b + m.size)):
             off = abs(left[i]["start"] - right[j]["start"]) + abs(left[i]["end"] - right[j]["end"])
-            if a[i] and off <= SAME_WORD and (best is None or off < best[0]):
-                best = (off, i, j)
-    return best and (best[1], best[2])
+            if a[i] and off <= SAME_WORD:
+                same.add(a[i])
+                if best is None or off < best[0]:
+                    best = (off, i, j)
+    return best and (best[1], best[2], len(same))
 
 
 def joined(words: list[dict]) -> list[dict]:
@@ -59,9 +62,10 @@ def joined(words: list[dict]) -> list[dict]:
             j += 1
         left, right = out[a:], [dict(x) for x in words[i:j]]
         seam = _seam(left, right)
-        if seam:
+        small = out[-1]["start"] - w["start"] < STEP_BACK
+        if seam and (not small or seam[2] > 1):
             out[a + seam[0] :] = right[seam[1] :]
-        elif out[-1]["start"] - w["start"] < STEP_BACK:
+        elif small:
             out.extend(right)
         else:
             middle = (w["start"] + end) / 2

@@ -126,6 +126,54 @@ describe('RenderDialog', () => {
     at(null)
   })
 
+  it('a chosen range that goes away while it is open does not become the whole video', async () => {
+    const at = (out: number, range: object | null) =>
+      useStudio.setState({
+        project: { name: 'My Intro', width: 1920, height: 1080, fps: 30, mainSequence: 's1' } as never,
+        sequences: new Map([['s1', { id: 's1', tracks: [{ id: 'v', name: 'V1', kind: 'video', muted: false, items: [{ id: 'c', type: 'clip', start: 0, in: 0, out }] }] }]]) as never,
+        currentSequence: 's1',
+        range,
+      } as never)
+    const go = () => screen.getByRole('button', { name: 'Render' }) as HTMLButtonElement
+    at(300, { in: 200, out: 260 })
+    render(<RenderDialog onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
+    // An agent makes the video end before the range.
+    act(() => at(180, { in: 200, out: 260 }))
+    expect((screen.getByRole('radio', { name: 'Selected range' }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByRole('alert').textContent).toMatch(/not in the video any more/)
+    expect(go().disabled).toBe(true)
+    fireEvent.submit(go().closest('form')!)
+    expect(calls).toEqual([])
+    // Back again: as before.
+    act(() => at(300, { in: 200, out: 260 }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(go().disabled).toBe(false)
+    // The range taken off: the person says it is the whole video now.
+    act(() => at(300, null))
+    expect(go().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: 'Whole video' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(go())
+    await waitFor(() => expect(calls.find((c) => c.url === '/api/render')?.body).toEqual({ outFile: 'C:/Videos/My Intro/My Intro.mp4', size: 1080, quality: 'standard' }))
+  })
+
+  it('a chosen range that comes to hold the whole video renders it', () => {
+    const at = (out: number) =>
+      useStudio.setState({
+        project: { name: 'My Intro', width: 1920, height: 1080, fps: 30, mainSequence: 's1' } as never,
+        sequences: new Map([['s1', { id: 's1', tracks: [{ id: 'v', name: 'V1', kind: 'video', muted: false, items: [{ id: 'c', type: 'clip', start: 0, in: 0, out }] }] }]]) as never,
+        currentSequence: 's1',
+        range: { in: 0, out: 200 },
+      } as never)
+    at(300)
+    render(<RenderDialog onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
+    act(() => at(150))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Render' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('names a part as the core does', () => {
     expect(partFile('C:/v/a.b.mp4', 0, 45, 30)).toBe('C:/v/a.b-part-0s-1.5s.mp4')
     expect(partFile('final.mp4', 1801, 2400, 30)).toBe('final-part-1m00.03s-1m20s.mp4')
