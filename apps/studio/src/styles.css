@@ -5648,7 +5648,6 @@ option:disabled {
 }
 .account-badge.connected i {
   background: var(--ok);
-  box-shadow: 0 0 6px var(--brand);
 }
 .account-badge.attention {
   color: var(--tally);
@@ -5808,7 +5807,6 @@ html[data-view='recorder'] #root {
   background: var(--cue);
 }
 .rec-dot-live {
-  box-shadow: 0 0 10px color-mix(in srgb, var(--cue) 70%, transparent);
   animation: rec-pulse 1.6s ease-in-out infinite;
 }
 .rec-dot-paused {
