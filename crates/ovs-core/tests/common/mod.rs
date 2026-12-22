@@ -145,11 +145,11 @@ pub async fn http_raw(
 async fn exchange(port: u16, head: String, body: &[u8]) -> Resp {
     let s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let (mut rd, mut wr) = s.into_split();
-    let body = body.to_vec();
+    // In one piece: a small body that comes after a server has answered the head alone and closed resets the
+    // connection, and Windows then drops the answer.
+    let all = [head.as_bytes(), body].concat();
     let writer = tokio::spawn(async move {
-        if wr.write_all(head.as_bytes()).await.is_ok() {
-            let _ = wr.write_all(&body).await;
-        }
+        let _ = wr.write_all(&all).await;
         wr
     });
     let mut buf = Vec::new();
