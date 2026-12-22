@@ -39,7 +39,8 @@ export const wordsDe: typeof wordsEn = {
     title: 'Aus dem Video herausschneiden',
     what: (time: string) => `${time} fallen weg, der Rest rückt nach.`,
     tracks: 'Wird herausgeschnitten aus',
-    goes: (whole, part, captions) => [whole && `${captions ? n(whole, 'Zeile', 'Zeilen') : n(whole, 'Clip', 'Clips')} weg`, part && `${f.num(part)} kürzer`].filter(Boolean).join(', '),
+    goes: (whole, part, captions) =>
+      f.list([whole && `${captions ? n(whole, 'Zeile', 'Zeilen') : n(whole, 'Clip', 'Clips')} weg`, part && `${f.num(part)} kürzer`].filter((x): x is string => !!x)),
     seconds: (s) => `${f.num(s, 2)} s`,
     stays: 'Bleibt, wie es ist',
     locked: 'Gesperrt, bleibt, wie es ist',
