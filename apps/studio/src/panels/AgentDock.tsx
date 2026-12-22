@@ -92,6 +92,9 @@ export function AgentDock() {
   // The window shows the conversation, or the list of conversations.
   const [pane, setPane] = useState<'chat' | 'list'>('chat')
 
+  // Which tab the window opens on, read before it opens, so the other one never flashes first.
+  useEffect(() => void useStudio.getState().loadAgentSettings().catch(() => undefined), [])
+
   // Ctrl+J from anywhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
