@@ -1,9 +1,8 @@
 // The German of storage.ts: what models take on the disk, and moving their folder.
-import type { Partly } from '../waiting'
 import type { storageEn } from '../storage'
 import { n } from './say'
 
-export const storageDe: Partly<typeof storageEn> = {
+export const storageDe: typeof storageEn = {
   storage: {
     title: 'Speicherplatz',
     used: (used, free) => `${used} belegt, ${free} frei`,

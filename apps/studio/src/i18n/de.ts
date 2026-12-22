@@ -1,5 +1,5 @@
 // Deutsch. Terms and style: docs/i18n/de.md (Open-VFX-Studio-dev). The editor, generating and the agent are files of their own (de/).
-import type { Messages } from './waiting'
+import type { Messages } from './en'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'

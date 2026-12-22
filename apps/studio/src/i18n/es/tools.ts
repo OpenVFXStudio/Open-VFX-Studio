@@ -1,6 +1,6 @@
 // The Spanish of the tools en.ts takes from files of their own: the Needs model card (needs.ts), Steady and Follow (track.ts), the word being
 // said (spoken.ts), one colour (filters.ts), noise (noise.ts), the public model collection (collection.ts).
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { El, q } from './say'
 
 export const needsEs: Messages['needs'] = {

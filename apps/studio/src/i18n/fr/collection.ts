@@ -1,11 +1,10 @@
 // French: the public model collection in the library (collection.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { collectionEn } from '../collection'
 
 const f = formatsOf('fr')
 
-export const collectionFr: Partly<typeof collectionEn> = {
+export const collectionFr: typeof collectionEn = {
   collection: {
     cap: { 'clean-sound': 'Débruitage', 'track-points': 'Suivi de points' },
     ask: { 'clean-sound': 'retire le bruit autour des voix', 'track-points': 'suit des points dans une vidéo' },

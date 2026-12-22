@@ -1,5 +1,5 @@
 // Recording, what an agent says and does, history, jobs, updates and what went wrong.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { f, lead, mid, some } from './say'
 import { noiseJobsJa, trackErrorsJa, trackJobsJa } from './tools'
 

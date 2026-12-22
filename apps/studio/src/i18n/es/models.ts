@@ -1,5 +1,5 @@
 // The Spanish of installs, the model library, media, recipes, looks, techniques, styles and the Record dialog.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { El, el, f, q } from './say'
 import { collectionEs } from './tools'
 

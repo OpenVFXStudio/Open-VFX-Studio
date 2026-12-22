@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: Generate, the control map editor, the keyframe graph, and what the inspector changes.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, gb } from './parts'
 
 export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx'> = {

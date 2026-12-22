@@ -32,6 +32,7 @@ beforeEach(() => {
     if (u === '/api/project' && closed) return new Response(JSON.stringify({ error: { code: 'NoProject', message: 'no project is open' } }), { status: 400 })
     if (u === '/api/recent') return ok({ projects: [{ dir: 'C:/work/Trailer', name: 'Trailer', openedAt: '', exists: true }] })
     if (u === '/api/history?summary=1') return ok({ entries: [{ id: 'h1', actor: { kind: 'human', name: 'user' }, runId: null, description: 'Move', at: '', undone: false }], runs: [] })
+    if (u === '/api/jobs') return ok({ jobs: [] })
     if (u === '/api/undo') return ok({ undone: 1, conflicts: [] })
     return ok({})
   })

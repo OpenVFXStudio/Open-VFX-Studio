@@ -1,8 +1,7 @@
 // OVS's own effects and text templates in Japanese (own.ts).
-import type { Partly } from '../waiting'
 import type { ownEn } from '../own'
 
-export const ownJa: Partly<typeof ownEn> = {
+export const ownJa: typeof ownEn = {
   effects: {
     'chromatic-aberration': {
       title: '色収差',

@@ -1,8 +1,7 @@
 // French: one colour only, and motion blur in transitions (filters.ts).
-import type { Partly } from '../waiting'
 import type { filtersEn } from '../filters'
 
-export const filtersFr: Partly<typeof filtersEn> = {
+export const filtersFr: typeof filtersEn = {
   oneColour: {
     title: 'Une seule couleur',
     hint: 'Les réglages de couleur ne touchent que ce qui est proche de la couleur choisie.',

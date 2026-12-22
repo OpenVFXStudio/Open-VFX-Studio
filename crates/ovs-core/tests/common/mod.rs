@@ -660,7 +660,11 @@ fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
         if e.path().is_dir() {
             copy_folder(&e.path(), &dest);
         } else {
-            std::fs::copy(e.path(), dest).unwrap();
+            // A file being written has a passing name.
+            match std::fs::copy(e.path(), dest) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{e}"),
+                _ => {}
+            }
         }
     }
 }

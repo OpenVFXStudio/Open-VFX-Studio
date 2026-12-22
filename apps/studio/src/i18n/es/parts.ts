@@ -1,6 +1,6 @@
 // The parts of the Spanish dictionary that en.ts takes from its own files: captions and texts (words.ts), transitions (cuts.ts), the
 // project's settings (project.ts), closing and notifications (alerts.ts), OVS's own effects and texts (own.ts).
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { f, q } from './say'
 
 export const wordsEs: Messages['words'] = {

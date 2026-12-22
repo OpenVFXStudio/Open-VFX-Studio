@@ -6,7 +6,6 @@ import { ko } from '../src/i18n/ko'
 import { LANGUAGES, MESSAGES, loadLangPref, resolveLang, saveLangPref } from '../src/i18n/prefs'
 import { startLanguage, t, useT } from '../src/i18n'
 import { useStudio } from '../src/store'
-import waiting from '../src/i18n/made-from/waiting.json'
 
 beforeEach(() => {
   localStorage.clear()
@@ -150,8 +149,7 @@ describe('dictionaries', () => {
 
   it.each(OTHERS)('%s: no string is left empty or in English by mistake', (_, words) => {
     const wrong = leaves(words).filter(([k, v]) => {
-      // (Those that wait for their translation: src/i18n/waiting.ts.)
-      if (typeof v !== 'string' || (waiting as string[]).includes(k.replace(/^\./, ''))) return false
+      if (typeof v !== 'string') return false
       // Names stay the same in every language (English, Open VFX Studio, Claude Code…), and so may sizes; sentences must not.
       return !v.trim() || (v === EN.get(k) && v.replace(/[^\p{L}\s]/gu, '').split(/\s+/).filter((w) => w.length > 1).length > 3)
     })

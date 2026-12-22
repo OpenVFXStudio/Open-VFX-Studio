@@ -1,5 +1,5 @@
 // The German of the editor's screen: menus, commands, the library, the inspector, the viewer, colour, sound, effects, the timeline.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { f, n, von } from './say'
 
 type Editing = Pick<

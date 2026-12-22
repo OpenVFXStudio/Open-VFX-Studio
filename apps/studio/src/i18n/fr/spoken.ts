@@ -1,11 +1,10 @@
 // French: the word being said in a caption (spoken.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { spokenEn } from '../spoken'
 
 const f = formatsOf('fr')
 
-export const spokenFr: Partly<typeof spokenEn> = {
+export const spokenFr: typeof spokenEn = {
   title: 'Mot prononcé',
   shows: 'Effet',
   ways: { none: 'Aucun', color: 'Couleur', box: 'Fond', size: 'Taille' },

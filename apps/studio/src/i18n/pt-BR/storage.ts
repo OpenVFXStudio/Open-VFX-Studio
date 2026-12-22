@@ -1,7 +1,7 @@
 // Português (Brasil): what models take on the disk, and moving their folder (storage.ts in English). Remover: a model goes from the
 // disk. Excluir: the old folder's models, or a copy.
 import { formatsOf } from '../intl'
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 
 const f = formatsOf('pt-BR')
 

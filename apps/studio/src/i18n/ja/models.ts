@@ -1,6 +1,6 @@
 // Making things with models: Generate, the control editor, install requests, the model library, media, what the PC is doing, recipes,
 // looks, techniques and styles.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { f, lead, mid } from './say'
 
 type Part = 'generate' | 'control' | 'approvals' | 'modelStore' | 'media' | 'usage' | 'recipe' | 'looks' | 'techniques' | 'styles'

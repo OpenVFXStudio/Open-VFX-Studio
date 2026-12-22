@@ -1,6 +1,6 @@
 // The Spanish of Settings › Models › Storage: what the models take on the disk, and moving them to another drive (storage.ts). Some of these
 // texts ask before files are deleted: what goes and what stays has to be as plain here as in the English.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { q } from './say'
 
 export const storageEs: Pick<Messages, 'storage'> = {

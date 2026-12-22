@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: recipes, looks (畫風), techniques (技法) and styles (風格).
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, gb } from './parts'
 
 export const kept: Pick<Messages, 'recipe' | 'looks' | 'techniques' | 'styles'> = {

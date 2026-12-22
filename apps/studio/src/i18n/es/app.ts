@@ -1,5 +1,5 @@
 // The Spanish of recovery, the agent, history, jobs, the preview, sound, the timeline, updates, recording and errors.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { alertsEs } from './parts'
 import { AGENT, al, del, El, el, f, q } from './say'
 
