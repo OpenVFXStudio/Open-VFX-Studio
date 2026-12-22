@@ -613,3 +613,45 @@ fn what_starts_an_engine_without_a_look_is_known() {
     assert_eq!(without, known.map(|(n, c)| (n.to_string(), c)).into());
     assert_eq!(starts, ["models/install.rs".to_string()].into());
 }
+
+/// Where links are allowed the cache holds each file once, under `blobs`, and a commit links to it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_links_of_the_cache_are_followed_only_into_it() {
+    let (t, hub) = (Tmp::new("ovs-own-"), Hub::made());
+    let to = t.path().join("own");
+    let s = ovs(&hub, json!({})).await;
+    install(&s, "made").await;
+    moved(&s.models.paths.home, &to);
+    let (at, blob) = (
+        made(&to).join("lama.pt"),
+        to.join("hf/hub/models--acme--made/blobs/1234"),
+    );
+    let link = |lead: &Path| {
+        let _ = std::fs::remove_file(&at);
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(lead, &at);
+        #[cfg(not(windows))]
+        return std::os::unix::fs::symlink(lead, &at);
+    };
+    put(&blob, b"torchscript");
+    let inside: PathBuf = ["..", "..", "blobs", "1234"].iter().collect();
+    if link(&inside).is_err() {
+        eprintln!("skipped: Windows makes links only with developer mode or as administrator");
+        return;
+    }
+    assert_eq!(run(&s).await, None);
+    let out = t.path().join("out.pt");
+    std::fs::write(&out, b"torchscript").unwrap();
+    for (what, change) in [("other bytes", None), ("a link that leads out", Some(&out))] {
+        match change {
+            None => std::fs::write(&blob, b"torchscrape").unwrap(),
+            Some(out) => link(out).unwrap(),
+        }
+        let e = run(&s).await.unwrap_or_else(|| panic!("{what}: it ran"));
+        assert_eq!(e["code"], "ModelNotChecked", "{what}: {e}");
+        assert_eq!(install(&s, "made").await["state"], "done", "{what}");
+        assert_eq!(std::fs::read(&at).unwrap(), b"torchscript", "{what}");
+        assert_eq!(run(&s).await, None, "{what}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"torchscript", "{what}");
+    }
+}
