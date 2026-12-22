@@ -110,6 +110,11 @@ impl Core for World {
                 let item = tracks.flat_map(|t| &t.items).find(|i| i.id() == id);
                 item.map(|i| json!({"item": i})).ok_or_else(not_found)
             }
+            ("GET", p) if p.starts_with("/api/audio/beats?") => Ok(if p.ends_with("item=s") {
+                json!({"bpm": 120, "frames": [15, 30]})
+            } else {
+                json!({"bpm": 0, "frames": []})
+            }),
             ("POST", "/api/audio/loudness") => {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }

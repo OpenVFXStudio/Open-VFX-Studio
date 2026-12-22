@@ -12,6 +12,7 @@ import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hi
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
 import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
+import { markedBeats, useBeats, useMarkedBeats } from '../sound/beats'
 import { useDucking } from '../sound/ducking'
 import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
@@ -88,7 +89,7 @@ export function Timeline() {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
+    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
   }
   useEffect(() => {
     schedule()
@@ -100,6 +101,9 @@ export function Timeline() {
 
   // Where the music steps back is worked out by the core after an edit.
   useEffect(() => useDucking.subscribe(schedule), [schedule])
+  // So are the beats of the marked clips.
+  useMarkedBeats(sequence)
+  useEffect(() => useBeats.subscribe(schedule), [schedule])
 
   // Names are measured in the font they are drawn in: once it has loaded, they are measured again.
   useEffect(() => {

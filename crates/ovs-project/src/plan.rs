@@ -549,10 +549,9 @@ impl<'a> Board<'a> {
         };
         let mut out = Vec::new();
         for cells in groups.values() {
-            let first =
-                cells[1..]
-                    .iter()
-                    .fold(cells[0], |m, &c| if rank(c) > rank(m) { c } else { m });
+            let first = cells[1..]
+                .iter()
+                .fold(cells[0], |m, &c| if rank(c) > rank(m) { c } else { m });
             let row = self.cells[first].row;
             let (leads, others): (Vec<usize>, Vec<usize>) =
                 cells.iter().partition(|&&c| self.cells[c].row == row);

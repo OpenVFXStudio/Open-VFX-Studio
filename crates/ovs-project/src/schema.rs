@@ -672,6 +672,13 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub sound: Option<crate::sound::ClipSound>,
+    /// `Some(true)`: the beats of its music are marked on it (absent: they are not).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub beats: Option<bool>,
     /// The item this one was made as a copy of (Subject on top), shown as a pair.
     #[serde(
         default,
@@ -1130,6 +1137,11 @@ impl Schema for Item {
                     );
                 }
                 is.check(
+                    c.beats != Some(false),
+                    &join(path, "beats"),
+                    "Invalid literal value, expected true",
+                );
+                is.check(
                     c.link.as_deref() != Some(""),
                     &join(path, "link"),
                     "String must contain at least 1 character(s)",
@@ -1547,9 +1559,9 @@ impl Sequence {
                 t.volume_db.is_some()
                     || t.pan.is_some()
                     || t.duck.is_some()
-                    || t.items
-                        .iter()
-                        .any(|i| matches!(i, Item::Clip(c) if c.sound.is_some()))
+                    || t.items.iter().any(
+                        |i| matches!(i, Item::Clip(c) if c.sound.is_some() || c.beats.is_some()),
+                    )
             })
     }
 }

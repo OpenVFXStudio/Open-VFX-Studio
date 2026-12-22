@@ -126,6 +126,7 @@ fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) -> ClipItem {
         fade_in: None,
         fade_out: None,
         sound: None,
+        beats: None,
     }
 }
 
@@ -140,6 +141,7 @@ fn into(to: &str, kind: &str, length: i64, settings: &Value) -> Transition {
         length,
         align: None,
         sound: None,
+        beats: None,
         settings: set_of(settings),
     }
 }

@@ -217,6 +217,8 @@ export const ClipItemSchema = z
     audio: z.boolean().optional(),
     /** The clip's own sound settings (sound.ts). */
     sound: ClipSoundSchema.optional(),
+    /** The beats of its music are marked on it, for other clips to catch on (absent: they are not). */
+    beats: z.literal(true).optional(),
     /** The item this one was made as a copy of (Subject on top). */
     linkedTo: z.string().optional(),
     /** The same id on clips that belong together (a picture and its detached sound). */
@@ -490,7 +492,7 @@ export type Project = z.infer<typeof ProjectSchema>
 
 /** Whether a sequence uses the sound tools: a level, a pan or the ducking of a track, the master, a clip's own sound settings. */
 function usesSound(s: Sequence): boolean {
-  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.duck !== undefined || t.items.some((i) => i.type === 'clip' && i.sound !== undefined))
+  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.duck !== undefined || t.items.some((i) => i.type === 'clip' && (i.sound !== undefined || i.beats !== undefined)))
 }
 
 /** Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The

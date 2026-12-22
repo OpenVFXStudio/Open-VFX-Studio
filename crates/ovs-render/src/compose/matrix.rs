@@ -43,9 +43,11 @@ pub async fn untagged_hd<'a>(layers: impl IntoIterator<Item = &'a Layer>) -> Has
             _ => None,
         })
         .collect();
-    let asked = futures::future::join_all(files.into_iter().map(|f| async move {
-        is_untagged_hd(f).await.then(|| f.to_string())
-    }))
+    let asked = futures::future::join_all(
+        files
+            .into_iter()
+            .map(|f| async move { is_untagged_hd(f).await.then(|| f.to_string()) }),
+    )
     .await;
     asked.into_iter().flatten().collect()
 }

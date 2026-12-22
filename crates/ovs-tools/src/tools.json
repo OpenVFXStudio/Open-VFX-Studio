@@ -1111,6 +1111,40 @@
     }
   },
   {
+    "name": "mark_beats",
+    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats as timeline frames, to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "description": "The music clip (its id)"
+        },
+        "off": {
+          "type": "boolean",
+          "description": "Take the marks away"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_transform",
     "description": "Sets position (x, y), scale, rotation (degrees), opacity (0..1) and more of an item's transform, all optional: scaleX and scaleY (extra multipliers of scale, default 1; they stretch the picture along the frame's own axes), anchorX and anchorY (project pixels from the picture's centre that rotate and scale turn around; moving the anchor alone moves nothing), cropLeft, cropRight, cropTop and cropBottom (0..1 of the picture as shown, after flip), flipX and flipY, and blend (normal, add, screen or multiply: how the picture mixes with what is below it). A number given here replaces any keys that field had; to change a field over time use set_keys. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {

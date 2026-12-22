@@ -15,7 +15,7 @@ import { SHOW_PROPERTIES, takeWantedSection } from './showProperties'
 import { SpeedRows } from './SpeedSection'
 import { readKept, writeKept } from '../kept'
 import type { BaseTab } from '../workspace/registry'
-import { DuckSection, PanSection, ToneSection, VoiceSection } from '../sound/SoundSections'
+import { BeatSection, DuckSection, PanSection, ToneSection, VoiceSection } from '../sound/SoundSections'
 
 type Item = ClipItem | SceneItem | AdjustmentItem
 type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
@@ -240,6 +240,9 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
           </Section>
           <Section title={m.sound.duck} {...fold('soundDuck')}>
             <DuckSection />
+          </Section>
+          <Section title={m.sound.beats} {...fold('soundBeats')}>
+            <BeatSection />
           </Section>
         </>
       )}

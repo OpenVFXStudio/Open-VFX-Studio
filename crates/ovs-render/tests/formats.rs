@@ -225,6 +225,7 @@ fn clip(id: &str, asset: &str, scale: f64) -> ClipItem {
         fade_in: None,
         fade_out: None,
         sound: None,
+        beats: None,
     }
 }
 

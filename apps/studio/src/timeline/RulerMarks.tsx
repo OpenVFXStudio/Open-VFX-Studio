@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { snap, snapPoints, type Marker, type Sequence } from '@ovs/project'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { withBeats } from '../sound/beats'
 import { isMenuKey, placeMenu, type Rect } from '../ui/ContextMenu'
 import { Leave, useLeaving } from '../ui/Leave'
 import { contentEnd, frameAt, xOf } from './hitTest'
@@ -131,7 +132,7 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
   const seek = (at: number) => useStudio.getState().setPlayhead(at)
   const points = (without?: string) => {
     const s = useStudio.getState()
-    return snapPoints(without ? { ...sequence, markers: sequence.markers.filter((k) => k.id !== without) } : sequence, { exclude: new Set(), playhead: s.playhead, ...(without ? { range: s.range } : {}) })
+    return withBeats(sequence, snapPoints(without ? { ...sequence, markers: sequence.markers.filter((k) => k.id !== without) } : sequence, { exclude: new Set(), playhead: s.playhead, ...(without ? { range: s.range } : {}) }))
   }
 
   // The wheel over a marker is the timeline's (its listener is on the canvas under them).

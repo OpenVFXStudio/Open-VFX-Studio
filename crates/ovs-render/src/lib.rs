@@ -1,5 +1,6 @@
 //! Render core: timeline resolve, FFmpeg filter-graph builder, export presets and preflight checks
 //! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
+pub mod beats;
 pub mod compose;
 pub mod duck;
 pub mod effects;

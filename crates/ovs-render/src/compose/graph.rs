@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 
 use ovs_project::AssetKind;
-use ovs_project::sound::duck_db;
 use ovs_project::cuts::ramp_gain;
+use ovs_project::sound::duck_db;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};

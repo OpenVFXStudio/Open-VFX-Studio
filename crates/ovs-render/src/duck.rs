@@ -207,8 +207,8 @@ fn heard(l: &Layer, p: &Peaks, fps: f64, on: &mut Vec<(i64, i64)>) {
             .fold(0.0f32, f32::max);
         let level = f64::from(loud);
         let speaks = level > p.words && {
-            let gain = 10f64.powf(values_at(l, frame(k)).volume_db / 20.0)
-                * ramp_gain(&l.ramps, frame(k));
+            let gain =
+                10f64.powf(values_at(l, frame(k)).volume_db / 20.0) * ramp_gain(&l.ramps, frame(k));
             level * gain * strips > SILENT
         };
         match (speaks, run) {

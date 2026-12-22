@@ -1617,6 +1617,7 @@ impl Ctx<'_> {
                 "linkedTo",
                 "link",
                 "sound",
+                "beats",
                 "speed",
                 "speedFrom",
                 "speedCut",
@@ -1703,6 +1704,8 @@ impl Ctx<'_> {
                 if !s.is_empty() {
                     next.insert("sound".into(), Value::Object(s));
                 }
+            } else if k == "beats" && (v.is_null() || v == &Value::Bool(false)) {
+                next.remove("beats");
             } else if v.is_null()
                 && (k == "mask"
                     || k == "linkedTo"

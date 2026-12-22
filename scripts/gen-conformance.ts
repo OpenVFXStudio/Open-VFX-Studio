@@ -1338,6 +1338,12 @@ function clipSound() {
   ops(F, 'a sound patch of zeros on a clip without settings leaves none', two, [snd({ low: 0, pan: 0 })])
   ops(F, 'sound null takes the whole block off', after(set), [snd(null)])
   ops(F, 'both halves of a split keep the settings', after(set), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }])
+  const beat = (beats: unknown): Op => ({ op: 'setItem', sequence: SEQ, item: 'c1', patch: { beats } }) as Op
+  const marked = ops(F, "setItem marks a clip's beats", two, [beat(true)])
+  ops(F, 'its inverse takes the marks off', after(marked), inverseOf(marked))
+  ops(F, 'beats false takes them off', after(marked), [beat(false)])
+  ops(F, 'beats null takes them off', after(marked), [beat(null)])
+  ops(F, 'beats as a number is Invalid', two, [beat(120)], { want: 'Invalid' })
   for (const [name, v] of [['a pan past the left', { pan: -1.5 }], ['a band over 12 dB', { high: 12.5 }], ['an amount over 1', { even: 1.5 }], ['an amount under 0', { denoise: -0.5 }], ['text', { mid: '1' }], ['a number for the block', 1], ['a list for the block', []]] as const)
     ops(F, `a clip's sound with ${name} is Invalid`, two, [snd(v)], { want: 'Invalid' })
 }

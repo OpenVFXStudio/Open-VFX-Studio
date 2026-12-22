@@ -2,11 +2,12 @@
 //! Output formats match the TypeScript `@ovs/media` package exactly (the studio and core read them).
 
 mod atomic;
+mod beats;
 mod bin;
 mod channels;
 mod encoders;
-pub mod fft;
 mod encoders_hevc;
+pub mod fft;
 pub mod grid;
 mod hwdecode;
 pub mod js;
@@ -22,6 +23,7 @@ mod thumbs;
 mod waveform;
 
 pub use atomic::{TempDir, remove_dir_soon, with_temp_output};
+pub use beats::{Beats, find_beats};
 pub use bin::{
     KEEP_FILTERS, ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool,
     rebuilt_filters, resolve_tool, run,
