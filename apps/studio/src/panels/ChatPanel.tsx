@@ -1,17 +1,23 @@
-// The Agent tab: your own Claude Code (or Codex, or another ACP agent), run by OVS and shown here. Its replies, the
-// steps it takes and the questions it asks; sign-in; and a message box. Comments on the preview go along with your
-// next message.
+// The agent window's content: two tabs that say where one talks to an agent (panels/agent/). "Chat here" is the user's
+// own Claude Code (or Codex, or another ACP agent), run by OVS: its replies, the steps it takes and the questions it
+// asks; sign-in; and a message box. Comments on the preview go along with the next message. "In your own app" is
+// panels/agent/OwnApp.tsx.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../api'
 import { plainError } from '../errors'
-import { agentName, billingLine, isSubagent, stepsBySubagent, keyProvider, OFFERED, OUTSIDE_KEY, PICKER, pickerChoice, type AgentSettings, type PickerChoice, type AuthMethod, type ChatEntry } from '../chat'
+import { lacks, type Talk } from '../agents'
+import { agentName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry } from '../chat'
 import { t, useT, type Messages } from '../i18n'
-import { HUMAN, useStudio } from '../store'
+import { useStudio } from '../store'
+import { AgentLine } from './agent/AgentLine'
+import { AgentProblem } from './agent/AgentProblem'
+import { EditQuestion } from './agent/EditQuestion'
+import { OwnApp } from './agent/OwnApp'
+import { panelId, TalkTabs } from './agent/TalkTabs'
 import { relativeWhen } from './ConversationList'
 import { openComments } from './EditsPanel'
 import { Markdown } from './Markdown'
-import { Skeleton } from '../ui/Skeleton'
-import { Reason } from '../ui/Reason'
+import '../styles/agent.css'
 
 /** The adapters' sign-in methods, named by what the person does (unknown ones keep the adapter's name). */
 const METHOD_KEY: Record<string, keyof Messages['chat']['method']> = {
@@ -126,18 +132,20 @@ function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<st
     case 'permission': {
       const p = e.permission
       if (!p) return null
+      const said = (o: { name: string; kind: string }) => lookup(m.chat.answer, o.kind) === o.kind ? o.name : lookup(m.chat.answer, o.kind)
+      const chosen = p.options.find((o) => o.id === p.outcome)
       const answer = (optionId: string | null) => api.post('/api/chat/permission', { requestId: p.requestId, optionId }).catch(toastError)
       return (
         <div data-testid="chat-permission" className="ask">
           <p>{m.chat.wantsToRun(agent)}</p>
           <code className="ask-what">{p.title}</code>
           {p.outcome ? (
-            <p className="ask-answered">{m.chat.youChose(p.options.find((o) => o.id === p.outcome)?.name ?? m.chat.stopped)}</p>
+            <p className="ask-answered">{m.chat.youChose(chosen ? said(chosen) : m.chat.stopped)}</p>
           ) : (
             <div className="actions">
               {p.options.map((o) => (
                 <button key={o.id} type="button" className={o.kind === 'allow_once' ? 'primary' : undefined} onClick={() => void answer(o.id)}>
-                  {o.name}
+                  {said(o)}
                 </button>
               ))}
               {!p.options.some((o) => o.kind.startsWith('reject')) && (
@@ -176,6 +184,7 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
       setKey('')
       setKeyOpen(false)
       useStudio.getState().showToast(t().chat.keySaved(agent))
+      await useStudio.getState().loadAgentSettings()
     } catch (e) {
       toastError(e)
     }
@@ -228,245 +237,61 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
   )
 }
 
-type ConnectState = { mcp: 'ok' | 'missing' | 'stale'; skill: 'ok' | 'missing' | 'outdated'; cli: boolean }
-
-// "Not now" lasts until the user picks the desktop app again (not just until the Agent tab remounts).
-let connectNotNow = false
-export const askConnectAgain = () => {
-  connectNotNow = false
-}
-
-/** With the desktop app picked, the Agent tab's one line, which follows the connection: talk to it there when a
- *  session is attached, else start a new session; until OVS is set up in Claude Code, asks once to do that (the core
- *  registers OVS and installs its skill). */
-export function ConnectDesktop() {
+export function ChatPanel() {
+  const chat = useStudio((s) => s.chat)
+  const open = openComments(useStudio((s) => s.comments))
+  const settings = useStudio((s) => s.agentSettings)
+  const { loadAgentSettings, saveAgentSettings } = useStudio.getState()
+  const [text, setText] = useState('')
+  const box = useRef<HTMLTextAreaElement>(null)
   const m = useT()
-  const attached = useStudio((s) => s.agents.length > 0)
-  const [st, setSt] = useState<ConnectState | null>(null)
-  // The status was asked and answered (or failed): until then its one line waits as a skeleton.
-  const [read, setRead] = useState(false)
-  const [hidden, setHidden] = useState(connectNotNow)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The tab is the user's, kept in the settings; a click shows it at once, before the core has written it down.
+  const [picked, setPicked] = useState<Talk | null>(null)
+  const talk: Talk = picked ?? settings?.talk ?? 'here'
+  const [read, setRead] = useState(settings !== null)
   useEffect(() => {
     let live = true
-    api
-      .get<ConnectState>('/api/connect/claude')
-      .then((v) => live && setSt(v))
+    void loadAgentSettings()
       .catch(() => undefined)
       .finally(() => live && setRead(true))
     return () => {
       live = false
     }
-  }, [])
-  if (attached) return <p className="chat-empty">{m.chat.externalTalk}</p>
-  if (!st) return read ? null : <Skeleton kind="lines" count={1} className="chat-skel" label={m.loading.agent} />
-  if (st.mcp === 'ok' && st.skill === 'ok') return <p className="chat-empty loaded">{m.chat.externalStart}</p>
-  if (hidden) return null
-  const connect = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      const r = await api.post<{ state: ConnectState }>('/api/connect/claude', { actor: HUMAN })
-      setSt(r.state)
-    } catch (e) {
-      setError(plainError(e, t()))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <section role="region" aria-label={m.chat.connectRegion} className="connect-desktop">
-      <p>
-        <strong>{m.chat.connectAsk}</strong> {m.chat.connectWhat}
-      </p>
-      {error && (
-        <p className="error-text">
-          <Reason said={error} /> {m.chat.connectFallback} <code>ovs connect claude --yes</code>
-        </p>
-      )}
-      <div className="actions">
-        <button type="button" className="primary" disabled={busy} onClick={() => void connect()}>
-          {busy ? m.chat.connecting : m.chat.connect}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            connectNotNow = true
-            setHidden(true)
-          }}
-        >
-          {m.chat.notNow}
-        </button>
-      </div>
-    </section>
-  )
-}
+  }, [loadAgentSettings])
 
-/** A request handed to an agent outside OVS (the desktop app, Codex): shown to copy into it. */
-function HandedRequest({ text }: { text: string }) {
-  const m = useT()
-  const [copied, setCopied] = useState(false)
-  return (
-    <section role="region" aria-label={m.chat.yourRequest} className="handed-request">
-      <p className="hint">{m.chat.pasteRequest}</p>
-      <p className="handed-text">{text}</p>
-      <div className="actions">
-        <button
-          type="button"
-          onClick={() =>
-            void navigator.clipboard
-              ?.writeText(text)
-              .then(() => setCopied(true))
-              .catch(toastError)
-          }
-        >
-          {m.chat.copy}
-        </button>
-        {copied && <span className="hint">{m.chat.copied}</span>}
-      </div>
-    </section>
-  )
-}
-
-/** "The Claude Code desktop app" for Claude Code clients; otherwise the client's own name. */
-const outsideName = (client: string, m: Messages) => (/claude/i.test(client) ? m.chat.desktopApp : client)
-
-/** One editor at a time: the desktop app asks to edit while Claude in OVS is the agent. Handing over picks the desktop
- *  app, so the picker always says who edits (the picker is the one switch; there is no "switch back" banner). */
-function ControlBanner({ onChange }: { onChange: (s: AgentSettings) => void }) {
-  const request = useStudio((s) => s.control.request)
-  const m = useT()
-  const keep = () => api.post('/api/control', { owner: 'inApp' }).catch(toastError)
-  const handOver = async () => {
-    askConnectAgain()
-    try {
-      onChange(await api.put<AgentSettings>('/api/settings', { agent: 'external' }))
-    } catch (e) {
-      toastError(e)
-    }
-  }
-  if (request) {
-    return (
-      <div data-testid="control-banner" className="control-banner is-request">
-        <p>{m.chat.wantsToEdit(outsideName(request.client, m))}</p>
-        <div className="actions">
-          <button type="button" className="primary" onClick={() => void handOver()}>
-            {m.chat.handOver}
-          </button>
-          <button type="button" onClick={() => void keep()}>
-            {m.chat.keepInOvs}
-          </button>
-        </div>
-      </div>
-    )
-  }
-  return null
-}
-
-/** `external`: the desktop app is the agent, picked or (having taken control) editing; the picker then shows it. */
-function AgentPicker({ settings, external, onChange }: { settings: AgentSettings | null; external: boolean; onChange: (s: AgentSettings) => void }) {
-  const [command, setCommand] = useState(settings?.customCommand ?? '')
-  const [outside, setOutside] = useState<'external' | 'mcp'>(() => (localStorage.getItem(OUTSIDE_KEY) === 'mcp' ? 'mcp' : 'external'))
-  const m = useT()
-  const billing = settings && !external ? billingLine(settings, m) : null
-  const current: PickerChoice | '' = !settings ? '' : external ? outside : pickerChoice(settings, outside)
-  // What OVS offers, and a choice saved before (no longer offered) while it is the current one.
-  const shown = [...OFFERED, ...(current && !OFFERED.includes(current) ? [current] : [])].flatMap((id) => PICKER.filter((c) => c.id === id))
-  useEffect(() => {
-    setCommand(settings?.customCommand ?? '')
-  }, [settings?.customCommand])
-  const save = async (patch: Partial<AgentSettings>) => {
-    try {
-      onChange(await api.put<AgentSettings>('/api/settings', patch))
-    } catch (e) {
-      toastError(e)
-    }
-  }
-  return (
-    <div className="picker">
-      <label>
-        <span className="picker-label">{m.chat.agent}</span>
-        <select
-          aria-label={m.chat.agent}
-          value={current}
-          disabled={!settings}
-          onChange={(ev) => {
-            const choice = PICKER.find((c) => c.id === ev.target.value)
-            if (!choice) return
-            if (choice.id === 'external' || choice.id === 'mcp') {
-              localStorage.setItem(OUTSIDE_KEY, choice.id)
-              setOutside(choice.id)
-            }
-            if (choice.id === 'external' || choice.id === 'mcp') {
-              askConnectAgain()
-              void save(choice.patch)
-              return
-            }
-            // Back from the desktop app: Claude in OVS takes control, then the choice is saved.
-            const back = useStudio.getState().control.owner === 'external' ? api.post('/api/control', { owner: 'inApp' }) : Promise.resolve()
-            void back.then(() => save(choice.patch), toastError)
-          }}
-        >
-          {!settings && <option value="">…</option>}
-          {shown.map((c) => (
-            <option key={c.id} value={c.id}>
-              {m.chat.picker[c.id]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {billing && (
-        <p data-testid="chat-billing" className="billing">
-          {billing}
-        </p>
-      )}
-      {settings?.agent === 'custom' && !external && (
-        <input
-          aria-label={m.chat.agentCommand}
-          placeholder={m.chat.commandPlaceholder}
-          value={command}
-          onChange={(ev) => setCommand(ev.target.value)}
-          onBlur={() => {
-            if (command !== (settings.customCommand ?? '')) void save({ customCommand: command || null })
-          }}
-        />
-      )}
-    </div>
-  )
-}
-
-export function ChatPanel() {
-  const chat = useStudio((s) => s.chat)
-  const open = openComments(useStudio((s) => s.comments))
-  const [settings, setSettings] = useState<AgentSettings | null>(null)
-  const [text, setText] = useState('')
-  const box = useRef<HTMLTextAreaElement>(null)
-  const m = useT()
-  // A request handed over (the model library's Ask the agent), once: the message box gets it, under anything typed and
-  // not sent yet; an agent outside OVS (no message box here) gets it to copy.
+  // A request handed over (the model library's Ask the agent), once: here the message box gets it, under anything typed
+  // and not sent yet; for the agent's own app it is shown to copy. It follows the user to the other tab.
   const draft = useStudio((s) => s.agentDraft)
-  const [handed, setHanded] = useState<string | null>(null)
+  const asked = useRef<string | null>(null)
+  const type = (request: string) => {
+    asked.current = request
+    setText((t) => (t.trim() ? `${t}\n${request}` : request))
+  }
   useEffect(() => {
-    if (draft == null) return
-    setText((t) => (t.trim() ? `${t}
-${draft}` : draft))
-    setHanded(draft)
+    if (draft == null || !read) return
     useStudio.setState({ agentDraft: null })
-    box.current?.focus()
-  }, [draft])
-
-  useEffect(() => {
-    let live = true
-    api
-      .get<AgentSettings>('/api/settings')
-      .then((s) => live && setSettings(s))
-      .catch(() => undefined)
-    return () => {
-      live = false
+    if (talk === 'ownApp') {
+      useStudio.setState({ handedRequest: draft })
+      return
     }
-  }, [])
+    type(draft)
+    box.current?.focus()
+  }, [draft, read, talk])
+  const goTo = (to: Talk) => {
+    if (to === talk) return
+    setPicked(to)
+    const handed = useStudio.getState().handedRequest
+    if (to === 'here' && handed) {
+      useStudio.setState({ handedRequest: null })
+      type(handed)
+    } else if (to === 'ownApp' && asked.current && text.endsWith(asked.current)) {
+      useStudio.setState({ handedRequest: asked.current })
+      setText(text.slice(0, -asked.current.length).trimEnd())
+      asked.current = null
+    }
+    void saveAgentSettings({ talk: to })
+  }
+
   // The log follows the newest words while the reader is at its end: a new line, and the agent's answer growing as it
   // streams into the same line. A reader who scrolled up to read stays where they are until they come back down.
   const log = useRef<HTMLDivElement>(null)
@@ -480,7 +305,7 @@ ${draft}` : draft))
   useLayoutEffect(() => {
     const el = log.current
     if (el && following.current) el.scrollTop = el.scrollHeight
-  }, [grew])
+  }, [grew, talk])
 
   const { status } = chat
   const steps = stepsBySubagent(chat.entries)
@@ -496,16 +321,15 @@ ${draft}` : draft))
   const foldedWhen = relativeWhen(folded.at(-1)?.at ?? '', new Date(), m)
   // Subagents still at work in this turn (a turn that ended leaves none working).
   const working = status.state === 'working' ? chat.entries.filter((e) => isSubagent(e) && (e.tool?.status === 'in_progress' || e.tool?.status === 'pending')).length : 0
-  const agent = status.agent ?? agentName(settings, m)
-  // The desktop app is the agent when it is picked, and also while it edits (it took control): the tab is then its own.
-  const external = useStudio((s) => s.control.owner === 'external') || settings?.agent === 'external'
-  const outsideConnected = useStudio((s) => s.agents.length > 0)
+  const agent = status.agent ?? (settings?.agent === 'custom' ? m.chat.theAgentLower : agentName(settings, m))
+
   const send = async () => {
     const t = text.trim()
     if (!t) return
     try {
       await api.post('/api/chat/prompt', { text: t })
       setText('')
+      asked.current = null
     } catch (e) {
       toastError(e)
     }
@@ -519,29 +343,17 @@ ${draft}` : draft))
 
   return (
     <div className={`chat is-${status.state}`}>
-      <div className="chat-head">
-        <AgentPicker settings={settings} external={external} onChange={setSettings} />
-        {external ? (
-          // The in-app agent is off by design here: say whether the outside one (the desktop app) is connected.
-          <span data-testid="chat-state" className={`state ${outsideConnected ? 'state-ready' : 'state-idle'}`}>
-            {outsideConnected ? m.chat.outsideConnected : m.chat.outsideNotConnected}
-          </span>
-        ) : (
-          <span data-testid="chat-state" className={`state state-${status.state}`}>
-            {lookup(m.chat.state, status.state)}
-          </span>
-        )}
-      </div>
-      <ControlBanner onChange={setSettings} />
-      {external ? (
-        <div className="chat-external scroll-area">
-          {handed && <HandedRequest text={handed} />}
-          <ConnectDesktop />
+      <TalkTabs talk={talk} onChange={goTo} />
+      <EditQuestion />
+      {talk === 'ownApp' ? (
+        <div role="tabpanel" id={panelId} aria-labelledby="agent-talk-ownApp" className="talk-panel">
+          <OwnApp />
         </div>
       ) : (
-        <>
+        <div role="tabpanel" id={panelId} aria-labelledby="agent-talk-here" className="talk-panel">
+          {settings && <AgentLine settings={settings} onChange={saveAgentSettings} />}
           <div ref={log} className="chat-log scroll-area" aria-live="polite" onScroll={onLogScroll}>
-            {chat.entries.length === 0 && status.state !== 'needsSignIn' && (
+            {chat.entries.length === 0 && status.state !== 'needsSignIn' && !status.problem && !(settings && lacks(settings)) && (
               <p className="chat-empty">
                 {status.state === 'starting' ? m.chat.starting(agent) : m.chat.emptyHint(agent)}
               </p>
@@ -555,7 +367,8 @@ ${draft}` : draft))
               <Entry key={e.id} e={e} agent={agent} steps={steps} />
             ))}
             {status.state === 'needsSignIn' && <SignIn settings={settings} />}
-            {status.state === 'error' && (
+            {status.problem && <AgentProblem problem={status.problem} agent={agent} />}
+            {status.state === 'error' && !status.problem && (
               <div data-testid="chat-error" className="stopped">
                 <p className="error-text">{status.error ?? m.chat.agentStopped(agent)}</p>
                 <p className="hint">{m.chat.restartHint(agent)}</p>
@@ -605,7 +418,7 @@ ${draft}` : draft))
               </span>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   )

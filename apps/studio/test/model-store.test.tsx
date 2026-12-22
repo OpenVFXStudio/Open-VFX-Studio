@@ -395,11 +395,11 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     card({ id: `hf--${repo.replace('/', '--')}`, name: repo.split('/')[1], source: 'huggingface', repo, runner: null, downloads: 10, verdict: verdict('unsupportedModel'), ...o })
   let inspections: Record<string, unknown>
   let installAnswer: (() => Response) | null
-  /** The agent picked in Settings (as `/api/settings` answers): by default the desktop app, which counts only while
-   *  attached. */
+  /** Where the user talks to an agent (as `/api/settings` answers): by default in its own app, where one counts only
+   *  while it is connected. */
   let settings: Record<string, unknown>
   const SETTINGS = (o: Record<string, unknown> = {}) => ({
-    agent: 'external', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false }, ...o,
+    agent: 'claude', talk: 'ownApp', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false }, ...o,
   })
   const inspectUrls = () => calls.filter((c) => c.url.startsWith('/api/models/hf/inspect')).map((c) => c.url)
   const installs = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/models/hf/install')
@@ -408,7 +408,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     installAnswer = null
     settings = SETTINGS()
     localStorage.clear()
-    useStudio.setState({ agents: [], agentOpen: false, agentDraft: null, chat: { status: { state: 'idle', agent: null, authMethods: [], error: null, queued: 0 }, entries: [] } })
+    useStudio.setState({ agents: [], agentSettings: null, agentOpen: false, agentDraft: null, chat: { status: { state: 'idle', agent: null, authMethods: [], error: null, queued: 0 }, entries: [] } })
     const base = globalThis.fetch
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
       const u = String(url)
@@ -478,7 +478,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
 
   it('a_needs_the_agent_card_counts_claude_in_ovs_unless_it_waits_for_a_sign_in', async () => {
     // Claude in OVS is the agent picked: off until the first message starts it, so it takes the request.
-    settings = SETTINGS({ agent: 'claude', claudeAuth: 'plan' })
+    settings = SETTINGS({ talk: 'here' })
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('odd')
@@ -489,7 +489,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
 
   it('an_agent_that_cannot_start_does_not_count', async () => {
     // Claude Code on an API key with no key saved, or "another agent" with no command: neither can take the request.
-    for (const s of [SETTINGS({ agent: 'claude', claudeAuth: 'apiKey' }), SETTINGS({ agent: 'custom', customCommand: null })]) {
+    for (const s of [SETTINGS({ talk: 'here', claudeAuth: 'apiKey' }), SETTINGS({ talk: 'here', agent: 'custom', customCommand: null })]) {
       settings = s
       reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
       render(<ModelStore onClose={() => {}} />)
@@ -499,7 +499,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
       expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
       cleanup()
     }
-    settings = SETTINGS({ agent: 'claude', claudeAuth: 'apiKey', keys: { anthropic: true, openai: false } })
+    settings = SETTINGS({ talk: 'here', claudeAuth: 'apiKey', keys: { anthropic: true, openai: false } })
     render(<ModelStore onClose={() => {}} />)
     expect(await within(await cardOf('odd')).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
   })

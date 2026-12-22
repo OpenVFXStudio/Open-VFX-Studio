@@ -8,7 +8,7 @@ import { useStudio, type StudioComment } from '../src/store'
 
 type Call = { method: string; url: string; body: any }
 
-const SETTINGS = { agent: 'claude', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false } }
+const SETTINGS = { agent: 'claude', talk: 'here', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false } }
 
 /** Stubs fetch: records every call; `reply(method, url, body)` answers (default `{}`). */
 function stub(reply: (method: string, url: string, body: any) => unknown = () => ({})) {
@@ -75,7 +75,7 @@ describe('ChatPanel', () => {
     expect(screen.getByTestId('chat-tool').textContent).toContain('Done')
     const perm = screen.getByTestId('chat-permission')
     expect(perm.textContent).toContain('rm -rf build')
-    fireEvent.click(within(perm).getByRole('button', { name: 'Reject' }))
+    fireEvent.click(within(perm).getByRole('button', { name: "Don't allow" }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/chat/permission')?.body).toEqual({ requestId: 'p9', optionId: 'reject' }))
   })
 
@@ -144,73 +144,6 @@ describe('ChatPanel', () => {
     useStudio.setState({ chat: { status: status({ state: 'error', error: 'fatal: crashed' }), entries: [] } })
     render(<ChatPanel />)
     expect(screen.getByTestId('chat-error').textContent).toContain('fatal: crashed')
-  })
-
-  it('the agent picker says how each choice is paid for and saves it', async () => {
-    let current: Record<string, unknown> = { ...SETTINGS }
-    const calls = stub((method, url, body) => {
-      if (url !== '/api/settings') return undefined
-      if (method === 'PUT') current = { ...current, ...body }
-      return current
-    })
-    render(<ChatPanel />)
-    const pick = (await screen.findByLabelText('Agent')) as HTMLSelectElement
-    await waitFor(() => expect(pick.value).toBe('claude-plan'))
-    // Only what OVS has been tried with is offered by name; any other agent connects over OVS's MCP server.
-    expect([...pick.options].map((o) => o.textContent)).toEqual(['Claude Code', 'Claude Code desktop app', 'Another agent (MCP)'])
-    expect(screen.getByTestId('chat-billing').textContent).toBe('Uses your Claude plan. No API charges.')
-
-    fireEvent.change(pick, { target: { value: 'external' } })
-    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ agent: 'external' }))
-    await waitFor(() => expect(screen.queryByTestId('chat-billing')).toBeNull())
-
-    // Another agent over MCP is the same outside-agent mode; the picker remembers which of the two was picked.
-    fireEvent.change(pick, { target: { value: 'mcp' } })
-    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ agent: 'external' }))
-    await waitFor(() => expect(pick.value).toBe('mcp'))
-
-    fireEvent.change(pick, { target: { value: 'claude-plan' } })
-    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ agent: 'claude', claudeAuth: 'plan' }))
-    localStorage.removeItem('ovs.outsideAgent')
-  })
-
-  it('an agent saved before (Codex) stays shown as the current choice, though it is no longer offered', async () => {
-    stub((method, url) => (method === 'GET' && url === '/api/settings' ? { ...SETTINGS, agent: 'codex' } : undefined))
-    render(<ChatPanel />)
-    const pick = (await screen.findByLabelText('Agent')) as HTMLSelectElement
-    await waitFor(() => expect(pick.value).toBe('codex'))
-    expect([...pick.options].map((o) => o.textContent)).toEqual(['Claude Code', 'Claude Code desktop app', 'Another agent (MCP)', 'Codex'])
-  })
-
-  it('with the desktop app picked, the state says whether an outside agent is connected (not the in-app one, which is off)', async () => {
-    stub((method, url) => (method === 'GET' && url === '/api/settings' ? { ...SETTINGS, agent: 'external' } : undefined))
-    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] }, agents: [] })
-    render(<ChatPanel />)
-    await waitFor(() => expect(screen.getByTestId('chat-state').textContent).toBe('Not connected'))
-    useStudio.setState({ agents: [{ id: 'a1', client: 'claude-code', connectedAt: '' }] })
-    await waitFor(() => expect(screen.getByTestId('chat-state').textContent).toBe('Connected'))
-    expect(screen.getByTestId('chat-state').className).toContain('state-ready')
-    useStudio.setState({ agents: [] })
-  })
-
-  it('with the desktop app picked and editing: no billing line, no banner, one line under the chip', async () => {
-    stub((method, url) => {
-      if (method === 'GET' && url === '/api/settings') return { ...SETTINGS, agent: 'external' }
-      if (method === 'GET' && url === '/api/connect/claude') return { mcp: 'ok', skill: 'ok', cli: true }
-      return undefined
-    })
-    useStudio.setState({
-      lang: 'en',
-      chat: { status: status({ state: 'idle' }), entries: [] },
-      control: { owner: 'external', request: null },
-      agents: [{ id: 'a1', client: 'claude-code', connectedAt: '' }],
-    })
-    const { container } = render(<ChatPanel />)
-    await screen.findByText('Talk to Claude Code in the desktop app. It edits this project from there.')
-    expect(screen.queryByTestId('chat-billing')).toBeNull()
-    expect(screen.queryByTestId('control-banner')).toBeNull()
-    expect(container.querySelectorAll('.chat-external p')).toHaveLength(1)
-    useStudio.setState({ agents: [], control: { owner: 'none', request: null } })
   })
 
   it('warns that saving an API key moves Claude Code to pay-per-use billing', () => {
@@ -355,46 +288,7 @@ describe('agent replies, nested', () => {
   })
 })
 
-describe('one editor at a time', () => {
-  it('while the desktop app edits, the tab is the desktop app\'s (no banner, no message box); the picker switches back', async () => {
-    const calls = stub()
-    useStudio.setState({ chat: EMPTY_CHAT, comments: [], control: { owner: 'external', request: null }, agents: [] })
-    render(<ChatPanel />)
-    const pick = (await screen.findByLabelText('Agent')) as HTMLSelectElement
-    await waitFor(() => expect(pick.value).toBe('external'))
-    expect(screen.queryByTestId('control-banner')).toBeNull()
-    expect(screen.queryByTestId('chat-input')).toBeNull()
-    expect(screen.queryByTestId('chat-billing')).toBeNull()
-    fireEvent.change(pick, { target: { value: 'claude-plan' } })
-    await waitFor(() => expect(calls.find((c) => c.url === '/api/control')?.body).toEqual({ owner: 'inApp' }))
-    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ agent: 'claude', claudeAuth: 'plan' }))
-    useStudio.setState({ control: { owner: 'none', request: null } })
-  })
-
-  it('when the desktop app asks to edit: hand over, or keep Claude in OVS', async () => {
-    const calls = stub()
-    useStudio.setState({ chat: EMPTY_CHAT, comments: [], control: { owner: 'inApp', request: { client: 'claude-code', at: '' } } })
-    render(<ChatPanel />)
-    const banner = screen.getByTestId('control-banner')
-    expect(banner.textContent).toContain('The Claude Code desktop app wants to edit this project.')
-    expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).disabled).toBe(false)
-    fireEvent.click(within(banner).getByRole('button', { name: 'Hand over to the desktop app' }))
-    // Handing over picks the desktop app, so the picker and who edits agree (the core then gives it control).
-    await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.url === '/api/settings')?.body).toEqual({ agent: 'external' }))
-    fireEvent.click(within(banner).getByRole('button', { name: 'Keep Claude in OVS' }))
-    await waitFor(() => expect(calls.filter((c) => c.url === '/api/control').at(-1)?.body).toEqual({ owner: 'inApp' }))
-  })
-
-  it('no banner while nobody or Claude in OVS edits without a request', () => {
-    stub()
-    for (const owner of ['none', 'inApp'] as const) {
-      useStudio.setState({ chat: EMPTY_CHAT, comments: [], control: { owner, request: null } })
-      const { unmount } = render(<ChatPanel />)
-      expect(screen.queryByTestId('control-banner')).toBeNull()
-      unmount()
-    }
-  })
-
+describe('who edits', () => {
   it('the store follows control events', () => {
     useStudio.getState().handleEvent({ type: 'control', owner: 'external', request: null })
     expect(useStudio.getState().control).toEqual({ owner: 'external', request: null })
@@ -533,18 +427,5 @@ describe('a request handed to the agent (Ask the agent in the model library)', (
     fireEvent.change(box, { target: { value: 'first make the intro shorter' } })
     act(() => useStudio.getState().askAgent('Bring in acme/odd for this PC'))
     await waitFor(() => expect(box.value).toBe('first make the intro shorter\nBring in acme/odd for this PC'))
-  })
-
-  it('with the desktop app as the agent, shows the request to copy into it', async () => {
-    stub((method, url) => (method === 'GET' && url === '/api/settings' ? { ...SETTINGS, agent: 'external' } : undefined))
-    const writeText = vi.fn(async () => undefined)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    useStudio.getState().askAgent('Bring in acme/odd for this PC')
-    render(<ChatPanel />)
-    const req = await screen.findByRole('region', { name: 'Your request' })
-    expect(req.textContent).toContain('Bring in acme/odd for this PC')
-    fireEvent.click(within(req).getByRole('button', { name: 'Copy' }))
-    expect(writeText).toHaveBeenCalledWith('Bring in acme/odd for this PC')
-    expect(await within(req).findByText('Copied. Paste it into your agent.')).toBeTruthy()
   })
 })

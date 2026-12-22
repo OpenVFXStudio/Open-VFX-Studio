@@ -1,0 +1,376 @@
+// The agent window asks one thing: where do I talk to my agent? (spec: Open-VFX-Studio-dev
+// specs/2026-12-22-agent-window-design.md) Two tabs, here and in the agent's own app; neither locks the project.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { appOf, chatAgents, clientName, otherApps } from '../src/agents'
+import { EMPTY_CHAT, type ChatStatus } from '../src/chat'
+import { en } from '../src/i18n/en'
+import { ko } from '../src/i18n/ko'
+import { ChatPanel } from '../src/panels/ChatPanel'
+import { useStudio } from '../src/store'
+
+type Call = { method: string; url: string; body: any }
+const SETTINGS = { agent: 'claude', talk: 'here', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false } }
+const status = (o: Partial<ChatStatus> = {}): ChatStatus => ({ state: 'ready', agent: 'Claude Code', authMethods: [], error: null, queued: 0, ...o })
+
+let calls: Call[]
+let settings: Record<string, any>
+let setups: Record<string, any>
+let connectReply: (app: string) => Response
+
+const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+const puts = () => calls.filter((c) => c.method === 'PUT' && c.url === '/api/settings').map((c) => c.body)
+const tab = (name: RegExp | string) => screen.getByRole('tab', { name })
+const session = (id: string, client: string, inApp?: boolean) => ({ id, client, connectedAt: '', ...(inApp ? { inApp } : {}) })
+
+beforeEach(() => {
+  calls = []
+  settings = { ...SETTINGS }
+  setups = {
+    claude: { mcp: 'missing', skill: 'missing', cli: false, found: true },
+    codex: { mcp: 'missing', skill: 'missing', cli: false, found: true },
+  }
+  connectReply = (app) => {
+    setups[app] = { mcp: 'ok', skill: 'ok', cli: false, found: true }
+    return ok({ state: setups[app] })
+  }
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    const method = init?.method ?? 'GET'
+    const body = init?.body ? JSON.parse(init.body) : undefined
+    calls.push({ method, url: String(url), body })
+    if (url === '/api/settings') {
+      if (method === 'PUT') settings = { ...settings, ...body }
+      return ok(settings)
+    }
+    if (url === '/api/connect/other') return ok({ command: 'C:\\OVS\\ovs.exe', args: ['mcp'] })
+    const app = /^\/api\/connect\/(\w+)$/.exec(String(url))?.[1]
+    if (app) return method === 'POST' ? connectReply(app) : ok(setups[app])
+    return ok({})
+  })
+  useStudio.setState({
+    lang: 'en',
+    chat: EMPTY_CHAT,
+    comments: [],
+    agents: [],
+    agentSettings: null,
+    agentDraft: null,
+    handedRequest: null,
+    toast: null,
+    confirm: null,
+    control: { owner: 'none', request: null },
+    agentWork: { editing: [], stopped: null },
+    history: { ...useStudio.getState().history, runs: [] },
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('the two tabs', () => {
+  it('open on the chat here, and picking the other tab is kept in the settings', async () => {
+    render(<ChatPanel />)
+    await waitFor(() => expect(tab(/Chat here/).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.getByTestId('chat-input')).toBeTruthy()
+    fireEvent.click(tab(/In your own app/))
+    await waitFor(() => expect(puts()).toEqual([{ talk: 'ownApp' }]))
+    expect(tab(/In your own app/).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByTestId('chat-input')).toBeNull()
+    expect(await screen.findByText(en.agentWindow.own.intro)).toBeTruthy()
+  })
+
+  it('open on the tab used last', async () => {
+    settings.talk = 'ownApp'
+    render(<ChatPanel />)
+    await waitFor(() => expect(tab(/In your own app/).getAttribute('aria-selected')).toBe('true'))
+    expect(puts()).toEqual([])
+  })
+
+  it('are moved between with the arrow keys, and one stop with Tab', async () => {
+    render(<ChatPanel />)
+    await waitFor(() => expect(tab(/Chat here/).getAttribute('aria-selected')).toBe('true'))
+    expect(tab(/In your own app/).tabIndex).toBe(-1)
+    fireEvent.keyDown(tab(/Chat here/), { key: 'ArrowRight' })
+    await waitFor(() => expect(tab(/In your own app/).getAttribute('aria-selected')).toBe('true'))
+    expect(document.activeElement).toBe(tab(/In your own app/))
+  })
+
+  it('say which one is on the project: working here, or in the own app', async () => {
+    useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [] }, agents: [session('a', 'claude-code')] })
+    render(<ChatPanel />)
+    expect(screen.getByTestId('dot-here').className).toContain('is-working')
+    expect(screen.getByTestId('dot-ownApp').className).toContain('is-ready')
+    act(() =>
+      useStudio.setState({
+        chat: { status: status(), entries: [] },
+        agentWork: { editing: [{ actor: 'claude-code', runId: 'r1', description: 'Trim', sinceSec: 0, side: 'external' }], stopped: null },
+      }),
+    )
+    expect(screen.getByTestId('dot-here').className).toContain('is-ready')
+    expect(screen.getByTestId('dot-ownApp').className).toContain('is-working')
+  })
+
+  it('the tools of the chat here are not an agent in its own app', () => {
+    useStudio.setState({ agents: [session('a', 'claude-code', true)] })
+    render(<ChatPanel />)
+    expect(screen.queryByTestId('dot-ownApp')).toBeNull()
+  })
+
+  it('changing tab keeps what is typed', async () => {
+    render(<ChatPanel />)
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'make it shorter' } })
+    fireEvent.click(tab(/In your own app/))
+    await waitFor(() => expect(screen.queryByTestId('chat-input')).toBeNull())
+    fireEvent.click(tab(/Chat here/))
+    expect(((await screen.findByTestId('chat-input')) as HTMLTextAreaElement).value).toBe('make it shorter')
+  })
+})
+
+describe('Chat here: one line says the agent, its state and who pays', () => {
+  const line = () => screen.getByTestId('chat-state').closest('button')!
+
+  it('on the plan', async () => {
+    useStudio.setState({ chat: { status: status(), entries: [] } })
+    render(<ChatPanel />)
+    await waitFor(() => expect(screen.getByTestId('chat-billing').textContent).toBe('your Claude plan'))
+    expect(line().textContent).toContain('Claude Code')
+    expect(screen.getByTestId('chat-state').textContent).toBe('Ready')
+    expect(line().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('a click opens the choice; paying by key is inside Claude Code, and Codex is not offered yet', async () => {
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-billing')
+    fireEvent.click(line())
+    const group = screen.getByRole('group', { name: en.agentWindow.choice })
+    expect(within(group).getByRole('radio', { name: 'Claude Code' })).toBeTruthy()
+    expect(within(group).getByRole('radio', { name: 'Another agent…' })).toBeTruthy()
+    expect(within(group).queryByRole('radio', { name: 'Codex' })).toBeNull()
+    fireEvent.click(within(group).getByRole('radio', { name: 'API key' }))
+    await waitFor(() => expect(puts()).toEqual([{ claudeAuth: 'apiKey' }]))
+    // No key yet: the line says so and the field for it is there.
+    await waitFor(() => expect(screen.getByTestId('chat-state').textContent).toBe('Needs a key'))
+    fireEvent.change(screen.getByLabelText('API key', { selector: 'input[type=password]' }), { target: { value: 'test-key' } })
+    fireEvent.click(within(group).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.find((c) => c.url === '/api/agent-keys/anthropic')?.body).toEqual({ key: 'test-key' }))
+  })
+
+  it.each([
+    ['missing', 'Not installed', 'Claude Code is not on this computer'],
+    ['refused', 'Not started', 'OVS did not start Claude Code'],
+    ['tooOld', 'Too old', 'This Claude Code is too old for OVS'],
+  ] as const)('a program that is %s: says so, with a button to its maker, and never that OVS installs it', async (kind, chip, title) => {
+    const open = vi.fn()
+    vi.stubGlobal('open', open)
+    useStudio.setState({ chat: { status: status({ state: 'error', error: 'raw words of the core', problem: { kind, agent: 'claude', installUrl: 'https://example.test/install' } }), entries: [] } })
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-billing')
+    expect(screen.getByTestId('chat-state').textContent).toBe(chip)
+    const card = screen.getByRole('region', { name: title })
+    expect(screen.queryByTestId('chat-error')).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Open the install page' }))
+    expect(open).toHaveBeenCalledWith('https://example.test/install', '_blank', 'noopener,noreferrer')
+  })
+
+  it('the choice marks an agent whose program is not on this computer', async () => {
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-billing')
+    vi.stubGlobal('fetch', async (url: string) => ok(url === '/api/chat/programs' ? { claude: { state: 'missing', installUrl: '' }, codex: { state: 'ready' } } : settings))
+    fireEvent.click(line())
+    expect((await screen.findByText('Not installed')).closest('label')!.textContent).toContain('Claude Code')
+  })
+
+  it('names the answers to a question by what they do, not by the agent\'s own words', async () => {
+    const options = [
+      { id: 'a', name: 'Yes, and do not ask again', kind: 'allow_always' },
+      { id: 'b', name: 'Proceed', kind: 'allow_once' },
+      { id: 'c', name: 'No', kind: 'reject_once' },
+      { id: 'd', name: 'Something new', kind: 'other' },
+    ]
+    useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [{ id: 'p', role: 'permission', text: '', tool: null, at: '', permission: { requestId: 'r', title: 'dir', options, outcome: null } }] } })
+    render(<ChatPanel />)
+    expect(within(screen.getByTestId('chat-permission')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Allow in this conversation', 'Allow', "Don't allow", 'Something new'])
+  })
+
+  it('a saved Codex still shows, and is offered as long as it is the one', async () => {
+    settings.agent = 'codex'
+    render(<ChatPanel />)
+    await waitFor(() => expect(screen.getByTestId('chat-billing').textContent).toBe('your ChatGPT plan'))
+    fireEvent.click(line())
+    expect((screen.getByRole('radio', { name: 'Codex' }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('another agent without its command opens on the field for it', async () => {
+    settings.agent = 'custom'
+    render(<ChatPanel />)
+    const field = (await screen.findByLabelText(en.agentWindow.command)) as HTMLInputElement
+    expect(screen.getByTestId('chat-state').textContent).toBe('Needs a command')
+    fireEvent.change(field, { target: { value: 'gemini --experimental-acp' } })
+    fireEvent.submit(field.closest('form')!)
+    await waitFor(() => expect(puts()).toEqual([{ customCommand: 'gemini --experimental-acp' }]))
+  })
+
+  it('changing the agent while it works asks first', async () => {
+    useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [] } })
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-billing')
+    fireEvent.click(line())
+    fireEvent.click(screen.getByRole('radio', { name: 'Another agent…' }))
+    await waitFor(() => expect(useStudio.getState().confirm?.ok).toBe(en.agentWindow.stopAndChange))
+    expect(puts()).toEqual([])
+    await act(async () => useStudio.getState().confirm!.resolve(false))
+    expect(puts()).toEqual([])
+  })
+
+  it('Escape closes the choice and not the window', async () => {
+    const outer = vi.fn()
+    render(
+      <div onKeyDown={outer}>
+        <ChatPanel />
+      </div>,
+    )
+    await screen.findByTestId('chat-billing')
+    fireEvent.click(line())
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Claude Code' }), { key: 'Escape' })
+    expect(line().getAttribute('aria-expanded')).toBe('false')
+    expect(outer).not.toHaveBeenCalled()
+  })
+})
+
+describe('In your own app', () => {
+  beforeEach(() => {
+    settings.talk = 'ownApp'
+  })
+  const row = (app: string) => screen.findByTestId(`app-${app}`)
+
+  it('not set up: Connect does it, then the row says what to do next', async () => {
+    render(<ChatPanel />)
+    const claude = await row('claude')
+    expect(await within(claude).findByText('Not set up')).toBeTruthy()
+    fireEvent.click(within(claude).getByRole('button', { name: 'Connect Claude Code' }))
+    expect(await within(claude).findByText('Set up')).toBeTruthy()
+    expect(claude.textContent).toContain(en.agentWindow.own.startThere)
+    expect(within(claude).queryByRole('button')).toBeNull()
+    expect(calls.find((c) => c.method === 'POST')).toEqual({ method: 'POST', url: '/api/connect/claude', body: { actor: { kind: 'human', name: 'user' } } })
+    // Codex is its own row and was not touched.
+    expect(within(await row('codex')).getByRole('button', { name: 'Connect Codex' })).toBeTruthy()
+  })
+
+  it('a refused Connect says why and leaves the button', async () => {
+    connectReply = () => new Response(JSON.stringify({ error: { code: 'Io', message: 'disk full' } }), { status: 500 })
+    render(<ChatPanel />)
+    const codex = await row('codex')
+    fireEvent.click(await within(codex).findByRole('button', { name: 'Connect Codex' }))
+    expect(await within(codex).findByRole('alert')).toBeTruthy()
+    expect(codex.textContent).toContain('ovs connect codex --yes')
+    expect((within(codex).getByRole('button', { name: 'Connect Codex' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('skills of an older OVS are updated with one button', async () => {
+    setups.claude = { mcp: 'ok', skill: 'outdated', cli: false, found: true }
+    render(<ChatPanel />)
+    fireEvent.click(await within(await row('claude')).findByRole('button', { name: 'Update Claude Code' }))
+    await waitFor(async () => expect(within(await row('claude')).queryByRole('button')).toBeNull())
+  })
+
+  it('connected: talk to it there, and how many sessions when more than one', async () => {
+    useStudio.setState({ agents: [session('a', 'claude-code'), session('b', 'codex-mcp-client'), session('c', 'claude-code', true)] })
+    render(<ChatPanel />)
+    const claude = await row('claude')
+    expect(claude.textContent).toContain('Connected')
+    expect(claude.textContent).toContain('Talk to it there.')
+    expect(claude.textContent).not.toContain('session')
+    expect((await row('codex')).textContent).toContain('Connected')
+    act(() => useStudio.setState({ agents: [session('a', 'claude-code'), session('d', 'claude-code')] }))
+    expect(claude.textContent).toContain('2 sessions')
+  })
+
+  it('another app: the sentence to send with Copy, and its settings in a fold; connected ones go by name', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    useStudio.setState({ agents: [session('a', 'antigravity-client')] })
+    render(<ChatPanel />)
+    const other = await row('other')
+    expect(screen.getByRole('article', { name: 'Antigravity' }).textContent).toContain('Connected')
+    fireEvent.click(within(other).getByRole('button', { name: en.agentWindow.own.copySentence }))
+    expect(writeText).toHaveBeenCalledWith(en.agentWindow.own.sentence)
+    expect(await within(other).findByText('Copied')).toBeTruthy()
+    expect(other.textContent).not.toContain('MCP')
+    fireEvent.click(within(other).getByRole('button', { name: en.agentWindow.own.byHand }))
+    expect(await within(other).findByText('C:\\OVS\\ovs.exe')).toBeTruthy()
+    expect(other.textContent).toContain('MCP')
+  })
+
+  it('what it is doing: the open run with Stop, the last ones, and a line when there is nothing', async () => {
+    render(<ChatPanel />)
+    expect(await screen.findByText(en.agentWindow.own.nothing)).toBeTruthy()
+    const run = (id: string, side: 'external' | 'inApp', description: string, endedAt: string | null) => ({ id, side, description, endedAt, startedAt: '2026-12-22T01:00:00Z', actor: { kind: 'agent' as const, name: 'claude-code' } })
+    act(() =>
+      useStudio.setState({
+        agentWork: { editing: [{ actor: 'claude-code', runId: 'r9', description: 'Cut the pauses', sinceSec: 3, side: 'external' }], stopped: null },
+        history: {
+          ...useStudio.getState().history,
+          runs: [run('r1', 'external', 'Add titles', '2026-12-22T01:01:00Z'), run('r2', 'inApp', 'From the chat here', '2026-12-22T01:02:00Z'), run('r9', 'external', 'Cut the pauses', null)],
+        },
+      }),
+    )
+    expect(screen.queryByText(en.agentWindow.own.nothing)).toBeNull()
+    expect(screen.getAllByTestId('doing-now')).toHaveLength(1)
+    expect(screen.getByTestId('doing-now').textContent).toContain('Claude Code')
+    expect(screen.getAllByTestId('doing-done').map((r) => r.querySelector('.doing-what')!.textContent)).toEqual(['Add titles'])
+    fireEvent.click(within(screen.getByTestId('doing-now')).getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/agent-work/stop')).toBe(true))
+  })
+
+  it('a handed-over request stays with Copy until it is cleared, and goes to the chat when the user goes there', async () => {
+    useStudio.getState().askAgent('Bring in acme/odd for this PC')
+    const { unmount } = render(<ChatPanel />)
+    expect((await screen.findByRole('region', { name: 'Your request' })).textContent).toContain('Bring in acme/odd for this PC')
+    // Closing the window does not lose it.
+    unmount()
+    render(<ChatPanel />)
+    await screen.findByRole('region', { name: 'Your request' })
+    fireEvent.click(tab(/Chat here/))
+    await waitFor(() => expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('Bring in acme/odd for this PC'))
+    fireEvent.click(tab(/In your own app/))
+    expect(await screen.findByRole('region', { name: 'Your request' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(screen.queryByRole('region', { name: 'Your request' })).toBeNull()
+  })
+})
+
+describe('who edits', () => {
+  it('asks only when the core has a request, on either tab, and answers with a side', async () => {
+    const { rerender } = render(<ChatPanel />)
+    expect(screen.queryByTestId('edit-question')).toBeNull()
+    act(() => useStudio.setState({ control: { owner: 'inApp', request: { client: 'claude-code', at: '' } } }))
+    rerender(<ChatPanel />)
+    const q = screen.getByTestId('edit-question')
+    expect(q.textContent).toContain('Claude Code')
+    fireEvent.click(within(q).getByRole('button', { name: 'Finish here first' }))
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/control').at(-1)?.body).toEqual({ owner: 'inApp' }))
+    fireEvent.click(within(q).getByRole('button', { name: 'Stop it and let this one edit' }))
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/control').at(-1)?.body).toEqual({ owner: 'external' }))
+    // The question never moves the user to another tab.
+    expect(puts()).toEqual([])
+  })
+})
+
+describe('names and words', () => {
+  it('puts a session in the row of its app by what it calls itself', () => {
+    expect(['claude-code', 'codex-mcp-client', 'antigravity-client', 'claude-ai'].map(appOf)).toEqual(['claude', 'codex', 'other', 'other'])
+    expect(['claude-code', 'codex-mcp-client', 'antigravity-client', 'my-tool'].map(clientName)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'my-tool'])
+    expect(otherApps([session('a', 'my-tool'), session('b', 'my-tool'), session('c', 'my-tool', true)])).toEqual([{ name: 'my-tool', sessions: 2 }])
+    expect(chatAgents('claude')).toEqual(['claude', 'custom'])
+  })
+
+  it('never says ACP, MCP or "outside agent", but for the one line in the fold', () => {
+    const words = (v: unknown): string[] => (typeof v === 'string' ? [v] : typeof v === 'function' ? [v('X', 'Y') as string] : v && typeof v === 'object' ? Object.values(v).flatMap(words) : [])
+    for (const m of [en, ko]) {
+      const said = words({ ...m.agentWindow, own: { ...m.agentWindow.own, addServer: '' } })
+      expect(said.length).toBeGreaterThan(40)
+      for (const w of said) expect(w).not.toMatch(/\b(ACP|MCP)\b|outside agent|외부 에이전트/i)
+      expect(m.agentWindow.own.addServer).toContain('MCP')
+    }
+  })
+})

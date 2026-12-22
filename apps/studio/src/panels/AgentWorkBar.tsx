@@ -2,6 +2,7 @@
 // edit again (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-chains-design.md). Not a dialog: playback, comments and
 // the side panels keep working.
 import { useEffect, useState } from 'react'
+import { clientName } from '../agents'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { t as words, useT } from '../i18n'
@@ -45,8 +46,8 @@ export function AgentWorkBar() {
   return (
     <Leave>
       <div className="agent-bar" role="status">
-        <span className="agent-bar-text" title={m.editing(first.actor, first.description) + long}>
-          {m.editing(first.actor, first.description)}
+        <span className="agent-bar-text" title={m.editing(clientName(first.actor), first.description) + long}>
+          {m.editing(clientName(first.actor), first.description)}
           {long}
         </span>
         <button className="primary" onClick={() => void post('/api/agent-work/stop')}>

@@ -74,8 +74,8 @@ describe('HistoryPanel', () => {
     render(<HistoryPanel />)
     const rows = screen.getAllByTestId('history-row')
     expect(rows.map((r) => r.querySelector('.row-text')!.textContent)).toEqual([
-      'Agent run #2 (claude-code): Add captions',
-      'Agent run #1 (claude-code): Tighten intro',
+      'Agent run #2 (Claude Code): Add captions',
+      'Agent run #1 (Claude Code): Tighten intro',
       'You: Move clip',
     ])
     expect(within(rows[0]!).getByRole('button', { name: 'Undo' })).toBeTruthy()
@@ -87,7 +87,7 @@ describe('HistoryPanel', () => {
     useStudio.setState({ history: { ...h, runs: [...h.runs, { id: 'r0', actor: { kind: 'agent', name: 'claude-code' }, description: 'Look around', startedAt: '2026-01-01T13:00:00Z', endedAt: null }] } })
     render(<HistoryPanel />)
     const row = screen.getAllByTestId('history-row')[0]!
-    expect(row.querySelector('.row-text')!.textContent).toBe('Agent run #3 (claude-code): Look around')
+    expect(row.querySelector('.row-text')!.textContent).toBe('Agent run #3 (Claude Code): Look around')
     expect(row.textContent).toContain('0 edits')
     expect(within(row).queryByRole('button', { name: 'Undo' })).toBeNull()
   })
