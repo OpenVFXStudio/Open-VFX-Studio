@@ -168,12 +168,22 @@ impl Spawner for FakeEngine {
                 let job: Value = serde_json::from_str(&stdin).unwrap();
                 assert!(PathBuf::from(job["out"].as_str().unwrap()).is_dir());
                 out.push_str(&say(json!({"progress": 0.3}).to_string()));
-                out.push_str(&say(json!({"result": {"kind": "captions", "segments": [
-                    {"start": 0.0, "end": 1.5, "text": "Hello there."},
-                    {"start": 1.5, "end": 3.0, "text": "  "},
-                    {"start": 3.0, "end": 4.0, "text": "Bye."}
-                ]}})
-                .to_string()));
+                if job["inputs"]["language"] == "ko" {
+                    // Two of whisper's windows: the second one's lines start before and with the first one's.
+                    out.push_str(&say(json!({"result": {"kind": "captions", "segments": [
+                        {"start": 25.0, "end": 29.0, "text": "세 번째"},
+                        {"start": 20.0, "end": 24.0, "text": "첫 번째"},
+                        {"start": 20.0, "end": 26.0, "text": "두 번째"}
+                    ]}})
+                    .to_string()));
+                } else {
+                    out.push_str(&say(json!({"result": {"kind": "captions", "segments": [
+                        {"start": 0.0, "end": 1.5, "text": "Hello there."},
+                        {"start": 1.5, "end": 3.0, "text": "  "},
+                        {"start": 3.0, "end": 4.0, "text": "Bye."}
+                    ]}})
+                    .to_string()));
+                }
                 0
             } else {
                 1
@@ -900,6 +910,31 @@ fn vfx_recipes_ship_and_load() {
         assert!(ovs_core::models::recipe::is_commit(rev), "{id}: {rev}");
         assert_eq!(r.revision.as_deref(), Some(rev), "{id}");
     }
+}
+
+/// Speech longer than whisper's 30 s window: lines out of order or starting together failed the whole job
+/// ("overlaps"). All of them land.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_out_of_order_or_starting_together_all_land() {
+    let s = setup().await;
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    job_done(&s.core, job["id"].as_str().unwrap()).await;
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "ko"}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["result"]["captions"], 3, "{done}");
 }
 
 /// Live check (2026-12-07): captions for a clip whose time already had captions failed ("overlaps"). They go on

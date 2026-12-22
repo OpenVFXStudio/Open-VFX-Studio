@@ -1079,6 +1079,51 @@ async fn encode(
     })
 }
 
+/// The caption items to add for a model's segments (seconds, `offset_sec` later on the timeline): start, duration
+/// (frames) and text, in order, none over another. A model may give them out of order, starting together or without
+/// a length (whisper hears long audio in windows): every line is kept, and a line another cuts short stays long enough
+/// to read, the next one starting that much later. Only what was said before the timeline begins has no place on it.
+fn caption_lines(segments: &Value, offset_sec: f64, fps: f64) -> Vec<(i64, i64, String)> {
+    let frames = |sec: f64| (sec * fps).round() as i64;
+    // Start and end, in frames.
+    let mut said: Vec<(i64, i64, &str)> = Vec::new();
+    for s in segments.as_array().into_iter().flatten() {
+        let text = s["text"].as_str().unwrap_or("").trim();
+        let (Some(a), Some(b)) = (s["start"].as_f64(), s["end"].as_f64()) else {
+            continue;
+        };
+        let (start, end) = (frames(a + offset_sec), frames(b.max(a) + offset_sec));
+        if text.is_empty() || end < 0 || (end == 0 && start < 0) {
+            continue;
+        }
+        said.push((start.max(0), end, text));
+    }
+    said.sort_by_key(|(start, end, _)| (*start, *end));
+    let mut placed: Vec<(i64, i64, &str)> = Vec::new();
+    // How long the last placed line has to stay.
+    let mut stay = 0;
+    for (mut start, end, text) in said {
+        if let Some(last) = placed.last_mut()
+            && start < last.1
+        {
+            start = start.max(last.0 + stay);
+            last.1 = start;
+        }
+        // Twenty letters a second, at least half a second; but most of a shorter line's own time is enough.
+        let read = frames((text.chars().count() as f64 / 20.0).clamp(0.5, 2.0));
+        stay = match end - start {
+            own if own > 0 => read.min(own * 3 / 4),
+            _ => read,
+        }
+        .max(1);
+        placed.push((start, end.max(start + stay), text));
+    }
+    placed
+        .into_iter()
+        .map(|(start, end, text)| (start, end - start, text.to_string()))
+        .collect()
+}
+
 /// Caption items for the segments, on the first caption track (a new one when there is none), lined up with the
 /// first clip of the source asset on the main sequence (else from 0).
 fn place_captions(
@@ -1107,28 +1152,7 @@ fn place_captions(
         })
         .map(|i| (i["start"].as_f64().unwrap_or(0.0) - i["in"].as_f64().unwrap_or(0.0)) / fps)
         .unwrap_or(0.0);
-    // The caption items to add, in frames.
-    let mut wanted: Vec<(i64, i64, String)> = Vec::new();
-    for s in segments.as_array().into_iter().flatten() {
-        let text = s["text"].as_str().unwrap_or("").trim();
-        let (Some(a), Some(b)) = (s["start"].as_f64(), s["end"].as_f64()) else {
-            continue;
-        };
-        if text.is_empty() || b <= a {
-            continue;
-        }
-        let start = ((a + offset_sec) * fps).round().max(0.0) as i64;
-        let duration = (((b - a) * fps).round() as i64).max(1);
-        wanted.push((start, duration, text.to_string()));
-    }
-    // Back-to-back lines rounded to frames may touch: each ends where the next starts at the latest.
-    for i in 1..wanted.len() {
-        let next = wanted[i].0;
-        let (s0, d0, _) = &mut wanted[i - 1];
-        if *s0 + *d0 > next {
-            *d0 = (next - *s0).max(1);
-        }
-    }
+    let wanted = caption_lines(segments, offset_sec, fps);
     // The first caption track where every line fits between what is already there, else a new one.
     let free = |t: &Value| {
         let items = t["items"].as_array().cloned().unwrap_or_default();
@@ -1181,4 +1205,92 @@ fn place_captions(
     )
     .map_err(|e| JobError::failed(e.message))?;
     Ok(json!({ "captions": n, "track": track }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::caption_lines;
+    use serde_json::{Value, json};
+
+    /// The lines of `(start, end, text)` segments at 30 fps, checked: in order, each at least a frame, none over
+    /// another.
+    fn lines(offset: f64, segments: &[(f64, f64, &str)]) -> Vec<(i64, i64, String)> {
+        let v: Vec<Value> = segments
+            .iter()
+            .map(|(a, b, t)| json!({"start": a, "end": b, "text": t}))
+            .collect();
+        let got = caption_lines(&json!(v), offset, 30.0);
+        assert!(got.iter().all(|(s, d, _)| *s >= 0 && *d >= 1), "{got:?}");
+        assert!(got.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0), "{got:?}");
+        got
+    }
+
+    fn texts(l: &[(i64, i64, String)]) -> Vec<&str> {
+        l.iter().map(|(_, _, t)| t.as_str()).collect()
+    }
+
+    #[test]
+    fn lines_that_touch_after_rounding_end_where_the_next_starts() {
+        let l = lines(0.0, &[(0.0, 1.0, "One"), (0.97, 2.0, "Two")]);
+        assert_eq!(l, [(0, 29, "One".to_string()), (29, 31, "Two".to_string())]);
+    }
+
+    /// Whisper hears long audio in 30 s windows: a window's lines may come back out of order.
+    #[test]
+    fn lines_out_of_order_are_put_in_order() {
+        let l = lines(
+            0.0,
+            &[
+                (25.0, 29.0, "Late"),
+                (20.0, 24.0, "Early"),
+                (30.0, 31.0, "Last"),
+            ],
+        );
+        assert_eq!(texts(&l), ["Early", "Late", "Last"]);
+        assert_eq!((l[1].0, l[1].1), (750, 120));
+    }
+
+    #[test]
+    fn lines_that_start_together_are_shown_one_after_the_other_long_enough_to_read() {
+        let l = lines(
+            0.0,
+            &[
+                (10.0, 13.0, "First of them"),
+                (10.0, 14.0, "Second"),
+                (10.1, 14.0, "Third"),
+            ],
+        );
+        assert_eq!(texts(&l), ["First of them", "Second", "Third"]);
+        assert!(
+            l.iter().all(|(_, d, _)| *d >= 15),
+            "half a second each: {l:?}"
+        );
+        assert_eq!(l[0].0, 300);
+        assert_eq!(l[2].0 + l[2].1, 420, "the last ends when it was said");
+    }
+
+    #[test]
+    fn a_line_with_no_length_is_kept() {
+        let l = lines(0.0, &[(1.0, 1.0, "Hi"), (3.0, 4.0, "There")]);
+        assert_eq!(texts(&l), ["Hi", "There"]);
+        assert!(l[0].1 >= 15, "{l:?}");
+    }
+
+    /// A clip that starts at 0 with its first 10 s cut off: what was said there has no place on the timeline.
+    #[test]
+    fn lines_before_the_timeline_are_left_out_not_piled_up_at_its_start() {
+        let l = lines(
+            -10.0,
+            &[
+                (1.0, 2.0, "Cut"),
+                (3.0, 4.0, "Cut too"),
+                (9.0, 11.0, "Half"),
+                (12.0, 13.0, "Whole"),
+            ],
+        );
+        assert_eq!(
+            l,
+            [(0, 30, "Half".to_string()), (60, 30, "Whole".to_string())]
+        );
+    }
 }
