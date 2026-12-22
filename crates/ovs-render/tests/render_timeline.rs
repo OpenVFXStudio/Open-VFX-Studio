@@ -3666,47 +3666,46 @@ async fn portrait_level_video(tmp: &TempDir, fps: u32) -> String {
 }
 
 /// A letterboxed clip with a page effect is placed from its `utvideo` span frame for frame (at 30 fps; the test after it
-/// has the graph at 24 and 60 too), and also when read from inside the span by smaller chunks: a span frame is never shown twice nor skipped (Matroska's
-/// millisecond timestamps put frame 2 at 30 fps at 67 ms, after the output's 66.667 ms).
+/// has the graph at 24 and 60 too), and also when read from inside the span by smaller chunks: a span frame is never
+/// shown twice nor skipped (Matroska's millisecond timestamps put frame 2 at 30 fps at 67 ms, after the output's
+/// 66.667 ms).
 #[tokio::test(flavor = "multi_thread")]
 async fn letterboxed_effect_spans_land_on_every_frame() {
     prerequisites().await;
     effect_prerequisites();
-    {
-        let fps = 30u32;
-        let tmp = TempDir::new();
-        let video = portrait_level_video(&tmp, fps).await;
-        let (project_dir, mut state, seq_id) = vignette_project(&tmp, &video);
-        state.project.fps = f64::from(fps);
-        let a = state.project.assets.get_mut("g").unwrap();
-        a.src_fps = Some(f64::from(fps));
-        (a.width, a.height) = (Some(180.0), Some(320.0));
-        a.duration_frames = FX;
-        let items = &mut state.sequences.get_mut(&seq_id).unwrap().tracks[0].items;
-        items.retain(|i| i.id() == "fx");
-        for chunk in [1.0, 0.2] {
-            let out = tmp.0.join(format!("out {fps} {chunk}.mp4"));
-            let (r, _) = render_effects(&project_dir, &state, &seq_id, &out, chunk).await;
-            let o = r.unwrap();
-            let spans = span_pictures(&project_dir);
-            assert!(
-                spans
-                    .iter()
-                    .all(|p| p.extension().is_some_and(|e| e == "mkv")),
-                "{spans:?}"
-            );
-            let frames = frames_of(&o.out_file, "rgb24");
-            assert_eq!(frames.len(), 12, "{fps} fps");
-            let got: Vec<i64> = frames
+    let fps = 30u32;
+    let tmp = TempDir::new();
+    let video = portrait_level_video(&tmp, fps).await;
+    let (project_dir, mut state, seq_id) = vignette_project(&tmp, &video);
+    state.project.fps = f64::from(fps);
+    let a = state.project.assets.get_mut("g").unwrap();
+    a.src_fps = Some(f64::from(fps));
+    (a.width, a.height) = (Some(180.0), Some(320.0));
+    a.duration_frames = FX;
+    let items = &mut state.sequences.get_mut(&seq_id).unwrap().tracks[0].items;
+    items.retain(|i| i.id() == "fx");
+    for chunk in [1.0, 0.2] {
+        let out = tmp.0.join(format!("out {fps} {chunk}.mp4"));
+        let (r, _) = render_effects(&project_dir, &state, &seq_id, &out, chunk).await;
+        let o = r.unwrap();
+        let spans = span_pictures(&project_dir);
+        assert!(
+            spans
                 .iter()
-                .map(|f| ((block(f, 152, 82) - 10.0) / 6.0).round() as i64)
-                .collect();
-            let want: Vec<i64> = (0..12).collect();
-            assert_eq!(
-                got, want,
-                "{fps} fps, {chunk} s chunks: source frame shown at each output frame"
-            );
-        }
+                .all(|p| p.extension().is_some_and(|e| e == "mkv")),
+            "{spans:?}"
+        );
+        let frames = frames_of(&o.out_file, "rgb24");
+        assert_eq!(frames.len(), 12, "{fps} fps");
+        let got: Vec<i64> = frames
+            .iter()
+            .map(|f| ((block(f, 152, 82) - 10.0) / 6.0).round() as i64)
+            .collect();
+        let want: Vec<i64> = (0..12).collect();
+        assert_eq!(
+            got, want,
+            "{fps} fps, {chunk} s chunks: source frame shown at each output frame"
+        );
     }
 }
 
