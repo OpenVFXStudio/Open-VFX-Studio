@@ -2272,6 +2272,7 @@ export const ko: Messages = {
     heldElsewhere: '지금 다른 창에서 바꾸고 있어요. 잠시 뒤에 다시 해 보세요.',
     gone: '더 이상 없어요. 그사이에 지웠거나 옮겼을 수 있어요.',
     noProjectThere: (folder: string) => `이 폴더에는 OVS 프로젝트가 없어요: ${folder}`,
+    noFolder: (folder: string) => `이 폴더는 쓸 수 없어요: ${folder}. 다른 폴더를 골라 주세요.`,
     fileGone: (file: string) => `파일이 그 자리에 없어요: ${file}. 옮겼거나 이름을 바꿨거나 지웠을 수 있어요.`,
     fileUnreadable: (file: string) => `열 수 없는 파일이에요: ${file}. 손상됐거나 OVS가 읽지 못하는 종류일 수 있어요.`,
     lut1d: (file: string) => `1D LUT 파일이에요: ${file}. OVS는 3D LUT를 써요. 1D LUT의 효과는 커브로 만들 수 있어요.`,

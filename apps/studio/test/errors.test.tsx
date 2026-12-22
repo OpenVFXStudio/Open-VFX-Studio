@@ -38,6 +38,7 @@ const CASES: [name: string, e: unknown, en: string, ko: string][] = [
   ['a folder without a project', refused('NotFound', 'no project at C:\\work\\Intro', 404), en.errors.noProjectThere('Intro'), ko.errors.noProjectThere('Intro')],
   ['a full disk', refused('Internal', 'write project.json: There is not enough space on the disk. (os error 112)', 500), en.errors.diskFull, ko.errors.diskFull],
   ['a file in use', refused('Internal', 'The process cannot access the file (os error 32)', 500), en.errors.noAccess, ko.errors.noAccess],
+  ['a folder that cannot be made', refused('NotFound', 'the folder Q:\\내 영상 cannot be made: 지정된 경로를 찾을 수 없습니다. (os error 3)', 404), en.errors.noFolder('Q:\\내 영상'), ko.errors.noFolder('Q:\\내 영상')],
   ['a folder on a drive that is gone', refused('Internal', '지정된 경로를 찾을 수 없습니다. (os error 3)', 500), en.errors.gone, ko.errors.gone],
   ['a model to install', refused('NeedsModel', 'This needs SAM 2.1 (0.9 GB download), which is not installed yet. Install it first (install_model sam2).'), en.errors.needsModel('SAM 2.1', '0.9'), ko.errors.needsModel('SAM 2.1', '0.9')],
   ['the core does not answer', new TypeError('Failed to fetch'), en.errors.unreachable, ko.errors.unreachable],
@@ -67,6 +68,7 @@ describe('failures in plain words', () => {
     expect(rs('ovs-core/src/import.rs')).toContain('"no such file: {}"')
     expect(rs('ovs-core/src/import.rs')).toContain('"cannot read media {}: {first}"')
     expect(rs('ovs-core/src/service.rs')).toContain('"no project at {}"')
+    expect(rs('ovs-core/src/service.rs')).toContain('"the folder {} cannot be made: {e}"')
     expect(rs('ovs-core/src/service.rs')).toContain('"item {item} is locked by {} {}"')
     expect(rs('ovs-project/src/ops/engine.rs')).toContain('"track {} ({}) is locked: ')
     expect(rs('ovs-core/src/vfx/mod.rs')).toContain('"This needs {} ({:.1} GB download)')

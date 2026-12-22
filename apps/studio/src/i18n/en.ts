@@ -2431,6 +2431,7 @@ export const en = {
     heldElsewhere: 'This is being changed in another window right now. Try again in a moment.',
     gone: 'This is not there any more: it was removed or moved meanwhile.',
     noProjectThere: (folder: string) => `There is no OVS project in this folder: ${folder}`,
+    noFolder: (folder: string) => `This folder cannot be used: ${folder}. Choose another one.`,
     fileGone: (file: string) => `The file is not there any more: ${file}. It may have been moved, renamed or deleted.`,
     fileUnreadable: (file: string) => `OVS cannot open this file: ${file}. It may be damaged, or a kind OVS does not read.`,
     lut1d: (file: string) => `${file} is a 1D LUT. OVS uses 3D LUTs; the curves do what a 1D one does.`,

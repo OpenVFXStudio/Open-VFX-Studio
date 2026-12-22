@@ -36,6 +36,8 @@ export function known({ code, message }: Refused, m: Messages): string | null {
   const w = m.errors
   // What the disk said, whatever the code.
   if (DISK_FULL.test(message)) return w.diskFull
+  const folder = /^the folder (.+) cannot be made: /.exec(message)
+  if (folder) return w.noFolder(folder[1]!)
   if (NO_ACCESS.test(message)) return w.noAccess
   if (NOT_THERE.test(message)) return w.gone
   if (code === 'Locked') {
