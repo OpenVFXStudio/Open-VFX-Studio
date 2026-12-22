@@ -24,7 +24,7 @@ export const cutsJa: typeof cutsEn = {
   length: '長さ',
   seconds: '秒',
   place: '位置',
-  align: { end: '編集点の前', center: '編集点の中央', start: '編集点の後' },
+  align: { end: '前', center: '中央', start: '後' },
   sound: '音声もクロスフェード',
   fadeIn: 'フェードイン',
   fadeOut: 'フェードアウト',

@@ -96,6 +96,8 @@ export function RecoveryNotice() {
     ])
   }
   const report = r.crashes[0]
+  // One main button: the exports go on; without any, the recording is put in, when there is one.
+  const oneRecording = r.renders.length === 0 && r.recordings.length === 1
 
   return (
     <Leave>
@@ -195,7 +197,7 @@ export function RecoveryNotice() {
                 <span>{m.recovery.recordingStopped(startedWhen(x.startedAt))}</span>
                 <button
                   type="button"
-                  className="primary"
+                  className={oneRecording ? 'primary' : undefined}
                   disabled={working.includes(x.id)}
                   onClick={() => void act(() => api.post(recordingPath(x.id, 'place'), placeOn()), withoutRecording(x.id), x.id)}
                 >

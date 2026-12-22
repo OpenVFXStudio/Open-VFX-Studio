@@ -6,7 +6,7 @@ import type { Messages } from './i18n'
 import { formats } from './i18n/format'
 
 /** A refusal with the core's code, whatever brought it (an op batch, a request, the recorder). */
-export type Refused = { code: string; message: string; name?: string; needGb?: number; freeGb?: number; python?: boolean }
+export type Refused = { code: string; message: string; name?: string; needGb?: number; freeGb?: number; python?: boolean; missing?: unknown }
 
 /** An error whose message is already a sentence for the person. */
 export class Said extends Error {}
@@ -82,6 +82,8 @@ export function known(r: Refused, m: Messages): string | null {
     const model = /^This needs (.+?) \(([\d.]+) GB download\)/.exec(message)
     if (model) return w.needsModel(model[1]!, formats().gb(Number(model[2]), 2))
   }
+  // A pipeline's, a technique's or a recipe's code: nothing can be installed for it.
+  if (code === 'PipelineImports' && Array.isArray(r.missing)) return w.noPackage(formats().list(r.missing.map(String)))
   return Object.hasOwn(w.code, code) ? w.code[code as keyof typeof w.code] : null
 }
 

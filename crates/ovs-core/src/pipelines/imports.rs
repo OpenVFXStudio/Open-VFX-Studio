@@ -1,7 +1,8 @@
 //! Whether a pipeline's code can import what it imports, asked of the engine's own Python before the run waits in the
 //! queue (`python -m ovs_engine imports`, `engine/ovs_engine/imports.py`): a run that cannot start says so at once, not
-//! behind an hour of other work. Nothing of the code runs. When the question cannot be asked (no environment yet, a
-//! slow disk), the run goes ahead and its own error names the line.
+//! behind an hour of other work. Asked whoever starts it: a pipeline, a technique, Make again, a step of a chain. Nothing
+//! of the code runs. When the question cannot be asked (no environment yet, a slow disk), the run goes ahead and its own
+//! error names the line.
 use std::time::Duration;
 
 use axum::http::StatusCode;

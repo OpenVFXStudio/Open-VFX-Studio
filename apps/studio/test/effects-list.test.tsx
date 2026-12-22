@@ -317,7 +317,7 @@ describe('Effects list', () => {
   it('switching off sends on: false', () => {
     patchItem('clipB', { effects: [SHAKE, FLASH] })
     render(<PropertiesPanel />)
-    const on = screen.getByRole('checkbox', { name: 'Shake on' }) as HTMLInputElement
+    const on = screen.getByRole('switch', { name: 'Shake on' }) as HTMLInputElement
     expect(on.checked).toBe(true)
     fireEvent.click(on)
     expect(calls).toEqual([])
@@ -407,7 +407,7 @@ describe('Effects list', () => {
     render(<PropertiesPanel />)
     const list = effects()
     expect((within(list).getByRole('button', { name: 'Add effect' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((within(list).getByRole('checkbox') as HTMLInputElement).disabled).toBe(true)
+    expect((within(list).getByRole('switch') as HTMLInputElement).disabled).toBe(true)
     expect((within(list).getByRole('button', { name: 'Remove effect: Shake' }) as HTMLButtonElement).disabled).toBe(true)
     expect((within(list).getByRole('button', { name: /^Move Shake/ }) as HTMLButtonElement).disabled).toBe(true)
     expect((within(list).getByRole('button', { name: 'Move here' }) as HTMLButtonElement).disabled).toBe(true)
@@ -457,7 +457,7 @@ describe('Page effects in the list', () => {
     expect(applied).toHaveLength(1)
     expect(lastOp().patch.effects).toEqual([PAGE, SHAKE])
     // A page row switches and removes like a preset's.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Ripple on' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Ripple on' }))
     expect(lastOp().patch.effects).toEqual([SHAKE, { ...PAGE, on: false }])
     fireEvent.click(screen.getByRole('button', { name: 'Remove effect: Ripple' }))
     expect(lastOp().patch.effects).toEqual([SHAKE])
@@ -591,7 +591,7 @@ describe('Page effects in the list', () => {
     fireEvent.keyDown(m, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'More for Vignette' })).toBeNull())
     expect(document.activeElement).toBe(grip)
-    fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Vignette on' }), { key: 'ContextMenu' })
+    fireEvent.keyDown(screen.getByRole('switch', { name: 'Vignette on' }), { key: 'ContextMenu' })
     m = screen.getByRole('menu', { name: 'More for Vignette' })
     fireEvent.keyDown(m, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'More for Vignette' })).toBeNull())

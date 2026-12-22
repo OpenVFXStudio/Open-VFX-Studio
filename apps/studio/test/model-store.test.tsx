@@ -150,14 +150,14 @@ describe('Model library', () => {
     expect(within(old).getByText('Published 13 months ago')).toBeTruthy()
     expect(within(old).getByText('1 like')).toBeTruthy()
 
-    const sort = screen.getByRole('combobox', { name: 'Sort' }) as HTMLSelectElement
-    expect(sort.value).toBe('downloads')
+    const sort = within(screen.getByRole('radiogroup', { name: 'Sort' }))
+    expect((sort.getByRole('radio', { name: 'Most downloaded' }) as HTMLInputElement).checked).toBe(true)
     expect(storeUrls().at(-1)).not.toContain('sort=')
-    fireEvent.change(sort, { target: { value: 'newest' } })
+    fireEvent.click(sort.getByRole('radio', { name: 'Newest' }))
     await waitFor(() => expect(storeUrls().at(-1)).toContain('sort=newest'))
-    fireEvent.change(sort, { target: { value: 'trending' } })
+    fireEvent.click(sort.getByRole('radio', { name: 'Trending' }))
     await waitFor(() => expect(storeUrls().at(-1)).toContain('sort=trending'))
-    expect([...sort.options].map((o) => o.textContent)).toEqual(['Most downloaded', 'Trending', 'Newest'])
+    expect(sort.getAllByRole('radio').map((o) => o.parentElement!.textContent)).toEqual(['Most downloaded', 'Trending', 'Newest'])
   })
 
   it('filters ask the core: runs on this PC, commercial use, verified only; sections pick the source', async () => {
@@ -182,7 +182,8 @@ describe('Model library', () => {
             ],
           }
         : { system: SYSTEM, cards: [] }
-    render(<ModelStore onClose={() => {}} />)
+    const closed = vi.fn()
+    render(<ModelStore onClose={closed} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search models' }), { target: { value: 'background' } })
     const c = (await screen.findByText('BiRefNet')).closest('[data-testid=store-card]') as HTMLElement
@@ -195,7 +196,20 @@ describe('Model library', () => {
     const confirm = screen.getByRole('alertdialog')
     expect(confirm.textContent).toContain('ZhengPeng7/BiRefNet')
     expect(calls.some((x) => x.url === '/api/models/hf/install')).toBe(false)
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Install anyway' }))
+    // It has its own backdrop: a press beside it, or Escape, closes only it.
+    expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: 'Cancel' }))
+    const behind = confirm.parentElement!
+    expect(behind.className).toBe('dialog-backdrop')
+    fireEvent.pointerDown(behind)
+    fireEvent.click(behind)
+    expect(closed).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })
+    expect(closed).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Install anyway' }))
     await waitFor(() =>
       expect(calls.find((x) => x.url === '/api/models/hf/install')?.body).toEqual({ repo: 'ZhengPeng7/BiRefNet', allowCode: true, actor: { kind: 'human', name: 'user' } }),
     )
@@ -288,6 +302,9 @@ describe('Model library', () => {
     expect(music.textContent).not.toContain('OVS verified')
     const voice = cards.find((c) => c.textContent?.includes('Voice model'))!
     expect(voice.textContent).toContain('Not working yet')
+    expect(voice.textContent).toContain('Last try: This job failed.')
+    expect(voice.textContent).not.toContain('boom')
+    fireEvent.click(within(voice).getAllByRole('button', { name: 'Details' })[0]!)
     expect(voice.textContent).toContain('boom: no module named scipy')
     expect(within(voice).queryByRole('button', { name: 'Install' })).toBeNull()
     fireEvent.click(within(voice).getByRole('button', { name: 'Remove' }))
@@ -663,7 +680,8 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [card({ id: 'hf--acme--flux', name: 'flux', source: 'huggingface', repo: 'acme/flux', trialError: 'CUDA out of memory', verdict: verdict('ready') })] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    expect(c.textContent).toContain('Its first try on this PC failed: CUDA out of memory')
+    expect(c.textContent).toContain('Its first try on this PC failed. The graphics card ran out of memory.')
+    expect(c.textContent).not.toContain('CUDA')
   })
 
   it('the_hugging_face_section_explains_first', async () => {

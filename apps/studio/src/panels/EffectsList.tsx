@@ -368,7 +368,7 @@ export function EffectsList(p: EffectsListProps) {
                     </svg>
                   </button>
                   <h4 className="fx-name">{name}</h4>
-                  <input type="checkbox" aria-label={m.on(name)} title={m.on(name)} checked={fx.on} disabled={p.held} onChange={() => write(p.item, list.map((x) => (x.id === fx.id ? { ...x, on: !x.on } : x)))} />
+                  <input type="checkbox" role="switch" aria-label={m.on(name)} title={m.on(name)} checked={fx.on} disabled={p.held} onChange={() => write(p.item, list.map((x) => (x.id === fx.id ? { ...x, on: !x.on } : x)))} />
                   {page && (
                     // Its menu: Keep for every project (it changes no clip, so it does not wait for an agent).
                     <button

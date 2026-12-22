@@ -4,6 +4,7 @@
 import { useMemo } from 'react'
 import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
+import { AgentWorkBar } from '../panels/AgentWorkBar'
 import { useStudio } from '../store'
 import { command, tooltip, type CommandId } from './commands'
 import { TimelinePanelButtons } from '../workspace/TimelinePanels'
@@ -46,6 +47,7 @@ const GROUPS: readonly (readonly CommandId[])[] = [['select', 'blade', 'ripple',
 export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'view' | 'size' | 'zoomTo'>; tracks: readonly Track[]; fps: number; /** The pointer let go of the zoom: the keys are the timeline's again. */ onDone(): void }) {
   const m = useT()
   const tool = useStudio((s) => s.tool)
+  const agent = useStudio((s) => s.agentWork.editing.length > 0 || !!s.agentWork.stopped)
   const fitted = useMemo(() => fitFramesPerPx(tracks, fps, tv.size.w), [tracks, fps, tv.size.w])
   const part = zoomPart(tv.view.framesPerPx, fitted)
   return (
@@ -57,7 +59,11 @@ export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'v
           ))}
         </div>
       ))}
-      <span className="tl-hint">{m.timeline.hint[tool]}</span>
+      {/* While an agent works it says so in the hint's place: nothing in the bar or under it moves. */}
+      <div className="tl-middle">
+        {!agent && <span className="tl-hint">{m.timeline.hint[tool]}</span>}
+        <AgentWorkBar />
+      </div>
       <TimelinePanelButtons />
       <div className="tl-tools">
         <Tool id="fit" />

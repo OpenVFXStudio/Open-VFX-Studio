@@ -202,7 +202,8 @@ async fn save(State(app): State<AppState>, Body(b): Body) -> J {
     Ok(Json(l))
 }
 
-/// Runs a technique with a form's inputs ([`r#use::prepare`]) and queues its pipeline job.
+/// Runs a technique with a form's inputs ([`r#use::prepare`]) and queues its pipeline job, once the engine's Python has
+/// what the code imports (it may have come from another PC): 400 `PipelineImports {missing}`, as for a pipeline.
 async fn run(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     only(&b, &["inputs", "withoutMissing", "actor", "runId"])?;
@@ -220,6 +221,7 @@ async fn run(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body)
     };
     app.svc.check_stopped(&ask.actor)?;
     let (req, info) = r#use::prepare(&app.models, &app.svc, ask)?;
+    crate::pipelines::imports::check(&app.models, &req).await?;
     let mut out = json!(crate::pipelines::run::start(
         app.models.clone(),
         app.svc.clone(),

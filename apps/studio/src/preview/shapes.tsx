@@ -1,5 +1,5 @@
 // A layer's drawn masks in the preview: an SVG mask on the layer's box, white where the picture is kept. The render
-// draws the same shapes itself (ovs-render compose/shapes.rs); crates/ovs-render/tests/shapes_parity.rs puts this very
+// draws the same shapes itself (ovs-render compose/shapes.rs); crates/ovs-render/tests/cut_parity.rs puts this very
 // markup in a browser and compares the two.
 import { useId, type CSSProperties, type ReactNode } from 'react'
 import type { ShapeAt } from '@ovs/project/values'

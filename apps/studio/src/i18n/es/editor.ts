@@ -180,7 +180,6 @@ export const editorEs = {
     check: 'Comprobar',
     invalidSignIn: 'Hugging Face ya no acepta este inicio de sesión.',
     invalidToken: 'Hugging Face ya no acepta este token.',
-    signInAgain: 'Iniciar sesión',
     pasteNewToken: 'Reemplazar token',
     signInFailed: 'No se pudo iniciar sesión. Inténtalo de nuevo.',
     signInErrors: {
@@ -523,7 +522,6 @@ export const editorEs = {
     done: 'Se añadió a Medios.',
     doneCaptions: (n) => `Se ${f.count(n, { one: 'añadió', other: 'añadieron' })} ${q(n, 'subtítulo', 'subtítulos')} a la línea de tiempo.`,
     keptInProject: (name) => `Se creó para el proyecto ${name}, que no está abierto: se añadirá a sus medios cuando lo abras.`,
-    failed: 'No funcionó:',
     empty: 'No se encontraron modelos.',
     noneInstalled: 'Aún no hay modelos.',
     why: {
@@ -614,7 +612,6 @@ export const editorEs = {
     loadFailed: 'No se pudo leer el mapa.',
     busy: 'Este mapa se está cambiando. Inténtalo de nuevo cuando termine.',
     saving: 'Dibujando el nuevo mapa…',
-    failed: 'No funcionó:',
     changed: 'Este mapa cambió mientras tanto.',
     loadNew: 'Cargar',
     discard: '¿Descartar tus cambios en la pose?',

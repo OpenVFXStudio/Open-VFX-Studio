@@ -449,7 +449,6 @@ export const agent: Agent = {
       'vfx-remove': (x) => `Objekt entfernen: ${x}`,
       'vfx-find': (x) => `Suchen: ${x}`,
       'vfx-preview': (x) => `Maskenvorschau: ${x}`,
-      install: (x) => `Herunterladen: ${x}`,
       chain: (x) => `Schrittfolge: ${x}`,
       'export-otio': (x) => `OTIO exportieren: ${x}`,
       steady: (x) => `Stabilisieren: ${x}`,

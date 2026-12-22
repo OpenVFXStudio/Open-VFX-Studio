@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { framesPast, transportClock } from '../src/preview/player'
 import { usePreviewPrefs } from '../src/preview/prefs'
@@ -171,6 +171,8 @@ describe('Preview', () => {
       expect(b.textContent).toBe('')
       expect(b.title.startsWith(b.getAttribute('aria-label')!)).toBe(true)
     }
+    const tip = (name: string) => within(group).getByRole('button', { name }).title
+    expect([tip('Previous frame'), tip('Play'), tip('Next frame')]).toEqual(['Previous frame (←)', 'Play (Space)', 'Next frame (→)'])
   })
 
   it('arrow keys step a frame, space toggles play, K pauses', async () => {

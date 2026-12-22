@@ -16,10 +16,7 @@ const LOG: usize = 15;
 /// The jobs worth a record: what makes something for the project. Not the previews' small ones, nor what is the
 /// computer's (installs), nor what only answers a question.
 pub fn kept(kind: &str) -> bool {
-    let makes = !matches!(
-        fate(kind),
-        None | Some(Fate::FilesKept | Fate::StartsOver | Fate::ByItself)
-    );
+    let makes = !matches!(fate(kind), None | Some(Fate::FilesKept | Fate::StartsOver));
     makes && kind != "loudness"
 }
 

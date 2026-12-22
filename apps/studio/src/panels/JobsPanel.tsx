@@ -42,6 +42,9 @@ const timeLeft = (j: Job, m: Messages): string | null => {
   return c?.guess ? m.jobs.about(eta) : fmtEta(eta, m)
 }
 
+/** "40% · 42s left". */
+export const howFar = (j: Job, m: Messages): string => [formats().percent(j.progress * 100), timeLeft(j, m)].filter(Boolean).join(' · ')
+
 const post = async (j: Job, what: 'cancel' | 'move', body?: unknown): Promise<void> => {
   try {
     await api.post(`/api/jobs/${encodeURIComponent(j.id)}/${what}`, body)
@@ -176,7 +179,7 @@ export function JobsPanel() {
             {now.map((j) => (
               <Row key={j.id} job={j} acts={<Cancel job={j} />}>
                 <progress value={j.progress} max={1} aria-label={jobLine(j, m)} />
-                <Notes of={[formats().percent(j.progress * 100), timeLeft(j, m), askedBy(j, m)]} />
+                <Notes of={[howFar(j, m), askedBy(j, m)]} />
                 <Steps job={j} jobs={jobs} />
               </Row>
             ))}

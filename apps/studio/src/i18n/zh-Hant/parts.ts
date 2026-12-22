@@ -226,7 +226,7 @@ export const cuts: typeof cutsEn = {
   length: '長度',
   seconds: '秒',
   place: '位置',
-  align: { end: '剪接點之前', center: '剪接點中央', start: '剪接點之後' },
+  align: { end: '之前', center: '置中', start: '之後' },
   sound: '聲音也交叉淡化',
   fadeIn: '淡入',
   fadeOut: '淡出',
@@ -296,7 +296,6 @@ export const project: typeof projectEn = {
   apply: '套用',
   range: '請輸入 16 到 8192 的整數。',
   frameRate: '影格速率',
-  fps: (n) => `${n} fps`,
   rateFixed: '只有時間軸是空的時候才能變更。',
 }
 

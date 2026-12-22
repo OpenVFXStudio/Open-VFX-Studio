@@ -20,7 +20,7 @@ uniform float uContrast;
 uniform float uSaturation;
 uniform float uTemperature;
 uniform float uVibrance;
-// Up to four washes (flashes) in effect order: colour 0..1 and amount 0..1.
+// Four washes (flashes) in effect order: colour 0..1 and amount 0..1. More at once come as four (GradedMedia.tsx).
 uniform vec3 uWashColor[4];
 uniform float uWashAmount[4];
 uniform int uWashes;

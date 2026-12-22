@@ -13,6 +13,7 @@ import { ChatPanel } from './ChatPanel'
 import { ConversationList } from './ConversationList'
 import { dialogOpen } from '../ui/dialogKeys'
 import { Leave } from '../ui/Leave'
+import { lessMotion } from '../ui/motion'
 import { ORB, useOrb } from '../workspace/orbRoom'
 
 /** Where the dock sits: its distance from the window's right and bottom edges. */
@@ -331,7 +332,7 @@ export function AgentDock() {
           useStudio.getState().toggleAgent()
         }}
       >
-        {working ? <video src={loop} autoPlay loop muted playsInline disablePictureInPicture /> : <img src={mark} alt="" draggable={false} />}
+        {working && !lessMotion() ? <video src={loop} autoPlay loop muted playsInline disablePictureInPicture /> : <img src={mark} alt="" draggable={false} />}
       </button>
     </div>
   )

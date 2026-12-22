@@ -245,7 +245,6 @@ describe('JobsPanel', () => {
         { id: 'j2', kind: 'install-model', label: 'Install LaMa (0.2 GB)', subject: 'LaMa', state: 'running', progress: 0.3, etaSec: null, error: null, result: null, log: [] },
         { id: 'j3', kind: 'render', label: 'Render Main (youtube) → out.mp4', state: 'running', progress: 0.1, etaSec: null, error: null, result: null, log: [] },
         { id: 'j4', kind: 'install-scene-package', label: 'Install three@latest', subject: 'three@latest', state: 'running', progress: 0, etaSec: null, error: null, result: null, log: [] },
-        { id: 'j5', kind: 'install', label: 'Download ffmpeg', subject: 'ffmpeg', state: 'running', progress: 0, etaSec: null, error: null, result: null, log: [] },
         { id: 'j6', kind: 'chain', label: 'Chain: Title behind me', subject: 'Title behind me', state: 'running', progress: 0, etaSec: null, error: null, result: null, log: [] },
         { id: 'j7', kind: 'export-otio', label: 'Export Main → cut.otio', subject: 'cut.otio', state: 'running', progress: 0, etaSec: null, error: null, result: null, log: [] },
         { id: 'j8', kind: 'vfx-find', label: 'Find: logo', subject: 'logo', state: 'running', progress: 0, etaSec: null, error: null, result: null, log: [] },
@@ -257,7 +256,7 @@ describe('JobsPanel', () => {
     render(<JobsPanel />)
     const names = screen.getAllByTestId('job-row').map((r) => r.querySelector('.job-name')!.textContent)
     expect([...names].sort()).toEqual(
-      ['Render Main (youtube) → out.mp4', '설치: LaMa', '패키지 설치: three@latest', '다운로드: ffmpeg', '작업 묶음: Title behind me', 'OTIO 내보내기: cut.otio', '찾기: logo', '애드온 설치: moody', '애드온 설치: hf--o--plain'].sort(),
+      ['Render Main (youtube) → out.mp4', '설치: LaMa', '패키지 설치: three@latest', '작업 묶음: Title behind me', 'OTIO 내보내기: cut.otio', '찾기: logo', '애드온 설치: moody', '애드온 설치: hf--o--plain'].sort(),
     )
     expect(document.querySelector('.jobs-readying')!.textContent).toBe('재생 준비 중: 파일 2개')
     useStudio.setState({ lang: 'en' })

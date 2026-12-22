@@ -83,6 +83,8 @@
   --float-btn: #33383b;
   --float-btn-hi: #3f4549;
   --float-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.7);
+  /* The same in the recorder's own windows, which end 6 px beside what stands in them. */
+  --float-shadow-tight: 0 2px 6px rgba(0, 0, 0, 0.35);
   --backdrop: rgba(0, 0, 0, 0.55);
   --ink: #e3e5e4;
   --ink-2: #a4a9aa;
@@ -533,7 +535,6 @@ textarea {
 .timeline {
   overflow: hidden;
   position: relative;
-  /* The agent-at-work strip sits above the timeline, never over it. */
   display: flex;
   flex-direction: column;
 }
@@ -601,10 +602,18 @@ textarea {
   outline-offset: -2px;
 }
 /* What the tool in hand does: the first thing to give way where the window is narrow. */
+.tl-middle {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  margin: 5px 14px;
+  display: flex;
+  align-items: center;
+}
 .tl-hint {
   flex: 1;
   min-width: 0;
-  margin: 0 14px;
   overflow: hidden;
   text-align: right;
   text-overflow: ellipsis;
@@ -619,6 +628,18 @@ textarea {
 @container (max-width: 700px) {
   .tl-hint {
     visibility: hidden;
+  }
+  /* No room for the words (they are on hover): Stop alone, over the end of the editing tools, which wait meanwhile. */
+  .tl-middle {
+    margin-inline: 0;
+  }
+  .agent-bar {
+    left: auto;
+    padding-left: 6px;
+    background: var(--tl-header);
+  }
+  .agent-bar-text {
+    display: none;
   }
   .tl-zoom {
     width: 70px;
@@ -775,7 +796,7 @@ textarea {
   outline-offset: -1px;
 }
 .tl-mark {
-  --mark-shown: color-mix(in srgb, var(--mark-color, var(--tl-mark)) var(--tl-mark-own), white);
+  --mark-shown: color-mix(in srgb, var(--mark-color, var(--tl-mark)) var(--tl-mark-own), var(--mark));
   position: absolute;
   top: 0;
   left: -8px;
@@ -887,7 +908,7 @@ textarea {
   position: relative;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--r-small);
   background: var(--mark-color, var(--tl-mark));
 }
 
@@ -1549,7 +1570,7 @@ button.danger:hover:not(:disabled) {
 }
 .media-thumb.kind-image,
 .media-thumb.kind-video {
-  background-image: linear-gradient(135deg, var(--g3), var(--g4));
+  background-color: var(--g3);
 }
 /* A picture shown whole in the box, cropped to fill it. */
 .media-thumb.is-picture {
@@ -2351,6 +2372,7 @@ button.danger:hover:not(:disabled) {
   color: var(--ok);
 }
 .store-status.is-installable,
+.store-status.is-connect-ready,
 .store-status.is-slow {
   color: var(--ink);
 }
@@ -2394,20 +2416,6 @@ button.danger:hover:not(:disabled) {
 }
 .dialog .store-actions button {
   margin: 0;
-}
-.store-confirm {
-  position: absolute;
-  inset: auto 16px 16px auto;
-  width: min(440px, calc(100% - 32px));
-  padding: 14px 16px;
-}
-.store-confirm h3 {
-  margin: 0 0 6px;
-  font-size: var(--fs-title);
-}
-.store-confirm p {
-  color: var(--ink-2);
-  margin-bottom: 10px;
 }
 .gen-top {
   display: flex;
@@ -2471,15 +2479,15 @@ button.danger:hover:not(:disabled) {
 .blur-rect {
   position: absolute;
   cursor: move;
-  outline: 1.5px dashed rgba(255, 255, 255, 0.95);
-  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65), inset 0 0 0 1.5px rgba(0, 0, 0, 0.65);
+  outline: 1.5px dashed var(--mark);
+  box-shadow: 0 0 0 1.5px var(--mark-edge), inset 0 0 0 1.5px var(--mark-edge);
 }
 .blur-handle {
   position: absolute;
   width: 10px;
   height: 10px;
-  background: rgba(255, 255, 255, 0.95);
-  border: 1.5px solid rgba(0, 0, 0, 0.75);
+  background: var(--mark);
+  border: 1.5px solid var(--mark-edge);
   border-radius: var(--r-small);
 }
 .blur-handle.nw {
@@ -3193,26 +3201,29 @@ button.danger:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* Agents at work (spec: agent chains): a strip over the timeline, in the tally colour, with Stop. Not a dialog. */
+/* Agents at work (spec: agent chains): in the timeline's bar where the hint is, in the tally colour, with Stop. */
 .agent-bar {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px 6px 12px;
+  padding: 0 2px 0 12px;
   color: var(--ink);
 }
+/* One line; the whole text is on hover. */
 .agent-bar-text {
   flex: 1;
   min-width: 0;
-  /* Up to two lines (a long run description wraps instead of being cut); the whole text is on hover. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .agent-bar button {
   flex: none;
+  min-height: 0;
+  height: 28px;
+  padding-block: 0;
 }
 .agent-bar.agent-bar-stopped {
   box-shadow: inset 3px 0 0 var(--cue);
@@ -3412,10 +3423,6 @@ button.danger:hover:not(:disabled) {
 
 /* Hugging Face cards (stage 2b): how a model connects, in the signal colours (the agent is amber), its versions, and
    the explainer at the top of the Hugging Face section. */
-.store-status.is-connect-ready,
-.store-label.is-ready {
-  color: var(--ok);
-}
 .store-status.is-connect-agent,
 .store-label.is-agent {
   color: var(--tally);
@@ -3648,10 +3655,6 @@ button,
 .mask-badge {
   animation: ovs-fade var(--dur-fast) var(--ease-out);
 }
-.store-confirm {
-  animation: ovs-grow var(--dur-base) var(--ease-out);
-  transform-origin: bottom right;
-}
 /* The review tools unfold sideways: the tools that come back fade in beside the one kept. */
 /* Folding the review tools slides the others shut (and open again), so the toolbar's width moves, never snaps. */
 .review-tools > button:not(.tools-fold) {
@@ -3766,7 +3769,7 @@ details[open]::details-content {
 }
 :where(.skeleton-tile) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--skel-w, 160px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 8px;
 }
 .skel,
@@ -3936,7 +3939,6 @@ body,
 .menu,
 .toast,
 .recovery,
-.store-confirm,
 .comment-form,
 .subject-bar,
 .control-bar,
@@ -4334,20 +4336,19 @@ input[type='range']:disabled {
   border-radius: var(--r-card);
   background: var(--raised);
 }
+/* An agent's offer waits for an answer. */
 .vfx-offer {
-  box-shadow: inset 3px 0 0 var(--cue);
+  box-shadow: inset 3px 0 0 var(--tally);
 }
 /* A notice's edge says what it is: red for a crash, amber for a question. */
 .recovery {
   box-shadow: inset 3px 0 0 var(--cue), var(--float-shadow);
 }
-.recovery.ask,
-.store-confirm {
+.recovery.ask {
   box-shadow: inset 3px 0 0 var(--tally), var(--float-shadow);
 }
-/* Agents at work: a strip over the timeline. */
+/* Agents at work: the mark at its start. */
 .agent-bar {
-  background: var(--head);
   box-shadow: inset 3px 0 0 var(--tally);
 }
 .comments .row:hover {
@@ -4384,6 +4385,7 @@ input[type='range']:disabled {
   width: 152px;
   height: 152px;
   margin: 0 0 28px;
+  /* The icon's own shape. */
   border-radius: 19%;
   overflow: hidden;
   animation: ovs-rise var(--dur-base) var(--ease-out) both;
@@ -5271,7 +5273,7 @@ button.quiet:hover:not(:disabled) {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: var(--r-card);
   font-size: var(--fs-head);
   font-weight: 600;
   color: var(--ink);
@@ -5343,7 +5345,7 @@ html[data-view='recorder'] #root {
 .rec-bar,
 .rec-ask {
   position: fixed;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--float-shadow-tight);
   animation: ovs-drop var(--dur-base) var(--ease-out);
 }
 .rec-bar button,
@@ -5457,7 +5459,7 @@ html[data-view='recorder'] #root {
   flex-direction: column;
   gap: 10px;
   padding: 16px 20px 14px;
-  box-shadow: inset 3px 0 0 var(--tally), 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 3px 0 0 var(--tally), var(--float-shadow-tight);
 }
 .rec-ask-title {
   display: flex;
@@ -5555,7 +5557,7 @@ html[data-view='recorder'] #root {
   aspect-ratio: 16 / 9;
   object-fit: contain;
   border-radius: var(--r-small);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--g1);
 }
 .record-source-name {
   font-size: var(--fs-small);
@@ -5845,7 +5847,7 @@ html[data-view='recorder'] #root {
   width: 12px;
   height: 12px;
   margin-right: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-tiny);
 }
 .menu-note {
   margin: 4px 0 0;

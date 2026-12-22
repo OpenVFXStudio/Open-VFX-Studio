@@ -117,7 +117,7 @@ export function AddonsBlock({
             <div key={r.id} role="group" aria-label={name} className="gen-addon">
               <div className="gen-addon-head">
                 <span className="gen-addon-name">{name}</span>
-                <button type="button" className="gen-addon-remove" aria-label={m.remove(name)} onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>
+                <button type="button" className="gen-addon-remove" aria-label={m.remove(name)} title={m.remove(name)} onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>
                   ×
                 </button>
               </div>
@@ -131,7 +131,7 @@ export function AddonsBlock({
             <div className="gen-addon-head">
               <span className="gen-addon-name">{a.name ?? a.id}</span>
               <span className="gen-addon-kind">{kindName(a.kind)}</span>
-              <button type="button" className="gen-addon-remove" aria-label={m.remove(a.name ?? a.id)} onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>
+              <button type="button" className="gen-addon-remove" aria-label={m.remove(a.name ?? a.id)} title={m.remove(a.name ?? a.id)} onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>
                 ×
               </button>
             </div>

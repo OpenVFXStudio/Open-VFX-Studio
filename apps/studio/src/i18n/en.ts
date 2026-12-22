@@ -203,7 +203,6 @@ export const en = {
     check: 'Check',
     invalidSignIn: 'Hugging Face no longer accepts this sign-in.',
     invalidToken: 'Hugging Face no longer accepts this token.',
-    signInAgain: 'Sign in again',
     pasteNewToken: 'Replace token',
     signInFailed: 'Signing in did not work. Try again.',
     signInErrors: {
@@ -548,7 +547,6 @@ export const en = {
     done: 'Added to Media.',
     doneCaptions: (n: number) => `${s(n, 'caption', 'captions')} added to the timeline.`,
     keptInProject: (name: string) => `Made for ${name}, which isn't open: it's added to ${name}'s media when you open it.`,
-    failed: 'It did not work:',
     empty: 'No models found.',
     noneInstalled: 'No models yet.',
     /** Next to a Generate button that is shut: why. */
@@ -650,7 +648,6 @@ export const en = {
     loadFailed: 'Could not read the map.',
     busy: 'This map is being changed. Try again when that is done.',
     saving: 'Drawing the new map…',
-    failed: 'It did not work:',
     /** The open map was changed from outside while the person had edits of their own. */
     changed: 'This map was changed meanwhile.',
     loadNew: 'Load',
@@ -1075,7 +1072,7 @@ export const en = {
     refreshed: (n: number) => `The verified list is up to date (${s(n, 'model', 'models')}).`,
     hfMissing: (n: number) => `${s(n, 'result', 'results')} from Hugging Face could not be read.`,
     searching: 'Searching Hugging Face…',
-    smokeFailed: (why: string) => `Its first try on this PC failed: ${why}`,
+    firstTryFailed: 'Its first try on this PC failed.',
     decoderHalf: 'Adds noise: its decoder runs in half precision. Ask your agent for float32.',
     olderRules: 'Made with older model rules. Missing:',
     updateWithAgent: 'Update',
@@ -1160,7 +1157,6 @@ export const en = {
       platform: (p: WhyParams) => `OVS does not run it on this PC's GPU yet (${p.platform}).`,
       notStandard: () => 'It is not a standard diffusers repository.',
     },
-    trialFailed: (why: string) => `Its first try on this PC failed: ${why}`,
     // What the core refuses an install or a removal with, said in the user's language (the core's own words are English).
     refused: {
       UnsupportedHere: "OVS can't run this model on this PC.",
@@ -1233,7 +1229,7 @@ export const en = {
     replaceTitle: 'Replace a file',
     whereIs: (name: string) => `Where is ${name} now? The whole path`,
     next: 'Next',
-    use: 'Use this file',
+    use: 'Use file',
     notTheSame: 'This file is not the same:',
     differs: {
       length: (was: string, now: string) => `Its length is ${now}, not ${was}.`,
@@ -1307,7 +1303,7 @@ export const en = {
       change: 'Edit prompt',
       more: 'Similar',
       title: 'Recipe',
-      back: 'Back to Media',
+      back: 'Back',
       model: 'Model',
       parts: 'Versions',
       addons: 'Add-ons',
@@ -1554,7 +1550,7 @@ export const en = {
     usedBy: (n: number) => `Used by this project · version ${n}`,
     updateTo: (n: number) => `Update to version ${n}`,
     useHere: 'Use',
-    useThisVersion: 'Use this version',
+    useThisVersion: 'Use version',
     stopUsing: 'Stop using',
     deletedPin: (name: string) => `This project used the style ${name}, which was deleted.`,
     /** The card's ⋯ button and its menu. */
@@ -2091,7 +2087,6 @@ export const en = {
       'vfx-remove': (s: string) => `Remove object: ${s}`,
       'vfx-find': (s: string) => `Find: ${s}`,
       'vfx-preview': (s: string) => `Mask preview: ${s}`,
-      install: (s: string) => `Download ${s}`,
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
       ...trackJobsEn,
@@ -2506,6 +2501,7 @@ export const en = {
     /** An npm package for a scene, asked for from Git or a web address (crates/ovs-core/src/scene_packages.cjs). */
     notFromNpm: (name: string) => `“${name}” was left out and nothing was installed: it comes from Git or a web address, not from npm, and such a package can run programs on this PC while it is installed.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} download).`,
+    noPackage: (list: string) => `The code needs a Python package that OVS does not have: ${list}. Ask your agent to write it without.`,
     diskFull: 'The disk is full. Free some space, then try again.',
     gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',

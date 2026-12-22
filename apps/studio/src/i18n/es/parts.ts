@@ -124,7 +124,7 @@ export const cutsEs: Messages['cuts'] = {
   length: 'Duración',
   seconds: 's',
   place: 'Lugar',
-  align: { end: 'Antes del corte', center: 'En el corte', start: 'Después del corte' },
+  align: { end: 'Antes', center: 'Centro', start: 'Después' },
   sound: 'Fundir también el sonido',
   fadeIn: 'Entrada',
   fadeOut: 'Salida',
@@ -164,7 +164,6 @@ export const projectEs: Messages['projectSettings'] = {
   apply: 'Aplicar',
   range: 'Números enteros de 16 a 8192.',
   frameRate: 'Fotogramas por segundo',
-  fps: (n) => `${f.num(n, 3)} fps`,
   rateFixed: 'Solo mientras la línea de tiempo está vacía.',
 }
 

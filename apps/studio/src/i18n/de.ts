@@ -86,7 +86,6 @@ export const de: Messages = {
     check: 'Prüfen',
     invalidSignIn: 'Hugging Face akzeptiert diese Anmeldung nicht mehr.',
     invalidToken: 'Hugging Face akzeptiert dieses Token nicht mehr.',
-    signInAgain: 'Neu anmelden',
     pasteNewToken: 'Token ersetzen',
     signInFailed: 'Die Anmeldung hat nicht funktioniert. Versuchen Sie es erneut.',
     signInErrors: {
@@ -182,6 +181,7 @@ export const de: Messages = {
     lutBroken: (file) => `${file} ist keine 3D-LUT, die OVS lesen kann. Vielleicht ist die Datei beschädigt.`,
     notFromNpm: (name) => `„${name}“ wurde ausgelassen, und es wurde nichts installiert: Das Paket kommt aus Git oder von einer Webadresse, nicht von npm, und solche Pakete können beim Installieren Programme auf diesem PC ausführen.`,
     needsModel: (model, gb) => `Dies braucht ein Modell, das noch nicht installiert ist: ${model} (${gb} Download).`,
+    noPackage: (list) => `Der Code braucht ein Python-Paket, das OVS nicht hat: ${list}. Bitten Sie Ihren Agenten, ihn ohne dieses Paket zu schreiben.`,
     diskFull: 'Der Datenträger ist voll. Geben Sie Speicherplatz frei und versuchen Sie es dann erneut.',
     gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden, und versuchen Sie es dann erneut.',
     noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',

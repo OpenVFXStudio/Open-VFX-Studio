@@ -64,6 +64,8 @@ const rules = parse(css)
 const everywhere = sheets.flatMap((file) => parse(text.get(file)!).map((r) => ({ ...r, file })))
 const uses = (rs: { selector: string; decls: Decl[]; file?: string }[]) => rs.flatMap((r) => r.decls.filter((d) => !d.prop.startsWith('--')).map((d) => ({ ...d, selector: r.selector, file: r.file ?? 'styles.css' })))
 const used = uses(everywhere)
+/** The orb keeps its light: it is a picture of the brand, not a part of the look (DESIGN.md §0, §1). */
+const looks = used.filter((d) => !d.selector.includes('.agent-orb'))
 const rootTokens = new Set(rules.filter((r) => r.selector === ':root').flatMap((r) => r.decls.map((d) => d.prop)))
 
 /** The colours of a theme: dark is :root's, light sets over it. */
@@ -111,7 +113,7 @@ describe('design tokens', () => {
       .filter((f) => /\.tsx?$/.test(f))
       .map((f) => readFileSync(join(src, f), 'utf8'))
       .join('\n')
-    const named = new Set([...text.values()].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]!)))
+    const named = new Set([...text.values()].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!)))
     expect([...named].filter((n) => !set.has(n) && !code.includes(`'${n}'`))).toEqual([])
   })
 
@@ -122,24 +124,22 @@ describe('design tokens', () => {
     }
   })
 
-  it('uses a type token for every font size (captions scale with the picture)', () => {
-    const bad = uses(rules).filter((d) => d.prop === 'font-size' && !/^(var\(--fs-[a-z]+\)|inherit|[\d.]+cqw|[\d.]+em)$/.test(d.value))
-    expect(bad.map((d) => `${d.selector} { ${d.value} }`)).toEqual([])
+  it('uses a type token for every font size, in every sheet (captions scale with the picture)', () => {
+    const size = /^(var\(--fs-[a-z]+\)|inherit|[\d.]+cqw|[\d.]+em)$/
+    // The recorder's clock and countdown are read from afar.
+    const afar = ['.rec-timer', '.rec-count']
+    const bad = used.filter((d) => !afar.includes(d.selector)).filter((d) => (d.prop === 'font-size' && !size.test(d.value)) || (d.prop === 'font' && d.value !== 'inherit' && !/var\(--fs-[a-z]+\)/.test(d.value)))
+    expect(bad.map((d) => `${d.file} ${d.selector} { ${d.value} }`)).toEqual([])
   })
 
-  it('uses colour tokens: no hex colours, and rgba only as black or white light and shade', () => {
-    const bad = uses(rules)
-      .filter((d) => !/mask/.test(d.prop))
-      .filter((d) => {
-        if (/#[0-9a-f]{3,8}\b/i.test(d.value)) return true
-        for (const m of d.value.matchAll(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g)) {
-          const [r, g, b] = [m[1], m[2], m[3]].map(Number)
-          const grey = (r === 0 && g === 0 && b === 0) || (r === 255 && g === 255 && b === 255)
-          if (!grey) return true
-        }
-        return false
-      })
-    expect(bad.map((d) => `${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([])
+  it('has one soft shadow for what floats; every other shadow is a line without a blur', () => {
+    const soft = (value: string) => value.split(/,(?![^(]*\))/).some((s) => !/^(none|inherit|var\(--float-shadow(-tight)?\)|(inset )?-?\d+(px)? -?\d+(px)? 0 .+)$/.test(s.trim()))
+    expect(looks.filter((d) => d.prop === 'box-shadow' && soft(d.value)).map((d) => `${d.file} ${d.selector} { ${d.value} }`)).toEqual([])
+  })
+
+  it('uses colour tokens, in every sheet: a colour that is not the look (a wheel’s hues, a sample picture) has its own on :root', () => {
+    const bad = looks.filter((d) => !/mask/.test(d.prop) && /#[0-9a-f]{3,8}\b|\b(rgb|hsl)a?\(|\b(white|black)\b/i.test(d.value))
+    expect(bad.map((d) => `${d.file} ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([])
   })
 
   it('sets each component’s corners once (no later round overrides an earlier rule for the same selector)', () => {
@@ -156,12 +156,12 @@ describe('design tokens', () => {
     expect([...seen].filter(([, n]) => n > 1).map(([k]) => k)).toEqual([])
   })
 
-  it('has no dead declarations: a later rule for exactly the same selector never sets the same property again', () => {
+  it('has no dead declarations: a later rule of a sheet for exactly the same selector never sets the same property again', () => {
     const dead: string[] = []
-    rules.forEach((r, i) => {
+    everywhere.forEach((r, i) => {
       for (const d of r.decls) {
-        const later = rules.slice(i + 1).find((r2) => r2.context === r.context && r2.selector === r.selector && r2.decls.some((d2) => d2.prop === d.prop && (d2.important || !d.important)))
-        if (later) dead.push(`${r.selector} { ${d.prop} }`)
+        const later = everywhere.slice(i + 1).find((r2) => r2.file === r.file && r2.context === r.context && r2.selector === r.selector && r2.decls.some((d2) => d2.prop === d.prop && (d2.important || !d.important)))
+        if (later) dead.push(`${r.file} ${r.selector} { ${d.prop} }`)
       }
     })
     expect(dead).toEqual([])

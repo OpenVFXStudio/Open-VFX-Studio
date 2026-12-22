@@ -1,9 +1,10 @@
 // While an agent works the user waits or presses Stop (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-chains-design.md).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AgentWorkBar } from '../src/panels/AgentWorkBar'
 import { JobsPanel } from '../src/panels/JobsPanel'
 import { useStudio, type AgentWork } from '../src/store'
+import { Toolbar } from '../src/timeline/Toolbar'
 import { buildFixture } from './fixtures'
 
 type Call = { method: string; url: string; body: any }
@@ -34,6 +35,20 @@ afterEach(() => {
 })
 
 describe('agent at work', () => {
+  it('the bar comes in the place of the timeline\'s hint, so nothing moves', () => {
+    const tv = { view: { startFrame: 0, framesPerPx: 1, scrollY: 0 }, size: { w: 800, h: 300 }, zoomTo: () => undefined }
+    const { container } = render(<Toolbar tv={tv as never} tracks={[]} fps={30} onDone={() => undefined} />)
+    const bar = screen.getByRole('toolbar')
+    const shape = () => [container.children.length, ...[...bar.children].map((c) => c.className)]
+    const before = shape()
+    expect(bar.textContent).toContain('Drag a clip')
+    act(() => useStudio.setState({ agentWork: working }))
+    expect(bar.textContent).toContain('Claude Code is editing · Cut the intro')
+    expect(bar.textContent).not.toContain('Drag a clip')
+    expect(within(bar).getByRole('button', { name: 'Stop' })).toBeTruthy()
+    expect(shape()).toEqual(before)
+  })
+
   it('shows the bar and holds the user\'s edits while an agent works', async () => {
     useStudio.setState({ agentWork: working })
     render(<AgentWorkBar />)
@@ -73,7 +88,7 @@ describe('agent at work', () => {
     }
   })
 
-  it('a long description wraps and its full text is on hover, so nothing is cut off', () => {
+  it('a long description is one line, and its full text is on hover', () => {
     const long = 'Make the intro title bigger, add a lower third with the speaker\x27s name, and fade the music out at the end'
     useStudio.setState({ agentWork: { editing: [{ ...working.editing[0]!, description: long }], stopped: null } })
     render(<AgentWorkBar />)

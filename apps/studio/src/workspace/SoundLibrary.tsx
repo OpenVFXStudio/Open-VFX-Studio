@@ -82,7 +82,7 @@ export function SoundLibrary() {
                 if (!(e.target as Element).closest('button')) addAsset(a, { at: useStudio.getState().playhead })
               }}
             >
-              <button type="button" className="icon" aria-label={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} aria-pressed={on} disabled={a.missing === true} onClick={() => (on ? stop() : void listen(a))}>
+              <button type="button" className="icon" aria-label={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} title={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} aria-pressed={on} disabled={a.missing === true} onClick={() => (on ? stop() : void listen(a))}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" className="filled">
                   <path d={on ? 'M7 7h10v10H7z' : 'M8 5.5v13l11-6.5z'} />
                 </svg>

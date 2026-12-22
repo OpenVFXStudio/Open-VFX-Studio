@@ -3,6 +3,7 @@
 // or has a newer version, the question before one nobody tried is installed, and what is to say of the list itself.
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
+import { Ask } from '../ui/Ask'
 import '../styles/collection.css'
 
 type Tried = { date: string; system: string; card: string; work: string; seconds?: number; note?: string }
@@ -65,18 +66,17 @@ export function EntryDetails({ entry }: { entry: Entry }) {
 export function UntriedAsk({ name, onInstall, onCancel }: { name: string; onInstall: () => void; onCancel: () => void }) {
   const c = useT().collection
   return (
-    <div role="alertdialog" aria-modal="true" aria-labelledby="collection-ask" className="store-confirm">
-      <h3 id="collection-ask">{c.askTitle}</h3>
+    <Ask title={c.askTitle} onClose={onCancel}>
       <p>{c.askBody(name)}</p>
-      <div className="actions">
-        <button type="button" className="primary" onClick={onInstall}>
-          {c.install}
-        </button>
+      <div className="confirm-actions">
         <button type="button" onClick={onCancel}>
           {c.cancel}
         </button>
+        <button type="button" className="primary" onClick={onInstall}>
+          {c.install}
+        </button>
       </div>
-    </div>
+    </Ask>
   )
 }
 

@@ -551,7 +551,7 @@ function drawTag(f: Frame, tag: { text: string; x: number; y: number }): void {
   const x = f.snap(Math.max(4, Math.min(opts.width - w - 4, tag.x + 14)))
   const y = f.snap(Math.max(RULER_H + 4, Math.min(opts.height - h - 4, tag.y + 18)))
   ctx.fillStyle = pal.ruler
-  rounded(ctx, x, y, w, h, 5)
+  rounded(ctx, x, y, w, h, 4)
   ctx.fill()
   ctx.strokeStyle = pal.rulerTick
   ctx.lineWidth = hair
@@ -722,7 +722,7 @@ function drawDrift(f: Frame, by: number, x: number, end: number, middle: number)
   if (end - x < w) return end
   const h = STRIP_H - 4
   ctx.fillStyle = pal.locked
-  rounded(ctx, end - w, f.snap(middle - h / 2), w, h, 3)
+  rounded(ctx, end - w, f.snap(middle - h / 2), w, h, 4)
   ctx.fill()
   ctx.fillStyle = pal.inkDark
   ctx.fillText(text, end - w + 4, f.snap(middle + 0.5))
@@ -804,7 +804,7 @@ function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom:
     ctx.lineWidth = 3
     ctx.stroke()
     ctx.fill()
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+    ctx.strokeStyle = pal.ink
     ctx.lineWidth = 1
     ctx.stroke()
   }

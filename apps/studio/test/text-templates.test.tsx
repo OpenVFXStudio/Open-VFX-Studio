@@ -202,6 +202,16 @@ describe('A title just added', () => {
 })
 
 describe('A tile', () => {
+  it('stands still for someone who asked for less motion', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+    open([track('V1', 'video', [])], { lang: 'en' })
+    render(<TextLibrary />)
+    const tile = (await screen.findByRole('button', { name: 'Hook' })).closest('.words-tile')!
+    await waitFor(() => expect(tile.querySelectorAll('iframe')).toHaveLength(1))
+    fireEvent.pointerEnter(tile)
+    expect(tile.querySelectorAll('iframe')).toHaveLength(1)
+  })
+
   it('rests on a page of its own; the pointer lays a fresh one over it, played from the start each round', async () => {
     open([track('V1', 'video', [])], { lang: 'en' })
     render(<TextLibrary />)

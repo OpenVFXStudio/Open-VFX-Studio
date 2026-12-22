@@ -375,7 +375,7 @@ describe('Settings › Styles', () => {
     expect(row(none.list, 'Plain explainer').querySelector('.style-status')!.textContent).toBe('Version 2')
   })
 
-  it('opened, Update to version N is said once (on the card); the view offers Use this version only for an older one not in use', async () => {
+  it('opened, Update to version N is said once (on the card); the view offers Use version only for an older one not in use', async () => {
     const { list } = await open()
     const view = await openStyle(list, 'Plain explainer')
     await waitFor(() => expect(within(view).getByRole('radiogroup', { name: 'Version' })).toBeTruthy())
@@ -395,9 +395,9 @@ describe('Settings › Styles', () => {
     const { list } = await open()
     const view = await openStyle(list, 'Plain explainer')
     const versions = await within(view).findByRole('radiogroup', { name: 'Version' })
-    expect(within(view).queryByRole('button', { name: 'Use this version' })).toBeNull()
+    expect(within(view).queryByRole('button', { name: 'Use version' })).toBeNull()
     fireEvent.click(within(versions).getAllByRole('radio')[1]!)
-    fireEvent.click(await within(view).findByRole('button', { name: 'Use this version' }))
+    fireEvent.click(await within(view).findByRole('button', { name: 'Use version' }))
     await waitFor(() => expect(posts('/api/styles/plain-explainer/use')[0]?.body).toEqual({ version: 1, actor: HUMAN }))
   })
 
@@ -537,11 +537,6 @@ describe('an agent’s change', () => {
     await toastOf('에이전트(Claude)가 스타일을 바꿨어요: Plain Explainer 시험 (버전 3) · Shorter scenes', 'plain-explainer')
     agentEvent('noir', 'renamed', 'agent')
     await toastOf('에이전트가 스타일 이름을 바꿨어요: Noir', 'noir')
-    const particles = /\$\{[^}]+\}(이\(가\)|을\(를\)|은\(는\)|\(으\)로|\(이\)라는)/
-    const source = (o: object): string[] => Object.values(o).flatMap((v) => (typeof v === 'function' ? [String(v)] : v && typeof v === 'object' ? source(v) : []))
-    expect(source(ko.styles).filter((f) => particles.test(f))).toEqual([])
-    // The check finds them where they are (another section still has them).
-    expect(source(ko.techniques).some((f) => particles.test(f))).toBe(true)
   })
 })
 

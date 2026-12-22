@@ -139,7 +139,7 @@ export const cutsPtBR: typeof cutsEn = {
   length: 'Duração',
   seconds: 's',
   place: 'Lugar',
-  align: { end: 'Antes do corte', center: 'No corte', start: 'Depois do corte' },
+  align: { end: 'Antes', center: 'Centro', start: 'Depois' },
   sound: 'Fazer crossfade do áudio',
   fadeIn: 'Fade in',
   fadeOut: 'Fade out',
@@ -179,7 +179,6 @@ export const projectPtBR: typeof projectEn = {
   apply: 'Aplicar',
   range: 'Números inteiros de 16 a 8192.',
   frameRate: 'Taxa de quadros',
-  fps: (x) => `${f.num(x, 3)} fps`,
   rateFixed: 'Só enquanto a linha do tempo está vazia.',
 }
 

@@ -182,7 +182,7 @@
   width: 10px;
   height: 10px;
   border: 2px solid var(--gr);
-  border-radius: 50%;
+  border-radius: var(--r-tiny);
 }
 .gr-row.shown {
   color: var(--tl-header-ink-2);

@@ -23,6 +23,7 @@ import { LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { NumberField } from '../ui/NumberField'
 import { DEFAULT, MAX, num, rangeOk, STEP, type AddonUse } from './GenerateAddons'
 import type { ModelInfo } from './GeneratePanel'
+import { JobWhy } from './JobFailure'
 import { openAddonStore } from './ModelStore'
 
 const NONE: Guide[] = []
@@ -304,7 +305,7 @@ const GuideRow = memo(function GuideRow({
       <div className="gen-addon-head">
         <span className="gen-addon-name">{name}</span>
         {addon && <span className="gen-addon-kind">{addon.name}</span>}
-        <button type="button" className="gen-addon-remove" aria-label={m.remove(name)} onClick={remove}>
+        <button type="button" className="gen-addon-remove" aria-label={m.remove(name)} title={m.remove(name)} onClick={remove}>
           ×
         </button>
       </div>
@@ -421,7 +422,7 @@ const GuideRow = memo(function GuideRow({
       )}
       {job?.state === 'failed' && (
         <span className="error-text">
-          {t.generate.failed} {job.error}
+          <JobWhy job={job} />
         </span>
       )}
       {map && mt && (

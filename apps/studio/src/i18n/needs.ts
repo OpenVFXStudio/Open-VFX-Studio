@@ -21,7 +21,7 @@ export const needsEn = {
   },
   kindOther: 'A model that does this job.',
   ask: 'Ask agent',
-  connect: 'Connect an agent',
+  connect: 'Connect agent',
   library: 'Model library',
   close: 'Close',
   reading: 'Looking in the model library…',

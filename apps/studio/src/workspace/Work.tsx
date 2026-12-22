@@ -2,7 +2,6 @@
 // the full width below, with the lines between them that resize them. Only the user changes a size.
 import type { CSSProperties } from 'react'
 import { useT } from '../i18n'
-import { AgentWorkBar } from '../panels/AgentWorkBar'
 import { Preview } from '../preview/Preview'
 import { useStudio } from '../store'
 import { Timeline } from '../timeline/Timeline'
@@ -71,7 +70,6 @@ export function Work() {
       />
       <section id="timeline-panel" data-testid="timeline-panel" className="panel timeline">
         <div className="tl-main">
-          <AgentWorkBar />
           <Timeline />
           <UnderTracks />
         </div>

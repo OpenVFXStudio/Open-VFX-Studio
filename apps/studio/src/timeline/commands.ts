@@ -67,11 +67,14 @@ function toPreview(spec = ''): void {
   const el = document.querySelector('[data-testid="preview"]')
   if (!el || sending) return
   const name = spec.replace('shift+', '')
-  const key = name === 'arrowleft' ? 'ArrowLeft' : name === 'arrowright' ? 'ArrowRight' : name
+  const key = { arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', space: ' ' }[name] ?? name
   sending = true
   el.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: spec !== name, bubbles: true, cancelable: true }))
   sending = false
 }
+
+/** Play or pause, from a menu. */
+export const playPause = (): void => toPreview('space')
 
 const tool = <K extends Tool>(id: K, key: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], keys: [key], enabled: shows, on: (s) => s.tool === id, run: () => useStudio.getState().setTool(id) })
 const flip = <K extends EditSwitch>(id: K, key?: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], ...(key ? { keys: [key] } : {}), enabled: shows, on: (s) => s[id], run: () => useStudio.getState().toggleEdit(id) })
@@ -163,7 +166,7 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')
@@ -182,6 +185,9 @@ export const tooltip = (id: CommandId, m: Messages = t()): string => {
   const keys = shortcutOf(id)
   return keys ? `${command(id).title(m)} (${keys})` : command(id).title(m)
 }
+
+/** Words with a key after them, for a button that does one part of a command (a frame back is half of "a frame step"). */
+export const withKey = (words: string, spec: string): string => `${words} (${keyLabel(spec)})`
 
 /** The list of shortcuts, by group: what each does and all its keys. */
 export function shortcutList(m: Messages): { group: Group; rows: { id: string; title: string; keys: string }[] }[] {

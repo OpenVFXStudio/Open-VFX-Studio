@@ -31,8 +31,6 @@ pub enum Fate {
     FilesKept,
     /// An add-on, a package, an agent making a model work: what it had fetched is removed; it starts over.
     StartsOver,
-    /// ffmpeg: the core fetches it again by itself when it starts without one.
-    ByItself,
     /// The in-app agent: it stops; the edits it made stay (its run is offered to keep or undo).
     AgentStops,
     /// An agent connected from outside: its edits stay too, and its own app goes on: it may open OVS again
@@ -67,7 +65,6 @@ pub fn fate(kind: &str) -> Option<Fate> {
         // The copies stay in the new folder, the models where they were: the move goes on from there.
         "install-model" | "move-models" => Fate::FilesKept,
         "install-addon" | "install-scene-package" | "agent-model" => Fate::StartsOver,
-        "install" => Fate::ByItself,
         "chain" => Fate::RestNotMade,
         _ => Fate::Lost,
     })
