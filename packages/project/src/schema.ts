@@ -179,6 +179,8 @@ export const ClipItemSchema = z
     audio: z.boolean().optional(),
     /** The item this one was made as a copy of (Subject on top). */
     linkedTo: z.string().optional(),
+    /** The same id on clips that belong together (a picture and its detached sound). */
+    link: z.string().min(1).optional(),
     /** Clip speed (stage 2; timemap.ts): the speed (keys in speed frames), the source frame where the map starts,
      *  the speed frames before the clip's first frame (absent = 0) and the clip's length on the timeline. `speed`,
      *  `speedFrom` and `duration` come together; `in`/`out` are then the source range the clip shows. */
@@ -248,20 +250,42 @@ export type SequenceItem = z.infer<typeof SequenceItemSchema>
 export type BlurItem = z.infer<typeof BlurItemSchema>
 export type Item = z.infer<typeof ItemSchema>
 
+/** A colour a person gave a track or a marker. */
+const labelColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
+
+export const TRACK_HEIGHT = { min: 24, max: 200 } as const
+
+/** `locked` and `solo` are written only when true, `height`, `color` and `group` only when set. */
 export const TrackSchema = z.object({
   id: IdSchema,
   kind: z.enum(['video', 'audio', 'caption']),
   name: z.string(),
   muted: z.boolean(),
+  /** Its items cannot be edited until it is unlocked. */
+  locked: z.literal(true).optional(),
+  /** With a solo track in a sequence, only the sound of its solo tracks is heard (pictures are not affected). */
+  solo: z.literal(true).optional(),
+  /** Its row's height in the timeline, in pixels. */
+  height: int.min(TRACK_HEIGHT.min).max(TRACK_HEIGHT.max).optional(),
+  color: labelColor.optional(),
+  /** The name of the group it is folded in. */
+  group: z.string().min(1).max(60).optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
+
+/** Whether a track's sound is heard in its sequence (`tracks`): not muted, and solo when any track there is. A sequence
+ *  item's track also silences what is nested in it. The preview, the render and the timeline follow this one rule. */
+export function trackHeard(tracks: readonly Track[], track: Track): boolean {
+  return !track.muted && (track.solo === true || !tracks.some((t) => t.solo))
+}
 
 export const MarkerSchema = z.object({
   id: IdSchema,
   at: frame,
   label: z.string(),
   kind: z.enum(['marker', 'chapter']),
+  color: labelColor.optional(),
 })
 export type Marker = z.infer<typeof MarkerSchema>
 

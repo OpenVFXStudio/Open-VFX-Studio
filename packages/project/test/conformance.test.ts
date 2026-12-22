@@ -66,7 +66,7 @@ describe('corpus shape', () => {
       [
         'addAsset', 'addComment', 'addItem', 'addMarker', 'addSequence', 'addTrack', 'deleteItem', 'moveItem',
         'removeAsset', 'removeComment', 'removeMarker', 'removeSequence', 'removeTrack', 'restoreItems', 'setAsset',
-        'setComment', 'setItem', 'setTrack', 'splitItem', 'trimItem',
+        'setComment', 'setItem', 'setTrack', 'splitItem', 'trimItem', 'moveTrack', 'setMarker',
       ].sort(),
     )
     expect([...codes].sort()).toEqual(['Invalid', 'Locked', 'NotFound', 'Overlap', 'StaleVersion'])

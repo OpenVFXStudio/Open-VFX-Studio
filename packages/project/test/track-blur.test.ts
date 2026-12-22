@@ -52,7 +52,7 @@ describe('setTrack', () => {
     expect(err({ op: 'setTrack', sequence: s.seq, track: 'nope', patch: { muted: true } })).toBe('NotFound')
     expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc } as never)).toBe('Invalid')
     expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc, patch: { muted: 'yes' } } as never)).toBe('Invalid')
-    expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc, patch: { name: 'x' } } as never)).toBe('Invalid')
+    expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc, patch: { kind: 'video' } } as never)).toBe('Invalid')
   })
 
   it('a hidden track is left out of resolve', () => {

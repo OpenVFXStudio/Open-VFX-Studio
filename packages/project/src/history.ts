@@ -204,8 +204,8 @@ export class History {
     // Any other entry that wrote the item after the target first touched it is someone else's edit,
     // even if versions happen to line up again (an id deleted and re-added restarts at version 1).
     // Except a cancelled pair: an edit E that is undone together with the entry U that undid it (Ctrl+Z twice on one
-    // clip), when E found the item where we expect it and U put it back at the version E left. Pairs nest (E2, E3,
-    // U3, U2); the version we expect moves on to the version U left.
+    // clip), when E found the item where we expect it and U put it back at the version E left (or, when E deleted it,
+    // brought it back). Pairs nest (E2, E3, U3, U2); the version we expect moves on to the version U left.
     const inChain = new Set(chain)
     const from = Math.min(...[...trails.values()].map((t) => t.firstIndex))
     const pairs = new Map<string, { cur: number | undefined; open: { undoer: Entry }[] }>()
@@ -219,7 +219,8 @@ export class History {
         if (!p) pairs.set(id, (p = { cur: t.last, open: [] }))
         const found = foundVersion(e, id)
         const left = e.touched[id]
-        const ok = p.cur !== undefined && found === p.cur && left !== undefined
+        const ok = found === p.cur
+        t.maxVersion = Math.max(t.maxVersion, left ?? 0)
         const top = p.open.at(-1)
         const undoer = e.undone ? this.undoerOf(e, i) : undefined
         if (ok && undoer && !undoer.undone) {
@@ -287,26 +288,33 @@ export class History {
    * `<kind>:<id>` and left out of the plan (so `force` skips it instead of failing the whole undo):
    *  - a comment that an entry outside the target wrote afterwards (status/resolution changed since, e.g. the
    *    agent resolved it or Send to agent marked it sent);
+   *  - a field of a track or marker, or a track's place, that such an entry set afterwards; and removing a track or
+   *    marker of which it set anything (a track's height and place aside);
    *  - a sequence in which an entry outside the target edited anything afterwards;
-   *  - any inverse that no longer applies to the current state once the items are restored (a track that is not
-   *    empty, an asset still used by an item, an id that exists again, ...). Checked by applying the plan op by
-   *    op to a scratch copy of `state`.
+   *  - a track the target added that still has items: removing it would delete them;
+   *  - any inverse that no longer applies to the current state once the items are restored (an asset still used by an
+   *    item, an id that exists again, ...). Checked by applying the plan op by op to a scratch copy of `state`.
+   * Edits undone since do not count (`foreignEntries`). An item whose track is gone is a conflict too (its id).
    */
   private guardNonItem(own: Entry[], inChain: Set<Entry>, before: Op[], restore: Op | null, after: Op[], conflicts: string[], state: OpState): UndoPlan {
     const live = own.filter((e) => !e.undone)
     const from = live.length ? Math.min(...live.map((e) => this.list.indexOf(e))) : this.list.length
-    const foreignComments = new Set<string>()
-    const foreignSeqs = new Set<string>()
-    const foreignTracks = new Set<string>()
-    for (let i = from + 1; i < this.list.length; i++) {
-      const e = this.list[i]!
-      if (inChain.has(e)) continue
+    // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks and markers.
+    const foreign = new Set<string>()
+    for (const e of this.foreignEntries(from, inChain)) {
       for (const op of e.ops) {
-        if (op.op === 'setComment' || op.op === 'removeComment') foreignComments.add(op.comment)
-        else if (op.op === 'addComment' && op.comment.id) foreignComments.add(op.comment.id)
-        else if (op.op === 'setTrack') foreignTracks.add(op.track)
-        if (op.op === 'restoreItems') for (const r of op.items) foreignSeqs.add(r.sequence)
-        else if ('sequence' in op && typeof op.sequence === 'string') foreignSeqs.add(op.sequence)
+        if (op.op === 'setComment' || op.op === 'removeComment') foreign.add(`comment:${op.comment}`)
+        else if (op.op === 'addComment' && op.comment.id) foreign.add(`comment:${op.comment.id}`)
+        else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
+        else if (op.op === 'setTrack' || op.op === 'setMarker') {
+          const id = op.op === 'setTrack' ? `track:${op.track}` : `marker:${op.marker}`
+          for (const k of Object.keys(op.patch)) {
+            foreign.add(`${id}:${k}`)
+            if (k !== 'height') foreign.add(id)
+          }
+        }
+        if (op.op === 'restoreItems') for (const r of op.items) foreign.add(`sequence:${r.sequence}`)
+        else if ('sequence' in op && typeof op.sequence === 'string') foreign.add(`sequence:${op.sequence}`)
       }
     }
     const label = (op: Op): string => {
@@ -320,10 +328,12 @@ export class History {
           return `track:${op.id ?? '?'}`
         case 'removeTrack':
         case 'setTrack':
+        case 'moveTrack':
           return `track:${op.track}`
         case 'addMarker':
           return `marker:${op.marker.id ?? '?'}`
         case 'removeMarker':
+        case 'setMarker':
           return `marker:${op.marker}`
         case 'addSequence':
           return `sequence:${op.sequence.id}`
@@ -346,10 +356,23 @@ export class History {
           return op.op
       }
     }
-    const changedSince = (op: Op): boolean =>
-      ((op.op === 'setComment' || op.op === 'removeComment') && foreignComments.has(op.comment)) ||
-      (op.op === 'removeSequence' && foreignSeqs.has(op.sequence)) ||
-      (op.op === 'setTrack' && foreignTracks.has(op.track))
+    const changedSince = (op: Op): boolean => {
+      switch (op.op) {
+        case 'setComment':
+        case 'removeComment':
+        case 'removeSequence':
+        case 'removeTrack':
+        case 'removeMarker':
+          return foreign.has(label(op))
+        case 'setTrack':
+        case 'setMarker':
+          return Object.keys(op.patch).some((k) => foreign.has(`${label(op)}:${k}`))
+        case 'moveTrack':
+          return foreign.has(`${label(op)}:index`)
+        default:
+          return false
+      }
+    }
 
     const SIM: Actor = { kind: 'human', name: '' }
     let cur = state
@@ -357,6 +380,7 @@ export class History {
     const keep = (list: Op[]): Op[] =>
       list.filter((op) => {
         let ok = !changedSince(op)
+        if (ok && simulate && op.op === 'removeTrack') ok = !cur.sequences.get(op.sequence)?.tracks.find((t) => t.id === op.track)?.items.length
         if (ok && simulate) {
           const r = applyOps(cur, [op], SIM, new Map())
           if (r.ok) cur = r.state
@@ -366,6 +390,14 @@ export class History {
         return ok
       })
     const b = keep(before)
+    if (restore?.op === 'restoreItems') {
+      const items = restore.items.filter((r) => {
+        const ok = r.put === undefined || cur.sequences.get(r.sequence)?.tracks.some((t) => t.id === r.put!.track)
+        if (!ok) conflicts.push(r.id)
+        return ok
+      })
+      restore = items.length ? { op: 'restoreItems', items } : null
+    }
     if (restore) {
       const r = applyOps(cur, [restore], SIM, new Map())
       // If the items cannot be restored the real apply reports that; the after-phase cannot be judged then.
@@ -406,6 +438,22 @@ export class History {
       if (u && ('entryId' in u ? u.entryId === e.id : e.runId === u.runId)) return this.list[i]
     }
     return undefined
+  }
+
+  /**
+   * The entries after index `from`, outside the target's chain, whose edits are in effect: an edit undone since and the
+   * undo that took it back cancel out (Ctrl+Z twice on one track is not someone else's edit), unless that undo was
+   * itself undone.
+   */
+  private foreignEntries(from: number, inChain: Set<Entry>): Entry[] {
+    const inEffect = (i: number): boolean => {
+      const e = this.list[i]!
+      if (!e.undone) return true
+      const u = this.undoerOf(e, i)
+      return u === undefined || !inEffect(this.list.indexOf(u))
+    }
+    const later = new Set(this.list.slice(from + 1).filter((e) => !inChain.has(e)))
+    return [...later].filter((e) => inEffect(this.list.indexOf(e)) && !(e.undoOf && this.targetEntries(e.undoOf).every((t) => later.has(t))))
   }
 
   private undoesAny(undoOf: UndoTarget, ids: Set<string>): boolean {

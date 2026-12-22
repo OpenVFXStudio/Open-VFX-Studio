@@ -87,7 +87,8 @@ Case files: `versions` (expect/StaleVersion, R14 ABA, R17, coalesced inverse, re
 `overlap`, `split`, `trim` (R2 on clip/scene/caption/nested sequence), `track-kinds` (R16), `items`, `set-item`,
 `errors` (NotFound/Invalid/malformed, atomic batch), `id-rules` (I5), `tracks-markers-comments`,
 `assets-sequences`, `inverse` (forward + undo case for every op), `inverse-order` (R15/R19 index handling),
-`scale` (5,000 items), `set-track` (a track's off switch), `blur` (blur items: R16, checks, trim, split, set).
+`scale` (5,000 items), `set-track` (a track's off switch), `track-fields` (track fields, `moveTrack`, `removeTrack` with
+its items, locked tracks, clip `link`s, marker colours), `blur` (blur items: R16, checks, trim, split, set).
 
 ## `history/*.json`: undo-plan cases
 
@@ -127,9 +128,9 @@ Procedure the expectation encodes (the core's `undo`):
   `marker:<id>` for R35 non-item conflicts.
 
 Case files: `undo-plan` (coalescing, per-item `expect`, created/deleted items, conflicts with and without `force`,
-ABA via id reuse, sandwiched edits, undone entries counting as part of the run, redo, throwing targets) and
+ABA via id reuse, sandwiched edits, undone entries counting as part of the run, redo, throwing targets),
 `non-item-guards` (R35: comment status, non-empty track, asset in use, edited sequence, a track switched again, plan
-phases).
+phases) and `tracks` (tracks and markers changed, moved and removed with other edits in between).
 
 ## `resolve/*.json`: resolve cases
 
