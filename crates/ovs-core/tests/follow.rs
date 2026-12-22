@@ -64,7 +64,7 @@ async fn setup() -> Project {
     std::fs::create_dir_all(&media).unwrap();
     let (x, y) = card(0);
     let moving = format!(
-        "[0]loop=-1:1,setpts=N/30/TB[wall];[1]loop=-1:1,setpts=N/30/TB[face];[wall][face]overlay=x='{x}+4*n':y='{y}+n'"
+        "[0]loop=-1:1,setpts=N/30/TB[wall];[1]loop=-1:1,setpts=N/30/TB[face];[wall][face]overlay=x='{x}+4*n':y='{y}+n':format=gbrp"
     );
     let file = media.join("카드 card.mp4");
     ffmpeg(&[
@@ -201,9 +201,9 @@ async fn an_area_is_followed_and_what_is_pinned_gets_keys_in_one_edit() {
     // Only its place was asked for; a straight way has few keys.
     assert_eq!(t["scale"], json!(0.2), "{t}");
     assert!(j["result"]["keys"].as_u64().unwrap() < 24, "{j}");
-    // The card leaves the picture at its right edge on the last frames, or is seen to the end: either way it is said.
+    // The card stays in the picture, so it is followed to the end.
     let to = j["result"]["toSec"].as_f64().unwrap();
-    assert_eq!(j["result"].get("lost").is_some(), to < 1.0 - 1e-6, "{j}");
+    assert!(to > 0.99 && j["result"].get("lost").is_none(), "{j}");
     // One edit, so one undo.
     let undo = json!({ "entryId": j["result"]["entryId"], "actor": human() });
     let u = p.core.post("/api/undo", undo).await;
@@ -398,7 +398,7 @@ async fn an_object_is_followed_by_the_models_the_person_brought() {
         "nothing grew: {t}"
     );
     // Every point it was given lies on the card.
-    let asked = asked.lock().unwrap();
+    let asked = asked.lock().unwrap().clone();
     let points: Vec<(f64, f64)> =
         serde_json::from_str(asked[1]["points"].as_str().unwrap()).unwrap();
     let (x, y) = card(10);

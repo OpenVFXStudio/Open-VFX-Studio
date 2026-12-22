@@ -70,8 +70,9 @@ pub fn check(r: &Recipe) -> Result<(), String> {
 /// The example of a recipe whose try run is OVS's own: what the agent gave, with OVS's inputs named.
 pub fn example(recipe: &Value, given: &Map<String, Value>) -> Map<String, Value> {
     let mut e = given.clone();
-    let ours =
-        (recipe["capabilities"].as_array()).is_some_and(|c| c.iter().any(|c| c == TRACK_POINTS));
+    // One that only makes points is told that the capability is missing, not that its example is.
+    let ours = recipe["output"] == OUTPUT
+        || (recipe["capabilities"].as_array()).is_some_and(|c| c.iter().any(|c| c == TRACK_POINTS));
     if ours {
         e.insert(VIDEO.into(), json!("made by OVS"));
         e.insert(POINTS.into(), json!("[[0, 0]]"));
