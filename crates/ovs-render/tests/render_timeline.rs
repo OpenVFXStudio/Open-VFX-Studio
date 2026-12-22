@@ -237,6 +237,7 @@ fn build(o: BuildOpts) -> Built {
         text: "안녕 (1), a:b 'c'; 100% [테스트]".into(),
         style: "default".into(),
         look: None,
+        words: None,
     }));
     let seq_id = sequence.id.clone();
     Built {
@@ -3911,6 +3912,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             text: "가".into(),
             style: "default".into(),
             look: None,
+            words: None,
         })
     };
     let mut captions = video_track("cap", vec![caption("k1", 30, 20), caption("k2", 66, 20)]);

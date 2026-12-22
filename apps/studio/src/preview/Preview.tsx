@@ -823,7 +823,7 @@ export function Preview() {
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
-                  if (l.look) return <CaptionLayer id={l.itemId} text={l.text} look={l.look} z={l.z} W={W} H={H} stageW={stageW} at={l.values} />
+                  if (l.look) return <CaptionLayer id={l.itemId} text={l.text} look={l.look} spoken={l.spoken} z={l.z} W={W} H={H} stageW={stageW} at={l.values} />
                   return (
                     <div className="caption-layer" data-caption={l.itemId} data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
                       {l.text}

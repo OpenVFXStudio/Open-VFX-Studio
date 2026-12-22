@@ -56,6 +56,27 @@ describe('a caption with a look', () => {
     expect(drawn('a', { background: '#101010', backgroundOpacity: 0 }).box.style.background).toBe('')
   })
 
+  it('the word being said: another colour, a box behind it, and with reveal the words after it not there yet', () => {
+    const words = ['One', ' two,', '\nthree']
+    const said = (look: object, at: number) => {
+      const root = new JSDOM('<!doctype html><body><div id="r"></div></body>').window.document.getElementById('r')!
+      drawCaption(root, words.join(''), { outline: 0, ...look }, frame, { words, at })
+      return { root, spans: [...root.querySelectorAll('span')] }
+    }
+    const { root, spans } = said({ spoken: 'color' }, 1)
+    expect(root.textContent).toBe('One two,\nthree')
+    expect(spans.map((s) => [s.textContent, s.style.color, s.style.visibility])).toEqual([['One', '', ''], ['two,', 'rgb(255, 225, 74)', ''], ['three', '', '']])
+    expect(said({ spoken: 'color', spokenColor: '#00ff00' }, 0).spans[0]!.style.color).toBe('rgb(0, 255, 0)')
+    expect(said({ spoken: 'color' }, -1).spans.every((s) => !s.style.color)).toBe(true)
+    expect(said({ spoken: 'color', reveal: true }, 0).spans.map((s) => s.style.visibility)).toEqual(['', 'hidden', 'hidden'])
+    expect(said({ reveal: true }, 1).spans.map((s) => s.style.visibility + s.style.color)).toEqual(['', '', 'hidden'])
+    // The outline is under all the letters, not over the word before.
+    const outlined = said({ spoken: 'color', outline: 4 }, 1)
+    expect(outlined.spans).toHaveLength(6)
+    expect(outlined.spans[1]!.style.color).toBe('')
+    expect(outlined.spans[4]!.style.color).toBe('rgb(255, 225, 74)')
+  })
+
   it('draws again in place: the second drawing leaves nothing of the first', () => {
     const { root } = drawn('a', { background: '#101010', place: 'top' })
     drawCaption(root, 'b', {}, frame)

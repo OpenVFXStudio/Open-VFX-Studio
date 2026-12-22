@@ -4,15 +4,16 @@ import { useLayoutEffect, useRef } from 'react'
 import type { CaptionLook } from '@ovs/project'
 import { drawCaption } from '@ovs/scene/caption'
 
-/** `at`: where an adjustment clip above has moved the picture (its values), about the frame's middle. */
-export function CaptionLayer({ id, text, look, z, W, H, stageW, at }: { id?: string; text: string; look: CaptionLook; z: number; W: number; H: number; stageW: number; at?: { x: number; y: number; scale: number } }) {
+/** `spoken`: its words and which is being said; it is drawn again when that changes, not at every frame. `at`: where an adjustment clip above has moved the picture (its values), about the frame's middle. */
+export function CaptionLayer({ id, text, look, spoken, z, W, H, stageW, at }: { id?: string; text: string; look: CaptionLook; spoken?: { words: readonly string[]; at: number } | undefined; z: number; W: number; H: number; stageW: number; at?: { x: number; y: number; scale: number } }) {
   const band = useRef<HTMLDivElement>(null)
   const as = JSON.stringify(look)
+  const said = spoken && JSON.stringify(spoken)
   // Drawn again when the stage gets a size: the box is fitted to the words, which takes a layout.
   const laidOut = stageW > 0
   useLayoutEffect(() => {
-    if (band.current) drawCaption(band.current, text, JSON.parse(as) as CaptionLook, { width: W, height: H })
-  }, [text, as, W, H, laidOut])
+    if (band.current) drawCaption(band.current, text, JSON.parse(as) as CaptionLook, { width: W, height: H }, said ? (JSON.parse(said) as { words: string[]; at: number }) : undefined)
+  }, [text, as, said, W, H, laidOut])
   const k = laidOut ? stageW / W : 1
   const s = at?.scale ?? 1
   const moved = at && (at.x !== 0 || at.y !== 0 || s !== 1) ? `translate(${(at.x + (W * (1 - s)) / 2) * k}px, ${(at.y + (H * (1 - s)) / 2) * k}px) ` : ''

@@ -122,8 +122,10 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         use ovs_render::compose::grade::{lut_files, luts_of};
         lut_files(luts_of(&layers), &o.project_dir).await?
     };
+    // Something missing elsewhere in the timeline does not keep this frame from being seen.
+    let stack = ovs_render::CaptionStack::of(&o.state, &o.sequence_id).unwrap_or_default();
     let caption_files = ovs_render::draw_captions(
-        &layers,
+        layers.iter().chain(stack.needed(&layers)),
         &o.project_dir,
         ovs_render::CaptionSizes {
             width: project.width as u32,
@@ -136,6 +138,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     )
     .await?;
 
+    stack.shifts(&caption_files).apply(&mut layers);
     let g = build_graph(
         &layers,
         &GraphOptions {

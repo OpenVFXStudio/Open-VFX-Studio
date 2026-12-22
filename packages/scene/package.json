@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./effect-protocol": "./src/effect-protocol.ts",
     "./grade-gl": "./src/grade-gl.ts",
-    "./caption": "./src/caption.ts"
+    "./caption": "./src/caption.ts",
+    "./caption-spoken": "./src/caption-spoken.ts"
   },
   "peerDependencies": {
     "react": "^18.0.0",
