@@ -703,6 +703,7 @@ pub fn build_with(
         allow,
         revision: Some(sha.clone()),
         gated: repo.model.gated,
+        sha256: BTreeMap::new(),
     };
 
     let denoisers = p
@@ -760,6 +761,7 @@ pub fn build_with(
                             allow: vec![file.clone()],
                             revision: Some(q.sha.clone()),
                             gated: q.model.gated,
+                            sha256: BTreeMap::new(),
                         },
                         file: Some(file),
                         vram_gb: gb(size as f64 * 1.1),
@@ -871,6 +873,7 @@ pub fn build_with(
                 .collect(),
             torch: true,
             torch_version: None,
+            lock: None,
         },
         files: vec![base(shared.iter().map(|(f, _)| f.to_string()).collect())],
         inputs: inputs(p.task),
@@ -882,6 +885,7 @@ pub fn build_with(
         remote_code: false,
         keep_loaded: false,
         source: Some("huggingface".into()),
+        entry: Default::default(),
         dir: Default::default(),
     };
     Ok(Generated {

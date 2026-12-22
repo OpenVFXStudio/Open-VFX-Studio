@@ -592,7 +592,9 @@ pub fn env_for(m: &Models, r: &Recipe) -> std::path::PathBuf {
         // The version being made installs beside a working one (never into it).
         let being_made = r.dir.file_name().is_some_and(|n| n == "next");
         let working = super::agent::state(&m.paths, &r.id) == super::agent::AgentState::Working;
-        super::agent::next_env_of(&m.paths, &r.id, being_made && working)
+        // So does an update of a collection entry.
+        let update = r.dir.starts_with(m.paths.registry_newer());
+        super::agent::next_env_of(&m.paths, &r.id, being_made && working || update)
     } else {
         m.paths.env()
     }
@@ -829,6 +831,49 @@ async fn install_packages(
         .map_err(|e| held_failure(e, &held))
 }
 
+/// Installs what the lock of `r` names (an entry of the collection with its own environment): those versions with those
+/// hashes, wheels only, nothing else pulled in. The engine's own huggingface_hub comes first, from OVS's lock.
+async fn install_lock_of(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    span: (f64, f64),
+) -> Result<(), JobError> {
+    let python = python_for(m, r);
+    let lock = lock_here(m.gpu().await.backend())?;
+    install_locked(m, ctx, &python, lock, &[HF_HUB.to_string()], false, span).await?;
+    if r.python.packages.is_empty() && r.python.lock.is_none() {
+        return Ok(());
+    }
+    let text = r
+        .python
+        .lock
+        .as_deref()
+        .filter(|l| super::registry::plain(l))
+        .and_then(|l| std::fs::read_to_string(r.dir.join(l)).ok())
+        .ok_or_else(|| JobError::failed(format!("{} has no list of package hashes.", r.name)))?;
+    let list = TempList::new(
+        "ovs-packages",
+        &super::locks::plain_lock(&text).map_err(JobError::failed)?,
+    )?;
+    let mut args = pip_install(&python);
+    args.extend(
+        [
+            "--no-deps",
+            "--require-hashes",
+            "--only-binary",
+            ":all:",
+            "--index-url",
+            TORCH_INDEX_PYPI,
+            "--requirement",
+        ]
+        .map(String::from),
+    );
+    args.push(list.0.to_string_lossy().to_string());
+    run_step(m, ctx, SpawnSpec::new(m.paths.uv()).args(args), None, span).await?;
+    Ok(())
+}
+
 /// `uv pip <what>` about the environment of `python`: how it ended, and what it printed.
 async fn uv_says(m: &Models, python: &Path, what: &str) -> Result<(Ended, String), String> {
     let spec = m.paths.apply_env(SpawnSpec::new(m.paths.uv()).args([
@@ -1056,6 +1101,8 @@ pub async fn install_with(
         (f, _) => f.clone(),
     };
     let gpu = m.gpu().await;
+    // An entry of the collection: only this PC's build of it (when the listing did not know the card yet).
+    let r = super::collection::here(&m, r);
     ensure_uv(&m, &deps, &ctx, uv).await?;
     ctx.progress(0.03);
     let env = env_for(&m, &r);
@@ -1101,7 +1148,9 @@ pub async fn install_with(
     {
         // huggingface_hub: the engine fetches model files with it.
         ctx.log(format!("Installing {}…", packages.join(", ")));
-        if super::agent::own_env(&r) {
+        if super::builds::own_env(&r) {
+            install_lock_of(&m, &ctx, &r, (0.35, 0.45)).await?;
+        } else if super::agent::own_env(&r) {
             // In its own environment an agent-made model's packages choose huggingface_hub's version (transformers 4
             // needs one below 1.0); OVS asks only for what its file fetching uses. They are the agent's choice, by
             // name from PyPI; one that PyPI has only as source is built here (many models need such a one).
@@ -1152,6 +1201,9 @@ pub async fn install_with(
     std::fs::create_dir_all(marker.parent().unwrap_or(Path::new("."))).map_err(JobError::failed)?;
     let mut body =
         json!({ "id": r.id, "packages": packages, "files": files, "at": crate::jobs::now_ms() });
+    if let Some(b) = &r.entry.build {
+        body["build"] = json!(b.key);
+    }
     if let Some(picks) = picks {
         // What an earlier install left stays (a reinstall adds the variants picked now).
         let mut variants = m.installed_variants(&r.id);
@@ -1246,7 +1298,9 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
         drop_unused_files(m, &r);
         if super::agent::own_env(&r) {
             // Its environments and its folder (all its versions) go with it, and what a newer version downloaded.
-            if let Some((next, _)) = super::agent::next_recipe(&m.paths, &r.id) {
+            let by_agent = r.source.as_deref() == Some("agent");
+            if let Some((next, _)) = super::agent::next_recipe(&m.paths, &r.id).filter(|_| by_agent)
+            {
                 drop_unused_files(m, &next);
             }
             for env in [
@@ -1258,12 +1312,15 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
                 }
             }
             let dir = m.paths.agent_models().join(&r.id);
-            if super::inside(&m.paths.agent_models(), &dir) {
+            if by_agent && super::inside(&m.paths.agent_models(), &dir) {
                 let _ = std::fs::remove_dir_all(&dir);
             }
         } else if super::agent_family::made_by_agent(&r) {
             // An agent-made family goes whole: its family folder (and a version being made), and its recipe.
             super::agent_family::remove_working(m, &r.id);
+        }
+        if r.dir.starts_with(m.paths.registry_recipes()) {
+            super::collection::removed(m, &r.id);
         }
     }
     Ok(())
@@ -1301,7 +1358,7 @@ pub(crate) fn drop_unused_files_with(m: &Models, r: &Recipe, family: Option<&Fam
 }
 
 /// Removes the downloaded files of `repos` (`r`'s) that no other installed model uses.
-fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
+pub(crate) fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
     let others: Vec<Recipe> = m
         .recipes()
         .into_iter()

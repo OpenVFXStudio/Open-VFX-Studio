@@ -342,15 +342,6 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
             }
         }));
     }
-    // The verified model list, once a day when one is set up (failures keep the last good list).
-    if let Some(url) = crate::models::registry::registry_url()
-        && !crate::models::registry::fresh(&models)
-    {
-        let m = models.clone();
-        tokio::spawn(async move {
-            let _ = crate::models::registry::refresh(&m, &url).await;
-        });
-    }
     let state = AppState {
         svc: service.clone(),
         tokens: Arc::new(Tokens {

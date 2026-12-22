@@ -232,6 +232,20 @@ impl Core for FakeCore {
                      "downloads": 4000, "likes": 25, "createdAt": "2026-08-01T00:00:00.000Z"}
                 ]})
             }
+            p if p.starts_with("/api/models/store") && p.contains("clean-sound") => {
+                let entry = |id: &str, status: &str, build: Value| {
+                    json!({"id": id, "source": "verified", "verdict": {"status": status, "reasons": {}},
+                        "collection": {"build": build}})
+                };
+                let run =
+                    json!({"work": "10 s of speech", "card": "RTX 5090", "date": "2026-12-20"});
+                json!({"list": {"leftOut": [{"id": "later"}]}, "cards": [
+                    {"id": "hf--a--popular", "source": "huggingface", "downloads": 9000, "verdict": {"status": "installable", "reasons": {}}},
+                    entry("ovs.cannot", "unsupportedHere", json!({"state": "does-not-run", "why": "It needs CUDA."})),
+                    entry("ovs.untried", "installable", json!({"state": "not-tried"})),
+                    entry("ovs.tried", "slow", json!({"state": "tried", "tried": run, "limits": "One voice."})),
+                ]})
+            }
             p if p.starts_with("/api/models/store") => json!({"cards": [
                 {"id": "hissy", "source": "agent", "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
                 {"id": "clean", "source": "agent", "verdict": {"status": "ready"}}
@@ -689,6 +703,44 @@ async fn model_tools_pass_on_a_models_note() {
         assert_eq!(model("hissy")[field], says, "{tool}: {v}");
         assert!(model("clean").get(field).is_none(), "{tool}: {v}");
     }
+}
+
+/// The model collection's entries come first, one that ran on this kind of PC before one nobody tried here, and the
+/// agent reads what is known of each.
+#[tokio::test]
+async fn find_models_says_what_is_known_of_a_collection_entry() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "find_models",
+            args(json!({"capability": "clean-sound"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert!(
+        core.sent().iter().any(|(_, p, _)| p.contains("wait=1")),
+        "waits for a list that is due"
+    );
+    let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+    let models = v["models"].as_array().unwrap();
+    let ids: Vec<&str> = models.iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        vec!["ovs.tried", "ovs.untried", "ovs.cannot", "hf--a--popular"]
+    );
+    assert_eq!(models[0]["tried"], "10 s of speech on RTX 5090, 2026-12-20");
+    assert_eq!(models[0]["limits"], "One voice.");
+    assert!(
+        models[1]["tried"].as_str().unwrap().starts_with("not yet"),
+        "{v}"
+    );
+    assert_eq!(models[2]["why"], "It needs CUDA.");
+    assert!(
+        v["collection"].as_str().unwrap().contains("newer OVS"),
+        "{v}"
+    );
 }
 
 /// "Look for the newest models" (the user, 2026-12-14): find_models with sort "newest" asks the store for Hugging

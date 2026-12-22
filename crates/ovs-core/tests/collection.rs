@@ -1,0 +1,542 @@
+//! The public model collection on this PC (Open-VFX-Studio-dev specs/2026-12-23-model-connections-design.md): the build
+//! this PC gets, what a list may and may not do, and an entry beside a model of the user's own with the same name.
+//! Everything is served from memory and installed by a fake engine.
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ovs_core::models::{collection, registry};
+use serde_json::{Value, json};
+
+use crate::models::{Setup, job_done, setup_with, sha, system, test_key};
+
+const URL: &str = "https://models.test";
+const DAY: i64 = 24 * 3600 * 1000;
+
+/// The site: files by path, how many were asked for, and whether it is down.
+#[derive(Default)]
+struct Site {
+    files: Mutex<HashMap<String, Vec<u8>>>,
+    asked: AtomicUsize,
+}
+impl ovs_core::agent_install::Fetch for Site {
+    fn get(&self, url: &str) -> std::io::Result<Vec<u8>> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        url.strip_prefix(URL)
+            .and_then(|p| self.files.lock().unwrap().get(p).cloned())
+            .ok_or_else(|| std::io::Error::other("404"))
+    }
+}
+
+impl Site {
+    /// Publishes `entries` (each its files by name) as the list made on `day`, with `more` in the index.
+    fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
+        use ed25519_dalek::Signer;
+        let mut files = self.files.lock().unwrap();
+        files.clear();
+        let mut recipes = vec![];
+        for e in entries {
+            let recipe: Value = serde_json::from_str(&e[0].1).unwrap();
+            let id = recipe["id"].as_str().unwrap().to_string();
+            let mut listed = vec![];
+            for (name, text) in e {
+                listed.push(json!({"path": name, "sha256": sha(text.as_bytes())}));
+                files.insert(format!("/{id}/{name}"), text.clone().into_bytes());
+            }
+            recipes.push(json!({"id": id, "needsOvs": recipe["needsOvs"], "files": listed}));
+        }
+        let mut index = json!({"version": 2, "generated": format!("2026-12-{day}T00:00:00.000Z"), "recipes": recipes});
+        for (k, v) in more.as_object().unwrap() {
+            index[k] = v.clone();
+        }
+        let index = serde_json::to_vec(&index).unwrap();
+        let sig: String = test_key()
+            .sign(&index)
+            .to_bytes()
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect();
+        files.insert("/index.json".into(), index);
+        files.insert("/index.json.sig".into(), sig.into_bytes());
+    }
+}
+
+/// An entry with an adapter and a lock of its own; `over` changes its recipe.
+fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
+    let mut r = json!({
+        "id": id, "name": format!("{id} of the collection"), "kind": "audio", "capabilities": ["clean-sound"], "license": "MIT",
+        "commercial": true, "vramGb": 8, "diskGb": 3, "python": {"packages": ["numpy"], "lock": "lock.txt"},
+        "files": [{"repo": "acme/big", "revision": "a".repeat(40), "allow": ["big.safetensors"], "sha256": {"big.safetensors": "b".repeat(64)}}],
+        "inputs": [], "output": "audio", "needsOvs": "0.1.0", "job": {"id": "clean-sound", "contract": 1},
+        "builds": {
+            "nvidia": {"state": "tried", "tried": [ran()]},
+            "cpu": {"state": "not-tried", "adapter": "adapter-cpu.py", "files": [{"repo": "acme/small", "revision": "c".repeat(40), "allow": ["small.onnx"]}]},
+            "amd": {"state": "does-not-run", "why": "No."}, "intel": {"state": "does-not-run", "why": "No."}, "mac": {"state": "not-tried"}
+        }
+    });
+    for (k, v) in over.as_object().unwrap() {
+        r[k] = v.clone();
+    }
+    vec![
+        ("recipe.json", r.to_string()),
+        ("adapter.py", "def generate(i, o, r): pass".into()),
+        ("adapter-cpu.py", "def generate(i, o, r): pass".into()),
+        (
+            "lock.txt",
+            format!("numpy==2.4.0 --hash=sha256:{}\n", "d".repeat(64)),
+        ),
+    ]
+}
+
+fn ran() -> Value {
+    json!({"date": "2026-12-20", "system": std::env::consts::OS, "card": "Test GPU", "work": "10 s of sound", "seconds": 2})
+}
+
+fn not_tried() -> Value {
+    json!({"builds": {"nvidia": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}})
+}
+
+async fn start() -> (Setup, Arc<Site>) {
+    let site = Arc::new(Site::default());
+    let s = setup_with(site.clone()).await;
+    s.models
+        .set_system_for_tests(Some(system(24.0, 64.0, 500.0)));
+    (s, site)
+}
+
+async fn refresh(s: &Setup) -> Result<usize, String> {
+    registry::refresh_with_key(&s.models, URL, &test_key().verifying_key().to_bytes()).await
+}
+
+async fn install(s: &Setup, id: &str, body: Value) -> Value {
+    let r = s
+        .core
+        .api("POST", &format!("/api/models/{id}/install"), Some(body))
+        .await;
+    if r.status != 200 {
+        return r.json();
+    }
+    job_done(&s.core, r.json()["id"].as_str().unwrap()).await
+}
+
+async fn remove(s: &Setup, id: &str) {
+    let r = s
+        .core
+        .api("DELETE", &format!("/api/models/{id}"), None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+async fn card(s: &Setup, id: &str) -> Option<Value> {
+    let v = s
+        .core
+        .api("GET", "/api/models/store?noHf=1", None)
+        .await
+        .json();
+    let cards = v["cards"].as_array().unwrap().clone();
+    cards.into_iter().find(|c| c["id"] == id)
+}
+
+/// Every call to `uv` or the engine whose arguments or input name `what`.
+fn calls(s: &Setup, what: &str) -> Vec<String> {
+    let all = s.engine.calls.lock().unwrap();
+    all.iter()
+        .map(|(p, a, i)| format!("{p} {} {i}", a.join(" ")))
+        .filter(|c| c.contains(what))
+        .collect()
+}
+
+/// A working model the user's agent made: its folder, its environment and its marker.
+fn own(s: &Setup, id: &str) -> PathBuf {
+    let working = s.models.paths.agent_models().join(id).join("working");
+    std::fs::create_dir_all(&working).unwrap();
+    let r = json!({"id": id, "name": "Mine", "kind": "audio", "license": "MIT", "commercial": true, "vramGb": 1, "diskGb": 1,
+        "python": {"packages": ["mine"]}, "files": [{"repo": "acme/big", "revision": "a".repeat(40)}], "inputs": [], "output": "audio"});
+    std::fs::write(working.join("recipe.json"), r.to_string()).unwrap();
+    std::fs::write(working.join("adapter.py"), "mine").unwrap();
+    let env = s.models.paths.model_env(id);
+    let python = ovs_core::models::Paths::python_in(&env);
+    std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+    std::fs::write(python, "").unwrap();
+    std::fs::write(env.join("mine"), "").unwrap();
+    let marker = s.models.paths.marker(id);
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(marker, json!({"id": id, "files": []}).to_string()).unwrap();
+    working
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_installs_its_own_build_and_nothing_of_the_others() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("cleaner", json!({}))], json!({}));
+    assert_eq!(refresh(&s).await, Ok(1));
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    let b = &c["collection"]["build"];
+    assert_eq!(
+        (b["key"].as_str(), b["state"].as_str()),
+        (Some("nvidia"), Some("tried")),
+        "{c}"
+    );
+    assert_eq!(b["tried"]["card"], "Test GPU");
+    let job = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(job["state"], "done", "{job}");
+    // Its files, with their hashes, and none of the CPU build's.
+    let fetched = calls(&s, "acme/big");
+    assert!(fetched[0].contains(&"b".repeat(64)), "{fetched:?}");
+    assert!(calls(&s, "acme/small").is_empty());
+    // Its packages from its lock only, in an environment of its own.
+    let numpy = calls(&s, "numpy==2.4.0");
+    assert_eq!(numpy.len(), 1, "{numpy:?}");
+    for part in [
+        "--require-hashes",
+        "--no-deps",
+        "--only-binary",
+        "ovs.cleaner",
+    ] {
+        assert!(numpy[0].contains(part), "{part} not in {numpy:?}");
+    }
+    let marker = std::fs::read_to_string(s.models.paths.marker("ovs.cleaner")).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&marker).unwrap()["build"],
+        "nvidia"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_untried_entry_installs_only_when_the_user_says_so() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("cleaner", not_tried())], json!({}));
+    refresh(&s).await.unwrap();
+    let no = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(no["error"]["code"], "NotTried", "{no}");
+    // An agent's request waits for the user, whatever it says.
+    let agent = json!({"actor": {"kind": "agent", "name": "Agent"}, "untried": true});
+    let asked = install(&s, "ovs.cleaner", agent).await;
+    assert_eq!(asked["error"]["code"], "NeedsApproval", "{asked}");
+    assert!(!s.models.installed("ovs.cleaner"));
+    let list = s
+        .core
+        .api("GET", "/api/models/approvals", None)
+        .await
+        .json();
+    let a = &list["approvals"][0];
+    assert_eq!(
+        (a["kind"].as_str(), a["repo"].as_str()),
+        (Some("untried"), Some("ovs.cleaner"))
+    );
+    let yes = s
+        .core
+        .api(
+            "POST",
+            &format!("/api/models/approvals/{}", a["id"].as_str().unwrap()),
+            Some(json!({"approve": true})),
+        )
+        .await;
+    assert_eq!(yes.status, 200, "{}", yes.text());
+    for _ in 0..1500 {
+        if s.models.installed("ovs.cleaner") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(s.models.installed("ovs.cleaner"));
+    remove(&s, "ovs.cleaner").await;
+    // The user's own yes, in the library.
+    let done = install(&s, "ovs.cleaner", json!({"untried": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawn_entry_is_said_and_not_installed() {
+    let (s, site) = start().await;
+    let both = [entry("cleaner", json!({})), entry("other", json!({}))];
+    site.publish("20", &both, json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    let gone = json!({"withdrawn": [{"id": "cleaner", "why": "It cuts words.", "date": "2026-12-21"}, {"id": "other", "why": "Licence."}]});
+    site.publish("21", &[], gone);
+    refresh(&s).await.unwrap();
+    // Installed: it stays, and says so. Not installed: it is gone.
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["collection"]["withdrawn"]["why"], "It cuts words.");
+    assert!(card(&s, "ovs.other").await.is_none());
+    remove(&s, "ovs.cleaner").await;
+    assert!(card(&s, "ovs.cleaner").await.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_is_offered_and_taken_by_the_user_only() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("cleaner", json!({}))], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    // Another card was tried: words, no update.
+    let mut words = entry("cleaner", json!({}));
+    words[0].1 = words[0].1.replace("\"not-tried\"", "\"tried\"");
+    site.publish("21", &[words], json!({}));
+    refresh(&s).await.unwrap();
+    assert_eq!(
+        card(&s, "ovs.cleaner").await.unwrap()["collection"]["newer"],
+        Value::Null
+    );
+    let mut newer = entry("cleaner", json!({}));
+    newer[1].1 = "def generate(i, o, r): return 2".into();
+    site.publish("22", &[newer.clone()], json!({}));
+    refresh(&s).await.unwrap();
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["collection"]["newer"], true, "{c}");
+    // Nothing was taken by itself.
+    let adapter = s
+        .models
+        .paths
+        .registry_recipes()
+        .join("cleaner")
+        .join("adapter.py");
+    assert!(
+        !std::fs::read_to_string(&adapter)
+            .unwrap()
+            .contains("return 2")
+    );
+    let agent = json!({"actor": {"kind": "agent", "name": "Agent"}, "update": true});
+    assert_eq!(
+        install(&s, "ovs.cleaner", agent).await["error"]["code"],
+        "UpdateIsTheUsers"
+    );
+    let done = install(&s, "ovs.cleaner", json!({"update": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert!(
+        std::fs::read_to_string(&adapter)
+            .unwrap()
+            .contains("return 2")
+    );
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["collection"]["newer"], Value::Null, "{c}");
+    assert_eq!(
+        install(&s, "ovs.cleaner", json!({"update": true})).await["error"]["code"],
+        "NoUpdate"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_update_leaves_the_old_version_working() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("cleaner", json!({}))], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    let marker = std::fs::read(s.models.paths.marker("ovs.cleaner")).unwrap();
+    let kept = s.models.paths.model_env("ovs.cleaner").join("kept");
+    std::fs::write(&kept, "").unwrap();
+    // The fake engine cannot fetch from "fail/".
+    let broken =
+        json!({"files": [{"repo": "fail/gone", "revision": "e".repeat(40), "allow": ["x.onnx"]}]});
+    site.publish("21", &[entry("cleaner", broken)], json!({}));
+    refresh(&s).await.unwrap();
+    let job = install(&s, "ovs.cleaner", json!({"update": true})).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(kept.exists());
+    assert_eq!(
+        std::fs::read(s.models.paths.marker("ovs.cleaner")).unwrap(),
+        marker
+    );
+    let r = s.models.recipe("ovs.cleaner").unwrap();
+    assert_eq!(r.files[0].repo, "acme/big");
+    assert!(
+        !s.models
+            .paths
+            .home
+            .join("envs")
+            .join("ovs.cleaner.next")
+            .exists()
+    );
+}
+
+/// The case of pro-track: the user's agent made "alltracker" before the collection had one. Each keeps its id, folder,
+/// environment and files, installed, updated and removed in either order.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_and_the_users_own_model_of_the_same_name_live_side_by_side() {
+    for own_goes_first in [true, false] {
+        let (s, site) = start().await;
+        let mine = own(&s, "alltracker");
+        site.publish("20", &[entry("alltracker", json!({}))], json!({}));
+        refresh(&s).await.unwrap();
+        let done = install(&s, "ovs.alltracker", json!({})).await;
+        assert_eq!(done["state"], "done", "{done}");
+        let mut newer = entry("alltracker", json!({}));
+        newer[1].1 = "newer".into();
+        site.publish("21", &[newer], json!({}));
+        refresh(&s).await.unwrap();
+        let done = install(&s, "ovs.alltracker", json!({"update": true})).await;
+        assert_eq!(done["state"], "done", "{done}");
+        // What names "alltracker" still gets the user's own.
+        let r = s.models.recipe("alltracker").unwrap();
+        assert_eq!(
+            (r.name.as_str(), r.source.as_deref()),
+            ("Mine", Some("agent"))
+        );
+        assert_eq!(r.dir, mine);
+        assert_eq!(
+            std::fs::read_to_string(mine.join("adapter.py")).unwrap(),
+            "mine"
+        );
+        let my_env = s.models.paths.model_env("alltracker").join("mine");
+        let their_env = s.models.paths.model_env("ovs.alltracker");
+        // Both use the same repository on Hugging Face: it stays while one of them does.
+        let weights = s
+            .models
+            .paths
+            .home
+            .join("models/hf/hub")
+            .join("models--acme--big");
+        std::fs::create_dir_all(&weights).unwrap();
+        if own_goes_first {
+            remove(&s, "alltracker").await;
+            assert!(s.models.recipe("alltracker").is_none());
+            assert!(!my_env.exists());
+            assert!(s.models.installed("ovs.alltracker") && their_env.is_dir());
+            assert!(weights.exists());
+            remove(&s, "ovs.alltracker").await;
+        } else {
+            remove(&s, "ovs.alltracker").await;
+            assert!(!their_env.exists());
+            assert!(s.models.installed("alltracker") && my_env.exists() && mine.exists());
+            assert!(weights.exists());
+            // It is offered again beside the user's own.
+            assert!(card(&s, "ovs.alltracker").await.is_some());
+            remove(&s, "alltracker").await;
+        }
+        assert!(!weights.exists());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_copy_of_the_list_is_refused() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("bad", json!({}))], json!({}));
+    let old = site.files.lock().unwrap().clone();
+    let gone = json!({"withdrawn": [{"id": "bad", "why": "Broken."}]});
+    site.publish("21", &[], gone);
+    refresh(&s).await.unwrap();
+    *site.files.lock().unwrap() = old;
+    assert!(refresh(&s).await.unwrap_err().contains("older"));
+    // One that does not say when it was made could be any.
+    site.publish("22", &[], json!({"generated": null}));
+    assert!(refresh(&s).await.unwrap_err().contains("older"));
+    assert!(card(&s, "ovs.bad").await.is_none());
+    assert_eq!(collection::seen(&s.models).withdrawn.len(), 1);
+}
+
+/// The maintainers' key was lost and the list is signed with a new one, which this OVS does not know: a nuisance only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_signed_with_a_new_key_only_asks_for_a_newer_ovs() {
+    let (s, site) = start().await;
+    let both = [entry("cleaner", json!({})), entry("other", json!({}))];
+    site.publish("20", &both, json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    // To an OVS that knows only the old key, today's list is another key's.
+    let new_key = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);
+    let list = || s.core.api("GET", "/api/models/store?noHf=1", None);
+    assert_eq!(list().await.json()["list"]["needsNewer"], false);
+    let old = new_key.verifying_key().to_bytes();
+    let e = registry::refresh_with_key(&s.models, URL, &old)
+        .await
+        .unwrap_err();
+    assert!(e.contains("signature"), "{e}");
+    assert_eq!(list().await.json()["list"]["needsNewer"], true);
+    // What is installed goes on, what was listed can still be installed, and a model of one's own still counts.
+    assert!(s.models.installed("ovs.cleaner"));
+    assert_eq!(install(&s, "ovs.other", json!({})).await["state"], "done");
+    own(&s, "alltracker");
+    assert!(s.models.recipe("alltracker").is_some());
+    // The new OVS knows the key: it takes the list, though the old key's last one was dated later.
+    let seen = s.models.paths.home.join("registry").join("fetched.json");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
+    v["key"] = json!("00".repeat(32));
+    v["generated"] = json!("2099-01-01T00:00:00.000Z");
+    std::fs::write(&seen, v.to_string()).unwrap();
+    refresh(&s).await.unwrap();
+    assert_eq!(list().await.json()["list"]["needsNewer"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_for_a_newer_ovs_is_left_out_and_not_even_fetched() {
+    let (s, site) = start().await;
+    let later = [
+        entry("cleaner", json!({})),
+        entry("later", json!({"needsOvs": "99.0.0"})),
+        entry(
+            "other-rules",
+            json!({"job": {"id": "clean-sound", "contract": 99}}),
+        ),
+    ];
+    site.publish("20", &later, json!({}));
+    refresh(&s).await.unwrap();
+    assert!(card(&s, "ovs.cleaner").await.is_some());
+    assert!(card(&s, "ovs.later").await.is_none());
+    assert!(card(&s, "ovs.other-rules").await.is_none());
+    let left = serde_json::to_value(collection::seen(&s.models).left_out).unwrap();
+    assert_eq!(
+        left,
+        json!([{"id": "later", "needsOvs": "99.0.0"}, {"id": "other-rules"}])
+    );
+    // Index, signature, and the files of the two that are for this OVS.
+    assert_eq!(site.asked.load(Ordering::SeqCst), 2 + 4 + 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_names_plain_files_only() {
+    let (s, site) = start().await;
+    for bad in ["../recipe.json", "run.exe", "adapter.py/..", "C:adapter.py"] {
+        let mut e = entry("cleaner", json!({}));
+        e.push((bad, "x".into()));
+        site.publish("20", &[e], json!({}));
+        let err = refresh(&s).await.unwrap_err();
+        assert!(err.contains("bad file"), "{bad}: {err}");
+    }
+    assert!(!s.models.paths.registry_recipes().exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_is_fetched_when_a_day_old_and_kept_when_the_site_is_down() {
+    let (s, site) = start().await;
+    let key = test_key().verifying_key().to_bytes();
+    let due = || registry::refresh_when_due_from(&s.models, URL, &key, true);
+    let asked = || site.asked.swap(0, Ordering::SeqCst);
+    let fetched = s.models.paths.home.join("registry").join("fetched.json");
+    let set = |k: &str, at: i64| {
+        let mut v: Value =
+            serde_json::from_str(&std::fs::read_to_string(&fetched).unwrap()).unwrap();
+        v[k] = json!(at);
+        std::fs::write(&fetched, v.to_string()).unwrap();
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    site.publish("20", &[entry("cleaner", json!({}))], json!({}));
+    assert!(!due().await);
+    assert_eq!(asked(), 6);
+    due().await;
+    assert_eq!(asked(), 0, "once a day");
+    // A day on, unchanged: only the index and its signature.
+    set("at", now - DAY);
+    due().await;
+    assert_eq!(asked(), 2);
+    // The site is down: the last good list stays, and it is not asked again for an hour.
+    site.files.lock().unwrap().clear();
+    set("at", now - DAY);
+    due().await;
+    assert_eq!(asked(), 1);
+    assert!(card(&s, "ovs.cleaner").await.is_some());
+    due().await;
+    assert_eq!(asked(), 0);
+    set("failedAt", now - 3600 * 1000);
+    due().await;
+    assert_eq!(asked(), 1);
+    // The PC's clock was years ahead once: that does not hold the list back.
+    set("failedAt", 0);
+    set("at", now + 900 * DAY);
+    due().await;
+    assert_eq!(asked(), 1);
+}

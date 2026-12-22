@@ -621,7 +621,7 @@ pub fn engine_job(
         "remoteCode": r.remote_code,
         "out": out.to_string_lossy(),
     });
-    if r.source.as_deref() == Some("agent") {
+    if r.source.as_deref() == Some("agent") || super::builds::own_env(r) {
         let files: Map<String, Value> = r
             .files
             .iter()
@@ -629,6 +629,11 @@ pub fn engine_job(
             .collect();
         job["offline"] = json!(true);
         job["modelFiles"] = Value::Object(files);
+    }
+    // This PC's build of a collection entry: its adapter file, and what it hands to it.
+    if let Some(b) = &r.entry.build {
+        job["adapter"] = json!(super::builds::adapter_file(r));
+        job["settings"] = json!(b.settings);
     }
     job
 }

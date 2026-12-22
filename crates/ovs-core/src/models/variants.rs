@@ -453,6 +453,7 @@ pub fn merge_files(list: impl IntoIterator<Item = ModelFiles>) -> Vec<ModelFiles
             None => out.push(f),
             Some(o) => {
                 o.gated |= f.gated;
+                o.sha256.extend(f.sha256);
                 if o.allow.is_empty() {
                 } else if f.allow.is_empty() {
                     o.allow.clear();
@@ -484,6 +485,7 @@ mod tests {
                 allow: vec![],
                 revision: None,
                 gated: false,
+                sha256: BTreeMap::new(),
             },
             file: None,
             vram_gb: vram,
@@ -895,6 +897,7 @@ mod tests {
             allow: allow.iter().map(|s| s.to_string()).collect(),
             revision: Some(rev.into()),
             gated: false,
+            sha256: BTreeMap::new(),
         };
         let merged = merge_files([
             mf("a/b", "r1", &["x/*"]),

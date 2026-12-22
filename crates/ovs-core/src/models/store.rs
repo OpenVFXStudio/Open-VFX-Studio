@@ -95,6 +95,9 @@ pub struct Card {
     /// An agent-made family written by older model rules: what each newer version added ([`super::family_rules::behind`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_behind: Vec<&'static str>,
+    /// An entry of the model collection: this PC's build and its state, an update, a withdrawal ([`super::collection`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collection: Option<super::collection::Info>,
 }
 
 /// An agent's request to install a model OVS has not verified. Only the user answers it (in the studio).
@@ -105,7 +108,8 @@ pub struct Approval {
     /// `hf` (a Hugging Face model OVS has a runner for or makes a family of), `agentModel` (one the user's agent made:
     /// `agent`), `agentFamily` (a family the user's agent wrote, whose code runs in the OVS engine: `agent`),
     /// `scenePackage` (an npm package for the project's scenes: `repo` is its name, `revision` the exact npm spec) or `addon`
-    /// (a LoRA, ControlNet or IP-Adapter: `addon`).
+    /// (a LoRA, ControlNet or IP-Adapter: `addon`), or `untried` (an entry of the collection nobody tried on this kind of
+    /// PC: `repo` is its id).
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<super::agent::AgentRequest>,
@@ -227,6 +231,51 @@ fn ask_user(
         "NeedsApproval",
         format!(
             "OVS has not verified {repo}, so it asked the user to allow the install in the studio. Tell the user, and check list_models later: it appears there once they said yes."
+        ),
+    )
+}
+
+/// Asks the user about an entry of the collection that nobody tried on this kind of PC (one request per model) and
+/// answers the agent.
+pub(crate) fn request_untried(
+    m: &Models,
+    svc: &ProjectService,
+    r: &Recipe,
+    actor: &Actor,
+) -> ApiError {
+    let kind = super::collection::UNTRIED;
+    let added = {
+        let mut list = m.approvals.lock().unwrap();
+        let there = list.iter().any(|a| a.kind == kind && a.repo == r.id);
+        if !there {
+            list.push(Approval {
+                id: crate::jobs::random_uuid(),
+                kind: kind.into(),
+                agent: None,
+                repo: r.id.clone(),
+                name: r.name.clone(),
+                size_gb: r.disk_gb,
+                remote_code: false,
+                revision: String::new(),
+                version: None,
+                client: actor.name.clone(),
+                at: crate::jobs::now_ms(),
+                project: None,
+                addon: None,
+                package: None,
+            });
+        }
+        !there
+    };
+    if added {
+        announce_approvals(m, svc);
+    }
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "NeedsApproval",
+        format!(
+            "Nobody has tried {} on this kind of PC yet, so OVS asked the user to allow the install in the studio. Tell the user that it may not run here, and check list_models later: it appears there once they said yes.",
+            r.name
         ),
     )
 }
@@ -354,6 +403,11 @@ pub async fn decide_approval(
     announce_approvals(&m, svc);
     if !approve {
         return Ok(None);
+    }
+    if a.kind == super::collection::UNTRIED {
+        return super::collection::approved(m.clone(), svc, &a.repo)
+            .await
+            .map(Some);
     }
     if let Some(ask) = &a.addon {
         return super::addon_install::approved(m.clone(), svc, ask, &a.repo, &a.revision)
@@ -657,6 +711,7 @@ pub(crate) fn recipe_card_with(
             .flatten(),
         note: super::agent::note_of(r),
         rules_behind: m.rules_behind(r),
+        collection: super::collection::info(m, r),
     }
 }
 
@@ -761,6 +816,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         agent_error: None,
         note: None,
         rules_behind: Vec::new(),
+        collection: None,
         id,
     }
 }
@@ -1128,6 +1184,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
             packages: r.packages.iter().map(|s| s.to_string()).collect(),
             torch: true,
             torch_version: None,
+            lock: None,
         },
         files: vec![ModelFiles {
             repo: p.repo.model.id.clone(),
@@ -1135,6 +1192,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
             revision: Some(p.repo.sha.clone()),
             // As Hugging Face says: the download step is then handed the account's token without asking again.
             gated: p.repo.model.gated,
+            sha256: BTreeMap::new(),
         }],
         inputs: r.inputs(),
         output: r.output.to_string(),
@@ -1145,6 +1203,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
         remote_code: p.remote_code,
         keep_loaded: false,
         source: Some("huggingface".into()),
+        entry: Default::default(),
         dir: m.paths.generated_recipes().join(&id),
     }
 }

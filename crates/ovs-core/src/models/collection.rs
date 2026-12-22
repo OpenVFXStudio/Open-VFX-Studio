@@ -1,0 +1,476 @@
+//! The public collection of model connections as this PC has it (spec: Open-VFX-Studio-dev
+//! specs/2026-12-23-model-connections-design.md): its entries as this PC's builds ([`super::builds`]), what the library
+//! says of each (tried here or not, withdrawn, a newer version there), and the two installs that are not the usual
+//! one: an entry nobody tried on this kind of PC, and an update. [`super::registry`] fetches and checks the list.
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use ovs_project::{Actor, ActorKind};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::builds::{self, Here, JobOf, LeftOut, State};
+use super::recipe::{self, Recipe};
+use super::{Models, agent, install, registry, store};
+use crate::agent_install::InstallDeps;
+use crate::errors::{ApiError, ApiResult};
+use crate::jobs::{Job, JobCtx, JobError, JobSpec, LANE_INSTALL};
+use crate::service::ProjectService;
+
+/// What the id of a collection entry starts with on a PC: entry `alltracker` is the model `ovs.alltracker`. An id an
+/// agent gives has no dot ([`agent::valid_id`]) and a Hugging Face model's starts with `hf--`, so an entry can never
+/// have the id of a model made on the PC: their files, environments and what names them stay apart.
+pub const PREFIX: &str = "ovs.";
+
+/// The id on this PC of what the list's folder `dir` holds: an entry with builds gets [`PREFIX`]; a plain recipe (a list
+/// from before the collection) keeps its own.
+pub(super) fn id_here(dir: &Path) -> String {
+    let id = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let entry = std::fs::read(dir.join("recipe.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Recipe>(&b).ok())
+        .is_some_and(|r| !r.entry.builds.is_empty());
+    if entry { format!("{PREFIX}{id}") } else { id }
+}
+
+/// The id in the collection of the model `id` here.
+fn entry_id(id: &str) -> &str {
+    id.strip_prefix(PREFIX).unwrap_or(id)
+}
+
+/// `r` as read from the list, with its id here.
+fn listed(mut r: Recipe) -> Recipe {
+    if !r.entry.builds.is_empty() {
+        r.id = format!("{PREFIX}{}", r.id);
+    }
+    // The list is OVS's, whatever a file in it says.
+    r.source = None;
+    r
+}
+
+/// An entry taken back by the maintainers: no longer offered, and said on a PC that has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Withdrawn {
+    pub id: String,
+    pub why: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+}
+
+/// What is known of the list as last fetched (`<home>/registry/fetched.json`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Seen {
+    /// When the list here was fetched (milliseconds).
+    pub at: i64,
+    /// When fetching failed last: not asked again for an hour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_at: Option<i64>,
+    pub count: usize,
+    /// When the maintainers made it (ISO 8601 UTC).
+    pub generated: Option<String>,
+    /// The public key that list was signed with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The list there now is signed or written for a newer OVS than this one: the one here stays.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub needs_newer: bool,
+    /// Entries of the list this OVS cannot run.
+    pub left_out: Vec<LeftOut>,
+    pub withdrawn: Vec<Withdrawn>,
+}
+
+pub fn seen(m: &Models) -> Seen {
+    std::fs::read_to_string(registry::fetched_file(m))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// The build an installed model was installed as (its marker says).
+fn installed_build(m: &Models, id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(m.paths.marker(id)).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    v["build"].as_str().map(str::to_string)
+}
+
+/// `r` as this PC's build: the one it was installed as, else the one for this PC's card. While the card is not known
+/// yet (nobody asked) `r` stays as it is; every listing and install asks first.
+pub fn here(m: &Models, r: Recipe) -> Recipe {
+    if r.entry.builds.is_empty() {
+        return r;
+    }
+    if let Some(key) = installed_build(m, &r.id).filter(|k| r.entry.builds.contains_key(k)) {
+        let os = std::env::consts::OS;
+        let platform = match key.rsplit('-').next() {
+            Some("mac") => "mac".to_string(),
+            Some("nvidia") => format!("{os}-nvidia"),
+            _ => format!("{os}-none"),
+        };
+        return builds::with_build(r, &key, os, &platform);
+    }
+    match m.gpu_known() {
+        Some(gpu) => builds::for_pc(r, std::env::consts::OS, &gpu),
+        None => r,
+    }
+}
+
+/// The list's entries for this PC. One this OVS cannot run (since OVS itself changed), and one OVS brings itself
+/// (`shipped`), is left out unless it is installed.
+pub fn entries(m: &Models, shipped: &[Recipe]) -> Vec<Recipe> {
+    recipe::load_recipes(&m.paths.registry_recipes())
+        .0
+        .into_iter()
+        .map(listed)
+        .filter(|r| {
+            (left_out(&r.id, r).is_none() && !shipped.iter().any(|s| s.id == entry_id(&r.id)))
+                || m.paths.marker(&r.id).is_file()
+        })
+        .map(|r| here(m, r))
+        .collect()
+}
+
+fn left_out(id: &str, r: &Recipe) -> Option<LeftOut> {
+    builds::left_out(
+        id,
+        r.entry.needs_ovs.as_deref(),
+        r.entry.job.as_ref(),
+        env!("CARGO_PKG_VERSION"),
+    )
+}
+
+/// [`left_out`] of an entry's `recipe.json` as fetched. One that does not read as a recipe is left out too: a later OVS
+/// may know what it says.
+pub(super) fn left_out_file(id: &str, recipe_json: &[u8]) -> Option<LeftOut> {
+    match serde_json::from_slice::<Recipe>(recipe_json) {
+        Ok(r) => left_out(id, &r),
+        Err(_) => Some(LeftOut {
+            id: id.into(),
+            needs_ovs: None,
+        }),
+    }
+}
+
+/// What a card says of an entry beyond the recipe.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<Here>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<JobOf>,
+    /// Its page in the collection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// Installed, and the list has another version of what this PC uses of it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub newer: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withdrawn: Option<Withdrawn>,
+}
+
+/// [`Info`] of `r`: `None` for a model that is neither from the list nor withdrawn by it.
+pub fn info(m: &Models, r: &Recipe) -> Option<Info> {
+    let listed = from_list(m, r);
+    let withdrawn = withdrawn(m, r);
+    (listed || withdrawn.is_some()).then(|| Info {
+        build: r.entry.build.clone(),
+        job: r.entry.job.clone(),
+        page: registry::page(entry_id(&r.id)).filter(|_| listed),
+        newer: listed && withdrawn.is_none() && newer(m, &r.id).is_some(),
+        withdrawn,
+    })
+}
+
+fn from_list(m: &Models, r: &Recipe) -> bool {
+    r.dir.starts_with(m.paths.registry_recipes()) || r.dir.starts_with(m.paths.registry_newer())
+}
+
+/// The withdrawal of `r`, the list's or one OVS brings (a model made on this PC that is called the same is not meant).
+fn withdrawn(m: &Models, r: &Recipe) -> Option<Withdrawn> {
+    if !from_list(m, r) && !r.dir.starts_with(&m.recipes_dir) {
+        return None;
+    }
+    let id = entry_id(&r.id);
+    seen(m).withdrawn.into_iter().find(|w| w.id == id)
+}
+
+/// The version of installed entry `id` that waits for the user, as this PC's build.
+fn newer(m: &Models, id: &str) -> Option<Recipe> {
+    if !m.paths.marker(id).is_file() {
+        return None;
+    }
+    let r = recipe::load_recipes(&m.paths.registry_newer())
+        .0
+        .into_iter()
+        .map(listed)
+        .find(|r| r.id == id)?;
+    Some(match m.gpu_known() {
+        Some(gpu) => builds::for_pc(r, std::env::consts::OS, &gpu),
+        None => r,
+    })
+}
+
+/// Everything of the entry in `dir` that an install as build `key` puts on the PC or runs: two versions that agree in
+/// it differ in words only (another card was tried), which is no update to this PC. `None`: it does not read.
+fn material(dir: &Path, key: Option<&str>) -> Option<Value> {
+    let text = std::fs::read_to_string(dir.join("recipe.json")).ok()?;
+    let mut r: Recipe = serde_json::from_str(&text).ok()?;
+    if let Some(key) = key {
+        r = builds::with_build(r, key, std::env::consts::OS, "");
+    }
+    let file = |name: &str| {
+        std::fs::read(dir.join(name))
+            .ok()
+            .map(|b| registry::hex(&Sha256::digest(&b)))
+    };
+    let lock = r
+        .python
+        .lock
+        .as_deref()
+        .filter(|l| registry::plain(l))
+        .and_then(file);
+    Some(json!({
+        "files": r.files, "python": r.python, "lock": lock, "adapter": file(builds::adapter_file(&r)),
+        "settings": r.entry.build.as_ref().and_then(|b| b.settings.clone()), "job": r.entry.job,
+        "state": r.entry.build.as_ref().is_some_and(|b| b.state == State::DoesNotRun),
+        "inputs": r.inputs, "output": r.output, "runner": r.runner, "family": r.family, "repo": r.repo,
+        "revision": r.revision, "remoteCode": r.remote_code, "keepLoaded": r.keep_loaded,
+    }))
+}
+
+/// Whether the fetched version of installed entry `id` (`new`) changes what this PC has of it (`old`).
+pub(super) fn is_update(m: &Models, id: &str, old: &Path, new: &Path) -> bool {
+    let key = installed_build(m, id);
+    material(old, key.as_deref()) != material(new, key.as_deref())
+}
+
+const NOT_TRIED: &str = "NotTried";
+/// The kind of an agent's request to install an entry nobody tried on this kind of PC (`store::Approval`; its `repo` is
+/// the model's id).
+pub const UNTRIED: &str = "untried";
+
+/// What the collection adds to the rules of an install ([`store::check_install`] comes first): a withdrawn entry is not
+/// installed, and one nobody tried on this kind of PC only when the user, told so, says yes (`untried`; an agent's
+/// request goes to the user as a card).
+pub fn check_install(
+    m: &Models,
+    svc: &ProjectService,
+    r: &Recipe,
+    actor: &Actor,
+    untried: bool,
+) -> ApiResult<()> {
+    let conflict = |code: &str, msg: String| Err(ApiError::new(StatusCode::CONFLICT, code, msg));
+    if let Some(w) = withdrawn(m, r) {
+        return conflict(
+            "Withdrawn",
+            format!("{} was withdrawn from the collection: {}", r.name, w.why),
+        );
+    }
+    let not_tried = r
+        .entry
+        .build
+        .as_ref()
+        .is_some_and(|b| b.state == State::NotTried);
+    if !not_tried || m.installed(&r.id) {
+        return Ok(());
+    }
+    if actor.kind == ActorKind::Agent {
+        return Err(store::request_untried(m, svc, r, actor));
+    }
+    if untried {
+        return Ok(());
+    }
+    conflict(
+        NOT_TRIED,
+        format!("Nobody has tried {} on this kind of PC yet.", r.name),
+    )
+}
+
+/// The user's yes to an agent's request for an entry nobody tried on this kind of PC.
+pub async fn approved(m: Arc<Models>, svc: &ProjectService, id: &str) -> ApiResult<Job> {
+    let _ = m.gpu().await;
+    let r = m
+        .recipe(id)
+        .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
+    let user = crate::service::default_actor();
+    store::check_install(&m, svc, &r, &user).await?;
+    check_install(&m, svc, &r, &user, true)?;
+    Ok(start_install(m, svc, r))
+}
+
+/// The install job of `r`, or the one that runs already.
+pub fn start_install(m: Arc<Models>, svc: &ProjectService, r: Recipe) -> Job {
+    let label = format!("Install {} ({:.0} GB)", r.name, r.disk_gb);
+    let subject = r.name.clone();
+    if let Some(j) = svc
+        .jobs()
+        .list()
+        .into_iter()
+        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label == label)
+    {
+        return j;
+    }
+    let deps = Arc::new(InstallDeps {
+        spawner: m.spawner.clone(),
+        fetch: m.fetch.clone(),
+        node_dist: None,
+    });
+    let update = r.dir.starts_with(m.paths.registry_newer());
+    svc.jobs().add(
+        JobSpec::new("install-model", label, false, move |ctx| async move {
+            if update {
+                install_update(m, deps, r, ctx).await
+            } else {
+                install::install(m, deps, None, r, ctx).await
+            }
+        })
+        .about(subject)
+        .in_lane(LANE_INSTALL),
+    )
+}
+
+/// The update of installed entry `id`: the user's to take, never an agent's or OVS's own.
+pub async fn take_update(
+    m: Arc<Models>,
+    svc: &ProjectService,
+    id: &str,
+    actor: &Actor,
+) -> ApiResult<Job> {
+    let conflict = |code: &str, msg: String| ApiError::new(StatusCode::CONFLICT, code, msg);
+    if actor.kind == ActorKind::Agent {
+        return Err(conflict(
+            "UpdateIsTheUsers",
+            "The user takes a model's update, in the model library: tell them it is there.".into(),
+        ));
+    }
+    let _ = m.gpu().await;
+    let r = m
+        .recipe(id)
+        .filter(|r| info(&m, r).is_some_and(|i| i.newer))
+        .and_then(|_| newer(&m, id))
+        .ok_or_else(|| conflict("NoUpdate", format!("There is no newer version of {id}.")))?;
+    if let Some(b) = r
+        .entry
+        .build
+        .as_ref()
+        .filter(|b| b.state == State::DoesNotRun)
+    {
+        let why = b.why.clone().unwrap_or_default();
+        return Err(conflict(
+            "UnsupportedHere",
+            format!("The newer version does not run on this kind of PC. {why}"),
+        ));
+    }
+    store::check_install(&m, svc, &r, actor).await?;
+    Ok(start_install(m, svc, r))
+}
+
+/// Installs the newer version beside the one that is there, then puts it in its place: a failed update leaves the old
+/// one working.
+async fn install_update(
+    m: Arc<Models>,
+    deps: Arc<InstallDeps>,
+    r: Recipe,
+    ctx: JobCtx,
+) -> Result<Value, JobError> {
+    let (id, marker) = (r.id.clone(), m.paths.marker(&r.id));
+    let before = std::fs::read(&marker).map_err(JobError::failed)?;
+    let next = agent::next_env_of(&m.paths, &id, true);
+    let out = match install::install(m.clone(), deps, None, r.clone(), ctx).await {
+        Ok(v) => put_in_place(&m, &r).await.map(|()| v),
+        Err(e) => Err(e),
+    };
+    if out.is_err() {
+        let _ = ovs_disk::write_whole(&marker, &before);
+        if super::inside(&m.paths.home.join("envs"), &next) {
+            let _ = std::fs::remove_dir_all(&next);
+        }
+    }
+    out
+}
+
+async fn put_in_place(m: &Models, r: &Recipe) -> Result<(), JobError> {
+    let _one_at_a_time = m.registry_lock.lock().await;
+    let old = m.recipe(&r.id);
+    let (env, next) = (
+        m.paths.model_env(&r.id),
+        agent::next_env_of(&m.paths, &r.id, true),
+    );
+    let aside = m.paths.home.join("envs").join(format!("{}.old", r.id));
+    let swap_env = next.is_dir();
+    if swap_env {
+        let _ = std::fs::remove_dir_all(&aside);
+        if env.is_dir() {
+            // Not flushed: an environment (gigabytes of packages) can be installed again.
+            std::fs::rename(&env, &aside).map_err(|e| {
+                JobError::failed(format!(
+                    "{} is being used, so the old version stays. Try again when it is done. ({e})",
+                    r.name
+                ))
+            })?;
+        }
+        // Not flushed: as above.
+        if let Err(e) = std::fs::rename(&next, &env) {
+            // Not flushed: as above.
+            let _ = std::fs::rename(&aside, &env);
+            return Err(JobError::failed(e));
+        }
+    }
+    if let Err(e) = registry::swap_in(&r.dir, &m.paths.registry_recipes().join(entry_id(&r.id))) {
+        if swap_env {
+            let _ = std::fs::remove_dir_all(&env);
+            // Not flushed: as above.
+            let _ = std::fs::rename(&aside, &env);
+        }
+        return Err(JobError::failed(e));
+    }
+    let _ = std::fs::remove_dir_all(&aside);
+    // Repositories only the old version used.
+    if let Some(old) = old {
+        let gone = old
+            .files
+            .iter()
+            .map(|f| f.repo.clone())
+            .filter(|repo| !r.files.iter().any(|f| &f.repo == repo))
+            .collect();
+        install::drop_unused(m, r, gone);
+    }
+    Ok(())
+}
+
+/// An installed entry was removed: what the list says of it now takes the place of the version that was kept for it.
+pub(super) fn removed(m: &Models, id: &str) {
+    // A list coming in at this moment sees that it is not installed any more, and does the same.
+    let Ok(_one_at_a_time) = m.registry_lock.try_lock() else {
+        return;
+    };
+    let id = entry_id(id);
+    let (kept, newer) = (
+        m.paths.registry_recipes().join(id),
+        m.paths.registry_newer().join(id),
+    );
+    if !registry::plain(id) || !kept.is_dir() {
+        return;
+    }
+    if newer.is_dir() {
+        let _ = registry::swap_in(&newer, &kept);
+    } else if seen(m).withdrawn.iter().any(|w| w.id == id) {
+        let _ = std::fs::remove_dir_all(&kept);
+    }
+}
+
+/// What a listing says of the list itself: when it was made and fetched, and which entries need a newer OVS. `None`:
+/// there is none and none is set up.
+pub fn about_list(m: &Models, coming: bool) -> Option<Value> {
+    let s = seen(m);
+    (coming || s.at > 0 || registry::registry_url().is_some()).then(
+        || json!({ "generated": s.generated, "at": s.at, "coming": coming, "leftOut": s.left_out, "needsNewer": s.needs_newer }),
+    )
+}

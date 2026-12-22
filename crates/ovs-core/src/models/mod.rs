@@ -13,7 +13,9 @@ pub mod addons;
 pub mod again;
 pub mod agent;
 pub mod agent_family;
+pub mod builds;
 mod captions;
+pub mod collection;
 pub mod engine;
 pub mod family;
 pub mod family_rules;
@@ -110,6 +112,10 @@ impl Paths {
     /// The verified online list, as last fetched and checked.
     pub fn registry_recipes(&self) -> PathBuf {
         self.home.join("registry").join("recipes")
+    }
+    /// Newer versions of installed models of that list, waiting for the user to take them ([`collection`]).
+    pub fn registry_newer(&self) -> PathBuf {
+        self.home.join("registry").join("newer")
     }
     /// Installed add-ons (LoRA, ControlNet, IP-Adapter): `<id>/addon.json` with the files beside it.
     pub fn addons(&self) -> PathBuf {
@@ -251,6 +257,8 @@ pub struct Models {
     pub(crate) approvals: std::sync::Mutex<Vec<store::Approval>>,
     /// One refresh of the verified list at a time (the startup check and the store button can overlap).
     pub(crate) registry_lock: tokio::sync::Mutex<()>,
+    /// One look at the online list when it is due ([`registry::refresh_when_due`]): a second waits and finds it done.
+    pub(crate) registry_due: tokio::sync::Mutex<()>,
     /// Agent-made model id → its last install-and-try job.
     pub(crate) agent_jobs: std::sync::Mutex<std::collections::HashMap<String, String>>,
     /// Held while an agent-made family's version being made is written or its install-and-trial job starts, so a
@@ -299,6 +307,7 @@ impl Models {
             inspect_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             approvals: std::sync::Mutex::new(Vec::new()),
             registry_lock: tokio::sync::Mutex::new(()),
+            registry_due: tokio::sync::Mutex::new(()),
             agent_jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
             family_lock: std::sync::Mutex::new(()),
             secrets: std::sync::OnceLock::new(),
@@ -360,26 +369,39 @@ impl Models {
 
     /// Every recipe OVS knows: shipped with the app, from the verified online list, generated for models installed
     /// from Hugging Face, and the working versions of models the user's agent made. A later folder does not replace an
-    /// id an earlier one has.
+    /// id an earlier one has, but the online list never takes the place of a model made on this PC. An entry with
+    /// builds comes as this PC's ([`collection::here`]).
     pub fn recipes(&self) -> Vec<Recipe> {
-        let mut out: Vec<Recipe> = Vec::new();
-        for dir in [
-            self.recipes_dir.clone(),
-            self.paths.registry_recipes(),
-            self.paths.generated_recipes(),
-        ] {
-            for r in recipe::load_recipes(&dir).0 {
-                if !out.iter().any(|o| o.id == r.id) {
-                    out.push(r);
-                }
+        let mut out: Vec<Recipe> = recipe::load_recipes(&self.recipes_dir)
+            .0
+            .into_iter()
+            .map(|r| collection::here(self, r))
+            .collect();
+        let mut mine = recipe::load_recipes(&self.paths.generated_recipes()).0;
+        for r in agent::load_working(&self.paths.agent_models()) {
+            if !mine.iter().any(|o| o.id == r.id) {
+                mine.push(r);
             }
         }
-        for r in agent::load_working(&self.paths.agent_models()) {
+        for r in collection::entries(self, &out.clone()) {
+            if !out.iter().chain(&mine).any(|o| o.id == r.id) {
+                out.push(r);
+            }
+        }
+        for r in mine {
             if !out.iter().any(|o| o.id == r.id) {
                 out.push(r);
             }
         }
         out
+    }
+
+    /// This PC's GPU if it was asked already (`None`: nobody did yet).
+    pub(crate) fn gpu_known(&self) -> Option<Gpu> {
+        if let Some(s) = self.system_override.lock().unwrap().as_ref() {
+            return Some(s.gpu.clone());
+        }
+        self.gpu.get().cloned()
     }
 
     /// The Hugging Face account changed (connected, replaced, signed in, removed, found refused): what an earlier

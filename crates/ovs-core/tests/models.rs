@@ -14,13 +14,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Plays nvidia-smi, uv and the engine. Records each call with what it got on stdin.
 /// (program, args, stdin) of one spawn.
-type Call = (String, Vec<String>, String);
+pub(crate) type Call = (String, Vec<String>, String);
 /// (args, env set, env names removed) of one spawn.
 type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
 
 #[derive(Default)]
-struct FakeEngine {
-    calls: Arc<Mutex<Vec<Call>>>,
+pub(crate) struct FakeEngine {
+    pub(crate) calls: Arc<Mutex<Vec<Call>>>,
     envs: Arc<Mutex<Vec<EnvCall>>>,
     /// What the environment has (`uv pip freeze`), and whether `uv pip check` finds that it does not go together.
     freeze: Arc<Mutex<(String, bool)>>,
@@ -341,12 +341,12 @@ fn recipes() -> Tmp {
     t
 }
 
-struct Setup {
+pub(crate) struct Setup {
     secrets: Arc<ovs_core::secrets::MemorySecrets>,
-    core: Core,
-    engine: Arc<FakeEngine>,
+    pub(crate) core: Core,
+    pub(crate) engine: Arc<FakeEngine>,
     recipes: Tmp,
-    models: Arc<Models>,
+    pub(crate) models: Arc<Models>,
     seq: String,
 }
 
@@ -397,7 +397,7 @@ async fn setup() -> Setup {
     setup_with(Arc::new(FakeHub(vec![]))).await
 }
 
-async fn setup_with(fetch: Arc<dyn ovs_core::agent_install::Fetch>) -> Setup {
+pub(crate) async fn setup_with(fetch: Arc<dyn ovs_core::agent_install::Fetch>) -> Setup {
     let rec = recipes();
     let dir = rec.path().to_path_buf();
     setup_in(rec, dir, fetch).await
@@ -479,7 +479,7 @@ async fn setup_store(
 }
 
 /// Waits up to 15 s (a loaded machine, right after a build, is slow).
-async fn job_done(core: &Core, id: &str) -> Value {
+pub(crate) async fn job_done(core: &Core, id: &str) -> Value {
     for _ in 0..1500 {
         let j = core
             .api("GET", &format!("/api/jobs/{id}"), None)
@@ -1359,7 +1359,7 @@ async fn captions_that_would_overlap_go_on_a_new_caption_track() {
 
 // --- model store (Open-VFX-Studio-dev specs/2026-12-07-model-store-design.md) ------------------------------------
 
-fn system(vram: f64, ram: f64, disk: f64) -> ovs_core::models::sysinfo::SystemInfo {
+pub(crate) fn system(vram: f64, ram: f64, disk: f64) -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
         os: std::env::consts::OS.to_string(),
         gpu: ovs_core::models::gpu::Gpu {
@@ -2245,11 +2245,11 @@ impl ovs_core::agent_install::Fetch for FakeSite {
     }
 }
 
-fn test_key() -> ed25519_dalek::SigningKey {
+pub(crate) fn test_key() -> ed25519_dalek::SigningKey {
     ed25519_dalek::SigningKey::from_bytes(&[7u8; 32])
 }
 
-fn sha(b: &[u8]) -> String {
+pub(crate) fn sha(b: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(b)
         .iter()

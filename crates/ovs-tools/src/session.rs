@@ -1051,7 +1051,55 @@ fn model_card(m: &Value) -> Value {
         out["createdAt"] = json!(at);
     }
     with_note(&mut out, m);
+    with_entry(&mut out, &m["collection"]);
     out
+}
+
+/// What is known of an entry of the model collection on this kind of PC: whether it ran, its limits, a newer version
+/// (the user's to take) or that it was taken back.
+fn with_entry(out: &mut Value, entry: &Value) {
+    let b = &entry["build"];
+    let run = || {
+        let t = &b["tried"];
+        format!(
+            "{} on {}, {}",
+            t["work"].as_str().unwrap_or_default(),
+            t["card"].as_str().unwrap_or_default(),
+            t["date"].as_str().unwrap_or_default()
+        )
+    };
+    match b["state"].as_str() {
+        Some("tried") => out["tried"] = json!(run()),
+        Some("not-tried") => {
+            out["tried"] = json!(
+                "not yet on this kind of PC: tell the user so; install_model asks them in the studio first"
+            )
+        }
+        Some("does-not-run") if b["why"].is_string() => out["why"] = b["why"].clone(),
+        _ => {}
+    }
+    if b["limits"].is_string() {
+        out["limits"] = b["limits"].clone();
+    }
+    if entry["newer"] == true {
+        out["update"] = json!("a newer version is there: the user takes it in the model library");
+    }
+    if let Some(why) = entry["withdrawn"]["why"].as_str() {
+        out["withdrawn"] = json!(why);
+    }
+}
+
+/// What the collection's list holds that this OVS cannot run.
+fn collection_note(list: &Value) -> Option<String> {
+    let n = list["leftOut"].as_array().map_or(0, Vec::len);
+    if list["needsNewer"] == true {
+        return Some(
+            "The model collection's new list needs a newer OVS: the user can update it.".into(),
+        );
+    }
+    (n > 0).then(|| {
+        format!("{n} more in the model collection need a newer OVS: the user can update it.")
+    })
 }
 
 /// The core's `note` on a model (an agent-made one that loads its decoder in half precision), when it has one.
@@ -3269,7 +3317,8 @@ impl ToolSession {
                 Ok(text(crate::models::list(&r, a, CHOOSING)))
             }
             "find_models" => {
-                let mut q = Vec::new();
+                // The model collection's list, when it is a day old, comes first.
+                let mut q = vec!["wait=1".to_string()];
                 for (arg, key) in [
                     ("capability", "capability"),
                     ("query", "q"),
@@ -3309,13 +3358,18 @@ impl ToolSession {
                     Some("trending") => cards.sort_by_key(|m| fit(m)),
                     _ => cards.sort_by_key(|m| {
                         let verified = m["source"] != "verified";
-                        (verified, fit(m), std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
+                        // Of the collection's, one that ran on this kind of PC before one nobody tried here.
+                        let untried = m["collection"]["build"]["state"] == "not-tried" && fit(m) != 0;
+                        (verified, fit(m) == 3, untried, fit(m), std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
                     }),
                 }
                 let models: Vec<Value> = cards.iter().map(model_card).collect();
                 let mut out = json!({ "system": r["system"], "models": models });
                 if let Some(n) = find_note(&models) {
                     out["note"] = json!(n);
+                }
+                if let Some(n) = collection_note(&r["list"]) {
+                    out["collection"] = json!(n);
                 }
                 if let Some(e) = r.get("hfError") {
                     out["hfError"] = e.clone();
