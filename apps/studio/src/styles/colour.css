@@ -1,0 +1,394 @@
+/* The Colour tab (pro editor, stage 4): scopes, the grade's bar, wheels, curves, LUT. Flat pieces on the theme's tokens;
+ * the scopes, the wheels' ground and the graph stay dark in both themes, as the stage does, so colour is judged there. */
+:root {
+  --ch-r: #ff6b6b;
+  --ch-g: #5fd487;
+  --ch-b: #7aa2ff;
+  --scope-ground: #0d0e0f;
+  --scope-line: rgba(255, 255, 255, 0.14);
+  --scope-ink: rgba(255, 255, 255, 0.5);
+  --scope-trace: #e6e8e6;
+}
+
+/* Scopes */
+.colour-scopes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.colour-tabs {
+  display: inline-flex;
+  gap: 2px;
+}
+.colour-tabs.wide {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  justify-content: space-between;
+}
+.colour-tabs label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-small);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.colour-tabs label:hover {
+  color: var(--ink);
+}
+.colour-tabs label.on {
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+  color: var(--ink);
+}
+.colour-tabs label:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.colour-tabs label:not(:has(:focus-visible)) {
+  outline: none;
+}
+.colour-tabs input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+/* This curve is not straight. */
+.colour-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.colour-tabs .ch-R.on,
+.colour-tabs .ch-R .colour-dot {
+  color: var(--ch-r);
+}
+.colour-tabs .ch-G.on,
+.colour-tabs .ch-G .colour-dot {
+  color: var(--ch-g);
+}
+.colour-tabs .ch-B.on,
+.colour-tabs .ch-B .colour-dot {
+  color: var(--ch-b);
+}
+:root[data-theme='light'] .colour-tabs :is(.ch-R, .ch-G, .ch-B).on {
+  color: var(--ink);
+}
+.colour-scope {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border-radius: var(--r-small);
+  background: var(--scope-ground);
+}
+.colour-scope canvas,
+.colour-scope svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.colour-scope svg :is(path, circle, rect) {
+  fill: none;
+  stroke: var(--scope-line);
+  stroke-width: 1;
+}
+.colour-scope svg .skin {
+  stroke-dasharray: 3 3;
+}
+.colour-scope svg text {
+  fill: var(--scope-ink);
+  font-family: var(--tc);
+  font-size: 11px;
+}
+
+/* The grade's bar */
+.colour-bar {
+  margin-bottom: var(--sp-1);
+}
+.colour-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.colour-bar-row button {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.colour-hint,
+.colour-bad {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.colour-bad {
+  color: var(--cue-ink);
+}
+
+/* A small button with a drawing: back, one more point. */
+.colour-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.colour-icon:hover:not(:disabled) {
+  color: var(--ink);
+}
+.colour-icon:disabled {
+  opacity: 0.3;
+}
+.colour-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Wheels */
+.colour-wheels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
+}
+.colour-wheel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.colour-wheel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.colour-disc {
+  position: relative;
+  width: 100%;
+  max-width: 120px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  /* The hues lie as on the vectorscope: red a little left of the top, then counter-clockwise. */
+  background:
+    radial-gradient(circle closest-side, #1b1c1d 0 72%, rgba(27, 28, 29, 0.25) 96%),
+    conic-gradient(from 347deg, #c94f4f, #c04fb0 60deg, #4f5fd0 120deg, #3fa9b8 180deg, #45b065 240deg, #b8a83f 300deg, #c94f4f);
+  box-shadow: inset 0 0 0 1px var(--scope-line);
+  cursor: grab;
+  touch-action: none;
+}
+.colour-disc::before,
+.colour-disc::after {
+  content: '';
+  position: absolute;
+  background: var(--scope-line);
+}
+.colour-disc::before {
+  left: 50%;
+  top: 15%;
+  bottom: 15%;
+  width: 1px;
+}
+.colour-disc::after {
+  top: 50%;
+  left: 15%;
+  right: 15%;
+  height: 1px;
+}
+.colour-disc:active {
+  cursor: grabbing;
+}
+.colour-disc.off {
+  opacity: 0.45;
+  cursor: default;
+}
+.colour-disc:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.colour-puck {
+  position: absolute;
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border: 2px solid var(--scope-trace);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.colour-level {
+  width: 100%;
+  min-width: 0;
+}
+.colour-numbers {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 2px;
+}
+.colour-number {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-tiny);
+  color: var(--ink-3);
+}
+.colour-number > span {
+  padding-left: var(--sp-1);
+  border-left: 2px solid;
+}
+.colour-number.ch-R > span {
+  border-color: var(--ch-r);
+}
+.colour-number.ch-G > span {
+  border-color: var(--ch-g);
+}
+.colour-number.ch-B > span {
+  border-color: var(--ch-b);
+}
+.colour-number input {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-small);
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+
+/* Curves */
+.colour-curves,
+.colour-lut {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-top: var(--sp-3);
+}
+.colour-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.colour-readout {
+  flex: 1;
+  overflow: hidden;
+  padding-right: var(--sp-1);
+  font-family: var(--tc);
+  font-size: var(--fs-tiny);
+  color: var(--ink-3);
+  text-align: right;
+  white-space: nowrap;
+}
+.colour-graph {
+  --line: var(--scope-trace);
+  width: 100%;
+  aspect-ratio: 1.7;
+  /* A point at an end is whole. */
+  overflow: visible;
+  border-radius: var(--r-small);
+  background: var(--scope-ground);
+  cursor: crosshair;
+  touch-action: none;
+}
+.colour-graph.off {
+  opacity: 0.45;
+  cursor: default;
+}
+.colour-graph.ch-R,
+.colour-graph .ch-R {
+  --line: var(--ch-r);
+}
+.colour-graph.ch-G,
+.colour-graph .ch-G {
+  --line: var(--ch-g);
+}
+.colour-graph.ch-B,
+.colour-graph .ch-B {
+  --line: var(--ch-b);
+}
+.colour-graph path {
+  fill: none;
+  stroke: var(--scope-line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.colour-graph .colour-straight {
+  stroke-dasharray: 3 3;
+}
+.colour-graph .colour-line {
+  stroke: var(--line);
+  stroke-width: 1.6;
+}
+.colour-graph .faint {
+  opacity: 0.45;
+}
+.colour-point {
+  cursor: grab;
+  outline: none;
+}
+.colour-hit {
+  fill: transparent;
+}
+.colour-mark {
+  fill: var(--scope-ground);
+  stroke: var(--line);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.colour-point.on .colour-mark {
+  fill: var(--line);
+}
+.colour-point:focus-visible .colour-hit {
+  stroke: var(--brand);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+/* LUT */
+.colour-lut-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.colour-lut-row select {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.colour-lut-row > button:not(.colour-icon) {
+  flex: none;
+  white-space: nowrap;
+}

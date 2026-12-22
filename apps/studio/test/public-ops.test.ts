@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import * as P from '@ovs/project'
 import type { Asset, CaptionItem, ClipItem, Op, Sequence, Track } from '@ovs/project'
 import { addBlurOps } from '../src/blur'
+import { pasteOps } from '../src/colour/edit'
 import { dropOps } from '../src/dropFiles'
 import { addToTimelineOps } from '../src/media'
 import { speedOps } from '../src/panels/SpeedSection'
@@ -73,6 +74,7 @@ const BUILT: Record<string, () => Op[]> = {
   'media to a new sound track': () => addToTimelineOps(seq, sound, 30, { at: 0 }),
   'files dropped': () => dropOps(seq, [asset, sound, asset], 30, { at: 0 }),
   'a blur on a new track': () => addBlurOps('s', [{ ...v1 }, { ...v2, items: [clip('o', 0)] }, a1, seq.tracks[3]!], { start: 0, duration: 50 }, { x: 0, y: 0, w: 5, h: 5 }, 'blur', 'Blur').ops,
+  'a copied colour': () => pasteOps({ ...seq, tracks: [{ ...v1, items: v1.items.map((i) => ({ ...i, color: { saturation: 0.2, curveR: [[0, 0.1], [1, 1]] } }) as ClipItem) }, ...seq.tracks.slice(1)] }, ['p', 'q'], { gainR: 0.2, curve: [[0, 0], [0.5, 0.6], [1, 1]], lut: 'luts/a.cube' }, () => true),
   'a speed': () => speedOps(seq, q, 0.5),
   'a drag that needs a new track': () => drag('move', 'p', { frames: 90, track: 1 }),
   'a drag past the top track': () => drag('move', 'p', { beyond: true }),

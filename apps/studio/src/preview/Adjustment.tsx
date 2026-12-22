@@ -2,13 +2,16 @@
 // filter (adjust.ts). Its moves are in the layers beneath it already (`withAdjustments`).
 import { createElement, memo, type ReactElement } from 'react'
 import { useLiveValues } from '../colour/live'
+import { useLut } from '../colour/lut'
 import { adjustFilter, type Primitive } from './adjust'
 import type { PlayerLayer } from './player'
 
 const element = (p: Primitive, key: number): ReactElement => createElement(p.tag, { key, ...p.at }, p.inside?.map(element))
 
 export const AdjustmentLayer = memo(function AdjustmentLayer({ layer }: { layer: Extract<PlayerLayer, { type: 'adjustment' }> }) {
-  const steps = adjustFilter(useLiveValues(layer.itemId, layer.values))
+  const values = useLiveValues(layer.itemId, layer.values)
+  const lut = useLut(values.grade?.lut)
+  const steps = adjustFilter(values, lut?.state === 'ready' ? lut.pixels : undefined)
   if (steps.length === 0) return null
   const id = `ovs-adjust-${layer.itemId}`
   return (

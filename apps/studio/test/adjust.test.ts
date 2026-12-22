@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { CurvePoint, GradeValues } from '@ovs/project/grade'
+import { lutPixels } from '@ovs/scene/grade-gl'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { adjustFilter, filterMarkup, withAdjustments } from '../src/preview/adjust'
 import { cutGroups } from '../src/preview/CutStage'
@@ -12,7 +13,13 @@ import type { PlayerLayer } from '../src/preview/player'
 const v = (o: Partial<FrameValues> = {}): FrameValues => ({ ...NEUTRAL, ...o })
 const graded = (g: Partial<GradeValues>): Partial<FrameValues> => ({ grade: { lift: [0, 0, 0], gamma: [0, 0, 0], gain: [0, 0, 0], lutStrength: 0, ...g } })
 const SIXTEEN = Array.from({ length: 16 }, (_, i): CurvePoint => [i / 15, (i / 15) ** (1 + (i % 3) * 0.1)])
-/** The value sets of crates/ovs-render/tests/color_parity.rs, by the same names, but for those with a LUT. */
+const LUT = (() => {
+  const points: number[] = []
+  const at = [...Array(17).keys()].map((n) => n / 16)
+  for (const b of at) for (const g of at) for (const r of at) points.push((0.7 * r + 0.3 * b) ** 0.8, 0.9 * g * g + 0.1 * (1 - r), 0.15 + 0.6 * b + 0.2 * r * g)
+  return lutPixels(17, Uint16Array.from(points, (n) => Math.round(n * 65535)))
+})()
+/** The value sets of crates/ovs-render/tests/color_parity.rs, by the same names, and its LUT. */
 const SETS: Array<[string, Partial<FrameValues>]> = [
   ['identity', {}],
   ['exposure -3', { exposure: -3 }], ['exposure +3', { exposure: 3 }],
@@ -27,6 +34,8 @@ const SETS: Array<[string, Partial<FrameValues>]> = [
   ['three wheels', graded({ lift: [0.1, 0, -0.1], gamma: [-0.15, 0.05, 0.2], gain: [0.2, 0, -0.1] })],
   ['curves', graded({ curve: [[0, 0], [0.25, 0.12], [0.75, 0.9], [1, 1]], curveR: [[0, 0.2], [1, 0.8]], curveG: [[0.1, 0], [0.4, 0.7], [0.6, 0.7], [0.9, 1]] })],
   ['a curve of 16 points under wheels', graded({ lift: [0.05, 0.1, -0.05], gamma: [0.1, 0.1, -0.1], gain: [0.1, -0.1, 0.05], curve: SIXTEEN, curveB: SIXTEEN })],
+  ['LUT', graded({ lut: 'l', lutStrength: 1 })], ['LUT at 0.35', graded({ lut: 'l', lutStrength: 0.35 })],
+  ['everything', { exposure: 0.3, contrast: 0.2, saturation: 0.15, temperature: -0.2, vibrance: 0.2, washes: [{ color: '#ffcc00', amount: 0.15 }], ...graded({ lift: [0.02, 0, 0.06], gamma: [0.05, 0, -0.05], gain: [0.1, 0, -0.05], curve: [[0, 0.03], [0.5, 0.52], [1, 0.97]], lut: 'l', lutStrength: 0.7 }) }],
 ]
 const FILE = join(process.cwd(), 'conformance/adjust/filters.json').replace(/apps[\\/]studio[\\/]/, '')
 
@@ -39,7 +48,7 @@ describe('an adjustment clip in the preview', () => {
   })
   // UPDATE_ADJUST=1 writes the file again.
   it('gives the parity test the filters it uses now', () => {
-    const text = `[\n${SETS.map(([name, o]) => `  ${JSON.stringify({ name, filter: filterMarkup(adjustFilter(v(o))) })}`).join(',\n')}\n]\n`
+    const text = `[\n${SETS.map(([name, o]) => `  ${JSON.stringify({ name, filter: filterMarkup(adjustFilter(v(o), LUT)) })}`).join(',\n')}\n]\n`
     if (process.env.UPDATE_ADJUST) {
       mkdirSync(dirname(FILE), { recursive: true })
       writeFileSync(FILE, text)

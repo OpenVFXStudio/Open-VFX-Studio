@@ -13,6 +13,13 @@ import { Meters, METERS_ICON } from '../sound/Meters'
 import { Mixer, MIXER_ICON } from '../sound/Mixer'
 import '../styles/sound.css'
 import { CaptionsPanel } from '../words/CaptionsPanel'
+import { ColourCurves } from '../colour/Curves'
+import { colourClip } from '../colour/clip'
+import { GradeBar } from '../colour/GradeBar'
+import { ColourLut } from '../colour/LutSection'
+import { Scopes } from '../colour/Scopes'
+import { ColourWheels } from '../colour/Wheels'
+import type { StudioState } from '../store'
 import { inspectedOf } from './inspected'
 import { EffectsLibrary } from './EffectsLibrary'
 import { SoundLibrary } from './SoundLibrary'
@@ -33,9 +40,16 @@ export const LIBRARY: readonly LibrarySection[] = [
 /** Tabs beside Video, Effects, Colour, Sound and Speed. */
 export const INSPECTOR_TABS: readonly InspectorTab[] = [{ id: 'transition', name: (m) => m.cuts.one, shows: cutChosen }]
 
+const graded = (s: StudioState): boolean => colourClip(s) !== null
+
 /** Sections in the inspector's tabs, after the tab's own rows. */
 export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'transition', tab: 'transition', name: (m) => m.cuts.one, component: CutInspector, bare: true },
+  { id: 'scopes', tab: 'colour', name: (m) => m.colour.scopes, component: Scopes, first: true, shows: graded },
+  { id: 'gradeBar', tab: 'colour', name: (m) => m.properties.colour, component: GradeBar, first: true, bare: true, shows: graded },
+  { id: 'wheels', tab: 'colour', name: (m) => m.colour.wheels, component: ColourWheels, shows: graded },
+  { id: 'curves', tab: 'colour', name: (m) => m.colour.curves, component: ColourCurves, shows: graded },
+  { id: 'lut', tab: 'colour', name: (m) => m.colour.lut, component: ColourLut, shows: graded },
   // The same two: of a clip that is only heard they stand with its sound.
   { id: 'fades', tab: 'video', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && inspectedOf(s)!.picture },
   { id: 'fadesSound', tab: 'sound', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && !inspectedOf(s)!.picture },

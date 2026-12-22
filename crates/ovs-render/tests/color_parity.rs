@@ -86,7 +86,7 @@ fn graded(name: &'static str, f: impl FnOnce(&mut GradeValues)) -> Set {
 const LUT: &str = "luts/차가운 필름.cube";
 
 /// A LUT of 17 points a side that mixes the channels and bends them: nothing a wheel or curve could do.
-fn lut() -> Cube {
+pub(crate) fn lut() -> Cube {
     let n = 17;
     let mut text = format!("TITLE \"test\"\nLUT_3D_SIZE {n}\n");
     for b in 0..n {
