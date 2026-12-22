@@ -32,7 +32,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 const want = { sequence: '', items: ['x'], actor: { kind: 'human', name: 'user' } }
 
 beforeEach(() => {
-  status = { unsteady: null, model: MODEL, cleaned: { everyone: false, oneVoice: false }, older: false, seconds: null }
+  status = { unsteady: null, model: MODEL, cleaned: { everyone: false, oneVoice: false }, older: false, seconds: { everyone: null, oneVoice: null } }
   sent = []
   posted = []
   vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? status : { state: 'making', job: 's' }) as never)
@@ -64,7 +64,7 @@ it('starts the work with the voices picked, and shows the time only when it was 
   expect(screen.queryByText(/^about/)).toBeNull()
   expect(screen.queryByText('Needs model')).toBeNull()
   cleanup()
-  status = { ...status, seconds: 41 }
+  status = { ...status, seconds: { everyone: 41, oneVoice: 70 } }
   render(<NoiseSection />)
   await screen.findByText('about 41 s')
   fireEvent.click(screen.getByRole('radio', { name: 'Main voice' }))

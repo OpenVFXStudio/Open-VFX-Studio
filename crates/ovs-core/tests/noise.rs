@@ -178,7 +178,7 @@ async fn a_model_the_agent_brings_cleans_what_a_clip_plays() {
     let s = status(&core, &seq).await;
     assert_eq!(
         (&s["model"], &s["seconds"]),
-        (&Value::Null, &Value::Null),
+        (&Value::Null, &json!({ "everyone": null, "oneVoice": null })),
         "{s}"
     );
 
@@ -204,7 +204,9 @@ async fn a_model_the_agent_brings_cleans_what_a_clip_plays() {
         json!({ "everyone": false, "oneVoice": false }),
         "{s}"
     );
-    assert!(s["seconds"].is_number(), "measured in the try: {s}");
+    for who in ["everyone", "oneVoice"] {
+        assert!(s["seconds"][who].is_number(), "measured in the try: {s}");
+    }
     assert_eq!(clip(&core, &seq).await["sound"], Value::Null);
 
     asked.lock().unwrap().clear();
@@ -222,7 +224,10 @@ async fn a_model_the_agent_brings_cleans_what_a_clip_plays() {
         [("everyone".into(), (10 * 48_000 + 2_400 + 48_000) as usize)]
     );
     assert_eq!(clip(&core, &seq).await["sound"], json!({ "clean": 1 }));
-    assert_eq!(status(&core, &seq).await["cleaned"]["everyone"], true);
+    let s = status(&core, &seq).await;
+    assert_eq!(s["cleaned"]["everyone"], true, "{s}");
+    assert_eq!(s["seconds"]["everyone"], Value::Null, "nothing left: {s}");
+    assert!(s["seconds"]["oneVoice"].is_number(), "{s}");
 
     // The preview's sound is the cleaned one.
     let url = format!("/api/speed/sound?sequence={seq}&item=c&speed=null&tone=%7B%22clean%22:1%7D");

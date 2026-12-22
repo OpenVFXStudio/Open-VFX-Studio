@@ -7,7 +7,8 @@
 //! - `model`: the installed model that removes noise (`{id, name, oneVoice}`), null without one. OVS brings none: the
 //!   user's agent does ([`crate::models::contract`]);
 //! - `cleaned`: `{everyone, oneVoice}`, whether all that the clip plays has been cleaned so;
-//! - `seconds`: how long cleaning the clip takes here, null until that was measured on this PC;
+//! - `seconds`: `{everyone, oneVoice}`, how long cleaning the clip so takes here; null when that was not measured on this
+//!   PC and when nothing is left to clean;
 //! - `older`: what the clip plays was cleaned by another model than the installed one.
 //!
 //! `POST /api/noise {items, sequence, amount?, oneVoice?, again?, actor?, runId?}` ("Remove noise"): cleans what the clips
@@ -141,12 +142,18 @@ async fn status(State(app): State<AppState>, uri: axum::http::Uri) -> ApiResult<
             .is_some_and(|(r, was)| !was.ends_with(contract::version(r)));
         let seconds = model.as_ref().and_then(|r| {
             let speed = Speed::known(&models.paths.models(), &r.id)?;
-            let dir = sound::folder(&h.dir, &h.src, false)
-                .ok()?
-                .join(contract::version(r));
-            let runs = runs_of(&sound::missing(&dir, h.wanted()));
-            (!runs.is_empty()).then(|| runs.iter().map(|c| speed.of_sound(length(c))).sum::<f64>())
+            let of = |one: bool| {
+                let dir = sound::folder(&h.dir, &h.src, one)
+                    .ok()?
+                    .join(contract::version(r));
+                let runs = runs_of(&sound::missing(&dir, h.wanted()));
+                (!runs.is_empty())
+                    .then(|| runs.iter().map(|c| speed.of_sound(length(c))).sum::<f64>())
+            };
+            Some((of(false), of(true)))
         });
+        let (everyone, one) = seconds.unzip();
+        let seconds = json!({ "everyone": everyone.flatten(), "oneVoice": one.flatten() });
         let cleaned = json!({ "everyone": by(false).is_some(), "oneVoice": by(true).is_some() });
         (cleaned, older, model, seconds)
     })

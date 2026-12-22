@@ -12,7 +12,7 @@ import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
 const clip = (id: string, asset: string, start: number, sound?: ClipSound): ClipItem => ({ id, type: 'clip', start, version: 3, asset, in: 0, out: 30, volumeDb: 0, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }, ...(sound ? { sound } : {}) })
-const NOISE = { unsteady: null, model: null, cleaned: { everyone: false, oneVoice: false }, older: false, seconds: null }
+const NOISE = { unsteady: null, model: null, cleaned: { everyone: false, oneVoice: false }, older: false, seconds: { everyone: null, oneVoice: null } }
 let sent: Op[][]
 let seq: Sequence
 beforeEach(() => {

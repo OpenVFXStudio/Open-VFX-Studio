@@ -29,6 +29,7 @@ export function RemoveNoise({ clip, status, held }: { clip: SoundClip; status: N
   const choice = !!status && (status.model?.oneVoice || status.cleaned.oneVoice)
   const on = !!clean && one === !!oneVoice
   const missing = !!status && !has(one)
+  const takes = status?.seconds[one ? 'oneVoice' : 'everyone']
   const run = (again = false) => {
     if (missing && !status?.model) return openNeedsModel(m.noise.request)
     void removeNoise(clip, [clip.item.id], { amount: clean || 1, oneVoice: one, ...(again ? { again } : {}) })
@@ -80,7 +81,7 @@ export function RemoveNoise({ clip, status, held }: { clip: SoundClip; status: N
             <button type="button" className="snd-reset" disabled={held} title={on && !missing ? m.noise.redoHint(status.model?.name ?? '') : undefined} onClick={() => run(on && !missing)}>
               {on && !missing ? m.noise.redo : m.noise.remove}
             </button>
-            {missing && status.seconds != null && <span className="noise-far">{m.jobs.about(status.seconds)}</span>}
+            {missing && takes != null && <span className="noise-far">{m.jobs.about(takes)}</span>}
           </div>
         )
       )}

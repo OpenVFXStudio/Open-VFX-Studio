@@ -26,8 +26,8 @@ export type NoiseStatus = {
   cleaned: { everyone: boolean; oneVoice: boolean }
   /** What the clip has was cleaned by another model than the one installed now. */
   older: boolean
-  /** How long cleaning the clip takes here; null until that was measured on this PC. */
-  seconds: number | null
+  /** How long cleaning the clip so takes here; null until that was measured on this PC, and when nothing is left to do. */
+  seconds: { everyone: number | null; oneVoice: number | null }
 }
 
 const live = (j: Job) => j.state === 'running' || j.state === 'queued'
