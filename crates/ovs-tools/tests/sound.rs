@@ -130,6 +130,24 @@ async fn mark_beats_marks_them_and_tells_where_they_are() {
 }
 
 #[tokio::test]
+async fn loudness_is_measured_and_set() {
+    let (w, s) = (cut(), agent());
+    let r = ok(&s, &w, "measure_loudness", json!({})).await;
+    assert_eq!((&r["lufs"], &r["target"]), (&json!(-20.5), &json!(-14)));
+    ok(&s, &w, "set_loudness", json!({"lufs": -16})).await;
+    assert_eq!(w.settings(), json!({"loudnessLufs": -16}));
+    ok(&s, &w, "set_loudness", json!({"asMixed": true})).await;
+    assert_eq!(w.settings(), json!({"loudnessLufs": -14, "asMixed": true}));
+    for bad in [
+        json!({}),
+        json!({"lufs": -3}),
+        json!({"lufs": -14, "asMixed": true}),
+    ] {
+        refused(&s, &w, "set_loudness", bad).await;
+    }
+}
+
+#[tokio::test]
 async fn set_master_sets_the_level_of_everything() {
     let (w, s) = (cut(), agent());
     ok(&s, &w, "set_master", json!({"volumeDb": -4.5})).await;

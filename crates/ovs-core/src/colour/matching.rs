@@ -269,8 +269,8 @@ mod tests {
     #[test]
     fn a_picture_of_one_colour_stays_within_reach() {
         let p = fit(
-            &vec![[60, 80, 200]; 9],
-            &vec![[120, 80, 90]; 9],
+            &[[60, 80, 200]; 9],
+            &[[120, 80, 90]; 9],
             &GradeValues::NEUTRAL,
             None,
         );

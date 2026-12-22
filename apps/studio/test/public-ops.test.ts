@@ -16,6 +16,7 @@ import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
 import { changeCutOps, fadeOps, jointsOf, putCutOps } from '../src/timeline/cuts'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
+import { loudnessOps } from '../src/sound/reading'
 import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
 import { addLinePlan } from '../src/words/addLine'
@@ -59,6 +60,7 @@ const withCut: Sequence = { ...seq, tracks: seq.tracks.map((t) => (t === v1 ? { 
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
   'add a video track at the end': () => addTrackOps('s', seq.tracks, 'video', 2),
+  'the loudness of the export': () => [...loudnessOps(-23), ...loudnessOps(null)],
   'add a sound track': () => addTrackOps('s', seq.tracks, 'audio', 0),
   'add a caption track': () => addTrackOps('s', seq.tracks, 'caption', 0),
   'move a track': () => moveTrackOps('s', seq.tracks, 0, -1),

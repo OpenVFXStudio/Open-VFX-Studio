@@ -179,6 +179,10 @@ pub fn duck_db(points: &[(f64, f64)], frame: f64) -> f64 {
     }
 }
 
+/// The loudness an export can be made to (LUFS), and the one it is at first (YouTube's).
+pub const LOUDNESS: (f64, f64) = (-36.0, -9.0);
+pub const LOUDNESS_FIRST: f64 = -14.0;
+
 /// Stereo in, stereo out: `left = m[0]*L + m[1]*R`, `right = m[2]*L + m[3]*R`.
 pub type Matrix = [f64; 4];
 

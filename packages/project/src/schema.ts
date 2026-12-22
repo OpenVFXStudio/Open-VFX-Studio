@@ -492,7 +492,8 @@ export const ProjectSchema = z.object({
   mainSequence: IdSchema,
   sequenceIds: z.array(IdSchema),
   assets: z.record(AssetSchema),
-  settings: z.object({ loudnessLufs: z.number() }),
+  /** How loud the export is (LUFS; sound.ts `exportLoudness`); with `asMixed` as loud as the mix is. */
+  settings: z.object({ loudnessLufs: z.number(), asMixed: z.literal(true).optional() }),
   /** Look id -> pin. Absent on projects made before looks were pinned; written only when non-empty. */
   lookPins: z.record(LookPinSchema).optional(),
   /** Technique id -> pin. Written only when non-empty. */

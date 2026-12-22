@@ -111,6 +111,92 @@ async fn a_ducked_track_steps_back_where_the_others_are_heard() {
     assert_eq!(seen, 4);
 }
 
+/// The export's loudness: YouTube's as before, another one, or the mix's own; and the reading of the mix is what the
+/// render mixes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_export_is_as_loud_as_asked() {
+    prerequisites().await;
+    let cases = corpus();
+    let c = cases
+        .iter()
+        .find(|c| c["name"] == "level, pan and master together")
+        .unwrap();
+    let mut b = project_of(c).await;
+    let req = ovs_render::mix_sound::mix_req(
+        std::sync::Arc::new(b.state.clone()),
+        &b.seq_id,
+        &b.project_dir,
+    )
+    .await
+    .unwrap();
+    assert_eq!(req.known().await, None);
+    let mix = ovs_render::mix_sound::measure_mix(&req, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(req.known().await, Some(mix));
+    let own = mix.lufs.unwrap();
+    for (lufs, as_mixed) in [(-14.0, None), (-23.0, None), (-14.0, Some(true))] {
+        b.state.project.settings = ovs_project::Settings {
+            loudness_lufs: lufs,
+            as_mixed,
+        };
+        let out = b.project_dir.join("결과 out.mp4");
+        let r = render(&b, &out, 1.0).await.unwrap();
+        let got = ovs_media::measure_loudness(&r.out_file)
+            .await
+            .unwrap()
+            .integrated;
+        let want = if as_mixed.is_some() { own } else { lufs };
+        assert!(
+            (got - want).abs() < 0.6,
+            "{lufs} {as_mixed:?}: {got}, want {want}"
+        );
+        let joined = ovs_media::measure_loudness(&b.render_dir().join("audio-joined.wav"))
+            .await
+            .unwrap();
+        assert!(
+            (joined.integrated - own).abs() < 0.11,
+            "{joined:?}, read {own}"
+        );
+        assert!(
+            (joined.true_peak - mix.true_peak).abs() < 0.11,
+            "{joined:?}, read {mix:?}"
+        );
+    }
+}
+
+/// However the sound is cut into chunks, the samples are the same. (Not for a sound read out of a .mkv: its times are in
+/// whole milliseconds, so ffmpeg finds the start of a chunk up to half of one off.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chunk_border_leaves_no_mark() {
+    prerequisites().await;
+    let mut wrong = vec![];
+    for c in &corpus() {
+        let b = project_of(c).await;
+        let whole = mix_of(&b, 60.0).await;
+        let cut = mix_of(&b, 1.0).await;
+        for side in 0..2 {
+            let (at, off) = whole[side]
+                .iter()
+                .zip(&cut[side])
+                .map(|(a, b)| (a - b).abs())
+                .enumerate()
+                .fold((0, 0f32), |m, (i, d)| if d > m.1 { (i, d) } else { m });
+            if off > 1e-3 {
+                let n = (whole[side].iter().zip(&cut[side]))
+                    .filter(|(a, b)| (*a - *b).abs() > 1e-3)
+                    .count();
+                wrong.push(format!(
+                    "{}, side {side}: {off} at sample {at} ({}), {n} samples",
+                    c["name"],
+                    at as f64 / 1600.0
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_render_is_as_loud_as_the_preview_on_each_side() {
     prerequisites().await;

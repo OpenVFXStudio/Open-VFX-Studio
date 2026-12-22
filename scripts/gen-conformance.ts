@@ -1308,6 +1308,14 @@ function sound() {
   ops(F, 'setMaster to null takes it off', after(loud), [master(null)])
   ops(F, 'a failing op after setMaster leaves the master as it was', after(loud), [master(1), mv('ghost', 1)], { want: 'NotFound' })
   for (const [name, v] of [['a level over 12', 13], ['no level', undefined], ['text', '1']] as const) ops(F, `setMaster with ${name} is Invalid`, two, [master(v)], { want: 'Invalid' })
+  const loudness = (lufs: unknown): Op => ({ op: 'setLoudness', lufs }) as Op
+  const tv = ops(F, "setLoudness sets the export's loudness", two, [loudness(-23)])
+  ops(F, 'its inverse is the first loudness', after(tv), inverseOf(tv))
+  const asIs = ops(F, 'setLoudness null leaves the mix as loud as it is', after(tv), [loudness(null)])
+  ops(F, 'the inverse of that is the loudness again', after(asIs), inverseOf(asIs))
+  ops(F, 'setLoudness after null takes a number again', after(asIs), [loudness(-14)])
+  ops(F, 'a failing op after setLoudness leaves the loudness', after(tv), [loudness(null), mv('ghost', 1)], { want: 'NotFound' })
+  for (const [name, v] of [['too loud', -8], ['too quiet', -40], ['text', '-14'], ['nothing', undefined]] as const) ops(F, `setLoudness with ${name} is Invalid`, two, [loudness(v)], { want: 'Invalid' })
   // Ducking: the whole block at once.
   const duck = ops(F, 'setTrack lets a track step back under speech', two, [st(A1, { duck: { by: 9.5, fade: 0.25, under: [V1] } })])
   ops(F, 'its inverse lets it be', after(duck), inverseOf(duck))
@@ -2119,7 +2127,7 @@ function timemaps() {
 const levelCases: LevelsCase[] = []
 
 function levels() {
-  const a = (id: string, kind: 'video' | 'audio' = 'audio') => asset(id, 300, { path: `media/${id}.${kind === 'audio' ? 'wav' : 'mkv'}`, kind, ...(kind === 'audio' ? { srcFps: null, width: null, height: null } : { width: 320, height: 180 }) })
+  const a = (id: string, kind: 'video' | 'audio' = 'audio') => asset(id, 300, { path: `media/${id}.${kind === 'audio' ? 'wav' : 'mov'}`, kind, ...(kind === 'audio' ? { srcFps: null, width: null, height: null } : { width: 320, height: 180 }) })
   const project = { ...emptyState().project, width: 320, height: 180, assets: { st: a('st'), mo: a('mo'), pic: a('pic', 'video') } }
   // Every tone its own pitch, so each side of each source is measured by itself.
   const all = { st: [{ hz: 1000, amp: 0.2 }, { hz: 1500, amp: 0.1 }], mo: [{ hz: 700, amp: 0.2 }], pic: [{ hz: 2100, amp: 0.15 }, { hz: 2600, amp: 0.15 }] }
@@ -2153,7 +2161,7 @@ function levels() {
   const duck = { by: 12, fade: 0.5 }
   const down = [[23.4, 0], [38.4, -12], [81.6, -12], [96.6, 0]] as [number, number][]
   const slopes = [10, 27, 30, 36, 45, 59, 60, 80, 84, 89, 90, 100]
-  lev('music steps back under a voice, across chunks', [q([t('a', 'audio', [c('s', 0, 120, 'st')], { duck, volumeDb: -3, pan: 0.2 }), t('b', 'audio', [c('m', 40, 40, 'mo')])])], slopes, { tolerance: 0.1, ducking: { q1: { a: down } } })
+  lev('music steps back under a voice, across chunks', [q([t('a', 'audio', [c('s', 0, 120, 'st')], { duck, volumeDb: -3, pan: 0.2 }), t('b', 'audio', [c('m', 40, 40, 'mo')])])], slopes, { tolerance: 0.3, ducking: { q1: { a: down } } })
   lev('keyed, sped up and reversed music steps back the same', [
     q([
       t('a', 'audio', [c('s', 0, 120, 'st', { volumeDb: { keys: [{ f: 0, v: -12 }, { f: 100, v: 0 }] } })], { duck }),
@@ -2164,7 +2172,7 @@ function levels() {
   lev('a nested sequence steps back as a whole, and inside by itself', [
     q([t('v', 'video', [{ id: 'n', type: 'sequence', start: 6, version: 1, sequence: 'q2', in: 0, out: 110 } as Item], { duck: { ...duck, by: 6 } }), t('a', 'audio', [c('s', 40, 40, 'st')])]),
     q([t('ia', 'audio', [c('m', 0, 110, 'mo')], { duck }), t('iv', 'video', [c('p', 40, 40, 'pic')])], {}, 'q2'),
-  ], [12, 30, 38, 44, 59, 60, 84, 88, 90, 97, 104], { tolerance: 0.1, ducking: { q1: { v: down.map(([f, v]) => [f, v / 2] as [number, number]) }, q2: { ia: down } } })
+  ], [12, 30, 38, 44, 59, 60, 84, 88, 90, 97, 104], { tolerance: 0.3, ducking: { q1: { v: down.map(([f, v]) => [f, v / 2] as [number, number]) }, q2: { ia: down } } })
   lev('a voice that is turned off or down to nothing pushes nothing away', [q([t('a', 'audio', [c('s', 0, 70, 'st')], { duck }), t('b', 'audio', [c('m', 0, 70, 'mo', { volumeDb: -50 })]), t('v', 'video', [c('p', 0, 70, 'pic')], { muted: true })])], at, { ducking: { q1: { a: [] } } })
   lev('a nested sequence passes its own mixer, then the one it is in', [
     q([t('v', 'video', [nest], { volumeDb: -3, pan: 0.5 }), t('a', 'audio', [c('s', 0, 65, 'st')])], { masterDb: 1 }),

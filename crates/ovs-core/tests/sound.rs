@@ -37,8 +37,8 @@ async fn says_where_a_track_steps_back() {
             "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}})
     };
     let ops = json!([
-        {"op": "addTrack", "sequence": seq, "track": {"id": "mu", "kind": "audio", "name": "Music", "muted": false, "items": []}},
-        {"op": "addTrack", "sequence": seq, "track": {"id": "vo", "kind": "audio", "name": "Voice", "muted": false, "items": []}},
+        {"op": "addTrack", "sequence": seq, "id": "mu", "kind": "audio", "name": "Music"},
+        {"op": "addTrack", "sequence": seq, "id": "vo", "kind": "audio", "name": "Voice"},
         {"op": "addItem", "sequence": seq, "track": "mu", "item": clip("b", id(1), 0, 180)},
         {"op": "addItem", "sequence": seq, "track": "vo", "item": clip("w", id(0), 60, 30)},
         {"op": "setTrack", "sequence": seq, "track": "mu", "patch": {"duck": {"by": 10, "fade": 0.4}}},
@@ -104,7 +104,7 @@ async fn finds_the_beats_of_a_song_and_of_a_clip_of_it() {
         c
     };
     let ops = json!([
-        {"op": "addTrack", "sequence": seq, "track": {"id": "mu", "kind": "audio", "name": "Music", "muted": false, "items": []}},
+        {"op": "addTrack", "sequence": seq, "id": "mu", "kind": "audio", "name": "Music"},
         {"op": "addItem", "sequence": seq, "track": "mu", "item": clip("c", id(0), 100, json!({}))},
         {"op": "addItem", "sequence": seq, "track": "mu", "item": clip("f", id(0), 200, json!({"speed": 2, "speedFrom": 60, "duration": 30}))},
     ]);
@@ -140,6 +140,80 @@ async fn finds_the_beats_of_a_song_and_of_a_clip_of_it() {
         assert_eq!(r.status, 404, "{bad}");
     }
     assert_eq!(core.get("/api/audio/beats").await.status, 400);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn measures_the_whole_video_and_knows_it_until_it_changes() {
+    let core = Core::boot().await;
+    let (dir, seq, _) = korean_project(&core, "LO", json!({})).await;
+    // Both sides at 0.1: -23 LUFS for a tone of 1 kHz (BS.1770), peaks at -20 dB.
+    let tone = sound_file(
+        &dir,
+        "소리 tone.wav",
+        "0.1*sin(2*PI*997*t)|0.1*sin(2*PI*997*t)",
+        6.0,
+    );
+    let got = core
+        .post("/api/import", json!({ "paths": [tone] }))
+        .await
+        .json();
+    let edit = async |id: &str, ops: Value| {
+        let r = core
+            .post(
+                "/api/ops",
+                json!({"actor": {"kind": "human", "name": "t"}, "clientBatchId": id, "ops": ops}),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.json());
+    };
+    // An empty timeline is silent, and there is nothing to measure.
+    let a = core.post("/api/audio/mix", json!({})).await.json();
+    assert_eq!((&a["state"], &a["lufs"]), (&json!("ready"), &Value::Null));
+    edit("b1", json!([
+        {"op": "addTrack", "sequence": seq, "id": "mu", "kind": "audio", "name": "Music"},
+        {"op": "addItem", "sequence": seq, "track": "mu", "item": {"id": "c", "type": "clip", "start": 0, "version": 1, "asset": got["assets"][0]["id"],
+            "in": 0, "out": 180, "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}}},
+    ])).await;
+    let ask = async || core.get("/api/audio/mix").await.json();
+    assert_eq!(ask().await, json!({"state": "none", "target": -14.0}));
+    let measured = async || {
+        let r = core.post("/api/audio/mix", json!({})).await;
+        assert_eq!(r.status, 200, "{}", r.json());
+        for _ in 0..200 {
+            let a = ask().await;
+            if a["state"] == "ready" {
+                return a;
+            }
+            assert_eq!(a["state"], "making");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("not measured");
+    };
+    let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 0.3;
+    let a = measured().await;
+    assert!(
+        near(&a["lufs"], -20.0) && near(&a["truePeak"], -20.0),
+        "{a}"
+    );
+    // The picture and the export's loudness leave it as it is; a fader does not.
+    edit("b2", json!([{"op": "setLoudness", "lufs": null}])).await;
+    let a = ask().await;
+    assert_eq!((&a["state"], &a["target"]), (&json!("ready"), &Value::Null));
+    edit(
+        "b3",
+        json!([{"op": "setTrack", "sequence": seq, "track": "mu", "patch": {"volumeDb": -6}}]),
+    )
+    .await;
+    assert_eq!(ask().await["state"], "none");
+    let a = measured().await;
+    assert!(near(&a["lufs"], -26.0), "{a}");
+    edit(
+        "b4",
+        json!([{"op": "setTrack", "sequence": seq, "track": "mu", "patch": {"muted": true}}]),
+    )
+    .await;
+    assert_eq!(measured().await["lufs"], Value::Null);
+    assert_eq!(core.get("/api/audio/mix?sequence=x").await.status, 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]

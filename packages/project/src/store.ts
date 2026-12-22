@@ -5,6 +5,7 @@ import { access, appendFile, mkdir, readFile, rename, rm, writeFile } from 'node
 import path from 'node:path'
 import { History, type HistoryRecord } from './history.js'
 import { createProject, ProjectSchema, schemaVersion, SequenceSchema, type Project, type Sequence } from './schema.js'
+import { exportLoudness, LOUDNESS } from './sound.js'
 
 export type StoreState = { project: Project; sequences: Map<string, Sequence> }
 
@@ -116,7 +117,7 @@ export async function saveProject(dir: string, state: StoreState, dirtySequences
   // `missing` is derived at load time, never persisted; the schema version follows what the sequences use, and is 3 with
   // folders in the media library.
   const assets = Object.fromEntries(Object.entries(state.project.assets).map(([k, { missing: _m, ...a }]) => [k, a]))
-  await writeJsonAtomic(path.join(dir, 'project.json'), { ...state.project, schema: state.project.bins?.length ? 3 : schemaVersion(state.sequences.values()), assets })
+  await writeJsonAtomic(path.join(dir, 'project.json'), { ...state.project, schema: state.project.bins?.length || exportLoudness(state.project.settings) !== LOUDNESS.first ? 3 : schemaVersion(state.sequences.values()), assets })
   for (const id of dirty) if (!state.sequences.has(id)) await rm(seqFile(dir, id), { force: true })
 }
 
