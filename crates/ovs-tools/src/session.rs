@@ -1,7 +1,7 @@
 //! One agent's tool calls (port of `packages/mcp/src/tools.ts`): times arrive as seconds (`*Sec`) and become
 //! frames at the project fps; edits carry the actor, the run and the versions this session last saw. Written against
 //! [`Core`], so the MCP server (over HTTP) and the core itself (a chain, in process) run the same tools.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::answers::{project_summary, short_job};
+use crate::models::{Unread, told};
 use crate::schema::validate;
 use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
 use crate::{ClientError, Core, CoreError};
@@ -452,25 +453,30 @@ fn job_answer(job: &Value, next: &str) -> Value {
     })
 }
 
-/// A Make again's answer for the agent: the first job as `{id, kind, state, next}` (so a `run_chain` step waits for
-/// it) and, when it started several ("more"), `jobs` with every id; `notExact` when parts ran on other versions.
-fn again_answer(v: &Value) -> Option<Value> {
-    let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
-    let first = jobs.first().cloned()?;
+/// `{jobs: [job]}` for the agent: the first as `{id, kind, state, next}` and, of several, `jobs` with every id. None when
+/// there is no job.
+fn several_jobs(v: &Value) -> Option<Value> {
+    let jobs = v["jobs"].as_array()?;
     let mut out = job_answer(
-        &first,
+        jobs.first()?,
         "its result is the new asset (a picture or video, undoable); look at it with get_frame or add_clip.",
     );
     if jobs.len() > 1 {
-        let ids: Vec<Value> = jobs.iter().map(|j| j["id"].clone()).collect();
-        out["jobs"] = json!(ids);
+        let ids: Value = jobs.iter().map(|j| j["id"].clone()).collect();
         out["next"] = json!(format!(
-            "{} jobs started (id is the first, jobs has every id): wait for each with get_job({{\"id\": {}, \"waitSec\": 60}}) \
-             and the same for the other ids; each result is a new asset.",
+            "{} jobs started (id is the first, jobs has every id): get_job({{\"ids\": {ids}, \"waitSec\": 120}}) answers with \
+             all of them together; each result is a new asset, undoable on its own.",
             jobs.len(),
-            first["id"]
         ));
+        out["jobs"] = ids;
     }
+    Some(out)
+}
+
+/// A Make again's answer for the agent: the first job as `{id, kind, state, next}` (so a `run_chain` step waits for
+/// it) and, when it started several ("more"), `jobs` with every id; `notExact` when parts ran on other versions.
+fn again_answer(v: &Value) -> Option<Value> {
+    let mut out = several_jobs(v)?;
     // A 3a card's is {part: variant}; a pipeline's or technique's result's {model: {part: variant}}.
     if let Some(n) = v.get("notExact").filter(|n| n.is_object()) {
         out["notExact"] = n.clone();
@@ -973,7 +979,7 @@ fn generate_entry(guides: &Value, kind: &str, asset: &str, model: &str) -> Resul
                 )
             }
             None => format!(
-                "No installed ControlNet takes {kind} maps for {model}, and OVS has no verified one for it (a model that takes no ControlNet says so in list_models addons): look with find_addons (kind controlnet), or use another kind of guide."
+                "No installed ControlNet takes {kind} maps for {model}, and OVS has no verified one for it (a model that takes no ControlNet says so in inspect_model addons): look with find_addons (kind controlnet), or use another kind of guide."
             ),
         }),
     }
@@ -1489,6 +1495,8 @@ pub struct ToolSession {
     seen: Mutex<HashMap<String, Value>>,
     /// fps rarely changes: cached briefly so each item edit costs one lookup, not two.
     fps: Mutex<Option<FpsInfo>>,
+    /// Models whose notes this session was given (or that had none when it first used them).
+    pub(crate) read: Mutex<HashSet<String>>,
 }
 
 /// Schema check of a call's arguments: the tool error for an unknown tool or arguments that do not fit (as in the TS
@@ -1571,6 +1579,7 @@ impl ToolSession {
             pinned: None,
             seen: Mutex::new(HashMap::new()),
             fps: Mutex::new(None),
+            read: Mutex::new(HashSet::new()),
         }
     }
 
@@ -1592,6 +1601,11 @@ impl ToolSession {
 
     pub fn actor(&self) -> Value {
         self.actor.lock().unwrap().clone()
+    }
+
+    /// Whether this is a chain's own session.
+    pub(crate) fn in_a_chain(&self) -> bool {
+        self.pinned.is_some()
     }
 
     pub fn side(&self) -> &'static str {
@@ -1636,6 +1650,28 @@ impl ToolSession {
     fn forget_project(&self) {
         *self.fps.lock().unwrap() = None;
         self.seen.lock().unwrap().clear();
+    }
+
+    /// A model was written: this session knows the notes it gave, or hears that it gave none.
+    fn wrote_model(&self, a: &Map<String, Value>, r: CallToolResult) -> CallToolResult {
+        let answer = r.content.first().and_then(|c| c.as_text());
+        let Some(mut answer) = answer
+            .filter(|_| r.is_error != Some(true))
+            .and_then(|t| serde_json::from_str::<Value>(&t.text).ok())
+        else {
+            return r;
+        };
+        let recipe = arg(a, "recipe");
+        let id = recipe["id"].as_str().unwrap_or_default();
+        if a.get("notes").is_some_and(|n| !n.is_null()) {
+            self.note_read(id);
+        } else {
+            answer["notes"] = json!(format!(
+                "None came with it. Unless {id} has some already, save what its makers' documents say (you have just read \
+                 them) with set_model_guide."
+            ));
+        }
+        json_result(&answer)
     }
 
     /// These versions are the last ones this session saw.
@@ -2941,57 +2977,7 @@ impl ToolSession {
             }
             "list_models" => {
                 let r = c.request("GET", "/api/models", None).await?;
-                let want = arg_str(a, "capability").filter(|s| !s.is_empty());
-                let keep = |m: &Value| match &want {
-                    None => true,
-                    Some(w) => m["kind"] == w.as_str() || m["capabilities"].as_array().is_some_and(|c| c.iter().any(|x| x == w.as_str())),
-                };
-                // The control detectors (stage 2d) make control maps, not media: generate refuses them, so they are
-                // listed apart, for make_control_map.
-                let detector = |m: &Value| m["controlDetector"] == true;
-                let detectors: Vec<Value> = r["models"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|m| keep(m) && detector(m))
-                    .map(|m| {
-                        json!({
-                            "id": m["id"], "name": m["name"], "kind": m["kind"], "installed": m["installed"],
-                            "diskGb": m["diskGb"], "license": m["license"], "commercial": m["commercial"],
-                        })
-                    })
-                    .collect();
-                let models: Vec<Value> = r["models"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|m| keep(m) && !detector(m))
-                    .map(|m| {
-                        let mut out = json!({
-                            "id": m["id"], "name": m["name"], "kind": m["kind"], "capabilities": m["capabilities"],
-                            "summary": m["summary"], "installed": m["installed"], "fit": m["fit"], "vramGb": m["vramGb"],
-                            "diskGb": m["diskGb"], "license": m["license"], "commercial": m["commercial"],
-                            "reviewed": m["reviewed"], "inputs": m["inputs"], "guide": m["guide"],
-                        });
-                        if let Some(n) = m.get("promptNotes").filter(|n| n.is_string()) {
-                            out["promptNotes"] = n.clone();
-                        }
-                        with_note(&mut out, m);
-                        // Which add-ons a family model takes (find_addons, list_addons and generate's addons).
-                        if let Some(x) = m.get("addons").filter(|x| x.is_object()) {
-                            out["addons"] = x.clone();
-                        }
-                        out
-                    })
-                    .collect();
-                let mut out = json!({ "gpu": r["gpu"], "choosing": CHOOSING, "models": models });
-                if !detectors.is_empty() {
-                    out["controlDetectors"] = json!(detectors);
-                    out["controlDetectorsNote"] = json!(
-                        "These make control maps (guides for a ControlNet), not media: use make_control_map, not generate."
-                    );
-                }
-                Ok(json_result(&out))
+                Ok(text(crate::models::list(&r, a, CHOOSING)))
             }
             "find_models" => {
                 let mut q = Vec::new();
@@ -3182,20 +3168,27 @@ impl ToolSession {
                 }
             }
             "write_model" => {
-                let body = json!({
+                let mut body = json!({
                     "recipe": arg(a, "recipe"), "adapter": arg(a, "adapter"), "example": arg(a, "example"), "actor": self.actor(),
                 });
-                install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)
+                if let Some(n) = a.get("notes") {
+                    body["notes"] = n.clone();
+                }
+                let r = install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)?;
+                Ok(self.wrote_model(a, r))
             }
-            // How to prompt a model, read from its documentation: every agent sees it in list_models (promptNotes).
+            // What a model's makers say about using it: every agent gets it before it first uses the model.
             "set_model_guide" => {
                 let id = arg_str(a, "model").unwrap_or_default();
-                let body = json!({ "notes": arg_str(a, "notes").unwrap_or_default() });
+                let body = json!({ "notes": arg(a, "notes") });
                 match c.request("PUT", &format!("/api/models/{}/guide", enc(&id)), Some(&body)).await {
-                    Ok(v) => Ok(json_result(&json!({
-                        "model": v["model"], "promptNotes": v["promptNotes"],
-                        "next": "Saved: list_models shows these notes with the model. Write prompts the way they say.",
-                    }))),
+                    Ok(v) => {
+                        self.note_read(&id);
+                        Ok(json_result(&json!({
+                            "model": v["model"], "notes": v["notes"],
+                            "next": "Saved (this is the whole of the notes now): every agent gets them before it first uses the model.",
+                        })))
+                    }
                     Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => Ok(fail(format!("{} (list_models has the ids)", e.message))),
                     Err(e) => Err(e),
                 }
@@ -3271,15 +3264,36 @@ impl ToolSession {
             // The inspection as the core gives it; a gated repository's refusal says where to go, as an install's does.
             "inspect_model" => {
                 let repo = arg_str(a, "repo").unwrap_or_default();
+                match (arg_str(a, "model").filter(|m| !m.is_empty()), repo.is_empty()) {
+                    (Some(id), true) => {
+                        return Ok(match self.whole_model(c, &id).await? {
+                            Some(m) => json_result(&m),
+                            None => fail(format!(
+                                "OVS has no model {id}: list_models has the ids. A Hugging Face model is looked at by its \
+                                 repo (\"org/name\")."
+                            )),
+                        });
+                    }
+                    (None, false) => {}
+                    _ => {
+                        return Ok(fail(
+                            "Give model (an id from list_models) or repo (a Hugging Face \"org/name\"), one of the two.",
+                        ));
+                    }
+                }
                 let path = format!("/api/models/hf/inspect?repo={}", enc(&repo));
                 install_answer(c.request("GET", &path, None).await)
             }
             "write_family" => {
-                let body = json!({
+                let mut body = json!({
                     "family": arg(a, "family"), "familyPy": arg(a, "familyPy"), "recipe": arg(a, "recipe"), "example": arg(a, "example"),
                     "actor": self.actor(),
                 });
-                install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)
+                if let Some(n) = a.get("notes") {
+                    body["notes"] = n.clone();
+                }
+                let r = install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)?;
+                Ok(self.wrote_model(a, r))
             }
             "get_scene_example" => {
                 let path = match a.get("name").and_then(Value::as_str) {
@@ -3327,9 +3341,28 @@ impl ToolSession {
                 if look.is_none() && a.get("withoutMissing") == Some(&Value::Bool(true)) {
                     return Ok(fail("withoutMissing is only for a generation with a look."));
                 }
+                let takes = arg_num(a, "takes").filter(|n| *n > 1.0);
+                if takes.is_some() && self.in_a_chain() {
+                    return Ok(fail(
+                        "A run_chain step waits for one job: leave takes out, or call generate with takes outside a chain.",
+                    ));
+                }
+                if takes.is_some() && look.is_some() {
+                    return Ok(fail(
+                        "takes is not for a look: make one picture, then more of it with make_again({mode: \"more\", count}).",
+                    ));
+                }
+                let uses: Vec<String> = self.generate_model(c, &Value::Object(a.clone())).await.into_iter().collect();
+                let no_notes = match self.unread(c, name, &uses).await {
+                    Unread::Notes(v) => return Ok(json_result(&v)),
+                    Unread::NoneYet(ids) => ids,
+                };
                 let mut body = json!({ "inputs": arg(a, "inputs"), "actor": self.actor() });
                 if let Some(m) = &model {
                     body["model"] = json!(m);
+                }
+                if let Some(n) = takes {
+                    body["takes"] = json!(n as u64);
                 }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
@@ -3344,8 +3377,12 @@ impl ToolSession {
                     }
                 }
                 match c.request("POST", "/api/generate", Some(&body)).await {
-                    Ok(job) if look.is_some() => Ok(json_result(&look_generate_answer(&job))),
-                    Ok(job) => Ok(json_result(&short_job(job))),
+                    Ok(job) if look.is_some() => Ok(json_result(&told(look_generate_answer(&job), &no_notes))),
+                    Ok(v) if takes.is_some() => Ok(match several_jobs(&v) {
+                        Some(out) => json_result(&told(out, &no_notes)),
+                        None => fail("OVS started no job: try again."),
+                    }),
+                    Ok(job) => Ok(json_result(&told(short_job(job), &no_notes))),
                     Err(ClientError::Core(e)) if look.is_some() && (e.code.starts_with("Look") || e.code == "ModelNotInstalled") => {
                         Ok(fail(look_refusal(&e)))
                     }
@@ -3353,6 +3390,10 @@ impl ToolSession {
                         "{} Call install_model with {} first.",
                         e.message,
                         arg(a, "model").as_str().unwrap_or("it")
+                    ))),
+                    Err(ClientError::Core(e)) if e.code == "Invalid" => Ok(fail(format!(
+                        "{}: {} (inspect_model gives the model's inputs)",
+                        e.code, e.message
                     ))),
                     Err(e) => Err(e),
                 }
@@ -3446,6 +3487,16 @@ impl ToolSession {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
                 };
+                let uses: Vec<String> = arg(a, "models")
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|m| m.as_str().map(str::to_string))
+                    .collect();
+                let no_notes = match self.unread(c, name, &uses).await {
+                    Unread::Notes(v) => return Ok(json_result(&v)),
+                    Unread::NoneYet(ids) => ids,
+                };
                 let mut body = json!({ "code": arg(a, "code"), "models": arg(a, "models"), "actor": self.actor() });
                 for k in ["name", "addons", "inputs"] {
                     if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
@@ -3456,13 +3507,16 @@ impl ToolSession {
                     body["runId"] = json!(r);
                 }
                 match c.request("POST", "/api/pipelines/run", Some(&body)).await {
-                    Ok(job) => Ok(json_result(&job_answer(
-                        &job,
-                        "its result names the new assets (one per file the code saved, one undoable step): look at \
-                         them with get_frame or add_clip. If it failed, its error names the line of your code \
-                         (pipeline.py line N): fix it and call run_pipeline again. When the result is right, keep \
-                         it with save_technique({\"name\": \"...\", \"from\": {\"asset\": \"<the new asset>\"}}).",
-                    ))),
+                    Ok(job) => {
+                        let out = job_answer(
+                            &job,
+                            "its result names the new assets (one per file the code saved, one undoable step): look at \
+                             them with get_frame or add_clip. If it failed, its error names the line of your code \
+                             (pipeline.py line N): fix it and call run_pipeline again. When the result is right, keep \
+                             it with save_technique({\"name\": \"...\", \"from\": {\"asset\": \"<the new asset>\"}}).",
+                        );
+                        Ok(json_result(&told(out, &no_notes)))
+                    }
                     Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
                         Ok(fail(pipeline_refusal(&e)))
                     }
@@ -3947,15 +4001,21 @@ impl ToolSession {
             }
             "get_status" => Ok(json_result(&c.request("GET", "/api/status", None).await?)),
             "run_chain" => {
+                let steps = arg(a, "steps");
+                let uses = self.chain_models(c, &steps).await;
+                let no_notes = match self.unread(c, name, &uses).await {
+                    Unread::Notes(v) => return Ok(json_result(&v)),
+                    Unread::NoneYet(ids) => ids,
+                };
                 let body = json!({
-                    "label": arg(a, "label"), "steps": arg(a, "steps"), "actor": self.actor(), "side": self.side,
+                    "label": arg(a, "label"), "steps": steps, "actor": self.actor(), "side": self.side,
                     "seen": self.seen(),
                 });
                 let mut r = c.request("POST", "/api/chains", Some(&body)).await?;
                 let wait = arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0);
                 let Some(id) = r["job"]["id"].as_str().filter(|_| wait > 0.0) else {
                     r["job"] = short_job(r["job"].take());
-                    return Ok(json_result(&r));
+                    return Ok(json_result(&told(r, &no_notes)));
                 };
                 let path = format!("/api/jobs/{}", enc(id));
                 let until = Instant::now() + Duration::from_secs_f64(wait);
@@ -3963,26 +4023,29 @@ impl ToolSession {
                     let j = c.request("GET", &path, None).await?;
                     let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
                     if done || Instant::now() >= until {
-                        return Ok(json_result(&json!({ "job": short_job(j), "runId": r["runId"] })));
+                        let out = json!({ "job": short_job(j), "runId": r["runId"] });
+                        return Ok(json_result(&told(out, &no_notes)));
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
             "get_job" => {
-                let id = arg_str(a, "id").unwrap_or_default();
-                let path = format!("/api/jobs/{}", enc(&id));
-                // waitSec: answer when the job ends (or the wait is up), not after every poll.
-                let wait = std::time::Duration::from_secs_f64(arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0));
-                let until = std::time::Instant::now() + wait;
-                loop {
-                    let j = c.request("GET", &path, None).await?;
-                    let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
-                    if done || std::time::Instant::now() >= until {
-                        let whole = arg_str(a, "log").as_deref() == Some("all");
-                        return Ok(json_result(&if whole { j } else { short_job(j) }));
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                }
+                let ids = a.get("ids").and_then(Value::as_array);
+                let ask: Vec<String> = match (ids, arg_str(a, "id")) {
+                    (Some(l), None) => l.iter().filter_map(|i| i.as_str().map(str::to_string)).collect(),
+                    (None, Some(id)) => vec![id],
+                    _ => return Ok(fail("Give id (one job) or ids (several jobs), one of the two.")),
+                };
+                // waitSec: answer when the jobs end (or the wait is up), not after every poll.
+                let wait = Duration::from_secs_f64(arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0));
+                let whole = arg_str(a, "log").as_deref() == Some("all");
+                let short = |j: Value| if whole { j } else { short_job(j) };
+                let mut jobs: Vec<Value> =
+                    crate::models::jobs(c, &ask, wait).await?.into_iter().map(short).collect();
+                Ok(json_result(&match ids {
+                    Some(_) => json!({ "jobs": jobs }),
+                    None => jobs.remove(0),
+                }))
             }
             "export_otio" => {
                 let mut body = json!({"path": arg(a, "path")});

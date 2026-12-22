@@ -157,13 +157,13 @@ downloads. Music, voice and other kinds that are not image or video go through `
     reads (the prompt, a negative prompt, the length, hashes of input pictures); the engine adds the family, its parts
     and the run's add-ons. A retake or a new seed skips the encoder. Keep the cached tensors on the CPU.
   - Time it. Call `report.phase("prompt")`, `report.phase("steps")` with `report.step()` after each denoiser step,
-    and `report.phase("decode")`: the engine adds `timing` to the result and `list_models` shows `speed`. Compare
+    and `report.phase("decode")`: the engine adds `timing` to the result and `inspect_model({model})` shows `speed`. Compare
     seconds per step with ComfyUI's for the same model and size when you can, and tell the user if yours is slower.
   - Decoders keep fp32 compute unless the VAE's maker says fp16 or bf16 is safe or a side-by-side trial shows no
     banding. Never call `torch.cuda.empty_cache()` or `gc.collect()` on the normal path: the engine does it after a
     real free.
   Rules history: `write_family` stamps the current number into the family. A family written by older rules keeps its
-  old code when OVS updates, and `list_models` shows it with `rulesBehind` (the lines below it has not had). Before
+  old code when OVS updates, and `inspect_model({model})` shows it with `rulesBehind` (the lines below it has not had; `caution` in `list_models`). Before
   such a model is used for the user's work, or when the user asks, update its `family.py` for those lines and
   `write_family` it again (the trial runs again and the new number is stamped); tell the user in one line that you
   updated the model and why.
@@ -190,9 +190,9 @@ downloads. Music, voice and other kinds that are not image or video go through `
   the example says; its other inputs (the prompt, a seed, your model's own settings) are used as given.
 
 Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
-prompt it too (the card's prompt section, the maker's prompting guide) and, once the model is in, save that advice
-with `set_model_guide(model, notes)`, with the link: agents read it in `list_models` (`promptNotes`) before writing
-a prompt. OVS asks the
+use it too (the card's prompt section and examples, the maker's prompting guide) and pass that as `notes` to `write_family`
+(for a model from `install_hf_model`: `set_model_guide(model, notes)` once it is in): every agent gets the notes before it
+first uses the model. `get_guide("models")`, Notes on a model, says what to write. OVS asks the
 user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any
 change to a family that works.
 
@@ -295,7 +295,7 @@ ends a run at the next kit call or the next turn of a loop.
 
 | Call | What it does |
 | --- | --- |
-| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `list_models` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
+| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `inspect_model({model})` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
 | `Result` | `.kind`, `.files` (paths), `.image(i=0)` (the i-th file as a picture), `.data` (the model's own answer), `.fps` (a video answered as frames) |
 | `kit.lora(id, strength=1.0)` | An entry for `addons=`. |
 | `kit.controlnet(id, image, strength=1.0, start=0.0, end=1.0, mode=None)` | An entry for `addons=`. `image` is the control map (a picture, a path or a `Result`); `mode` is for a union ControlNet, one of its `modes`. |
@@ -342,7 +342,7 @@ import math
 
 SDXL = "hf--stabilityai--stable-diffusion-xl-base-1.0"
 UNION = "hf--xinsir--controlnet-union-sdxl-1.0"
-SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its form in list_models)
+SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its inputs in inspect_model)
 
 def pipeline(kit, inputs):
     photo = kit.open(inputs["photo"])
@@ -406,7 +406,7 @@ def pipeline(kit, inputs):
 - **Save** a result the user liked: `save_technique({name, description, from: {asset}})`. It takes the card's code,
   models and add-ons, and makes the form from its inputs: an asset input becomes a picture or video to choose, text
   and numbers become fields with the card's values as defaults, and the seed is left out. Or save from parts:
-  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `list_models` writes a
+  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `inspect_model` writes a
   model's inputs (`{id, type: text | choice | integer | number | asset, label, required?, default?, options?, min?,
   max?, accepts?, hint?}`, up to 32). The description says in a sentence what it does and what it needs.
 - A name that exists is refused (`TechniqueExists`). `overwrite: true` saves its next version and keeps the old ones:

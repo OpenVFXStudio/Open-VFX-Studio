@@ -1,6 +1,6 @@
 //! How fast each model ran last on this PC: seconds per denoiser step and the size it made, from the engine's timing of
 //! a real generation (trials run at a tiny size and are never recorded). Kept in `<models>/speed.json` and shown with
-//! the model in `list_models` (spec 2026-12-19-model-speed-design.md in ovs-dev).
+//! the model in `inspect_model` (spec 2026-12-19-model-speed-design.md in ovs-dev).
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

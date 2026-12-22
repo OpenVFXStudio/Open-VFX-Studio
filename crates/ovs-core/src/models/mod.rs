@@ -22,6 +22,7 @@ pub mod gpu;
 pub mod hub;
 pub mod inspect;
 pub mod install;
+pub mod notes;
 pub mod recipe;
 pub mod recipe_card;
 pub mod registry;
@@ -183,6 +184,9 @@ pub struct ModelStatus {
     /// How to prompt it, from its official documentation, as an agent saved it (`set_model_guide`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_notes: Option<String>,
+    /// All an agent saved about it from its maker's documents, `promptNotes` among it as `prompting` ([`notes`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<notes::Notes>,
     /// An agent-made family written by older model rules: what each newer version added ([`family_rules::behind`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_behind: Vec<&'static str>,
@@ -400,32 +404,18 @@ impl Models {
             .unwrap_or_default()
     }
 
-    /// The prompting notes an agent saved for model `id` (`set_model_guide`), if any.
-    pub fn prompt_notes(&self, id: &str) -> Option<String> {
-        let f = self
-            .paths
-            .guides()
-            .join(format!("{}.md", safe_file_name(id)));
-        std::fs::read_to_string(f)
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    }
-
-    /// Saves (or, empty, clears) how to prompt model `id`, from its official documentation. `None`: no such model.
-    pub fn set_prompt_notes(&self, id: &str, notes: &str) -> Option<std::io::Result<()>> {
-        self.recipe(id)?;
-        let dir = self.paths.guides();
-        let f = dir.join(format!("{}.md", safe_file_name(id)));
-        let notes = notes.trim();
-        Some(if notes.is_empty() {
-            match std::fs::remove_file(&f) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            }
-        } else {
-            std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&f, notes))
-        })
+    /// Lays `given` over the notes saved for model `id` ([`notes::patched`]), one still being made to work too.
+    /// `Err(None)`: no such model.
+    pub fn set_notes(&self, id: &str, given: &Value) -> Result<notes::Notes, Option<String>> {
+        let r = self
+            .recipe(id)
+            .or_else(|| agent::next_recipe(&self.paths, id).map(|(r, _)| r))
+            .ok_or(None)?;
+        let inputs: Vec<&str> = r.inputs.iter().map(|i| i.id.as_str()).collect();
+        let n = notes::patched(notes::read(&self.paths, id), given, &inputs)?;
+        notes::save(&self.paths, id, &n)
+            .map_err(|e| format!("the notes could not be saved: {e}"))?;
+        Ok(n)
     }
 
     /// Installed: its marker is there and so is the python of its environment (its own, for an agent-made model).
@@ -659,6 +649,7 @@ impl Models {
             .into_iter()
             .map(|r| {
                 let agent = r.source.as_deref() == Some("agent");
+                let notes = notes::read(&self.paths, &r.id);
                 ModelStatus {
                     installed: self.installed(&r.id),
                     fit: self.fit_of(&r, &sys, prefs),
@@ -674,7 +665,8 @@ impl Models {
                         .map(|f| self.addon_support(&f)),
                     control_detector: crate::controls::is_detector(&r.id),
                     label: crate::licence::recipe_label(&r),
-                    prompt_notes: self.prompt_notes(&r.id),
+                    prompt_notes: notes.as_ref().and_then(|n| n.prompting.clone()),
+                    notes,
                     rules_behind: self.rules_behind(&r),
                     speed: speed::of(&self.paths.models(), &r.id),
                     recipe: r,
@@ -688,6 +680,7 @@ impl Models {
                 if let agent::AgentState::NotWorkingYet { error } = agent::state(&self.paths, &id)
                     && let Some((r, _)) = agent::next_recipe(&self.paths, &id)
                 {
+                    let notes = notes::read(&self.paths, &r.id);
                     list.push(ModelStatus {
                         installed: false,
                         fit: gpu::fit(&r, std::env::consts::OS, &gpu),
@@ -697,7 +690,8 @@ impl Models {
                         addons: None,
                         control_detector: false,
                         label: crate::licence::recipe_label(&r),
-                        prompt_notes: self.prompt_notes(&r.id),
+                        prompt_notes: notes.as_ref().and_then(|n| n.prompting.clone()),
+                        notes,
                         rules_behind: Vec::new(), // not working yet: its next try is written by today's rules
                         speed: None,
                         recipe: r,

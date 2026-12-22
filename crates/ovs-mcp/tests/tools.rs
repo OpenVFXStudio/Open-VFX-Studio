@@ -1298,6 +1298,12 @@ async fn generator_tools_list_models_by_capability_and_say_when_one_is_not_insta
     assert_eq!(ids, vec!["whisper-turbo"]);
     let m = &r.json()["models"][0];
     assert_eq!(m["installed"], false);
+    assert_eq!(m["makes"], "captions: speech-to-text, captions");
+    assert_eq!(m["notes"], "none yet");
+    let m = s
+        .tool("inspect_model", json!({"model": "whisper-turbo"}))
+        .await
+        .json();
     assert!(m["inputs"].is_array() && m["diskGb"].is_number());
     // How to use it, from its official documentation (with the link), so agents prompt it well.
     assert!(
@@ -2072,10 +2078,10 @@ async fn recipe_tools_answer_the_card_and_refuse_an_asset_without_one() {
     s.close().await;
 }
 
-/// The agent saves how to prompt a model, read from its official documentation, and list_models shows it to every
-/// agent after that (promptNotes); an unknown model is refused.
+/// The agent saves what a model's makers say about using it, and every agent after that sees that there are notes and
+/// gets them with the model; an unknown model and a field that is not one are refused.
 #[tokio::test(flavor = "multi_thread")]
-async fn set_model_guide_saves_prompting_notes_that_list_models_shows() {
+async fn set_model_guide_saves_notes_that_agents_get_with_the_model() {
     let s = setup("claude-test").await;
     let notes = "From https://huggingface.co/Tongyi-MAI/Z-Image-Turbo: 8 steps, guidance 0; describe light and lens.";
     let r = s
@@ -2094,7 +2100,28 @@ async fn set_model_guide_saves_prompting_notes_that_list_models_shows() {
         .find(|m| m["id"] == "z-image-turbo")
         .cloned()
         .unwrap();
-    assert_eq!(m["promptNotes"], notes, "{m}");
+    assert_eq!(m["notes"], "yes", "{m}");
+    let more = json!({"takes": "Make three.", "examples": [{"inputs": {"prompt": "a fox"}}]});
+    let r = s
+        .tool(
+            "set_model_guide",
+            json!({"model": "z-image-turbo", "notes": more}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let m = s
+        .tool("inspect_model", json!({"model": "z-image-turbo"}))
+        .await
+        .json();
+    assert_eq!(m["notes"]["prompting"], notes, "{m}");
+    assert_eq!(m["notes"]["takes"], "Make three.", "{m}");
+    let r = s
+        .tool(
+            "set_model_guide",
+            json!({"model": "z-image-turbo", "notes": {"examples": [{"inputs": {"voice": "x"}}]}}),
+        )
+        .await;
+    assert!(r.is_error && r.text.contains("no input"), "{}", r.text);
     let r = s
         .tool(
             "set_model_guide",

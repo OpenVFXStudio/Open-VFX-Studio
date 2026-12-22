@@ -2,6 +2,7 @@
 //! file, is most of the time a full test run takes. Each file is a module; the helpers they share are declared
 //! here once.
 
+mod models;
 mod recording;
 mod session;
 mod styles_tools;

@@ -682,6 +682,36 @@ async fn approve_first(core: &Core) -> Value {
     job_done(core, r.json()["id"].as_str().unwrap()).await
 }
 
+/// What its makers say comes with the model: kept while the user is asked, shown with it before it works, and a wrong one
+/// stops everything before the user is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_is_written_with_its_notes() {
+    let engine = ScriptedEngine::new();
+    makes_a_tone(&engine);
+    let (core, _models) = core_with(engine.clone(), Arc::new(Hub)).await;
+    let mut body = write_model_body(recipe("musicgen-small"), ADAPTER);
+    body["notes"] = json!({ "examples": [{ "inputs": { "nosuch": 1 } }] });
+    let r = core.post("/api/models/agent", body.clone()).await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert!(r.text().contains("nosuch"), "{}", r.text());
+    let none = core.get("/api/models/approvals").await.json();
+    assert_eq!(none["approvals"], json!([]));
+
+    let notes = json!({
+        "examples": [{ "inputs": example(), "source": "https://example.com/card" }],
+        "weaknesses": ["No singing."],
+    });
+    body["notes"] = notes.clone();
+    let r = core.post("/api/models/agent", body).await;
+    assert_eq!(r.json()["error"]["code"], "NeedsApproval", "{}", r.text());
+    let j = approve_first(&core).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let all = core.get("/api/models").await.json();
+    let list = all["models"].as_array().unwrap();
+    let m = list.iter().find(|m| m["id"] == "musicgen-small").unwrap();
+    assert_eq!(m["notes"], notes, "{m}");
+}
+
 /// From write_model to a model like any other: the user is asked first, with what will download; then OVS
 /// installs it, tries it once and lists it.
 #[tokio::test(flavor = "multi_thread")]

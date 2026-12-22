@@ -1,8 +1,9 @@
 <!-- ovs-guide: {"title":"Making media with models","about":"Generating images, video and captions with local models (list_models, install_model, find_models, install_hf_model, generate), and making a model OVS cannot run yet work (write_model); making a generated asset again from its recipe card (get_recipe, make_again); looks, saved sets of ingredients (list_looks, save_look, update_look, rename_look, generate with look); where pipelines and techniques start (get_guide(\"pipelines\"))."} -->
 # Making media with models
 
-Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?)` shows what can run here
-("text-to-image", "text-to-video", "speech-to-text"), installed or not, its size and inputs.
+Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?, installed?, query?)` shows what
+can run here ("text-to-image", "text-to-video", "speech-to-text"), a line each: what it makes, installed or not, whether it
+fits, and whether it has notes. `inspect_model({model})` gives everything about one: inputs, guide, notes, size, speed, licence.
 `install_model(id)` installs one (tell the user the download size; free reviewed models need no extra permission).
 When a model is bigger than this GPU, say in your chat reply that it has quantized versions and that the full one would be very
 slow here, and take the quantized version that fits (`get_guide("bring-models-in")`, step 3).
@@ -11,22 +12,47 @@ PC are in `list_models` (kind `audio`). When nothing installed makes what the us
 a kind of picture), find a model that does (`find_models`, Hugging Face) and bring it in (`write_model`, or
 `get_guide("bring-models-in")` for an image or video model), or use a file the user has: never tell the user OVS cannot
 do it, and never put a hand-made stand-in (a sound synthesized in a script) in its place unless the user asks for that.
-Before `generate`, read the model's `guide` and `promptNotes` in `list_models` and write the prompt and inputs the way
-they say (both come from the model's official documentation). When a model has no `promptNotes` (or its `guide` is
-empty), read its documentation first (the model card, the maker's prompting guide: prompt structure, length, words
-that help or hurt, recommended settings) and save that advice with `set_model_guide(model, notes)`, with the link.
+Before `generate`, read the model with `inspect_model({model})` and write the prompt and inputs the way its `guide` and
+`notes` say (both come from its makers' documents). The first `generate`, `run_pipeline` or `run_chain` of a session that
+uses a model whose notes you have not read starts nothing and answers `started: false` with the notes under `read`: this is
+no error. Read them, change your inputs to follow them, and call again (once per model and session). When a model's notes
+are `"none yet"`, writing them is your first task, before its first use: Notes on a model, below.
 
-**Asked inputs (quality or speed).** An input marked `ask: true` in `list_models` trades quality for speed (a Turbo or
+**Notes on a model.** What its makers know about using it, saved once with `set_model_guide(model, notes)` (or `notes` in
+`write_model` and `write_family`) for every agent after you. Read the makers' own documents, not other people's summaries:
+the model card, the repository's README and example scripts, the prompting guide, the paper or blog post where it speaks of
+use (`inspect_model` gives the links it knows). Write only what they say, or what you saw here and say so; leave a field
+out rather than guess. Every field is optional:
+- `prompting`: how to write for it: structure, order, length, language, tags and where they go, words that help or hurt.
+- `examples`: the makers' own examples, whole and word for word, not shortened, as inputs of this model
+  (`{what, inputs: {prompt: "...", steps: 30}, source: link}`): two or three that differ. The most useful part: imitate them.
+- `settings`: what each input does to the result, its recommended value and range, and what goes wrong outside it.
+- `weaknesses`: what it gets wrong (hands, long text, a language, a cut-off last word), with the way round it if they give one.
+- `takes`: how to pick a take: what to look or listen for, and what to change when none is good (another seed first, or a
+  lower temperature, a shorter line).
+- `leavesOut`: what the makers' model can do and OVS's adapter does not (read the adapter or the inputs): nobody then
+  writes a prompt for a feature that is not there, and the next agent can add it.
+- `sources`: every document you read: `{title, url, read: "2026-12-22"}`, so the next agent sees how old the notes are.
+Fields you give replace those saved, the others stay. After a result taught you something the documents do not say, add it.
+
+**Several takes.** `generate({model, inputs, takes: 3})` (2 to 4) starts that many at once, each with its own seed;
+`get_job({ids, waitSec})` answers with all of them together, and you keep the best by the notes' `takes`. For speech do it
+by default for a line that matters: takes of the same line differ in tone, pace and mistakes. Every take is an asset; put only
+the one you keep on the timeline. The model needs a `seed` input. A model with its own
+adapter (most voices) loads once for each take: for many lines, a pipeline with `keepLoaded` is faster.
+
+**Asked inputs (quality or speed).** An input marked `ask: true` (`inspect_model`) trades quality for speed (a Turbo or
 Lightning LoRA, fewer steps). Before the first `generate` with that model in a project, ask the user which option, and
 tell them exactly what each one is, from its `hint`: what it does, who made it (the model's makers or another team),
 what gets worse (fine background, hands, fast motion) and how long each takes on this PC (from the model's `speed` in
-`list_models`: seconds per step times the steps, plus loading and decoding; say it is a guess when there is no record).
+`inspect_model`: seconds per step times the steps, plus loading and decoding; say it is a guess when there is no record).
 For MiniMax H3, for example: "Full: MiniMax's own settings, 30 steps, about 9 minutes here. Turbo: lightx2v's Turbo LoRA
 (another team's), 8 steps, about 4 minutes; fine background, hands and fast motion can break." Never pick the fast one
 yourself. Keep the answer for the rest of the project; ask again for another model or when the user changes their
 mind. With no one to ask (a scheduled or unattended job), use the default (the quality one). When you report a result,
 say which option it used.
-Every agent after you reads it in `list_models`. Voice lines a model makes can come out at very
+
+Voice lines a model makes can come out at very
 different loudness (20 dB apart): after adding narration, or when the user says lines are too quiet or too loud, call
 `level_audio` on the narration track (or the clips) to set every line to one loudness. `find_models(capability?, query?)` also searches Hugging Face (masks/SAM, depth, background removal, more) and gives
 each model's status on this PC; install only `installable` or `slow` ones, and never try to get around a refusal.
@@ -71,8 +97,8 @@ light, camera.
 - `get_status` has `engine`: `parts` (what is loaded, where, its size), `busy` while a generation runs,
   `installing` while a model is being installed (generations wait for it). Other GPU work (masks, the Select tool)
   takes the GPU from the engine by itself.
-- A model's `note` in `list_models` / `find_models` is a caution to pass on (e.g. an agent-made model that loads
-  its decoder in half precision, which adds hiss or banding): offer to fix it with `write_model`.
+- A model's `note` (`inspect_model`, `find_models`; `caution: true` in `list_models`) is a caution to pass on (e.g. an
+  agent-made model that loads its decoder in half precision, which adds hiss or banding): offer to fix it with `write_model`.
 
 **Recipe cards (making it again).** Every picture or video `generate` makes keeps a recipe card in its asset
 (`meta.recipe`): the model and its version, the variant of each part that ran, the add-ons, every input (assets by id),
@@ -80,7 +106,7 @@ the seed and size. `get_recipe(asset)` shows it (with `made`, what was asked); a
 before cards, has none and cannot be made again. `make_again(asset, mode)` runs the card again as a new, undoable asset:
 `exact` (the same model, inputs, seed, add-ons and part versions), `more` (`count` 1 to 4, new seeds: "more like this") or
 `change` (`inputs` laid over the card's, e.g. a new `prompt`: "change the prompt"). It answers the job like `generate`
-(`more` with several: `id` is the first, `jobs` has every id; wait for each with `get_job`), so it is a `run_chain`
+(`more` with several: `id` is the first, `jobs` has every id; `get_job({ids})` waits for all of them), so it is a `run_chain`
 step (inside a chain `count` must be 1: a step waits for one job). Use it instead of `generate` when the user says "again", "more like this" or "same but ...": you need not
 copy the inputs. A refusal says what is missing: install the model or add-on, an input picture that is gone (use
 `change` with assets that exist), a guide map that is gone (`change` cannot bring it back: make a new map with
@@ -124,7 +150,8 @@ one that worked as a technique the user can run again (`save_technique`, `list_t
    repository README): its licence, how to use it, its recommended settings, how to prompt it, every repository file
    it loads and every Python package it needs. A gated model (Hugging Face asks for an account and for accepting its terms) works only from its official repository and once the user has connected their account: see "Gated models" below.
 2. Tell the user which model, its licence (say if it is not for commercial use) and its size, and ask to go ahead.
-3. `write_model(recipe, adapter, example)`. The recipe lists everything it downloads:
+3. `write_model(recipe, adapter, example, notes)`. `notes`: what those documents say about using it (Notes on a model,
+   above); write them now, while you have them open. The recipe lists everything it downloads:
    - `files`: each repository with `allow` patterns made of file names and `*` only (`"*.json"`,
      `"text_encoder/*"`; no `?`, `[ ]` or a trailing `/`), so the user sees exactly what downloads;
    - `python.packages`: package names with versions (no pip options, no torch or torchvision);
@@ -158,7 +185,7 @@ one that worked as a technique the user can run again (`save_technique`, `list_t
    `write_model` again with the same id: a fix that downloads nothing new goes straight to a try; one that downloads
    more asks the user again. If the answer has a `note` saying your version was not taken, the previous one is still being
    tried: wait for that job, then call again. Any other note is advice (the model still goes on). Never get around a refusal.
-5. Once it works it is a model like any other (`list_models` shows it; one not working yet shows its last error):
+5. Once it works it is a model like any other (`list_models` shows it; `inspect_model` gives the last error of one not working yet):
    `generate`, and put audio on an audio track with `add_clip`. Any later change to a working model asks the user
    again; until they allow and it works, the working version stays in use.
 

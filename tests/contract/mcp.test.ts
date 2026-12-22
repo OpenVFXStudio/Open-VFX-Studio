@@ -66,7 +66,7 @@ describe('mcp: tool surface', () => {
     const { tools } = await client.listTools()
     const byName = new Map(tools.map((t) => [t.name, t]))
     expect(Object.keys(byName.get('install_hf_model')!.inputSchema.properties!).sort()).toEqual(['repo', 'version'])
-    expect(byName.get('inspect_model')!.inputSchema.required).toEqual(['repo'])
+    expect(Object.keys(byName.get('inspect_model')!.inputSchema.properties!)).toEqual(['model', 'repo'])
     expect(byName.get('write_family')!.inputSchema.required).toEqual(['family', 'familyPy', 'recipe', 'example'])
     // Each answers from the core (its own check of the id), not from the schema: nothing goes to Hugging Face.
     for (const [name, args] of [
