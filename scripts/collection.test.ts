@@ -99,6 +99,16 @@ describe('the pages', () => {
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
   })
 
+  it('lists the cards in the same order, however the entry has them', () => {
+    const { root, dir } = collection()
+    const file = path.join(dir, 'recipe.json')
+    const r = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...r, builds: Object.fromEntries(Object.entries(r.builds).reverse()) }))
+    writePages(root)
+    const rows = readFileSync(path.join(dir, 'README.md'), 'utf8').matchAll(/^\| (NVIDIA|AMD|Intel|Mac|No card)\b/gm)
+    expect([...rows].map((m) => m[1])).toEqual(['NVIDIA', 'AMD', 'Intel', 'Mac', 'No card'])
+  })
+
   it('one command writes a run into the entry, and takes no half of one', () => {
     const { root, dir } = collection()
     expect(addRecord(root, 'cleaner', 'cpu', { ...ran, seconds: undefined })).toEqual(['a record of cpu has no driver or seconds, and no note why'])

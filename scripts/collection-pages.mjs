@@ -159,7 +159,7 @@ function page(r) {
     '',
     '| Graphics card | State | |',
     '| --- | --- | --- |',
-    ...Object.entries(r.builds).map(([k, b]) => stateRow(r, k, b)),
+    ...Object.keys(CARDS).flatMap((card) => buildsOf(r, card)).map(([k, b]) => stateRow(r, k, b)),
     '',
     ...(untried ? ['*Not tried yet*: it is made for that card, and nobody has written down a run there. OVS says so and asks before it installs. Removing a model takes its files with it.', ''] : []),
     '## Good to know',
