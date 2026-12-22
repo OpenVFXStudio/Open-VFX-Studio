@@ -26,6 +26,28 @@ fn lookup(env: Option<&str>, exe: Option<&str>, existing: &[&str], repo: Option<
 }
 
 #[test]
+fn a_disk_that_does_not_answer_is_given_up_after_the_limit() {
+    use ovs_core::service::answered_within;
+    use std::io::{Error, ErrorKind};
+    use std::time::{Duration, Instant};
+    let long = Duration::from_secs(60);
+    assert_eq!(answered_within(long, || Ok(7)).unwrap(), 7);
+    let said = answered_within::<()>(long, || Err(Error::from(ErrorKind::PermissionDenied)));
+    assert_eq!(said.unwrap_err().kind(), ErrorKind::PermissionDenied);
+
+    // It is never answered while this waits.
+    let (keep, never) = std::sync::mpsc::channel::<()>();
+    let at = Instant::now();
+    let said = answered_within(Duration::from_millis(50), move || {
+        let _ = never.recv();
+        Ok(())
+    });
+    assert_eq!(said.unwrap_err().kind(), ErrorKind::TimedOut);
+    assert!(at.elapsed() < Duration::from_secs(20));
+    drop(keep);
+}
+
+#[test]
 fn resource_lookup_env_wins_even_when_missing() {
     assert_eq!(
         lookup(

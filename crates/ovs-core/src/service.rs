@@ -213,6 +213,29 @@ struct Inner {
     restored: Vec<ovs_project::Restored>,
 }
 
+/// How long the folder of an export may take to answer. A sleeping disk that needs longer is awake for the next try.
+const FOLDER_WAIT: Duration = Duration::from_secs(5);
+
+/// What a disk says, or `TimedOut` when it says nothing for `limit`: Windows waits much longer than that for a network
+/// drive that is gone. The question itself cannot be taken back; its thread ends when Windows gives up. Blocking.
+pub fn answered_within<T: Send + 'static>(
+    limit: Duration,
+    ask: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> std::io::Result<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("disk-question".into())
+        .spawn(move || {
+            let _ = tx.send(ask());
+        })?;
+    rx.recv_timeout(limit).unwrap_or_else(|_| {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "it does not answer",
+        ))
+    })
+}
+
 /// Render options (spec 2026-12-12-render-dialog): the output's short side (`None`: the preset's size) and quality, and
 /// the part of the video to render (`None`: all of it).
 #[derive(Debug, Clone, Copy, Default)]
@@ -1198,7 +1221,31 @@ impl ProjectService {
         .await
     }
 
-    /// Queues a render of a sequence (GPU lane). The job's result is `{ outFile, chunks, resumed }`.
+    /// The folder an export goes to: made, and seen to be there, before the work and not when the video is done.
+    /// Blocking, for `FOLDER_WAIT` at most.
+    pub fn ready_folder(&self, out_file: &str) -> ApiResult<()> {
+        let out = resolve(&self.require()?.0, out_file);
+        let Some(folder) = out.parent().map(Path::to_path_buf) else {
+            return Ok(());
+        };
+        let name = folder.display().to_string();
+        answered_within(FOLDER_WAIT, move || {
+            std::fs::create_dir_all(&folder)?;
+            // Asked for: for the top of a drive or a share, the line above says yes without looking.
+            std::fs::metadata(&folder).map(|_| ())
+        })
+        .map_err(|e| {
+            let said = format!("the folder {name} cannot be made: {e}");
+            if e.kind() == std::io::ErrorKind::NotFound {
+                ApiError::not_found(said)
+            } else {
+                ApiError::invalid(said)
+            }
+        })
+    }
+
+    /// Queues a render of a sequence (GPU lane). The job's result is `{ outFile, chunks, resumed }`. Its folder:
+    /// [`Self::ready_folder`] first.
     pub fn render(
         &self,
         sequence_id: &str,
@@ -1268,17 +1315,6 @@ impl ProjectService {
         let pixels = frames as f64 * f64::from(preset.width) * f64::from(preset.height);
         let (seq_id, preset, runtime_js) =
             (sequence_id.to_string(), *preset, self.scene_runtime.clone());
-        // Now, not when the video is made: a drive that is gone is told before the work.
-        if let Some(folder) = out.parent() {
-            std::fs::create_dir_all(folder).map_err(|e| {
-                let said = format!("the folder {} cannot be made: {e}", folder.display());
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    ApiError::not_found(said)
-                } else {
-                    ApiError::invalid(said)
-                }
-            })?;
-        }
         // Kept in <project>/cache/renders.json until it ends, so a crash leaves something to resume (render_journal).
         let jdir = dir.clone();
         let entry = crate::render_journal::PendingRender {
@@ -1412,6 +1448,7 @@ impl ProjectService {
                 .unwrap_or_default(),
             alpha: e.alpha,
         };
+        self.ready_folder(&e.out_file)?;
         let job = self.render(&e.sequence, &e.preset, &e.out_file, opts)?;
         if let Some(dir) = self.dir() {
             crate::render_journal::remove(&dir, job_id);

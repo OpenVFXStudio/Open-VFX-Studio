@@ -115,12 +115,21 @@ async fn a_folder_that_cannot_be_made_is_said_before_anything_is_rendered() {
     let core = Core::boot().await;
     let (dir, _, _) = core.with_project().await;
     std::fs::write(dir.join("a file"), "x").unwrap();
-    let r = core
-        .post("/api/render", json!({ "outFile": "a file/in it.mp4" }))
-        .await;
-    assert!(matches!(r.status, 400 | 404), "{} {}", r.status, r.text());
-    let said = r.json()["error"]["message"].as_str().unwrap().to_string();
-    assert!(said.contains("a file"), "{said}");
+    let mut nowhere = vec![("a file/in it.mp4".to_string(), "a file".to_string())];
+    // The top of a drive that is not there.
+    #[cfg(windows)]
+    nowhere.extend(
+        ('D'..='Z')
+            .map(|d| format!("{d}:\\"))
+            .find(|d| std::fs::metadata(d).is_err_and(|e| e.raw_os_error() == Some(3)))
+            .map(|d| (format!("{d}x.mp4"), d)),
+    );
+    for (file, names) in nowhere {
+        let r = core.post("/api/render", json!({ "outFile": file })).await;
+        assert!(matches!(r.status, 400 | 404), "{} {}", r.status, r.text());
+        let said = r.json()["error"]["message"].as_str().unwrap().to_string();
+        assert!(said.contains(&names), "{said}");
+    }
     assert_eq!(queued(&core).await, []);
     assert!(journal(&dir).is_empty());
 }

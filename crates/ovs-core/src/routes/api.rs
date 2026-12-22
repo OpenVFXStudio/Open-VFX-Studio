@@ -560,19 +560,20 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(e.into());
     }
     let seq = main_sequence(&app, seq)?;
-    Ok(Json(json!(app.svc.render(
-        &seq,
-        &preset,
-        &out_file,
-        crate::service::RenderOpts {
-            size,
-            quality,
-            range,
-            name_part,
-            format,
-            alpha,
-        }
-    )?)))
+    let opts = crate::service::RenderOpts {
+        size,
+        quality,
+        range,
+        name_part,
+        format,
+        alpha,
+    };
+    // Only this off the task: the job is made on it, where it is known who asked.
+    let (svc, file) = (app.svc.clone(), out_file.clone());
+    tokio::task::spawn_blocking(move || svc.ready_folder(&file))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(json!(app.svc.render(&seq, &preset, &out_file, opts)?)))
 }
 
 /// `{formats}`: what this PC can export as. All of them, H.265 only where a graphics card can make it.
