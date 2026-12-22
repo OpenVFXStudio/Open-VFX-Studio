@@ -444,8 +444,8 @@ export interface StudioState {
 
 /** A toast's subject: the assets it says are made, the technique pin it says moved, the style an agent changed (its
  *  Open shows Settings › Styles at that style; `id` null: at the list), or the project a recording waits for (its Open
- *  opens that project). */
-export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string } }
+ *  opens that project), or the track that held a ripple up (its button turns the track's Follow cuts off). */
+export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; follow?: { sequence: string; track: string } }
 
 /** The toast when an agent changed the styles, in the user's language. */
 export function styleToast(who: string, news: StyleNews, m: (typeof MESSAGES)[Lang]): string {

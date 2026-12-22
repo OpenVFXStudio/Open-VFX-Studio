@@ -27,6 +27,9 @@ const SCROLL_PX = 24
  *  clips in hand from others, so a drag of the whole timeline does not take one for each clip. */
 const LOCKS_MOST = 24
 
+/** Whether a trim takes what follows along. */
+const ripples = (st: { tool: string; closeGaps: boolean }) => st.tool === 'ripple' || st.closeGaps
+
 interface At {
   x: number
   y: number
@@ -115,7 +118,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
         beyond: pastEnds(rows, tracks, me.track, y),
         points: d.points.at,
         within: within(d.alt),
-        ripple: st.tool === 'ripple' || st.closeGaps,
+        ripple: ripples(st),
         magnet: st.closeGaps,
         linking: st.linking,
         sourceFrames,
@@ -357,8 +360,11 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
         if (p.reduce && seq) st.setSelection(selectIds(seq, [p.hit.item.id], st.linking))
       } else {
         const done = plan(p)
-        // The rest that could not go along is said; a drag that simply went as far as it could is not.
-        if (seq && done) applyPlan(seq, done, 'gap')
+        // The rest that could not go along is said; a drag that simply went as far as it could is not (a trim that
+        // the clip beside it stopped).
+        const st = useStudio.getState()
+        const plain = p.mode === 'trim' && !ripples(st) && done?.stopped?.why === 'collision'
+        if (seq && done) applyPlan(seq, plain ? { ...done, stopped: undefined } : done, 'gap')
       }
     }
     stop()
@@ -393,7 +399,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       if (d.limit) return m.footageEnds[d.limit.footage]
       if (p.mode !== 'trim') return by
       // What follows a ripple cannot close up: the gap that stays has its reason beside it.
-      const held = (st.tool === 'ripple' || st.closeGaps) && d.stopped?.why === 'collision' ? latest.current.tracks.findIndex((x) => x.id === d.stopped!.track) : -1
+      const held = ripples(st) && d.stopped?.why === 'collision' ? latest.current.tracks.findIndex((x) => x.id === d.stopped!.track) : -1
       if (held >= 0) return `${by} · ${m.inTheWay(trackCalled(latest.current.tracks, held))}`
       return `${by} · ${shortTime((mine?.end ?? itemEnd(p.hit.item)) - (mine?.start ?? p.hit.item.start), fps)}`
     }

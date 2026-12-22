@@ -1743,7 +1743,14 @@ export const en = {
     /** An edit that left what a locked track holds, and did the rest. */
     leftLocked: (name: string) => `Track ${name} is locked, so what is on it stayed as it was.`,
     /** Closing a gap stopped at a clip of another track. */
-    gapHeld: (name: string) => `The gap could not close all the way: a clip on track ${name} is in the way.`,
+    gapHeld: (name: string) => `The gap could not close all the way: a clip on track ${name} is in the way. With Follow cuts off, that track stays as it is.`,
+    /** A ripple left the linked clip of one it moved, on a track that does not follow cuts. */
+    linkedStayed: (name: string) => `A linked clip on track ${name} stayed where it was: there was no room for it to follow.`,
+    /** A track's switch: whether what is on it moves along when a cut or a trim on another track closes or makes room. */
+    followCuts: 'Follow cuts',
+    followOff: 'Turn off Follow cuts',
+    groupFollowAgain: (name: string) => `Not every track in ${name} follows cuts: let them all follow again`,
+    followAgain: (name: string) => `Track ${name} does not follow cuts: let it follow again`,
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
     splitNotHere: 'Put the playhead on the selected clip to split it.',
     splitNothing: 'There is nothing to split at the playhead.',

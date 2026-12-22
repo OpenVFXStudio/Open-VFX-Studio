@@ -18,6 +18,8 @@ const ICON = {
   solo: 'M5 14v-2a7 7 0 0 1 14 0v2M4.5 14H8v5H4.5zM16 14h3.5v5H16z',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   unlocked: 'M6 11h12v9H6zM8.5 11V7a3.5 3.5 0 0 1 6.8-1.2',
+  /** Closing up to what is before it: struck through while the track does not follow cuts. */
+  follow: 'M4 6v12M20 12H9M13 8l-4 4 4 4',
   fold: 'M9 6l6 6-6 6',
 } as const
 
@@ -129,6 +131,7 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
       { id: 'rename', label: tl.rename, disabled: held, run: () => setRenaming(t.id) },
       { id: 'color', label: tl.color, disabled: held, run: () => setMenu((was) => was ?? { at: menuFrom.current!, of: 'color', track: t.id }) },
       ...(t.kind === 'video' ? [op('solo', t.solo ? tl.soloOff : tl.soloOn, () => setTracks(seq, [t.id], { solo: !t.solo }))] : []),
+      op('follow', tl.followCuts, () => setTracks(seq, [t.id], { ripple: t.ripple === false }), { checked: t.ripple !== false, toggles: true }),
       op('up', tl.moveUp, () => up, { separatorBefore: true, disabled: held || !up.length }),
       op('down', tl.moveDown, () => down, { disabled: held || !down.length }),
       ...(canGroup ? [op('group-up', tl.groupUp, group(-1), { disabled: held || !up.length }), op('group-down', tl.groupDown, group(1), { disabled: held || !down.length })] : []),
@@ -152,9 +155,11 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
     const allOff = g.tracks.every((i) => tracks[i]!.muted)
     const tl = m.timeline
     const change = (muted: boolean) => setTracks(sequence, g.tracks.filter((i) => tracks[i]!.muted !== muted).map((i) => tracks[i]!.id), { muted })
+    const left = notFollowing(tracks, g)
     return [
       { id: 'open', label: g.open ? tl.close : tl.open, run: () => onOpen(g.id, !g.open) },
       { id: 'all', label: g.section === 'audio' ? (allOff ? tl.unmuteAll : tl.muteAll) : allOff ? tl.showAll : tl.hideAll, disabled: held, run: () => apply(change(!allOff)) },
+      { id: 'follow', label: tl.followCuts, checked: !left.length, toggles: true, disabled: held, run: () => apply(setTracks(sequence, left.length ? left : ids, { ripple: left.length > 0 })) },
       ...(g.name !== null
         ? [
             { id: 'rename', label: tl.rename, disabled: held, separatorBefore: true, run: () => setRenaming(g.id) },
@@ -199,6 +204,8 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
               <GroupHeader
                 key={row.id}
                 row={row}
+                left={notFollowing(tracks, row)}
+                onFollow={(ids) => apply(setTracks(sequence, ids, { ripple: true }))}
                 renaming={renaming === row.id}
                 held={held}
                 onOpen={onOpen}
@@ -263,7 +270,10 @@ function headerProps(row: Row, id: string, what: { track: string } | { group: st
   }
 }
 
-const GroupHeader = function GroupHeader(p: HeaderKeys & { row: GroupRow; renaming: boolean; held: boolean; onOpen(group: string, open: boolean): void; onRenamed(name: string | null): void }) {
+/** The tracks of a group that do not follow cuts. */
+const notFollowing = (tracks: readonly Track[], g: GroupRow): string[] => g.tracks.flatMap((i) => (tracks[i]!.ripple === false ? [tracks[i]!.id] : []))
+
+const GroupHeader = function GroupHeader(p: HeaderKeys & { row: GroupRow; left: string[]; onFollow(ids: string[]): void; renaming: boolean; held: boolean; onOpen(group: string, open: boolean): void; onRenamed(name: string | null): void }) {
   const { row } = p
   const m = useT()
   const name = row.name ?? m.timeline.captions
@@ -284,6 +294,7 @@ const GroupHeader = function GroupHeader(p: HeaderKeys & { row: GroupRow; renami
         )}
         {!p.renaming && <span className="track-count">{m.timeline.trackCount(row.tracks.length)}</span>}
       </button>
+      {!row.open && !p.renaming && p.left.length > 0 && <Switch icon={ICON.follow} on struck className="follow" label={m.timeline.groupFollowAgain(name)} disabled={p.held} onClick={() => p.onFollow(p.left)} />}
       {p.renaming && <NameField value={row.name ?? ''} label={m.timeline.groupNameField} onDone={p.onRenamed} />}
     </div>
   )
@@ -339,6 +350,8 @@ const TrackHeader = memo(function TrackHeader(
         </span>
       )}
       <span className="track-switches">
+        {/* Following cuts is how a track is: only one that does not says so, in the room its name gives up. */}
+        {track.ripple === false && <Switch icon={ICON.follow} on struck className="follow" label={tl.followAgain(called)} disabled={held} onClick={() => set({ ripple: true })} />}
         {sound && (
           <Switch icon={ICON.solo} on={!!track.solo} className="solo" label={track.solo ? tl.unsoloTrack(called) : tl.soloTrack(called)} disabled={held} onClick={() => set({ solo: !track.solo })} />
         )}

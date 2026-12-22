@@ -1172,6 +1172,7 @@ textarea {
   opacity: 1;
 }
 .track-switch.solo[aria-pressed='true'],
+.track-switch.follow,
 .track-switch.lock[aria-pressed='true'] {
   color: var(--tally);
 }

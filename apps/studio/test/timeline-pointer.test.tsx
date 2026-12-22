@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createProject, itemEnd, type ClipItem, type Op, type Sequence, type Track } from '@ovs/project'
-import { ProjectBar } from '../src/panels/Layout'
+import { ProjectBar, Toast } from '../src/panels/Layout'
 import { Timeline } from '../src/timeline/Timeline'
 import { refused } from './publicOps'
 import { COMMANDS, commandFor, keySpec, shortcutList, tooltip, type Command } from '../src/timeline/commands'
@@ -192,6 +192,36 @@ describe('dragging', () => {
     expect(words.some((w) => w.endsWith('· A1 is in the way'))).toBe(true)
     key('Escape')
     up(40, Y.v1)
+  })
+  it('a ripple that a track held up says so at the drop, and offers to leave that track out', async () => {
+    await spoken()
+    render(<Toast />)
+    useStudio.setState({ tool: 'ripple' })
+    drag([3, Y.v1], [43, Y.v1], { altKey: true })
+    expect(at('q')).toEqual(['V1', 100, 200])
+    expect(useStudio.getState().toast).toBe('The gap could not close all the way: a clip on track A1 is in the way. With Follow cuts off, that track stays as it is.')
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Follow cuts' }))
+    await waitFor(() => expect(now().tracks[2]!.ripple).toBe(false))
+    expect(edits().at(-1)!.body.ops).toEqual([{ op: 'setTrack', sequence: 's', track: 'A1', patch: { ripple: false } }])
+    expect(useStudio.getState().toast).toBeNull()
+    // Now the rest closes up, and the sound stays.
+    drag([43, Y.v1], [63, Y.v1], { altKey: true })
+    expect([at('p'), at('q')]).toEqual([['V1', 40, 80], ['V1', 80, 180]])
+    expect([at('x'), at('y')]).toEqual([['A1', 0, 100], ['A1', 100, 200]])
+    expect(useStudio.getState().toast).toBeNull()
+  })
+  it('a plain trim that the next clip stops says nothing', async () => {
+    await show({}, [track('V1', 'video', [clip('p', 0), clip('q', 130)])])
+    drag([98, Y.a1 - 28 - 6 - 28], [160, Y.a1 - 28 - 6 - 28], { altKey: true })
+    expect(at('p')).toEqual(['V1', 0, 130])
+    expect(useStudio.getState().toast).toBeNull()
+  })
+  it('a linked clip that had no room to follow is named', async () => {
+    // q's sound is on a track that does not follow cuts, right behind another clip.
+    await show({ tool: 'ripple' }, [track('V1', 'video', [clip('p', 0), clip('q', 100, 100, { link: 'l' })]), track('V2', 'video', []), track('A1', 'audio', [clip('x', 0), clip('y', 100, 100, { link: 'l' })], { ripple: false })])
+    drag([3, Y.v1], [23, Y.v1], { altKey: true })
+    expect(at('y')).toEqual(['A1', 100, 200])
+    expect(useStudio.getState().toast).toBe('A linked clip on track A1 stayed where it was: there was no room for it to follow.')
   })
   it('Alt frees it from the cuts; so does the switch', async () => {
     await show()
