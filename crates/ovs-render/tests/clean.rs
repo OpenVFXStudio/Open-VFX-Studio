@@ -1,0 +1,193 @@
+//! Remove noise in a clip's made sound: what a model gave back (here: a quarter of the source's level) mixed in, and what
+//! happens while it is not there. Needs ffmpeg (OVS_FFMPEG or PATH).
+use std::path::{Path, PathBuf};
+
+use ovs_project::sound::{ClipSound, Tone};
+use ovs_project::{Item, Keyed, SpeedMap, State};
+use ovs_render::clean;
+use ovs_render::tone::{ClipSoundReq, clip_sound_path, clip_sound_run};
+use ovs_render::{PreflightError, preflight};
+use serde_json::json;
+
+use crate::render_timeline::{TempDir, ffmpeg_make, prerequisites};
+use crate::sound::both_sides;
+
+const SECS: u32 = 12;
+
+async fn source(dir: &Path) -> PathBuf {
+    let f = dir.join("말 noisy.wav");
+    let a = format!(
+        "aevalsrc='0.3*sin(2*PI*220*t)*(1+sin(2*PI*1.7*t))+0.05*(random(0)-0.5)|0.2*sin(2*PI*330*t)':s=48000:d={SECS}"
+    );
+    ffmpeg_make(&["-f", "lavfi", "-i", &a, "-c:a", "pcm_f32le"], &f).await;
+    f
+}
+
+/// Keeps what "a model" made of cells 0 and 1 of `src`.
+async fn cleaned(src: &Path, project: &Path, one: bool, level: f32) {
+    let work = project.join("work.raw");
+    let cells = 0..2;
+    let (from, to) = clean::span(&cells, i64::from(SECS) * 48_000);
+    clean::decode(src, from, to - from, &work).await.unwrap();
+    let made: Vec<f32> = clean::raw(&work)
+        .unwrap()
+        .iter()
+        .map(|v| v * level)
+        .collect();
+    let dir = clean::folder(project, src, one).unwrap().join("quiet-1");
+    clean::keep(&dir, cells, from, &made).unwrap();
+}
+
+fn req(src: &Path, clean: Option<f64>, speed: Option<f64>) -> ClipSoundReq {
+    // Nine to eleven seconds of the source: over the border of two cells.
+    let (range, len) = ((270, 330), (60.0 / speed.unwrap_or(1.0f64).abs()) as i64);
+    ClipSoundReq {
+        src: src.into(),
+        map: speed.map(|s| SpeedMap {
+            speed: Keyed::Num(s),
+            from: if s < 0.0 { 329 } else { 270 },
+            cut: 0,
+        }),
+        tone: Some(Tone {
+            clean,
+            ..Default::default()
+        }),
+        len,
+        fps: 30.0,
+        sample_rate: 48_000,
+        range,
+    }
+}
+
+async fn made(r: &ClipSoundReq, dir: &Path) -> [Vec<f32>; 2] {
+    both_sides(&clip_sound_run(r, dir, None).await.unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cleaned_sound_is_mixed_in_sample_for_sample() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let src = source(&tmp.0).await;
+    // At another speed the pieces that are put together depend on how loud the sound is, if by a hair: there a model that
+    // leaves everything as it is shows that the mixed file lies where the recording does.
+    let same = tmp.0.join("same");
+    std::fs::create_dir(&same).unwrap();
+    cleaned(&src, &tmp.0, false, 0.25).await;
+    cleaned(&src, &same, false, 1.0).await;
+    for (dir, level, speed) in [
+        (&tmp.0, 0.25, None),
+        (&tmp.0, 0.25, Some(-1.0)),
+        (&same, 1.0, Some(1.5)),
+        (&same, 1.0, Some(0.5)),
+    ] {
+        let own = made(&req(&src, None, speed), dir).await;
+        for amount in [1.0, 0.4] {
+            let x = made(&req(&src, Some(amount), speed), dir).await;
+            let g = 1.0 - (1.0 - level) * amount as f32;
+            for side in 0..2 {
+                assert_eq!(x[side].len(), own[side].len());
+                let off = (x[side].iter().zip(&own[side])).map(|(a, b)| (a - b * g).abs());
+                let most = off.fold(0f32, f32::max);
+                // (A clip with speed goes through 16 bits.)
+                assert!(
+                    most < if speed.is_some() { 2e-4 } else { 1e-6 },
+                    "{speed:?} at {amount}: {most}"
+                );
+            }
+        }
+    }
+    let left: Vec<_> = std::fs::read_dir(tmp.0.join("cache").join("speed"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .collect();
+    assert!(left.is_empty(), "work folders go: {left:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sound_that_is_not_cleaned_is_said_to_be_and_never_made_another_way() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let src = source(&tmp.0).await;
+    let r = req(&src, Some(1.0), None);
+    let e = clip_sound_run(&r, &tmp.0, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not removed yet"), "{e}");
+    // The preview plays it as it was recorded.
+    let own = r.clone().played(&tmp.0);
+    assert_eq!(own.tone, Some(Tone::default()));
+
+    let (mut project, mut seq) = ovs_project::create_project("clean", Default::default());
+    project.fps = 30.0;
+    let asset = json!({"id": "a", "path": src.file_name().unwrap().to_string_lossy(), "kind": "audio", "durationFrames": 360,
+        "srcFps": null, "width": null, "height": null, "hasAudio": true, "vfr": false, "proxy": null, "meta": {}});
+    project
+        .assets
+        .insert("a".into(), serde_json::from_value(asset).unwrap());
+    let mut c = crate::common::clip("c", 0, 60, "a");
+    let Item::Clip(clip) = &mut c else {
+        unreachable!()
+    };
+    (clip.r#in, clip.out) = (270, 330);
+    let tone = Tone {
+        clean: Some(1.0),
+        one_voice: Some(true),
+        ..Default::default()
+    };
+    clip.sound = Some(ClipSound { pan: None, tone });
+    let audio = (seq.tracks.iter_mut())
+        .find(|t| t.kind == ovs_project::TrackKind::Audio)
+        .unwrap();
+    audio.items = vec![c];
+    let id = seq.id.clone();
+    let mut state = State::new(project, vec![seq]);
+    let dir = tmp.0.to_string_lossy().into_owned();
+    let refused = vec![PreflightError::NotCleaned {
+        items: vec!["c".into()],
+    }];
+    assert_eq!(preflight(&state, &id, &dir).errors, refused);
+    // Everyone's voices are not the main one's.
+    cleaned(&src, &tmp.0, false, 0.25).await;
+    assert_eq!(preflight(&state, &id, &dir).errors, refused);
+    cleaned(&src, &tmp.0, true, 0.25).await;
+    assert_eq!(preflight(&state, &id, &dir).errors, vec![]);
+    // A muted track needs nothing.
+    std::fs::remove_dir_all(tmp.0.join("media")).unwrap();
+    assert_eq!(preflight(&state, &id, &dir).errors, refused);
+    let q = state.sequences.get_mut(&id).unwrap();
+    q.tracks.iter_mut().for_each(|t| t.muted = true);
+    assert_ne!(preflight(&state, &id, &dir).errors, refused);
+}
+
+/// Of two models' sounds the one made last is heard, and another one has another file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_file_is_named_by_what_it_is_made_of() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let src = source(&tmp.0).await;
+    let path = |clean: Option<f64>| clip_sound_path(&req(&src, clean, None), &tmp.0).unwrap();
+    let own = path(None);
+    cleaned(&src, &tmp.0, false, 0.25).await;
+    let first = path(Some(1.0));
+    assert!(first != own && first != path(Some(0.5)));
+    let folder = clean::folder(&tmp.0, &src, false).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::fs::create_dir(folder.join("other-2")).unwrap();
+    assert_eq!(
+        path(Some(1.0)),
+        first,
+        "a folder without all of it does not count"
+    );
+    for n in 0..2 {
+        let f = format!("{n}.wav");
+        std::fs::write(
+            folder.join("other-2").join(&f),
+            std::fs::read(folder.join("quiet-1").join(&f)).unwrap(),
+        )
+        .unwrap();
+    }
+    assert_ne!(path(Some(1.0)), first);
+    assert_eq!(path(None), own);
+}

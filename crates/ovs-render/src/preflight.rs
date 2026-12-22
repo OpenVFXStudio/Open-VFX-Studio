@@ -21,6 +21,9 @@ pub enum PreflightError {
     /// A page effect is on a clip of a sound (effects go on video and image clips).
     #[error("the clip {item} is sound only: effects go on video and image clips")]
     EffectOnSound { item: String },
+    /// "Remove noise" is on, and the model has not cleaned all that these clips play.
+    #[error("the noise is not removed yet from all of clip {}: do Remove noise again, or turn it off", items.join(", "))]
+    NotCleaned { items: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +60,18 @@ struct Used<'a> {
     pages: Vec<(&'a ovs_project::ClipItem, TrackKind)>,
     /// The pages of its transitions that play.
     cuts: Vec<&'a str>,
+    /// Its clips that are heard with their noise removed.
+    cleaned: Vec<&'a ovs_project::ClipItem>,
+}
+
+impl<'a> Used<'a> {
+    fn clip(&mut self, c: &'a ovs_project::ClipItem, heard: bool) {
+        self.assets.insert(c.asset.clone());
+        let clean = c.sound.is_some_and(|s| s.tone.clean.is_some());
+        if heard && clean && c.audio != Some(false) && self.cleaned.iter().all(|o| o.id != c.id) {
+            self.cleaned.push(c);
+        }
+    }
 }
 
 /// Walks sequence `id`: all of it, or only its items that show in `part`.
@@ -78,7 +93,7 @@ fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) 
             // Both its clips show in it, past their own ends too.
             for it in [c.from, c.to] {
                 if let Item::Clip(c) = it {
-                    u.assets.insert(c.asset.clone());
+                    u.clip(c, seq.heard(t));
                 }
             }
             if t.kind == TrackKind::Video && !ovs_project::cuts::is_cut_kind(&c.transition.kind) {
@@ -88,7 +103,7 @@ fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) 
         for it in t.items.iter().filter(shows) {
             match it {
                 Item::Clip(c) => {
-                    u.assets.insert(c.asset.clone());
+                    u.clip(c, seq.heard(t));
                     if c.effects
                         .iter()
                         .flatten()
@@ -190,6 +205,23 @@ pub fn preflight_part(
         errors.push(PreflightError::MissingMedia { assets: missing });
     }
     errors.extend(effect_errors(state, &used.pages, &used.cuts, project_dir));
+    let not_cleaned: Vec<String> = used
+        .cleaned
+        .iter()
+        .filter(|c| {
+            let Some(a) = state.project.assets.get(&c.asset).filter(|a| a.has_audio) else {
+                return false;
+            };
+            let src = Path::new(&join_path(project_dir, &a.path)).to_path_buf();
+            src.exists()
+                && crate::tone::ClipSoundReq::of(state, c, src)
+                    .is_some_and(|r| crate::clean::of(&r, Path::new(project_dir)).is_err())
+        })
+        .map(|c| c.id.clone())
+        .collect();
+    if !not_cleaned.is_empty() {
+        errors.push(PreflightError::NotCleaned { items: not_cleaned });
+    }
 
     if total == 0 {
         errors.push(PreflightError::EmptyTimeline);

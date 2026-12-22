@@ -289,7 +289,7 @@ async fn a_clips_tone_is_made_and_an_older_one_is_not_taken_for_it() {
     assert_eq!(before, ready);
     // The noise was measured on the way; three seconds are too short to say it comes and goes.
     let noise = format!("/api/noise?sequence={}&item=plain", s.seq);
-    assert_eq!(s.core.get(&noise).await.json(), json!({ "unsteady": false }));
+    assert_eq!(s.core.get(&noise).await.json()["unsteady"], false);
     let half = format!("/api/noise?sequence={}&item=nope", s.seq);
     assert_eq!(s.core.get(&half).await.status, 404);
 }

@@ -23,6 +23,7 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
   const w = retry ? { ...m.errors, ...m.errors.byRetry } : m.errors
   if (DISK_FULL.test(text)) return w.diskFull
   if (/out of memory|OutOfMemory/i.test(text)) return w.gpuMemory
+  if (/the noise is not removed yet from/.test(text)) return m.noise.exportNotCleaned
   // ffmpeg names the file after what is wrong with it.
   const file = /Error opening input file ([^\n]+?)\.?\s*(?:\n|Error opening|$)/.exec(text)?.[1]
   if (file) return /No such file/i.test(text) ? w.fileGone(fileName(file)) : /Invalid data found/i.test(text) ? w.fileUnreadable(fileName(file)) : null

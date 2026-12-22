@@ -2049,6 +2049,7 @@ pub async fn speed_media_in_use(
         if a.has_audio
             && let Some(req) = ClipSoundReq::of(state, c, PathBuf::from(&src))
         {
+            let req = req.played(project_dir);
             used.extend(clip_sound_files(&req, project_dir).unwrap_or_default());
         }
         let Some(map) = c.speed_map() else { continue };

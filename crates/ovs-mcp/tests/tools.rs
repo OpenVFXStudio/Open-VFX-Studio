@@ -58,6 +58,7 @@ const NAMES: [&str; 129] = [
     "level_audio",
     "set_master",
     "set_sound",
+    "remove_noise",
     "set_ducking",
     "mark_beats",
     "measure_loudness",

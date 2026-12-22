@@ -14,6 +14,7 @@ pub mod again;
 pub mod agent;
 pub mod agent_family;
 mod captions;
+pub mod contract;
 pub mod engine;
 pub mod family;
 pub mod family_rules;

@@ -49,6 +49,7 @@ mod media_ffmpeg;
 mod media_library;
 mod models;
 mod no_encoder;
+mod noise;
 mod on_disk;
 mod own_jobs;
 mod pipelines;

@@ -14,3 +14,27 @@
   align-items: center;
   gap: var(--sp-2);
 }
+
+.noise-name {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+/* The shared mark takes its place (sound/NeedsModelPlace.tsx). */
+.noise-mark {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.noise-keep {
+  margin-top: var(--sp-2);
+}
+.noise-actions > progress {
+  flex: 1;
+  min-width: 0;
+}
+.noise-far {
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}

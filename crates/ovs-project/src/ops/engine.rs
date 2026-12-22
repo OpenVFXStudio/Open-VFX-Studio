@@ -1858,7 +1858,7 @@ impl Ctx<'_> {
                     }
                 }
             } else if k == "sound" {
-                // Merged like a colour block; a 0 or null takes a setting off, and no block is left empty.
+                // Merged like a colour block; a 0, false or null takes a setting off, and no block is left empty.
                 need!(
                     v.is_null() || v.is_object(),
                     Some(&id),
@@ -1873,7 +1873,9 @@ impl Ctx<'_> {
                     Some(p) => s.extend(p.iter().map(|(k, v)| (k.clone(), v.clone()))),
                     None => s.clear(),
                 }
-                s.retain(|_, v| !v.is_null() && v.as_f64() != Some(0.0));
+                s.retain(|_, v| {
+                    !v.is_null() && v.as_f64() != Some(0.0) && v != &Value::Bool(false)
+                });
                 if !s.is_empty() {
                     next.insert("sound".into(), Value::Object(s));
                 }

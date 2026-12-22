@@ -2,7 +2,7 @@
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { cutsKo } from './cuts'
-import { noiseKo } from './noise'
+import { noiseJobsKo, noiseKo } from './noise'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { ownKo } from './own'
@@ -1600,6 +1600,7 @@ export const ko: Messages = {
       level_audio: '소리 크기 맞추기',
       set_master: '전체 볼륨 변경',
       set_sound: '클립 소리 변경',
+      remove_noise: '잡음 제거',
       set_ducking: '말할 때 음악 줄이기',
       mark_beats: '음악 박자 표시',
       measure_loudness: '전체 소리 크기 재기',
@@ -1922,6 +1923,7 @@ export const ko: Messages = {
       install: (s: string) => `다운로드: ${s}`,
       chain: (s: string) => `작업 묶음: ${s}`,
       'export-otio': (s: string) => `OTIO 내보내기: ${s}`,
+      ...noiseJobsKo,
     },
     minutesLeft: (n: number) => `${n}분 남음`,
     secondsLeft: (n: number) => `${n}초 남음`,

@@ -12,6 +12,7 @@ import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
 const clip = (id: string, asset: string, start: number, sound?: ClipSound): ClipItem => ({ id, type: 'clip', start, version: 3, asset, in: 0, out: 30, volumeDb: 0, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }, ...(sound ? { sound } : {}) })
+const NOISE = { unsteady: null, model: null, cleaned: { everyone: false, oneVoice: false }, older: false, seconds: null }
 let sent: Op[][]
 let seq: Sequence
 beforeEach(() => {
@@ -44,7 +45,7 @@ describe('the Sound tab', () => {
   })
 
   it('each setting is one edit of that setting alone', () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ state: 'making' })
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? NOISE : { state: 'making' }) as never)
     render(<><PanSection /><NoiseSection /><ToneSection /><VoiceSection /></>)
     expect([slider('Left / right').value, slider('Bass').value, slider('Hum and hiss').value, slider('Clarity').value]).toEqual(['50', '3', '40', '0'])
     drag('Left / right', -30)
@@ -58,7 +59,7 @@ describe('the Sound tab', () => {
   })
 
   it('gives the other clips of the track the same settings, off ones too, and leaves their pan', () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ state: 'making' })
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? NOISE : { state: 'making' }) as never)
     render(<VoiceSection />)
     fireEvent.click(screen.getByRole('button', { name: 'Apply to track' }))
     expect(sent).toEqual([[edit('y', { low: 3, mid: 0, high: 0, even: 0, clarity: 0, denoise: 0.4 })]])
@@ -66,7 +67,7 @@ describe('the Sound tab', () => {
 
   it('asks for the sound at once and says so until it is made', async () => {
     let ready = false
-    const get = vi.spyOn(api, 'get').mockImplementation(async () => (ready ? { state: 'ready', path: 'cache/speed/a.wav' } : { state: 'making', job: 'j' }) as never)
+    const get = vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? NOISE : ready ? { state: 'ready', path: 'cache/speed/a.wav' } : { state: 'making', job: 'j' }) as never)
     render(<><NoiseSection /><ToneSection /><VoiceSection /></>)
     expect(screen.getAllByRole('status')).toHaveLength(1)
     expect(screen.getByRole('status').textContent).toMatch(/Making the sound/)
@@ -78,7 +79,7 @@ describe('the Sound tab', () => {
   it('says what Hum and hiss is for, and names the other tool when the noise comes and goes', async () => {
     let unsteady: boolean | null = null
     let ready = false
-    vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? { unsteady } : ready ? { state: 'ready', path: 'cache/speed/a.wav' } : { state: 'making', job: 'j' }) as never)
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? { ...NOISE, unsteady } : ready ? { state: 'ready', path: 'cache/speed/a.wav' } : { state: 'making', job: 'j' }) as never)
     render(<NoiseSection />)
     expect(screen.getByText(/^For steady noise/)).toBeTruthy()
     // Measured when the sound is made: asked again then.
@@ -89,7 +90,7 @@ describe('the Sound tab', () => {
   })
 
   it('plays the clip without its noise tools while Before is on', () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ state: 'making' })
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? NOISE : { state: 'making' }) as never)
     const { unmount } = render(<NoiseSection />)
     const asked = (frame: number) => decodeURIComponent(speedRequest(layersAt(frame).find((l) => l.type === 'audio')!) ?? '')
     expect(asked(5)).toMatch(/tone={"low":3,"denoise":0.4}$/)
@@ -128,7 +129,7 @@ describe('the Sound tab', () => {
   })
 
   it('waits while an agent edits', () => {
-    vi.spyOn(api, 'get').mockResolvedValue({ state: 'making' })
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => (url.startsWith('/api/noise?') ? NOISE : { state: 'making' }) as never)
     render(<ToneSection />)
     act(() => useStudio.setState({ agentWork: { ...useStudio.getState().agentWork, editing: ['r'] } } as never))
     expect(slider('Bass').disabled).toBe(true)

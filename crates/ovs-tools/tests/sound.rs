@@ -157,3 +157,50 @@ async fn set_master_sets_the_level_of_everything() {
     refused(&s, &w, "set_master", json!({"volumeDb": 13})).await;
     refused(&s, &w, "set_master", json!({"db": 3})).await;
 }
+
+#[tokio::test]
+async fn remove_noise_asks_for_a_job_for_clips_or_a_track() {
+    let (w, s) = (cut(), agent());
+    let sent = |w: &World| -> Value {
+        let all = w.sent.lock().unwrap();
+        let (_, body) = all.iter().rev().find(|(p, _)| p == "/api/noise").unwrap();
+        body.clone().unwrap()
+    };
+    let r = ok(
+        &s,
+        &w,
+        "remove_noise",
+        json!({"track": "V1", "amount": 0.8}),
+    )
+    .await;
+    assert_eq!(
+        (&r["id"], &r["kind"]),
+        (&json!("j1"), &json!("clean-sound"))
+    );
+    let b = sent(&w);
+    let on_track = w.seq()["tracks"][0]["items"].as_array().unwrap().len();
+    assert_eq!(b["items"].as_array().unwrap().len(), on_track);
+    assert_eq!(
+        (&b["amount"], &b["oneVoice"], &b["sequence"]),
+        (&json!(0.8), &json!(false), &json!("s1"))
+    );
+    assert_eq!(b["actor"]["kind"], "agent");
+    // Without a model the agent reads what to do, as a refusal of its own and not as a failure of OVS.
+    let first = w.seq()["tracks"][0]["items"][0]["id"].clone();
+    let said = refused(
+        &s,
+        &w,
+        "remove_noise",
+        json!({"items": [first], "keep": "main voice"}),
+    )
+    .await;
+    assert!(said.contains("clean-sound"), "{said}");
+    for bad in [
+        json!({}),
+        json!({"track": "V1", "amount": 0}),
+        json!({"track": "V1", "keep": "nobody"}),
+        json!({"track": "V1", "strength": 1}),
+    ] {
+        refused(&s, &w, "remove_noise", bad).await;
+    }
+}

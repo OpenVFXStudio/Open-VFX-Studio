@@ -15,11 +15,11 @@ import { beatsOf, markedBeats, useBeats } from './beats'
 import { duckedBy, duckOps, switchDuck } from './ducking'
 import { useSoundClip, type SoundClip } from './inspected'
 
-type Field = keyof ClipSound
+type Field = Exclude<keyof ClipSound, 'oneVoice'>
 const BANDS = ['low', 'mid', 'high'] as const
 const VOICE = ['even', 'clarity'] as const
 
-export const patchSound = ({ sequence, item }: SoundClip, sound: Partial<Record<Field, number>> | null) =>
+export const patchSound = ({ sequence, item }: SoundClip, sound: (Partial<Record<Field, number>> & { oneVoice?: true | null }) | null) =>
   void useStudio.getState().applyLocal([{ op: 'setItem', sequence: sequence.id, item: item.id, patch: { sound }, expect: item.version } as Op])
 
 /** The ops that give every other clip of the track with sound the tone of `item`, off settings too; each keeps its pan. */
@@ -76,7 +76,7 @@ export function PanSection() {
   return clip && <Row key={clip.item.id} clip={clip} field="pan" label={m.sound.pan} held={held} />
 }
 
-function Tools({ fields, making, children }: { fields: readonly (keyof Tone)[]; making(t: Tone): boolean; children?: ReactNode }) {
+function Tools({ fields, making, children }: { fields: readonly (typeof TONE_FIELDS)[number][]; making(t: Tone): boolean; children?: ReactNode }) {
   const m = useT()
   const clip = useSoundClip()
   const held = useStudio(agentBusy)
@@ -174,7 +174,7 @@ export function BeatSection() {
   )
 }
 
-const noisy = (t: Tone) => !!t.denoise // the Noise section says it
+const noisy = (t: Tone) => !!t.denoise || !!t.clean // the Noise section says it
 const banded = (t: Tone) => BANDS.some((k) => t[k])
 
 /** Bass, middle and treble. */

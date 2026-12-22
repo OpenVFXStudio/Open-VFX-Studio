@@ -219,8 +219,9 @@ export type Mask = z.infer<typeof MaskSchema>
 
 const band = z.number().min(BAND_DB.min).max(BAND_DB.max).optional()
 const amount = z.number().min(0).max(1).optional()
-/** A clip's own sound: pan, three bands in decibels, and how much of each voice tool (0..1). */
-export const ClipSoundSchema = z.object({ pan: z.number().min(-1).max(1).optional(), low: band, mid: band, high: band, even: amount, clarity: amount, denoise: amount })
+/** A clip's own sound: pan, three bands in decibels, how much of each voice tool (0..1), and how much of it is a model's
+ *  cleaned sound (`oneVoice`: of the main voice alone). */
+export const ClipSoundSchema = z.object({ pan: z.number().min(-1).max(1).optional(), low: band, mid: band, high: band, even: amount, clarity: amount, denoise: amount, clean: amount, oneVoice: z.literal(true).optional() })
 /** A clip's chroma key (chroma.ts): the colour taken out, how far from it still counts, how soft the edge is and how
  *  much of the colour's cast is taken off what stays. The last three are 0..1. */
 export const ChromaSchema = z.object({

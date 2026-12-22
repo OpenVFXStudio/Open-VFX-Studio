@@ -460,7 +460,7 @@ fn ask_sound(
         s.tone = s.tone.without_noise().unwrap_or_default();
     }
     let req = match ClipSoundReq::of(&state, &heard, src.clone()) {
-        Some(r) if want.matches(&r) => r,
+        Some(r) if want.matches(&r) => r.played(&dir),
         None if !want.ahead() => {
             return Err(ApiError::invalid(format!(
                 "item: {item} has no speed and no tone: its sound is its source's."

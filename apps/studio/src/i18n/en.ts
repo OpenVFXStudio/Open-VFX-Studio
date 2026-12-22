@@ -4,7 +4,7 @@
 
 import { wordsEn } from './words'
 import { cutsEn } from './cuts'
-import { noiseEn } from './noise'
+import { noiseEn, noiseJobsEn } from './noise'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { ownEn } from './own'
@@ -1699,6 +1699,7 @@ export const en = {
       level_audio: 'Even out the sound',
       set_master: 'Change the master level',
       set_sound: 'Change how clips sound',
+      remove_noise: 'Remove noise',
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
       measure_loudness: 'Measure the loudness',
@@ -2038,6 +2039,7 @@ export const en = {
       install: (s: string) => `Download ${s}`,
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
+      ...noiseJobsEn,
     },
     minutesLeft: (n: number) => `${n}m left`,
     secondsLeft: (n: number) => `${n}s left`,

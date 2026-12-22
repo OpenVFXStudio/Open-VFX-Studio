@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Sound","about":"Mixing a video's sound: levels and pan of clips, tracks and the master (set_volume, set_track, set_master), making lines equally loud (level_audio), clearer voices and less noise (set_sound), and what the user sees in the mixer."} -->
+<!-- ovs-guide: {"title":"Sound","about":"Mixing a video's sound: levels and pan of clips, tracks and the master (set_volume, set_track, set_master), making lines equally loud (level_audio), clearer voices (set_sound), noise (remove_noise, set_sound), and what the user sees in the mixer."} -->
 # Sound
 
 You cannot hear the video. Work from numbers and from what the user says they hear, change one thing at a time, and say in
@@ -60,6 +60,8 @@ file the render uses, and the sound stays where it was to the sample.
   OVS measures in the quiet parts of the recording. 0.5 for a normal room, up to 1 for a loud fan. It cannot take out noise that
   comes and goes: wind, traffic, music, other voices, knocks. Leave a clean recording
   (or a voice a model made) without it.
+  For those: `remove_noise`, below.
+- `clean` (0 to 1): how much of what `remove_noise` made is heard. Only for clips it has done.
 - `even` (0 to 1): loud and quiet words closer together. 0.5 for narration, 0.8 when the user says some words get lost.
 - `clarity` (0 to 1): speech forward, less boom. 0.3 to 0.6; over that it gets sharp.
 - `low`, `mid`, `high` (-12 to 12 dB): bass, middle, treble. Small steps, 2 to 4 dB: `low` -3 for a boomy room, `high` 2 for a
@@ -68,6 +70,13 @@ file the render uses, and the sound stays where it was to the sample.
 
 A recorded voice that needs help: `denoise` 0.5, `even` 0.5, `clarity` 0.4 on its track, then `level_audio`, then let the user
 listen. Use the same settings on all of one speaker's clips, or the voice changes from cut to cut. 0 takes a setting off.
+
+**Noise that comes and goes** (traffic, wind, typing, a crowd, other people): `remove_noise(items | track)`. A model does it, and
+OVS brings none. When the answer is `NeedsModel`, tell the user what the tool needs, and with their yes bring one in
+(`get_guide("models")`, "A model for one of OVS's tools"); never put `denoise` in its place as if it were the same. It is a job,
+seconds to minutes; only what the clips play is cleaned, and never twice. Then let the user listen: words that are swallowed or a
+watery voice mean less of it (`set_sound` `clean` 0.7), which costs nothing. `keep: "main voice"` only when the user wants the others' talk
+gone. Longer clips afterwards: call it again, it does the missing part (a render refuses a clip that is not cleaned to its end).
 
 The user has the same settings in the Sound tab of a clip, and the same faders in the mixer (the level meter at the timeline's right end, or Shift+M). Do not undo what they
 set there unless they ask; read `volumeDb`, `pan` and `masterDb` in `get_timeline` first.

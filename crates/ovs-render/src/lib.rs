@@ -2,6 +2,7 @@
 //! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
 pub mod beats;
 pub mod captions;
+pub mod clean;
 pub mod compose;
 pub mod duck;
 pub mod effects;

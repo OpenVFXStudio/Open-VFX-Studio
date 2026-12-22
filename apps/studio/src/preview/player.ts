@@ -381,11 +381,12 @@ export function speedRequest(l: PlayerLayer): string | null {
 /** The sound the core makes for a clip with a tone, as the Sound tab asks for it; null without one. */
 export function clipSoundRequest(project: Project, sequence: Sequence, clip: ClipItem): { request: string; version: string } | null {
   if (!toneOf(clip.sound)) return null
-  const version = soundVersion(project, clip.asset)
+  const version = soundVersion(project, clip.asset, toneOf(clip.sound)?.clean)
   return { request: soundRequest({ sequence: sequence.id, item: clip.id, map: soundMap(project, clip, edges(sequence, clip.id)), version }), version }
 }
 /** What a clip's made sound is made from besides its request. */
-const soundVersion = (project: Project, asset: string): string => JSON.stringify([project.fps, project.assets[asset]?.path ?? '', project.assets[asset]?.durationFrames ?? 0])
+const soundVersion = (project: Project, asset: string, clean?: number): string =>
+  JSON.stringify([project.fps, project.assets[asset]?.path ?? '', project.assets[asset]?.durationFrames ?? 0, ...(clean ? [useBefore.getState().cleanings] : [])])
 
 const soundRequest = ({ sequence, item, map: m, before }: SpeedSound): string =>
   `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}${m.speed === 'null' ? '' : `&from=${m.from}&cut=${m.cut}`}&duration=${m.duration}&in=${m.in}&out=${m.out}&tone=${encodeURIComponent(m.tone)}${before ? '&without=noise' : ''}`
@@ -621,7 +622,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   let sourceSec = s.inSec + (frame - l.start) / fps
   let mediaSec = sourceSec
   const rated: Rated = { rate: 1, playSec: mediaSec }
-  const version = soundVersion(project, s.assetId)
+  const version = soundVersion(project, s.assetId, tone?.clean)
   const seq = found ? sequences.get(found.sequence) : undefined
   // Past its footage (a transition) the nearest frame stands still.
   const hold = l.hold

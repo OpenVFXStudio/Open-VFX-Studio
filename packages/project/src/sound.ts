@@ -32,32 +32,34 @@ export function panMatrix(pan: number): Matrix {
   return [Math.cos(a), 0, Math.sin(a), 1]
 }
 
-/** A clip's own sound settings (`Clip.sound`): where it is in the stereo picture, three bands, and the voice tools. Each
- *  absent (0) one leaves the sound as it is. */
-export type ClipSound = { pan?: number; low?: number; mid?: number; high?: number; even?: number; clarity?: number; denoise?: number }
+/** A clip's own sound settings (`Clip.sound`): where it is in the stereo picture, three bands, the voice tools, and how
+ *  much of it is exchanged for what a model made of it without its noise (`clean`; `oneVoice`: of the main voice alone,
+ *  absent: of everyone who speaks). Each absent (0) one leaves the sound as it is. */
+export type ClipSound = { pan?: number; low?: number; mid?: number; high?: number; even?: number; clarity?: number; denoise?: number; clean?: number; oneVoice?: true }
 
 /** A band of the clip's tone: decibels, least and most. */
 export const BAND_DB = { min: -12, max: 12 } as const
 
 /** What the tone of a clip is made of: everything but its pan, which is a strip (`mixStep`). */
 export type Tone = Omit<ClipSound, 'pan'>
+/** The settings that filters alone make: what a clip can hand on to another as it is (`clean` needs a model's work first). */
 export const TONE_FIELDS = ['low', 'mid', 'high', 'even', 'clarity', 'denoise'] as const
 
 /** The tone settings that change something, or undefined when none does. */
 export function toneOf(sound: ClipSound | undefined): Tone | undefined {
-  const set = TONE_FIELDS.filter((k) => sound?.[k])
+  const set = [...TONE_FIELDS, ...(sound?.clean ? (['clean', 'oneVoice'] as const) : [])].filter((k) => sound?.[k])
   return set.length > 0 ? (Object.fromEntries(set.map((k) => [k, sound![k]])) as Tone) : undefined
 }
 
 /** What is left of a tone without the noise tools ("before", one press in the Sound tab). */
 export function withoutNoise(tone: Tone | undefined): Tone | undefined {
-  const { denoise: _, ...rest } = tone ?? {}
+  const { denoise: _, clean: _c, oneVoice: _o, ...rest } = tone ?? {}
   return toneOf(rest)
 }
 
-/** The clip's settings with `patch` in: a 0 or null takes one off, and with none left there is no block. */
+/** The clip's settings with `patch` in: a 0, false or null takes one off, and with none left there is no block. */
 export function withSound(sound: ClipSound | undefined, patch: Record<string, unknown>): Record<string, unknown> | undefined {
-  const next = Object.fromEntries(Object.entries({ ...sound, ...patch }).filter(([, v]) => v !== null && v !== 0))
+  const next = Object.fromEntries(Object.entries({ ...sound, ...patch }).filter(([, v]: [string, unknown]) => v !== null && v !== 0 && v !== false))
   return Object.keys(next).length > 0 ? next : undefined
 }
 

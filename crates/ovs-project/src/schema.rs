@@ -1512,6 +1512,11 @@ impl Schema for Item {
                     );
                 }
                 is.check(
+                    c.sound.is_none_or(|s| s.tone.one_voice != Some(false)),
+                    &join(path, "sound.oneVoice"),
+                    "Invalid literal value, expected true",
+                );
+                is.check(
                     c.beats != Some(false),
                     &join(path, "beats"),
                     "Invalid literal value, expected true",

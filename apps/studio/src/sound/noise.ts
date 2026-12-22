@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { api } from '../api'
 import { madeMediaChanged } from '../preview/player'
+import { useStudio, type Job } from '../store'
 import type { SoundClip } from './inspected'
 import { useBefore } from './before'
 
@@ -15,7 +16,26 @@ export function hearBefore(item: string | null): void {
 }
 
 /** What `/api/noise` says of a clip. */
-export type NoiseStatus = { /** The noise comes and goes; null: not measured yet. */ unsteady: boolean | null }
+export type NoiseStatus = {
+  /** The noise comes and goes; null: not measured yet. */
+  unsteady: boolean | null
+  /** The installed model that removes noise; `oneVoice`: it can keep the main voice alone. */
+  model: { id: string; name: string; oneVoice: boolean } | null
+  /** Whether all that the clip plays is cleaned, for each choice of who to keep. */
+  cleaned: { everyone: boolean; oneVoice: boolean }
+  /** What the clip has was cleaned by another model than the one installed now. */
+  older: boolean
+  /** How long cleaning the clip takes here; null until that was measured on this PC. */
+  seconds: number | null
+}
+
+const live = (j: Job) => j.state === 'running' || j.state === 'queued'
+const cleaning = (j: Job) => j.kind === 'clean-sound'
+/** The job that removes the noise of the clip's file. */
+export function cleaningOf(jobs: readonly Job[], clip: SoundClip): Job | undefined {
+  const file = clip.project.assets[clip.item.asset]?.path.split('/').at(-1)
+  return jobs.find((j) => cleaning(j) && live(j) && j.subject === file)
+}
 
 /** Bumped when something it says may have changed besides the clip. */
 export const useNoiseTold = create<{ n: number }>(() => ({ n: 0 }))
@@ -37,3 +57,13 @@ export function useNoiseStatus(clip: SoundClip, of: string): NoiseStatus | null 
   }, [url, of, told])
   return status?.url === url ? status.s : null
 }
+
+// A cleaning that ended: what plays a cleaned sound asks for it again, wherever it was started.
+useStudio.subscribe((s, was) => {
+  if (s.jobs === was.jobs) return
+  const ended = s.jobs.some((j) => cleaning(j) && !live(j) && was.jobs.some((p) => p.id === j.id && live(p)))
+  if (!ended) return
+  useNoiseTold.setState((t) => ({ n: t.n + 1 }))
+  useBefore.setState((b) => ({ cleanings: b.cleanings + 1 }))
+  madeMediaChanged()
+})
