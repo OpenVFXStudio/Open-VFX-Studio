@@ -389,6 +389,7 @@ impl SceneBrowser {
 
     /// Closes Chrome and waits for it to exit.
     pub async fn close(mut self) {
+        let helpers = self.helpers().await;
         let _ = tokio::time::timeout(Duration::from_secs(2), self.browser.close()).await;
         if let Some(mut c) = self.child.take() {
             let exited = tokio::time::timeout(Duration::from_secs(2), c.wait()).await;
@@ -396,17 +397,32 @@ impl SceneBrowser {
                 let _ = c.kill().await;
             }
         }
+        end_helpers(helpers).await;
         self.remove_profile_now().await;
     }
 
-    /// Ends Chrome at once, without asking its pages to close, and waits for it to exit. For a browser whose pages
+    /// Ends Chrome and its helper processes at once, without asking its pages to close, and waits for them to exit. For a browser whose pages
     /// need no goodbye (the effect rig's): with effect pages open, Chrome answered a graceful close late (in the app,
     /// up to its 2 s + 2 s timeouts, after 5 s and 1.5 s page closes before that).
     pub async fn kill(mut self) {
+        let helpers = self.helpers().await;
         if let Some(mut c) = self.child.take() {
             let _ = c.kill().await;
         }
+        end_helpers(helpers).await;
         self.remove_profile_now().await;
+    }
+
+    /// Chrome's helper processes (GPU, network, the renderers). Ended from outside, Chrome does not end them: each
+    /// leaves by itself when it notices, which one busy or still starting may do seconds later, with the profile's files
+    /// and its memory held until then.
+    async fn helpers(&self) -> Vec<Helper> {
+        let Some(root) = self.child.as_ref().and_then(|c| c.id()) else {
+            return Vec::new();
+        };
+        tokio::task::spawn_blocking(move || helpers_of(root))
+            .await
+            .unwrap_or_default()
     }
 
     /// Removes the profile here (Chrome's helper processes may hold files for a moment after it exits), so a process
@@ -427,25 +443,115 @@ impl SceneBrowser {
 impl Drop for SceneBrowser {
     fn drop(&mut self) {
         self.handler.abort();
+        let mut root = None;
         if let Some(c) = self.child.as_mut() {
+            root = c.id();
             let _ = c.start_kill();
         }
-        if !self.profile.as_os_str().is_empty() {
-            remove_profile(self.profile.clone());
+        let profile = std::mem::take(&mut self.profile);
+        if root.is_none() && profile.as_os_str().is_empty() {
+            return;
+        }
+        std::thread::spawn(move || {
+            // Windows keeps the pid of the parent that is gone. Elsewhere they are nobody's by now and leave by themselves.
+            if let Some(root) = root {
+                end(&helpers_of(root));
+            }
+            clear_profile(&profile);
+        });
+    }
+}
+
+/// A process: its pid, and when it started (Windows gives a pid to the next process at once).
+type Helper = (u32, u64);
+
+/// The processes below `root` that are Chrome's as well: another program could have got the pid of a parent that is
+/// gone.
+fn helpers_of(root: u32) -> Vec<Helper> {
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return Vec::new();
+    };
+    sys.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    let chrome = |p: &sysinfo::Process| {
+        let name = p.name().to_string_lossy().to_ascii_lowercase();
+        name.contains("chrom")
+    };
+    let mut found = vec![sysinfo::Pid::from_u32(root)];
+    let mut helpers = Vec::new();
+    let mut i = 0;
+    while i < found.len() {
+        for (pid, p) in sys.processes() {
+            if p.parent() == Some(found[i]) && !found.contains(pid) && chrome(p) {
+                found.push(*pid);
+                helpers.push((pid.as_u32(), p.start_time()));
+            }
+        }
+        i += 1;
+    }
+    helpers
+}
+
+/// Ends those of `helpers` that still run; says how many there were.
+fn end(helpers: &[Helper]) -> usize {
+    if helpers.is_empty() {
+        return 0;
+    }
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return 0;
+    };
+    let pids: Vec<_> = (helpers.iter())
+        .map(|(pid, _)| sysinfo::Pid::from_u32(*pid))
+        .collect();
+    sys.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&pids),
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    let same = |(pid, started): &&Helper| {
+        let p = sys.process(sysinfo::Pid::from_u32(*pid));
+        p.is_some_and(|p| p.start_time() == *started)
+    };
+    let left: Vec<_> = helpers.iter().filter(same).collect();
+    for (pid, _) in &left {
+        if let Some(p) = sys.process(sysinfo::Pid::from_u32(*pid)) {
+            p.kill();
         }
     }
+    left.len()
+}
+
+/// Ends `helpers` and waits until they are gone, 5 s at most.
+async fn end_helpers(helpers: Vec<Helper>) {
+    let _ = tokio::task::spawn_blocking(move || {
+        for _ in 0..100 {
+            if end(&helpers) == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    })
+    .await;
 }
 
 /// Removes a Chrome profile folder off-thread, retrying while the just-killed browser releases its files.
 fn remove_profile(p: PathBuf) {
-    std::thread::spawn(move || {
-        for _ in 0..100 {
-            if std::fs::remove_dir_all(&p).is_ok() || !p.exists() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
+    std::thread::spawn(move || clear_profile(&p));
+}
+
+fn clear_profile(p: &Path) {
+    if p.as_os_str().is_empty() {
+        return;
+    }
+    for _ in 0..100 {
+        if std::fs::remove_dir_all(p).is_ok() || !p.exists() {
+            return;
         }
-    });
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn tail_of(buf: &Mutex<String>) -> String {
@@ -618,7 +724,10 @@ mod kill_tests {
             let root = b.child.as_ref().and_then(|c| c.id()).unwrap();
             let helpers = descendants(root);
             assert!(helpers.len() >= 3, "gpu {gpu}: {helpers:?}");
+            // One that lives longer than Chrome is ended, not waited for.
+            let t = std::time::Instant::now();
             b.kill().await;
+            println!("gpu {gpu}: ended after {:?}", t.elapsed());
             let left = alive(&helpers);
             let t = std::time::Instant::now();
             while t.elapsed() < Duration::from_secs(10) && !alive(&left).is_empty() {
@@ -631,5 +740,24 @@ mod kill_tests {
                 alive(&left)
             );
         }
+    }
+
+    /// A render that is cancelled drops its browser: nothing of it stays either.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dropped_browser_takes_its_helper_processes_along() {
+        let b = SceneBrowser::launch_gpu(false).await.unwrap();
+        let _page = b.new_page().await.unwrap();
+        let root = b.child.as_ref().and_then(|c| c.id()).unwrap();
+        let (helpers, profile) = (descendants(root), b.profile.clone());
+        assert!(helpers.len() >= 3, "{helpers:?}");
+        drop(b);
+        let t = std::time::Instant::now();
+        while t.elapsed() < Duration::from_secs(10)
+            && (profile.exists() || !alive(&helpers).is_empty())
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(alive(&helpers), [], "of {helpers:?}");
+        assert!(!profile.exists(), "{}", profile.display());
     }
 }

@@ -8,10 +8,11 @@ use base64::Engine as _;
 use chromiumoxide::cdp::browser_protocol::emulation::SetDeviceMetricsOverrideParams;
 use chromiumoxide::cdp::browser_protocol::page::CaptureScreenshotParams;
 use ovs_project::{CaptionAlign, CaptionLook, CaptionPlace, DEFAULT_TRANSFORM, Keyed};
+use ovs_render::compose::matrix::READ;
 use ovs_render::scene::{CancellationToken, SceneBrowser, scene_runtime_path};
 use ovs_render::{
     CaptionFile, CaptionSizes, GraphOptions, Layer, LayerKind, LayerSource, Only, Range,
-    build_graph, caption_key, draw_captions,
+    build_graph, build_graph_on, caption_key, draw_captions,
 };
 
 struct TempDir(PathBuf);
@@ -170,6 +171,13 @@ async fn each_different_caption_is_drawn_once_and_kept() {
 
 /// The frame as 8-bit grey, `w` x `h`.
 async fn grey(args: Vec<OsString>, w: usize, h: usize) -> Vec<u8> {
+    let b = raw(args, "gray").await;
+    assert_eq!(b.len(), w * h);
+    b
+}
+
+/// One frame's bytes in `pix_fmt`.
+async fn raw(args: Vec<OsString>, pix_fmt: &str) -> Vec<u8> {
     let mut a: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
         .iter()
         .map(OsString::from)
@@ -177,7 +185,7 @@ async fn grey(args: Vec<OsString>, w: usize, h: usize) -> Vec<u8> {
     let raw = std::env::temp_dir().join(format!("ovs-grey-{:08x}.raw", fastrand::u32(..)));
     a.extend(args);
     a.extend(
-        ["-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo"]
+        ["-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
             .iter()
             .map(OsString::from),
     );
@@ -187,8 +195,73 @@ async fn grey(args: Vec<OsString>, w: usize, h: usize) -> Vec<u8> {
         .unwrap();
     let b = std::fs::read(&raw).unwrap();
     let _ = std::fs::remove_file(raw);
-    assert_eq!(b.len(), w * h);
     b
+}
+
+/// A film with a transparent ground (ProRes 4444, GIF) keeps a drawn caption as it was drawn: its colours, how far one
+/// sees through its half-transparent box, and nothing around it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawn_caption_keeps_its_transparency_on_a_transparent_ground() {
+    let tmp = TempDir::new();
+    let look = CaptionLook {
+        background: Some("#ffcc00".into()),
+        background_opacity: Some(50),
+        color: Some("#2040c0".into()),
+        size: Some(120),
+        ..Default::default()
+    };
+    let layers = [caption("a", 0, 60, "OVS", Some(look.clone()))];
+    let files = draw(&layers, &tmp.0).await;
+    let at = files[&caption_key("OVS", &look)].clone();
+    let (w, h) = (SIZES.out_width as usize, SIZES.out_height as usize);
+    let g = build_graph_on(&layers, &opts(w as f64, h as f64, files), true).unwrap();
+    let script = tmp.0.join("clear.txt");
+    let filter = format!("{};{}{},format=rgba[seen]", g.filter, g.video_out, READ);
+    std::fs::write(&script, filter).unwrap();
+    let mut args = ovs_render::compose::graph::input_args(&g.inputs);
+    args.extend(["-/filter_complex".into(), script.into_os_string()]);
+    args.extend(["-map".into(), "[seen]".into()]);
+    let film = raw(args, "rgba").await;
+    assert_eq!(film.len(), w * h * 4);
+    let png = at.file.unwrap();
+    let drawn = raw(vec!["-i".into(), png.clone().into()], "rgba").await;
+    let head = std::fs::read(&png).unwrap();
+    let cw = u32::from_be_bytes(head[16..20].try_into().unwrap()) as usize;
+    let ch = drawn.len() / 4 / cw;
+    let (x0, y0) = (at.x as usize, at.y as usize);
+    let of = |p: &[u8], i: usize| <[u8; 4]>::try_from(&p[i * 4..i * 4 + 4]).unwrap();
+
+    let (mut flat, mut solid) = (0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            let seen = of(&film, y * w + x);
+            if x < x0 || y < y0 || x >= x0 + cw || y >= y0 + ch {
+                assert_eq!(seen[3], 0, "something at {x},{y}");
+                continue;
+            }
+            let (cx, cy) = (x - x0, y - y0);
+            let want = of(&drawn, cy * cw + cx);
+            assert!(
+                seen[3].abs_diff(want[3]) <= 2,
+                "at {x},{y}: {seen:?}, drawn {want:?}"
+            );
+            // Colours are kept for two pixels by two, so an edge has its neighbours' in it: compared where all is one.
+            let inside = (2..cw - 2).contains(&cx) && (2..ch - 2).contains(&cy);
+            if want[3] < 100
+                || !inside
+                || (0..25).any(|n| of(&drawn, (cy + n / 5 - 2) * cw + cx + n % 5 - 2) != want)
+            {
+                continue;
+            }
+            flat += 1;
+            solid += usize::from(want[3] == 255);
+            assert!(
+                (0..3).all(|c| seen[c].abs_diff(want[c]) <= 4),
+                "at {x},{y}: {seen:?}, drawn {want:?}"
+            );
+        }
+    }
+    assert!(flat > 1000 && solid > 200, "{flat} {solid}");
 }
 
 /// The studio's preview holds the frame at the project's size and scales it to its stage: the same page script, drawn

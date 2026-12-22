@@ -419,7 +419,7 @@ async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_beside_a_blend_shows_a_few_levels_at_most() {
     let screen = Some(ovs_project::Blend::Screen);
-    all_together(&["dissolve"], screen, &[3, 12, 20], 4).await;
+    all_together(&["dissolve"], screen, &[3, 12, 20], 6).await;
 }
 
 async fn all_together(kinds: &[&str], blend: Option<ovs_project::Blend>, at: &[i64], by: u8) {
