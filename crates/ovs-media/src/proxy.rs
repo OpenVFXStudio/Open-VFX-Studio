@@ -1,4 +1,5 @@
 use crate::bin::{ffmpeg_path, os, run};
+use crate::colour::{stream_tags, to_709};
 use crate::encoders::{detect_encoders, proxy_encoder_args};
 use crate::hwdecode::{Decode, cuda_if, with_cpu_fallback};
 use crate::probe::{Probe, probe};
@@ -29,6 +30,7 @@ impl ProxyOpts {
 }
 
 /// Preview proxy: constant frame rate at the project fps, short GOP (-g 15) for scrubbing, AAC 128k.
+/// The picture is BT.709 with every tag set, whatever the source is ([`crate::colour`]).
 /// A `.webm` destination keeps transparency: VP9 with alpha (`yuva420p`) and Opus sound.
 /// With NVENC the source is also decoded and scaled on the GPU ([`proxy_decode`]); when that fails the proxy is
 /// made again on the CPU.
@@ -112,10 +114,20 @@ pub(crate) fn proxy_args(
     ]);
     let fps = js_num(fps);
     args.push(os(match decode {
-        Decode::Cpu => format!("fps={fps},scale=-2:{height}"),
+        Decode::Cpu => format!(
+            "fps={fps},{}",
+            to_709(Some(&format!("-2:{height}")), Some(info), "yuv420p")
+        ),
         // fps first: a 60 fps source for a 30 fps project scales only the frames it keeps (scaling first was
         // four times slower on a 4K 60 fps recording). nv12 is 8-bit 4:2:0, what NVENC takes for yuv420p H.264.
-        Decode::Cuda => format!("fps={fps},scale_cuda=-2:{height}:format=nv12"),
+        Decode::Cuda if info.holds_709 => {
+            format!("fps={fps},scale_cuda=-2:{height}:format=nv12")
+        }
+        // The card's scaler does not change the matrix: the small frames come to memory for that.
+        Decode::Cuda => format!(
+            "fps={fps},scale_cuda=-2:{height}:format=nv12,hwdownload,format=nv12,{}",
+            to_709(None, Some(info), "yuv420p")
+        ),
     }));
     args.extend(proxy_encoder_args(encoder)?.into_iter().map(os));
     args.extend(["-g", "15"].map(os));
@@ -123,16 +135,7 @@ pub(crate) fn proxy_args(
         // CUDA frames go to NVENC as they are; a software pixel format would need a download first.
         args.extend(["-pix_fmt", "yuv420p"].map(os));
     }
-    if info.untagged_hd {
-        // BT.709 by its size, which the smaller proxy no longer shows: a browser would read it as BT.601.
-        args.extend(
-            [
-                "-bsf:v",
-                "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
-            ]
-            .map(os),
-        );
-    }
+    args.extend(stream_tags(encoder).into_iter().map(os));
     if has_audio {
         args.extend(["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"].map(os));
     } else {
@@ -170,8 +173,9 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
     ]);
     args.push(os("-vf"));
     args.push(os(format!(
-        "fps={},scale=-2:{height},format=yuva420p",
-        js_num(opts.fps)
+        "fps={},{}",
+        js_num(opts.fps),
+        to_709(Some(&format!("-2:{height}")), Some(&info), "yuva420p")
     )));
     args.extend(
         [
@@ -239,19 +243,56 @@ mod tests {
         }
     }
 
+    /// The card keeps pictures that hold BT.709; others come to memory, small, for the change of matrix.
     #[test]
-    fn a_proxy_of_untagged_hd_says_it_is_bt709() {
-        for decode in [Decode::Cpu, Decode::Cuda] {
-            let args = |info: &Probe| {
-                joined(
-                    &proxy_args(Path::new("in.mp4"), "h264_nvenc", 30.0, 540, info, decode)
-                        .unwrap(),
-                )
+    fn a_proxy_is_bt709_and_says_so_on_either_path() {
+        let args = |more: &str, decode| {
+            let a = proxy_args(
+                Path::new("in.mp4"),
+                "h264_nvenc",
+                30.0,
+                540,
+                &video(more),
+                decode,
+            );
+            joined(&a.unwrap())
+        };
+        let to = |holds: bool| {
+            let exact = if holds {
+                ""
+            } else {
+                ":flags=bicubic+accurate_rnd+full_chroma_int"
             };
-            let untagged = args(&video(r#","pix_fmt":"yuv420p""#));
-            assert!(untagged.contains("-bsf:v h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"), "{untagged}");
-            let tagged = args(&source(false));
-            assert!(!tagged.contains("h264_metadata"), "{tagged}");
+            format!(
+                "out_color_matrix=bt709:out_range=tv{exact},format=yuv420p,{} ",
+                crate::TAG_709
+            )
+        };
+        for (more, holds, read_as) in [
+            (r#","pix_fmt":"yuv420p""#, true, "in_color_matrix=bt709:"),
+            (r#","pix_fmt":"yuv420p","color_space":"bt709""#, true, ""),
+            (
+                r#","pix_fmt":"yuv420p","color_space":"smpte170m""#,
+                false,
+                "",
+            ),
+            (
+                r#","pix_fmt":"yuvj420p","color_space":"bt709","color_range":"pc""#,
+                false,
+                "",
+            ),
+        ] {
+            let cpu = args(more, Decode::Cpu);
+            assert!(
+                cpu.contains(&format!("-vf fps=30,scale=-2:540:{read_as}{}", to(holds))),
+                "{cpu}"
+            );
+            let gpu = args(more, Decode::Cuda);
+            let down = format!(":format=nv12,hwdownload,format=nv12,scale={}", to(holds));
+            assert_eq!(gpu.contains(&down), !holds, "{gpu}");
+            for a in [cpu, gpu] {
+                assert!(a.contains("-bsf:v h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"), "{a}");
+            }
         }
     }
 
@@ -299,7 +340,7 @@ mod tests {
             s.starts_with("-y -hide_banner -reinit_filter:v 0 -i in.mp4"),
             "{s}"
         );
-        assert!(s.contains("-vf fps=30,scale=-2:540 "), "{s}");
+        assert!(s.contains("-vf fps=30,scale=-2:540:"), "{s}");
         assert!(s.contains("-pix_fmt yuv420p"), "{s}");
         assert!(s.contains("-an"), "{s}");
         assert!(!s.contains("cuda"), "{s}");

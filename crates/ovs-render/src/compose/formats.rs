@@ -248,8 +248,9 @@ pub fn gif_filters(p: &Preset, fps: f64) -> (String, String) {
     } else {
         (":reserve_transparent=0", "")
     };
+    let read = format!("{},format=bgra", super::matrix::READ);
     (
-        format!("fps={rate},palettegen=stats_mode=full{keep}"),
-        format!("[0:v]fps={rate}[x];[x][1:v]paletteuse=dither={dither}{cut}"),
+        format!("fps={rate},{read},palettegen=stats_mode=full{keep}"),
+        format!("[0:v]fps={rate},{read}[x];[x][1:v]paletteuse=dither={dither}{cut}"),
     )
 }

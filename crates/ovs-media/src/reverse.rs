@@ -4,8 +4,10 @@
 //! in the stage 2 spec and plan, in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design,
 //! 2026-12-17-clip-speed).
 use crate::bin::{ffmpeg_path, os, run};
+use crate::colour::{stream_tags, to_709};
 use crate::encoders::H264_CANDIDATES;
 use crate::grid::grid_read;
+use crate::probe::{Probe, probe};
 use crate::proxy::alpha_decoder_args;
 use crate::{
     CancellationToken, MediaError, ProgressFn, Result, RunOpts, TempDir, js_num, with_temp_output,
@@ -26,6 +28,8 @@ pub struct ReverseOpts {
     pub quality_args: Vec<String>,
     /// Keep the picture's transparency (`gbrap`; utvideo or ffv1 only).
     pub alpha: bool,
+    /// For the preview to play: BT.709 with every tag set, as its other files. Else the source's own values.
+    pub to_play: bool,
     /// Frames per piece; default `round(fps)` (one second).
     pub piece_frames: Option<u32>,
     pub cancel: Option<CancellationToken>,
@@ -41,6 +45,7 @@ impl ReverseOpts {
             encoder: None,
             quality_args: vec![],
             alpha: false,
+            to_play: false,
             piece_frames: None,
             cancel: None,
             on_progress: None,
@@ -91,6 +96,11 @@ pub async fn reverse_range(
         .map(i64::from)
         .unwrap_or_else(|| opts.fps.round() as i64)
         .max(1);
+    let info = if opts.to_play {
+        Some(probe(src).await?)
+    } else {
+        None
+    };
     let parent = dest.parent().unwrap_or(Path::new("."));
     tokio::fs::create_dir_all(parent).await?;
     // Removed however this ends (done, failed, cancelled or dropped).
@@ -109,7 +119,14 @@ pub async fn reverse_range(
         let start = (end - piece).max(from_frame);
         let n = end - start;
         let name = format!("piece-{j:05}.{ext}");
-        let args = piece_args(src, &encoder, &opts, start, n, &work.join(&name));
+        let args = piece_args(
+            src,
+            &encoder,
+            &opts,
+            info.as_ref(),
+            (start, n),
+            &work.join(&name),
+        );
         run(
             &ffmpeg,
             &args,
@@ -171,8 +188,8 @@ fn piece_args(
     src: &Path,
     encoder: &str,
     opts: &ReverseOpts,
-    start: i64,
-    n: i64,
+    info: Option<&Probe>,
+    (start, n): (i64, i64),
     out: &Path,
 ) -> Vec<OsString> {
     let fps = opts.fps;
@@ -200,19 +217,25 @@ fn piece_args(
         os("-vf"),
     ]);
     let mut vf = grid.filters;
-    if let Some(h) = opts.height {
-        vf.push(format!("scale=-2:{h}"));
+    let size = opts.height.map(|h| format!("-2:{h}"));
+    if opts.to_play {
+        vf.push(to_709(size.as_deref(), info, "yuv420p"));
+    } else {
+        vf.extend(size.map(|s| format!("scale={s}")));
+        vf.push(format!(
+            "format={}",
+            if opts.alpha { "gbrap" } else { "yuv420p" }
+        ));
     }
-    vf.push(format!(
-        "format={}",
-        if opts.alpha { "gbrap" } else { "yuv420p" }
-    ));
     vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push(format!("trim=end_frame={n}"));
     vf.push("reverse".into());
     args.push(os(vf.join(",")));
     args.extend([os("-frames:v"), os(n.to_string()), os("-c:v"), os(encoder)]);
     args.extend(opts.quality_args.iter().map(os));
+    if opts.to_play {
+        args.extend(stream_tags(encoder).into_iter().map(os));
+    }
     args.push(out.as_os_str().to_owned());
     args
 }
@@ -237,8 +260,8 @@ mod tests {
             Path::new("원본 클립.mp4"),
             "h264_nvenc",
             &o,
-            34,
-            7,
+            None,
+            (34, 7),
             Path::new("p.mp4"),
         );
         let s: Vec<String> = a.iter().map(|x| x.to_string_lossy().into_owned()).collect();

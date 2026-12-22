@@ -327,7 +327,8 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
                 .map(|c| (rgb[c] - i32::from(COLOUR[c])).abs())
                 .max()
                 .unwrap();
-            if off > 5 {
+            // What 8 bits of 4:2:0 cost. More is arithmetic: a clip, a still and a scene would not match.
+            if off > 2 {
                 wrong.push(format!("{w} (frame {n}): shown {rgb:?}, stored {yuv:?}"));
             }
         }

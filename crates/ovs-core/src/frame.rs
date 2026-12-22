@@ -157,8 +157,14 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     let script = dir.join(format!("{id}.txt"));
     let out = dir.join(format!("{id}.png"));
     let result = async {
+        let filter = format!(
+            "{};{}{},format=rgb24[still]",
+            g.filter,
+            g.video_out,
+            ovs_render::compose::matrix::READ
+        );
         // Not flushed: scratch of one frame.
-        tokio::fs::write(&script, g.filter.as_bytes())
+        tokio::fs::write(&script, filter.as_bytes())
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;
         let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
@@ -168,10 +174,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         args.extend(ovs_render::compose::graph::input_args(&g.inputs));
         args.push("-/filter_complex".into());
         args.push(script.clone().into_os_string());
-        for a in ["-map", &g.video_out, "-frames:v", "1"]
-            .iter()
-            .chain(output)
-        {
+        for a in ["-map", "[still]", "-frames:v", "1"].iter().chain(output) {
             args.push(a.into());
         }
         args.push(out.clone().into_os_string());

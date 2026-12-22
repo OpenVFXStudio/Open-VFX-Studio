@@ -586,10 +586,13 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
-    if matches!(&l.source, LayerSource::File { file, .. } if o.untagged_hd.contains(file)) {
-        chain.push(matrix::READ_AS_709.into());
-    }
-    chain.push("format=rgba".into());
+    let plain = matches!(&l.source, LayerSource::File { file, .. } if o.untagged_hd.contains(file));
+    let read = if plain {
+        matrix::READ_AS_709
+    } else {
+        matrix::READ
+    };
+    chain.extend([read.into(), "format=rgba".into()]);
     let mut filters: Vec<String> = vec![];
     let Some(m) = &l.mask else {
         return Ok(SourcePart {
@@ -717,7 +720,7 @@ fn beneath_part(vi: &mut usize, parts: &mut Vec<String>, idx: usize) -> SourcePa
         inputs: vec![],
         filters: vec![],
         label: format!("b{idx}"),
-        chain: vec!["format=rgba".into()],
+        chain: vec![matrix::READ.into(), "format=rgba".into()],
     }
 }
 
@@ -735,6 +738,7 @@ fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFil
     let mut chain = g.filters;
     chain.extend([
         format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)"),
+        matrix::READ.into(),
         "format=rgba".into(),
     ]);
     SourcePart {
@@ -1156,7 +1160,7 @@ pub fn build_graph_on(
                         parts.push(format!(
                             "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format={rgb}[kb{idx}]"
                         ));
-                        parts.push(format!("[v{vi}]format={rgb}[vb{idx}]"));
+                        parts.push(format!("[v{vi}]{},format={rgb}[vb{idx}]", matrix::READ));
                         parts.push(format!(
                             "[vb{idx}][kb{idx}]blend={mode}:{enable},{}[v{}]",
                             matrix::to_yuv(clear),
