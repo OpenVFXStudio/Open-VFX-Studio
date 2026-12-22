@@ -42,7 +42,7 @@ export const collectionKo: typeof collectionEn = {
     update: '업데이트',
     page: '모델 소개',
     askTitle: '아직 아무도 써 보지 않은 모델을 설치할까요?',
-    askBody: (name) => `${name}: 이런 PC에 맞게 만들었지만 아직 돌려 본 사람이 없어요. 안 되면 제거하면 돼요. 다른 건 바뀌지 않아요.`,
+    askBody: (name) => `${name}: 이런 PC에 맞게 만들었지만 아직 돌려 본 사람이 없어요. 안 되면 삭제하세요. 다른 건 바뀌지 않아요.`,
     install: '설치',
     cancel: '취소',
     agentAsks: (client, name, gb) => `${client}의 설치 요청: ${name} (${gb} GB). 이런 PC에서는 아직 아무도 써 보지 않았어요.`,

@@ -59,6 +59,8 @@ it('asks before it installs one nobody tried here', async () => {
   const c = await open('Untried')
   expect(within(c).queryByText('Verified')).toBeNull()
   expect(within(c).getByText('Not tried on this kind of PC yet.')).toBeTruthy()
+  fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+  expect(within(c).queryByText('Checked by OVS')).toBeNull()
   fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
   const ask = await screen.findByRole('alertdialog', { name: 'Install one nobody has tried here?' })
   expect(installs()).toEqual([])
@@ -75,6 +77,7 @@ it('offers an update and says that one was taken back', async () => {
   const gone = screen.getByText('Gone').closest('[data-testid=store-card]') as HTMLElement
   expect(within(gone).getByText('Taken back by OVS: It cuts words.')).toBeTruthy()
   expect(within(gone).queryByRole('button', { name: 'Update' })).toBeNull()
+  expect(within(gone).queryByText('Verified')).toBeNull()
 })
 
 it('says the age of the list, what a newer OVS would add, and looks again while a list is coming', async () => {

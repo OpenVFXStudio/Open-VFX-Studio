@@ -16,6 +16,8 @@ export type Entry = {
 export type CollectionList = { generated: string | null; at: number; coming: boolean; leftOut: { id: string }[]; needsNewer?: boolean }
 
 export const untried = (e: Entry | null | undefined) => e?.build?.state === 'not-tried'
+/** Not to be called verified: nobody tried it here, or OVS took it back. */
+export const unproven = (e: Entry | null | undefined) => untried(e) || !!e?.withdrawn
 
 /** On the card: only what changes what the person does. */
 export function EntryLines({ entry, installed }: { entry: Entry; installed: boolean }) {

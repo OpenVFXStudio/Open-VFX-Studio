@@ -20,7 +20,7 @@ import { labelOf, LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { Skeleton } from '../ui/Skeleton'
 import { Refusal } from './AccountSettings'
 import { AddonStore, type AddonKind } from './AddonStore'
-import { EntryDetails, EntryLines, ListDate, ListNote, untried, UntriedAsk, type CollectionList, type Entry } from './Collection'
+import { EntryDetails, EntryLines, ListDate, ListNote, unproven, untried, UntriedAsk, type CollectionList, type Entry } from './Collection'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
 
@@ -423,7 +423,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
     <li ref={el} data-testid="store-card" className={`store-card is-${i ? `connect-${i.connect}` : st}`}>
       <div className="store-card-head">
         <span className="store-card-name">{c.name}</span>
-        {c.source === 'verified' && !untried(c.collection) && <span className="store-badge verified">{m.modelStore.verifiedBadge}</span>}
+        {c.source === 'verified' && !unproven(c.collection) && <span className="store-badge verified">{m.modelStore.verifiedBadge}</span>}
         {c.source === 'agent' && <span className="store-badge agent">{m.modelStore.madeByAgent}</span>}
       </div>
       {/* A repository says who made it, which is all a Hugging Face model tells about itself. */}
@@ -505,7 +505,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           )}
           {(!i || i.connect === 'ready') && (
             <ul className="store-reasons">
-              {(st === 'slow' && !untried(c.collection) ? [mainReason(shown, m)] : []).concat(reasonLines(shown, m)).map((l) => (
+              {(st === 'slow' && !untried(c.collection) ? [mainReason(shown, m)] : []).concat(reasonLines(shown, m).filter((l) => l !== m.modelStore.reason.verified || !unproven(c.collection))).map((l) => (
                 <li key={l}>{l}</li>
               ))}
             </ul>
