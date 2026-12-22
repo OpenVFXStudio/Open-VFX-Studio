@@ -66,7 +66,9 @@ fn the_guide_says_how_to_cut_and_that_locks_are_the_users() {
     }
     let topic = read("guide/timeline.md");
     for tool in [
+        "move_items",
         "ripple_delete",
+        "close_gap",
         "insert_gap",
         "duplicate_items",
         "detach_audio",

@@ -572,6 +572,54 @@
     }
   },
   {
+    "name": "move_items",
+    "description": "Moves items together: by bySec seconds (negative: earlier) and by byTracks tracks. Nothing is overwritten: where something is in the way they go on to the next free track, or a new one. Answers {items: [{item, track, startSec}], created?, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Item ids"
+        },
+        "bySec": {
+          "type": "number",
+          "description": "0: only change tracks"
+        },
+        "byTracks": {
+          "type": "integer",
+          "description": "1 takes V1 to V2, A1 to A2, C1 to C2; -1 back. What is linked and of another kind keeps its track."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also what is linked to them, such as detached sound (default true)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items",
+        "bySec"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "ripple_delete",
     "description": "Cuts items out and closes the gaps: everything after them moves earlier together on every unlocked track, with markers and review comments. Use this to shorten a cut, not delete_item and many move_item calls. Answers {deleted, closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
     "inputSchema": {
@@ -603,6 +651,43 @@
       },
       "required": [
         "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "close_gap",
+    "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track, with markers and review comments, as far as each has room. Answers {closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Track tag (V1), name or id"
+        },
+        "atSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Any time in the gap"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "track",
+        "atSec"
       ],
       "additionalProperties": false
     },

@@ -1515,10 +1515,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "list_styles" | "use_style" | "rename_style" | "export_style" | "import_style"
         | "get_style_sources" => strict_keys(schema, args, &[]),
         "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
-        "set_track" | "move_track" | "delete_track" | "ripple_delete" | "insert_gap"
-        | "duplicate_items" | "detach_audio" | "set_marker" | "delete_marker" => {
-            strict_keys(schema, args, &[])
-        }
+        "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
+        | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
+        | "delete_marker" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -2854,7 +2853,9 @@ impl ToolSession {
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,
+            "close_gap" => self.close_gap(c, a).await,
             "insert_gap" => self.insert_gap(c, a).await,
+            "move_items" => self.move_items(c, a).await,
             "duplicate_items" => self.duplicate_items(c, a).await,
             "detach_audio" => self.detach_audio(c, a).await,
             "add_blur" => {

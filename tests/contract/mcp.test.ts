@@ -10,7 +10,7 @@ const STALE_TEXT = 'The user changed or is holding this item; call get_timeline 
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
   'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'set_marker', 'delete_marker', 'add_track', 'move_track', 'delete_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'ripple_delete', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'set_blur',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'move_items', 'ripple_delete', 'close_gap', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -184,7 +184,7 @@ describe('mcp: editing tools convert seconds to frames', () => {
 })
 
 describe('mcp: tracks and edits of many items', () => {
-  it('tags, a locked track, ripple_delete, insert_gap, duplicate_items, detach_audio and the marker tools reach the core', async () => {
+  it('tags, a locked track, ripple_delete, insert_gap, close_gap, move_items, duplicate_items, detach_audio and the marker tools reach the core', async () => {
     // Tracks of its own, so the other tests' clips stay where they are; far past them in time.
     const talk = fakeAsset('talk', { hasAudio: true })
     expect((await core.api('POST', '/api/ops', { actor: human, ops: [{ op: 'addAsset', asset: talk }] })).status).toBe(200)
@@ -215,6 +215,13 @@ describe('mcp: tracks and edits of many items', () => {
     expect(t1.markers.find((x: any) => x.id === m)).toMatchObject({ at: 1003 * 30, color: '#112233' })
     expect((await ok('insert_gap', { atSec: 1002, durationSec: 0.5, tracks: ['Cut'] })).json().moved).toEqual({ items: 1, markers: 0, comments: 0 })
     expect((await humanItem(c)).start).toBe(1002.5 * 30)
+    // Its own gap closes again, and the two move on together.
+    const more = (await ok('move_items', { items: [a, c], bySec: 1 })).json()
+    expect(more.items.map((x: any) => [x.item, x.startSec])).toEqual([[a, 1001], [c, 1003.5]])
+    expect((await ok('close_gap', { track: 'Cut', atSec: 1003.2 })).json()).toMatchObject({ closedSec: 0.5, moved: { items: 1 } })
+    expect((await humanItem(c)).start).toBe(1003 * 30)
+    await ok('move_items', { items: [c], bySec: 0.5 })
+    await ok('move_items', { items: [a, c], bySec: -1 })
     const dup = (await ok('duplicate_items', { items: [a, c] })).json()
     expect(dup.copies.map((x: any) => [x.from, x.startSec])).toEqual([[a, 1004.5], [c, 1007]])
     expect(dup.created.slice(0, 2)).toEqual(dup.copies.map((x: any) => x.item))

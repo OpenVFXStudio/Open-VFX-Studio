@@ -1424,7 +1424,9 @@ export const en = {
       trim_item: 'Trim a clip',
       split_item: 'Split a clip',
       delete_item: 'Delete a clip',
+      move_items: 'Move clips together',
       ripple_delete: 'Delete clips and close the gap',
+      close_gap: 'Close a gap',
       insert_gap: 'Make room on the timeline',
       duplicate_items: 'Duplicate clips',
       detach_audio: 'Detach sound',
@@ -1756,6 +1758,8 @@ export const en = {
     zoom: 'Zoom',
     /** The place of a track that a drop would make. */
     newTrack: 'New track',
+    /** Beside the pointer, when a trim or slip has no more of the clip's source. */
+    footageEnds: { start: "Start of the clip's footage", end: "End of the clip's footage" },
     clipMenu: (name: string) => `Actions for ${name}`,
     placeMenu: 'Actions for this place',
     speed: 'Speed…',

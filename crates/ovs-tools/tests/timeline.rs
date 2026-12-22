@@ -886,6 +886,205 @@ async fn a_ripple_is_planned_again_when_the_user_moves_something_meanwhile() {
     assert!(t.contains("The user changed b "), "{t}");
 }
 
+/// V1: a 0-30, b 60-90. Titles: t 30-45 and u 60-75. Sound, locked: s 90-120.
+fn gappy() -> World {
+    let none = || json!({});
+    World::new(json!([
+        track(
+            "t1",
+            "video",
+            "V1",
+            json!([clip("a", 0, 30, none()), clip("b", 60, 90, none())]),
+            none()
+        ),
+        track(
+            "t2",
+            "video",
+            "Titles",
+            json!([clip("t", 30, 45, none()), clip("u", 60, 75, none())]),
+            none()
+        ),
+        track(
+            "t3",
+            "audio",
+            "Sound",
+            json!([clip("s", 90, 120, json!({"asset": "snd"}))]),
+            json!({"locked": true})
+        ),
+    ]))
+}
+
+#[tokio::test]
+async fn close_gap_moves_what_follows_up_as_far_as_there_is_room() {
+    let w = gappy();
+    let r = ok(
+        &agent(),
+        &w,
+        "close_gap",
+        json!({"track": "V2", "atSec": 1.6}),
+    )
+    .await;
+    assert_eq!(
+        r["track"],
+        json!({"id": "t2", "tag": "V2", "name": "Titles"})
+    );
+    assert_eq!(r["closedSec"], 0.5);
+    assert_eq!(r["moved"], json!({"items": 2, "markers": 1, "comments": 1}));
+    assert!(r.get("stopped").is_none(), "{r}");
+    has(&r["note"], &["Sound (A1)", "no longer lines up"]);
+    assert_eq!(
+        w.picture(),
+        [
+            "V1: a@0+30 b@45+30",
+            "Titles: t@30+15 u@45+15",
+            "Sound: s@90+30"
+        ]
+    );
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+
+    let w = gappy();
+    let r = ok(
+        &agent(),
+        &w,
+        "close_gap",
+        json!({"track": "V1", "atSec": 1}),
+    )
+    .await;
+    assert_eq!(r["closedSec"], 0.5);
+    has(
+        &r["stopped"],
+        &[
+            "0.5 s of a gap stayed open",
+            "t on Titles (V2) runs on until 1.5 s",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn close_gap_says_why_there_is_none_to_close() {
+    let w = gappy();
+    for (track, at, says) in [
+        ("V1", 0.5, &["no gap", "a is there from 0 to 1 s"][..]),
+        ("V1", 3.0, &["Nothing follows 3 s on V1"]),
+        ("Sound", 1.0, &["Locked", "ask them before you unlock it"]),
+        ("V7", 1.0, &["NotFound: track V7"]),
+    ] {
+        let a = json!({"track": track, "atSec": at});
+        let t = refused(&agent(), &w, "close_gap", a).await;
+        has(&json!(t), says);
+    }
+    w.user(json!([{"op": "moveItem", "sequence": "s1", "item": "t", "start": 45}]));
+    let a = json!({"track": "V1", "atSec": 1.5});
+    let t = refused(&agent(), &w, "close_gap", a).await;
+    has(
+        &json!(t),
+        &["Nothing moved", "t on Titles (V2) runs on until 2 s"],
+    );
+}
+
+#[tokio::test]
+async fn move_items_moves_them_together_with_what_is_linked() {
+    let (w, s) = (cut(), agent());
+    let r = ok(
+        &s,
+        &w,
+        "move_items",
+        json!({"items": ["b", "c"], "bySec": 1}),
+    )
+    .await;
+    assert_eq!(
+        r["items"],
+        json!([
+            {"item": "b", "track": "Picture (V1)", "startSec": 2.0},
+            {"item": "c", "track": "Picture (V1)", "startSec": 3.0},
+            {"item": "s", "track": "Voice (A1)", "startSec": 2.0},
+        ])
+    );
+    assert!(r.get("stopped").is_none() && r.get("note").is_none(), "{r}");
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+    assert_eq!(w.seq()["markers"][1]["at"], 95, "it is no ripple");
+    let a = json!({"items": ["b"], "bySec": -0.5, "linked": false});
+    let r = ok(&s, &w, "move_items", a).await;
+    assert_eq!(r["items"].as_array().unwrap().len(), 1);
+    assert_eq!(w.picture()[1], "Voice: s@60+30");
+}
+
+/// A picture goes up a track; its sound, which was not named, stays on its own.
+#[tokio::test]
+async fn move_items_changes_tracks_of_the_named_kind() {
+    let w = cut();
+    let a = json!({"items": ["b"], "bySec": 0, "byTracks": 1});
+    let r = ok(&agent(), &w, "move_items", a).await;
+    assert_eq!(
+        r["items"],
+        json!([{"item": "b", "track": "Titles (V2)", "startSec": 1.0}])
+    );
+    let a = json!({"items": ["b"], "bySec": 0, "byTracks": 5});
+    let t = refused(&agent(), &w, "move_items", a).await;
+    has(&json!(t), &["Nothing moved", "Titles (V2) is the last"]);
+    let a = json!({"items": ["b"], "bySec": 0, "byTracks": -4});
+    let r = ok(&agent(), &w, "move_items", a).await;
+    has(
+        &r["stopped"],
+        &["by -1 track, not -4", "Picture (V1) is the first"],
+    );
+}
+
+#[tokio::test]
+async fn move_items_says_what_stopped_or_sidestepped_it() {
+    let w = cut();
+    // c would lie on t (V2, 60-75): it goes on to a new track, which it names.
+    let a = json!({"items": ["c"], "bySec": 0, "byTracks": 1});
+    let r = ok(&agent(), &w, "move_items", a).await;
+    let new = r["created"][0].as_str().unwrap().to_string();
+    assert_eq!(r["items"][0]["track"], "V3");
+    has(&r["note"], &["on Titles (V2) then", "c is on V3"]);
+    let ids: Vec<Value> = w.seq()["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].clone())
+        .collect();
+    assert_eq!(ids[4], json!(new), "right after Titles");
+
+    let w = cut();
+    let a = json!({"items": ["b", "x"], "bySec": -3});
+    let r = ok(&agent(), &w, "move_items", a).await;
+    has(
+        &r["stopped"],
+        &[
+            "Not moved: x on Music (A2)",
+            "ask them before you unlock it",
+            "by -1 s, not -3",
+            "at 0 s",
+        ],
+    );
+    let t = refused(
+        &agent(),
+        &w,
+        "move_items",
+        json!({"items": ["b"], "bySec": -1}),
+    )
+    .await;
+    has(&json!(t), &["Nothing moved", "at 0 s"]);
+    let t = refused(
+        &agent(),
+        &w,
+        "move_items",
+        json!({"items": ["x"], "bySec": 1}),
+    )
+    .await;
+    has(&json!(t), &["Locked: nothing moved: x on Music (A2)"]);
+    let t = refused(
+        &agent(),
+        &w,
+        "move_items",
+        json!({"items": ["b"], "bySec": 0}),
+    )
+    .await;
+    has(&json!(t), &["Invalid", "less than a frame"]);
+}
+
 #[tokio::test]
 async fn insert_gap_opens_room_on_every_track_or_on_the_named_ones() {
     let (w, s) = (cut(), agent());

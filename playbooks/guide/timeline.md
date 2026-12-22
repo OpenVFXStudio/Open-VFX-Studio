@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, insert_gap), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, how few tracks to use, captions on one track, markers."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
@@ -7,6 +7,8 @@
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every unlocked track,
   with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
   call: it closes each gap, and it is one undo.
+- **Close a gap that is there:** `close_gap(track, atSec)`, with any time in the gap. Everything after it moves earlier
+  in the same way, as far as the other tracks have room: a title that runs into the gap holds back what follows it there.
 - **Make room:** `insert_gap(atSec, durationSec)` moves everything that starts there or later. An item running through that
   moment stays whole; split it there first if it should open too. With `tracks` only those move, and markers stay.
 - Not `delete_item` and then a `move_item` for every later clip: many edits, one of them forgotten, and the markers and
@@ -15,12 +17,15 @@
 - **Read `stopped` and `note`.** Another item can hold a gap open (a title that runs across the cut): `stopped` names it, its
   track and the seconds left. Trim or move it if that is what the user would want, else tell them. `note` names locked
   tracks that stayed behind.
-- Several agents at work: `ripple_delete` and `insert_gap` move everybody's clips. Only the one who planned the parts uses
+- Several agents at work: `ripple_delete`, `close_gap` and `insert_gap` move everybody's clips. Only the one who planned the parts uses
   them, before the parts start or after they finish.
 
-## Linked clips and copies
+## Moving, linked clips and copies
 
-- Clips with the same `link` in `get_timeline` belong together: a picture and its detached sound. `ripple_delete` and
+- `move_items(items, bySec, byTracks?)` moves several by one amount in one edit, so they stay in step; not a `move_item` each.
+  They stop together at 0 s. Where something is in the way they go on to the next free track or a new one: the answer's
+  `items` say where each one is, and `note` why. With `byTracks: 1`, V1 goes to V2, A1 to A2. Markers and comments stay.
+- Clips with the same `link` in `get_timeline` belong together: a picture and its detached sound. `move_items`, `ripple_delete` and
   `duplicate_items` take the partners along (`linked: false`: only the named ones). `move_item`, `trim_item`, `split_item` and
   `delete_item` change only the item you name: do the same to its partner, or the sound drifts from the picture.
 - `detach_audio(items)` gives the sound of video clips clips of their own, to cut it apart from the picture (a voice that

@@ -1,10 +1,10 @@
 //! The tools that work on tracks and on many items at once: how a tool finds the track an agent means, and the edits
-//! planned with [`ovs_project::plan`] (ripple delete, insert gap, duplicate, detach sound). A plan is made here from the
+//! planned with [`ovs_project::plan`] (ripple delete, gaps, moves, duplicate, detach sound). A plan is made here from the
 //! sequence as it is now and goes to the core as one batch of ops: one edit, one undo.
 use std::collections::{HashMap, HashSet};
 
-use ovs_project::plan::{self, Plan, Why, new_track_name};
-use ovs_project::{Item, Sequence, parse_json};
+use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
+use ovs_project::{Item, Sequence, TrackKind, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -310,6 +310,104 @@ impl View {
         })
     }
 
+    /// The kind of track the named items are on; `None` when they are on tracks of several kinds.
+    fn kind_of(&self, ids: &[String]) -> Option<TrackKind> {
+        let on = self
+            .items()
+            .filter(|(_, it)| ids.iter().any(|id| id == it.id()));
+        let mut kinds = on.map(|(row, _)| self.seq.tracks[row].kind);
+        let first = kinds.next()?;
+        kinds.all(|k| k == first).then_some(first)
+    }
+
+    /// What a move of `ids` by `by` did less than asked, and what it did otherwise: the rules of [`plan::move_items`] in
+    /// words. Everything stops together at 0 s and at the first and last track; what would land on something goes on to
+    /// another track.
+    fn short_of(&self, ids: &[String], by: MoveBy, ended: &[Ended]) -> (Vec<String>, Vec<String>) {
+        let (mut stopped, mut note) = (Vec::new(), Vec::new());
+        let about = || {
+            self.items()
+                .filter(|(_, it)| ids.iter().any(|id| id == it.id()))
+        };
+        if let Some((row, first)) = about().min_by_key(|(_, it)| it.start())
+            && by.delta < -first.start()
+        {
+            stopped.push(format!(
+                "Moved by {} s, not {}: {} on {} is then at 0 s.",
+                sec(-first.start(), self.fps),
+                sec(by.delta, self.fps),
+                first.id(),
+                self.tracks[row].label()
+            ));
+        }
+        for kind in [TrackKind::Video, TrackKind::Audio, TrackKind::Caption] {
+            let rows: Vec<usize> = (0..self.seq.tracks.len())
+                .filter(|&i| self.seq.tracks[i].kind == kind)
+                .collect();
+            let place = |row: usize| rows.iter().position(|&r| r == row);
+            let mine: Vec<usize> = about().filter_map(|(row, _)| place(row)).collect();
+            let (Some(&low), Some(&high)) = (mine.iter().min(), mine.iter().max()) else {
+                continue;
+            };
+            let want = if by.kind.is_none_or(|k| k == kind) {
+                by.track_delta
+            } else {
+                0
+            };
+            let went = want.clamp(-(low as i64), (rows.len() - 1 - high) as i64);
+            if went != want {
+                let (end, which) = if want < 0 {
+                    (rows[0], "first")
+                } else {
+                    (rows[rows.len() - 1], "last")
+                };
+                stopped.push(format!(
+                    "Moved by {went} {}, not {want}: {} is the {which}.",
+                    if went.abs() == 1 { "track" } else { "tracks" },
+                    self.tracks[end].label()
+                ));
+            }
+            let mut taken: Vec<String> = Vec::new();
+            let mut now: Vec<String> = Vec::new();
+            for e in ended {
+                let Some(asked) = place(e.row) else { continue };
+                let asked = &self.tracks[rows[(asked as i64 + went) as usize]];
+                if asked.id != e.track.id {
+                    if !taken.contains(&asked.label()) {
+                        taken.push(asked.label());
+                    }
+                    now.push(format!("{} is on {}", e.item, e.track.label()));
+                }
+            }
+            if !now.is_empty() {
+                note.push(format!(
+                    "No room for all of them on {} then, so the {} went on together: {}.",
+                    taken.join(", "),
+                    match kind {
+                        TrackKind::Video => "pictures",
+                        TrackKind::Audio => "sounds",
+                        TrackKind::Caption => "captions",
+                    },
+                    now.join(", ")
+                ));
+            }
+        }
+        (stopped, note)
+    }
+
+    /// Why a gap could not close all the way.
+    fn held_open(&self, s: &Stop) -> String {
+        let track = s.track.as_deref().and_then(|t| self.track(t));
+        format!(
+            "{} s of a gap stayed open: {} on {} runs on until {} s, and what follows on that track cannot overlap it. \
+             Trim or move it, then move the rest up.",
+            sec(s.short, self.fps),
+            s.item.as_deref().unwrap_or("an item"),
+            track.map_or_else(String::new, TrackRef::label),
+            sec(s.until.unwrap_or(0), self.fps),
+        )
+    }
+
     /// The tracks as they are after `ops` (which may add and place some).
     fn tracks_after(&self, ops: &[Value]) -> Vec<TrackRef> {
         let mut list: Vec<(&str, &str, &str)> = self
@@ -333,6 +431,14 @@ impl View {
         }
         tagged(list.into_iter())
     }
+}
+
+/// Where a moved item ended up. `row`: the index of the track it came from.
+struct Ended<'a> {
+    item: &'a str,
+    row: usize,
+    start: i64,
+    track: &'a TrackRef,
 }
 
 /// An edit that was planned and made.
@@ -561,22 +667,8 @@ impl ToolSession {
         if !locked.is_empty() {
             stopped.push(format!("Not deleted: {}. {ASK_FIRST}", locked.join(", ")));
         }
-        if let Some(s) = done
-            .plan
-            .stopped
-            .as_ref()
-            .filter(|s| s.why == Why::Collision)
-        {
-            let track = s.track.as_deref().and_then(|t| v.track(t));
-            stopped.push(format!(
-                "{} s of a gap stayed open: {} on {} runs on until {} s, and what follows on that track cannot overlap it. \
-                 Trim or move it, then move the rest up.",
-                sec(s.short, v.fps),
-                s.item.as_deref().unwrap_or("an item"),
-                track.map_or_else(String::new, TrackRef::label),
-                sec(s.until.unwrap_or(0), v.fps),
-            ));
-        }
+        let collision = done.plan.stopped.iter().filter(|s| s.why == Why::Collision);
+        stopped.extend(collision.map(|s| v.held_open(s)));
         say(&mut out, "stopped", stopped);
         let first = v
             .items()
@@ -587,6 +679,153 @@ impl ToolSession {
             .filter(|_| done.plan.shifted != 0)
             .and_then(|f| v.left_behind(f));
         say(&mut out, "note", behind.into_iter().collect());
+        Ok(json_result(&Value::Object(out)))
+    }
+
+    pub(crate) async fn close_gap<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let want = arg_str(a, "track").unwrap_or_default();
+        let frame = |v: &View| frames(arg_num(a, "atSec").unwrap_or(0.0), v.fps);
+        let made = self.planned(c, a, &[], |v| {
+            let r = find_track(&v.raw, &want)?;
+            let at = frame(v);
+            let plan = plan::close_gap(&v.seq, &r.id, at);
+            if !plan.ops.is_empty() {
+                return Ok((plan, vec![]));
+            }
+            let s = |f: i64| sec(f, v.fps);
+            Err(match &plan.stopped {
+                Some(Stop {
+                    why: Why::Locked, ..
+                }) => {
+                    format!(
+                        "Locked: nothing moved: {} is locked. {ASK_FIRST}",
+                        r.label()
+                    )
+                }
+                Some(stop) => format!("Overlap: Nothing moved. {}", v.held_open(stop)),
+                None => {
+                    let track = v.seq.tracks.iter().find(|t| t.id == r.id);
+                    let mut items = track.into_iter().flat_map(|t| &t.items);
+                    match items.find(|it| it.end() > at) {
+                        Some(it) => format!(
+                            "Invalid: no gap at {} s on {}: {} is there from {} to {} s.",
+                            s(at),
+                            r.label(),
+                            it.id(),
+                            s(it.start()),
+                            s(it.end())
+                        ),
+                        None => format!("Invalid: Nothing follows {} s on {}.", s(at), r.label()),
+                    }
+                }
+            })
+        });
+        let done = match made.await? {
+            Ok(d) => d,
+            Err(e) => return Ok(e),
+        };
+        let v = &done.view;
+        let mut out = done.head();
+        out.insert("closedSec".into(), json!(sec(-done.plan.shifted, v.fps)));
+        out.insert("moved".into(), done.moved());
+        if let Ok(r) = find_track(&v.raw, &want) {
+            out.insert("track".into(), r.json());
+        }
+        let stopped = done.plan.stopped.iter().map(|s| v.held_open(s));
+        say(&mut out, "stopped", stopped.collect());
+        let behind = v.left_behind(frame(v));
+        say(&mut out, "note", behind.into_iter().collect());
+        Ok(json_result(&Value::Object(out)))
+    }
+
+    pub(crate) async fn move_items<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let items = ids_of(a, "items");
+        let by = |v: &View| MoveBy {
+            delta: frames(arg_num(a, "bySec").unwrap_or(0.0), v.fps),
+            track_delta: arg_num(a, "byTracks").unwrap_or(0.0) as i64,
+            kind: v.kind_of(&items),
+            keep_tracks: false,
+        };
+        let made = self.planned(c, a, &items, |v| {
+            let (free, locked) = v.unlocked(&with_partners(a, &v.seq, &items));
+            if free.is_empty() {
+                return Err(format!(
+                    "Locked: nothing moved: {}. {ASK_FIRST}",
+                    locked.join(", ")
+                ));
+            }
+            let by = by(v);
+            if by.delta == 0 && by.track_delta == 0 {
+                return Err(
+                    "Invalid: bySec is less than a frame and byTracks is 0: nothing to move."
+                        .to_string(),
+                );
+            }
+            let mut new_id = ovs_project::new_id;
+            let plan = plan::move_items(&v.seq, &free, by, &mut new_id);
+            if plan.ops.is_empty() {
+                let (stopped, _) = v.short_of(&free, by, &[]);
+                return Err(format!("Invalid: Nothing moved. {}", stopped.join(" ")));
+            }
+            Ok((plan, free))
+        });
+        let done = match made.await? {
+            Ok(d) => d,
+            Err(e) => return Ok(e),
+        };
+        let v = &done.view;
+        let (free, locked) = v.unlocked(&with_partners(a, &v.seq, &items));
+        // Where each one ended up: the last of its moves (one may step aside on the way), and the last track named.
+        let after = v.tracks_after(&done.plan.ops);
+        let mut last: HashMap<&str, (i64, Option<&str>)> = HashMap::new();
+        for o in done.plan.ops.iter().filter(|o| o["op"] == "moveItem") {
+            let l = last.entry(str_at(o, "item")).or_default();
+            *l = (
+                o["start"].as_i64().unwrap_or(0),
+                o["track"].as_str().or(l.1),
+            );
+        }
+        let ended: Vec<Ended> = v
+            .items()
+            .filter_map(|(row, it)| {
+                let &(start, track) = last.get(it.id())?;
+                let id = track.unwrap_or(&v.seq.tracks[row].id);
+                Some(Ended {
+                    item: it.id(),
+                    row,
+                    start,
+                    track: after.iter().find(|t| t.id == id)?,
+                })
+            })
+            .collect();
+        let moved: Vec<Value> = ended
+            .iter()
+            .map(|e| {
+                json!({ "item": e.item, "track": e.track.label(), "startSec": sec(e.start, v.fps) })
+            })
+            .collect();
+        let mut out = done.head();
+        out.insert("items".into(), json!(moved));
+        let created = done.created();
+        if !created.is_empty() {
+            out.insert("created".into(), json!(created));
+        }
+        let (short, note) = v.short_of(&free, by(v), &ended);
+        let mut stopped = Vec::new();
+        if !locked.is_empty() {
+            stopped.push(format!("Not moved: {}. {ASK_FIRST}", locked.join(", ")));
+        }
+        stopped.extend(short);
+        say(&mut out, "stopped", stopped);
+        say(&mut out, "note", note);
         Ok(json_result(&Value::Object(out)))
     }
 
@@ -729,9 +968,7 @@ impl ToolSession {
         let why_not = |v: &View, id: &str| -> Option<&'static str> {
             let (i, it) = v.items().find(|(_, it)| it.id() == id)?;
             match it {
-                _ if v.seq.tracks[i].kind != ovs_project::TrackKind::Video => {
-                    Some("it is not on a video track")
-                }
+                _ if v.seq.tracks[i].kind != TrackKind::Video => Some("it is not on a video track"),
                 Item::Clip(k) if k.audio == Some(false) => {
                     Some("its sound is off or detached already")
                 }
