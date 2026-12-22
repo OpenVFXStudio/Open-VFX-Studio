@@ -1,11 +1,13 @@
 // 繁體中文（台灣）: menus, shortcuts, settings, accounts, add-ons, the screen's frame, welcome, new project, export.
 import type { Messages } from '../waiting'
-import { F, own, words } from './parts'
+import { F, needs, own, spoken, track, words } from './parts'
 
 export const start: Pick<
   Messages,
   | 'app'
   | 'own'
+  | 'needs'
+  | 'track'
   | 'loading'
   | 'menu'
   | 'shortcuts'
@@ -20,14 +22,18 @@ export const start: Pick<
   | 'viewer'
   | 'workspace'
   | 'words'
+  | 'spoken'
   | 'tabs'
   | 'actions'
   | 'welcome'
+  | 'leaving'
   | 'newProject'
   | 'renderDialog'
 > = {
   app: { name: 'Open VFX Studio' },
   own,
+  needs,
+  track,
 
   loading: {
     recent: '正在載入最近的專案',
@@ -404,6 +410,7 @@ export const start: Pick<
   },
 
   words,
+  spoken,
 
   tabs: { media: '媒體', generate: '生成', captions: '字幕', vfx: 'VFX', agent: 'AI 代理', comments: '留言', history: '記錄', jobs: '工作' },
 
@@ -432,6 +439,13 @@ export const start: Pick<
     format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: '全部顯示',
     showFewer: '顯示較少',
+  },
+
+  leaving: {
+    pose: '姿勢的變更會遺失。',
+    agent: 'AI 代理會停止工作。',
+    jobs: (names, more) => `尚未完成，會遺失：${names}${more ? ` 和另外 ${more} 項` : ''}。`,
+    go: { open: '開啟', create: '建立', close: '關閉' },
   },
 
   newProject: {

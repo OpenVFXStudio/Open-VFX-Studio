@@ -1,11 +1,17 @@
-// 繁體中文（台灣）: the parts of the dictionary (words.ts, cuts.ts, project.ts, alerts.ts, own.ts). Style and terms:
-// docs/i18n/zh-Hant.md (Open-VFX-Studio-dev).
+// 繁體中文（台灣）: the parts of the dictionary (words.ts, cuts.ts, project.ts, alerts.ts, own.ts, needs.ts, track.ts, spoken.ts,
+// filters.ts, noise.ts, collection.ts). Style and terms: docs/i18n/zh-Hant.md (Open-VFX-Studio-dev).
 import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
+import type { collectionEn } from '../collection'
 import type { cutsEn } from '../cuts'
+import type { filtersEn } from '../filters'
 import { formatsOf } from '../intl'
+import type { needsEn } from '../needs'
+import type { noiseEn } from '../noise'
 import type { ownEn } from '../own'
 import type { projectEn } from '../project'
+import type { spokenEn } from '../spoken'
+import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
 
 export const F = formatsOf('zh-Hant')
@@ -110,6 +116,95 @@ export const words: Partly<typeof wordsEn> = {
   edits: { splitLine: '分割字幕', joinLine: '合併字幕', replaceText: '取代字幕文字', shiftLines: '平移字幕時間', cutWords: '從影片中剪掉', captionLook: '字幕外觀', textFields: '文字設定', addText: '加入標題' },
 }
 
+export const needs: Partly<typeof needsEn> = {
+  mark: '需要模型',
+  markOf: (tool) => `${tool}：需要模型`,
+  title: (tool) => `「${tool}」需要模型`,
+  kind: {
+    segment: '能描出所指物件的輪廓，並持續追蹤的模型。',
+    matte: '能把影片中的人物去背的模型。',
+    detect: '能依文字描述找出物件的模型。',
+    inpaint: '能抹掉物件並補上背景的模型。',
+    'speech-to-text': '能把語音轉成文字的模型。',
+    depth: '能製作深度圖的模型。',
+    pose: '能找出身體關節的模型。',
+    'pose-whole-body': '能找出身體、手部和臉部各點的模型。',
+    'track-points': '能追蹤影片中各個點的模型。',
+    'clean-sound': '能去除語音中雜訊的模型。',
+  },
+  kindOther: '能做這項工作的模型。',
+  ask: '交給 AI 代理',
+  connect: '連接 AI 代理',
+  library: '模型庫',
+  close: '關閉',
+  reading: '正在查看模型庫…',
+  request: (name, id, job, tool, project) =>
+    `我想在專案「${project}」使用「${tool}」，需要一個能做「${job}」工作的模型。模型庫裡有 ${name}（${id}）：請安裝它；如果 OVS 收錄的模型中有更適合這台電腦的，也可以改裝那個。安裝前請先告訴我大小和授權。`,
+  requestFind: (kind, job, tool, project, pc) =>
+    `我想在專案「${project}」使用「${tool}」，需要的是：${kind}工作名稱是「${job}」。請先從 OVS 收錄的模型中尋找（find_models）。如果沒有能在這台電腦（${pc}）上執行的，請另外找一個，告訴我它是什麼、大小和授權，然後用 write_model 讓它能夠運作。它會收到什麼、要傳回什麼，寫在 get_guide("models") 的 "A model for one of OVS's tools"。`,
+  noGpu: '沒有 OVS 能用的顯示卡',
+}
+
+export const track: Partly<typeof trackEn> = {
+  steady: {
+    title: '穩定畫面',
+    hint: '去除手持拍攝的晃動。',
+    go: '穩定',
+    amount: '強度',
+    remove: '移除',
+    measuring: (percent) => `正在測量晃動，${percent}`,
+    cancel: '取消',
+    zoom: (percent) => `已放大 ${percent}，所以不會露出邊緣。`,
+    preparing: '正在穩定畫面…',
+    shownUnsteady: '未穩定的畫面',
+    shownUnsteadyWhy: '無法製作預覽。匯出的影片仍會是穩定的。',
+  },
+  follow: {
+    title: '追蹤',
+    hint: '讓它跟著下方影片中移動的東西。',
+    object: '追蹤物件',
+    area: '追蹤區域',
+    also: '也跟著',
+    size: '大小',
+    turn: '旋轉',
+    why: {
+      object: '由你的模型找出並追蹤，被擋住後再出現也能跟上',
+      area: '追蹤那個位置的紋理，不需要模型',
+      size: '跟著它變大和變小',
+      turn: '跟著它旋轉',
+    },
+    point: '拖曳方框圍住它，或按一下它。',
+    following: (percent) => `正在追蹤，${percent}`,
+    done: '現在會跟著移動了。',
+    keptUpTo: (time) => `在 ${time} 追丟了。在那之前的部分已保留。`,
+    keptFrom: (time) => `${time} 之前找不到它。在那之後的部分已保留。`,
+    keptBetween: (from, to) => `只在 ${from} 到 ${to} 之間找到它。這一段已保留。`,
+    objectFinds: '「追蹤物件」在追丟後能重新找到目標。',
+    notDone: '無法追蹤。請換一個位置或時間點。',
+    failed: {
+      NothingToHold: '那個位置的紋理太少。請選擇有明顯邊緣的地方，或使用「追蹤物件」。',
+      ObjectNotFollowed: '模型找不到它。請選擇它清楚可見的時間點。',
+      LostAtOnce: '到下一個影格就追丟了。請框選更大的範圍。',
+      NotThere: '片段剛剛變更過。請重新追蹤。',
+    },
+  },
+}
+
+export const spoken: Partly<typeof spokenEn> = {
+  title: '說到的字詞',
+  shows: '突顯',
+  ways: { none: '無', color: '顏色', box: '底框', size: '大小' },
+  color: '顏色',
+  reveal: '逐字顯示',
+  presets: { lit: '逐字變色', wordBox: '逐字底框', pop: '逐字放大' },
+  missing: (lines) => `有 ${lines} 行沒有字詞時間。`,
+  even: '平均分配',
+  evenHint: '依每個字詞的長度',
+  sound: '依聲音偵測',
+  soundHint: (model) => `${model} 會聽聲音，找出每個字詞是什麼時候說的`,
+  edit: '字詞時間',
+}
+
 export const cuts: Partly<typeof cutsEn> = {
   describeHint: '告訴 AI 代理你想要的轉場',
   title: '轉場',
@@ -158,6 +253,39 @@ export const cuts: Partly<typeof cutsEn> = {
   describe: '新轉場',
   describeDraft: '製作一個新的轉場頁面，放到播放磁頭處的剪接點上：',
   edit: { transition: '轉場', transitionOff: '移除轉場', fade: '淡入淡出' },
+}
+
+export const filters: Partly<typeof filtersEn> = {
+  oneColour: {
+    title: '單一顏色',
+    hint: '調色只會影響接近所選顏色的部分。',
+    pickWhy: '在畫面上按一下要調整的顏色',
+    pickHint: '按一下要調整的顏色。按 Esc 停止。',
+    colour: '選取的顏色',
+    invertWhy: '調整這個顏色以外的所有部分',
+    show: '顯示範圍',
+    showWhy: '顯示選到的部分，只影響預覽',
+    next: '現在可以調色了。',
+  },
+  motionBlur: '動態模糊',
+}
+
+export const noise: Partly<typeof noiseEn> = {
+  title: '雜訊',
+  remove: '去除雜訊',
+  removeHint: '保留人聲，去除其他聲音：車聲、風聲、打字聲、人群的嘈雜聲。',
+  notCleaned: '這個片段有一部分還沒去除雜訊，所以會播放原本錄到的聲音。',
+  exportNotCleaned: '有片段的一部分還沒去除雜訊。請到它的「聲音」按「去除雜訊」，或重設雜訊工具。',
+  keep: '要保留的人聲',
+  everyVoice: '全部人聲',
+  mainVoice: '主要人聲',
+  redo: '重新處理',
+  redoHint: (model) => `之前是用別的模型去除的。改用 ${model} 重新處理`,
+  onTrackHint: '用相同的方式去除這條軌道上所有片段的雜訊',
+  humHint: '適合持續不變的雜訊：嗡嗡聲和嘶聲。',
+  unsteady: '這個片段的雜訊時有時無，請改用「去除雜訊」。',
+  before: '處理前',
+  beforeHint: '播放沒有套用雜訊工具的片段，再按一次就恢復',
 }
 
 export const project: Partly<typeof projectEn> = {
@@ -210,6 +338,35 @@ export const alerts: Partly<typeof alertsEn> = {
     openWindows: '開啟設定',
     dev: '從原始碼執行的 OVS 不會傳送通知。',
     desktopOnly: '通知只在桌面應用程式中運作。',
+  },
+}
+
+export const collection: Partly<typeof collectionEn> = {
+  collection: {
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點' },
+    untried: '還沒有在這類電腦上試過。',
+    tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
+    triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,
+    elsewhere: '只在其他類型的電腦上試過。',
+    withdrawn: (why) => `OVS 已下架這個模型：${why}`,
+    newer: '有新版本。',
+    update: '更新',
+    page: '模型網頁',
+    askTitle: '要安裝還沒有人在這類電腦上試過的模型嗎？',
+    askBody: (name) => `${name} 是為這類電腦製作的，但還沒有人實際執行過。如果無法運作，移除它就好，其他都不會變更。`,
+    install: '安裝',
+    cancel: '取消',
+    agentAsks: (client, name, size) => `${client} 想安裝 ${name}（${size}）。還沒有人在這類電腦上試過。`,
+    list: (date) => `清單日期：${date}`,
+    leftOut: (n) => `另有 ${n} 個模型需要較新的 Open VFX Studio。`,
+    needsNewer: '新模型需要較新的 Open VFX Studio。這裡的模型仍可照常使用。',
+    refused: {
+      Withdrawn: 'OVS 已下架這個模型，無法再安裝。',
+      NotTried: '還沒有人在這類電腦上試過這個模型。',
+      NoUpdate: '已經是最新版本。',
+      RegistryUnavailable: '無法更新清單。目前的清單會保留。',
+    },
   },
 }
 

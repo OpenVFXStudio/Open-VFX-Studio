@@ -1,6 +1,6 @@
 // 繁體中文（台灣）: recording, recovery, the agent, comments, history, jobs, the preview, sound, the timeline, updates, errors.
 import type { Messages } from '../waiting'
-import { alerts, cuts, F, project } from './parts'
+import { alerts, collection, cuts, F, filters, noise, project } from './parts'
 
 export const work: Pick<
   Messages,
@@ -17,9 +17,12 @@ export const work: Pick<
   | 'overlay'
   | 'sound'
   | 'cuts'
+  | 'filters'
+  | 'noise'
   | 'projectSettings'
   | 'closing'
   | 'notify'
+  | 'collection'
   | 'timeline'
   | 'agentDock'
   | 'conversations'
@@ -43,6 +46,7 @@ export const work: Pick<
     needsProject: '請建立或開啟專案，錄影會存到裡面。',
     finding: '正在尋找螢幕和視窗…',
     noSources: 'OVS 無法列出螢幕和視窗。',
+    notConnected: '沒有連接，錄製時不會包含它。',
     titleBar: (time) => `錄製中 ${time}`,
     keptInProject: (name) => `錄影已保留在它的專案：${name}。開啟「${name}」時會加入。`,
     openItsProject: '開啟',
@@ -144,6 +148,7 @@ export const work: Pick<
       level_audio: '平均音量',
       set_master: '變更主輸出音量',
       set_sound: '變更片段的音色',
+      remove_noise: '去除雜訊',
       set_ducking: '說話時降低音樂音量',
       mark_beats: '標記音樂的節拍',
       measure_loudness: '測量響度',
@@ -168,6 +173,8 @@ export const work: Pick<
       add_adjustment: '加入調整圖層',
       set_chroma_key: '去除一種顏色',
       set_shape_masks: '繪製遮罩',
+      set_steady: '穩定片段的畫面',
+      track_object: '追蹤物件',
       set_blur: '變更模糊區域',
       add_marker: '加入標記',
       set_marker: '變更標記',
@@ -466,6 +473,10 @@ export const work: Pick<
       install: (s) => `下載 ${s}`,
       chain: (s) => `連續工作：${s}`,
       'export-otio': (s) => `匯出 OTIO：${s}`,
+      steady: (s) => `穩定畫面：${s}`,
+      follow: (s) => `追蹤：${s}`,
+      'steady-preview': (s) => `準備播放：${s}`,
+      'clean-sound': (s) => `去除雜訊：${s}`,
     },
     minutesLeft: (n) => `剩 ${n} 分鐘`,
     secondsLeft: (n) => `剩 ${n} 秒`,
@@ -486,6 +497,7 @@ export const work: Pick<
   preview: {
     noProject: '開啟專案來查看預覽。',
     preparingMask: '正在準備遮罩…',
+    maskFailed: '無法顯示遮罩',
     preparingReverse: '正在準備倒放…',
     loadingEffect: '正在載入特效…',
     effectFailed: (title) => `特效失敗：${title}`,
@@ -538,7 +550,7 @@ export const work: Pick<
     nothing: '這裡還沒有聲音。',
     tone: '音色',
     voice: '人聲',
-    field: { low: '低音', mid: '中音', high: '高音', even: '平均音量', clarity: '清晰度', denoise: '去除雜訊' },
+    field: { low: '低音', mid: '中音', high: '高音', even: '平均音量', clarity: '清晰度', denoise: '嗡嗡聲和嘶聲' },
     reset: '重設',
     making: '正在處理聲音。完成之前聽到的是沒有套用設定的聲音。',
     notMade: '無法處理這個聲音。你聽到的是沒有套用設定的片段。',
@@ -577,8 +589,11 @@ export const work: Pick<
   },
 
   cuts,
+  filters,
+  noise,
   projectSettings: project,
   ...alerts,
+  ...collection,
   timeline: {
     tracks: '軌道',
     resize: '調整時間軸大小',
@@ -815,15 +830,19 @@ export const work: Pick<
     heldElsewhere: '另一個視窗正在變更這個項目。請稍後再試。',
     gone: '這個項目已經不在了：可能剛剛被移除或移動。',
     noProjectThere: (folder) => `這個資料夾裡沒有 OVS 專案：${folder}`,
+    noFolder: (folder) => `無法使用這個資料夾：${folder}。請選擇別的。`,
     fileGone: (file) => `檔案已經不在了：${file}。可能已移動、重新命名或刪除。`,
     fileUnreadable: (file) => `OVS 無法開啟這個檔案：${file}。它可能損壞了，或是 OVS 不支援的種類。`,
     lut1d: (file) => `${file} 是 1D LUT。OVS 使用 3D LUT；1D LUT 的效果可以用曲線做出來。`,
     lutBroken: (file) => `${file} 不是 OVS 能讀取的 3D LUT。它可能損壞了。`,
+    notFromNpm: (name) => `「${name}」已略過，沒有安裝任何東西：它來自 Git 或網址，不是來自 npm，這種套件在安裝時可能會在這台電腦上執行程式。`,
     needsModel: (model, size) => `這需要一個尚未安裝的模型：${model}（需下載 ${size}）。`,
     diskFull: '磁碟已滿。請騰出一些空間，再試一次。',
     gpuMemory: '顯示卡的記憶體不足。請關閉其他使用顯示卡的應用程式，再試一次。',
     noAccess: 'Windows 不讓 OVS 使用某個檔案或資料夾。可能有其他應用程式開著它：請先在那裡關閉，再試一次。',
     code: {
+      NotThere: '這個時間點的下方沒有影片。請把播放磁頭移到兩者都有顯示的地方。',
+      TooLongToFollow: '太長了，無法一次追蹤完。請先把片段剪到兩分鐘以內。',
       StaleVersion: '這個項目剛剛變更過。現在看到的是最新內容：請再試一次。',
       Overlap: '那個位置已經有東西了。請選擇空的位置。',
       NoProject: '沒有開啟的專案。請先開啟一個。',
