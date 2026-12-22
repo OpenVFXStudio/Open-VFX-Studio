@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -70,13 +71,45 @@ def ffmpeg() -> str:
     return p
 
 
+KEEP_PLACE = "aresample=async=1:min_comp=0.002:first_pts=0"
+
+
+def read_audio(path: str):
+    """Any audio or video file → (float32 samples of the shape (n, channels), its own rate), decoded by OVS's ffmpeg;
+    sound that starts later than the picture keeps its place."""
+    import numpy as np
+
+    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+    done = subprocess.run(
+        [ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-vn", "-af", KEEP_PLACE, "-c:a", "pcm_f32le", "-f", "wav", "-"],
+        capture_output=True,
+        check=False,
+        creationflags=flags,
+    )
+    wav, at, form = done.stdout, 12, None
+    while done.returncode == 0 and at + 8 <= len(wav):
+        name, size = wav[at : at + 4], int.from_bytes(wav[at + 4 : at + 8], "little")
+        if name == b"fmt ":
+            form = struct.unpack_from("<HI", wav, at + 10)  # channels, samples per second
+        elif name == b"data" and form:  # the rest: ffmpeg cannot go back to write its size into a pipe
+            channels, rate = form
+            whole = (len(wav) - at - 8) // (4 * channels) * channels
+            return np.frombuffer(wav, "<f4", whole, at + 8).reshape(-1, channels).copy(), rate
+        at += 8 + size + size % 2
+    why = done.stderr.decode("utf-8", "replace").strip().splitlines()
+    raise RuntimeError(f"no sound could be read from {Path(path).name}" + (f": {why[-1]}" if why else ""))
+
+
 def read_audio_16k(path: str):
-    """Any audio or video file → mono float32 samples at 16 kHz, decoded by OVS's ffmpeg."""
+    """Any audio or video file → mono float32 samples at 16 kHz, decoded by OVS's ffmpeg.
+
+    Sound that starts later than the picture keeps its place (the core's KEEP_PLACE, ovs-media sound_place.rs).
+    """
     import numpy as np
 
     flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
     out = subprocess.run(
-        [ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+        [ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-vn", "-af", KEEP_PLACE, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
         capture_output=True,
         check=False,
         creationflags=flags,

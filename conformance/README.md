@@ -35,7 +35,8 @@ replays them against `@ovs/project` so a hand edit or a TS-side drift fails loud
 
 `graph/graph.json` was generated from the TypeScript `buildGraph` of `@ovs/render`, which was deleted with the rest of
 the TypeScript core in plan 1b task 17 (together with its generator, `scripts/gen-graph-golden.ts`; both are in git
-history). The file stays committed and is no longer regenerated; `crates/ovs-render/tests/conformance_graph.rs`
+history). The file stays committed and is no longer regenerated (a filter
+added since is written into it by hand: `ovs_media::KEEP_PLACE`, 2026-12-23); `crates/ovs-render/tests/conformance_graph.rs`
 checks the Rust graph builder against it.
 
 ## Determinism

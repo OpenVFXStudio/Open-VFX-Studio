@@ -50,6 +50,7 @@ mod media_ffmpeg;
 mod media_library;
 mod models;
 mod no_encoder;
+mod old_waveforms;
 mod on_disk;
 mod own_jobs;
 mod pipelines;

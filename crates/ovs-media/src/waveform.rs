@@ -1,7 +1,9 @@
 use crate::atomic::TempGuard;
 use crate::bin::{ffmpeg_path, os, run};
+use crate::sound_place::KEEP_PLACE;
 use crate::{Result, RunOpts, with_temp_output};
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const RATE: u32 = 8000;
@@ -25,16 +27,33 @@ fn peaks(raw: &[u8]) -> Vec<f64> {
         .collect()
 }
 
-/// `{"rate":100,"peaks":[...]}` with JS-style numbers (`0`, not `0.0`).
-fn to_json(peaks: &[f64]) -> String {
-    let body: Vec<String> = peaks.iter().map(|p| crate::js_num(*p)).collect();
-    format!(
-        "{{\"rate\":{PEAKS_PER_SEC},\"peaks\":[{}]}}",
-        body.join(",")
-    )
+/// What a waveform made with the sound in its place ([`KEEP_PLACE`]) starts with; older ones have no version.
+const HEAD: &str = r#"{"rate":100,"v":2,"#;
+const OLD_HEAD: &str = r#"{"rate":100,"peaks"#;
+
+/// Whether the waveform `file` is from before version 2: that of a sound that starts late has it too early. Blocking.
+pub fn is_old_waveform(file: &Path) -> bool {
+    let mut head = [0; OLD_HEAD.len()];
+    std::fs::File::open(file).is_ok_and(|mut f| f.read_exact(&mut head).is_ok())
+        && head == *OLD_HEAD.as_bytes()
 }
 
-/// Writes `{ rate: 100, peaks }` JSON: max |sample| (0..1) per 10 ms of mono 8 kHz audio.
+/// Calls an old waveform one of version 2: its sound starts with its file, so making it again gives the same. Blocking.
+pub fn mark_waveform(file: &Path) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(file)?;
+    let Some(rest) = text.strip_prefix(r#"{"rate":100,"#) else {
+        return Ok(());
+    };
+    ovs_disk::write_whole(file, format!("{HEAD}{rest}"))
+}
+
+/// `{"rate":100,"v":2,"peaks":[...]}` with JS-style numbers (`0`, not `0.0`).
+fn to_json(peaks: &[f64]) -> String {
+    let body: Vec<String> = peaks.iter().map(|p| crate::js_num(*p)).collect();
+    format!("{HEAD}\"peaks\":[{}]}}", body.join(","))
+}
+
+/// Writes `{ rate: 100, v: 2, peaks }` JSON: max |sample| (0..1) per 10 ms of mono 8 kHz audio.
 pub async fn make_waveform(src: &Path, dest: &Path) -> Result<()> {
     if let Some(dir) = dest.parent() {
         tokio::fs::create_dir_all(dir).await?;
@@ -54,6 +73,8 @@ pub async fn make_waveform(src: &Path, dest: &Path) -> Result<()> {
         os("-i"),
         src.as_os_str().to_owned(),
         os("-vn"),
+        os("-af"),
+        os(KEEP_PLACE),
         os("-ac"),
         os("1"),
         os("-ar"),
@@ -86,7 +107,22 @@ mod tests {
         assert_eq!(peaks(&raw), vec![0.5, 0.0, 1.0]);
         assert_eq!(
             to_json(&[0.5, 0.0, 1.0]),
-            r#"{"rate":100,"peaks":[0.5,0,1]}"#
+            r#"{"rate":100,"v":2,"peaks":[0.5,0,1]}"#
         );
+    }
+
+    #[test]
+    fn an_old_waveform_is_known_and_marked() {
+        let f = std::env::temp_dir().join(format!("ovs-wave-{}.json", std::process::id()));
+        std::fs::write(&f, r#"{"rate":100,"peaks":[0.5,0,1]}"#).unwrap();
+        assert!(is_old_waveform(&f));
+        mark_waveform(&f).unwrap();
+        assert!(!is_old_waveform(&f));
+        assert_eq!(
+            std::fs::read_to_string(&f).unwrap(),
+            to_json(&[0.5, 0.0, 1.0])
+        );
+        std::fs::remove_file(&f).unwrap();
+        assert!(!is_old_waveform(&f), "one that is not there is not old");
     }
 }

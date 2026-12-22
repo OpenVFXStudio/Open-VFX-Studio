@@ -418,6 +418,50 @@ fn queue_waveform_job(
     );
 }
 
+/// The waveforms of the open project from before their version 2, once after it opens. One of a sound that starts later
+/// than its file had it too early and is made again, under another name (the studio keeps what it has read of a name);
+/// the others are right and only get the version.
+pub fn refresh_old_waveforms(svc: &Arc<ProjectService>) {
+    let Ok((dir, state)) = svc.require() else {
+        return;
+    };
+    let assets: Vec<Asset> = (state.project.assets.values())
+        .filter(|a| a.has_audio && a.meta.get("waveform").is_some_and(Value::is_string))
+        .cloned()
+        .collect();
+    let svc = Arc::downgrade(svc);
+    tokio::spawn(async move {
+        for a in assets {
+            let Some(was) = a.meta.get("waveform").and_then(Value::as_str) else {
+                continue;
+            };
+            let file = dir.join(was);
+            let old = {
+                let file = file.clone();
+                tokio::task::spawn_blocking(move || ovs_media::is_old_waveform(&file)).await
+            };
+            if !matches!(old, Ok(true)) {
+                continue;
+            }
+            match ovs_media::sound_starts_late(&resolve(&dir, &a.path)).await {
+                Ok(true) => {
+                    let Some(svc) = svc.upgrade() else { return };
+                    if svc.dir().as_deref() == Some(dir.as_path()) {
+                        let name = was.strip_suffix(".json").unwrap_or(was);
+                        queue_waveform_job(&svc, &dir, &a, format!("{name}-2.json"));
+                    }
+                }
+                Ok(false) => {
+                    let marked = move || ovs_media::mark_waveform(&file);
+                    let _ = tokio::task::spawn_blocking(marked).await;
+                }
+                // Its file is not there: looked at again the next time.
+                Err(_) => {}
+            }
+        }
+    });
+}
+
 /// Copies nothing: stores each file's path (relative inside the project, else absolute) as one addAsset batch, in
 /// `run_id` when it is still open (a job that outlived its run imports outside it).
 pub async fn import_media(

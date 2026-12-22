@@ -1340,6 +1340,7 @@ pub fn build_graph_on(
         );
         let mut chain = vec![
             format!("aformat=sample_fmts=fltp:sample_rates={sr}:channel_layouts=stereo"),
+            ovs_media::KEEP_PLACE.to_string(),
             format!("atrim=start=0:end={dur}"),
             "asetpts=PTS-STARTPTS".to_string(),
         ];

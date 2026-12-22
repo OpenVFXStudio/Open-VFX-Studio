@@ -19,6 +19,7 @@ mod probe;
 mod proxy;
 mod remux;
 mod reverse;
+mod sound_place;
 mod sound_profile;
 mod stall;
 pub mod started;
@@ -46,6 +47,7 @@ pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
 pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
+pub use sound_place::{KEEP_PLACE, sound_starts_late};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 
@@ -57,7 +59,7 @@ pub fn frame_pattern(dir: &std::path::Path, pattern: &str) -> std::ffi::OsString
 }
 pub use thumbs::{SheetPlan, ThumbOpts, ThumbPlan, ThumbSheet, make_thumbs, plan_sheets};
 pub use tokio_util::sync::CancellationToken;
-pub use waveform::make_waveform;
+pub use waveform::{is_old_waveform, make_waveform, mark_waveform};
 
 pub(crate) use js::js_num;
 

@@ -22,6 +22,7 @@ mod formats;
 mod grade;
 mod graph;
 mod js_num;
+mod late_sound;
 mod output_colour;
 mod preflight;
 mod render_scene;

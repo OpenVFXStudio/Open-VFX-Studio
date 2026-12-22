@@ -608,6 +608,8 @@ fn plan(
             &r,
             &sample_rate,
             &fps_s,
+            // How sound is read: slices and a mix from before it kept its place in its file are not taken.
+            ovs_media::KEEP_PLACE,
         ]);
         chunks.push(ChunkPlan {
             range,
