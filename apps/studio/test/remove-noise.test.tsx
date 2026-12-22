@@ -64,10 +64,11 @@ it('starts the work with the voices picked, and shows the time only when it was 
   expect(screen.queryByText(/^about/)).toBeNull()
   expect(screen.queryByText('Needs model')).toBeNull()
   cleanup()
-  status = { ...status, seconds: { everyone: 41, oneVoice: 70 } }
+  status = { ...status, seconds: { everyone: 41, oneVoice: 52 } }
   render(<NoiseSection />)
   await screen.findByText('about 41 s')
   fireEvent.click(screen.getByRole('radio', { name: 'Main voice' }))
+  await screen.findByText('about 52 s')
   expect(sent).toEqual([])
   press('Remove noise')
   expect(posted).toEqual([['/api/noise', { ...want, sequence: seq.id, amount: 1, oneVoice: true }]])
