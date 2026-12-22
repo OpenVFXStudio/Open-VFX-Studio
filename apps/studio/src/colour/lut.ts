@@ -3,7 +3,9 @@
 // in the Colour tab; the preview draws the clip without it meanwhile, and a render says it.
 import { useEffect, useSyncExternalStore } from 'react'
 import { lutPixels, type LutPixels } from '@ovs/scene/grade-gl'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
+import { t } from '../i18n'
 import { useStudio } from '../store'
 
 export type LutState = { state: 'loading' } | { state: 'ready'; pixels: LutPixels; title?: string } | { state: 'failed'; why: string }
@@ -30,10 +32,10 @@ function load(path: string): void {
   api.get<Points>(`/api/luts/points?path=${encodeURIComponent(path)}`).then(
     (p) => {
       const values = Uint16Array.from(p.values ?? [])
-      if (!(p.size >= 2) || values.length !== p.size ** 3 * 3) return done({ state: 'failed', why: 'its points could not be read' })
+      if (!(p.size >= 2) || values.length !== p.size ** 3 * 3) return done({ state: 'failed', why: t().errors.general })
       done({ state: 'ready', pixels: lutPixels(p.size, values), ...(p.title ? { title: p.title } : {}) })
     },
-    (e: unknown) => done({ state: 'failed', why: e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e) }),
+    (e: unknown) => done({ state: 'failed', why: plainError(e, t()) }),
   )
 }
 
