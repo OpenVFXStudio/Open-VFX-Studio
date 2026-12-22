@@ -17,7 +17,8 @@ use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit as WaitingEdit, Landing, What, or_wait, still_there};
 use crate::licence;
 use crate::models::Models;
-use crate::models::install::{engine_spec_with, gpu_step, python_for, run_step};
+use crate::models::checked::before_run;
+use crate::models::install::{Runs, engine_spec_with, gpu_step, python_for, run_step};
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
 use crate::vfx::{Found, find_clip, unless_cancelled};
@@ -477,7 +478,11 @@ async fn run_engine(
         Some(r) => python_for(m, r),
         None => m.paths.python(),
     };
-    let mut spec = engine_spec_with(m, &python, "generate");
+    let runs = match r {
+        Some(r) => Runs::Model(before_run(m, r, None).await?),
+        None => Runs::NoModel,
+    };
+    let mut spec = engine_spec_with(m, &python, "generate", runs);
     if r.is_some() {
         // A detector's files were installed with consent: a run never downloads (a missing file is an error).
         spec = spec.env("HF_HUB_OFFLINE", "1".to_string());

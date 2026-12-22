@@ -1194,3 +1194,63 @@ async fn a_plain_picture_and_an_own_map_add_no_licence_burden() {
     let aid = job["result"]["assets"][0].as_str().unwrap();
     assert_eq!(b.asset(aid).await["meta"]["made"]["guides"], json!([]));
 }
+
+/// In a models' folder outside the home an add-on is known by its bytes, not by what stands beside them, and a family by
+/// the files of its variants.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_a_folder_an_addon_and_a_family_are_known_by_their_bytes() {
+    let b = bench(32.0).await;
+    let (home, t) = (&b.m.paths.home, Tmp::new("ovs-other drive-"));
+    let sha = |b: &[u8]| crate::models::sha(b);
+    let good = safetensors(1);
+    let file =
+        |s: String| json!({"files": [{"path": "a.safetensors", "sha256": s, "bytes": good.len()}]});
+    put_addon(&b.m, "style", "lora", Z_BASE, file(sha(&good)));
+    crate::model_move::put(&home.join("addons/style/files/a.safetensors"), &good);
+    let family = b.m.family("z-image-turbo").unwrap();
+    let vae = &family.parts["vae"].variants[0].files;
+    let snapshot = |hub: PathBuf| {
+        let repo = format!("models--{}", vae.repo.replace('/', "--"));
+        hub.join(repo)
+            .join("snapshots")
+            .join(vae.revision.as_ref().unwrap())
+    };
+    crate::model_move::put(
+        &snapshot(home.join("models/hf/hub")).join("config.json"),
+        b"{}",
+    );
+    let to = t.path().join("models");
+    crate::model_move::moved(home, &to);
+    let style = json!([{"id": "style"}]);
+    b.done("z-image-turbo", style.clone()).await;
+    let error = async || {
+        let r = b.generate("z-image-turbo", style.clone()).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        let j = crate::models::job_done(&b.core, r.json()["id"].as_str().unwrap()).await;
+        j["error"].clone()
+    };
+    let at = to.join("addons/style/files");
+    // Other bytes; another file beside it; the blocked file under a record that names another SHA-256.
+    std::fs::write(at.join("a.safetensors"), safetensors(2)).unwrap();
+    assert_eq!(error().await["code"], "AddonNotUsed");
+    std::fs::write(at.join("a.safetensors"), &good).unwrap();
+    std::fs::write(at.join("a.py"), "x").unwrap();
+    assert_eq!(error().await["code"], "AddonNotUsed");
+    std::fs::remove_file(at.join("a.py")).unwrap();
+    b.done("z-image-turbo", style.clone()).await;
+    let list = json!([{"sha256": sha(&good), "why": "malware"}]).to_string();
+    crate::model_move::put(
+        &b.m.paths.registry_addons().join("blocked.json"),
+        list.as_bytes(),
+    );
+    put_addon(&b.m, "style", "lora", Z_BASE, file(SHA.into()));
+    let e = error().await;
+    assert_eq!(e["code"], "AddonNotUsed");
+    assert!(e["message"].as_str().unwrap().contains("malware"), "{e}");
+
+    std::fs::write(snapshot(to.join("hf/hub")).join("config.json"), b"[]").unwrap();
+    let r = b.generate("z-image-turbo", json!([])).await;
+    let j = crate::models::job_done(&b.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["error"]["code"], "ModelNotChecked", "{j}");
+    assert_eq!(b.runs().len(), 2);
+}

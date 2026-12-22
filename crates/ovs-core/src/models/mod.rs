@@ -16,6 +16,7 @@ pub mod agent_family;
 pub mod builds;
 mod caption_times;
 pub(crate) mod captions;
+pub mod checked;
 pub mod collection;
 pub mod contract;
 pub mod engine;
@@ -42,6 +43,7 @@ pub mod recipe_card;
 pub mod registry;
 pub mod routes;
 pub mod runners;
+mod sha1;
 pub mod speed;
 pub mod storage;
 pub mod store;
@@ -180,6 +182,8 @@ impl Paths {
             // No `uv.toml`, the user's or one in a folder above: packages come from where OVS says.
             ("UV_NO_CONFIG".into(), "1".into()),
             ("HF_HOME".into(), s(self.hf())),
+            // Copies of the code of models, which Python runs: in the home, wherever the models are ([`checked`]).
+            ("HF_MODULES_CACHE".into(), s(self.engine().join("modules"))),
             ("HF_HUB_DISABLE_TELEMETRY".into(), "1".into()),
             // Never a token Hugging Face's own tools saved (OVS reads none): only the download step is handed one.
             ("HF_HUB_DISABLE_IMPLICIT_TOKEN".into(), "1".into()),
@@ -225,6 +229,9 @@ pub struct ModelStatus {
     #[serde(flatten)]
     pub recipe: Recipe,
     pub installed: bool,
+    /// It is in the models' folder, not checked yet ([`Models::unchecked`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unchecked: bool,
     /// `fits`, `tight`, `tooBig`, `cpu` or `unsupported` (see [`gpu::fit`]).
     pub fit: &'static str,
     /// An agent-made model: `working`, or `notWorkingYet` (with the last try's error).
@@ -303,6 +310,8 @@ pub struct Models {
     pub(crate) family_lock: std::sync::Mutex<()>,
     /// What they take on the disk, as last measured.
     pub(crate) storage: storage::Storage,
+    /// What model files read in this session hold ([`checked`]).
+    pub(crate) hashes: checked::Hashes,
     /// Whose signature a list of the collection needs, when it is not [`registry::REGISTRY_PUBLIC_KEY`] (tests).
     registry_key: std::sync::OnceLock<[u8; 32]>,
     /// Where the user's Hugging Face account is kept (the server hands it over at start; none: no account).
@@ -352,6 +361,7 @@ impl Models {
             agent_jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
             family_lock: std::sync::Mutex::new(()),
             storage: Default::default(),
+            hashes: Default::default(),
             registry_key: std::sync::OnceLock::new(),
             secrets: std::sync::OnceLock::new(),
         }
@@ -513,13 +523,21 @@ impl Models {
         Ok(n)
     }
 
-    /// Installed: its marker is there and so is the python of its environment (its own, for an agent-made model).
+    /// Installed: its marker is there, this home put it there or checked it ([`checked`]), in the version the home's
+    /// list has ([`kept`]), and the python of its environment is there (its own, for an agent-made model).
     pub fn installed(&self, id: &str) -> bool {
-        let python = match self.recipe(id) {
-            Some(r) => install::python_for(self, &r),
-            None => self.paths.python(),
+        if !self.paths.marker(id).is_file() || !checked::knows(&self.paths.home, id) {
+            return false;
+        }
+        let Some(r) = self.recipe(id) else {
+            return self.paths.python().is_file();
         };
-        self.paths.marker(id).is_file() && python.is_file()
+        kept::fits(self, &r) && install::python_for(self, &r).is_file()
+    }
+
+    /// It is in the models' folder, but this home neither put it there nor checked it: Install does.
+    pub fn unchecked(&self, id: &str) -> bool {
+        self.paths.marker(id).is_file() && !checked::knows(&self.paths.home, id)
     }
 
     /// The Hugging Face cache folder of one repository's commit.
@@ -744,6 +762,7 @@ impl Models {
                 let notes = notes::read(&self.paths, &r.id);
                 ModelStatus {
                     installed: self.installed(&r.id),
+                    unchecked: self.unchecked(&r.id),
                     fit: self.fit_of(&r, &sys, prefs),
                     agent_state: agent.then_some("working"),
                     agent_error: agent
@@ -775,6 +794,7 @@ impl Models {
                     let notes = notes::read(&self.paths, &r.id);
                     list.push(ModelStatus {
                         installed: false,
+                        unchecked: false,
                         fit: gpu::fit(&r, std::env::consts::OS, &gpu),
                         agent_state: Some("notWorkingYet"),
                         agent_error: error,

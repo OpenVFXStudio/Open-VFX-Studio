@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::Models;
 use super::generated::Task;
 use super::hub::{self, HfRepo};
-use super::install;
+use super::install::{self, Runs};
 use super::recipe::{ModelFiles, PythonNeeds, Recipe};
 use super::runners::{self, Runner};
 use super::sysinfo::SystemInfo;
@@ -74,6 +74,9 @@ pub struct Card {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub likes: Option<u64>,
     pub remote_code: bool,
+    /// It is in the models' folder, not checked yet: an install checks it ([`Models::unchecked`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unchecked: bool,
     pub verdict: Verdict,
     /// A family model: the variant of each part this PC would install (part -> variant id).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -639,6 +642,14 @@ fn source_of(r: &Recipe) -> Source {
     }
 }
 
+/// How much of `r` is there without being checked.
+fn there_gb(m: &Models, r: &Recipe, family: Option<&super::family::Family>) -> f64 {
+    if !m.unchecked(&r.id) {
+        return 0.0;
+    }
+    gb(super::checked::bytes_there(m, r, family))
+}
+
 /// What the verdict knows about recipe `r` on this PC, its family (if it has one) given: the GPU memory and download
 /// of the variants this PC would install, the gate of their repositories, and whether it is installed. The store's
 /// card and the inspection of a repository's versions (each with a family whose denoiser has that one variant) judge
@@ -664,6 +675,7 @@ pub(crate) fn recipe_candidate(
         license: Some(r.license.clone()),
         commercial: Some(r.commercial),
         installed: m.installed(&r.id),
+        there_gb: there_gb(m, r, family),
         supported: true,
         remote_code: r.remote_code,
         env_gb: env_gb(m, r.python.torch),
@@ -712,6 +724,7 @@ pub(crate) fn recipe_card_with(
         created_at: None,
         likes: None,
         remote_code: r.remote_code,
+        unchecked: m.unchecked(&r.id),
         verdict: verdict(&c, sys),
         variants: family.map(|f| super::variants::install_plan(&f, sys, prefs).picks),
         smoke_error: failed_try(m, &r.id, "smoke"),
@@ -784,6 +797,10 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         license: p.repo.model.license.clone(),
         commercial,
         installed: m.installed(&id),
+        there_gb: match p.runner {
+            Some(r) if m.unchecked(&id) => there_gb(m, &hf_recipe(m, p, r), None),
+            _ => 0.0,
+        },
         supported: p.runner.is_some(),
         remote_code: p.remote_code,
         env_gb: env_gb(m, true),
@@ -822,6 +839,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         created_at: p.repo.model.created_at.clone(),
         likes: Some(p.repo.model.likes),
         remote_code: p.remote_code,
+        unchecked: m.unchecked(&id),
         verdict: verdict(&c, sys),
         variants: None,
         smoke_error: None,
@@ -1268,6 +1286,7 @@ pub async fn hf_install(
     // Installed through the old runner: it stays as it is (never replaced by a family behind the user's back).
     let id = hf_id(repo_id);
     if m.paths.marker(&id).is_file()
+        && !m.unchecked(&id)
         && let Some(r) = m
             .recipe(&id)
             .filter(|r| r.runner.as_deref() == Some(OLD_RUNNER))
@@ -1394,6 +1413,7 @@ pub async fn hf_install(
                 recipe.remote_code,
             );
             let body = serde_json::to_vec_pretty(&recipe).unwrap_or_default();
+            let installed = recipe.clone();
             let out = install::install(m.clone(), deps, None, recipe, ctx.clone()).await?;
             // The recipe appears only once the install worked: a failed one leaves nothing behind.
             let written = ovs_disk::write_whole(&dir.join("recipe.json"), body);
@@ -1408,8 +1428,13 @@ pub async fn hf_install(
             let probe = std::env::temp_dir().join(format!("ovs-smoke-{}", crate::jobs::random_uuid()));
             let _ = std::fs::create_dir_all(&probe);
             let job = json!({ "runner": runner_id, "repo": repo, "revision": revision, "remoteCode": remote_code, "out": probe.to_string_lossy() });
-            let spec = install::engine_spec(&m, "smoke");
-            let smoke = match install::gpu_step(&m, &ctx, spec, Some(job.to_string()), (0.99, 1.0)).await {
+            let smoke = async {
+                let checked = super::checked::before_run(&m, &installed, None).await?;
+                let runs = Runs::Model(checked);
+                let spec = install::engine_spec(&m, "smoke", runs);
+                install::gpu_step(&m, &ctx, spec, Some(job.to_string()), (0.99, 1.0)).await
+            };
+            let smoke = match smoke.await {
                 Ok(_) => "ok".to_string(),
                 // The model is installed; only its trial was stopped.
                 Err(JobError::Cancelled) => "skipped".to_string(),

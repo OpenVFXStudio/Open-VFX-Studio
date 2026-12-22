@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use super::Models;
 use super::addons::{AddonKind, fits};
-use super::install::{engine_spec_with, gpu_step, python_for};
+use super::install::{Runs, engine_spec_with, gpu_step, python_for};
 use super::recipe::{Recipe, check_inputs};
 use super::recipe_card::{
     AgainMode, Approximate, CardAddon, CardEngine, CardFrom, RecipeCard, card_addon, seed_of,
@@ -688,10 +688,11 @@ pub async fn run(
             .await?
     } else {
         let job = engine_job(&req.recipe, &req.inputs, &out);
+        let runs = Runs::Model(super::checked::before_run(&m, &req.recipe, None).await?);
         gpu_step(
             &m,
             &ctx,
-            engine_spec_with(&m, &python_for(&m, &req.recipe), "generate"),
+            engine_spec_with(&m, &python_for(&m, &req.recipe), "generate", runs),
             Some(job.to_string()),
             (0.0, 0.95),
         )

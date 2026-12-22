@@ -25,13 +25,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::folder::{self, Alone, InUse, Layout, MARK, Mark, Note, Place};
-use super::kept;
+use super::{checked, kept};
 
 const JOURNAL: &str = "models-move.json";
 /// A file being copied.
-const PART: &str = ".ovs-part";
+pub(super) const PART: &str = ".ovs-part";
 /// A file that was in the way of a copy and is not the same, with a number after it: it may be the better of the two.
-const ASIDE: &str = ".ovs-aside";
+pub(super) const ASIDE: &str = ".ovs-aside";
 const BUFFER: usize = 8 << 20;
 
 /// One file: its path in a [`Layout`] (`hf/hub/…`), its size and when it was last written.
@@ -217,6 +217,17 @@ impl Left {
             Left::Old(j) => j.old_there(home),
             Left::Copy(j) => j.copy_there(home),
         }
+    }
+
+    /// Whether the folder it speaks of is there and another OVS uses it by now ([`adopt`]).
+    pub fn taken(&self, home: &Path) -> bool {
+        let at = match self {
+            Left::Nothing => None,
+            Left::Old(j) => j.from.as_deref(),
+            Left::Copy(j) => j.to.as_deref(),
+        };
+        let mark = at.and_then(folder::mark_of);
+        mark.is_some_and(|m| m.home != home && m.whole)
     }
 }
 
@@ -769,15 +780,22 @@ impl Move<'_> {
         let total = copies.iter().map(|c| c.size).sum::<u64>() * 2;
         let mut done = 0;
         let mut buf = Aligned::new();
+        // What each file holds, for the home's record ([`checked`]).
+        let mut sums = Vec::new();
         for c in &copies {
-            self.copy(j, c, from, to, &mut buf, &mut |n| {
+            let sum = self.copy(j, c, from, to, &mut buf, &mut |n| {
                 done += n;
                 (self.said)(done, total);
             })?;
+            sums.push((c.to.clone(), c.size, sum));
         }
         if !j.flat {
             for l in &j.links {
                 self.link(j, l, to)?;
+                let of = sums.iter().find(|(rel, ..)| *rel == l.to);
+                if let Some((_, size, sum)) = of.cloned() {
+                    sums.push((l.rel.clone(), size, sum));
+                }
             }
         }
         // What was copied is still what is there: nothing came, went or was written meanwhile.
@@ -811,7 +829,9 @@ impl Move<'_> {
                     done: true,
                     ..j.clone()
                 };
+                let to = self.to.map(|_| j.id.as_str());
                 write_journal(self.home, &done)
+                    .and_then(|()| checked::moved(self.home, j.from_id.as_deref(), to, sums))
                     .and_then(|()| folder::point(self.home, note.as_ref()))
                     .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))
             });
@@ -859,7 +879,7 @@ impl Move<'_> {
         to: &Layout,
         buf: &mut Aligned,
         did: &mut dyn FnMut(u64),
-    ) -> Result<(), Stop> {
+    ) -> Result<[u8; 32], Stop> {
         if (self.cancelled)() {
             return Err(Stop::Cancelled);
         }
@@ -884,7 +904,7 @@ impl Move<'_> {
                 .read_back(&dst, c.size, buf, did)
                 .map_err(|e| e.or(write))?;
             if a == b && same(f.metadata()) {
-                return Ok(());
+                return Ok(a);
             }
             return Err(if a == b {
                 Stop::Changed(src)
@@ -938,7 +958,8 @@ impl Move<'_> {
             aside(&dst).map_err(write)?;
         }
         publish(&part, &dst).map_err(write)?;
-        self.step(Step::Named(&c.to)).map_err(write)
+        self.step(Step::Named(&c.to)).map_err(write)?;
+        Ok(back)
     }
 
     fn link(&self, j: &Journal, l: &Link, to: &Layout) -> Result<(), Stop> {
@@ -995,7 +1016,7 @@ impl Move<'_> {
 }
 
 /// Gives `file` another name beside its own, one nothing has.
-fn aside(file: &Path) -> io::Result<()> {
+pub(super) fn aside(file: &Path) -> io::Result<()> {
     let mut n = 1;
     loop {
         let mut to = file.as_os_str().to_owned();

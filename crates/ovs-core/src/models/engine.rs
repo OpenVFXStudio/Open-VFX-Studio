@@ -30,6 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::Models;
 use super::family::Family;
+use super::install::Runs;
 use super::recipe::Recipe;
 use super::variants::{Budget, PickError, Place, RunPick, Vram, pick_run, vram_budget};
 use crate::jobs::{JobCtx, JobError};
@@ -112,7 +113,7 @@ struct Starter {
 
 impl Starter {
     fn new(m: &Models, ram_gb: f64) -> Starter {
-        let mut spec = super::install::engine_spec(m, "engine").stdin_piped();
+        let mut spec = super::install::engine_spec(m, "engine", Runs::NoModel).stdin_piped();
         spec = m.paths.apply_env(spec);
         // A run never downloads; PYTHONUTF8 (in env_vars) keeps Korean paths in its output readable.
         spec = spec.env("HF_HUB_OFFLINE", "1");
@@ -914,6 +915,8 @@ impl Engines {
                 &read
             }
         };
+        let ids = how.addons.iter().filter_map(|a| a["id"].as_str());
+        super::checked::before_addons(m, ids.map(str::to_string).collect()).await?;
         let installed = installed_for(m, r, how.only, how.force)?;
         let sys = m.system().await;
         // The user's settings, read now: a change applies to this run without a restart.
@@ -990,6 +993,7 @@ impl Engines {
                 families.push((r, f));
             }
         }
+        super::checked::before_addons(m, run.addons.keys().cloned().collect()).await?;
         let mut installed = Vec::new();
         for (r, _) in &families {
             installed.push(installed_for(m, r, None, run.force.get(&r.id))?);
@@ -1102,6 +1106,9 @@ impl Engines {
         fresh: bool,
         families: &[(&Recipe, &Family)],
     ) -> Result<f64, JobError> {
+        for (r, family) in families {
+            super::checked::before_run(m, r, Some(family)).await?;
+        }
         if let Some(gone) = slot.take_if(|l| l.gone()) {
             gone.kill().await;
         }

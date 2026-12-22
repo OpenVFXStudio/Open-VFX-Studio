@@ -344,6 +344,69 @@ fn repo_of(id: &str, v: &Value) -> Result<HfRepo, String> {
     })
 }
 
+/// How Hugging Face names what is in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    /// A large file's SHA-256.
+    Sha256(String),
+    /// A small file's name in git ([`super::sha1`]).
+    Git(String),
+    /// It does not say.
+    Nothing,
+}
+
+/// The files of a repository at one commit, each with its size and its [`Named`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub sha: String,
+    pub files: std::collections::BTreeMap<String, (u64, Named)>,
+}
+
+/// What `repo` has at `rev` (a commit, or `main`), asked with the user's `token` for a gated one.
+pub async fn listed(
+    fetch: Arc<dyn Fetch>,
+    token: Option<String>,
+    repo: &str,
+    rev: &str,
+) -> Result<Listed, String> {
+    let path: Vec<String> = repo.split('/').map(enc).collect();
+    let url = format!(
+        "{HF}/api/models/{}/revision/{}?blobs=true",
+        path.join("/"),
+        enc(rev)
+    );
+    let v = match token {
+        None => get_json(fetch, url).await?,
+        Some(t) => {
+            let got = tokio::task::spawn_blocking(move || fetch.get_bearer(&url, &t));
+            let got = tokio::time::timeout(HUB_TIMEOUT, got)
+                .await
+                .map_err(|_| "Hugging Face did not answer in time.".to_string())?
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("Hugging Face did not answer: {e}"))?;
+            serde_json::from_slice(&got)
+                .map_err(|_| "Hugging Face sent something OVS could not read.".to_string())?
+        }
+    };
+    let (Some(sha), Some(files)) = (v["sha"].as_str(), v["siblings"].as_array()) else {
+        return Err("Hugging Face sent something OVS could not read.".to_string());
+    };
+    let files = files.iter().filter_map(|f| {
+        let named = match (f["lfs"]["sha256"].as_str(), f["blobId"].as_str()) {
+            (Some(s), _) => Named::Sha256(s.to_string()),
+            // The git name of a large file is that of the note that stands for it there.
+            (None, Some(s)) if f["lfs"].is_null() => Named::Git(s.to_string()),
+            _ => Named::Nothing,
+        };
+        let size = f["size"].as_u64()?;
+        Some((f["rfilename"].as_str()?.to_string(), (size, named)))
+    });
+    Ok(Listed {
+        sha: sha.to_string(),
+        files: files.collect(),
+    })
+}
+
 /// Why a repository could not be read with the user's account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountRead {

@@ -51,6 +51,7 @@ mod look_generate;
 mod looks;
 mod media_ffmpeg;
 mod media_library;
+mod model_checked;
 mod model_folder;
 mod model_folder_routes;
 mod model_move;

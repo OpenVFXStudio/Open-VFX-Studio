@@ -80,6 +80,11 @@ pub fn moved(home: &Path, to: &Path) {
     run(home, Some(to), None).unwrap();
 }
 
+/// They come back to the usual place, which is empty.
+pub fn moved_home(home: &Path) {
+    run(home, None, None).unwrap();
+}
+
 type Hook<'a> = &'a (dyn Fn(Step<'_>) -> io::Result<()> + Sync);
 
 fn alone(home: &Path) -> Alone {

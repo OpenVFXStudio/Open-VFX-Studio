@@ -182,7 +182,18 @@ impl Picks {
             ));
         }
         m.engines.make_room().await;
-        let mut spec = crate::models::install::engine_spec(m, "serve").stdin_piped();
+        let checked = crate::models::checked::before_run(m, &recipe, None).await;
+        let checked = checked.map_err(|e| {
+            use crate::jobs::JobError;
+            let code = match &e {
+                JobError::Refused { code, .. } => code.clone(),
+                _ => "PickFailed".into(),
+            };
+            let words = e.message().unwrap_or_default();
+            ApiError::new(axum::http::StatusCode::CONFLICT, &code, words)
+        })?;
+        let runs = crate::models::install::Runs::Model(checked);
+        let mut spec = crate::models::install::engine_spec(m, "serve", runs).stdin_piped();
         spec = m.paths.apply_env(spec);
         let mut sp = spawn_with(m.spawner.clone(), spec).await.map_err(failed)?;
         let (Some(stdin), Some(stdout)) = (sp.stdin.take(), sp.stdout.take()) else {

@@ -378,7 +378,11 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             for old in rd.flatten() {
                 let id = old.file_name().to_string_lossy().to_string();
                 let here = super::collection::id_here(&old.path());
-                if m.paths.marked(&here) {
+                // (What is not checked, or of another version than the one here, is not installed.)
+                if m.paths.marked(&here)
+                    && super::checked::knows(&m.paths.home, &here)
+                    && kept::is_of(m, &here, &old.path())
+                {
                     let to = staging.join(&id);
                     if to.exists() {
                         if super::collection::is_update(m, &here, &old.path(), &to) {
@@ -414,6 +418,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
                 withdrawn: index.withdrawn.clone().unwrap_or(last.withdrawn),
             },
         );
+        kept::bring_waiting(m);
         Ok(index.recipes.len())
     }
     .await;
@@ -425,9 +430,17 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
     result
 }
 
+/// When the list `index` was made, and the entries it names.
+pub(super) fn about(index: &[u8]) -> (Option<String>, Vec<String>) {
+    match serde_json::from_slice::<Index>(index) {
+        Ok(i) => (i.generated, i.recipes.into_iter().map(|e| e.id).collect()),
+        Err(_) => (None, Vec::new()),
+    }
+}
+
 /// Why a list made at `new` is refused beside one made at `last` (empty: none): it is older, or does not say when it
 /// was made.
-fn too_old(new: Option<&str>, last: &str) -> Option<String> {
+pub(super) fn too_old(new: Option<&str>, last: &str) -> Option<String> {
     let older = !last.is_empty() && new.is_none_or(|n| n < last);
     older.then(|| {
         format!(

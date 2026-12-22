@@ -389,6 +389,7 @@ use ovs_project::Actor;
 use serde::{Deserialize, Serialize};
 
 use super::Models;
+use super::install::Runs;
 use super::store;
 use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
@@ -817,10 +818,11 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
                 }
                 let job = super::generate::engine_job(&r, &example, &out);
                 let python = super::install::python_for(&m, &r);
+                let runs = Runs::Model(super::checked::before_run(&m, &r, None).await?);
                 let result = super::install::gpu_step(
                     &m,
                     &ctx,
-                    super::install::engine_spec_with(&m, &python, "generate"),
+                    super::install::engine_spec_with(&m, &python, "generate", runs),
                     Some(job.to_string()),
                     (0.99, 1.0),
                 )

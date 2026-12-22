@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::contract::does;
+use super::install::Runs;
 use super::recipe::{Input, Recipe, check_inputs};
 use super::{Models, install};
 use crate::jobs::{JobCtx, JobError};
@@ -110,7 +111,8 @@ pub(crate) async fn track(
     let mut inputs = check_inputs(r, &given).map_err(JobError::failed)?;
     // As every asset input reaches an adapter.
     inputs[VIDEO] = json!({ "asset": "", "path": ask.video.to_string_lossy() });
-    let spec = install::engine_spec_with(m, &install::python_for(m, r), "generate");
+    let runs = Runs::Model(super::checked::before_run(m, r, None).await?);
+    let spec = install::engine_spec_with(m, &install::python_for(m, r), "generate", runs);
     let job = super::generate::engine_job(r, &inputs, out).to_string();
     let result = install::gpu_step(m, ctx, spec, Some(job), span)
         .await?

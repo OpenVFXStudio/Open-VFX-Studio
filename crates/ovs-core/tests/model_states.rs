@@ -140,6 +140,11 @@ impl World {
         let id = format!("ovs.{id}");
         let marker = json!({"id": id, "files": [], "v": v}).to_string();
         put(&m.paths.marker(&id), marker.as_bytes());
+        // Its packages; the install took the digest of what was there off them.
+        let env = m.paths.model_env(&id);
+        let _ = std::fs::remove_file(env.join("ovs-list"));
+        put(&ovs_core::models::Paths::python_in(&env), b"");
+        put(&env.join("v"), v.as_bytes());
         kept::keep(m, &id).unwrap();
         self.round();
         self.all.retain(|k, _| {
@@ -150,6 +155,49 @@ impl World {
         let mine = now.filter(|(k, _)| k.starts_with(&id));
         self.all
             .extend(mine.map(|(k, v)| (format!("installed/{k}"), v)));
+    }
+
+    /// An install of this home's entry that OVS ended in: its packages are half in (0), or all is there but the marker (1).
+    /// Then OVS starts.
+    fn entry_cut_short(&mut self, at: u8) {
+        let (m, id) = (&self.ovs[self.me], format!("ovs.{}", HOMES[self.me].1));
+        let (env, marker) = (m.paths.model_env(&id), m.paths.marker(&id));
+        let Ok(was) = std::fs::read(&marker) else {
+            return;
+        };
+        if at == 0 {
+            let _ = std::fs::remove_file(env.join("ovs-list"));
+            put(&env.join("v"), b"half");
+        } else {
+            let (all, installed) = (self.all.clone(), marker.parent().unwrap().to_path_buf());
+            self.install_entry();
+            let m = &self.ovs[self.me];
+            put(&m.paths.marker(&id), &was);
+            for (k, v) in &all {
+                if let Some(k) = k
+                    .strip_prefix("installed/")
+                    .filter(|k| k.starts_with(&format!("{id}@")))
+                {
+                    put(&installed.join(k), v);
+                }
+            }
+            self.all = all;
+            self.round();
+        }
+        kept::bring_back(&self.ovs[self.me]);
+    }
+
+    /// Each entry counts as installed just when its files, its packages and its marker are of one version, and this home
+    /// put it there.
+    fn installed_is_right(&self, what: &str) {
+        let now = files(self.t.path());
+        for (i, (h, _)) in HOMES.iter().enumerate() {
+            for (_, id) in HOMES {
+                let right = judge::installed(&now, self.t.path(), h, id);
+                let says = self.ovs[i].installed(&format!("ovs.{id}"));
+                assert_eq!(says, right, "{id} in {h}: {what}");
+            }
+        }
     }
 
     /// Drive F keeps times to 2 s only.
@@ -210,6 +258,14 @@ impl World {
             let f = std::fs::File::options().write(true).open(&p).unwrap();
             f.set_modified(v.1).unwrap();
         }
+        for (h, _) in HOMES {
+            let envs = std::fs::read_dir(self.t.path().join(h).join("envs"));
+            for e in envs.into_iter().flatten().flatten() {
+                if files(&e.path()).is_empty() {
+                    std::fs::remove_dir_all(e.path()).unwrap();
+                }
+            }
+        }
     }
 
     /// Every file that was installed is in a folder OVS can use, on a drive that is there or not.
@@ -241,8 +297,13 @@ impl World {
 
     /// The files in use now; `None` while they are not there.
     fn used(&self) -> Option<Files> {
-        let place = folder::place(&self.home());
-        place.there().then(|| listed(&place.layout(&self.home())))
+        let now = files(self.t.path());
+        let p = judge::in_use(&now, self.t.path(), HOMES[self.me].0)?;
+        let mine = |(k, v)| {
+            let (at, rel) = judge::listed(k)?;
+            (at == p).then(|| (rel.to_string(), Vec::clone(v)))
+        };
+        Some(now.iter().filter_map(mine).collect())
     }
 
     fn plugged(&self, d: &str) -> bool {
@@ -263,18 +324,6 @@ impl World {
         }
         std::fs::rename(store.join(d), at).unwrap();
     }
-}
-
-fn listed(l: &Layout) -> Files {
-    let mut out = Files::new();
-    for (name, dir) in l.parts() {
-        out.extend(
-            files(dir)
-                .into_iter()
-                .map(|(k, v)| (format!("{name}/{k}"), v)),
-        );
-    }
-    out
 }
 
 fn round(p: &Path) {
@@ -433,8 +482,9 @@ mod judge {
         }
     }
 
-    /// Each model of the list in the folder home `h` uses has the files it was installed with: its marker and what is
-    /// beside it say the same version as the home's list.
+    /// Each model of the list that home `h` put into the folder it uses has the files it was installed with: its marker
+    /// and what is beside it say the same version as the home's list. Of one that another home put there it has what its
+    /// own list says, whatever the folder brings.
     pub fn recipes(now: &Files, root: &std::path::Path, h: &str) {
         let Some(p) = in_use(now, root, h) else {
             return;
@@ -451,9 +501,39 @@ mod judge {
                 continue; // half deleted: nothing says which files they were
             }
             let here = now.get(&format!("{h}/registry/recipes/{id}/adapter.py"));
-            let here = here.map(|b| String::from_utf8_lossy(b).into_owned());
-            assert_eq!(here.as_deref(), marker["v"].as_str(), "the files of {id}");
+            let text = here.map(|b| String::from_utf8_lossy(b).into_owned());
+            if own(h, id) {
+                assert_eq!(text.as_deref(), marker["v"].as_str(), "the files of {id}");
+            } else if let Some(b) = here {
+                let list = json(now, &format!("{h}/registry/index.json")).expect("a list");
+                let entries = list["recipes"].as_array().unwrap();
+                let e = entries.iter().find(|e| e["id"] == id).expect("in the list");
+                let files = e["files"].as_array().unwrap();
+                let f = files.iter().find(|f| f["path"] == "adapter.py").unwrap();
+                assert_eq!(f["sha256"], crate::models::sha(b), "{h} has an old {id}");
+            }
         }
+    }
+
+    /// Each home installs one entry only.
+    fn own(h: &str, id: &str) -> bool {
+        HOMES.contains(&(h, id))
+    }
+
+    /// Whether `id` can run in home `h`.
+    pub fn installed(now: &Files, root: &std::path::Path, h: &str, id: &str) -> bool {
+        let marker = in_use(now, root, h)
+            .and_then(|p| json(now, &at(&p, &format!("installed/ovs.{id}.json"))));
+        let v = |f: String| now.get(&f).map(|b| String::from_utf8_lossy(b).into_owned());
+        let Some(marker) = marker.filter(|_| own(h, id)) else {
+            return false;
+        };
+        let (list, env) = (
+            v(format!("{h}/registry/recipes/{id}/adapter.py")),
+            v(format!("{h}/envs/ovs.{id}/v")),
+        );
+        let same = |x: Option<String>| x.as_deref() == marker["v"].as_str();
+        same(list) && same(env)
     }
 }
 
@@ -567,6 +647,7 @@ fn pressed(w: &World, button: &str, what: &str) -> String {
     let me = HOMES[w.me].0;
     judge::button(&bytes.collect(), &now, w.t.path(), me, button, &said);
     judge::recipes(&now, w.t.path(), me);
+    w.installed_is_right(&what);
     if button == "uninstall" {
         // Only while the models are there, and nothing on a drive that is not.
         let now = w.snap();
@@ -705,6 +786,7 @@ fn table(from: &str, to: &str) -> String {
                     let mut line = format!("B {b}: {}", pressed(&w, &b, &state));
                     w.me = 0;
                     if line.ends_with(": used") {
+                        line += &format!(" ({})", seen(&w));
                         let taken = w.snap();
                         for b in ["delete-old", "delete-copy", "uninstall"] {
                             let state = format!("{state}, then {line}");
@@ -727,6 +809,7 @@ fn seen(w: &World) -> String {
     let s = ovs_core::models::folder_routes::status_of(&w.home());
     let left = match s["left"]["state"].as_str() {
         None => "nothing left".to_string(),
+        Some(x) if s["left"]["taken"] == true => format!("{x} left, taken"),
         Some(x) if s["left"]["there"] == false => format!("{x} left, away"),
         Some(x) => format!("{x} left"),
     };
@@ -779,7 +862,7 @@ fn no_history_of_moves_crashes_and_drives_loses_a_file() {
             w.me = usize::from(r.u8(0..5) == 0);
             told += if w.me == 1 { ", B:" } else { "," };
             let d = if r.bool() { "E" } else { "F" };
-            let step = match r.u8(0..23) {
+            let step = match r.u8(0..24) {
                 0..=2 => format!("move {d}"),
                 3 => "move home".into(),
                 4 => format!("use {d}"),
@@ -796,6 +879,7 @@ fn no_history_of_moves_crashes_and_drives_loses_a_file() {
                 19 => "new list".into(),
                 20 => "list".into(),
                 21 => "entry".into(),
+                22 => "entry cut short".into(),
                 _ => "note".into(),
             };
             told += &format!(" {step}");
@@ -860,6 +944,11 @@ fn no_history_of_moves_crashes_and_drives_loses_a_file() {
                         w.install_entry();
                     }
                 }
+                "entry cut short" => {
+                    if w.used().is_some() {
+                        w.entry_cut_short(r.u8(0..2));
+                    }
+                }
                 "write" => {
                     // A file of the same size and other bytes: a model's newer version.
                     if w.used().is_some() {
@@ -888,6 +977,7 @@ fn no_history_of_moves_crashes_and_drives_loses_a_file() {
                 b => told += &format!(": {}", pressed(&w, b, &told)),
             }
             w.nothing_lost(&told);
+            w.installed_is_right(&told);
             for (h, _) in HOMES {
                 eprintln!("{told}");
                 judge::recipes(&files(w.t.path()), w.t.path(), h);

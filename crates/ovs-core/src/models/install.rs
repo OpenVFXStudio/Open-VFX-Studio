@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::Models;
+use super::checked;
 use super::engine::EngineHold;
 use super::family::Family;
 use super::locks::{self, Lock};
@@ -492,7 +493,7 @@ pub(crate) async fn fetch_into(
     let job = json!({ "files": [{
         "repo": files.repo, "revision": files.revision, "allow": allow, "dir": dir.to_string_lossy(),
     }] });
-    let mut spec = engine_spec_with(m, python, "fetch");
+    let mut spec = engine_spec_with(m, python, "fetch", Runs::NoModel);
     if let Some(token) = download_token(m, std::slice::from_ref(files)).await? {
         spec = spec
             .env("HF_TOKEN", token)
@@ -1048,6 +1049,24 @@ fn version_at_least(v: &str, min: &str) -> bool {
     true
 }
 
+/// What an install of `r` downloads on this PC, and the plan its family gives for it.
+pub(super) fn files_of(
+    r: &Recipe,
+    family: Option<&Family>,
+    sys: &super::sysinfo::SystemInfo,
+    prefs: super::variants::Prefs,
+) -> (
+    Vec<super::recipe::ModelFiles>,
+    Option<super::variants::InstallPlan>,
+) {
+    let Some(family) = family else {
+        return (r.files.clone(), None);
+    };
+    let plan = super::variants::install_plan(family, sys, prefs);
+    let files = super::variants::merge_files(r.files.iter().chain(&plan.files).cloned());
+    (files, Some(plan))
+}
+
 /// The whole install of `r`, as a job body.
 pub async fn install(
     m: Arc<Models>,
@@ -1070,6 +1089,62 @@ pub async fn install_with(
     force: Option<(String, String)>,
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
+    let from_list = r.dir.starts_with(m.paths.registry_recipes());
+    let ready = make_ready(m.clone(), deps, uv, r, family, force, &ctx).await?;
+    let done = ready.done();
+    if from_list {
+        let _one_at_a_time = m.registry_lock.lock().await;
+        ready.write_as_listed(&m)?;
+    } else {
+        ready.write(&m)?;
+    }
+    Ok(done)
+}
+
+/// Everything of an install is there but its marker, which says so and is written last.
+pub(super) struct Ready {
+    r: Recipe,
+    marker: Value,
+    right: checked::Right,
+}
+
+impl Ready {
+    /// What the job answers.
+    pub fn done(&self) -> Value {
+        json!({ "model": self.r.id, "installed": true })
+    }
+
+    /// Of an entry of the list in the home: with the files it was installed with beside the marker ([`super::kept`]).
+    /// The caller holds the list.
+    pub fn write_as_listed(mut self, m: &Models) -> Result<(), JobError> {
+        let id = self.r.id.clone();
+        let kept = super::kept::prepare(m, &id).map_err(JobError::failed)?;
+        kept.name_in(&mut self.marker);
+        self.write(m)?;
+        kept.done(m, &id);
+        Ok(())
+    }
+
+    fn write(self, m: &Models) -> Result<(), JobError> {
+        let marker = m.paths.marker(&self.r.id);
+        // First that the files are right: a marker without it would be of a model to check.
+        checked::know(&m.paths.home, &self.r.id, self.right)
+            .and_then(|()| std::fs::create_dir_all(marker.parent().unwrap_or(Path::new("."))))
+            .and_then(|()| ovs_disk::write_whole(&marker, serde_json::to_vec_pretty(&self.marker)?))
+            .map_err(JobError::failed)
+    }
+}
+
+/// [`install_with`] up to the marker.
+pub(super) async fn make_ready(
+    m: Arc<Models>,
+    deps: Arc<InstallDeps>,
+    uv: Option<UvDist>,
+    r: Recipe,
+    family: Option<Family>,
+    force: Option<(String, String)>,
+    ctx: &JobCtx,
+) -> Result<Ready, JobError> {
     // A family recipe needs its family: find out before any environment work.
     let family = match (family, r.family.as_deref()) {
         (Some(f), _) => Some(f),
@@ -1103,7 +1178,10 @@ pub async fn install_with(
     let gpu = m.gpu().await;
     // An entry of the collection: only this PC's build of it (when the listing did not know the card yet).
     let r = super::collection::here(&m, r);
-    ensure_uv(&m, &deps, &ctx, uv).await?;
+    if m.unchecked(&r.id) {
+        checked::can_ask(&m, &r).await?;
+    }
+    ensure_uv(&m, &deps, ctx, uv).await?;
     ctx.progress(0.03);
     let env = env_for(&m, &r);
     let python = python_for(&m, &r);
@@ -1137,7 +1215,10 @@ pub async fn install_with(
     } else {
         None
     };
-    ensure_env_at(&m, &ctx, gpu.backend(), &env, &torch_of(&r)).await?;
+    if super::builds::own_env(&r) {
+        super::kept::unsay(&env).map_err(JobError::failed)?;
+    }
+    ensure_env_at(&m, ctx, gpu.backend(), &env, &torch_of(&r)).await?;
     // A family recipe also gets its family's packages (a GGUF part needs `gguf`).
     let mut packages = r.python.packages.clone();
     for p in family.iter().flat_map(|f| &f.packages) {
@@ -1149,7 +1230,7 @@ pub async fn install_with(
         // huggingface_hub: the engine fetches model files with it.
         ctx.log(format!("Installing {}…", packages.join(", ")));
         if super::builds::own_env(&r) {
-            install_lock_of(&m, &ctx, &r, (0.35, 0.45)).await?;
+            install_lock_of(&m, ctx, &r, (0.35, 0.45)).await?;
         } else if super::agent::own_env(&r) {
             // In its own environment an agent-made model's packages choose huggingface_hub's version (transformers 4
             // needs one below 1.0); OVS asks only for what its file fetching uses. They are the agent's choice, by
@@ -1158,56 +1239,70 @@ pub async fn install_with(
             args.push(HF_HUB_AGENT.into());
             args.extend(packages.iter().cloned());
             let spec = SpawnSpec::new(m.paths.uv()).args(args);
-            run_step(&m, &ctx, spec, None, (0.35, 0.45)).await?;
+            run_step(&m, ctx, spec, None, (0.35, 0.45)).await?;
         } else {
             let mut all = vec![HF_HUB.to_string()];
             all.extend(packages.iter().cloned());
-            install_packages(&m, &ctx, &r, &all, (0.35, 0.45)).await?;
+            install_packages(&m, ctx, &r, &all, (0.35, 0.45)).await?;
         }
     }
     // pip is done: generations may start an engine again while the model files download.
     drop(hold);
     // A family recipe downloads its shared files and one variant of each part, picked for this PC.
-    let (files, disk_gb, picks) = match &take {
-        None => (r.files.clone(), r.disk_gb, None),
-        Some(family) => {
-            let plan = super::variants::install_plan(family, &m.system().await, m.prefs().await);
-            let files = super::variants::merge_files(r.files.iter().cloned().chain(plan.files));
-            (files, plan.disk_gb, Some(plan.picks))
-        }
+    let (files, plan) = files_of(&r, take.as_ref(), &m.system().await, m.prefs().await);
+    let disk_gb = plan.as_ref().map_or(r.disk_gb, |p| p.disk_gb);
+    // Of an unchecked model also the variants that are there.
+    let there = checked::variants_there(&m, &r, family.as_ref());
+    let more = there.iter().map(|(_, _, f)| f.clone());
+    let files = match there.is_empty() {
+        true => files,
+        false => super::variants::merge_files(files.into_iter().chain(more)),
     };
     if !files.is_empty() {
         ctx.log(format!("Downloading the model ({disk_gb:.0} GB)…"));
+    }
+    let get = async |files: &[super::recipe::ModelFiles]| {
+        if files.is_empty() {
+            return Ok(());
+        }
         let job = json!({ "files": files });
-        let mut spec = engine_spec_with(&m, &python, "fetch");
+        let mut spec = engine_spec_with(&m, &python, "fetch", Runs::NoModel);
         // The one step that is handed the user's Hugging Face token (never logged: the job log shows output only),
         // and only for huggingface.co, the host the account was checked with.
-        if let Some(token) = download_token(&m, &files).await? {
+        if let Some(token) = download_token(&m, files).await? {
             spec = spec
                 .env("HF_TOKEN", token)
                 .env("HF_ENDPOINT", super::hub::HF);
         }
-        let fetched = run_step(&m, &ctx, spec, Some(job.to_string()), (0.45, 0.99)).await;
-        if let Err(e) = fetched {
-            // Failed or cancelled part-way: give the disk space back, unless this model is installed already (a
-            // reinstall) and runs from those files; files other installed models use stay too.
-            if !m.installed(&r.id) {
+        run_step(&m, ctx, spec, Some(job.to_string()), (0.45, 0.99))
+            .await
+            .map(drop)
+    };
+    let right = match checked::fetch(&m, ctx, &r, files.clone(), get).await {
+        Ok(right) => right,
+        Err(e) => {
+            // Failed or cancelled part-way: give the disk space back, unless this model is there already (a reinstall,
+            // or one that is being checked); files other installed models use stay too.
+            if !m.paths.marked(&r.id) {
                 drop_unused(&m, &r, repos_with(&r, family.as_ref()));
             }
             return Err(e);
         }
-    }
-    let marker = m.paths.marker(&r.id);
-    std::fs::create_dir_all(marker.parent().unwrap_or(Path::new("."))).map_err(JobError::failed)?;
+    };
     let mut body =
         json!({ "id": r.id, "packages": packages, "files": files, "at": crate::jobs::now_ms() });
     if let Some(b) = &r.entry.build {
         body["build"] = json!(b.key);
     }
-    if let Some(picks) = picks {
+    if let Some(plan) = plan {
         // What an earlier install left stays (a reinstall adds the variants picked now).
-        let mut variants = m.installed_variants(&r.id);
-        for (part, id) in picks {
+        let mut variants = if m.unchecked(&r.id) {
+            Default::default()
+        } else {
+            m.installed_variants(&r.id)
+        };
+        let there = there.into_iter().map(|(part, id, _)| (part, id));
+        for (part, id) in there.chain(plan.picks) {
             let have = variants.entry(part).or_default();
             if !have.contains(&id) {
                 have.push(id);
@@ -1215,35 +1310,40 @@ pub async fn install_with(
         }
         body["variants"] = json!(variants);
     }
-    ovs_disk::write_whole(
-        &marker,
-        serde_json::to_vec_pretty(&body).unwrap_or_default(),
-    )
-    .map_err(JobError::failed)?;
-    // From the list: with the files it was installed with beside the marker. (An update's are not in the list yet.)
-    if r.dir.starts_with(m.paths.registry_recipes()) {
-        let _one_at_a_time = m.registry_lock.lock().await;
-        if let Err(e) = super::kept::keep(&m, &r.id) {
-            ctx.log(format!("Its files were not kept beside it: {e}"));
-        }
-    }
     ctx.log(format!("{} is installed.", r.name));
-    Ok(json!({ "model": r.id, "installed": true }))
+    Ok(Ready {
+        r,
+        marker: body,
+        right,
+    })
 }
 
 /// `python -m ovs_engine <cmd>` in the environment, finding the engine package and the recipes.
 /// It also gets OVS's own ffmpeg (`OVS_FFMPEG`): adapters never use one from pip (often a GPL build).
-pub(crate) fn engine_spec(m: &Models, cmd: &str) -> SpawnSpec {
-    engine_spec_with(m, &m.paths.python(), cmd)
+pub(crate) fn engine_spec(m: &Models, cmd: &str, runs: Runs) -> SpawnSpec {
+    engine_spec_with(m, &m.paths.python(), cmd, runs)
+}
+
+/// What a program of the engine loads: whoever starts one says it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Runs {
+    /// A model, whose files were looked at just now.
+    Model(checked::Checked),
+    /// No model's files (or the long-lived engine, whose families are looked at before each run).
+    NoModel,
 }
 
 /// [`engine_spec`] with the python of a given environment (an agent-made model runs in its own).
-pub(crate) fn engine_spec_with(m: &Models, python: &Path, cmd: &str) -> SpawnSpec {
+pub(crate) fn engine_spec_with(m: &Models, python: &Path, cmd: &str, runs: Runs) -> SpawnSpec {
     let mut s = SpawnSpec::new(python)
         .args(["-m".to_string(), "ovs_engine".into(), cmd.into()])
         .env("PYTHONPATH", m.engine_src.to_string_lossy().to_string())
         .cwd(&m.engine_src)
         .noted();
+    // Files that were looked at are the ones it takes: nothing is downloaded beside them.
+    if matches!(runs, Runs::Model(c) if c.offline) {
+        s = s.env("HF_HUB_OFFLINE", "1");
+    }
     if let Ok(f) = ovs_media::ffmpeg_path() {
         s = s.env("OVS_FFMPEG", f.to_string_lossy().to_string());
     }
@@ -1301,6 +1401,7 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
     let r = m.recipe(id);
     std::fs::remove_file(&marker)
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal", e.to_string()))?;
+    checked::forget(&m.paths.home, id);
     super::kept::drop_kept(m, id, None);
     if let Some(r) = r {
         drop_unused_files(m, &r);
