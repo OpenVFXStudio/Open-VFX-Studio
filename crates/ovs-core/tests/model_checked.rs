@@ -49,6 +49,13 @@ struct Hub {
     wrong: Mutex<BTreeSet<String>>,
 }
 
+fn small((t, git): (&str, &'static str)) -> Up {
+    Up {
+        bytes: t.into(),
+        git: Some(git),
+    }
+}
+
 impl Hub {
     fn has(&self, repo: &str, rev: &str, name: &str, up: Up) {
         let mut r = self.repos.lock().unwrap();
@@ -60,10 +67,6 @@ impl Hub {
     /// The repository of `made`: a config, code, a pickled weight and the weights.
     fn made() -> Arc<Hub> {
         let h = Hub::default();
-        let small = |(t, git): (&str, &'static str)| Up {
-            bytes: t.into(),
-            git: Some(git),
-        };
         let large = |b: &[u8]| Up {
             bytes: b.into(),
             git: None,
@@ -350,6 +353,35 @@ async fn what_a_download_brings_is_compared_too() {
     );
     hub.wrong.lock().unwrap().clear();
     assert_eq!(install(&b, "made").await["state"], "done");
+}
+
+/// Two models load the same repository, and the download of the second fails half-way: the first still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_fails_takes_nothing_from_another_model() {
+    let (t, hub) = (Tmp::new("ovs-own-"), Hub::made());
+    let s = ovs(&hub, json!({})).await;
+    install(&s, "made").await;
+    moved(&s.models.paths.home, &t.path().join("own"));
+    // (The fake engine fails on "fail/".) The repository has one more file by now that only the second asks for, and code its download writes wrong.
+    let more = Up {
+        bytes: b"more".to_vec(),
+        git: None,
+    };
+    hub.has("acme/made", REV, "more.bin", more);
+    hub.has("acme/made", REV, "code/wrong.py", small(EXTRA));
+    hub.wrong.lock().unwrap().insert("code/wrong.py".into());
+    hub.has("fail/next", REV, "x.bin", small(EXTRA));
+    let dir = s.models.recipes_dir.join("other/recipe.json");
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&dir).unwrap()).unwrap();
+    let files = r["files"].as_array_mut().unwrap();
+    files.push(json!({"repo": "fail/next", "revision": REV}));
+    std::fs::write(&dir, r.to_string()).unwrap();
+    let done = install(&s, "other").await;
+    assert_eq!(done["state"], "failed", "{done}");
+    let at = made(&t.path().join("own"));
+    assert!(at.join("more.bin").is_file() && !at.join("code/wrong.py").exists());
+    assert_eq!(run(&s).await, None);
+    assert!(s.models.installed("made") && !s.models.installed("other"));
 }
 
 /// The folder this home made itself, changed by somebody: nothing of it runs, whatever was changed.

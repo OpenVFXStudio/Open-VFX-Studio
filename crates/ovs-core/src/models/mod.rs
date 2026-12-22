@@ -312,6 +312,8 @@ pub struct Models {
     pub(crate) storage: storage::Storage,
     /// What model files read in this session hold ([`checked`]).
     pub(crate) hashes: checked::Hashes,
+    /// The repositories an install is downloading into now ([`checked::fetch`]).
+    pub(crate) fetching: checked::Fetching,
     /// Whose signature a list of the collection needs, when it is not [`registry::REGISTRY_PUBLIC_KEY`] (tests).
     registry_key: std::sync::OnceLock<[u8; 32]>,
     /// Where the user's Hugging Face account is kept (the server hands it over at start; none: no account).
@@ -362,6 +364,7 @@ impl Models {
             family_lock: std::sync::Mutex::new(()),
             storage: Default::default(),
             hashes: Default::default(),
+            fetching: Default::default(),
             registry_key: std::sync::OnceLock::new(),
             secrets: std::sync::OnceLock::new(),
         }

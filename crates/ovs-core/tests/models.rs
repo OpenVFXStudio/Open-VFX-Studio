@@ -112,6 +112,13 @@ impl Spawner for FakeEngine {
                 s
             };
             let mut out = String::new();
+            let bring = || {
+                if let Some(d) = &*download.lock().unwrap() {
+                    let job: Value = serde_json::from_str(&stdin).unwrap();
+                    let hf = env.iter().find(|(k, _)| k == "HF_HOME").unwrap();
+                    d(&job["files"], std::path::Path::new(&hf.1));
+                }
+            };
             let code = if p == "nvidia-smi" {
                 out.push_str(&say("NVIDIA Test GPU, 24576".into()));
                 0
@@ -162,6 +169,7 @@ impl Spawner for FakeEngine {
                 .to_string()));
                 1
             } else if a.iter().any(|x| x == "fetch") && stdin.contains("fail/") {
+                bring();
                 out.push_str(&say(json!({"error": "disk full"}).to_string()));
                 1
             } else if a.iter().any(|x| x == "fetch") {
@@ -169,11 +177,7 @@ impl Spawner for FakeEngine {
                 if let Some((_, tok)) = env.iter().find(|(k, _)| k == "HF_TOKEN") {
                     out.push_str(&say(format!("Authorization: Bearer {tok}")));
                 }
-                if let Some(d) = &*download.lock().unwrap() {
-                    let job: Value = serde_json::from_str(&stdin).unwrap();
-                    let hf = env.iter().find(|(k, _)| k == "HF_HOME").unwrap();
-                    d(&job["files"], std::path::Path::new(&hf.1));
-                }
+                bring();
                 out.push_str(&say(json!({"progress": 0.5}).to_string()));
                 out.push_str(&say(json!({"message": "model files ready"}).to_string()));
                 0

@@ -504,6 +504,17 @@ pub async fn before_run(
     let Some(path) = wrong else {
         return Ok(Checked { offline: true });
     };
+    // Another model that has the same repository is being installed: its files are compared when they are all there.
+    let coming = m.fetching.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if coming.iter().any(|d| path.starts_with(d)) {
+        return Err(refused(
+            "ModelsInUse",
+            format!(
+                "{} was not started: files it loads too are being downloaded. Try again when that is done.",
+                r.name
+            ),
+        ));
+    }
     forget(home, &r.id);
     Err(refused(
         NOT_CHECKED,
@@ -632,6 +643,37 @@ pub(super) struct Right(Option<BTreeMap<String, Of>>);
 /// What Hugging Face has, by repository and commit (of a recipe that names no commit also under "").
 type Answers = BTreeMap<(String, String), Listed>;
 
+/// The folders of repositories that files come into now, one entry for each install and repository.
+pub(crate) type Fetching = Arc<Mutex<Vec<PathBuf>>>;
+
+/// While it lives, files come into `dirs`.
+struct Coming {
+    all: Fetching,
+    dirs: Vec<PathBuf>,
+}
+
+impl Coming {
+    fn into(m: &Models, files: &[ModelFiles]) -> Coming {
+        let dirs: Vec<PathBuf> = files.iter().map(|f| m.paths.repo_dir(&f.repo)).collect();
+        let all = m.fetching.clone();
+        all.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(dirs.iter().cloned());
+        Coming { all, dirs }
+    }
+}
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        let mut all = self.all.lock().unwrap_or_else(|e| e.into_inner());
+        for d in &self.dirs {
+            if let Some(i) = all.iter().position(|x| x == d) {
+                all.swap_remove(i);
+            }
+        }
+    }
+}
+
 /// Downloads `files` of `r` with `get`. In a place that is checked what is there already is compared first, what came is
 /// compared after, and only files that are right stay under their names.
 pub(super) async fn fetch<G>(
@@ -662,8 +704,20 @@ where
     ctx.log("Checking the files that are there…".to_string());
     check = check.run(ctx, &files, &answers, true).await?;
     for _ in 0..4 {
-        get(&files).await?;
-        check = check.run(ctx, &files, &answers, false).await?;
+        let _coming = Coming::into(m, &files);
+        let before = check.clone();
+        let came = match get(&files).await {
+            Ok(()) => check.run(ctx, &files, &answers, false).await,
+            Err(e) => Err(e),
+        };
+        check = match came {
+            Ok(c) => c,
+            // Another model may load the same repository: what came of it so far is compared and known, or put aside.
+            Err(e) => {
+                before.settle(m, files, answers).await;
+                return Err(e);
+            }
+        };
         // Code the model takes from another repository belongs to it.
         let more: Vec<ModelFiles> = std::mem::take(&mut check.elsewhere)
             .into_iter()
@@ -746,6 +800,7 @@ async fn ask(
     Ok(())
 }
 
+#[derive(Clone)]
 struct Check {
     paths: Paths,
     hashes: Hashes,
@@ -788,6 +843,24 @@ impl Check {
             ctx.log(format!("Put aside, not what Hugging Face has: {p}"));
         }
         Ok(check)
+    }
+
+    /// The check after a download that failed or was cancelled.
+    async fn settle(mut self, m: &Models, files: Vec<ModelFiles>, answers: Answers) {
+        let home = m.paths.home.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            for f in &files {
+                self.repo(f, &answers, false, &|| false)?;
+            }
+            let place = folder::place(&home);
+            change(&home, |r| {
+                let k = r.entry(key(&place).to_string()).or_default();
+                k.files.extend(self.right);
+            })
+        });
+        if let Err(e) = done.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
+            eprintln!("warning: what was downloaded was not checked: {e}");
+        }
     }
 
     fn repo(
