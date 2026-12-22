@@ -131,7 +131,9 @@ OVS updates itself from this repository's GitHub Releases (in-app updates). To r
    (a beta: `0.2.0-beta.1`). Write `release-notes/<version>.md`: what changed, in a few lines, in English (one line
    per point), the release's description in the feed and in the app's What's new; the release stops without it. Commit.
 2. Push the tag: `git tag v0.2.0` then `git push origin v0.2.0`.
-3. The Release workflow (`.github/workflows/release.yml`) builds the installer on Windows and publishes it; installed
+3. The Release workflow (`.github/workflows/release.yml`) builds the installer on Windows (a job that may
+   only read), and a second job checks its files and publishes them. What it uses is fixed to commits and versions; how
+   to move one is said at its top. Installed
    copies of OVS find it within 6 hours (or at once with Help › Check for updates). A beta is a pre-release, seen only
    by users who turned on beta versions.
 
