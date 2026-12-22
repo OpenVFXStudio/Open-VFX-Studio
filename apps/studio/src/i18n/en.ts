@@ -110,6 +110,7 @@ export const en = {
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
     graph: 'Keyframe graph',
+    adjustment: 'Add an adjustment clip above',
     copyKeys: 'Copy keyframes',
     pasteKeys: 'Paste keyframes',
     fit: 'Fit to window',
@@ -1478,6 +1479,7 @@ export const en = {
       keep_effect: 'Keep an effect',
       set_track: 'Change a track',
       add_blur: 'Blur an area',
+      add_adjustment: 'Add an adjustment clip',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -1867,7 +1869,10 @@ export const en = {
     muteTrack: (name: string) => `Mute track ${name}`,
     unmuteTrack: (name: string) => `Unmute track ${name}`,
     /** A blur item's label on the timeline. */
-    blurKind: { blur: 'Blur', pixelate: 'Pixelate' } as Record<'blur' | 'pixelate', string>,
+    adjustmentHere: 'Add an adjustment clip here',
+    /** The name of a track made for an adjustment clip. */
+    adjustmentTrack: 'Adjustment',
+    blurKind: { blur: 'Blur', pixelate: 'Pixelate', adjustment: 'Adjustment' } as Record<'blur' | 'pixelate' | 'adjustment', string>,
     /** A clip's speed label: a ramp (keys) reads this; ◂ marks a reversed one, spoken as `speedReversed`. */
     speedRamp: 'Ramp',
     speedReversed: (speed: string) => `${speed} reversed`,

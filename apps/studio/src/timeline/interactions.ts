@@ -51,6 +51,7 @@ export function canDropOn(item: Item, kind: Track['kind']): boolean {
     case 'scene':
     case 'sequence':
     case 'blur':
+    case 'adjustment':
       return kind === 'video'
     case 'caption':
       return kind === 'caption'

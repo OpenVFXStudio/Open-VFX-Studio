@@ -46,7 +46,7 @@ export interface DrawOptions {
   /** A clip's label: its asset's file name (defaults to the asset id). */
   assetName?: (assetId: string) => string
   /** A blur item's label by its kind ("Blur", "Pixelate"); defaults to the kind. */
-  blurKind?: Record<'blur' | 'pixelate', string>
+  blurKind?: ItemKinds
   /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
   speedRamp?: string
   /** The frames each linked clip is away from its partner, those in step left out. */
@@ -101,8 +101,10 @@ const sceneName = (src: string): string => {
   return (/^index\.\w+$/.test(file) && parts.length > 1 ? parts.at(-2)! : file.replace(/\.\w+$/, '')) || src
 }
 
+/** What the items without a name of their own are called. */
+export type ItemKinds = Record<'blur' | 'pixelate' | 'adjustment', string>
 /** What an item reads on the timeline. */
-export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', string>, assetName?: (assetId: string) => string): string {
+export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string): string {
   switch (item.type) {
     case 'clip':
       return clipLabel(item, assetName)
@@ -112,6 +114,8 @@ export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', str
       return sceneName(item.src)
     case 'sequence':
       return item.sequence
+    case 'adjustment':
+      return blurKind?.adjustment ?? item.type
     case 'blur':
       return blurKind?.[item.kind] ?? item.kind
   }
@@ -163,6 +167,7 @@ const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed 
 export function itemKeyTimes(item: Item): number[] {
   const values: Keyed[] = []
   if (item.type === 'clip' || item.type === 'scene') values.push(...keyedIn(item.transform))
+  if (item.type === 'adjustment') values.push(...keyedIn(item.color ?? {}))
   if (item.type === 'clip') {
     if (isKeyed(item.volumeDb)) values.push(item.volumeDb)
     values.push(...keyedIn(item.color ?? {}))
@@ -220,6 +225,8 @@ export interface Palette {
   sequenceBody: string
   blur: string
   blurBody: string
+  adjustment: string
+  adjustmentBody: string
   /** The waveform of a clip on a track with a colour of its own. */
   ownWave: string
   /** A key diamond on the selected item: the accent, as in the Properties section. */
@@ -255,6 +262,8 @@ export const DARK_PALETTE: Palette = {
   sequenceBody: '#593b20',
   blur: '#566270',
   blurBody: '#3b444e',
+  adjustment: '#8a4a6d',
+  adjustmentBody: '#5a3148',
   ownWave: '#dfe5e3',
   key: '#35e0a1', // emerald: a key
   keyEdge: 'rgba(0, 0, 0, 0.6)',
@@ -289,6 +298,8 @@ const TOKENS: Record<keyof Palette, string> = {
   sequenceBody: '--tl-sequence-body',
   blur: '--tl-blur',
   blurBody: '--tl-blur-body',
+  adjustment: '--tl-adjust',
+  adjustmentBody: '--tl-adjust-body',
   ownWave: '--tl-own-wave',
   key: '--brand',
   keyEdge: '--tl-key-edge',

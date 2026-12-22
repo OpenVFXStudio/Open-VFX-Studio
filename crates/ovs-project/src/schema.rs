@@ -887,6 +887,47 @@ pub struct BlurItem {
     pub strength: f64,
 }
 
+/// An adjustment clip: its colour and its built-in effects change the picture beneath it, all of it, for its time range
+/// (video tracks only). It has no picture of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdjustmentItem {
+    pub id: String,
+    #[serde(deserialize_with = "num::de_int")]
+    pub start: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub version: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub duration: i64,
+    /// The key time of its first frame (absent = 0): its keys keep their place when its start is trimmed or it is split.
+    #[serde(
+        rename = "in",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub r#in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub color: Option<Color>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub effects: Option<Vec<PresetEffect>>,
+}
+
+impl AdjustmentItem {
+    /// Moves its first frame to key time `at` (0 is written as absent).
+    pub fn set_in(&mut self, at: i64) {
+        self.r#in = (at != 0).then_some(at);
+    }
+}
+
 /// A timeline item, tagged by `type`.
 // A clip is the largest item (its speed fields put it past clippy's line); boxing it would change every place that
 // builds or matches one, for a few hundred bytes per item.
@@ -899,6 +940,7 @@ pub enum Item {
     Caption(CaptionItem),
     Sequence(SequenceItem),
     Blur(BlurItem),
+    Adjustment(AdjustmentItem),
 }
 
 impl Item {
@@ -909,6 +951,7 @@ impl Item {
             Item::Caption(i) => &i.id,
             Item::Sequence(i) => &i.id,
             Item::Blur(i) => &i.id,
+            Item::Adjustment(i) => &i.id,
         }
     }
     pub fn set_id(&mut self, id: String) {
@@ -918,6 +961,7 @@ impl Item {
             Item::Caption(i) => i.id = id,
             Item::Sequence(i) => i.id = id,
             Item::Blur(i) => i.id = id,
+            Item::Adjustment(i) => i.id = id,
         }
     }
     pub fn start(&self) -> i64 {
@@ -927,6 +971,7 @@ impl Item {
             Item::Caption(i) => i.start,
             Item::Sequence(i) => i.start,
             Item::Blur(i) => i.start,
+            Item::Adjustment(i) => i.start,
         }
     }
     pub fn set_start(&mut self, start: i64) {
@@ -936,6 +981,7 @@ impl Item {
             Item::Caption(i) => i.start = start,
             Item::Sequence(i) => i.start = start,
             Item::Blur(i) => i.start = start,
+            Item::Adjustment(i) => i.start = start,
         }
     }
     pub fn version(&self) -> i64 {
@@ -945,6 +991,7 @@ impl Item {
             Item::Caption(i) => i.version,
             Item::Sequence(i) => i.version,
             Item::Blur(i) => i.version,
+            Item::Adjustment(i) => i.version,
         }
     }
     pub fn set_version(&mut self, version: i64) {
@@ -954,6 +1001,7 @@ impl Item {
             Item::Caption(i) => i.version = version,
             Item::Sequence(i) => i.version = version,
             Item::Blur(i) => i.version = version,
+            Item::Adjustment(i) => i.version = version,
         }
     }
     /// The `type` tag: `clip`, `scene`, `caption` or `sequence`.
@@ -964,6 +1012,7 @@ impl Item {
             Item::Caption(_) => "caption",
             Item::Sequence(_) => "sequence",
             Item::Blur(_) => "blur",
+            Item::Adjustment(_) => "adjustment",
         }
     }
     /// TS `itemEnd`: first frame after the item.
@@ -974,6 +1023,7 @@ impl Item {
             Item::Scene(i) => i.start + i.duration,
             Item::Caption(i) => i.start + i.duration,
             Item::Blur(i) => i.start + i.duration,
+            Item::Adjustment(i) => i.start + i.duration,
         }
     }
 }
@@ -1099,6 +1149,22 @@ impl Schema for Item {
                 &join(path, "out"),
                 "sequence out must be greater than in",
             ),
+            Item::Adjustment(a) => {
+                is.min(a.duration, 1, &join(path, "duration"));
+                if let Some(col) = &a.color {
+                    col.check(is, &join(path, "color"));
+                }
+                if let Some(es) = &a.effects {
+                    let p = join(path, "effects");
+                    for (i, e) in es.iter().enumerate() {
+                        e.check(is, &join(&p, &i.to_string()));
+                    }
+                    let mut ids: Vec<&str> = es.iter().map(|e| e.id.as_str()).collect();
+                    ids.sort_unstable();
+                    ids.dedup();
+                    is.check(ids.len() == es.len(), &p, "effect ids must be unique");
+                }
+            }
             Item::Blur(b) => {
                 is.min(b.duration, 1, &join(path, "duration"));
                 let r = join(path, "region");
@@ -1580,7 +1646,7 @@ impl Schema for Project {
         is.check(
             SCHEMA_VERSIONS.contains(&self.schema),
             &join(path, "schema"),
-            "Invalid input: this OVS reads project schema 1 or 2",
+            "Invalid input: this OVS reads project schema 1, 2 or 3",
         );
         is.id(&self.id, &join(path, "id"));
         is.check(
@@ -1623,8 +1689,14 @@ pub struct CreateProjectOpts {
 /// A new project with one sequence ("Main") holding V1, A1 and CC tracks.
 /// The project file versions this OVS reads: 1 when the project uses nothing of stage 1 (keyed numbers, colour,
 /// effects, width/height scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS
-/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save.
-pub const SCHEMA_VERSIONS: [i64; 2] = [1, 2];
+/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save; 3
+/// when it has an adjustment clip.
+pub const SCHEMA_VERSIONS: [i64; 3] = [1, 2, 3];
+
+/// What a project of version 2 cannot hold: an adjustment clip. The TS `usesMotion`.
+fn uses_motion(it: &Item) -> bool {
+    matches!(it, Item::Adjustment(_))
+}
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
 pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> i64 {
@@ -1648,24 +1720,28 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
             || t.flip_y.is_some()
             || t.blend.is_some()
     }
-    let used = sequences
+    let items: Vec<&Item> = sequences
         .into_iter()
         .flat_map(|s| &s.tracks)
         .flat_map(|t| &t.items)
-        .any(|it| match it {
-            Item::Clip(c) => {
-                uses(&c.transform)
-                    || c.volume_db.is_keyed()
-                    || c.color.is_some()
-                    || c.effects.is_some()
-                    || c.speed.is_some()
-                    || c.speed_from.is_some()
-                    || c.speed_cut.is_some()
-                    || c.duration.is_some()
-            }
-            Item::Scene(s) => uses(&s.transform),
-            _ => false,
-        });
+        .collect();
+    if items.iter().any(|it| uses_motion(it)) {
+        return 3;
+    }
+    let used = items.into_iter().any(|it| match it {
+        Item::Clip(c) => {
+            uses(&c.transform)
+                || c.volume_db.is_keyed()
+                || c.color.is_some()
+                || c.effects.is_some()
+                || c.speed.is_some()
+                || c.speed_from.is_some()
+                || c.speed_cut.is_some()
+                || c.duration.is_some()
+        }
+        Item::Scene(s) => uses(&s.transform),
+        _ => false,
+    });
     if used { 2 } else { 1 }
 }
 

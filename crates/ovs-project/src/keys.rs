@@ -149,6 +149,7 @@ pub fn item_key_frame(item: &Item, cut: i64) -> i64 {
     match item {
         Item::Clip(c) => clip_key_frame(c, cut),
         Item::Scene(s) => s.r#in + cut,
+        Item::Adjustment(a) => a.r#in.unwrap_or(0) + cut,
         _ => cut,
     }
 }
@@ -193,6 +194,7 @@ pub fn item_uses_keys(item: &Item) -> bool {
                     .is_some_and(|e| e.iter().any(crate::schema::ClipEffect::on))
         }
         Item::Scene(s) => transform_keyed(&s.transform),
+        Item::Adjustment(a) => a.color.is_some() || a.effects.iter().flatten().any(|e| e.on),
         _ => false,
     }
 }

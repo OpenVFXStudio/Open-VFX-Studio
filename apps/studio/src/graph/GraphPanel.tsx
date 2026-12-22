@@ -10,6 +10,8 @@ import { EmptyState } from '../panels/EmptyState'
 import { agentBusy, useStudio } from '../store'
 import { xOf, zoomView } from '../timeline/hitTest'
 import { shortTime } from '../timeline/time'
+import { RULER_H } from '../timeline/hitTest'
+import { rowOfTrack } from '../timeline/rows'
 import { useShownView } from '../timeline/viewHandle'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
@@ -103,6 +105,16 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
     return () => ro.disconnect()
   }, [])
   const view = tv?.view ?? { startFrame: 0, framesPerPx: 1, scrollY: 0 }
+  // The panel takes room from the tracks: the clip it shows stays in sight, its keys with it.
+  const timelineH = tv?.size.h ?? 0
+  useEffect(() => {
+    const shown = useShownView.getState().tv
+    const row = shown && rowOfTrack(shown.rows, found.seq.tracks.findIndex((t) => t.items.some((i) => i.id === item.id)))
+    if (!row) return
+    const room = timelineH - RULER_H
+    shown.setView((v) => ({ ...v, scrollY: Math.min(row.top, Math.max(v.scrollY, row.top + row.height - room)) }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id, timelineH])
 
   // The scales stay as they are while keys move about inside them; they are fitted when other values show, when something
   // left them (unless the user set them), and when asked.

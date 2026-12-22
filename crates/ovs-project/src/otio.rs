@@ -213,7 +213,7 @@ impl Ctx<'_> {
         let rate = self.rate;
         Ok(Some(match item {
             Item::Caption(_) => return Ok(None), // becomes a marker
-            Item::Blur(_) => return Ok(None),    // OTIO has no such effect
+            Item::Blur(_) | Item::Adjustment(_) => return Ok(None), // OTIO has no such effect
             Item::Clip(c) => {
                 let Some(asset) = self.state.project.assets.get(&c.asset) else {
                     return err(format!(

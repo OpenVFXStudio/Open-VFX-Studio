@@ -15,7 +15,7 @@
 // built-in or kept one), then "Describe a new effect…" (the agent, with a draft naming the clip). Adding a page copies
 // it into the project (POST /api/effects/use) and sends one setItem with its header's defaults.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { isPageEffect, newId, PRESET_EFFECTS, type ClipEffect, type ClipItem, type Op, type PageEffect, type PresetEffect, type SettingValue } from '@ovs/project'
+import { isPageEffect, newId, PRESET_EFFECTS, type AdjustmentItem, type ClipEffect, type ClipItem, type Op, type PageEffect, type PresetEffect, type SettingValue } from '@ovs/project'
 import { itemTimelineFrame } from '@ovs/project/resolve'
 import { clipSpeedMap, isReverse } from '@ovs/project/timemap'
 import type { EffectHeader, SettingSpec } from '@ovs/scene/effect-protocol'
@@ -64,7 +64,8 @@ const asks = new Map<string, number>()
 
 export type EffectsListProps = {
   sequence: string
-  item: ClipItem
+  /** An adjustment clip takes the built-in effects only. */
+  item: ClipItem | AdjustmentItem
   fps: number
   /** The clip's key time at the playhead, and the key times it shows on the timeline (inclusive, lowest first). */
   keyFrame: number
@@ -106,7 +107,8 @@ export function projectChoices(c: EffectCatalog): EffectCard[] {
 export function EffectsList(p: EffectsListProps) {
   const t = useT()
   const m = t.effects
-  const list = p.item.effects ?? []
+  const list: ClipEffect[] = p.item.effects ?? []
+  const adjusts = p.item.type === 'adjustment'
   // Settings sent to the core and not yet back: shown meanwhile. The newest ask per effect wins; an older answer that
   // comes later is dropped.
   const [pending, setPending] = useState<Record<string, Settings>>({})
@@ -132,15 +134,15 @@ export function EffectsList(p: EffectsListProps) {
   }, [order])
 
   // The clip as the store has it now (an answer from the core may come after other edits).
-  const latest = (): ClipItem | undefined => {
+  const latest = (): ClipItem | AdjustmentItem | undefined => {
     const found = useStudio
       .getState()
       .sequences.get(p.sequence)
       ?.tracks.flatMap((tr) => tr.items)
       .find((i) => i.id === p.item.id)
-    return found?.type === 'clip' ? found : undefined
+    return found?.type === 'clip' || found?.type === 'adjustment' ? found : undefined
   }
-  const write = (base: ClipItem, effects: ClipEffect[]) =>
+  const write = (base: ClipItem | AdjustmentItem, effects: ClipEffect[]) =>
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: p.sequence, item: base.id, patch: { effects }, expect: base.version } as Op])
   const toast = (msg: string) => useStudio.getState().showToast(msg)
   const why = (e: unknown) => plainError(e, t)
@@ -179,6 +181,7 @@ export function EffectsList(p: EffectsListProps) {
   }
   const describe = () => {
     const st = useStudio.getState()
+    if (p.item.type !== 'clip') return
     const asset = st.project?.assets[p.item.asset]
     st.askAgent(m.describeDraft(asset ? assetName(asset) : p.item.asset))
   }
@@ -257,7 +260,7 @@ export function EffectsList(p: EffectsListProps) {
   }
 
   const onClip = p.onClip
-  const map = clipSpeedMap(p.item)
+  const map = p.item.type === 'clip' ? clipSpeedMap(p.item) : null
   const reversed = map !== null && isReverse(map.speed)
 
   return (
@@ -462,6 +465,7 @@ export function EffectsList(p: EffectsListProps) {
     ].sort(byTitle)
     const kept = (catalog?.kept ?? []).filter((c) => !c.error).map((c) => ({ ...page(c), onContext: (at: MenuAt) => setKeptMenu({ at, card: c }) })).sort(byTitle)
     const mine = catalog ? projectChoices(catalog).map(page).sort(byTitle) : []
+    if (adjusts) return PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) }))
     const head = (items: MenuItem[], heading: string) => items.map((it, i) => (i === 0 ? { ...it, heading } : it))
     return [
       ...head(builtIn, m.builtIn),

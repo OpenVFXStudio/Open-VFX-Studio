@@ -31,10 +31,10 @@ pub use ops::{
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
-    Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels, ClipEffect,
-    ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin,
-    Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings, Project,
-    Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
+    AdjustmentItem, Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels,
+    ClipEffect, ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM,
+    Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
+    Project, Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };

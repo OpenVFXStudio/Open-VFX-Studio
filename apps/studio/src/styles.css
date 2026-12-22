@@ -110,6 +110,8 @@
   --tl-sequence-body: #593b20;
   --tl-blur: #566270;
   --tl-blur-body: #3b444e;
+  --tl-adjust: #8a4a6d;
+  --tl-adjust-body: #5a3148;
   --tl-own-wave: #dfe5e3;
   --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
   --tc: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
@@ -252,6 +254,7 @@
   --tl-caption-body: #e6dcbd;
   --tl-sequence-body: #ecd8c3;
   --tl-blur-body: #d3d9de;
+  --tl-adjust-body: #ebd0de;
   --tl-own-wave: #2b3034;
   --skel: rgba(0, 0, 0, 0.055);
   --skel-hi: rgba(0, 0, 0, 0.018);

@@ -1885,6 +1885,77 @@
       }
     },
     {
+      "name": "add_adjustment",
+      "description": "Adds an adjustment clip: an item on a video track with no picture of its own, whose colour and looks apply to everything beneath it for its time (tracks above it stay as they are). One grade or one shake over a whole passage instead of the same on every clip. Without track it goes on the first video track above every picture in that time that is free there (not locked or hidden), or on a new video track \"Adjustment\" right above them. color takes numbers; set_keys with color.<name> makes one move over time or changes it, and add_effect adds a built-in look (shake, zoomPunch, pushIn, flash; no effect pages). Move, trim, split or delete it like any item. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "startSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationSec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "color": {
+            "type": "object",
+            "description": "The colour change, each 0 when left out: exposure in stops (-3..3), contrast, saturation, temperature and vibrance (-1..1).",
+            "properties": {
+              "exposure": {
+                "type": "number",
+                "minimum": -3,
+                "maximum": 3
+              },
+              "contrast": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "saturation": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "temperature": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "vibrance": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "track": {
+            "type": "string",
+            "description": "A video track tag (V1), name or id"
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "startSec",
+          "durationSec"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "set_blur",
       "description": "Changes a blur item's rectangle (project pixels), kind (blur or pixelate) or strength (1-100). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {

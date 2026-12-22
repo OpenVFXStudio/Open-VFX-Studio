@@ -18,10 +18,12 @@ export const PROPERTIES_ID = 'properties-section'
 /** The name of the item the section shows and whether the playhead is on it (null: nothing it can show). */
 function useShown(): { name: string; on: boolean } | null {
   // Plain values out of the store, so playback re-renders the header only when the playhead crosses the item's ends.
+  const m = useT()
   const name = useStudio((s) => {
     const item = shownItem(s)
     if (!item) return null
     const asset = item.type === 'clip' ? s.project?.assets[item.asset] : undefined
+    if (item.type === 'adjustment') return m.timeline.blurKind.adjustment
     return item.type === 'scene' ? item.src : asset ? assetName(asset) : item.asset
   })
   const on = useStudio((s) => {
@@ -37,7 +39,7 @@ const shownItem = (s: State) => {
   const seq = s.currentSequence ? s.sequences.get(s.currentSequence) : undefined
   const id = s.selection[0]
   const item = id ? seq?.tracks.flatMap((t) => t.items).find((i) => i.id === id) : undefined
-  return item && (item.type === 'clip' || item.type === 'scene') ? item : null
+  return item && (item.type === 'clip' || item.type === 'scene' || item.type === 'adjustment') ? item : null
 }
 
 export function PropertiesCard({ open, onToggle }: { open: boolean; onToggle(): void }) {

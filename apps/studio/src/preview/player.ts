@@ -8,6 +8,7 @@ import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type P
 import { isKeyed } from '@ovs/project/keys'
 import { isReverse, keyTime, rate, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
+import { withAdjustments } from './adjust'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
 /** Which file of an asset a layer plays: the proxy when there is one, else the original (I2: served by asset id). */
@@ -84,6 +85,8 @@ export type PlayerLayer =
   | (Common & { type: 'caption'; text: string; style: string })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
   | (Common & { type: 'blur'; bounds: Bounds; effect: 'blur' | 'pixelate'; /** Project pixels. */ strength: number })
+  /** An adjustment clip: `values` change everything beneath it (adjust.ts). */
+  | (Common & { type: 'adjustment' })
 
 export type LayerSource = { project: Project | null; sequences: Map<string, Sequence>; currentSequence: string | null }
 
@@ -655,11 +658,13 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
     } else if ('region' in s) {
       const r = s.region
       out.push({ ...base, type: 'blur', picture: null, bounds: { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H }, effect: s.effect, strength: s.strength })
+    } else if ('beneath' in s) {
+      out.push({ ...base, type: 'adjustment', picture: null, bounds: null })
     } else {
       out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style })
     }
   }
-  return out
+  return withAdjustments(out, W, H)
 }
 
 /** Frame count of a sequence (end of its last item; a clip with speed ends after its `duration`), used to stop

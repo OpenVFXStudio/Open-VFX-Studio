@@ -114,7 +114,7 @@ export function Timeline() {
   }, [tv])
   useCommandKeys()
   // The keyframe graph under the timeline shares its time axis.
-  useLayoutEffect(() => useShownView.setState({ tv: { view, size, setView: tv.setView } }), [view, size, tv.setView])
+  useLayoutEffect(() => useShownView.setState({ tv: { view, size, setView: tv.setView, rows } }), [view, size, tv.setView, rows])
   useLayoutEffect(() => () => useShownView.setState({ tv: null }), [])
 
   // The menus: a clip's, or an empty place's. By a right-click, or Shift+F10 / the menu key on the selection.

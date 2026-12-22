@@ -17,6 +17,8 @@ pub enum LayerKind {
     Caption,
     /// A blur item: blurs or pixelates a rectangle of what is beneath it.
     Blur,
+    /// An adjustment clip: its colour and effects on everything beneath it.
+    Adjustment,
 }
 
 /// Frames `[start, end)` on the root timeline.
@@ -57,6 +59,10 @@ pub enum LayerSource {
         effect: BlurKind,
         #[serde(serialize_with = "js_f64")]
         strength: f64,
+    },
+    /// An adjustment clip's picture: everything beneath it, whole (`true`).
+    Beneath {
+        beneath: bool,
     },
 }
 
@@ -309,6 +315,7 @@ impl Walker<'_> {
                     Item::Scene(s) => s.duration,
                     Item::Caption(c) => c.duration,
                     Item::Blur(b) => b.duration,
+                    Item::Adjustment(a) => a.duration,
                 };
                 let s = item.start() + shift;
                 let lo = s.max(win.0);
@@ -481,6 +488,17 @@ impl Walker<'_> {
                             layer: mk(LayerKind::Blur, source, IDENTITY, Keyed::Num(0.0)),
                             key,
                         });
+                    }
+                    // One that changes nothing is no layer at all.
+                    Item::Adjustment(_) if !item_uses_keys(item) => {}
+                    Item::Adjustment(a) => {
+                        let source = LayerSource::Beneath { beneath: true };
+                        let mut layer =
+                            mk(LayerKind::Adjustment, source, IDENTITY, Keyed::Num(0.0));
+                        layer.color = a.color.clone();
+                        layer.effects =
+                            (a.effects.iter().flatten().filter(|e| e.on).cloned()).collect();
+                        self.out.push(Raw { layer, key });
                     }
                     Item::Sequence(n) => {
                         let mut next = stack.to_vec();

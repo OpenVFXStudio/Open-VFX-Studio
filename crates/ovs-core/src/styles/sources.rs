@@ -135,7 +135,7 @@ fn timeline(state: &ovs_project::State) -> Value {
                         }
                     }
                     Item::Caption(c) => *captions.entry(c.style.clone()).or_default() += 1,
-                    Item::Sequence(_) | Item::Blur(_) => {}
+                    Item::Sequence(_) | Item::Blur(_) | Item::Adjustment(_) => {}
                 }
             }
         }

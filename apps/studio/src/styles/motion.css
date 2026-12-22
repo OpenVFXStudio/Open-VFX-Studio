@@ -34,6 +34,7 @@
   background: var(--tl-header);
   color: var(--tl-header-ink);
   outline: none;
+  user-select: none;
   container-type: inline-size;
 }
 .gr-panel.gr-none {
@@ -368,6 +369,10 @@
   }
 }
 @container (max-width: 640px) {
+  .gr-title {
+    width: auto;
+  }
+  .gr-title span,
   .gr-speed {
     display: none;
   }

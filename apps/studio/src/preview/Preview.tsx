@@ -9,6 +9,7 @@ import { Overlay, ReviewTools } from './Overlay'
 import { usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
+import { AdjustmentLayer } from './Adjustment'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { resumeAudio, setGain } from './gain'
@@ -383,6 +384,10 @@ function AudioLayer({ layer, mt, frame, fps, rate, parked }: { layer: Extract<Pl
   return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} parked={parked} onError={wav ? sound.retry : undefined} />
 }
 
+/** A caption under an adjustment clip that moves the picture: moved with it, about the frame's middle. */
+const captionMove = (v: PlayerLayer['values'], W: number, H: number): CSSProperties =>
+  v.x === 0 && v.y === 0 && v.scale === 1 ? {} : { left: 0, right: 0, bottom: 0, height: '100%', boxSizing: 'border-box', padding: '0 10%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', paddingBottom: `${(8 * H) / W}%`, transform: `translate(${(v.x / W) * 100}%, ${(v.y / H) * 100}%) scale(${v.scale})` }
+
 /**
  * A blur item: a box over the picture at its place in the stack whose backdrop is blurred (CSS blur, its strength as
  * the radius) or pixelated (an SVG mosaic: one sample per block, blocks `strength` project pixels wide). A preview:
@@ -699,12 +704,14 @@ export function Preview() {
                   return null // below, with the scenes on standby
                 case 'caption':
                   return (
-                    <div key={key} className="caption-layer" data-style={l.style} style={{ zIndex: l.z }}>
+                    <div key={key} className="caption-layer" data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
                       {l.text}
                     </div>
                   )
                 case 'blur':
                   return <BlurLayer key={key} layer={l} W={W} stageW={stageW} />
+                case 'adjustment':
+                  return <AdjustmentLayer key={key} layer={l} />
               }
             })}
           {mt &&

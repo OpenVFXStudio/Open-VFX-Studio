@@ -12,6 +12,7 @@ import {
   itemEnd,
   newId,
   type Asset,
+  type AdjustmentItem,
   type BlurItem,
   type BlurRegion,
   type ClipItem,
@@ -500,6 +501,7 @@ const TRACK_KINDS: Record<Item['type'], readonly Track['kind'][]> = {
   sequence: ['video'],
   caption: ['caption'],
   blur: ['video'],
+  adjustment: ['video'],
 }
 
 function checkKind(item: Item, track: Track) {
@@ -534,6 +536,12 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
   return cut === 0 ? rest : { ...rest, speedCut: cut }
 }
 
+/** An adjustment clip whose first frame is at key time `inFrames` (absent at 0): its keys keep their place. */
+function withKeyIn(item: AdjustmentItem, inFrames: number): AdjustmentItem {
+  const { in: _old, ...rest } = item
+  return inFrames === 0 ? rest : { ...rest, in: inFrames }
+}
+
 /** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. The right
  *  piece of a clip with `link` gets the link `<link>@<at>`: both halves of a pair split at one frame make two pairs. */
 function splitPieces(item: Item, at: number, rightId: string): [Item, Item] {
@@ -551,6 +559,7 @@ function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
     return [{ ...item, out: cut }, { ...item, id: rightId, start: at, in: cut }]
   }
   if (item.type === 'scene') return [{ ...item, duration: at - item.start }, withSceneIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
+  if (item.type === 'adjustment') return [{ ...item, duration: at - item.start }, withKeyIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
   return [{ ...item, duration: at - item.start }, { ...item, id: rightId, start: at, duration: end - at }]
 }
 
@@ -801,6 +810,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         if (item.type === 'clip' && sped) next = withSpeedCut({ ...item, start: op.to, duration: end - op.to }, (item.speedCut ?? 0) + (op.to - item.start))
         else if (item.type === 'clip' || item.type === 'sequence') next = { ...item, start: op.to, in: item.in + (op.to - item.start) }
         else if (item.type === 'scene') next = withSceneIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
+        else if (item.type === 'adjustment') next = withKeyIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
         else next = { ...item, start: op.to, duration: end - op.to }
       } else {
         need(op.to > item.start, `trim would leave ${item.id} empty`, item.id)
@@ -873,6 +883,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         caption: ['text', 'style'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
+        adjustment: ['color', 'effects'],
       }
       // A new source comes with its range (the old in/out mean nothing in another file).
       const sourceKeys = ['asset', 'in', 'out'].filter((k) => k in op.patch).length
@@ -888,7 +899,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           if (v === null) delete next.color
           else {
             need(isObj(v), 'color patch must be an object or null', item.id)
-            next.color = { ...(item as ClipItem).color, ...v }
+            next.color = { ...(item as ClipItem | AdjustmentItem).color, ...v }
           }
         } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).

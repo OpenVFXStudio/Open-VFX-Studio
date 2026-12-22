@@ -41,7 +41,7 @@ export function keyedItem(s: Pick<StudioState, 'project' | 'sequences' | 'curren
   if (!seq || id === undefined) return null
   for (const track of seq.tracks) {
     const item: Item | undefined = track.items.find((i) => i.id === id)
-    if (item) return item.type === 'clip' || item.type === 'scene' ? { seq, item, asset: item.type === 'clip' ? s.project?.assets[item.asset] : undefined, locked: track.locked === true } : null
+    if (item) return item.type === 'clip' || item.type === 'scene' || item.type === 'adjustment' ? { seq, item, asset: item.type === 'clip' ? s.project?.assets[item.asset] : undefined, locked: track.locked === true } : null
   }
   return null
 }

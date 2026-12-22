@@ -246,12 +246,28 @@ export const BlurItemSchema = z.object({
   strength: z.number().min(1).max(100),
 })
 
-export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema])
+/** An adjustment clip: its colour and its built-in effects change the picture beneath it, all of it, for its time range
+ *  (video tracks only). It has no picture of its own. */
+export const AdjustmentItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('adjustment'),
+  duration: int.min(1),
+  /** The key time of its first frame (absent = 0): its keys keep their place when its start is trimmed or it is split. */
+  in: int.optional(),
+  color: ColorSchema.optional(),
+  effects: z
+    .array(PresetEffectSchema)
+    .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
+    .optional(),
+})
+
+export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema, AdjustmentItemSchema])
 export type ClipItem = z.infer<typeof ClipItemSchema>
 export type SceneItem = z.infer<typeof SceneItemSchema>
 export type CaptionItem = z.infer<typeof CaptionItemSchema>
 export type SequenceItem = z.infer<typeof SequenceItemSchema>
 export type BlurItem = z.infer<typeof BlurItemSchema>
+export type AdjustmentItem = z.infer<typeof AdjustmentItemSchema>
 export type Item = z.infer<typeof ItemSchema>
 
 /** A colour a person gave a track or a marker. */
@@ -375,11 +391,12 @@ export type StylePin = z.infer<typeof StylePinSchema>
 
 /** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
  *  scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when
- *  it does, so an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
-export const SCHEMA_VERSIONS = [1, 2] as const
+ *  it does, so an older OVS refuses it instead of dropping those fields on its next save; 3 when it has an adjustment
+ *  clip. This OVS reads them all. */
+export const SCHEMA_VERSIONS = [1, 2, 3] as const
 
 export const ProjectSchema = z.object({
-  schema: z.union([z.literal(1), z.literal(2)]),
+  schema: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   id: IdSchema,
   name: z.string(),
   fps: z.number().positive(),
@@ -409,8 +426,15 @@ export const ProjectSchema = z.object({
   })
 export type Project = z.infer<typeof ProjectSchema>
 
+/** What a project of version 2 cannot hold: an adjustment clip. The Rust `uses_motion`. */
+function usesMotion(it: Item): boolean {
+  return it.type === 'adjustment'
+}
+
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
-export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
+export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
+  sequences = [...sequences]
+  for (const seq of sequences) for (const track of seq.tracks) for (const it of track.items) if (usesMotion(it)) return 3
   const usesTransform = (t: Transform) =>
     [t.x, t.y, t.scale, t.rotation, t.opacity].some((v) => typeof v !== 'number') ||
     (['scaleX', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'anchorX', 'anchorY', 'flipX', 'flipY', 'blend'] as const).some((k) => t[k] !== undefined)
@@ -435,6 +459,7 @@ export function itemEnd(item: Item): number {
     case 'scene':
     case 'caption':
     case 'blur':
+    case 'adjustment':
       return item.start + item.duration
   }
 }

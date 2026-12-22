@@ -9,9 +9,11 @@ export type LayerSource =
   | { text: string; style: string }
   /** A blur item: what is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels. */
   | { region: BlurRegion; effect: 'blur' | 'pixelate'; strength: number }
+  /** An adjustment clip: its picture is everything beneath it, whole. */
+  | { beneath: true }
 
 export type Layer = {
-  kind: 'video' | 'audio' | 'caption' | 'blur'
+  kind: 'video' | 'audio' | 'caption' | 'blur' | 'adjustment'
   /** Stacking rank, 0 = bottom; unique across all layers of one resolve. */
   z: number
   /** Frames, absolute on the root sequence timeline, clipped to the requested range. */
@@ -64,6 +66,7 @@ export function itemKeyFrame(item: Item, cut = 0): number {
       return map ? keyFrameAt(map, cut) : item.in + cut
     }
     case 'scene':
+    case 'adjustment':
       return (item.in ?? 0) + cut
     default:
       return cut
@@ -103,6 +106,7 @@ function hasKeyedNumber(o: object): boolean {
 export function itemUsesKeys(item: Item): boolean {
   if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on)
   if (item.type === 'scene') return hasKeyedNumber(item.transform)
+  if (item.type === 'adjustment') return item.color !== undefined || (item.effects ?? []).some((e) => e.on)
   return false
 }
 
@@ -205,6 +209,13 @@ export function resolveTimeline(
           case 'blur':
             out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
             break
+          case 'adjustment': {
+            // One that changes nothing is no layer at all.
+            const effects = (item.effects ?? []).filter((e) => e.on)
+            if (!itemUsesKeys(item)) break
+            out.push({ layer: { ...base, kind: 'adjustment', source: { beneath: true }, transform: IDENTITY, volumeDb: 0, keyFrom: itemKeyFrame(item, cut), ...(item.color ? { color: item.color } : {}), ...(effects.length > 0 ? { effects } : {}) }, key })
+            break
+          }
           case 'sequence':
             walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on)
             break

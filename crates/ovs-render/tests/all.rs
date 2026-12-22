@@ -4,6 +4,7 @@
 
 mod common;
 
+mod adjust_parity;
 mod color_parity;
 mod conformance_graph;
 mod conformance_picture;

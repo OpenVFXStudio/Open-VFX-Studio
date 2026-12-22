@@ -3337,6 +3337,37 @@ async fn add_blur_goes_on_the_first_free_video_track_above_the_pictures() {
 }
 
 #[tokio::test]
+async fn add_adjustment_goes_where_a_blur_goes_and_carries_its_colour() {
+    let core = timeline();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "add_adjustment",
+            args(json!({"startSec": 1, "durationSec": 2, "color": {"exposure": 0.5}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        core.ops_bodies()[0]["ops"],
+        json!([{"op": "addItem", "sequence": "s1", "track": "tv2", "item": {
+            "type": "adjustment", "start": 30, "duration": 60, "color": {"exposure": 0.5}}}])
+    );
+    s.call(
+        &core,
+        "add_adjustment",
+        args(json!({"startSec": 0, "durationSec": 1})),
+    )
+    .await;
+    let ops = &core.ops_bodies()[1]["ops"];
+    assert_eq!(ops[0]["name"], "Adjustment");
+    assert_eq!(
+        ops.as_array().unwrap().last().unwrap()["item"],
+        json!({"type": "adjustment", "start": 0, "duration": 30})
+    );
+}
+
+#[tokio::test]
 async fn set_blur_sends_only_what_it_changes_with_the_seen_version() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");

@@ -1,14 +1,14 @@
 // The numbers of a clip or scene that can carry keys, as the keyframe graph, the timeline's diamonds and copy/paste of
 // keys all see them: one flat list with a stable id each, what they may be, how they are shown, and how their key times
 // lie on the timeline. `changeOps` writes changed ones back as one edit.
-import { isKeyed, isPageEffect, isReverse, type ClipItem, type Item, type Keyed, type Op, type SceneItem, type Sequence } from '@ovs/project'
+import { isKeyed, isPageEffect, isReverse, type AdjustmentItem, type ClipItem, type Item, type Keyed, type Op, type SceneItem, type Sequence } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame, speedKeyFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
 import type { Messages } from '../i18n'
 import { speedOps } from '../panels/SpeedSection'
 
-export type KeyedItem = ClipItem | SceneItem
+export type KeyedItem = ClipItem | SceneItem | AdjustmentItem
 export type Unit = 'px' | 'percent' | 'degrees' | 'db' | 'none'
 
 /** One value of an item. Numbers are as stored; shown = stored × `factor`. */
@@ -59,9 +59,10 @@ export function linesOf(item: KeyedItem, parts: Parts, m: Messages, words: Effec
   const key = (t: number) => itemKeyFrame(item, t - item.start)
   const out: Line[] = []
   const add = (id: string, label: string, keyed: Keyed, how: How, more: Partial<Line> = {}) => out.push({ id, label, keyed, ...how, scale: how.unit, at, key, ...more })
-  if (parts.picture) for (const [k, how] of Object.entries(TRANSFORM) as [keyof typeof TRANSFORM, How][]) add(`transform.${k}`, m.properties[k], item.transform[k] ?? NEUTRAL[k], how)
-  if (item.type !== 'clip') return out
+  if (parts.picture && item.type !== 'adjustment') for (const [k, how] of Object.entries(TRANSFORM) as [keyof typeof TRANSFORM, How][]) add(`transform.${k}`, m.properties[k], item.transform[k] ?? NEUTRAL[k], how)
+  if (item.type === 'scene') return out
   if (parts.picture) for (const [k, how] of Object.entries(COLOUR) as [keyof typeof COLOUR, How][]) add(`color.${k}`, m.properties[k], item.color?.[k] ?? NEUTRAL[k], how)
+  if (item.type !== 'clip') return out
   if (parts.sound) add('volumeDb', m.properties.volume, item.volumeDb, { unit: 'db', factor: 1, lo: -60, hi: 12, step: 0.5 })
   if (parts.speed) {
     // Shown as a size, as the Speed row does; a reversed clip's stored numbers are below 0.
@@ -90,7 +91,7 @@ const numeric = (v: unknown): v is Keyed => typeof v === 'number' || (typeof v =
 
 /** Which of an item's values mean anything: a sound has no picture, a still no speed. */
 export function partsOf(item: Item, asset: { kind: string; hasAudio?: boolean } | undefined): Parts | null {
-  if (item.type === 'scene') return { picture: true, sound: false, speed: false }
+  if (item.type === 'scene' || item.type === 'adjustment') return { picture: true, sound: false, speed: false }
   if (item.type !== 'clip') return null
   const picture = asset !== undefined && asset.kind !== 'audio'
   return { picture, sound: asset !== undefined && asset.kind !== 'image' && asset.hasAudio === true, speed: asset?.kind === 'video' || asset?.kind === 'audio' }
