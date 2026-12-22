@@ -233,10 +233,11 @@ function typesHere(target: EventTarget | null, key: string): boolean {
 }
 /** Escape means something in many places: it is the timeline's only on it, or where nothing has the focus. */
 const onTimeline = (target: EventTarget | null): boolean => !(target instanceof Element) || target === document.body || target.closest('.timeline-wrap, .tl-toolbar') !== null
-/** The keys belong to what lies over the screen: a dialog, a menu, the agent's window. */
-const keysAbove = (target: EventTarget | null): boolean => (target instanceof Element && target.closest('[role="menu"], [role="menubar"], .agent-window') !== null) || document.querySelector('[aria-modal="true"]') !== null
-/** The timeline's keys belong to something else: one of those, or a panel that is not the timeline or the viewer. */
-const ownKeysHere = (target: EventTarget | null): boolean => (target instanceof Element && target.closest('[data-panel]') !== null) || keysAbove(target)
+const inside = (target: EventTarget | null, where: string): boolean => target instanceof Element && target.closest(where) !== null
+/** Something over the editor has the keys: a dialog, a menu, the agent's window. */
+const keysAbove = (target: EventTarget | null): boolean => inside(target, '[role="menu"], [role="menubar"], .agent-window') || document.querySelector('[aria-modal="true"]') !== null
+/** The timeline's keys belong to something else: also in every panel that is not the timeline or the viewer. */
+const ownKeysHere = (target: EventTarget | null): boolean => inside(target, '[data-panel]') || keysAbove(target)
 
 export function onCommandKey(e: KeyboardEvent): void {
   const c = commandFor(e)

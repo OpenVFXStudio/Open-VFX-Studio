@@ -110,6 +110,21 @@ describe('title bar', () => {
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Keyboard shortcuts/ })).toBeTruthy()
   })
 
+  it('an open menu keeps the entry the arrows reached while the project changes under it', () => {
+    const fx = withProject()
+    const id = [...fx.sequences.values()][0]!.tracks.flatMap((t) => t.items)[0]!.id
+    useStudio.setState({ selection: [id], clipboard: null, agentWork: { editing: [], stopped: null } })
+    render(<ProjectBar />)
+    openMenu('Edit')
+    const first = document.activeElement
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
+    const reached = document.activeElement
+    expect(reached).not.toBe(first)
+    act(() => useStudio.setState({ jobs: [] }))
+    act(() => useStudio.getState().showToast('x'))
+    expect(document.activeElement).toBe(reached)
+  })
+
   it('Ctrl+I imports, Ctrl+E renders, from anywhere but a text field', async () => {
     withProject()
     render(<ProjectBar />)

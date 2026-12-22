@@ -235,7 +235,7 @@ fn speed_cut_of(cut: i64) -> Option<i64> {
 
 /// The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `right_id`. TS
 /// `splitPieces`.
-fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
+fn split_pieces(seq: &Sequence, item: &Item, at: i64, right_id: &str) -> (Item, Item) {
     let end = item.end();
     let mut left = item.clone();
     let mut right = item.clone();
@@ -289,10 +289,31 @@ fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
     if let Item::Clip(c) = &mut right
         && let Some(link) = &c.link
     {
-        c.link = Some(format!("{link}@{at}"));
+        c.link = Some(right_link(seq, link, at));
     }
     right.set_id(right_id.to_string());
     (left, right)
+}
+
+/// `<link>@<at>`, or with `#2`, `#3`, ... after it: the first that no clip has that starts elsewhere. One that does start
+/// at `at` is the partner's right piece, cut just before; one elsewhere is of an earlier cut at the same frame, moved
+/// since. TS `rightLink`.
+fn right_link(seq: &Sequence, link: &str, at: i64) -> String {
+    let items = seq.tracks.iter().flat_map(|t| &t.items);
+    let taken: HashSet<&str> = items
+        .filter_map(|i| match i {
+            Item::Clip(c) if c.start != at => c.link.as_deref(),
+            _ => None,
+        })
+        .collect();
+    let first = format!("{link}@{at}");
+    let mut out = first.clone();
+    let mut n = 1;
+    while taken.contains(out.as_str()) {
+        n += 1;
+        out = format!("{first}#{n}");
+    }
+    out
 }
 
 /// A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
@@ -1543,7 +1564,7 @@ impl Ctx<'_> {
                 ));
             }
         }
-        let (left, mut right) = split_pieces(&item, at, &right_id);
+        let (left, mut right) = split_pieces(self.seq(&seq), &item, at, &right_id);
         right.set_version(1);
         self.replace(&seq, ti, item, left, ti)?;
         let r = validated(in_step_item(right), &right_id)?;
@@ -1561,7 +1582,7 @@ impl Ctx<'_> {
                 continue;
             }
             let cid = format!("{right_id}-{}", c.id);
-            let (cl, cr) = split_pieces(&Item::Clip(c.clone()), at, &cid);
+            let (cl, cr) = split_pieces(self.seq(&seq), &Item::Clip(c.clone()), at, &cid);
             self.replace(&seq, cti, Item::Clip(c), cl, cti)?;
             let mut cr = in_step_item(cr);
             if let Item::Clip(k) = &mut cr {

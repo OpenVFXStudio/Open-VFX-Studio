@@ -122,6 +122,34 @@ function helds() {
   add('held up when a gap closes', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), A('A1', over('q', 17)), A('A2', over('r', 15))], { fn: 'closeGap', track: 'V1', at: 15 })
 }
 
+/** Clips whose sound begins before the picture (J cuts) or after it (L cuts): a ripple keeps them together. */
+function splitCuts() {
+  /** V1: a, b, c; A1: their sounds, that of b from `at` (its picture: 20). */
+  const talk = (at: number, more = true) => [
+    V('V1', [clip('a', 0, 20, { link: 'la' }), clip('b', 20, 40, { link: 'lb', in: 200 }), ...(more ? [clip('c', 40, 50, { link: 'lc' })] : [])]),
+    A('A1', [clip('as', 0, at, { link: 'la' }), clip('bs', at, 40, { link: 'lb', in: 180 + at }), ...(more ? [clip('cs', 40, 50, { link: 'lc' })] : [])]),
+  ]
+  const cut = (...items: string[]): PlanCall => ({ fn: 'rippleDelete', items })
+  const open = (at: number, length = 7, tracks?: string[]): PlanCall => ({ fn: 'insertGap', at, length, ...(tracks ? { tracks } : {}) })
+  add('J cut: the clip after a deleted pair keeps its sound, what stays open is told', talk(12), cut('a', 'as'), [5, 12, 15, 20, 45])
+  add('J cut: also when nothing follows', talk(12, false), cut('a', 'as'))
+  add('L cut: the clip after a deleted pair starts where that did', talk(25), cut('a', 'as'), [20, 25])
+  add('L cut: also when nothing follows', talk(25, false), cut('a', 'as'))
+  add('J cut: only the picture deleted, its sound holds the next pair back', talk(12), cut('a'))
+  add('J cut: only the sound deleted', talk(12), cut('as'))
+  add('L cut: only the sound deleted, its picture holds the next pair back', talk(25), cut('as'))
+  add('J cut: a sound that begins in the gap goes along where there is room', [V('V1', [clip('a', 10, 30), clip('b', 30, 50, { link: 'l' })]), A('A1', [clip('q', 0, 4), clip('bs', 26, 50, { link: 'l' })])], cut('a'), [26, 30])
+  add('J cut: close gap', [V('V1', [clip('a', 0, 10), clip('b', 30, 50, { link: 'l' })]), A('A1', [clip('q', 0, 12), clip('bs', 26, 50, { link: 'l' })])], { fn: 'closeGap', track: 'V1', at: 15 })
+  add('J cut: insert gap at the picture cut', talk(12), open(20), [12, 20])
+  add('L cut: insert gap at the picture cut', talk(25), open(20), [20, 25])
+  add('L cut: insert gap at the sound cut leaves both', talk(25), open(25))
+  add('J cut: insert gap on named tracks', talk(12), open(20, 7, ['V1', 'A1']))
+  add('J cut: insert gap on the track of the picture only', talk(12), open(20, 7, ['V1']))
+  add('J cut: insert gap where the sound would lie on another: it stays, out of step', [V('V1', [clip('b', 20, 40, { link: 'l' })]), A('A1', [clip('bs', 6, 10, { link: 'l' }), clip('q', 12, 19)])], open(20))
+  add('the original decides for its copy', [V('V1', [clip('a', 0, 10), clip('o', 10, 40)]), V('V2', [clip('top', 20, 30, { linkedTo: 'o' }), clip('t', 40, 45)])], open(20))
+  add('picture that stays open is told, also when the sound could close', [V('V1', [clip('a', 0, 10), clip('b', 10, 15), clip('c', 15, 25), clip('d', 25, 30)]), A('A1', [clip('s', 0, 25)])], cut('a', 'c', 's'))
+}
+
 /** Tracks that do not follow cuts (`ripple` false). */
 function follows() {
   const abc = [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 30)]
@@ -231,6 +259,7 @@ try {
   follows()
   captions()
   helds()
+  splitCuts()
   detaches()
   duplicates()
   moves()

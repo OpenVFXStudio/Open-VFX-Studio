@@ -871,6 +871,53 @@ async fn a_ripple_names_all_that_holds_it_up_and_what_belongs_to_the_cut_apart()
     );
 }
 
+/// The sound of b begins before its picture (a J cut): both stay together, and the black that is left is told.
+#[tokio::test]
+async fn a_ripple_keeps_a_j_cut_together_and_says_what_stays_open() {
+    let world = || {
+        World::new(json!([
+            track(
+                "t1",
+                "video",
+                "V1",
+                json!([
+                    clip("a", 0, 60, json!({"link": "la"})),
+                    clip("b", 60, 120, json!({"link": "lb"}))
+                ]),
+                json!({})
+            ),
+            track(
+                "t2",
+                "audio",
+                "Voice",
+                json!([
+                    clip("as", 0, 45, json!({"link": "la"})),
+                    clip("bs", 45, 120, json!({"link": "lb"}))
+                ]),
+                json!({})
+            ),
+        ]))
+    };
+    let w = world();
+    let r = ok(&agent(), &w, "ripple_delete", json!({"items": ["a"]})).await;
+    assert_eq!(w.picture(), ["V1: b@15+60", "Voice: bs@0+75"]);
+    has(
+        &r["stopped"],
+        &[
+            "0.5 s of a gap stayed open: bs on Voice (A1), which moves with what follows, is at the start of the video already",
+            "then close_gap",
+        ],
+    );
+    let w = world();
+    let a = json!({"atSec": 2, "durationSec": 1});
+    let r = ok(&agent(), &w, "insert_gap", a).await;
+    assert_eq!(
+        w.picture(),
+        ["V1: a@0+60 b@90+60", "Voice: as@0+45 bs@75+75"]
+    );
+    assert!(r.get("stopped").is_none(), "{r}");
+}
+
 #[tokio::test]
 async fn a_ripple_cuts_captions_and_says_which() {
     let none = || json!({});

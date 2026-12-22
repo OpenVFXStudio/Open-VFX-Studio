@@ -437,12 +437,16 @@ impl View {
         };
         let mut out = format!("{} s of a gap stayed open: ", sec(s.short, self.fps));
         let Some(held) = &s.held else {
-            // An item of the edit itself.
-            out += &until(
-                s.track.as_deref().unwrap_or_default(),
-                s.item.as_deref().unwrap_or("an item"),
-                s.until.unwrap_or(0),
-            );
+            // An item of the edit itself, or on its track.
+            let track = s.track.as_deref().unwrap_or_default();
+            let item = s.item.as_deref().unwrap_or("an item");
+            out += &match s.until {
+                Some(end) => until(track, item, end),
+                None => format!(
+                    "{item} on {}, which moves with what follows, is at the start of the video already",
+                    self.labels(&[track.to_string()])
+                ),
+            };
             return out + ". Trim or move it, then close_gap.";
         };
         let by = |tracks: &[String]| -> Vec<String> {

@@ -572,12 +572,23 @@ function withKeyIn(item: AdjustmentItem, inFrames: number): AdjustmentItem {
 }
 
 /** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. The right
- *  piece of a clip with `link` gets the link `<link>@<at>`: both halves of a pair split at one frame make two pairs. */
-function splitPieces(item: Item, at: number, rightId: string): [Item, Item] {
+ *  piece of a clip with `link` gets a link of its own (`rightLink`): both halves of a pair split at one frame make two pairs. */
+function splitPieces(seq: Sequence, item: Item, at: number, rightId: string): [Item, Item] {
   const pieces = cutPieces(item, at, rightId)
   const left = withoutEdge(pieces[0], ['fadeOut', 'transition'])
   const right = withoutEdge(pieces[1], ['fadeIn'])
-  return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: `${right.link}@${at}` } : right]
+  return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: rightLink(seq, right.link, at) } : right]
+}
+
+/** `<link>@<at>`, or with `#2`, `#3`, ... after it: the first that no clip has that starts elsewhere. One that does start at
+ *  `at` is the partner's right piece, cut just before; one elsewhere is of an earlier cut at the same frame, moved since. */
+function rightLink(seq: Sequence, link: string, at: number): string {
+  const taken = new Set<string>()
+  for (const t of seq.tracks) for (const i of t.items) if (i.type === 'clip' && i.link !== undefined && i.start !== at) taken.add(i.link)
+  const first = `${link}@${at}`
+  let out = first
+  for (let n = 2; taken.has(out); n++) out = `${first}#${n}`
+  return out
 }
 
 /** A split leaves each fade, and the transition, with the piece whose edge it is on. */
@@ -894,7 +905,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         const id = `${rightId}-${c.id}`
         if (c.start < op.at && d.itemIdTaken(id)) fail('Invalid', `item id ${id} already exists, so linked copy ${c.id} cannot be split with ${item.id}`, id)
       }
-      const [left, right] = splitPieces(item, op.at, rightId)
+      const [left, right] = splitPieces(d.seq(op.sequence), item, op.at, rightId)
       replace(op.sequence, track, item, left)
       const r = validItem(inStep({ ...right, version: 1 }), rightId)
       note(op.sequence, rightId, null)
@@ -907,7 +918,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           continue
         }
         const id = `${rightId}-${c.id}`
-        const [cl, cr] = splitPieces(c, op.at, id)
+        const [cl, cr] = splitPieces(d.seq(op.sequence), c, op.at, id)
         replace(op.sequence, found.track, c, cl)
         const ri = validItem(inStep({ ...cr, linkedTo: rightId, version: 1 }), id)
         note(op.sequence, id, null)

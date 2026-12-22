@@ -20,6 +20,9 @@
 - **Captions make way.** They never hold a gap open: the time that goes is cut out of them, and one of which next to nothing is
   left goes. The answer's `captions` says which (`shortened`, `removed`): read those again, for a line can now be too short for
   its words. A caption track that is locked or has `ripple: false` stays as it is.
+- **A sound that begins before its picture** (or runs on after it) stays with it: cut out the clip before, and the next one comes
+  with its sound, as far as that has room. Where the sound begins 0.3 s early, 0.3 s of black can stay: `stopped` says so. Trim
+  the start of that sound, then `close_gap`.
 - **Read `stopped` and `note`.** Other items can hold a gap open (a title or a sound that runs across the cut): `stopped` names
   them all, their tracks and the seconds left. What is linked to the clip you cut should be cut in the same way. Trim or move the
   others if that is what the user would want, put `ripple: false` on tracks that run on over cuts, else tell them. `note` names locked

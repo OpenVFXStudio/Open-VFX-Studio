@@ -68,13 +68,14 @@ const places = (seq: Sequence): string => JSON.stringify([seq.tracks.map((x) => 
 
 /** What to do about a ripple (`plan`, made on `seq`) that tracks held up: turns Follow cuts off on all of them and takes the
  *  timeline to where the ripple would have left it with that, those tracks as they were before it, in one edit.
- *  Undefined when that would not close the gap either, as when a linked clip is in the way. */
+ *  Undefined when that would not close the gap either, as when a linked clip is in the way, or would leave a clip behind
+ *  what it belongs to. */
 function withoutTracks(seq: Sequence, plan: Plan, again: (seq: Sequence) => Plan): (() => void) | undefined {
   const tracks = plan.stopped?.held?.tracks ?? []
   if (!tracks.length) return undefined
   const off = after(seq, setTracks(seq.id, tracks, { ripple: false }))
   const all = off && again(off)
-  if (!all || all.stopped?.why === 'collision') return undefined
+  if (!all || all.stopped?.why === 'collision' || all.stopped?.why === 'drifted') return undefined
   return () => {
     const n = now()
     const [first, target] = [after(seq, plan.ops), after(off, all.ops)]
