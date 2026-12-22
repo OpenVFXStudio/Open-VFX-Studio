@@ -1,6 +1,6 @@
 // How a hand edit changes a keyframable number (stage 1 of Open-VFX-Studio-dev
-// specs/2026-12-17-effects-keyframes-speed-design.md). Pure: the Properties section and the timeline's volume slider share
-// it, so neither ever flattens keys. Frames are the item's own key time (a clip's source frames, a scene's frames).
+// specs/2026-12-17-effects-keyframes-speed-design.md). Pure: the Properties section goes through it, so an edit
+// never flattens keys. Frames are the item's own key time (a clip's source frames, a scene's frames).
 import { isKeyed, removeKeyAt, setKeyAt, valueAt, type Keyed } from '@ovs/project/keys'
 
 /** A new value at key frame `f`: a plain number stays plain; a keyed one gets (or moves) its key at `f`. */

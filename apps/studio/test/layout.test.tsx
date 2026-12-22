@@ -34,7 +34,7 @@ describe('studio layout', () => {
       return [...css.matchAll(re)].map((x) => x[1]).join(';')
     }
     expect(rule('.grid')).toMatch(/grid-template-areas:\s*'preview side'\s*'timeline side'/)
-    expect(rule('.grid')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) 260px/)
+    expect(rule('.grid')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) clamp\(160px, calc\(var\(--tl-share, 0\.4\) \* 100vh\), calc\(100% - 208px\)\)/)
     expect(rule('.panel.preview')).toMatch(/grid-area:\s*preview/)
     expect(rule('.side-column')).toMatch(/grid-area:\s*side/)
     expect(rule('.panel.timeline')).toMatch(/grid-area:\s*timeline/)
@@ -48,7 +48,7 @@ describe('studio layout', () => {
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     render(<Layout />)
     const grid = document.querySelector('main.grid')!
-    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-column', 'timeline-panel'])
+    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-column', 'timeline-split', 'timeline-panel'])
     expect(screen.getByTestId('side-panel').classList.contains('side')).toBe(true)
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
   })

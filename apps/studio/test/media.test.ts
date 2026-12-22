@@ -38,6 +38,12 @@ describe('addToTimelineOps', () => {
     expect(ops[1]).toMatchObject({ track: (ops[0] as { id: string }).id, item: { start: 100 } })
   })
 
+  it('puts nothing on a locked track: the next one of that kind, else a new one', () => {
+    const locked = (id: string) => ({ ...track(id, 'video'), locked: true })
+    expect(addToTimelineOps(seq([locked('v1'), track('v2', 'video')]), asset({}), 30)[0]).toMatchObject({ op: 'addItem', track: 'v2' })
+    expect(addToTimelineOps(seq([locked('v1')]), asset({}), 30, { at: 10, track: 'v1' })[0]).toMatchObject({ op: 'addTrack', name: 'V2' })
+  })
+
   it('makes a track when the sequence has none of that kind', () => {
     const ops = addToTimelineOps(seq([track('c', 'caption')]), asset({ kind: 'audio' }), 30)
     expect(ops[0]).toMatchObject({ op: 'addTrack', sequence: 'q', kind: 'audio', name: 'A1' })

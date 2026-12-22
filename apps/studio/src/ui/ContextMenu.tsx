@@ -8,7 +8,8 @@ import { useLeaving } from './Leave'
 
 /** `separatorBefore`: a line above it (the last group, e.g. Delete…); `heading`: a group's quiet name above it (Add
  *  effect's Built in, Kept…); `danger`: it deletes, so its words are red; `onContext`: the item has a menu of its own
- *  (a right-click on it, or Shift+F10 / the menu key while it has focus): this menu closes and that one opens. */
+ *  (a right-click on it, or Shift+F10 / the menu key while it has focus): this menu closes and that one opens;
+ *  `checked`: one of a set of choices, ticked when it is the one in use; `swatch`: a dot of this colour before it. */
 export type MenuItem = {
   id: string
   label: string
@@ -18,6 +19,8 @@ export type MenuItem = {
   heading?: string
   danger?: boolean
   onContext?: (at: MenuAt) => void
+  checked?: boolean
+  swatch?: string
 }
 /** A rectangle in viewport pixels. */
 export type Rect = { left: number; top: number; right: number; bottom: number }
@@ -39,6 +42,9 @@ export function menuAtAnchor(el: HTMLElement): MenuAt {
   const r = el.getBoundingClientRect()
   return { x: r.left, y: r.bottom + GAP, back: el, anchor: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
 }
+
+/** The items that can be used. */
+const ITEM = '[role^=menuitem]:not([aria-disabled=true])'
 
 /** The room kept between a menu and its button, and between a menu and the window's edges. */
 const GAP = 4
@@ -89,7 +95,7 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
     setPos(placeMenu(at, el.offsetWidth, el.scrollHeight, window.innerWidth || 0, window.innerHeight || 0))
   }, [at, count, note])
   useEffect(() => {
-    const first = ref.current?.querySelector<HTMLElement>('[role=menuitem]:not([aria-disabled=true])') ?? ref.current
+    const first = ref.current?.querySelector<HTMLElement>(ITEM) ?? ref.current
     first?.focus({ preventScroll: true })
   }, [])
   // The Leave wrapper's inert does not reach into a portal: the menu leaving is made inert itself, and stops closing
@@ -117,7 +123,7 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
   // Delete, S and Ctrl+Z must not act on the clip behind the menu).
   const onKey = (e: ReactKeyboardEvent) => {
     e.stopPropagation()
-    const list = [...(ref.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not([aria-disabled=true])') ?? [])]
+    const list = [...(ref.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])]
     const i = list.indexOf(document.activeElement as HTMLElement)
     if (e.key === 'Escape') close()
     else if (e.key === 'Tab') close()
@@ -156,7 +162,8 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
         <button
           key={it.id}
           type="button"
-          role="menuitem"
+          role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={it.checked}
           tabIndex={-1}
           className={it.danger ? 'menu-item danger' : 'menu-item'}
           aria-disabled={it.disabled || undefined}
@@ -187,6 +194,7 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
             it.run()
           }}
         >
+          {it.swatch && <span className="menu-swatch" aria-hidden="true" style={{ background: it.swatch }} />}
           <span className="menu-label">{it.label}</span>
         </button>,
       ])}

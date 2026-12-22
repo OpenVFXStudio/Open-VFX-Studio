@@ -1,7 +1,5 @@
 // Hand-edit logic for the timeline: pure op builders, drag locking and undo/redo. No DOM here.
-import { endTrimUpper, isKeyed, itemEnd, startTrimLower, type Actor, type Item, type Op, type Track } from '@ovs/project'
-import { itemKeyFrame } from '@ovs/project/resolve'
-import { editKeyed } from '../keyed'
+import { endTrimUpper, itemEnd, startTrimLower, type Actor, type Item, type Op, type Track } from '@ovs/project'
 import type { Api } from '../api'
 import { ApiError } from '../api'
 import type { HistoryEntry } from '../store'
@@ -79,19 +77,6 @@ export function splitOps(sequence: string, tracks: readonly Track[], selection: 
 /** Delete: remove every selected item. */
 export function deleteOps(sequence: string, tracks: readonly Track[], selection: readonly string[]): Op[] {
   return selectedItems(tracks, selection).map((it): Op => ({ op: 'deleteItem', sequence, item: it.id, expect: it.version }))
-}
-
-/**
- * Volume slider: only clips carry volumeDb. As in the Properties section, a keyed volume gets its key at the playhead (never
- * flattened); with the playhead off that clip there is no frame to key, so it is left alone.
- */
-export function volumeOps(sequence: string, tracks: readonly Track[], selection: readonly string[], volumeDb: number, playhead: number): Op[] {
-  return selectedItems(tracks, selection).flatMap((it): Op[] => {
-    if (it.type !== 'clip') return []
-    if (isKeyed(it.volumeDb) && (playhead < it.start || playhead >= itemEnd(it))) return []
-    const next = editKeyed(it.volumeDb, itemKeyFrame(it, playhead - it.start), volumeDb)
-    return [{ op: 'setItem', sequence, item: it.id, patch: { volumeDb: next }, expect: it.version }]
-  })
 }
 
 /** Locks one item for the length of a drag: acquired on start, renewed every 5 s, released once on end/cancel. */

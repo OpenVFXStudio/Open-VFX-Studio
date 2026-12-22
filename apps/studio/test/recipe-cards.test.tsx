@@ -194,8 +194,8 @@ describe('the recipe menu', () => {
 
   it('a timeline clip whose asset has a card opens the same menu', () => {
     render(<Timeline />)
-    // Clip A: track 1 (below the 22 px ruler), frames 0–300 at one frame a pixel.
-    fireEvent.contextMenu(screen.getByTestId('timeline-canvas'), { clientX: 50, clientY: 40 })
+    // Clip A: track 1, the lowest of three video rows (60 px) under the ruler and the captions; frames 0–300 at one frame a pixel.
+    fireEvent.contextMenu(screen.getByTestId('timeline-canvas'), { clientX: 50, clientY: 26 + 28 + 120 + 20 })
     const menu = screen.getByRole('menu')
     expect(within(menu).getByRole('menuitem', { name: /Make again/ }).getAttribute('aria-disabled')).not.toBe('true')
     expect(useStudio.getState().selection).toEqual(['clipA'])
@@ -452,7 +452,7 @@ describe('Show recipe', () => {
 describe('review fixes', () => {
   it('keys pressed in a clip menu stay in the menu: Delete, S and Ctrl+Z change nothing on the timeline', async () => {
     render(<Timeline />)
-    fireEvent.contextMenu(screen.getByTestId('timeline-canvas'), { clientX: 50, clientY: 40 })
+    fireEvent.contextMenu(screen.getByTestId('timeline-canvas'), { clientX: 50, clientY: 26 + 28 + 120 + 20 })
     const item = within(screen.getByRole('menu')).getAllByRole('menuitem')[0]!
     expect(document.activeElement).toBe(item)
     fireEvent.keyDown(item, { key: 'Delete' })

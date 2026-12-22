@@ -64,18 +64,45 @@
   --ok-line: rgba(95, 179, 138, 0.5);
   --shadow: rgba(0, 0, 0, 0.5);
   --backdrop: rgba(0, 0, 0, 0.45);
-  /* The timeline is glass (draw.ts reads these): see-through rows over the panel, a glass ruler and name tabs. */
-  --tl-bg: rgba(0, 0, 0, 0.14);
-  --tl-row-a: rgba(255, 255, 255, 0.045);
-  --tl-row-b: rgba(255, 255, 255, 0.02);
-  --tl-label-bg: rgba(20, 20, 22, 0.6);
-  --tl-ruler: rgba(255, 255, 255, 0.06);
-  /* The items keep their own colours in both themes, muted so the picture is the most saturated thing on screen. */
-  --tl-clip: #4c6e9e;
-  --tl-scene: #6f5fa8;
-  --tl-caption: #3f8770;
-  --tl-sequence: #9a7444;
-  --tl-blur: #5f6b78;
+  /* The timeline is flat and solid (draw.ts and the track headers read these): rows, ruler, headers. */
+  --tl-ground: #111213;
+  --tl-lane: #17181a;
+  --tl-lane-group: #1c1e20;
+  --tl-line: #26292c;
+  --tl-ruler: #1c1e20;
+  --tl-tick: #53585c;
+  --tl-ruler-ink: #a4a9aa;
+  --tl-header: #1f2124;
+  --tl-header-group: #26292c;
+  --tl-header-line: #111213;
+  --tl-header-ink: #dfe2e1;
+  --tl-header-ink-2: #a4a9aa;
+  --tl-header-ink-3: #8b9194;
+  --tl-header-hover: rgba(255, 255, 255, 0.08);
+  --tl-playhead: #ef5358;
+  --tl-selection: #ffffff;
+  --tl-selection-edge: rgba(0, 0, 0, 0.55);
+  --tl-hatch: rgba(255, 255, 255, 0.09);
+  --tl-key-edge: rgba(0, 0, 0, 0.6);
+  /* Each kind of item: the strip with its name (the same in both themes, light words read on it at 4.5:1), the body
+   * under it, its waveform. */
+  --tl-ink: #f4f6f5;
+  --tl-ink-dark: #101112;
+  --tl-clip: #3f6190;
+  --tl-clip-body: #2c425e;
+  --tl-clip-wave: #8fb4e0;
+  --tl-sound: #246557;
+  --tl-sound-body: #1a4a40;
+  --tl-sound-wave: #74c9ae;
+  --tl-scene: #6a5ba6;
+  --tl-scene-body: #463b70;
+  --tl-caption: #75632f;
+  --tl-caption-body: #4e4220;
+  --tl-sequence: #80552f;
+  --tl-sequence-body: #593b20;
+  --tl-blur: #566270;
+  --tl-blur-body: #3b444e;
+  --tl-own-wave: #dfe5e3;
   --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
   --tc: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
   font: var(--fs-ui)/1.45 var(--ui);
@@ -184,11 +211,34 @@
   --ok-line: rgba(46, 138, 94, 0.45);
   --shadow: rgba(0, 0, 0, 0.16);
   --backdrop: rgba(0, 0, 0, 0.3);
-  --tl-bg: rgba(255, 255, 255, 0.08);
-  --tl-row-a: rgba(255, 255, 255, 0.55);
-  --tl-row-b: rgba(255, 255, 255, 0.3);
-  --tl-label-bg: rgba(255, 255, 255, 0.8);
-  --tl-ruler: rgba(255, 255, 255, 0.55);
+  --tl-ground: #dfe2e4;
+  --tl-lane: #f3f4f5;
+  --tl-lane-group: #e9ebed;
+  --tl-line: #d8dcde;
+  --tl-ruler: #fafbfb;
+  --tl-tick: #a3a9ad;
+  --tl-ruler-ink: #565c60;
+  --tl-header: #fafbfb;
+  --tl-header-group: #eff1f2;
+  --tl-header-line: #d8dcde;
+  --tl-header-ink: #1f2224;
+  --tl-header-ink-2: #565c60;
+  --tl-header-ink-3: #6b7175;
+  --tl-header-hover: rgba(0, 0, 0, 0.07);
+  --tl-playhead: #d8353b;
+  --tl-selection: #16181a;
+  --tl-selection-edge: rgba(255, 255, 255, 0.75);
+  --tl-hatch: rgba(0, 0, 0, 0.1);
+  --tl-key-edge: rgba(0, 0, 0, 0.45);
+  --tl-clip-body: #c5d4e8;
+  --tl-clip-wave: #3f6190;
+  --tl-sound-body: #c2ded5;
+  --tl-sound-wave: #2a7a68;
+  --tl-scene-body: #d6d0ed;
+  --tl-caption-body: #e6dcbd;
+  --tl-sequence-body: #ecd8c3;
+  --tl-blur-body: #d3d9de;
+  --tl-own-wave: #2b3034;
   --skel: rgba(0, 0, 0, 0.055);
   --skel-hi: rgba(0, 0, 0, 0.018);
   --sweep-light: rgba(255, 255, 255, 0.65);
@@ -205,9 +255,6 @@
   --mat-studio: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(240, 246, 243, 0.24) 100%);
   --mat-bar: rgba(255, 255, 255, 0.32);
   --mat-panel: rgba(255, 255, 255, 0.58);
-  /* The selection popover over the timeline: a clear edge and soft depth on white. */
-  --pop-bg: rgba(255, 255, 255, 0.86);
-  --pop-shadow: 0 10px 28px -12px rgba(20, 45, 35, 0.35), 0 1px 3px rgba(20, 45, 35, 0.1), inset 0 0 0 1px rgba(0, 0, 0, 0.07), inset 0 1px 0 #ffffff;
 }
 :root[data-theme='light'] .preview-area {
   color-scheme: dark;
@@ -230,12 +277,6 @@
   --ok-line: rgba(95, 179, 138, 0.5);
   --shadow: rgba(0, 0, 0, 0.5);
   --backdrop: rgba(0, 0, 0, 0.45);
-  /* The timeline is glass (draw.ts reads these): see-through rows over the panel, a glass ruler and name tabs. */
-  --tl-bg: rgba(0, 0, 0, 0.14);
-  --tl-row-a: rgba(255, 255, 255, 0.045);
-  --tl-row-b: rgba(255, 255, 255, 0.02);
-  --tl-label-bg: rgba(20, 20, 22, 0.6);
-  --tl-ruler: rgba(255, 255, 255, 0.06);
   color: var(--ink);
   --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
   --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
@@ -511,7 +552,8 @@ textarea {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
-  grid-template-rows: minmax(0, 1fr) 260px;
+  /* The timeline's share of the window (Layout.tsx TimelineSplit); the preview always keeps 200px, and 8px between. */
+  grid-template-rows: minmax(0, 1fr) clamp(160px, calc(var(--tl-share, 0.4) * 100vh), calc(100% - 208px));
   grid-template-areas: 'preview side' 'timeline side';
 }
 .panel {
@@ -596,83 +638,301 @@ textarea {
   display: flex;
   flex-direction: column;
 }
+/* The timeline (Timeline.tsx): the track headers beside the canvas, the scroll bars along the bottom and the right. */
 .timeline-wrap {
   position: relative;
   flex: 1;
   min-height: 0;
   outline: none;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: var(--tl-headers) minmax(0, 1fr) var(--scrollbar);
+  grid-template-rows: minmax(0, 1fr) var(--scrollbar);
+  background: var(--tl-header);
+  --tl-headers: 188px;
 }
-/* The timeline's scroll bars, along the canvas's bottom and right edges: the app's own thin scrollbars over a spacer
- * as long as the content (scrollbars.ts), so a drag, a click on the track and the wheel all work. */
-.timeline-hscroll,
-.timeline-vscroll {
+.timeline-wrap:focus-visible::after {
+  content: '';
   position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 2px solid var(--brand);
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
+  pointer-events: none;
 }
+.tl-left {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--tl-header-line);
+}
+.tl-right {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--tl-ground);
+}
+.tl-right canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.tl-empty {
+  position: absolute;
+  inset: 26px 0 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: var(--tl-header-ink-2);
+  pointer-events: none;
+}
+/* The app's own thin scroll bars over a spacer as long as the content (scrollbars.ts), so a drag, a click on the track
+ * and the wheel all work. */
 .timeline-hscroll {
-  left: 0;
-  bottom: 0;
+  grid-area: 2 / 2;
   overflow-x: auto;
   overflow-y: hidden;
 }
 .timeline-vscroll {
+  position: absolute;
   right: 0;
+  width: var(--scrollbar);
   overflow-x: hidden;
   overflow-y: auto;
 }
-.selection-popover {
+/* The playhead over the canvas (Playhead.tsx). Its head may reach over the headers' edge, so it is whole at frame 0. */
+.tl-playhead {
   position: absolute;
-  right: 12px;
-  top: 28px;
-  font-size: var(--fs-small);
-}
-/* A track's off switch (eye or speaker), in front of its name pill on the canvas: a thin line icon, no fill, struck
-   through and dimmed when the track is off (DESIGN.md §4). */
-.track-switches {
-  position: absolute;
-  left: 0;
-  /* Above the time scroll bar. */
+  top: 0;
   bottom: var(--scrollbar);
-  width: 26px;
-  overflow: hidden;
+  left: var(--tl-headers);
+  z-index: 2;
+  width: var(--tl-line-w);
+  background: var(--tl-playhead);
   pointer-events: none;
 }
-.track-switch {
-  pointer-events: auto;
+.tl-playhead-head {
   position: absolute;
-  width: 16px;
-  height: 16px;
+  top: 9px;
+  left: calc(var(--tl-line-w) / 2 - 6.5px);
+  fill: var(--tl-playhead);
+}
+.tl-time {
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--tl-header-line);
+  font: 500 var(--fs-ui) var(--tc);
+  font-variant-numeric: tabular-nums;
+  color: var(--tl-header-ink);
+}
+/* The track headers (TrackHeaders.tsx): one per row of the canvas, at the same places. */
+.track-headers {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tl-ground);
+}
+.track-headers-in {
+  position: absolute;
+  inset: 0;
+  transform: translateY(var(--tl-scroll));
+}
+.track-header {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px 0 8px;
+  background: var(--tl-header);
+  border-bottom: 1px solid var(--tl-header-line);
+  color: var(--tl-header-ink);
+  outline: none;
+}
+.track-header:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+.track-header.group {
+  background: var(--tl-header-group);
+  padding-left: 0;
+}
+/* The tracks of an open group stand a little in, under a line that ties them to it. */
+.track-header.in-group {
+  padding-left: 16px;
+}
+.track-header.in-group::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 8px;
+  width: 1px;
+  background: var(--tl-tick);
+}
+.track-tag {
+  flex: none;
+  width: 24px;
+  border-radius: calc(var(--r-small) - 3px);
+  background: var(--tl-clip);
+  color: var(--tl-ink);
+  font-size: var(--fs-tiny);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+.track-header.audio .track-tag {
+  background: var(--tl-sound);
+}
+.track-header.caption .track-tag {
+  background: var(--tl-caption);
+}
+.track-header .track-tag.none {
+  width: 0;
+}
+.track-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  text-align: left;
+}
+.track-name.plain {
+  color: var(--tl-header-ink-2);
+}
+.track-header.off .track-name {
+  color: var(--tl-header-ink-3);
+}
+.track-header.off .track-tag {
+  opacity: 0.55;
+}
+.track-name-field {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--brand);
+  border-radius: calc(var(--r-small) - 2px);
+  background: var(--tl-ground);
+  color: var(--tl-header-ink);
+  font-size: var(--fs-small);
+  outline: none;
+}
+.track-switches {
+  flex: none;
+  display: flex;
+}
+.track-switch {
+  width: 20px;
+  height: 22px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-pill);
+  border-radius: calc(var(--r-small) - 2px);
   background: transparent;
   box-shadow: none;
-  color: var(--ink-2);
+  color: var(--tl-header-ink-2);
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 .track-switch:hover:not(:disabled) {
-  background: var(--btn-bg-hi);
-  color: var(--ink);
+  background: var(--tl-header-hover);
+  color: var(--tl-header-ink);
 }
-.track-switch.off {
-  color: var(--ink-3);
+/* Solo and lock are quiet until they are on, or the header is in use. */
+.track-switch.lock[aria-pressed='false'],
+.track-switch.solo[aria-pressed='false'] {
+  opacity: 0.45;
+}
+.track-header:hover .track-switch.lock[aria-pressed='false'],
+.track-header:hover .track-switch.solo[aria-pressed='false'],
+.track-switch.lock[aria-pressed='false']:focus-visible,
+.track-switch.solo[aria-pressed='false']:focus-visible {
+  opacity: 1;
+}
+.track-switch.solo[aria-pressed='true'],
+.track-switch.lock[aria-pressed='true'] {
+  color: var(--tally);
+}
+.track-switch.shown[aria-pressed='true'] {
+  color: var(--tl-header-ink-3);
+}
+.track-switch:focus-visible,
+.track-fold:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }
 .track-switch:disabled {
   cursor: default;
-  opacity: 0.6;
 }
-.track-switch svg {
-  width: 13px;
-  height: 13px;
+.track-switch svg,
+.track-fold svg {
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.selection-popover input {
-  vertical-align: middle;
+.track-fold {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tl-header-ink);
+  cursor: pointer;
+}
+.track-fold svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--tl-header-ink-2);
+  transition: transform var(--dur-fast) ease;
+}
+.track-fold[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+/* While a group is renamed only its arrow is left of the button. */
+.track-fold:has(+ .track-name-field) {
+  flex: none;
+}
+.track-count {
+  flex: none;
+  font-size: var(--fs-tiny);
+  color: var(--tl-header-ink-2);
+}
+/* A header's lower edge: drag it for the track's height. */
+.track-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  z-index: 1;
+  height: 6px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.track-edge:hover,
+.track-edge.dragging {
+  box-shadow: inset 0 -2px 0 var(--brand);
 }
 .toast {
   position: fixed;
@@ -2702,6 +2962,16 @@ button.primary:disabled {
 .side-split:focus-visible::after {
   background: var(--brand);
 }
+/* The same between the preview and the timeline: it lies in the grid's gap, over the timeline's top edge. */
+.side-split.timeline-split {
+  grid-area: timeline;
+  align-self: start;
+  z-index: 3;
+  margin-top: -8px;
+}
+.side-split.timeline-split.resizing::after {
+  opacity: 1;
+}
 .side-split[aria-disabled='true'] {
   cursor: default;
 }
@@ -3738,10 +4008,6 @@ button,
 .mask-badge {
   animation: ovs-fade var(--dur-fast) var(--ease-out);
 }
-.selection-popover {
-  animation: ovs-pop var(--dur-fast) var(--ease-out);
-  transform-origin: top right;
-}
 .store-confirm {
   animation: ovs-grow var(--dur-base) var(--ease-out);
   transform-origin: bottom right;
@@ -4658,6 +4924,11 @@ body,
   backdrop-filter: blur(30px) saturate(160%);
   box-shadow: var(--lg-depth), var(--panel-rim);
 }
+/* What work happens on is solid: glass only on what floats over it (spec 2026-12-22). */
+.panel.timeline {
+  background: var(--tl-header);
+  backdrop-filter: none;
+}
 .welcome {
   background: transparent;
 }
@@ -4955,18 +5226,6 @@ input[type='range'] {
   border-radius: var(--r-small);
 }
 
-/* The clip's volume (over the timeline) is the theme's glass, like a menu. */
-.selection-popover {
-  border: none;
-  border-radius: var(--r-pill);
-  padding: 6px 14px;
-  background: color-mix(in srgb, var(--g2) 80%, transparent);
-  backdrop-filter: blur(20px) saturate(160%);
-  box-shadow:
-    var(--lg-depth),
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
-}
 /* Dialogs and menus hold text: over a vivid picture they must stay readable, so the glass is thicker. */
 .dialog {
   background: color-mix(in srgb, var(--g2) 88%, transparent);
@@ -5021,24 +5280,6 @@ input[type='range']:focus-visible::-webkit-slider-thumb {
 input[type='range']:disabled {
   opacity: 0.5;
 }
-/* The clip's volume in light mode: a clear edge and depth, so it never melts into the white timeline. */
-:root[data-theme='light'] .selection-popover {
-  background: var(--pop-bg);
-  box-shadow:
-    var(--pop-shadow);
-}
-.selection-popover label {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.selection-popover input {
-  margin-left: 0;
-  width: 120px;
-}
-
 /* The floating agent (AgentDock.tsx, spec 2026-12-08): an orb at the bottom right, and the glass chat window it opens
  * above it. The orb is the logo; while the agent works it plays the logo loop in a tally ring; a dot marks a reply
  * that came while it was closed. */
@@ -6573,6 +6814,19 @@ html[data-view='recorder'] #root {
 .context-menu .menu-item[aria-disabled='true'] {
   color: var(--ink-3);
   cursor: default;
+}
+.context-menu .menu-item[aria-checked='true']::after {
+  content: '✓';
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--brand);
+}
+.menu-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 50%;
 }
 .menu-note {
   margin: 4px 0 0;

@@ -90,7 +90,7 @@ describe('the Properties section', () => {
     act(() => void vi.advanceTimersByTime(400))
     expect(within(card()).queryByTestId('prop-x-field')).toBeNull()
     // The gap above it cannot resize a shut card.
-    expect(screen.getByRole('separator').getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('separator', { name: 'Resize the Properties section' }).getAttribute('aria-disabled')).toBe('true')
     cleanup()
     render(<Layout />)
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
@@ -128,7 +128,7 @@ describe('the Properties section', () => {
     cleanup()
     render(<Layout />)
     // The user's own split wins over the first one.
-    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('55')
+    expect(screen.getByRole('separator', { name: 'Resize the Properties section' }).getAttribute('aria-valuenow')).toBe('55')
   })
 
   it('lays out as a column: the tabs card fills what the Properties card leaves, which grows and shrinks in place', async () => {

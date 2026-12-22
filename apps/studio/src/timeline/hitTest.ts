@@ -1,8 +1,9 @@
-// Timeline geometry shared by drawing and hit-testing. Pixel x maps linearly to frames; rows are fixed height.
+// Timeline geometry shared by drawing, hit-testing and the headers. Pixel x maps linearly to frames; y goes through the
+// rows (rows.ts), which start under the ruler.
 import { itemEnd, type Item, type Track } from '@ovs/project'
+import { rowAt, type Row } from './rows'
 
-export const RULER_H = 22
-export const TRACK_H = 56
+export const RULER_H = 26
 export const EDGE_PX = 6
 
 export interface View {
@@ -18,9 +19,31 @@ export const MIN_FRAMES_PER_PX = 1 / 8
 /** The widest zoom: an hour on the screen. */
 export const MAX_ZOOM_SEC_ON_SCREEN = 3600
 
-/** The view after a ctrl+wheel of `deltaY` at pixel `x`: the frame under the pointer stays where it is. */
-export function zoomView(v: View, deltaY: number, x: number, fps: number, widthPx: number): View {
-  const maxFpp = Math.max(1, (MAX_ZOOM_SEC_ON_SCREEN * fps) / widthPx)
+/** Room kept after the last item when the whole timeline is fitted, as a share of its length. */
+export const FIT_ROOM = 0.05
+/** What an empty timeline shows when fitted. */
+export const FIT_EMPTY_SEC = 10
+
+/** The last item's end (0 for an empty timeline). */
+export function contentEnd(tracks: readonly Track[]): number {
+  let end = 0
+  for (const t of tracks) {
+    const last = t.items[t.items.length - 1]
+    if (last) end = Math.max(end, itemEnd(last))
+  }
+  return end
+}
+
+/** The zoom at which the whole timeline shows, with a little room after its end. */
+export function fitFramesPerPx(tracks: readonly Track[], fps: number, widthPx: number): number {
+  const end = contentEnd(tracks)
+  return Math.max(MIN_FRAMES_PER_PX, (end > 0 ? end * (1 + FIT_ROOM) : FIT_EMPTY_SEC * fps) / Math.max(1, widthPx))
+}
+
+/** The view after a ctrl+wheel of `deltaY` at pixel `x`: the frame under the pointer stays where it is. `widest`: a
+ *  zoom that must stay reachable although it shows more than an hour (a long project, fitted). */
+export function zoomView(v: View, deltaY: number, x: number, fps: number, widthPx: number, widest = 0): View {
+  const maxFpp = Math.max(1, (MAX_ZOOM_SEC_ON_SCREEN * fps) / widthPx, widest)
   const framesPerPx = Math.min(maxFpp, Math.max(MIN_FRAMES_PER_PX, v.framesPerPx * Math.exp(deltaY * 0.002)))
   const anchor = v.startFrame + x * v.framesPerPx
   return { ...v, framesPerPx, startFrame: Math.max(0, anchor - x * framesPerPx) }
@@ -32,12 +55,21 @@ export interface Hit {
   zone: Zone
   track: Track
   trackIndex: number
+  /** It was hit on its closed group's row: it can be selected there, not edited. */
+  folded: boolean
 }
 
 export const xOf = (view: View, frame: number): number => (frame - view.startFrame) / view.framesPerPx
 export const frameAt = (view: View, x: number): number => view.startFrame + x * view.framesPerPx
-export const trackTop = (view: View, index: number): number => RULER_H + index * TRACK_H - view.scrollY
-export const trackIndexAt = (view: View, y: number): number => (y < RULER_H ? -1 : Math.floor((y - RULER_H + view.scrollY) / TRACK_H))
+/** Where a row's top is on the canvas. */
+export const rowY = (view: View, row: Row): number => RULER_H + row.top - view.scrollY
+/** The row at canvas pixel `y`: null on the ruler and below the last row. */
+export const rowAtY = (view: View, rows: readonly Row[], y: number): Row | null => (y < RULER_H ? null : rowAt(rows, y - RULER_H + view.scrollY))
+/** The track (its index) whose own row is at canvas pixel `y`; null on the ruler, a group's row or the divider. */
+export function trackAtY(view: View, rows: readonly Row[], y: number): number | null {
+  const row = rowAtY(view, rows, y)
+  return row?.kind === 'track' ? row.track : null
+}
 
 /**
  * Index range [lo, hi) of the items intersecting frames [from, to). Items within a track are sorted by start and do
@@ -61,8 +93,25 @@ export function visibleRange(items: readonly Item[], from: number, to: number): 
   return [lo, Math.max(lo, a)]
 }
 
-export function hitTest(view: View, tracks: readonly Track[], x: number, y: number): Hit | null {
-  const trackIndex = trackIndexAt(view, y)
+/** What is under a canvas pixel: the item and which part of it, or null. On a closed group's row the topmost item of
+ *  its tracks, always by its body. */
+export function hitTest(view: View, rows: readonly Row[], tracks: readonly Track[], x: number, y: number): Hit | null {
+  const row = rowAtY(view, rows, y)
+  if (row?.kind === 'track') return hitTrack(view, tracks, row.track, x, false)
+  if (row?.kind !== 'group' || row.open) return null
+  // The tracks draw one over another, those that are off underneath (draw.ts): the last one drawn is hit first.
+  const order = foldedOrder(tracks, row.tracks)
+  for (let k = order.length - 1; k >= 0; k--) {
+    const hit = hitTrack(view, tracks, order[k]!, x, true)
+    if (hit) return hit
+  }
+  return null
+}
+
+/** The order a closed group's tracks are drawn in on its one row: those that are off first, underneath. */
+export const foldedOrder = (tracks: readonly Track[], members: readonly number[]): number[] => [...members.filter((i) => tracks[i]!.muted), ...members.filter((i) => !tracks[i]!.muted)]
+
+function hitTrack(view: View, tracks: readonly Track[], trackIndex: number, x: number, folded: boolean): Hit | null {
   const track = tracks[trackIndex]
   if (!track) return null
   const f = frameAt(view, x)
@@ -73,8 +122,8 @@ export function hitTest(view: View, tracks: readonly Track[], x: number, y: numb
     const r = xOf(view, itemEnd(item))
     if (x < l || x > r) continue
     const edge = Math.min(EDGE_PX, (r - l) / 3)
-    const zone: Zone = x - l < edge ? 'startEdge' : r - x < edge ? 'endEdge' : 'body'
-    return { item, zone, track, trackIndex }
+    const zone: Zone = folded ? 'body' : x - l < edge ? 'startEdge' : r - x < edge ? 'endEdge' : 'body'
+    return { item, zone, track, trackIndex, folded }
   }
   return null
 }
