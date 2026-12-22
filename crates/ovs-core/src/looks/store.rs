@@ -250,14 +250,12 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(e.to_string())
 }
 
-/// Writes `l` as `dir/name` whole (a temporary file renamed over it).
+/// Writes `l` as `dir/name` whole.
 fn write_json(dir: &Path, name: &str, l: &Look) -> std::io::Result<()> {
-    let tmp = dir.join(format!(".{name}.tmp"));
-    std::fs::write(
-        &tmp,
+    ovs_disk::write_whole(
+        &dir.join(name),
         serde_json::to_vec_pretty(l).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(&tmp, dir.join(name))
+    )
 }
 
 /// Copies the draft's pictures into `dir` for version `v`; the look's references and preview, by file name. On an
@@ -271,9 +269,11 @@ fn copy_pictures(
     let mut copy = |p: &Picture, stem: &str| -> ApiResult<String> {
         let file = format!("v{v}-{stem}.{}", p.ext);
         let to = dir.join(&file);
-        std::fs::copy(&p.src, &to).map_err(|e| {
-            ApiError::internal(format!("could not copy {:?} into the look: {e}", p.src))
-        })?;
+        std::fs::copy(&p.src, &to)
+            .and_then(|_| ovs_disk::flush(&to))
+            .map_err(|e| {
+                ApiError::internal(format!("could not copy {:?} into the look: {e}", p.src))
+            })?;
         written.push(to);
         Ok(file)
     };
@@ -341,11 +341,14 @@ fn retired(root: &Path) -> Vec<String> {
 
 fn retire(root: &Path, id: &str) -> std::io::Result<()> {
     use std::io::Write;
+    let file = root.join(RETIRED);
+    // Flushed: below.
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(root.join(RETIRED))?;
-    writeln!(f, "{id}")
+        .open(&file)?;
+    writeln!(f, "{id}")?;
+    ovs_disk::sync(&f, &file)
 }
 
 /// Saves look `name` (trimmed) from `d`. A new name makes a new look (a free slug of the name); the name of a look
@@ -425,7 +428,7 @@ pub fn save(home: &Path, name: &str, d: Draft, overwrite: bool) -> ApiResult<Loo
             at,
         };
         write_json(&partial, RECORD, &l).map_err(internal)?;
-        std::fs::rename(&partial, root.join(&id)).map_err(internal)?;
+        ovs_disk::publish(&partial, &root.join(&id)).map_err(internal)?;
         Ok(l)
     })();
     if made.is_err() {
@@ -487,6 +490,7 @@ pub fn remove(home: &Path, id: &str) -> ApiResult<()> {
     let trash_root = root.join(PARTIAL);
     std::fs::create_dir_all(&trash_root).map_err(internal)?;
     let trash = trash_root.join(format!(".removing-{}", crate::jobs::random_uuid()));
+    // Not flushed: it is being removed.
     std::fs::rename(&dir, &trash).map_err(|e| {
         ApiError::new(
             StatusCode::CONFLICT,

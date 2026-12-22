@@ -36,5 +36,5 @@ pub use schema::{
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };
-pub use store::{LoadedProject, Store, StoreError};
+pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
 pub use timemap::{SpeedMap, TimeMap};

@@ -54,6 +54,19 @@ fn recovery_next(v: &Value) -> String {
             r["dir"].as_str().unwrap_or(""),
         ));
     }
+    for r in list("restored") {
+        out.push(format!(
+            "The project file {} was damaged (a power cut can do this) and was put back {}. The damaged file is kept as \
+             {}. Check the timeline (get_timeline) and tell the user.",
+            r["file"].as_str().unwrap_or(""),
+            if r["to"] == "lastSave" {
+                "from the project's history, with every edit in it"
+            } else {
+                "as it was when the project was last opened; later edits are lost"
+            },
+            r["kept"].as_str().unwrap_or(""),
+        ));
+    }
     if let Some(c) = list("crashes").first() {
         out.push(format!(
             "OVS crashed ({}). A crash report was saved on this computer: {}.",
@@ -4520,6 +4533,25 @@ mod tests {
              ask the user before you start it. OVS crashed (boom). A crash report was saved on this computer: \
              C:/home/crashes/x.json."
         );
+    }
+
+    #[test]
+    fn recovery_next_says_which_project_file_was_put_back_and_how_far() {
+        let v = json!({ "restored": [
+            { "file": "C:/p/sequences/q1.json", "kept": "C:/p/sequences/q1.json.damaged-1", "to": "lastSave" },
+            { "file": "C:/p/project.json", "kept": "k2", "to": "lastOpened" }
+        ] });
+        let said = recovery_next(&v);
+        assert!(
+            said.starts_with(
+                "The project file C:/p/sequences/q1.json was damaged (a power cut can do this) and was put back from \
+                 the project's history, with every edit in it. The damaged file is kept as \
+                 C:/p/sequences/q1.json.damaged-1. Check the timeline (get_timeline) and tell the user. "
+            ),
+            "{said}"
+        );
+        assert!(said.contains("project.json was damaged"), "{said}");
+        assert!(said.contains("later edits are lost"), "{said}");
     }
 
     #[test]

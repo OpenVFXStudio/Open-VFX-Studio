@@ -193,18 +193,10 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::internal(e.to_string())
 }
 
-/// Writes `bytes` as `dir/name` whole (a temporary file renamed over it).
-fn write_whole(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = dir.join(format!(".{name}.tmp"));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, dir.join(name))
-}
-
 fn write_json(dir: &Path, name: &str, t: &Technique) -> std::io::Result<()> {
-    write_whole(
-        dir,
-        name,
-        &serde_json::to_vec_pretty(t).map_err(std::io::Error::other)?,
+    ovs_disk::write_whole(
+        &dir.join(name),
+        serde_json::to_vec_pretty(t).map_err(std::io::Error::other)?,
     )
 }
 
@@ -212,12 +204,14 @@ fn write_json(dir: &Path, name: &str, t: &Technique) -> std::io::Result<()> {
 /// error, what was written is removed.
 fn write_files(dir: &Path, v: u32, d: &Draft) -> ApiResult<(String, Option<String>)> {
     let code = code_file(v);
-    write_whole(dir, &code, d.code.as_bytes()).map_err(internal)?;
+    ovs_disk::write_whole(&dir.join(&code), &d.code).map_err(internal)?;
     let preview = match &d.preview {
         None => None,
         Some(p) => {
             let file = format!("v{v}-preview.{}", p.ext);
-            if let Err(e) = std::fs::copy(&p.src, dir.join(&file)) {
+            let to = dir.join(&file);
+            if let Err(e) = std::fs::copy(&p.src, &to).and_then(|_| ovs_disk::flush(&to)) {
+                let _ = std::fs::remove_file(&to);
                 let _ = std::fs::remove_file(dir.join(&code));
                 return Err(ApiError::internal(format!(
                     "could not copy {:?} into the technique: {e}",
@@ -289,27 +283,24 @@ fn retired_names(root: &Path) -> serde_json::Map<String, serde_json::Value> {
 fn keep_name(root: &Path, id: &str, name: &str) {
     let mut names = retired_names(root);
     names.insert(id.to_string(), json!(name));
-    let tmp = root.join(format!(
-        "{RETIRED_NAMES}.{}.tmp",
-        crate::jobs::random_uuid()
-    ));
     let written = serde_json::to_vec_pretty(&names)
         .map_err(std::io::Error::other)
-        .and_then(|b| std::fs::write(&tmp, b))
-        .and_then(|()| std::fs::rename(&tmp, root.join(RETIRED_NAMES)));
+        .and_then(|b| ovs_disk::write_whole(&root.join(RETIRED_NAMES), b));
     if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
         eprintln!("warning: could not keep the removed technique {id}'s name: {e}");
     }
 }
 
 fn retire(root: &Path, id: &str) -> std::io::Result<()> {
     use std::io::Write;
+    let file = root.join(RETIRED);
+    // Flushed: below.
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(root.join(RETIRED))?;
-    writeln!(f, "{id}")
+        .open(&file)?;
+    writeln!(f, "{id}")?;
+    ovs_disk::sync(&f, &file)
 }
 
 /// 409 `TechniqueExists`: `other` already has that name.
@@ -398,7 +389,7 @@ pub fn save(home: &Path, name: &str, d: Draft, overwrite: bool) -> ApiResult<Tec
             at,
         };
         write_json(&partial, RECORD, &t).map_err(internal)?;
-        std::fs::rename(&partial, root.join(&id)).map_err(internal)?;
+        ovs_disk::publish(&partial, &root.join(&id)).map_err(internal)?;
         Ok(t)
     })();
     if made.is_err() {
@@ -461,6 +452,7 @@ pub fn remove(home: &Path, id: &str) -> ApiResult<()> {
     let trash_root = root.join(PARTIAL);
     std::fs::create_dir_all(&trash_root).map_err(internal)?;
     let trash = trash_root.join(format!(".removing-{}", crate::jobs::random_uuid()));
+    // Not flushed: it is being removed.
     std::fs::rename(&dir, &trash).map_err(|e| {
         ApiError::new(
             StatusCode::CONFLICT,

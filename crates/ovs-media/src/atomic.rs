@@ -107,7 +107,8 @@ fn temp_path(dest: &Path) -> PathBuf {
 }
 
 /// Runs `f` with a temp path beside `dest` (same extension, so ffmpeg infers the format);
-/// renames onto `dest` on success, removes the temp file on failure or cancellation. Generic over the error type so
+/// on success flushes it to the disk and renames it onto `dest` (so a power cut never leaves `dest` full of zeros:
+/// [`ovs_disk`]), removes the temp file on failure or cancellation. Generic over the error type so
 /// other crates (the scene renderer) can use it with their own errors.
 pub async fn with_temp_output<F, Fut, T, E>(dest: &Path, f: F) -> std::result::Result<T, E>
 where
@@ -118,7 +119,10 @@ where
     let tmp = temp_path(dest);
     let mut guard = TempGuard::new(tmp.clone());
     let made = f(tmp.clone()).await?;
-    tokio::fs::rename(&tmp, dest).await?;
+    let (from, to) = (tmp, dest.to_path_buf());
+    tokio::task::spawn_blocking(move || ovs_disk::publish(&from, &to))
+        .await
+        .map_err(std::io::Error::other)??;
     guard.armed = false;
     Ok(made)
 }
@@ -136,6 +140,22 @@ mod tests {
             "{n}"
         );
         assert_eq!(t.parent(), Some(Path::new("a/b")));
+    }
+
+    /// What an encode or a render wrote is on the disk before it gets its name; when it cannot be, there is no file.
+    #[tokio::test]
+    async fn an_output_is_flushed_before_it_gets_its_name() {
+        let dir = std::env::temp_dir().join(format!("ovs-output 출력 {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let w = ovs_disk::watch::Watch::below(&dir);
+        let (good, bad) = (dir.join("video.mp4"), dir.join("bad.mp4"));
+        let write = |tmp: PathBuf| async move { std::fs::write(tmp, "film") };
+        with_temp_output(&good, write).await.unwrap();
+        assert!(w.flushed_then_renamed(&good), "{:?}", w.steps());
+        w.fail_flushes(|_| true);
+        assert!(with_temp_output(&bad, write).await.is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A file in the folder is still held when the folder is dropped (as a killed ffmpeg holds its output for a

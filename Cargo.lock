@@ -1984,6 +1984,7 @@ dependencies = [
  "fastrand",
  "filedescriptor",
  "ovs-core",
+ "ovs-disk",
  "ovs-mcp",
  "ovs-media",
  "rmcp",
@@ -2008,6 +2009,7 @@ dependencies = [
  "indexmap 2.14.2",
  "keyring",
  "lzma-rust2",
+ "ovs-disk",
  "ovs-media",
  "ovs-project",
  "ovs-render",
@@ -2027,6 +2029,10 @@ dependencies = [
  "which",
  "zip",
 ]
+
+[[package]]
+name = "ovs-disk"
+version = "0.1.9"
 
 [[package]]
 name = "ovs-mcp"
@@ -2054,6 +2060,7 @@ name = "ovs-media"
 version = "0.1.9"
 dependencies = [
  "fastrand",
+ "ovs-disk",
  "serde",
  "serde_json",
  "sysinfo",
@@ -2068,6 +2075,7 @@ version = "0.1.9"
 dependencies = [
  "fastrand",
  "indexmap 2.14.2",
+ "ovs-disk",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

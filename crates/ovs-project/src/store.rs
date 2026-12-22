@@ -1,21 +1,25 @@
 //! Project folder persistence: port of `packages/project/src/store.ts`. Blocking file IO (the server calls it
 //! from `spawn_blocking`).
 //!
-//! Layout: project.json, sequences/<id>.json, assets/, scenes/, history/history.jsonl, cache/. Every JSON file is
-//! written to a temp file first and then renamed over the target, so a crash leaves the old file.
+//! Layout: project.json, sequences/<id>.json, assets/, scenes/, history/history.jsonl, history/base.json, cache/. Every
+//! JSON file is written to a temp file, flushed to the disk and then renamed over the target, so a crash or a power cut
+//! leaves the old file; a history line is flushed before the save counts as done.
+//!
+//! `history/base.json` is the project as it was last opened, with the number of history entries it already holds. A
+//! project or sequence file that a power cut left empty or full of zeros is put back from it by applying the entries
+//! recorded since ([`Store::open`]); the damaged file stays beside it as `<name>.damaged-<time>`.
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use indexmap::IndexMap;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::error::SchemaError;
 use crate::history::{History, HistoryJson, HistoryRecord};
-use crate::ops::State;
-use crate::schema::{CreateProjectOpts, Project, Sequence, create_project, parse_json};
+use crate::ops::{ApplyOpts, State, apply_json};
+use crate::schema::{CreateProjectOpts, Project, Schema, Sequence, create_project, parse_json};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -28,6 +32,16 @@ pub enum StoreError {
     /// A history.jsonl line is not valid JSON (and is not the torn last line), or is not a valid record.
     #[error("history.jsonl line {line} is corrupt: {message}")]
     CorruptHistory { line: usize, message: String },
+    /// A project or sequence file holds nothing (as a power cut leaves it), and the history could not put it back.
+    #[error(
+        "{path} is damaged: {what}. A power cut can do this. The project's history could not put it back ({why}), so \
+         the file was left as it is."
+    )]
+    Damaged {
+        path: PathBuf,
+        what: &'static str,
+        why: String,
+    },
 }
 
 type R<T> = Result<T, StoreError>;
@@ -44,6 +58,45 @@ fn io_err(path: &Path) -> impl FnOnce(io::Error) -> StoreError + '_ {
 pub struct LoadedProject {
     pub state: State,
     pub history: History,
+    /// The damaged files [`Store::open`] put back.
+    pub restored: Vec<Restored>,
+}
+
+/// A damaged file that was put back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Restored {
+    pub file: PathBuf,
+    /// The damaged file, kept beside it.
+    pub kept: PathBuf,
+    pub to: RestoredTo,
+}
+
+/// How far a damaged file was put back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RestoredTo {
+    /// To the last edit in the history.
+    LastSave,
+    /// The history since the project was last opened was lost too: to what it was then.
+    LastOpened,
+}
+
+/// What a file that is not whole JSON holds instead, when nobody could have written it so: nothing, zeros, or a part.
+fn damage(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.trim_ascii().is_empty() {
+        return Some("it is empty");
+    }
+    if bytes.iter().all(|b| *b == 0) {
+        return Some("it holds only zeros");
+    }
+    if bytes.contains(&0) {
+        return Some("a part of it is zeros");
+    }
+    let text = String::from_utf8_lossy(bytes);
+    serde_json::from_str::<serde::de::IgnoredAny>(text.trim_start_matches('\u{feff}'))
+        .is_err_and(|e| e.is_eof())
+        .then_some("its end is missing")
 }
 
 /// Fault injection for tests (the TS `__testHooks`).
@@ -63,8 +116,6 @@ pub struct Store {
     pub hooks: TestHooks,
 }
 
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
 impl Store {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Store {
@@ -83,6 +134,9 @@ impl Store {
     fn history_log(&self) -> PathBuf {
         self.dir.join("history").join("history.jsonl")
     }
+    fn base_file(&self) -> PathBuf {
+        self.dir.join("history").join("base.json")
+    }
     fn legacy_history(&self) -> PathBuf {
         self.dir.join("history").join("history.json")
     }
@@ -93,21 +147,11 @@ impl Store {
     }
 
     fn write_text_atomic(&self, file: &Path, text: &[u8]) -> R<()> {
-        let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let mut name = file.as_os_str().to_owned();
-        name.push(format!(".{}.{n}.tmp", std::process::id()));
-        let tmp = PathBuf::from(name);
-        fs::write(&tmp, text).map_err(io_err(&tmp))?;
-        let res = match &self.hooks.before_rename {
+        ovs_disk::write_whole_then(file, text, || match &self.hooks.before_rename {
             Some(hook) => hook(file),
             None => Ok(()),
-        }
-        .and_then(|()| fs::rename(&tmp, file));
-        if let Err(e) = res {
-            let _ = fs::remove_file(&tmp);
-            return Err(io_err(file)(e));
-        }
-        Ok(())
+        })
+        .map_err(io_err(file))
     }
 
     fn write_json_atomic<T: Serialize>(&self, file: &Path, data: &T) -> R<()> {
@@ -131,30 +175,167 @@ impl Store {
     fn read_json(path: &Path) -> R<Value> {
         let bytes = fs::read(path).map_err(io_err(path))?;
         let text = String::from_utf8_lossy(&bytes);
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| StoreError::Json {
-            path: path.to_path_buf(),
-            message: e.to_string(),
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
+            match damage(&bytes) {
+                Some(what) => StoreError::Damaged {
+                    path: path.to_path_buf(),
+                    what,
+                    why: String::new(),
+                },
+                None => StoreError::Json {
+                    path: path.to_path_buf(),
+                    message: e.to_string(),
+                },
+            }
         })
+    }
+
+    fn read<T: Schema>(path: &Path) -> R<T> {
+        parse_json(Self::read_json(path)?).map_err(|source| StoreError::Schema {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
+    /// Opens the project: [`load`](Self::load), with damaged files put back from the history when that can be done,
+    /// and the project as it is now kept as the base for the next time.
+    pub fn open(&self) -> R<LoadedProject> {
+        let loaded = match self.load() {
+            Err(StoreError::Damaged { path, what, .. }) => {
+                let restored =
+                    self.restore()
+                        .map_err(|why| StoreError::Damaged { path, what, why })?;
+                LoadedProject {
+                    restored,
+                    ..self.load()?
+                }
+            }
+            other => other?,
+        };
+        if let Err(e) = self.keep_base(&loaded) {
+            eprintln!("warning: could not keep the project's base: {e}");
+        }
+        Ok(loaded)
+    }
+
+    /// Puts every damaged project and sequence file back; on an error (why it cannot be done) nothing was changed.
+    fn restore(&self) -> Result<Vec<Restored>, String> {
+        let history = self.load_history().map_err(|e| e.to_string())?;
+        let (state, to) = self.replay(&history)?;
+        let pj = self.dir.join("project.json");
+        let mut bad: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        let pretty = |v: Result<Vec<u8>, serde_json::Error>| v.map_err(|e| e.to_string());
+        let project = match Self::read::<Project>(&pj) {
+            Ok(p) => p,
+            Err(StoreError::Damaged { .. }) => {
+                let p = saved_project(&state);
+                bad.push((pj, pretty(serde_json::to_vec_pretty(&p))?));
+                p
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        for id in &project.sequence_ids {
+            let f = self.seq_file(id);
+            match Self::read::<Sequence>(&f) {
+                Ok(_) => {}
+                Err(StoreError::Damaged { .. }) => {
+                    let q = state
+                        .sequences
+                        .get(id)
+                        .ok_or_else(|| format!("it does not hold the sequence {id}"))?;
+                    bad.push((f, pretty(serde_json::to_vec_pretty(q))?));
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        // Every damaged file is kept before any is replaced.
+        let stamp: String = crate::history::now_iso()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        let mut restored = Vec::new();
+        for (file, _) in &bad {
+            let mut kept = file.as_os_str().to_owned();
+            kept.push(format!(".damaged-{stamp}"));
+            let kept = PathBuf::from(kept);
+            fs::copy(file, &kept)
+                .and_then(|_| ovs_disk::flush(&kept))
+                .map_err(|e| format!("the damaged file could not be kept: {e}"))?;
+            restored.push(Restored {
+                file: file.clone(),
+                kept,
+                to,
+            });
+        }
+        for (file, text) in &bad {
+            self.write_text_atomic(file, text)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(restored)
+    }
+
+    /// The project from its base and the history entries recorded since.
+    fn replay(&self, history: &History) -> Result<(State, RestoredTo), String> {
+        let file = self.base_file();
+        let base = Self::read_json(&file).map_err(|e| match e {
+            StoreError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => {
+                "it was last opened by an older OVS, which kept no copy to start from".into()
+            }
+            e => e.to_string(),
+        })?;
+        let project: Project = parse_json(base["project"].clone()).map_err(|e| e.to_string())?;
+        let sequences = base["sequences"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|q| parse_json::<Sequence>(q.clone()).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut state = State::new(project, sequences);
+        let entries = history.entries();
+        let held = base["entries"].as_u64().unwrap_or(0) as usize;
+        let last = held.checked_sub(1).and_then(|i| entries.get(i));
+        // A history that no longer reaches the base lost its end: nothing to apply, and it says so.
+        if held > 0 && last.map(|e| e.id.as_str()) != base["lastEntry"].as_str() {
+            return Ok((state, RestoredTo::LastOpened));
+        }
+        // An all-new history that is empty although the files are damaged cannot tell whether edits were lost.
+        if entries.is_empty() {
+            return Ok((state, RestoredTo::LastOpened));
+        }
+        for e in &entries[held..] {
+            apply_json(&mut state, &e.actor, &e.ops, ApplyOpts::default())
+                .map_err(|x| format!("its step \"{}\" does not apply: {x}", e.description))?;
+        }
+        Ok((state, RestoredTo::LastSave))
+    }
+
+    /// Keeps the project as it is now as the base ([`replay`](Self::replay)); nothing is written when it is the same.
+    fn keep_base(&self, l: &LoadedProject) -> R<()> {
+        let file = self.base_file();
+        let entries = l.history.entries();
+        let base = json!({
+            "entries": entries.len(),
+            "lastEntry": entries.last().map(|e| &e.id),
+            "project": saved_project(&l.state),
+            "sequences": l.state.sequences.values().collect::<Vec<_>>(),
+        });
+        let text = serde_json::to_vec(&base).map_err(|e| StoreError::Json {
+            path: file.clone(),
+            message: e.to_string(),
+        })?;
+        if fs::read(&file).is_ok_and(|old| old == text) {
+            return Ok(());
+        }
+        self.write_text_atomic(&file, &text)
     }
 
     /// Loads project.json, its sequences and the history. `missing` is derived from whether each asset file
     /// exists (asset paths are absolute or relative to the project folder).
     pub fn load(&self) -> R<LoadedProject> {
-        let pj = self.dir.join("project.json");
-        let mut project: Project =
-            parse_json(Self::read_json(&pj)?).map_err(|source| StoreError::Schema {
-                path: pj.clone(),
-                source,
-            })?;
+        let mut project: Project = Self::read(&self.dir.join("project.json"))?;
         let mut sequences: Vec<Sequence> = Vec::with_capacity(project.sequence_ids.len());
         for id in &project.sequence_ids {
-            let f = self.seq_file(id);
-            let seq: Sequence =
-                parse_json(Self::read_json(&f)?).map_err(|source| StoreError::Schema {
-                    path: f.clone(),
-                    source,
-                })?;
-            sequences.push(seq);
+            sequences.push(Self::read(&self.seq_file(id))?);
         }
         for a in project.assets.values_mut() {
             a.missing = if self.dir.join(&a.path).exists() {
@@ -174,6 +355,7 @@ impl Store {
                 sequences: map,
             },
             history: self.load_history()?,
+            restored: Vec::new(),
         })
     }
 
@@ -237,6 +419,7 @@ impl Store {
         if let Some(offset) = torn_at {
             truncate(&file, offset as u64)?;
         } else if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+            // Flushed: with the next line, and without it this newline is only added again.
             let mut f = OpenOptions::new()
                 .append(true)
                 .open(&file)
@@ -284,13 +467,7 @@ impl Store {
                 self.write_json_atomic(&self.seq_file(id), seq)?;
             }
         }
-        // `missing` is derived at load time, never persisted; the schema version follows what the sequences use.
-        let mut project = state.project.clone();
-        for a in project.assets.values_mut() {
-            a.missing = None;
-        }
-        project.schema = crate::schema::schema_version(state.sequences.values());
-        self.write_json_atomic(&self.dir.join("project.json"), &project)?;
+        self.write_json_atomic(&self.dir.join("project.json"), &saved_project(state))?;
         for id in &dirty {
             if !state.sequences.contains_key(*id) {
                 let f = self.seq_file(id);
@@ -310,8 +487,8 @@ impl Store {
         self.write_text_atomic(&self.history_log(), &text)
     }
 
-    /// Appends history changes ([`History::drain`]) to the log: cost proportional to the change. If the write
-    /// fails part way, the file is cut back to its previous length so no torn line is left behind.
+    /// Appends history changes ([`History::drain`]) to the log, on the disk when it returns: cost proportional to the
+    /// change. If the write fails part way, the file is cut back to its previous length so no torn line is left behind.
     pub fn append_history(&self, records: &[HistoryRecord]) -> R<()> {
         if records.is_empty() {
             return Ok(());
@@ -331,7 +508,7 @@ impl Store {
             Some(n) => f
                 .write_all(&text[..n.min(text.len())])
                 .and_then(|()| Err(io::Error::other("injected append failure"))),
-            None => f.write_all(&text).and_then(|()| f.flush()),
+            None => f.write_all(&text).and_then(|()| ovs_disk::sync(&f, &file)),
         };
         if let Err(e) = res {
             // Best effort: if even the truncate fails, load() cuts the torn line off next time.
@@ -340,6 +517,17 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// `project.json` of a state: `missing` is derived at load time, never persisted; the schema version follows what the
+/// sequences use.
+fn saved_project(state: &State) -> Project {
+    let mut project = state.project.clone();
+    for a in project.assets.values_mut() {
+        a.missing = None;
+    }
+    project.schema = crate::schema::schema_version(state.sequences.values());
+    project
 }
 
 fn jsonl(records: &[HistoryRecord], path: &Path) -> R<Vec<u8>> {

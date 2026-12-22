@@ -648,6 +648,7 @@ impl Drop for Scrap {
         let aside = p
             .parent()
             .map(|d| d.join(format!(".scrap-{}", crate::jobs::random_uuid())));
+        // Not flushed: it is being removed.
         let p = match aside {
             Some(a) if std::fs::rename(&p, &a).is_ok() => a,
             _ => p,
@@ -783,17 +784,15 @@ async fn install_into(
 /// so a crash never leaves an add-on's files without its record.
 fn publish(partial: &Path, done: &Path, a: &Addon) -> std::io::Result<()> {
     write_record(partial, a)?;
-    std::fs::rename(partial, done)
+    ovs_disk::publish(partial, done)
 }
 
-/// Writes `addon.json` whole (a temporary file renamed over it).
+/// Writes `addon.json` whole.
 fn write_record(dir: &Path, a: &Addon) -> std::io::Result<()> {
-    let tmp = dir.join("addon.json.tmp");
-    std::fs::write(
-        &tmp,
+    ovs_disk::write_whole(
+        &dir.join("addon.json"),
         serde_json::to_vec_pretty(a).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(&tmp, dir.join("addon.json"))
+    )
 }
 
 /// Every file under `dir`, relative with `/`; a link anywhere is an error (nothing is followed out of the folder).
@@ -940,6 +939,7 @@ async fn save_preview(m: &Models, repo: &str, dir: &Path) -> Option<String> {
         _ => return None,
     };
     let name = format!("preview.{ext}");
+    // Flushed: with its folder, as it is published.
     std::fs::write(dir.join(&name), bytes).ok()?;
     Some(name)
 }
@@ -1174,6 +1174,7 @@ pub fn remove_addon(m: &Models, id: &str) -> ApiResult<()> {
     let trash_root = m.paths.addons().join(PARTIAL);
     std::fs::create_dir_all(&trash_root).map_err(|e| ApiError::internal(e.to_string()))?;
     let trash = trash_root.join(format!(".removing-{}", crate::jobs::random_uuid()));
+    // Not flushed: it is being removed.
     std::fs::rename(&dir, &trash).map_err(|e| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -1277,7 +1278,8 @@ mod tests {
         let kept: Addon =
             serde_json::from_slice(&std::fs::read(done.join("addon.json")).unwrap()).unwrap();
         assert_eq!(kept, sample("x"));
-        assert!(!done.join("addon.json.tmp").exists());
+        let mut left = std::fs::read_dir(&done).unwrap().flatten();
+        assert!(!left.any(|e| e.path().extension().is_some_and(|x| x == "tmp")));
 
         // The move fails (a folder with files is in the way): the record was already beside the files.
         let partial = partial_with_files(&root.0, "y");

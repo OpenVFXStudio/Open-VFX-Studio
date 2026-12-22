@@ -308,6 +308,7 @@ fn io(what: String, e: std::io::Error) -> ApiError {
 /// folder, a rename once `dst` is seen not to be there (the callers hold [`USE_LOCK`] or the kept store's lock).
 fn put_in_place(tmp: &Path, single: bool, dst: &Path) -> ApiResult<()> {
     let taken = || ApiError::invalid(format!("{dst:?} is there already; nothing was replaced"));
+    ovs_disk::flush(tmp).map_err(|e| io("cannot write the copy to the disk".into(), e))?;
     if single {
         match std::fs::hard_link(tmp, dst) {
             Ok(()) => {
@@ -321,7 +322,7 @@ fn put_in_place(tmp: &Path, single: bool, dst: &Path) -> ApiResult<()> {
     if std::fs::symlink_metadata(dst).is_ok() {
         return Err(taken());
     }
-    std::fs::rename(tmp, dst).map_err(|e| io("cannot put the copy in place".into(), e))
+    ovs_disk::publish(tmp, dst).map_err(|e| io("cannot put the copy in place".into(), e))
 }
 
 /// Copies the file or folder `src` to `dst` (which is not there, and is never replaced): into a temporary name beside
@@ -398,7 +399,7 @@ pub fn write_page(project: &Path, file: &str, effect: &str, text: &str) -> ApiRe
             if single { "folder" } else { "file" }
         )));
     }
-    crate::routes::write_whole(&project.join(file), text.as_bytes())
+    ovs_disk::write_whole(&project.join(file), text)
         .map_err(|e| io(format!("cannot write {file}"), e))
 }
 

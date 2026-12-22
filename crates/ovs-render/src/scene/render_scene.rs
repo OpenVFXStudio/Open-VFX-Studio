@@ -500,7 +500,11 @@ async fn deliver(cached: &Path, out_file: Option<&Path>) -> Result<PathBuf, Rend
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         tokio::fs::create_dir_all(parent).await?;
     }
-    tokio::fs::copy(cached, out).await?;
+    with_temp_output(out, |tmp| async move {
+        tokio::fs::copy(cached, tmp).await?;
+        Ok::<_, RenderError>(())
+    })
+    .await?;
     Ok(out.to_path_buf())
 }
 

@@ -72,6 +72,21 @@ describe('RecoveryNotice', () => {
     expect(n.textContent).toContain('“Tighten the intro” was interrupted after 2 steps')
   })
 
+  it('says which project file was damaged and put back, how far, and lets go of it once read', async () => {
+    const kept = 'C:\\p\\sequences\\q1.json.damaged-1'
+    recovery = { crashes: [crash], renders: [], runs: [], restored: [{ file: 'C:\\p\\sequences\\q1.json', kept, to: 'lastSave' }, { file: 'C:\\p\\project.json', kept: 'k2', to: 'lastOpened' }] }
+    render(<RecoveryNotice />)
+    const n = await opened()
+    expect(n.querySelector('.notice-text')?.textContent).toBe('A damaged project file was put back.')
+    const rows = within(n).getAllByRole('listitem').map((x) => x.textContent)
+    expect(rows[0]).toContain('q1.json was damaged')
+    expect(rows[0]).toContain('every edit in the history')
+    expect(rows[1]).toContain('project.json was damaged')
+    expect(rows[1]).toContain('later edits are lost')
+    fireEvent.click(within(n).getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(posts()).toContain('/api/recovery/restored/seen'))
+  })
+
   it('resumes a render and shows Jobs', async () => {
     recovery = { crashes: [], renders: [renderEntry], runs: [] }
     render(<RecoveryNotice />)

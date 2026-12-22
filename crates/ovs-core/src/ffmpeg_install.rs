@@ -126,6 +126,7 @@ pub async fn ensure_ffmpeg_with_progress(
     unpack_as(&runtime, &dist.archive, bytes, &dist.dir, "ffmpeg")
         .await
         .map_err(|e| ApiError::internal(format!("Could not unpack ffmpeg: {e}")))?;
+    // Not flushed: read back wrong, ffmpeg is only installed again.
     tokio::fs::write(&marker, FFMPEG_BUILD)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;

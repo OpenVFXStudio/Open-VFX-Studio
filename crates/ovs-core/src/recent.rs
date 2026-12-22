@@ -56,7 +56,6 @@ pub fn remember(home: &Path, dir: &Path, name: &str) {
     );
     list.truncate(MAX_RECENT);
     if let Ok(text) = serde_json::to_string_pretty(&list) {
-        let _ = std::fs::create_dir_all(home);
-        let _ = std::fs::write(recent_file(home), text);
+        let _ = ovs_disk::write_whole(&recent_file(home), text);
     }
 }
