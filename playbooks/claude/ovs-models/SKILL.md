@@ -14,7 +14,9 @@ downloads. Music, voice and other kinds that are not image or video go through `
 ## The six steps
 
 1. **Ask.** Take the repository the user names (`org/name`). For a goal rather than a name, search with
-   `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`), pick two or three candidates (downloads,
+   `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`). When OVS's model collection has one for it
+   (`source: "verified"`), its connection is ready and picked for this PC's card: `install_model(id)`, no wiring; if it says
+   it was not tried on this kind of PC yet, tell the user. Write a connection only when none there fits. Else pick two or three candidates (downloads,
    licence, size) and say why.
 2. **Look before downloading.** `inspect_model(repo)` reads metadata only, no weights: `connect`, `why`, `task`,
    `versions`, `best`, `license`, `commercial`, `gated`. It has already found the repository's smaller versions on
