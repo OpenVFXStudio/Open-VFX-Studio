@@ -43,11 +43,8 @@ export function effectWords(card: Effect, lang: Lang): EffectWords {
 }
 type Own = { title: string; about: string; labels: Record<string, string> }
 
-/** The line under a model: a recipe's own Korean, ours by the recipe's id, English. */
-export function modelSummary(c: { id: string; summary: string; summaryKo?: string }, lang: Lang): string {
-  const [en, ours] = [MESSAGES.en.own.models, MESSAGES[lang].own.models].map((t) => at<string>(t, c.id))
-  return pageSays({ ko: { about: c.summaryKo } }, lang).about || same(c.summary, en, ours) || c.summary
-}
+/** The line under a model: a recipe has it in English and Korean (the core's search reads both), nothing else. */
+export const modelSummary = (c: { summary: string; summaryKo?: string }, lang: Lang): string => pageSays({ ko: { about: c.summaryKo } }, lang).about || c.summary
 
 type Text = SaidBy & { title: string; props: Record<string, unknown> }
 type OwnText = { title: string; fields: Record<string, string>; props: Record<string, string> }

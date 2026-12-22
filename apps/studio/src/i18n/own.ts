@@ -1,6 +1,6 @@
-// The words of OVS's own effect pages (playbooks/effects), text templates (playbooks/scenes/text-*) and models (recipes/),
-// by their file's name. The English is a copy of what those say (test/own-words.test.ts compares them); cardWords.ts looks
-// here for the other languages. OVS's own transitions are in cuts.ts.
+// The words of OVS's own effect pages (playbooks/effects) and text templates (playbooks/scenes/text-*), by their file's
+// name. The English is a copy of what their first lines say (test/own-words.test.ts compares them); cardWords.ts looks here
+// for the other languages. OVS's own transitions are in cuts.ts.
 export const ownEn = {
   effects: {
     'chromatic-aberration': {
@@ -64,18 +64,6 @@ export const ownEn = {
       props: { where: 'Seoul, Korea', when: '7:40 AM' },
     },
   },
-  /** The line under each of OVS's own models (recipes/<id>/recipe.json, `summary`). */
-  models: {
-    'big-lama': 'Paints an object out of a video. Frame by frame: busy backgrounds may flicker. Weights: TorchScript port of advimman/lama.',
-    birefnet: 'Cuts out people and the main subject, hair included. Runs its own code from the download (reviewed by OVS, pinned).',
-    'depth-anything-v2-small': 'Makes a depth picture from an image or video. Near is bright. For a depth ControlNet, or to find surface directions (normals).',
-    dwpose: 'Finds people and their body, hand and face points. For a finer pose guide. Non-commercial: its training data (COCO-WholeBody) is CC BY-NC.',
-    'grounding-dino-tiny': 'Finds things by words, like "trash can". Gives their boxes, so a click is not needed to pick them.',
-    'sam2-hiera-large': 'Picks an object by a click and follows it. A box works too. The mask is for cut-outs, titles behind people and object removal.',
-    vitpose: 'Finds people and their body joints. 17 points, to guide a ControlNet with their pose.',
-    'whisper-turbo': 'Captions from speech, timed to each word. About 100 languages, Korean and English included.',
-    'z-image-turbo': 'Images in a few seconds, with readable lettering. Photoreal or illustrated; letters in English and Chinese.',
-  },
 }
 
 export const ownKo: typeof ownEn = {
@@ -138,16 +126,5 @@ export const ownKo: typeof ownEn = {
       fields: { where: '장소', when: '시간', pin: '핀' },
       props: { where: '서울 성수동', when: '오전 7시 40분' },
     },
-  },
-  models: {
-    'big-lama': '영상에서 물체를 지워요. 프레임마다 따로 칠해서 복잡한 배경은 깜빡일 수 있어요. 가중치: advimman/lama의 TorchScript 포트.',
-    birefnet: '사람과 주인공을 머리카락까지 오려내요. 다운로드한 자체 코드를 실행해요(OVS가 검토하고 버전을 고정했어요).',
-    'depth-anything-v2-small': '그림이나 영상에서 깊이 그림을 만들어요. 가까울수록 밝아요. 깊이 ControlNet이나 표면 방향(노멀)을 만들 때 써요.',
-    dwpose: '사람의 몸, 손, 얼굴 위치를 찾아요. 포즈를 더 자세히 알려줄 때 써요. 학습 데이터(COCO-WholeBody)가 비상업용(CC BY-NC)이라 상업적으로는 쓸 수 없어요.',
-    'grounding-dino-tiny': '"쓰레기통"처럼 말로 물체를 찾아요. 찾은 위치를 상자로 알려줘서 클릭하지 않아도 골라져요.',
-    'sam2-hiera-large': '클릭한 물체를 골라 클립 내내 따라가요. 상자로도 골라요. 오려내기, 사람 뒤로 가는 자막, 물체 지우기에 쓰는 마스크예요.',
-    vitpose: '사람을 찾아 몸의 관절을 알려줘요. 17곳이고, ControlNet에 포즈를 알려줄 때 써요.',
-    'whisper-turbo': '말소리로 자막을 만들고, 단어마다 시간을 맞춰요. 한국어와 영어를 포함해 약 100개 언어를 알아들어요.',
-    'z-image-turbo': '몇 초 만에 이미지를 만들고, 글자도 잘 써요. 사진 같은 그림과 일러스트, 영어와 중국어 글자에 강해요.',
   },
 }

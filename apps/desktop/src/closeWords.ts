@@ -26,13 +26,13 @@ const KO: typeof EN = {
 }
 
 export type CloseWords = typeof EN
-const wordsOf = wordsBy('closing', EN, KO)
+export const closeWords = wordsBy('closing', EN, KO)
 
 /** The lines of the question: what closing loses first, at most three, then how many more. The page shows the same. */
 const MOST = 3
 
 export function closeQuestion(why: CloseWhy, pieces: Piece[], lang: Lang): { message: string; detail: string; buttons: [string, string, string] } {
-  const w = wordsOf(lang)
+  const w = closeWords(lang)
   const lines = [...pieces]
     .sort((a, b) => Number(loses(b.fate)) - Number(loses(a.fate)))
     .slice(0, MOST)

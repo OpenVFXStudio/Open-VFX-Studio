@@ -208,8 +208,8 @@ const KO: typeof EN = {
   showInFolder: '폴더에서 보기',
 }
 export type NoteWords = typeof EN
-const wordsOf = wordsBy('notes', EN, KO)
-export const showInFolder = (lang: Lang): string => wordsOf(lang).showInFolder
+export const noteWords = wordsBy('notes', EN, KO)
+export const showInFolder = (lang: Lang): string => noteWords(lang).showInFolder
 
 /** Why, only where it can be said plainly: the error's own text may hold a path or a prompt. */
 function reason(error: string, w: typeof EN): string {
@@ -221,7 +221,7 @@ function reason(error: string, w: typeof EN): string {
 
 /** The words. The names come first in the body, on their own line: Windows cuts a long title, and wraps the body. */
 export function noteText(n: Note | Omit<Extract<Note, { what: 'renderDone' }>, 'file'>, lang: Lang): { title: string; body: string } {
-  const w = wordsOf(lang)
+  const w = noteWords(lang)
   switch (n.what) {
     case 'renderDone':
       return { title: w.renderDone, body: `${n.name}\n${w.renderDoneBody(n.seconds ? clock(n.seconds) : null, w.took(n.tookMs))}` }

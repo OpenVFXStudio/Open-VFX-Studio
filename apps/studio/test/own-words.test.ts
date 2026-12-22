@@ -41,20 +41,9 @@ describe('our own pages', () => {
   })
 })
 
-describe("a model's line", () => {
-  const RECIPES = join(__dirname, '../../../recipes')
-  const recipes = readdirSync(RECIPES).map((d) => JSON.parse(readFileSync(join(RECIPES, d, 'recipe.json'), 'utf8')) as { id: string; summary: string; summaryKo: string })
-  it("is in the dictionary for OVS's own; the Korean also in the recipe, where the core's search reads it", () => {
-    expect(en.own.models).toEqual(Object.fromEntries(recipes.map((r) => [r.id, r.summary])))
-    expect(ko.own.models).toEqual(Object.fromEntries(recipes.map((r) => [r.id, r.summaryKo])))
-  })
-  it('comes from the recipe, ours, or is the English', () => {
-    const { id, summary } = recipes[0]!
-    expect(modelSummary({ id, summary }, 'ko')).toBe(ko.own.models[id as keyof typeof ko.own.models])
-    expect(modelSummary({ id, summary, summaryKo: '다른 말' }, 'ko')).toBe('다른 말')
-    expect(modelSummary({ id, summary, summaryKo: '다른 말' }, 'en')).toBe(summary)
-    expect(modelSummary({ id, summary: 'Another model of that name.' }, 'ko')).toBe('Another model of that name.')
-  })
+it("a model's line is the recipe's Korean in Korean, else its English", () => {
+  const c = { summary: 'Cuts out people.', summaryKo: '사람을 오려내요.' }
+  expect([modelSummary(c, 'ko'), modelSummary(c, 'en'), modelSummary({ summary: 'Cuts.' }, 'ko')]).toEqual(['사람을 오려내요.', 'Cuts out people.', 'Cuts.'])
 })
 
 describe('an effect in the language shown', () => {

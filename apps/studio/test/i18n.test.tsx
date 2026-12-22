@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
-import { LANGUAGES, loadLangPref, resolveLang, saveLangPref } from '../src/i18n/prefs'
+import { LANGUAGES, MESSAGES, loadLangPref, resolveLang, saveLangPref } from '../src/i18n/prefs'
 import { startLanguage, t, useT } from '../src/i18n'
 import { useStudio } from '../src/store'
 
@@ -27,17 +27,17 @@ function shape(o: unknown, at = ''): string[] {
 describe('language setting', () => {
   it('System follows the OS languages (first one OVS has), else English', () => {
     expect(resolveLang('system', ['ko-KR', 'en-US'])).toBe('ko')
-    expect(resolveLang('system', ['fr-FR', 'ko'])).toBe('ko')
-    expect(resolveLang('system', ['fr-FR'])).toBe('en')
+    expect(resolveLang('system', ['cy-GB', 'ko'])).toBe('ko')
+    expect(resolveLang('system', ['cy-GB'])).toBe('en')
     expect(resolveLang('system', [])).toBe('en')
     expect(resolveLang('en', ['ko-KR'])).toBe('en')
     expect(resolveLang('ko', ['en-US'])).toBe('ko')
   })
 
   it('lists each language by its own name', () => {
-    expect(LANGUAGES.map((l) => [l.id, l.name])).toEqual([
-      ['en', 'English'],
-      ['ko', '한국어'],
+    expect(LANGUAGES.slice(0, 2)).toEqual([
+      { id: 'en', name: 'English' },
+      { id: 'ko', name: '한국어' },
     ])
   })
 
@@ -116,15 +116,17 @@ describe('language setting', () => {
   })
 })
 
+const OTHERS = LANGUAGES.filter((l) => l.id !== 'en').map((l) => [l.name, MESSAGES[l.id]] as const)
+
 describe('dictionaries', () => {
-  it('Korean has every English string, with the same arguments', () => {
-    expect(shape(ko)).toEqual(shape(en))
+  it.each(OTHERS)('%s has every English string, with the same arguments', (_, words) => {
+    expect(shape(words)).toEqual(shape(en))
   })
 
-  it('no Korean string is left empty or in English by mistake', () => {
+  it.each(OTHERS)('%s: no string is left empty or in English by mistake', (_, words) => {
     const leaves = (o: unknown): unknown[] => (typeof o === 'object' && o ? Object.values(o).flatMap(leaves) : [o])
     const enLeaves = leaves(en)
-    leaves(ko).forEach((v, i) => {
+    leaves(words).forEach((v, i) => {
       if (typeof v !== 'string') return
       expect(v.trim()).not.toBe('')
       // Names stay the same in every language (English, Open VFX Studio, Claude Code…); sentences must not.
