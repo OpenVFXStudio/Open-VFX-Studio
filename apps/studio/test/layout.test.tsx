@@ -14,8 +14,8 @@ describe('studio layout', () => {
     render(<Layout />)
     for (const id of ['preview-panel', 'side-panel', 'timeline-panel', 'project-bar']) expect(screen.getByTestId(id)).toBeTruthy()
     for (const t of ['media', 'edits', 'history', 'jobs']) fireEvent.click(screen.getByTestId(`tab-${t}`)), expect(screen.getByTestId(`tab-panel-${t}`)).toBeTruthy()
-    // Six tabs: Properties has its own card under them (properties-card.test.tsx).
-    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-generate', 'tab-vfx', 'tab-edits', 'tab-history', 'tab-jobs'])
+    // Seven tabs: Properties has its own card under them (properties-card.test.tsx).
+    expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-generate', 'tab-vfx', 'tab-captions', 'tab-edits', 'tab-history', 'tab-jobs'])
     expect(screen.getByTestId('btn-render')).toBeTruthy()
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'Help'])
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })

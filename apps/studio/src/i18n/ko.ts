@@ -1,5 +1,6 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
+import { wordsKo } from './words'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -341,7 +342,9 @@ export const ko: Messages = {
 
   bar: { renderVideo: '영상 렌더' },
 
-  tabs: { media: '미디어', generate: '생성', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
+  words: wordsKo,
+
+  tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
   actions: {
     label: { new: '새 프로젝트', open: '프로젝트 열기', import: '미디어 가져오기', render: '영상 렌더' },

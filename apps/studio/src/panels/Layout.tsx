@@ -12,6 +12,7 @@ import { openStyle } from '../styles'
 import { Preview } from '../preview/Preview'
 import { Timeline } from '../timeline/Timeline'
 import { setTracks } from '../timeline/trackEdits'
+import { CaptionsPanel } from '../words/CaptionsPanel'
 import { AgentWorkBar } from './AgentWorkBar'
 import { AppMark } from './AppMark'
 import { AgentDock } from './AgentDock'
@@ -111,6 +112,7 @@ const TABS: { id: SideTab; label: keyof ReturnType<typeof useT>['tabs'] }[] = [
   { id: 'media', label: 'media' },
   { id: 'generate', label: 'generate' },
   { id: 'vfx', label: 'vfx' },
+  { id: 'captions', label: 'captions' },
   { id: 'edits', label: 'comments' },
   { id: 'history', label: 'history' },
   { id: 'jobs', label: 'jobs' },
@@ -152,7 +154,7 @@ function SidePanel() {
         ))}
       </div>
       <div key={tab} role="tabpanel" data-testid={`tab-panel-${tab}`} className="tab-body scroll-area">
-        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
+        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'captions' ? <CaptionsPanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
       </div>
     </aside>
   )
