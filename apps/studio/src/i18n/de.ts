@@ -5,6 +5,7 @@ import { editing } from './de/editing'
 import { making } from './de/making'
 import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
 import { f } from './de/say'
+import { storageDe } from './de/storage'
 
 export const de: Messages = {
   ...editing,
@@ -12,6 +13,7 @@ export const de: Messages = {
   ...agent,
   ...alertsDe,
   ...collectionDe,
+  ...storageDe,
   app: { name: 'Open VFX Studio' },
   own: ownDe,
   needs: needsDe,
