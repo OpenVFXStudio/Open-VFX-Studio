@@ -89,7 +89,7 @@ export function CutInspector() {
       <p className="cut-what">{cuts.length > 1 ? m.cuts.several(cuts.length) : m.cuts.between(nameOf(cut.from), nameOf(cut.to))}</p>
       {!sound && (
         <div className="prop-row">
-          <span className="prop-label">{m.cuts.kind}</span>
+          <span className="prop-label" title={m.cuts.kind}>{m.cuts.kind}</span>
           <select
             className="prop-select"
             aria-label={m.cuts.kind}
@@ -112,7 +112,7 @@ export function CutInspector() {
       )}
       <KeyedRow {...NO_KEYS} id="cut-length" label={m.cuts.length} keyed={tr.length} factor={1 / fps} min={1 / fps} max={Math.min(3, most / fps)} hi={most / fps} step={0.01} unit={m.cuts.seconds} held={held} onChange={(n) => typeof n === 'number' && changeCut({ length: Math.min(most, Math.max(1, Math.round(n))) })} />
       <div className="prop-row">
-        <span className="prop-label">{m.cuts.place}</span>
+        <span className="prop-label" title={m.cuts.place}>{m.cuts.place}</span>
         <select className="prop-select" aria-label={m.cuts.place} value={tr.align ?? 'center'} disabled={held} onChange={(e) => changeCut({ align: e.target.value as 'start' | 'center' | 'end' })}>
           {(['end', 'center', 'start'] as const).map((a) => (
             <option key={a} value={a}>{m.cuts.align[a]}</option>

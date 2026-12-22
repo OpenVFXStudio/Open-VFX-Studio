@@ -4,7 +4,7 @@ import { fonts } from './fonts'
 
 export const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="words-look-row">
-    <span className="prop-label">{label}</span>
+    <span className="prop-label" title={label}>{label}</span>
     {children}
   </div>
 )
@@ -78,7 +78,7 @@ export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, o
   }
   return (
     <div className="words-look-row num">
-      <span className="prop-label">{label}</span>
+      <span className="prop-label" title={label}>{label}</span>
       <input ref={slider} type="range" aria-label={label} min={min} max={max} step={step} value={drag ?? value} disabled={held} onChange={(e) => e.nativeEvent.type === 'input' && live(Number(e.target.value))} />
       <span className="prop-number">
         <input

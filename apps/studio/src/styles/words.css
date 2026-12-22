@@ -352,6 +352,9 @@
   gap: var(--sp-2);
   min-height: 28px;
 }
+.words-look-row > .prop-label {
+  justify-self: stretch;
+}
 .words-look-row.num {
   grid-template-columns: var(--prop-label) minmax(0, 1fr) var(--prop-field);
   justify-items: stretch;

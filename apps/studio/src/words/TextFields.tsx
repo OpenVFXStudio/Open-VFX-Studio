@@ -99,7 +99,7 @@ function TextRow({ label, value, lines, held, onLive, onChange, onLeave }: { lab
   }
   return (
     <label className="words-field-text">
-      <span className="prop-label">{label}</span>
+      <span className="prop-label" title={label}>{label}</span>
       <textarea
         aria-label={label}
         rows={lines}
