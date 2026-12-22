@@ -46,8 +46,7 @@ export function EntryDetails({ entry }: { entry: Entry }) {
     <div className="collection-details">
       {said && (
         <p>
-          {said}
-          {b?.state === 'not-tried' && ` ${c.elsewhere}`}
+          {formats().sentences([said, b?.state === 'not-tried' && c.elsewhere])}
         </p>
       )}
       {b?.limits && <p>{b.limits}</p>}

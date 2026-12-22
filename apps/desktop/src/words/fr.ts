@@ -14,6 +14,7 @@ export const fr: ShellWords = {
     addonFile: 'Ajouter un fichier LoRA',
     addonFilter: 'Fichiers LoRA (.safetensors)',
     lutFile: 'Ajouter une LUT',
+    modelsFolder: 'Dossier des modèles',
     lutFilter: 'Fichiers LUT (.cube)',
     mediaFilter: 'Vidéos, sons et images',
     allFiles: 'Tous les fichiers',
@@ -44,6 +45,7 @@ export const fr: ShellWords = {
     working: 'en cours',
     lost: { close: 'Avancement perdu si vous fermez', update: 'Avancement perdu si vous mettez à jour' },
     more: (n) => `et ${f.num(n)} de plus`,
+    unsaved: 'Modifications non enregistrées',
   },
   notes: {
     took: (ms) => {
@@ -73,6 +75,8 @@ export const fr: ShellWords = {
     showInFolder: 'Ouvrir le dossier',
   },
   installer: {
-    deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio ?',
+    deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio, et leur Python ?',
+    deleteMade: 'Supprimer aussi ce que votre agent a créé pour des modèles sur ce PC ? Il sera impossible de le retélécharger.',
+    modelsStayed: 'Ceci n’a pas été supprimé :',
   },
 }

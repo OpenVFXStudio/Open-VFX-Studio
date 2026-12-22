@@ -2,17 +2,16 @@
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './waiting'
 import { formatsOf } from './intl'
-import { alertsPtBR, cutsPtBR, ownPtBR, projectPtBR, wordsPtBR } from './pt-BR/parts'
+import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
 const int = (x: number): string => f.num(x, 0)
-/** "1 clipe", "3 clipes". */
-const n = (x: number, one: string, other: string): string => `${int(x)} ${f.count(x, { one, other })}`
+/** "1 clipe", "3 clipes"; "0 clipes", as Windows writes it (the rule of Intl says "0 clipe"). */
+const n = (x: number, one: string, other: string): string => `${int(x)} ${x === 0 ? other : f.count(x, { one, other })}`
 /** A size as given: "0,35 GB". */
 const gb = (x: number): string => f.gb(x, 2)
 
-/** An agent at the start of a sentence: "O agente" when it has no name of its own, else its name, which takes no article. */
-const who = (name: string): string => (/^(o )?agente$/i.test(name) ? 'O agente' : name)
 /** "pelo agente", "por Codex". */
 const by = (name: string): string => (/^(o )?agente$/i.test(name) ? 'pelo agente' : /^outro agente$/i.test(name) ? 'por outro agente' : `por ${name}`)
 
@@ -22,6 +21,8 @@ const low = (name: string): string => `${name}`.toLowerCase()
 export const ptBR: Messages = {
   app: { name: 'Open VFX Studio' },
   own: ownPtBR,
+  needs: needsPtBR,
+  track: trackPtBR,
 
   loading: {
     recent: 'Carregando projetos recentes',
@@ -398,6 +399,7 @@ export const ptBR: Messages = {
   },
 
   words: wordsPtBR,
+  spoken: spokenPtBR,
 
   tabs: { media: 'Mídia', generate: 'Gerar', captions: 'Legendas', vfx: 'VFX', agent: 'Agente', comments: 'Comentários', history: 'Histórico', jobs: 'Tarefas' },
 
@@ -426,6 +428,26 @@ export const ptBR: Messages = {
     format: (width, height, fps) => `${width}×${height} · ${f.num(fps, 3)} fps`,
     showAll: 'Mostrar todos',
     showFewer: 'Mostrar menos',
+  },
+
+  saves: {
+    region: 'Salvamento do projeto',
+    notSaved: 'Não salvo',
+    why: {
+      diskFull: 'O disco está cheio, e suas alterações não podem ser salvas.',
+      noAccess: 'O OVS não consegue salvar na pasta do projeto, e suas alterações não podem ser salvas.',
+      folderGone: 'A pasta do projeto não está mais lá, e suas alterações não podem ser salvas.',
+      other: 'Suas alterações não podem ser salvas.',
+    },
+    keepOpen: 'Deixe o OVS aberto. Ele tenta de novo sozinho.',
+    again: 'Suas alterações já estão salvas.',
+    unsaved: 'Alterações não salvas',
+  },
+  leaving: {
+    pose: 'Suas alterações na pose vão se perder.',
+    agent: 'O agente vai parar.',
+    jobs: (names, more) => `Vai parar no meio: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
+    go: { open: 'Abrir', create: 'Criar', close: 'Fechar' },
   },
 
   newProject: {
@@ -693,7 +715,7 @@ export const ptBR: Messages = {
     flipX: 'Horizontal',
     flipY: 'Vertical',
     blend: 'Mesclagem',
-    blendMode: { normal: 'Normal', add: 'Adicionar', screen: 'Divisão', multiply: 'Multiplicação' },
+    blendMode: { normal: 'Normal', add: 'Adicionar', screen: 'Tela', multiply: 'Multiplicação' },
     colour: 'Cor',
     basic: 'Básico',
     exposure: 'Exposição',
@@ -985,6 +1007,7 @@ export const ptBR: Messages = {
     },
     install: 'Instalar',
     remove: 'Remover',
+    removeAsk: (name, agentMade) => `Remover ${name} deste computador?${agentMade ? ' Foi feito pelo seu agente, então não pode ser baixado de novo.' : ''}`,
     installing: (percent) => `Instalando · ${f.percent(percent)}`,
     verifiedBadge: 'Verificado',
     downloads: (x) => n(x, 'download', 'downloads'),
@@ -1104,7 +1127,7 @@ export const ptBR: Messages = {
     search: 'Buscar mídia',
     show: 'Mostrar',
     all: 'Tudo',
-    made: 'Criado com IA',
+    made: 'Com IA',
     noneFound: 'Nenhum resultado.',
     showAll: 'Mostrar tudo',
     missing: 'Arquivo ausente',
@@ -1113,7 +1136,7 @@ export const ptBR: Messages = {
     record: 'Gravar',
     shows: { all: 'Todos os arquivos', unused: 'Não usados', missing: 'Ausentes' },
     sort: 'Ordem',
-    sorts: { added: 'Ordem de importação', name: 'Nome', kind: 'Tipo', length: 'Duração' },
+    sorts: { added: 'Importação', name: 'Nome', kind: 'Tipo', length: 'Duração' },
     sortAgain: 'Escolha de novo para inverter a ordem.',
     up: 'crescente',
     down: 'decrescente',
@@ -1521,6 +1544,7 @@ export const ptBR: Messages = {
     needsProject: 'Crie ou abra um projeto para receber a gravação.',
     finding: 'Buscando telas e janelas…',
     noSources: 'O OVS não conseguiu listar as telas e janelas.',
+    notConnected: 'Dispositivo não conectado. O OVS grava sem ele.',
     titleBar: (time) => `Gravando ${time}`,
     keptInProject: (name) => `Gravação guardada no projeto dela: ${name}. Ela é adicionada quando você abrir esse projeto.`,
     openItsProject: 'Abrir',
@@ -1622,7 +1646,8 @@ export const ptBR: Messages = {
       level_audio: 'Nivelar o áudio',
       set_master: 'Alterar o nível do master',
       set_sound: 'Alterar o som dos clipes',
-      set_ducking: 'Baixar a música na fala',
+      remove_noise: 'Remover ruído',
+      set_ducking: 'Abaixar a música na fala',
       mark_beats: 'Marcar as batidas da música',
       measure_loudness: 'Medir o volume geral',
       set_loudness: 'Definir o volume geral da exportação',
@@ -1646,6 +1671,8 @@ export const ptBR: Messages = {
       add_adjustment: 'Adicionar um clipe de ajuste',
       set_chroma_key: 'Retirar uma cor com chroma key',
       set_shape_masks: 'Desenhar máscaras',
+      set_steady: 'Estabilizar um clipe',
+      track_object: 'Rastrear um objeto',
       set_blur: 'Alterar uma área desfocada',
       add_marker: 'Adicionar um marcador',
       set_marker: 'Alterar um marcador',
@@ -1944,6 +1971,8 @@ export const ptBR: Messages = {
       install: (s) => `Baixar ${s}`,
       chain: (s) => `Sequência de etapas: ${s}`,
       'export-otio': (s) => `Exportar OTIO: ${s}`,
+      ...trackJobsPtBR,
+      ...noiseJobsPtBR,
     },
     minutesLeft: (x) => `${f.count(x, { one: 'falta', other: 'faltam' })} ${int(x)} min`,
     secondsLeft: (x) => `${f.count(x, { one: 'falta', other: 'faltam' })} ${int(x)} s`,
@@ -1964,6 +1993,7 @@ export const ptBR: Messages = {
   preview: {
     noProject: 'Abra um projeto para ver a prévia.',
     preparingMask: 'Preparando máscara…',
+    maskFailed: 'Máscara não exibida',
     preparingReverse: 'Preparando reverso…',
     loadingEffect: 'Carregando efeito…',
     effectFailed: (title) => `O efeito falhou: ${title}`,
@@ -2008,7 +2038,7 @@ export const ptBR: Messages = {
     master: 'Master',
     volume: 'Volume',
     volumeIn: 'Volume em dB',
-    pan: 'Esquerda / direita',
+    pan: 'Balanço',
     middle: 'Centro',
     toLeft: (x) => `Esquerda ${int(x)}`,
     toRight: (x) => `Direita ${int(x)}`,
@@ -2016,7 +2046,7 @@ export const ptBR: Messages = {
     nothing: 'Ainda não há nada com som aqui.',
     tone: 'Equalização',
     voice: 'Voz',
-    field: { low: 'Graves', mid: 'Médios', high: 'Agudos', even: 'Nivelar', clarity: 'Clareza', denoise: 'Remover ruído' },
+    field: { low: 'Graves', mid: 'Médios', high: 'Agudos', even: 'Nivelar', clarity: 'Clareza', denoise: 'Zumbido e chiado' },
     reset: 'Redefinir',
     making: 'Preparando o áudio. Até lá, você ouve sem estes ajustes.',
     notMade: 'Não foi possível preparar este áudio. Você ouve o clipe sem estes ajustes.',
@@ -2028,15 +2058,15 @@ export const ptBR: Messages = {
     findingBeats: 'Buscando as batidas…',
     beatsFound: (bpm, x) => `${n(bpm, 'batida', 'batidas')} por minuto, ${int(x)} neste clipe.`,
     noBeats: 'Nenhuma batida constante foi encontrada neste áudio.',
-    duck: 'Baixar na fala',
-    duckOn: 'Baixar esta trilha enquanto alguém fala',
+    duck: 'Abaixar na fala',
+    duckOn: 'Abaixar esta trilha enquanto alguém fala',
     duckHint: 'Para música: fica mais baixa enquanto outra trilha tem fala.',
     duckAlone: 'Ainda não há outra trilha com som.',
     duckBy: 'Quanto',
     duckFade: 'Em quanto tempo',
     seconds: 's',
-    duckUnder: 'Baixar enquanto estas falam',
-    duckTrack: (name) => `Baixar a trilha ${name} na fala`,
+    duckUnder: 'Abaixar enquanto estas falam',
+    duckTrack: (name) => `Abaixar a trilha ${name} na fala`,
     unduckTrack: (name) => `Manter o nível da trilha ${name} na fala`,
     loud: {
       title: 'Volume geral',
@@ -2055,8 +2085,12 @@ export const ptBR: Messages = {
   },
 
   cuts: cutsPtBR,
+  filters: filtersPtBR,
+  noise: noisePtBR,
   projectSettings: projectPtBR,
   ...alertsPtBR,
+  ...collectionPtBR,
+  storage: storagePtBR,
   timeline: {
     tracks: 'Trilhas',
     resize: 'Redimensionar a linha do tempo',
@@ -2295,10 +2329,12 @@ export const ptBR: Messages = {
     heldElsewhere: 'Isto está sendo alterado em outra janela agora. Tente de novo em instantes.',
     gone: 'Isto não está mais aqui: foi removido ou movido nesse meio-tempo.',
     noProjectThere: (folder) => `Não há nenhum projeto do OVS nesta pasta: ${folder}`,
+    noFolder: (folder) => `Não é possível usar esta pasta: ${folder}. Escolha outra.`,
     fileGone: (file) => `O arquivo não está mais lá: ${file}. Pode ter sido movido, renomeado ou excluído.`,
     fileUnreadable: (file) => `O OVS não consegue abrir este arquivo: ${file}. Ele pode estar danificado ou ser de um tipo que o OVS não lê.`,
     lut1d: (file) => `${file} é um LUT 1D. O OVS usa LUTs 3D; as curvas fazem o que um LUT 1D faz.`,
     lutBroken: (file) => `${file} não é um LUT 3D que o OVS consiga ler. Pode estar danificado.`,
+    notFromNpm: (name) => `O pacote “${name}” ficou de fora e nada foi instalado: ele vem do Git ou de um endereço da web, não do npm, e um pacote assim pode executar programas neste PC durante a instalação.`,
     needsModel: (model, size) => `Isto precisa de um modelo que ainda não está instalado: ${model} (download de ${size}).`,
     diskFull: 'O disco está cheio. Libere espaço e tente de novo.',
     gpuMemory: 'A placa de vídeo ficou sem memória. Feche outros aplicativos que a usam e tente de novo.',
@@ -2328,6 +2364,7 @@ export const ptBR: Messages = {
       NoH265: 'Este PC não tem uma placa de vídeo que crie H.265. Exporte como MP4 comum (H.264).',
       OtherKind: 'Esse arquivo é de outro tipo. Escolha um vídeo para um vídeo e um áudio para um áudio.',
       Unauthorized: 'Esta janela perdeu a conexão com o OVS. Feche o OVS e abra de novo.',
+      ...trackErrorsPtBR,
     },
   },
 }

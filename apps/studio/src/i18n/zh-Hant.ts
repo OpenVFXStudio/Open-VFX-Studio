@@ -5,6 +5,7 @@ import { kept } from './zh-Hant/kept'
 import { models } from './zh-Hant/models'
 import { picture } from './zh-Hant/picture'
 import { start } from './zh-Hant/start'
+import { storage } from './zh-Hant/storage'
 import { work } from './zh-Hant/work'
 
-export const zhHant: Messages = { ...start, ...picture, ...models, ...kept, ...work }
+export const zhHant: Messages = { ...start, ...picture, ...models, ...kept, ...work, ...storage }

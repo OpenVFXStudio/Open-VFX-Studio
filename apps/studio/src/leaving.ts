@@ -38,7 +38,7 @@ export async function mayLeave(to: 'open' | 'create' | 'close'): Promise<boolean
   const w = m.leaving
   const lost = st.controlEdit?.dirty ? [w.pose] : []
   const all = [...lost, ...(jobs.length ? [w.jobs(...named(jobs))] : []), ...(chat || (st.project && agentBusy(st)) ? [w.agent] : [])]
-  if (all.length && !(await askConfirm(all.join(' '), w.go[to], undefined, lost.length > 0))) return false
+  if (all.length && !(await askConfirm(formats().sentences(all), w.go[to], undefined, lost.length > 0))) return false
   // Another project ends the turn of the one before; the agent of the welcome screen would go on in it.
   if (chat && (to === 'close' || !st.project)) await api.post('/api/chat/stop').catch(() => undefined)
   return true

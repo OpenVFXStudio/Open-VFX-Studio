@@ -111,6 +111,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     },
     install: '安裝',
     remove: '移除',
+    removeAsk: (name, agentMade) => `要從這台電腦移除 ${name} 嗎？${agentMade ? '它是你的 AI 代理製作的，無法重新下載。' : ''}`,
     installing: (percent) => `安裝中 · ${F.percent(percent)}`,
     verifiedBadge: '已驗證',
     downloads: (n) => `${F.num(n)} 次下載`,

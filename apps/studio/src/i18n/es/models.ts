@@ -1,11 +1,14 @@
 // The Spanish of installs, the model library, media, recipes, looks, techniques, styles and the Record dialog.
 import type { Messages } from '../waiting'
 import { El, el, f, q } from './say'
+import { collectionEs } from './tools'
 
 const commercialUse = (yes: boolean | null): string => (yes === true ? 'permite el uso comercial' : yes === false ? 'no apto para uso comercial' : 'uso comercial sin aclarar')
 const megabytes = (gb: number): string => (gb >= 1 ? f.gb(gb, 1) : gb >= 0.001 ? f.mb(Math.round(gb * 1000)) : '< 1 MB')
 
 export const modelsEs = {
+  collection: collectionEs,
+
   approvals: {
     region: 'Solicitudes para instalar modelos',
     asks: (client, name, gb) => `${El(client)} quiere instalar ${name} (${gb}, no verificado por OVS).`,
@@ -123,6 +126,7 @@ export const modelsEs = {
     },
     install: 'Instalar',
     remove: 'Quitar',
+    removeAsk: (name, agentMade) => `¿Quitar ${name} de este equipo?${agentMade ? ' Lo hizo tu agente, así que no se puede volver a descargar.' : ''}`,
     installing: (percent) => `Instalando · ${f.percent(percent)}`,
     verifiedBadge: 'Verificado',
     downloads: (n) => q(n, 'descarga', 'descargas'),
@@ -659,6 +663,7 @@ export const modelsEs = {
     needsProject: 'Crea o abre un proyecto para grabar en él.',
     finding: 'Buscando pantallas y ventanas…',
     noSources: 'OVS no pudo obtener la lista de pantallas y ventanas.',
+    notConnected: 'Sin conectar. OVS grabará lo demás.',
     titleBar: (time) => `Grabando ${time}`,
     keptInProject: (name) => `La grabación quedó en su proyecto, ${name}. Se añadirá cuando lo abras.`,
     openItsProject: 'Abrir',

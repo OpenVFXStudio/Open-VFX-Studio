@@ -93,7 +93,7 @@ const freed = (d: Deleted, left: FolderLeft, m: Messages): string => {
   if (d.away) return m.storage.leftAway(left.folder)
   if (!d.kept.length) return m.storage.deleted(sizeOf(d.bytes))
   const names = formats().list(d.kept.slice(0, 3).map((p) => p.split(/[\\/]/).at(-1) ?? p))
-  return `${m.storage.deleted(sizeOf(d.bytes))} ${m.storage.kept(d.kept.length)} ${names}${d.kept.length > 3 ? '…' : ''}`
+  return formats().sentences([m.storage.deleted(sizeOf(d.bytes)), m.storage.kept(d.kept.length), `${names}${d.kept.length > 3 ? '…' : ''}`])
 }
 /** Asks, then deletes the old folder's models, or what a stopped move had copied. */
 export async function deleteLeft(left: FolderLeft): Promise<void> {

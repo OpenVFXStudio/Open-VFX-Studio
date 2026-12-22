@@ -6,6 +6,7 @@ import { TRANSITION_KINDS } from '@ovs/project'
 import { cutLook, isCutKind, type CutLook } from '@ovs/project/cuts'
 import { effectWords } from '../cardWords'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { sideStyle } from '../preview/CutStage'
 import { agentBusy, useStudio } from '../store'
 import { sequenceShown } from '../timeline/act'
@@ -118,7 +119,7 @@ export function TransitionsPanel() {
         <span className="cut-tile-title">{title(kind)}</span>
         {usual === kind && <span className="cut-usual" title={key}>{m.cuts.isDefault}</span>}
       </span>
-      <button type="button" className="cut-add" tabIndex={-1} disabled={held} aria-label={`${m.cuts.add(title(kind))}. ${m.cuts.addTo(Math.max(1, count))}`} title={m.cuts.addTo(Math.max(1, count))} onDoubleClick={(e) => e.stopPropagation()} onClick={() => putCut(choice(kind))}>
+      <button type="button" className="cut-add" tabIndex={-1} disabled={held} aria-label={formats().sentences([m.cuts.add(title(kind)), m.cuts.addTo(Math.max(1, count))])} title={m.cuts.addTo(Math.max(1, count))} onDoubleClick={(e) => e.stopPropagation()} onClick={() => putCut(choice(kind))}>
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8" /></svg>
       </button>
     </li>

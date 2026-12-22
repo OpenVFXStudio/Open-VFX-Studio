@@ -10,6 +10,7 @@ export const zhHans: ShellWords = {
     addonFile: '添加 LoRA 文件',
     addonFilter: 'LoRA 文件 (.safetensors)',
     lutFile: '添加 LUT',
+    modelsFolder: '模型文件夹',
     lutFilter: 'LUT 文件 (.cube)',
     mediaFilter: '视频、音频和图片',
     allFiles: '所有文件',
@@ -40,6 +41,7 @@ export const zhHans: ShellWords = {
     working: '进行中',
     lost: { close: '关闭后进度会丢失', update: '更新后进度会丢失' },
     more: (n) => `还有 ${n} 项`,
+    unsaved: '尚未保存的编辑',
   },
   notes: {
     took: (ms) => {
@@ -69,6 +71,8 @@ export const zhHans: ShellWords = {
     showInFolder: '打开文件夹',
   },
   installer: {
-    deleteModels: '同时删除 Open VFX Studio 下载的 AI 模型吗？',
+    deleteModels: '同时删除 Open VFX Studio 下载的 AI 模型及其 Python 吗？',
+    deleteMade: '你的智能体在这台电脑上为模型制作的内容，也一并删除吗？删除后无法重新下载。',
+    modelsStayed: '以下内容没有删除：',
   },
 }

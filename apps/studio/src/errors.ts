@@ -44,7 +44,7 @@ function aboutStorage({ code, name, needGb, freeGb, python }: Refused, m: Messag
     return (python ? s.noRoomPython : s.noRoom)(name, gb(needGb), gb(freeGb))
   }
   const why = code.startsWith('ModelsMove.') ? code.slice('ModelsMove.'.length) : null
-  if (why !== null) return Object.hasOwn(s.why, why) ? `${s.stopped} ${s.why[why as keyof typeof s.why]}` : null
+  if (why !== null) return Object.hasOwn(s.why, why) ? formats().sentences([s.stopped, s.why[why as keyof typeof s.why]]) : null
   return Object.hasOwn(s.refused, code) ? s.refused[code as keyof typeof s.refused] : null
 }
 

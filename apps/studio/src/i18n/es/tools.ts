@@ -1,0 +1,155 @@
+// The Spanish of the tools en.ts takes from files of their own: the Needs model card (needs.ts), Steady and Follow (track.ts), the word being
+// said (spoken.ts), one colour (filters.ts), noise (noise.ts), the public model collection (collection.ts).
+import type { Messages } from '../waiting'
+import { El, q } from './say'
+
+export const needsEs: Messages['needs'] = {
+  mark: 'Falta modelo',
+  markOf: (tool) => `${tool}: falta un modelo`,
+  title: (tool) => `“${tool}” necesita un modelo`,
+  kind: {
+    segment: 'Un modelo que traza el contorno de lo que señalas y lo sigue.',
+    matte: 'Un modelo que recorta a las personas de un video.',
+    detect: 'Un modelo que busca objetos a partir de palabras.',
+    inpaint: 'Un modelo que borra un objeto de la imagen.',
+    'speech-to-text': 'Un modelo que pasa la voz a texto.',
+    depth: 'Un modelo que crea un mapa de profundidad.',
+    pose: 'Un modelo que encuentra las articulaciones del cuerpo.',
+    'pose-whole-body': 'Un modelo que encuentra puntos del cuerpo, las manos y la cara.',
+    'track-points': 'Un modelo que sigue puntos a lo largo de un video.',
+    'clean-sound': 'Un modelo que quita el ruido de la voz.',
+  },
+  kindOther: 'Un modelo que hace esta tarea.',
+  ask: 'Pedir al agente',
+  connect: 'Conectar agente',
+  library: 'Biblioteca de modelos',
+  close: 'Cerrar',
+  reading: 'Buscando en la biblioteca de modelos…',
+  request: (name, id, job, tool, project) =>
+    `Para usar “${tool}” en el proyecto “${project}” necesito un modelo para la tarea “${job}”. En la biblioteca de modelos está ${name} (${id}): instala ese, u otro de la colección de OVS si funciona mejor en este equipo. Antes de instalarlo, dime cuánto ocupa y qué licencia tiene.`,
+  // The kind is a sentence of its own on the card; here it goes on after a colon.
+  requestFind: (kind, job, tool, project, pc) =>
+    `Para usar “${tool}” en el proyecto “${project}” necesito esto: ${kind.charAt(0).toLowerCase()}${kind.slice(1)} La tarea es “${job}”. Busca primero en la colección de modelos de OVS (find_models). Si no tiene ninguno que funcione en este equipo (${pc}), busca otro, dime cuál es, cuánto ocupa y qué licencia tiene, y luego haz que funcione con write_model. Lo que recibe y lo que debe devolver está en get_guide("models"), "A model for one of OVS's tools".`,
+  noGpu: 'sin tarjeta gráfica que OVS pueda usar',
+}
+
+export const trackEs: Messages['track'] = {
+  steady: {
+    title: 'Estabilización',
+    hint: 'Quita el temblor de las tomas cámara en mano.',
+    go: 'Estabilizar',
+    amount: 'Intensidad',
+    remove: 'Quitar',
+    measuring: (percent) => `Midiendo el temblor: ${percent}`,
+    cancel: 'Cancelar',
+    zoom: (percent) => `Imagen ampliada un ${percent} para que no se vean los bordes.`,
+    preparing: 'Estabilizando…',
+    shownUnsteady: 'Sin estabilizar',
+    shownUnsteadyWhy: 'No se pudo crear la vista previa. La exportación sí sale estabilizada.',
+  },
+  follow: {
+    title: 'Seguimiento',
+    hint: 'Fija esto a algo que se mueve en el video de debajo.',
+    object: 'Seguir objeto',
+    area: 'Seguir zona',
+    also: 'También',
+    size: 'Tamaño',
+    turn: 'Giro',
+    why: {
+      object: 'Tus modelos lo encuentran y lo siguen, aunque se tape y reaparezca',
+      area: 'Sigue los detalles de una zona de la imagen, sin modelo',
+      size: 'Crece y se reduce con el objeto',
+      turn: 'Gira con el objeto',
+    },
+    point: 'Arrastra un recuadro a su alrededor o haz clic encima.',
+    following: (percent) => `Siguiendo: ${percent}`,
+    done: 'Ya lo sigue.',
+    keptUpTo: (time) => `Se perdió en ${time}. Se conserva lo anterior.`,
+    keptFrom: (time) => `No se encontró antes de ${time}. Se conserva lo posterior.`,
+    keptBetween: (from, to) => `Solo se encontró de ${from} a ${to}. Se conserva ese tramo.`,
+    objectFinds: '“Seguir objeto” vuelve a encontrar lo que se pierde.',
+    notDone: 'No se pudo seguir. Elige otra zona u otro momento.',
+    failed: {
+      NothingToHold: 'Esa zona tiene muy poco detalle. Elige una con algún borde o usa “Seguir objeto”.',
+      ObjectNotFollowed: 'El modelo no lo encontró. Elige un momento en que se vea bien.',
+      LostAtOnce: 'Se perdió en el fotograma siguiente. Elige una parte más grande.',
+      NotThere: 'El clip cambió mientras tanto. Vuelve a empezar el seguimiento.',
+    },
+  },
+}
+
+export const spokenEs: Messages['spoken'] = {
+  title: 'Palabra actual',
+  shows: 'Resaltado',
+  ways: { none: 'Ninguno', color: 'Color', box: 'Caja', size: 'Tamaño' },
+  color: 'Color',
+  reveal: 'Una a una',
+  presets: { lit: 'Iluminado', wordBox: 'Caja móvil', pop: 'Pop' },
+  missing: (lines) => `${q(lines, 'línea', 'líneas')} sin tiempos por palabra.`,
+  even: 'Repartir por igual',
+  evenHint: 'Según la longitud de cada palabra',
+  sound: 'Según el sonido',
+  soundHint: (model) => `${model} escucha y detecta cuándo se dice cada palabra`,
+  edit: 'Tiempos por palabra',
+}
+
+export const filtersEs: Messages['filters'] = {
+  oneColour: {
+    title: 'Un solo color',
+    hint: 'Los cambios de color solo afectan a las partes parecidas al color que elijas.',
+    pickWhy: 'Haz clic en la imagen, en el color que quieres cambiar',
+    pickHint: 'Haz clic en el color que quieres cambiar. Esc para salir.',
+    colour: 'Color elegido',
+    invertWhy: 'Cambia todo menos este color',
+    show: 'Mostrar',
+    showWhy: 'Mostrar las partes elegidas, solo en la vista previa',
+    next: 'Ahora cambia el color.',
+  },
+  motionBlur: 'Motion blur',
+}
+
+export const noiseEs: Messages['noise'] = {
+  title: 'Ruido',
+  remove: 'Quitar ruido',
+  removeHint: 'Conserva las voces y quita lo demás: tráfico, viento, teclado, gente.',
+  notCleaned: 'Una parte de este clip aún no está limpia: suena como se grabó.',
+  exportNotCleaned: 'Un clip tiene una parte que aún no está limpia. Pulsa “Quitar ruido” en su pestaña Sonido o restablece sus ajustes de ruido.',
+  keep: 'Voces que se conservan',
+  everyVoice: 'Todas las voces',
+  mainVoice: 'Voz principal',
+  redo: 'Limpiar de nuevo',
+  redoHint: (model) => `Se limpió con otro modelo. Limpia el sonido de nuevo con ${model}`,
+  onTrackHint: 'Quita el ruido de todos los clips de esta pista del mismo modo',
+  humHint: 'Para el ruido constante: zumbido y siseo.',
+  unsteady: 'El ruido de este clip va y viene. Para eso está “Quitar ruido”.',
+  before: 'Antes',
+  beforeHint: 'Reproduce el clip sin los ajustes de ruido hasta que lo pulses de nuevo',
+}
+
+export const collectionEs: Messages['collection'] = {
+  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos' },
+  // Inside modelStore.askAgentFor: "Busca un modelo que …".
+  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video' },
+  untried: 'Aún no se ha probado en este tipo de equipo.',
+  tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
+  triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,
+  elsewhere: 'Solo se ha probado en otro tipo de equipo.',
+  withdrawn: (why) => `Retirado por OVS: ${why}`,
+  newer: 'Hay una versión más nueva.',
+  update: 'Actualizar',
+  page: 'Página del modelo',
+  askTitle: '¿Instalar un modelo sin probar?',
+  askBody: (name) => `El modelo ${name} se hizo para este tipo de equipo, pero nadie lo ha probado aún en uno. Si no funciona, quítalo: nada más cambia.`,
+  install: 'Instalar',
+  cancel: 'Cancelar',
+  agentAsks: (client, name, gb) => `${El(client)} quiere instalar ${name} (${gb}). Nadie lo ha probado aún en este tipo de equipo.`,
+  list: (date) => `Lista del ${date}`,
+  leftOut: (n) => `${q(n, 'modelo más necesita', 'modelos más necesitan')} una versión más nueva de Open VFX Studio.`,
+  needsNewer: 'Los modelos nuevos necesitan una versión más nueva de Open VFX Studio. Los que hay aquí siguen funcionando.',
+  refused: {
+    Withdrawn: 'OVS retiró este modelo. Ya no se puede instalar.',
+    NotTried: 'Nadie ha probado aún este modelo en este tipo de equipo.',
+    NoUpdate: 'Ya está actualizado.',
+    RegistryUnavailable: 'No se pudo actualizar la lista. Se mantiene la que hay.',
+  },
+}

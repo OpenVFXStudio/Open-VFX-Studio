@@ -12,6 +12,7 @@ export const es: ShellWords = {
     addonFilter: 'Archivos LoRA (.safetensors)',
     lutFile: 'Añadir un LUT',
     lutFilter: 'Archivos LUT (.cube)',
+    modelsFolder: 'Carpeta de modelos',
     mediaFilter: 'Video, audio e imágenes',
     allFiles: 'Todos los archivos',
     renderVideo: 'Exportar video',
@@ -41,6 +42,7 @@ export const es: ShellWords = {
     working: 'en curso',
     lost: { close: 'Al cerrar se pierde el avance', update: 'Al actualizar se pierde el avance' },
     more: (n) => `y ${n} más`,
+    unsaved: 'Cambios sin guardar',
   },
   notes: {
     took: (ms) => {
@@ -70,6 +72,8 @@ export const es: ShellWords = {
     showInFolder: 'Abrir carpeta',
   },
   installer: {
-    deleteModels: '¿Eliminar también los modelos de IA que descargó Open VFX Studio?',
+    deleteModels: '¿Eliminar también los modelos de IA que descargó Open VFX Studio y el Python que instaló para ellos?',
+    deleteMade: '¿Eliminar también lo que hizo tu agente para los modelos de este equipo? No se puede volver a descargar.',
+    modelsStayed: 'Esto no se eliminó:',
   },
 }

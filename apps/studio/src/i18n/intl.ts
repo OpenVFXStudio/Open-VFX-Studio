@@ -23,6 +23,8 @@ export type Formats = {
   time(t: When): string
   /** "Wed", "수요일": the short name, the full one where that is a single letter. */
   weekday(t: When): string
+  /** Sentences one after another: a space between, none after "。"; one without an end gets it. Empty ones are left out. */
+  sentences(parts: readonly (string | false | null | undefined)[]): string
   /** A name or a word of another language inside a sentence, in this one's quotes: “a”, „a“, « a », 「a」. */
   quote(s: string): string
   /** For sorting names: "Clip 2" before "Clip 10". */
@@ -33,6 +35,9 @@ export type Formats = {
 
 /** The quotes of the languages that do not write “a”. */
 const QUOTES: Record<string, readonly [string, string]> = { de: ['„', '“'], fr: ['«\u00a0', '\u00a0»'], ja: ['「', '」'], 'zh-Hant': ['「', '」'] }
+
+/** The languages that write "。" and no space after it. */
+const FULL_WIDTH = ['ja', 'zh-Hans', 'zh-Hant']
 
 function make(lang: string): Formats {
   const quotes = QUOTES[lang] ?? ['“', '”']
@@ -67,6 +72,11 @@ function make(lang: string): Formats {
     weekday: (t) => {
       const s = week().format(at(t))
       return s.length > 1 ? s : weekday().format(at(t))
+    },
+    sentences: (parts) => {
+      const all = parts.filter((p): p is string => !!p)
+      const [end, space] = FULL_WIDTH.includes(lang) ? ['。', ''] : ['.', ' ']
+      return all.map((p, i) => (i === all.length - 1 ? p : (/[.!?…:。！？：]$/.test(p) ? p : p + end) + (/[。！？：]$/.test(p) ? '' : /[.!?…:]$/.test(p) ? ' ' : space))).join('')
     },
     quote: (s) => quotes[0] + s + quotes[1],
     compare: (a, b) => names().compare(a, b),

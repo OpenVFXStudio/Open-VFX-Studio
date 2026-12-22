@@ -4,7 +4,7 @@ import { f, n, von } from './say'
 
 type Editing = Pick<
   Messages,
-  | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'newProject' | 'renderDialog'
+  | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'saves' | 'newProject' | 'renderDialog'
   | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
 >
 
@@ -23,7 +23,7 @@ export const editing: Editing = {
     closeProject: 'Projekt schließen',
     closeAgentWorking: 'Der Agent arbeitet. Stoppen Sie ihn zuerst.',
     closeRecording: 'Eine Aufnahme beginnt oder wird gespeichert. Versuchen Sie es gleich noch einmal.',
-    closeJobsRunning: (names, more) => `Noch in Arbeit: ${names}${more ? ` und ${f.num(more)} weitere` : ''}. Warten Sie, oder brechen Sie unter „Aufträge“ ab.`,
+    closeJobsRunning: (names, more) => `Noch in Arbeit: ${names}${more ? ` und ${n(more, 'weiterer Auftrag', 'weitere Aufträge')}` : ''}. Warten Sie, oder brechen Sie unter „Aufträge“ ab.`,
     importMedia: 'Medien importieren…',
     saveAsStyle: 'Als Stil speichern…',
     styles: 'Stile…',
@@ -94,7 +94,7 @@ export const editing: Editing = {
     clearRange: 'In- und Out-Point löschen',
     mixer: 'Mixer',
     graph: 'Keyframe-Kurven',
-    adjustment: 'Einstellungsclip darüber hinzufügen',
+    adjustment: 'Anpassungsclip darüber hinzufügen',
     copyKeys: 'Keyframes kopieren',
     pasteKeys: 'Keyframes einfügen',
     fit: 'Ganze Timeline anzeigen',
@@ -139,7 +139,7 @@ export const editing: Editing = {
     saving: 'Wird gespeichert…',
     closePanel: (name) => `Schließen: ${name}`,
     tabs: { video: 'Video', effects: 'Effekte', colour: 'Farbe', sound: 'Ton', speed: 'Tempo' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Sequenz', blur: 'Verdeckter Bereich', adjustment: 'Einstellungsclip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Sequenz', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
     moreSelected: (x) => `${f.num(x)} weitere ausgewählt`,
     nothingToSet: 'Hier gibt es nichts einzustellen.',
     project: 'Projekt',
@@ -180,6 +180,26 @@ export const editing: Editing = {
     format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'Alle anzeigen',
     showFewer: 'Weniger',
+  },
+
+  saves: {
+    region: 'Projekt speichern',
+    notSaved: 'Nicht gespeichert',
+    why: {
+      diskFull: 'Das Laufwerk ist voll. Ihre Änderungen können nicht gespeichert werden.',
+      noAccess: 'OVS darf nicht in den Projektordner schreiben. Ihre Änderungen können nicht gespeichert werden.',
+      folderGone: 'Der Projektordner ist nicht mehr da. Ihre Änderungen können nicht gespeichert werden.',
+      other: 'Ihre Änderungen können nicht gespeichert werden.',
+    },
+    keepOpen: 'Lassen Sie OVS geöffnet. Es versucht es von selbst wieder.',
+    again: 'Ihre Änderungen sind jetzt gespeichert.',
+    unsaved: 'Nicht gespeicherte Änderungen',
+  },
+  leaving: {
+    pose: 'Ihre Änderungen an der Pose gehen verloren.',
+    agent: 'Der Agent wird gestoppt.',
+    jobs: (names, more) => `Bricht mittendrin ab: ${names}${more ? ` und ${n(more, 'weiterer Auftrag', 'weitere Aufträge')}` : ''}.`,
+    go: { open: 'Öffnen', create: 'Erstellen', close: 'Schließen' },
   },
 
   newProject: {
@@ -300,7 +320,7 @@ export const editing: Editing = {
   properties: {
     title: 'Eigenschaften',
     resize: 'Größe der Eigenschaften ändern',
-    offItem: 'Neben dem Clip',
+    offItem: 'Abspielkopf daneben',
     offItemWhy: 'Setzen Sie den Abspielkopf auf den Clip, um dies zu ändern.',
     empty: 'Wählen Sie einen Clip aus, um seine Eigenschaften zu sehen.',
     position: 'Position und Größe',
@@ -404,7 +424,7 @@ export const editing: Editing = {
     moveToPlayheadHint: 'Zum Abspielkopf verschieben',
     title: 'Effekte',
     add: 'Effekt hinzufügen',
-    name: { shake: 'Wackeln', zoomPunch: 'Zoom-Stoß', pushIn: 'Langsamer Zoom', flash: 'Blitz' },
+    name: { shake: 'Wackeln', zoomPunch: 'Schneller Zoom', pushIn: 'Langsamer Zoom', flash: 'Blitz' },
     on: (name) => `Ein: ${name}`,
     remove: (name) => `Effekt entfernen: ${name}`,
     move: (name) => `Verschieben: ${name}. Ziehen oder Pfeiltasten verwenden`,
@@ -430,7 +450,7 @@ export const editing: Editing = {
     search: 'Effekte suchen',
     addOne: (name) => `Effekt hinzufügen: ${name}`,
     selectFirst: 'Wählen Sie zuerst einen Video- oder Bildclip aus.',
-    about: { shake: 'Das Bild wackelt und beruhigt sich', zoomPunch: 'Ein schneller Zoom hinein und zurück', pushIn: 'Ein langsamer Zoom über den ganzen Clip', flash: 'Ein Lichtblitz' },
+    about: { shake: 'Das Bild wackelt und beruhigt sich', zoomPunch: 'Kurz hinein und wieder zurück', pushIn: 'Ein langsamer Zoom über den ganzen Clip', flash: 'Ein Lichtblitz' },
     pageMissing: 'Effektseite nicht gefunden',
     pageError: 'Effektseite enthält einen Fehler',
     more: (name) => `Mehr zu: ${name}`,
@@ -574,6 +594,7 @@ export const editing: Editing = {
   preview: {
     noProject: 'Öffnen Sie ein Projekt, um die Vorschau zu sehen.',
     preparingMask: 'Maske wird vorbereitet…',
+    maskFailed: 'Maske nicht angezeigt',
     preparingReverse: 'Rückwärtslauf wird vorbereitet…',
     loadingEffect: 'Effekt wird geladen…',
     effectFailed: (title) => `Effekt fehlgeschlagen: ${title}`,
@@ -626,7 +647,7 @@ export const editing: Editing = {
     nothing: 'Hier hat noch nichts Ton.',
     tone: 'Klang',
     voice: 'Stimme',
-    field: { low: 'Bässe', mid: 'Mitten', high: 'Höhen', even: 'Ausgleichen', clarity: 'Klarheit', denoise: 'Entrauschen' },
+    field: { low: 'Bässe', mid: 'Mitten', high: 'Höhen', even: 'Ausgleichen', clarity: 'Klarheit', denoise: 'Brummen und Rauschen' },
     reset: 'Zurücksetzen',
     making: 'Der Ton wird berechnet. Bis dahin hören Sie ihn ohne diese Einstellungen.',
     notMade: 'Dieser Ton konnte nicht berechnet werden. Sie hören den Clip ohne diese Einstellungen.',
@@ -762,9 +783,9 @@ export const editing: Editing = {
     showTrack: (name) => `Spur ${name} anzeigen`,
     muteTrack: (name) => `Spur ${name} stummschalten`,
     unmuteTrack: (name) => `Spur ${name} wieder hörbar machen`,
-    adjustmentHere: 'Hier Einstellungsclip hinzufügen',
-    adjustmentTrack: 'Einstellung',
-    blurKind: { blur: 'Weichzeichnung', pixelate: 'Verpixelung', adjustment: 'Einstellung' },
+    adjustmentHere: 'Hier Anpassungsclip hinzufügen',
+    adjustmentTrack: 'Anpassung',
+    blurKind: { blur: 'Weichzeichnung', pixelate: 'Verpixelung', adjustment: 'Anpassung' },
     speedRamp: 'Tempoverlauf',
     speedReversed: (speed) => `${speed} rückwärts`,
     speedOf: (name, speed) => `${name}: ${speed}`,

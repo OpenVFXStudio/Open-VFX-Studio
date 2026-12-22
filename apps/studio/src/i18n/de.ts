@@ -3,19 +3,27 @@ import type { Messages } from './waiting'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'
-import { alertsDe, cutsDe, ownDe, projectDe, wordsDe } from './de/parts'
+import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
 import { f } from './de/say'
+import { storageDe } from './de/storage'
 
 export const de: Messages = {
   ...editing,
   ...making,
   ...agent,
   ...alertsDe,
+  ...collectionDe,
+  ...storageDe,
   app: { name: 'Open VFX Studio' },
   own: ownDe,
+  needs: needsDe,
+  track: trackDe,
   words: wordsDe,
+  spoken: spokenDe,
   cuts: cutsDe,
   projectSettings: projectDe,
+  filters: filtersDe,
+  noise: noiseDe,
 
   loading: {
     recent: 'Letzte Projekte werden geladen',
@@ -167,15 +175,19 @@ export const de: Messages = {
     heldElsewhere: 'Dies wird gerade in einem anderen Fenster geändert. Versuchen Sie es gleich noch einmal.',
     gone: 'Das gibt es hier nicht mehr: Es wurde inzwischen entfernt oder verschoben.',
     noProjectThere: (folder) => `In diesem Ordner liegt kein OVS-Projekt: ${folder}`,
+    noFolder: (folder) => `Dieser Ordner lässt sich nicht verwenden: ${folder}. Wählen Sie einen anderen.`,
     fileGone: (file) => `Die Datei ist nicht mehr da: ${file}. Vielleicht wurde sie verschoben, umbenannt oder gelöscht.`,
     fileUnreadable: (file) => `OVS kann diese Datei nicht öffnen: ${file}. Vielleicht ist sie beschädigt, oder OVS liest diese Art von Datei nicht.`,
     lut1d: (file) => `${file} ist eine 1D-LUT. OVS verwendet 3D-LUTs; was eine 1D-LUT tut, können Sie mit den Kurven einstellen.`,
     lutBroken: (file) => `${file} ist keine 3D-LUT, die OVS lesen kann. Vielleicht ist die Datei beschädigt.`,
+    notFromNpm: (name) => `„${name}“ wurde ausgelassen, und es wurde nichts installiert: Das Paket kommt aus Git oder von einer Webadresse, nicht von npm, und solche Pakete können beim Installieren Programme auf diesem PC ausführen.`,
     needsModel: (model, gb) => `Dies braucht ein Modell, das noch nicht installiert ist: ${model} (${gb} Download).`,
     diskFull: 'Der Datenträger ist voll. Geben Sie Speicherplatz frei und versuchen Sie es dann erneut.',
     gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden, und versuchen Sie es dann erneut.',
     noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',
     code: {
+      NotThere: 'An dieser Stelle liegt kein Video darunter. Setzen Sie den Abspielkopf dorthin, wo beide zu sehen sind.',
+      TooLongToFollow: 'Das ist zu lang, um es auf einmal zu verfolgen. Kürzen Sie den Clip zuerst auf höchstens zwei Minuten.',
       StaleVersion: 'Dies wurde inzwischen geändert. Jetzt sehen Sie den neuesten Stand: Versuchen Sie es erneut.',
       Overlap: 'An dieser Stelle liegt schon etwas. Wählen Sie eine freie.',
       NoProject: 'Es ist kein Projekt offen. Öffnen Sie zuerst eines.',

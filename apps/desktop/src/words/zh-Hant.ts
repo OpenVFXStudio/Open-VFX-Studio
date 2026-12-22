@@ -10,6 +10,7 @@ export const zhHant: ShellWords = {
     addonFile: '加入 LoRA 檔案',
     addonFilter: 'LoRA 檔案 (.safetensors)',
     lutFile: '加入 LUT',
+    modelsFolder: '模型資料夾',
     lutFilter: 'LUT 檔案 (.cube)',
     mediaFilter: '影片、音訊和圖片',
     allFiles: '所有檔案',
@@ -40,6 +41,7 @@ export const zhHant: ShellWords = {
     working: '進行中',
     lost: { close: '關閉就會失去進度', update: '更新就會失去進度' },
     more: (n) => `還有 ${n} 項`,
+    unsaved: '尚未儲存的編輯',
   },
   notes: {
     took: (ms) => {
@@ -69,6 +71,8 @@ export const zhHant: ShellWords = {
     showInFolder: '開啟資料夾',
   },
   installer: {
-    deleteModels: '要一併刪除 Open VFX Studio 下載的 AI 模型嗎？',
+    deleteModels: '要一併刪除 Open VFX Studio 下載的 AI 模型和它們的 Python 嗎？',
+    deleteMade: '也要刪除你的 AI 代理為這台電腦上的模型製作的東西嗎？這些無法重新下載。',
+    modelsStayed: '這些沒有刪除：',
   },
 }
