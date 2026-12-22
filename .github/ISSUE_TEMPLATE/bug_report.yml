@@ -21,7 +21,7 @@ body:
       placeholder: |
         1. Open a project
         2. Add ...
-        3. Press Render
+        3. Press Export
     validations:
       required: true
   - type: input
