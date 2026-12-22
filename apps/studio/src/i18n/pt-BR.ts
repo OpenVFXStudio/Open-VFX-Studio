@@ -1127,7 +1127,7 @@ export const ptBR: Messages = {
     search: 'Buscar mídia',
     show: 'Mostrar',
     all: 'Tudo',
-    made: 'Criado com IA',
+    made: 'Com IA',
     noneFound: 'Nenhum resultado.',
     showAll: 'Mostrar tudo',
     missing: 'Arquivo ausente',
