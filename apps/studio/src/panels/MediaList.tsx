@@ -121,6 +121,11 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
     if (box.current) box.current.scrollTop = 0
     measure()
   }, [folderOpen?.id, look])
+  // Opened at a file (Show in Media): it is in sight once the list knows its width. The cursor's line is always drawn.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => [...(box.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((x) => x.dataset.row === useLibrary.getState().cursor)?.scrollIntoView?.({ block: 'nearest' }))
+    return () => cancelAnimationFrame(id)
+  }, [])
   const at = rows.findIndex((r) => r.id === cursor)
   // The line the keys act on stays on the page, so it keeps the focus while it is scrolled away.
   const drawn = rows.map((r, i) => ({ r, i })).filter(({ i }) => (i >= first && i <= end) || i === at)
@@ -362,7 +367,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
           { id: 'add', label: w.add, disabled: held || (one && a.missing === true), run: () => addAll(ids) },
           { id: 'move', label: w.moveTo, disabled: held, run: () => setMenu({ what: 'move', assets: ids, at: menu.at }) },
           ...(one ? [{ id: 'find', label: a.missing ? w.findFile : w.replace, disabled: held, run: () => void startRelink(a) }] : []),
-          ...(one && !a.missing && canReveal() ? [{ id: 'reveal', label: m.jobs.showInFolder, run: () => void showFile(a) }] : []),
+          ...(one && !a.missing && canReveal() ? [{ id: 'reveal', label: w.showInFolder, run: () => void showFile(a) }] : []),
           { id: 'remove', label: w.remove(ids.length), disabled: held, run: () => void removeMedia(ids, rows) },
         ]
         if (one) return <AssetMenu asset={a} first={mine} at={menu.at} onClose={close} />
@@ -421,7 +426,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         <p className="media-note">
           <span>{w.notUsed}</span>
           <button type="button" disabled={held} onClick={() => void removeMedia(removable, rows)}>
-            {w.remove(removable.length)}
+            {w.removeAll}
           </button>
         </p>
       )}

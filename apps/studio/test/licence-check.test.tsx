@@ -75,7 +75,7 @@ describe('the licence check before a render', () => {
     expect(rows[1]!.textContent).toContain('Credit required')
     expect(rows[2]!.textContent).toContain('Check licence')
     expect(within(rows[2]!).getByText('Other licence')).toBeTruthy() // no page: the licence is still shown, as text, by name
-    expect(rows[2]!.textContent).toContain('The licence is not clear — check it before commercial use')
+    expect(rows[2]!.textContent).toContain('The licence is not clear. Check it before commercial use.')
     expect(within(rows[0]!).getByRole('button', { name: 'Open licence page: FLUX.1 [dev] Non-Commercial License' })).toBeTruthy()
     expect(within(rows[2]!).queryByRole('button', { name: /Open licence page/ })).toBeNull()
   })
@@ -178,9 +178,9 @@ describe('the licence check before a render', () => {
 })
 
 describe('LicenceBadge', () => {
-  it('says what the label allows', () => {
-    const { rerender } = render(<LicenceBadge label={{ use: 'commercial', credit: false }} />)
-    expect(screen.getByText('Commercial OK')).toBeTruthy()
+  it('says what the licence limits, and nothing of one that limits nothing', () => {
+    const { rerender, container } = render(<LicenceBadge label={{ use: 'commercial', credit: false }} />)
+    expect(container.textContent).toBe('')
     rerender(<LicenceBadge label={{ use: 'check', credit: true }} />)
     expect(screen.getByText('Check licence')).toBeTruthy()
     expect(screen.getByText('Credit required')).toBeTruthy()
@@ -189,7 +189,6 @@ describe('LicenceBadge', () => {
     expect(screen.queryByText('Credit required')).toBeNull()
     useStudio.setState({ lang: 'ko' })
     rerender(<LicenceBadge label={{ use: 'commercial', credit: true }} />)
-    expect(screen.getByText('상업적 사용 가능')).toBeTruthy()
-    expect(screen.getByText('출처 표기 필요')).toBeTruthy()
+    expect(container.textContent).toBe('출처 표기 필요')
   })
 })

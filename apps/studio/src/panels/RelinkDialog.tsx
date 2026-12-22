@@ -10,7 +10,7 @@ import { Leave } from '../ui/Leave'
 
 export function RelinkDialog() {
   const relink = useLibrary((s) => s.relink)
-  // Over the whole window: the panel it is asked from is glass, which would hold it in.
+  // Over the whole window, not inside the panel it is asked from.
   return createPortal(<Leave>{relink && <Ask key={'ask' in relink ? 'ask' : 'found'} relink={relink} />}</Leave>, document.body)
 }
 

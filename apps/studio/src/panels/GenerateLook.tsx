@@ -160,7 +160,6 @@ export function LookSets({ look, model, installed }: { look: Look; model: ModelI
           </>
         )}
       </dl>
-      <p className="gen-hint">{l.changeHint}</p>
     </section>
   )
 }

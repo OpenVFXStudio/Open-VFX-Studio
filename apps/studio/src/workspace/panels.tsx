@@ -8,6 +8,7 @@ import { ShapesSection } from '../cut/ShapesSection'
 import { EditsPanel } from '../panels/EditsPanel'
 import { GeneratePanel } from '../panels/GeneratePanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
+import { JobsMark, useJobsCalled } from '../panels/JobsMark'
 import { JobsPanel } from '../panels/JobsPanel'
 import { MediaPanel } from '../panels/MediaPanel'
 import { NotifyBell } from '../panels/NotifyBell'
@@ -42,7 +43,7 @@ export const LIBRARY: readonly LibrarySection[] = [
   { id: 'sound', name: (m) => m.workspace.tabs.sound, component: SoundLibrary, icon: 'M9 18a2.5 2.5 0 1 1-2.5-2.5H9V5l10-2v13a2.5 2.5 0 1 1-2.5-2.5H19' },
   { id: 'edits', name: (m) => m.tabs.comments, component: EditsPanel, icon: 'M4 5h16v11H10l-4 4v-4H4z' },
   { id: 'history', name: (m) => m.tabs.history, component: HistoryPanel, icon: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4.5l3 1.8', rail: false },
-  { id: 'jobs', name: (m) => m.tabs.jobs, component: JobsPanel, icon: 'M4 7h16M4 12h10M4 17h13', rail: false, head: NotifyBell },
+  { id: 'jobs', name: (m) => m.tabs.jobs, component: JobsPanel, icon: 'M4 7h16M4 12h10M4 17h13', rail: 'end', mark: JobsMark, useCalled: useJobsCalled, head: NotifyBell },
 ]
 
 /** Tabs beside Video, Effects, Colour, Sound and Speed. */

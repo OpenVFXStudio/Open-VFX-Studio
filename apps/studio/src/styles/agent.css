@@ -1,21 +1,21 @@
 /* The agent window: all of it but the orb (DESIGN.md §0 "One look everywhere", §5 "The agent window"). Flat graphite, thin lines,
- * the app's own tokens; the names with a fallback come with the flat token set (branch one-look). */
+ * the app's own tokens. */
 
 /* Its size is set inline (AgentDock: 380 × min(560, height - 140) at first, then the user's, kept). */
 .agent-window {
-  --raised: var(--float-raised, var(--g3));
-  --raised-hi: var(--float-raised-hi, var(--g4));
-  --btn-bg: var(--float-btn, var(--g3));
-  --btn-bg-hi: var(--float-btn-hi, var(--g4));
-  --line: var(--float-line, var(--g4));
+  --raised: var(--float-raised);
+  --raised-hi: var(--float-raised-hi);
+  --btn-bg: var(--float-btn);
+  --btn-bg-hi: var(--float-btn-hi);
+  --line: var(--float-line);
   position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--float-line, var(--g4));
+  border: 1px solid var(--float-line);
   border-radius: var(--r-dialog);
-  background: var(--float, var(--g2));
-  box-shadow: var(--float-shadow, 0 12px 32px -12px var(--shadow));
+  background: var(--float);
+  box-shadow: var(--float-shadow);
   outline: none;
   transform-origin: bottom right;
   animation: ovs-grow var(--dur-base) var(--ease-out);
@@ -249,8 +249,8 @@ svg.agent-logo {
   background: var(--raised);
 }
 .agent-option[data-chosen] > .agent-option-head {
-  background: var(--chosen, var(--g4));
-  color: var(--chosen-ink, var(--brand));
+  background: var(--chosen);
+  color: var(--chosen-ink);
 }
 .agent-choice-list label:has(> input:focus-visible) {
   outline: 2px solid var(--brand);
@@ -309,8 +309,8 @@ div.agent-option-more {
   color: var(--ink);
 }
 .pay-with label[data-chosen] {
-  background: var(--chosen, var(--g4));
-  color: var(--chosen-ink, var(--brand));
+  background: var(--chosen);
+  color: var(--chosen-ink);
 }
 
 /* The conversation. */

@@ -71,21 +71,21 @@ describe('Model library', () => {
         <GeneratePanel />
       </>,
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Browse models…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse' }))
     expect(await screen.findByRole('dialog', { name: 'Model library' })).toBeTruthy()
   })
 
-  it('shows each verdict with its main reason, the reasons on Why?, and only the action it allows', async () => {
+  it('says why a model does not run here, every reason under Details, and only the action it allows', async () => {
     render(<ModelStore onClose={() => {}} />)
     const huge = (await screen.findByText('Huge video')).closest('[data-testid=store-card]') as HTMLElement
     expect(within(huge).getByText('Too big for this PC')).toBeTruthy()
-    expect(within(huge).getByText('Needs 40 GB GPU memory, this PC has 31.8 GB')).toBeTruthy()
+    expect(within(huge).getByText('Needs 40 GB GPU memory, this PC has 31.8 GB.')).toBeTruthy()
     expect((within(huge).getByRole('button', { name: 'Install' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(within(huge).getByRole('button', { name: 'Why?' }))
+    fireEvent.click(within(huge).getByRole('button', { name: 'Details' }))
     expect(within(huge).getByText('System memory: 16 GB')).toBeTruthy()
     expect(within(huge).getByText('Apache-2.0 · commercial use allowed')).toBeTruthy()
     const z = screen.getByText('Z-Image Turbo').closest('[data-testid=store-card]') as HTMLElement
-    expect(within(z).getByText('Ready')).toBeTruthy()
+    expect(within(z).getByText('Installed')).toBeTruthy()
     fireEvent.click(within(z).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/models/z-image-turbo')).toBe(true))
   })
@@ -113,14 +113,14 @@ describe('Model library', () => {
     })
     render(<ModelStore onClose={() => {}} />)
     const small = (await screen.findByText('Small')).closest('[data-testid=store-card]') as HTMLElement
-    expect(within(small).getByText('Needs 4.5 GB of disk space (3.5 GB of it sets up Python the first time); 4 GB is free.')).toBeTruthy()
-    fireEvent.click(within(small).getByRole('button', { name: 'Why?' }))
-    expect(within(small).getByText('Download: 4.5 GB, with 3.5 GB to set up Python the first time (4 GB free)')).toBeTruthy()
+    expect(within(small).getByText('Needs 4.5 GB (3.5 GB of it for Python, once), 4 GB is free.')).toBeTruthy()
+    fireEvent.click(within(small).getByRole('button', { name: 'Details' }))
+    expect(within(small).getByText('Download: 4.5 GB, 3.5 GB of it for Python, once (4 GB free)')).toBeTruthy()
   })
 
   // "Look at what is new on Hugging Face, not only the most downloaded" (the user, 2026-12-14): the store lists its
-  // Hugging Face results most downloaded first, trending, or newest, and a card says when the model was published and
-  // how many people liked it.
+  // Hugging Face results most downloaded first, trending, or newest, and a card's Details say when the model was
+  // published and how many people liked it.
   it('sorts Hugging Face results by downloads, trending or newest, and shows when a model was published and its likes', async () => {
     const day = 86_400_000
     reply = () => ({
@@ -132,9 +132,13 @@ describe('Model library', () => {
     })
     render(<ModelStore onClose={() => {}} />)
     const fresh = (await screen.findByText('Fresh')).closest('[data-testid=store-card]') as HTMLElement
+    expect(within(fresh).queryByText('120 likes')).toBeNull()
+    fireEvent.click(within(fresh).getByRole('button', { name: 'Details' }))
     expect(within(fresh).getByText('Published 3 days ago')).toBeTruthy()
+    expect((within(fresh).getByRole('link', { name: 'Model page' }) as HTMLAnchorElement).href).toBe('https://huggingface.co/a/fresh')
     expect(within(fresh).getByText('120 likes')).toBeTruthy()
     const old = screen.getByText('Old').closest('[data-testid=store-card]') as HTMLElement
+    fireEvent.click(within(old).getByRole('button', { name: 'Details' }))
     expect(within(old).getByText('Published 13 months ago')).toBeTruthy()
     expect(within(old).getByText('1 like')).toBeTruthy()
 
@@ -159,7 +163,7 @@ describe('Model library', () => {
     await waitFor(() => expect(storeUrls().at(-1)).toContain('capability=segment'))
   })
 
-  it('Hugging Face results say they are not verified; a model with code asks first, then installs with allowCode', async () => {
+  it('a Hugging Face result says under Details that OVS did not check it; a model with code asks first, then installs with allowCode', async () => {
     reply = (url) =>
       url.includes('source=hf')
         ? {
@@ -174,8 +178,9 @@ describe('Model library', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search models' }), { target: { value: 'background' } })
     const c = (await screen.findByText('BiRefNet')).closest('[data-testid=store-card]') as HTMLElement
-    expect(within(c).getByText('Not verified by OVS')).toBeTruthy()
-    expect(within(c).getByText('Runs code from its download')).toBeTruthy()
+    fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+    expect(within(c).getByText('Not checked by OVS')).toBeTruthy()
+    expect(within(c).getByText('Runs its own Python code on this PC')).toBeTruthy()
     // One primary per view (DESIGN.md §2): a card's Install is not it.
     expect(within(c).getByRole('button', { name: 'Install' }).classList.contains('primary')).toBe(false)
     fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
@@ -225,7 +230,7 @@ describe('Model library', () => {
     render(<ModelStore onClose={() => {}} />)
     await screen.findByText('Z-Image Turbo')
     const before = storeUrls().length
-    fireEvent.click(screen.getByRole('button', { name: 'Update the verified list' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/models/registry/refresh')).toBe(true))
     await waitFor(() => expect(storeUrls().length).toBeGreaterThan(before))
   })
@@ -234,7 +239,7 @@ describe('Model library', () => {
     act(() => useStudio.setState({ lang: 'ko' }))
     render(<ModelStore onClose={() => {}} />)
     expect(await screen.findByText('이 PC에서 실행 불가')).toBeTruthy()
-    expect(screen.getByText('바로 사용 가능')).toBeTruthy()
+    expect(screen.getAllByText('설치됨').at(-1)).toBeTruthy()
     expect(screen.getByRole('dialog', { name: '모델 라이브러리' })).toBeTruthy()
   })
 
@@ -244,7 +249,7 @@ describe('Model library', () => {
       system: SYSTEM,
       cards: [
         card({ id: 'lama', name: 'LaMa', summary: 'Paints a masked object out.', summaryKo: '마스크한 물체를 지워요.' }),
-        card({ id: 'other', name: 'Other', summary: 'Only English here.' }),
+        card({ id: 'other', name: 'Other', summary: 'Only English here. The rest waits under Details.' }),
       ],
     })
     render(<ModelStore onClose={() => {}} />)
@@ -312,7 +317,7 @@ describe('Model library', () => {
     expect(old.textContent).toContain('Made with older model rules')
     expect(old.textContent).toContain(line)
     expect(fresh.textContent).not.toContain('older model rules')
-    fireEvent.click(within(old).getByRole('button', { name: 'Update with the agent' }))
+    fireEvent.click(within(old).getByRole('button', { name: 'Update' }))
     expect(useStudio.getState().agentDraft).toContain('Old video model')
     expect(useStudio.getState().agentOpen).toBe(true)
     cleanup()
@@ -333,13 +338,13 @@ describe('Model library', () => {
     fireEvent.click(within(nav).getByRole('tab', { name: 'Music' }))
     await waitFor(() => expect(storeUrls().some((u) => u.includes('capability=music'))).toBe(true))
     // Nothing yet for it: the agent can make a model work (the shared empty state, with the way to the agent).
-    const said = await screen.findByText(/Ask your agent/)
+    const said = await screen.findByText(/Your agent can find one/)
     const empty = said.closest('.empty-state') as HTMLElement
     expect(empty).toBeTruthy()
     expect(within(empty).getByRole('button', { name: /agent/ })).toBeTruthy()
   })
 
-  it('shows the licence badge of every card: what the use allows, and credit when asked', async () => {
+  it('shows a licence only where it limits something: the use, or credit when asked', async () => {
     reply = () => ({
       system: SYSTEM,
       cards: [
@@ -352,13 +357,11 @@ describe('Model library', () => {
     render(<ModelStore onClose={() => undefined} />)
     const cards = await screen.findAllByTestId('store-card')
     const text = (name: string) => cards.find((c) => c.textContent?.includes(name))!.textContent
-    expect(text('Free one')).toContain('Commercial OK')
-    expect(text('Free one')).not.toContain('Credit required')
+    expect(cards.find((c) => c.textContent?.includes('Free one'))!.querySelector('.licence-badge')).toBeNull()
     expect(text('Research one')).toContain('Non-commercial')
     expect(text('Research one')).toContain('Credit required')
     // No label from the core: read from the licence and its commercial flag.
     expect(text('Unclear one')).toContain('Check licence')
-    expect(text('Credit one')).toContain('Commercial OK')
     expect(text('Credit one')).toContain('Credit required')
     expect(text('Free one')).not.toContain('Licence: ')
   })
@@ -372,12 +375,12 @@ describe('gated models', () => {
     })
     render(<ModelStore onClose={() => undefined} />)
     const flux = (await screen.findAllByTestId('store-card')).find((c) => c.textContent?.includes('FLUX.1-dev'))!
-    expect(within(flux).getByRole('button', { name: 'Open Settings › Accounts' })).toBeTruthy()
+    expect(within(flux).getByRole('button', { name: 'Open Accounts' })).toBeTruthy()
   })
 })
 
 // Stage 2b: a Hugging Face card says whether the model runs on this PC (the best version for it) and how it connects:
-// Ready to install, Needs the agent or Can't run here (spec "Bringing a Hugging Face model in").
+// Runs on this PC, Needs the agent or Can't run here (spec "Bringing a Hugging Face model in").
 describe('Hugging Face cards: will it run here, and how it connects', () => {
   const verdict = (status: string, o: Record<string, unknown> = {}) => ({ status, reasons: reasons({ verified: false, ...o }) })
   const version = (id: string, label: string, sizeGb: number, vramGb: number, status = 'installable') => ({
@@ -429,22 +432,23 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
   })
   const cardOf = async (name: string) => (await screen.findByText(name)).closest('[data-testid=store-card]') as HTMLElement
 
-  it('a_ready_card_names_its_best_version_and_installs_it', async () => {
+  it('a_ready_card_says_its_best_versions_size_and_installs_it', async () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    expect(await within(c).findByText('Ready to install')).toBeTruthy()
-    expect(within(c).getByText('Runs here with the FP8 version (17 GB).')).toBeTruthy()
+    expect(await within(c).findByText('Runs on this PC')).toBeTruthy()
+    expect(within(c).getByText('17 GB')).toBeTruthy()
     expect(within(c).queryByText('Not supported by OVS yet')).toBeNull()
-    fireEvent.click(within(c).getByRole('button', { name: 'Install · FP8 17 GB' }))
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
     await waitFor(() => expect(installs()[0]?.body).toEqual({ repo: 'acme/flux', version: 'fp8', actor: { kind: 'human', name: 'user' } }))
   })
 
-  it('the_versions_row_lists_each_with_its_verdict', async () => {
+  it('the_details_list_each_version_with_its_verdict', async () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux')] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    const toggle = await within(c).findByRole('button', { name: 'Versions (3)' })
+    await within(c).findByText('17 GB')
+    const toggle = within(c).getByRole('button', { name: 'Details' })
     expect(within(c).queryByTestId('store-versions')).toBeNull()
     fireEvent.click(toggle)
     const rows = within(within(c).getByTestId('store-versions')).getAllByRole('listitem')
@@ -452,7 +456,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     expect(rows[0]!.textContent).toContain('33 GB')
     expect(rows[0]!.textContent).toContain('Too big for this PC')
     expect(rows[2]!.textContent).toContain('9.4 GB')
-    expect(rows[2]!.textContent).toContain('Installable')
+    expect(rows[2]!.textContent).toContain('Runs on this PC')
     expect(within(rows[0]!).queryByRole('button', { name: 'Install' })).toBeNull()
     // The best one is the card's own button.
     expect(within(rows[1]!).queryByRole('button', { name: 'Install' })).toBeNull()
@@ -467,8 +471,9 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     render(<ModelStore onClose={onClose} />)
     const c = await cardOf('odd')
     expect(await within(c).findByText('Needs the agent')).toBeTruthy()
+    fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
     expect(within(c).getByText(/OddPipeline/)).toBeTruthy()
-    fireEvent.click(within(c).getByRole('button', { name: 'Ask the agent' }))
+    fireEvent.click(within(c).getByRole('button', { name: 'Ask agent' }))
     expect(useStudio.getState().agentDraft).toBe('Bring in acme/odd for this PC')
     expect(useStudio.getState().agentOpen).toBe(true)
     // The agent window shows over the library: the library closes.
@@ -482,9 +487,9 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('odd')
-    expect(await within(c).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    expect(await within(c).findByRole('button', { name: 'Ask agent' })).toBeTruthy()
     act(() => useStudio.setState({ chat: { status: { state: 'needsSignIn', agent: 'Claude Code', authMethods: [], error: null, queued: 0 }, entries: [] } }))
-    expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+    expect(within(c).getByRole('button', { name: 'Connect agent' })).toBeTruthy()
   })
 
   it('an_agent_that_cannot_start_does_not_count', async () => {
@@ -496,12 +501,12 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
       const c = await cardOf('odd')
       await within(c).findByText('Needs the agent')
       await new Promise((r) => setTimeout(r, 20))
-      expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+      expect(within(c).getByRole('button', { name: 'Connect agent' })).toBeTruthy()
       cleanup()
     }
     settings = SETTINGS({ talk: 'here', claudeAuth: 'apiKey', keys: { anthropic: true, openai: false } })
     render(<ModelStore onClose={() => {}} />)
-    expect(await within(await cardOf('odd')).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    expect(await within(await cardOf('odd')).findByRole('button', { name: 'Ask agent' })).toBeTruthy()
   })
 
   it('says_why_in_korean', async () => {
@@ -511,10 +516,12 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd'), hfCard('acme/text')] })
     render(<ModelStore onClose={() => {}} />)
     const odd = await cardOf('odd')
-    expect(await within(odd).findByText('OVS가 모르는 파이프라인(OddPipeline)이에요.')).toBeTruthy()
+    await within(odd).findByText('에이전트 필요')
+    fireEvent.click(within(odd).getByRole('button', { name: '자세히' }))
+    expect(within(odd).getByText('OVS가 모르는 파이프라인(OddPipeline)이에요.')).toBeTruthy()
     expect(odd.textContent).not.toContain('does not know')
     const text = await cardOf('text')
-    expect(await within(text).findByText(/가장 작은 버전\(GGUF Q4\)도 GPU 메모리가 11.3 GB 필요해요/)).toBeTruthy()
+    expect(await within(text).findByText(/가장 작은 버전\(GGUF Q4\)도 GPU 메모리가 11.3 GB, 느리게 돌려도 5.7 GB 필요해요/)).toBeTruthy()
   })
 
   it('an_install_refused_for_the_agent_says_why_in_korean', async () => {
@@ -528,6 +535,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     await waitFor(() => expect(inspectUrls().length).toBe(2))
     fireEvent.click(within(c).getByRole('button', { name: '설치' }))
     expect(await within(c).findByText('에이전트 필요')).toBeTruthy()
+    fireEvent.click(within(c).getByRole('button', { name: '자세히' }))
     expect(within(c).getByText(/transformer/).textContent).not.toContain('OVS cannot wire')
   })
 
@@ -538,19 +546,21 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    fireEvent.click(await within(c).findByRole('button', { name: /^설치 · FP8/ }))
-    await waitFor(() => expect(useStudio.getState().toast).toBe('설치한 뒤에 Hugging Face에서 모델이 바뀌어서 다른 버전을 더할 수 없어요. 업데이트하려면 지우고 다시 설치하세요.'))
+    await within(c).findByText('17 GB')
+    fireEvent.click(within(c).getByRole('button', { name: '설치' }))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('설치한 뒤에 모델이 바뀌었어요. 업데이트하려면 지우고 다시 설치하세요.'))
   })
 
   it('the_stores_other_refusals_are_said_in_the_users_words', async () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux', { verdict: verdict('installable'), runner: 'diffusers-text-to-image' })] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    const button = await within(c).findByRole('button', { name: /^Install · FP8/ })
+    await within(c).findByText('17 GB')
+    const button = within(c).getByRole('button', { name: 'Install' })
     for (const [code, said] of [
-      ['UnsupportedHere', "OVS can't run this model on this PC. The card says why."],
+      ['UnsupportedHere', "OVS can't run this model on this PC."],
       ['AlreadyInstalled', "It's already installed and ready."],
-      ['Busy', "It's in use right now (a generation, or its install and first try). Try again when that ends."],
+      ['Busy', "It's in use right now. Try again when that ends."],
       ['Invalid', "That version isn't offered for this model any more. Check the model again."],
     ]) {
       act(() => useStudio.setState({ toast: null }))
@@ -590,10 +600,10 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
       window.dispatchEvent(new CustomEvent('ovs:account', { detail: { account: { connected: true } } }))
     })
     await waitFor(() => expect(inspectUrls().length).toBe(2))
-    expect(await within(c).findByText('Ready to install')).toBeTruthy()
+    expect(await within(c).findByText('Runs on this PC')).toBeTruthy()
     act(() => first(AGENT))
     await new Promise((r) => setTimeout(r, 20))
-    expect(within(c).getByText('Ready to install')).toBeTruthy()
+    expect(within(c).getByText('Runs on this PC')).toBeTruthy()
     expect(within(c).queryByText('Needs the agent')).toBeNull()
   })
 
@@ -601,9 +611,9 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('odd')
-    expect(await within(c).findByText('Connect an agent first: it wires this model on your PC')).toBeTruthy()
-    expect(within(c).queryByRole('button', { name: 'Ask the agent' })).toBeNull()
-    fireEvent.click(within(c).getByRole('button', { name: 'Connect an agent' }))
+    expect(await within(c).findByText('Needs the agent')).toBeTruthy()
+    expect(within(c).queryByRole('button', { name: 'Ask agent' })).toBeNull()
+    fireEvent.click(within(c).getByRole('button', { name: 'Connect agent' }))
     expect(useStudio.getState().agentOpen).toBe(true)
     expect(installs()).toEqual([])
   })
@@ -619,7 +629,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     await waitFor(() => expect(inspectUrls().length).toBe(2))
     fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
     expect(await within(c).findByText('Needs the agent')).toBeTruthy()
-    expect(within(c).getByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    expect(within(c).getByRole('button', { name: 'Ask agent' })).toBeTruthy()
   })
 
   it('a_cant_run_card_says_why', async () => {
@@ -636,33 +646,32 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [card({ id: 'hf--acme--flux', name: 'flux', source: 'huggingface', repo: 'acme/flux', trialError: 'CUDA out of memory', verdict: verdict('ready') })] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    expect(c.textContent).toContain('OVS tried it once, small, after installing, and it did not work here: CUDA out of memory')
+    expect(c.textContent).toContain('Its first try on this PC failed: CUDA out of memory')
   })
 
   it('the_hugging_face_section_explains_first', async () => {
     reply = () => ({ system: SYSTEM, cards: [] })
     render(<ModelStore onClose={() => {}} />)
-    expect(screen.queryByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Models from Hugging Face' })).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
-    const ex = screen.getByRole('region', { name: 'Bringing in a model from Hugging Face' })
-    for (const label of ['Ready to install', 'Needs the agent', "Can't run here"]) expect(within(ex).getByText(label)).toBeTruthy()
-    expect(ex.textContent).toContain('needs one connected to OVS')
-    expect(ex.textContent).toContain('Nothing downloads')
+    const ex = screen.getByRole('region', { name: 'Models from Hugging Face' })
+    for (const label of ['Runs on this PC', 'Needs the agent']) expect(within(ex).getByText(label)).toBeTruthy()
+    expect(ex.textContent).toContain('asks before it downloads')
     expect(await within(ex).findByText('No agent is connected now.')).toBeTruthy()
-    fireEvent.click(within(ex).getByRole('button', { name: 'Connect an agent' }))
+    fireEvent.click(within(ex).getByRole('button', { name: 'Connect agent' }))
     expect(useStudio.getState().agentOpen).toBe(true)
     act(() => useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] }))
     expect(within(ex).getByText('An agent is connected.')).toBeTruthy()
-    expect(within(ex).queryByRole('button', { name: 'Connect an agent' })).toBeNull()
+    expect(within(ex).queryByRole('button', { name: 'Connect agent' })).toBeNull()
     fireEvent.click(within(ex).getByRole('button', { name: 'Got it' }))
-    expect(screen.queryByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Models from Hugging Face' })).toBeNull()
     expect(localStorage.getItem('ovs.hfExplainer')).toBe('dismissed')
     cleanup()
     render(<ModelStore onClose={() => {}} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
-    expect(screen.queryByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'How does this work?' }))
-    expect(screen.getByRole('region', { name: 'Bringing in a model from Hugging Face' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Models from Hugging Face' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+    expect(screen.getByRole('region', { name: 'Models from Hugging Face' })).toBeTruthy()
   })
 
   it('inspects_only_cards_in_view_four_at_a_time', async () => {
@@ -706,8 +715,8 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/flux'), hfCard('acme/odd')] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    expect(await within(c).findByText('바로 설치 가능')).toBeTruthy()
-    expect(within(c).getByRole('button', { name: '설치 · FP8 17 GB' })).toBeTruthy()
+    expect(await within(c).findByText('이 PC에서 실행 가능')).toBeTruthy()
+    expect(within(c).getByRole('button', { name: '설치' })).toBeTruthy()
     const odd = await cardOf('odd')
     expect(await within(odd).findByText('에이전트 필요')).toBeTruthy()
     expect(within(odd).getByRole('button', { name: '에이전트 연결' })).toBeTruthy()

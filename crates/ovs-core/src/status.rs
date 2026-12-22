@@ -193,6 +193,8 @@ mod tests {
             size: None,
             like: None,
             place: None,
+            lane: crate::jobs::LANE_GPU.into(),
+            by: None,
         }
     }
 

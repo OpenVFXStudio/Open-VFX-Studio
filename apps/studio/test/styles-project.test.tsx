@@ -100,7 +100,7 @@ describe('File › Save as style…', () => {
     open()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Save as style…' }))
     const d = await screen.findByRole('dialog', { name: 'Save as style' })
-    const ask = within(d).getByRole('button', { name: 'Ask the agent' }) as HTMLButtonElement
+    const ask = within(d).getByRole('button', { name: 'Ask agent' }) as HTMLButtonElement
     expect(ask.disabled).toBe(true)
     fireEvent.change(within(d).getByLabelText('Name'), { target: { value: 'Neon 밤' } })
     fireEvent.click(ask)
@@ -126,7 +126,7 @@ describe('File › Save as style…', () => {
     render(<SaveStyleDialog />)
     const d = await screen.findByRole('dialog', { name: '스타일로 저장' })
     fireEvent.change(within(d).getByLabelText('이름'), { target: { value: '네온' } })
-    fireEvent.click(within(d).getByRole('button', { name: '에이전트에게 부탁' }))
+    fireEvent.click(within(d).getByRole('button', { name: '에이전트에 부탁' }))
     expect(useStudio.getState().agentDraft).toBe('이 프로젝트를 "네온" 스타일로 저장해줘.')
   })
 })

@@ -48,7 +48,7 @@ function VersionsCode({ x }: { x: Technique }) {
           {now.code}
         </pre>
       ) : (
-        // The code box at its size, its lines in faint glass, until the code is read.
+        // The code box at its size, its lines faint, until the code is read.
         <Skeleton kind="lines" count={8} className="code-view code-skel" label={m.codeLoading} />
       )}
     </div>
@@ -168,7 +168,6 @@ export function TechniquesManager() {
   return (
     <fieldset className="settings-field">
       <legend>{m.manager}</legend>
-      <p className="settings-hint">{m.managerHint}</p>
       {list === null && <Skeleton kind="rows" count={2} className="look-skel" label={t.loading.techniques} />}
       {list?.length === 0 && <p className="settings-hint">{m.managerNone}</p>}
       {!!list?.length && (

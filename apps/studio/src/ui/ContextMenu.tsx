@@ -1,5 +1,5 @@
 // The one context menu (DESIGN.md §5, context menus): opened at the pointer by a right-click, or from the keyboard
-// (Shift+F10, the menu key) at the thing that has focus. Glass like the title bar's menus; focus moves to the first
+// (Shift+F10, the menu key) at the thing that has focus. Looks like the title bar's menus; focus moves to the first
 // item that can be used, the arrow keys move, Enter runs, Escape or a click elsewhere closes and focus goes back.
 // Items that cannot be used are greyed, and one line under them says why.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'

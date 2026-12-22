@@ -1,4 +1,5 @@
-// Sliders fill emerald up to their value (DESIGN.md §1): each range input carries its position as --fill.
+// Sliders are filled in emerald up to their value, or from the middle (DESIGN.md §1): each range input carries where its
+// fill begins and ends as --from and --fill.
 import { afterEach, describe, expect, it } from 'vitest'
 import { fillPercent, watchRanges } from '../src/ui/rangeFill'
 
@@ -36,6 +37,11 @@ describe('range fill', () => {
     const b = range(-20, 20, -10)
     document.body.append(b)
     await new Promise((r) => setTimeout(r, 0))
-    expect(b.style.getPropertyValue('--fill')).toBe('25%')
+    // One with a middle (zero between its ends) is filled from there, to either side.
+    expect([b.style.getPropertyValue('--from'), b.style.getPropertyValue('--fill')]).toEqual(['25%', '50%'])
+    b.value = '10'
+    b.dispatchEvent(new Event('input', { bubbles: true }))
+    expect([b.style.getPropertyValue('--from'), b.style.getPropertyValue('--fill')]).toEqual(['50%', '75%'])
+    expect(a.style.getPropertyValue('--from')).toBe('0%')
   })
 })

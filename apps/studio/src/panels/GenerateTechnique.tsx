@@ -36,7 +36,7 @@ export function TechniqueSwitch() {
   )
 }
 
-/** A technique's preview, fetched with the API token; with none, its name on glass (never a blank box). */
+/** A technique's preview, fetched with the API token; with none, its name (never a blank box). */
 export function TechniquePicture({ technique, file, name, className }: { technique: string; file?: string; name: string; className: string }) {
   const { src, ref } = usePreview(file ? pictureRoute(technique, file) : undefined)
   if (!file)
@@ -131,7 +131,7 @@ function CodeView({ x }: { x: Technique }) {
             {now.code}
           </pre>
         ) : (
-          // The code box at its size, its lines in faint glass, until the code is read.
+          // The code box at its size, its lines faint, until the code is read.
           <Skeleton kind="lines" count={8} className="code-view code-skel" label={m.codeLoading} />
         )}
       </Grow>

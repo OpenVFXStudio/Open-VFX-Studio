@@ -1,18 +1,15 @@
-// Exports (pro editor stage 6): the formats and places of the render dialog, what is said of the file's size, and the
-// queue under it.
+// Exports (pro editor stage 6): the formats and places of the render dialog, what is said of the file's size.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { RenderDialog } from '../src/panels/RenderDialog'
-import { exportQueue } from '../src/panels/ExportQueue'
 import { barsIn, roughBytes, sizeOf, withExt } from '../src/panels/exportFormats'
-import { useStudio, type Job } from '../src/store'
+import { useStudio } from '../src/store'
 
 let calls: { url: string; body: unknown }[] = []
 const ALL = ['h264', 'h265', 'prores', 'gif', 'wav', 'm4a']
 /** What the core says this PC can make. */
 let made: string[] = ALL
 const items = [{ id: 'c', type: 'clip', start: 0, in: 0, out: 300 }]
-const job = (id: string, state: string, more: Partial<Job> = {}): Job => ({ id, kind: 'render', label: `Render ${id}`, subject: `${id}.mp4`, state, progress: 0, etaSec: null, error: null, result: null, log: [], ...more })
 
 beforeEach(() => {
   localStorage.clear()
@@ -105,7 +102,7 @@ describe('the export dialog', () => {
     pick('YouTube')
     expect(screen.getByText('1920×1080, 16:9.')).toBeTruthy()
     pick('Shorts · Reels · TikTok')
-    expect(screen.getByText('1080×1920, 9:16. The project is wider, so there are bars above and below.')).toBeTruthy()
+    expect(screen.getByText('1080×1920, 9:16. Bars above and below.')).toBeTruthy()
     expect(await go()).toEqual({ outFile: 'C:/v/Film-shorts.mp4', preset: 'shorts', quality: 'standard' })
   })
 
@@ -142,31 +139,5 @@ describe('what is said beforehand', () => {
     expect([barsIn('project', 1, 9), barsIn('youtube', 1280, 720), barsIn('youtube', 1080, 1920), barsIn('instagram', 1920, 1080)]).toEqual([null, null, 'sides', 'top'])
     expect([roughBytes(400), roughBytes(34_400_000), roughBytes(120_000_000)]).toEqual(['1 KB', '34 MB', '120 MB'])
     expect(withExt('C:/a.b/film', 'gif')).toBe('C:/a.b/film')
-  })
-})
-
-describe('the queue', () => {
-  it('orders by place, one added later is last', () => {
-    const jobs = [job('a', 'queued', { place: 1 }), job('b', 'queued', { place: 0 }), job('c', 'queued'), job('r', 'running'), { ...job('p', 'running'), kind: 'proxy' }]
-    const q = exportQueue(jobs)
-    expect(q.waiting.map((j) => j.id)).toEqual(['b', 'a', 'c'])
-    expect(q.running.map((j) => j.id)).toEqual(['r'])
-  })
-
-  it('shows each with what can be done to it', async () => {
-    useStudio.setState({ jobs: [job('done', 'done', { result: { outFile: 'C:/v/done.mp4' } }), job('r', 'running', { progress: 0.4, etaSec: 30 }), job('a', 'queued'), job('b', 'queued')] })
-    vi.stubGlobal('ovsDesktop', { shell: 'x', reveal: async () => true })
-    render(<RenderDialog onClose={() => {}} />)
-    const rows = screen.getAllByTestId('export-row')
-    expect(rows.map((r) => r.querySelector('.xq-name')!.textContent)).toEqual(['done.mp4', 'r.mp4', 'a.mp4', 'b.mp4'])
-    expect(within(rows[0]!).getByRole('button', { name: 'Show in folder' })).toBeTruthy()
-    expect(rows[1]!.textContent).toContain('40% · 30s left')
-    expect((screen.getByRole('button', { name: 'Move a.mp4 up' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Move b.mp4 up' }))
-    await waitFor(() => expect(calls).toContainEqual({ url: '/api/jobs/b/move', body: { to: 0 } }))
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel r.mp4' }))
-    await waitFor(() => expect(calls.some((c) => c.url === '/api/jobs/r/cancel')).toBe(true))
-    act(() => useStudio.setState({ jobs: [] }))
-    expect(screen.queryByText('Queue')).toBeNull()
   })
 })

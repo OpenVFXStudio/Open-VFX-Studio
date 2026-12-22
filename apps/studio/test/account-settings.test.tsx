@@ -80,7 +80,7 @@ const accountEvent = (signIn: string, acc: any, error?: any) =>
 describe('Settings › Accounts', () => {
   it('sign_in_opens_the_browser_and_waits', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
     expect(open).toHaveBeenCalledWith('https://huggingface.co/oauth/authorize?x=1', '_blank', 'noopener,noreferrer')
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/accounts/huggingface/sign-in')).toBe(true)
@@ -92,14 +92,14 @@ describe('Settings › Accounts', () => {
 
   it('cancelling the wait goes back to the sign-in button', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-    expect(await screen.findByRole('button', { name: 'Sign in with Hugging Face' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 
   it('a failed sign-in says why', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
     await accountEvent('timedOut', OFF, { code: 'SignInTimedOut', message: 'core english' })
     expect(await screen.findByText('Signing in was not finished within 5 minutes. Try again.')).toBeTruthy()
@@ -114,7 +114,7 @@ describe('Settings › Accounts', () => {
 
   it('connects_and_shows_the_name', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Use a token instead' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use token' }))
     fireEvent.change(screen.getByLabelText('Paste your token'), { target: { value: 'hf_abc' } })
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     expect(await screen.findByText('mira')).toBeTruthy()
@@ -131,7 +131,7 @@ describe('Settings › Accounts', () => {
     for (const [status, code, line] of cases) {
       putReply = { status, body: { error: { code, message: 'core words' } } }
       await openAccounts()
-      fireEvent.click(await screen.findByRole('button', { name: 'Use a token instead' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Use token' }))
       fireEvent.change(screen.getByLabelText('Paste your token'), { target: { value: 'hf_bad' } })
       fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
       expect(await screen.findByText(line)).toBeTruthy()
@@ -142,21 +142,21 @@ describe('Settings › Accounts', () => {
   it('warns_when_the_token_cannot_read_gated_models', async () => {
     account = { ...ON, gatedRead: false }
     await openAccounts()
-    expect(await screen.findByText("This token cannot download gated models. Create one with 'Read access to public gated repositories'.")).toBeTruthy()
+    expect(await screen.findByText("This token cannot download gated models. It needs 'Read access to public gated repositories'.")).toBeTruthy()
   })
 
   it('disconnects', async () => {
     account = ON
     await openAccounts()
     fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
-    expect(await screen.findByRole('button', { name: 'Sign in with Hugging Face' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
     expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/accounts/huggingface')).toBe(true)
   })
 
   it('create_a_token_opens_the_prefilled_page', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Use a token instead' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Create a token' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use token' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
     expect(open).toHaveBeenCalledWith(TOKEN_PAGE, '_blank', 'noopener,noreferrer')
   })
 
@@ -166,21 +166,20 @@ describe('Settings › Accounts', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '파일' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /설정/ }))
     fireEvent.click(await screen.findByRole('tab', { name: '계정' }))
-    expect(await screen.findByRole('button', { name: '허깅페이스로 로그인' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '로그인' })).toBeTruthy()
   })
 })
 
 describe('the Hugging Face card', () => {
-  it('the section says what accounts are for and where the sign-in is kept', async () => {
+  it('says what the account is for and where the sign-in is kept', async () => {
     await openAccounts()
     expect(await screen.findByRole('heading', { name: 'Accounts' })).toBeTruthy()
-    expect(screen.getByText('Connect services OVS downloads models from. Your sign-in stays in Windows Credential Manager.')).toBeTruthy()
-    expect(screen.getByText('Needed for models you must accept terms for, like FLUX.')).toBeTruthy()
+    expect(screen.getByText('For models with terms to accept, like FLUX. Your sign-in is kept in Windows Credential Manager.')).toBeTruthy()
   })
 
   it('sign-in tells the core the studio language, for the page the browser shows', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
     expect(calls.find((c) => c.url === '/api/accounts/huggingface/sign-in')?.body).toEqual({ lang: 'en' })
     cleanup()
@@ -190,7 +189,7 @@ describe('the Hugging Face card', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '파일' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /설정/ }))
     fireEvent.click(await screen.findByRole('tab', { name: '계정' }))
-    fireEvent.click(await screen.findByRole('button', { name: '허깅페이스로 로그인' }))
+    fireEvent.click(await screen.findByRole('button', { name: '로그인' }))
     await screen.findByText('브라우저에서 로그인을 마쳐 주세요…')
     expect(calls.find((c) => c.url === '/api/accounts/huggingface/sign-in')?.body).toEqual({ lang: 'ko' })
   })
@@ -235,7 +234,7 @@ describe('the Hugging Face card', () => {
     await openAccounts()
     checkReply = { status: 200, body: { ...ON, gatedRead: false } }
     fireEvent.click(await screen.findByRole('button', { name: 'Check' }))
-    expect(await screen.findByText("This token cannot download gated models. Create one with 'Read access to public gated repositories'.")).toBeTruthy()
+    expect(await screen.findByText("This token cannot download gated models. It needs 'Read access to public gated repositories'.")).toBeTruthy()
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/accounts/huggingface/check')).toBe(true)
     checkReply = { status: 502, body: { error: { code: 'HubUnreachable', message: 'core words' } } }
     fireEvent.click(screen.getByRole('button', { name: 'Check' }))
@@ -246,7 +245,7 @@ describe('the Hugging Face card', () => {
 describe('missed events and invalid accounts', () => {
   const startWaiting = async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
   }
   it('a focus with a connected account ends the wait without an event', async () => {
@@ -268,7 +267,7 @@ describe('missed events and invalid accounts', () => {
 
   it('the wait ends when the time has passed with no event', async () => {
     await openAccounts()
-    const signIn = await screen.findByRole('button', { name: 'Sign in with Hugging Face' })
+    const signIn = await screen.findByRole('button', { name: 'Sign in' })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       fireEvent.click(signIn)
@@ -321,7 +320,7 @@ describe('missed events and invalid accounts', () => {
     await openAccounts()
     expect(await screen.findByText('Hugging Face no longer accepts this token.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Paste a new token' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace token' }))
     fireEvent.change(screen.getByLabelText('Paste your token'), { target: { value: 'hf_new' } })
     putReply = { status: 200, body: ON }
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
@@ -361,7 +360,7 @@ describe('gated answers', () => {
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
     expect(await screen.findByText(NEEDS_ACCOUNT_EN)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Settings › Accounts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Accounts' }))
     expect(await screen.findByRole('tab', { name: 'Accounts', selected: true })).toBeTruthy()
   })
 
@@ -370,7 +369,7 @@ describe('gated answers', () => {
     render(<ModelStore onClose={() => {}} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
     await screen.findByText("Accept FLUX's terms on its Hugging Face page with your account, then try again.")
-    fireEvent.click(screen.getByRole('button', { name: 'Open the model page' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open page' }))
     expect(open).toHaveBeenCalledWith(FLUX_PAGE, '_blank', 'noopener,noreferrer')
   })
 
@@ -381,7 +380,7 @@ describe('gated answers', () => {
     fireEvent.click(await screen.findByRole('button', { name: '설치' }))
     const line = await screen.findByText(/FLUX.*허깅페이스 계정/)
     expect(line.textContent).not.toContain('core words')
-    expect(screen.getByRole('button', { name: '설정 › 계정 열기' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '계정 열기' })).toBeTruthy()
   })
 
   it('a token that cannot read gated models says so and offers settings', async () => {
@@ -389,14 +388,14 @@ describe('gated answers', () => {
     render(<ModelStore onClose={() => {}} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
     await screen.findByText(/Your Hugging Face token cannot download gated models\./)
-    expect(screen.getByRole('button', { name: 'Open Settings › Accounts' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Accounts' })).toBeTruthy()
   })
 
   it('a connection that no longer works says connect again (no page to open)', async () => {
     useStudio.setState({ jobs: [{ ...failedJob('j1'), errorCode: 'NeedsAccount', errorSettings: 'accounts' }] })
     render(<JobsPanel />)
     await screen.findByText('Your Hugging Face connection no longer works. Connect it again in Settings › Accounts.')
-    expect(screen.getByRole('button', { name: 'Open Settings › Accounts' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Accounts' })).toBeTruthy()
   })
 
   it('a failed renewal is said in the user language, in the jobs list and as a toast', async () => {
@@ -456,7 +455,7 @@ describe('gated answers', () => {
       jobs: [{ id: 'j1', kind: 'install-model', label: 'Install FLUX (x)', state: 'failed', progress: 0, etaSec: null, error: 'Accept the terms of FLUX first.', result: null, log: [], errorCode: 'AcceptTerms', errorUrl: 'https://huggingface.co/x/y' }],
     })
     render(<JobsPanel />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Open the model page' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open page' }))
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://huggingface.co/x/y', '_blank', 'noopener,noreferrer'))
   })
 
@@ -504,7 +503,7 @@ describe('gated answers', () => {
 
   it('an account change that is not a sign-in does not end a sign-in being waited for', async () => {
     await openAccounts()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Hugging Face' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     await screen.findByText(WAITING)
     await accountChanged(OFF)
     expect(screen.getByText(WAITING)).toBeTruthy()

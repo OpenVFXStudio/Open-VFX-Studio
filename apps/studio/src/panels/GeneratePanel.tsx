@@ -318,7 +318,7 @@ export function GeneratePanel() {
     useStudio.setState({ generateFocus: 0 })
   }, [focus, model])
 
-  // The models are not read yet: the list's rows and the form's lines in faint glass.
+  // The models are not read yet: the list's rows and the form's lines, faint.
   if (!models)
     return (
       <div className="generate">

@@ -39,28 +39,26 @@ afterEach(() => {
 })
 
 describe('welcome', () => {
-  it('with no recent projects shows the shared empty state, as every empty place does', async () => {
+  it('with no recent projects shows what to start alone, in the middle', async () => {
     vi.stubGlobal('fetch', () => reply({ projects: [] }))
     render(<Welcome />)
     await act(async () => {})
-    const recent = screen.getByRole('region', { name: 'Recent projects' })
-    const empty = recent.querySelector('.empty-state')
-    expect(empty).toBeTruthy()
-    expect(within(empty as HTMLElement).getByText('Projects you open show up here.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Recent projects' })).toBeNull()
+    expect(rules('.welcome:not(:has(> .welcome-recent))')).toMatch(/grid-template-columns:\s*minmax\(0, 440px\)/)
   })
 
-  it('centres the recent column’s first five on the start column (no empty band above it), and Show all grows it down instead of re-centring it', () => {
+  it('starts the first recent project level with the logo, its heading above; Show all grows the list down', () => {
     expect(rules('.welcome')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)/)
     expect(rules('.welcome-start')).toMatch(/grid-row:\s*2/)
-    // The whole height, measured (a size container), so its top can sit half the first five above the middle.
+    // The recent column shares the start column's rows: the heading at the end of the one above it, the list from it down.
     expect(rules('.welcome-recent')).toMatch(/grid-row:\s*1 \/ 4/)
-    expect(rules('.welcome-recent')).toMatch(/align-self:\s*stretch/)
-    expect(rules('.welcome-recent')).toMatch(/container-type:\s*size/)
-    expect(rules('.welcome-recent > h2')).toMatch(/margin-top:\s*max\(0px, calc\(50cqh - var\(--recent-half\)\)\)/)
+    expect(rules('.welcome-recent')).toMatch(/grid-template-rows:\s*subgrid/)
+    expect(rules('.welcome-recent > h2')).toMatch(/align-self:\s*end/)
+    expect(rules('.welcome-recent-body')).toMatch(/grid-row:\s*2 \/ 4/)
   })
 
-  it('dithers the drifting light with a faint grain so its gradients do not band', () => {
-    expect(rules('.welcome-aurora::after')).toMatch(/background-image:\s*var\(--grain\)/)
+  it('several notices at once have one main button, the topmost one’s', () => {
+    expect(rules('.notices > * ~ * button.primary')).toMatch(/background:\s*var\(--btn-bg\)/)
   })
 })
 
@@ -126,7 +124,7 @@ describe('side panel', () => {
     expect(rules('.history-panel .row-text')).toMatch(/-webkit-line-clamp:\s*2/)
   })
 
-  it('says a finished job is done in green, and folds finished playback preparation into one row', () => {
+  it('says what is being made ready for playback in one quiet line, and nothing once it is', () => {
     const job = (id: string, kind: string, subject: string, state: string) => ({ id, kind, label: `${kind} ${subject}`, subject, state, progress: state === 'done' ? 1 : 0.5, etaSec: null, error: null, result: null, log: [] })
     useStudio.setState({
       jobs: [
@@ -139,26 +137,19 @@ describe('side panel', () => {
     })
     render(<JobsPanel />)
     const rows = screen.getAllByTestId('job-row')
-    const names = rows.map((r) => r.querySelector('.job-name')!.textContent)
-    expect(names).toEqual(['Export Main', 'Preparing c.mp4 for playback', 'Prepared 2 files for playback'])
-    const done = rows[0]!.querySelector('.job-state')!
-    expect(done.className).toContain('state-done')
-    expect(rules('.job-state.state-done')).toMatch(/color:\s*var\(--ok\)/)
-    // The folded row says it is done in its own words, not twice ("Prepared … done").
-    expect(rows[2]!.querySelector('.job-state')).toBeNull()
-    // The state word keeps the second-line size it had as .muted.
-    expect(rules('.job-state')).toMatch(/font-size:\s*var\(--fs-small\)/)
+    expect(rows.map((r) => r.querySelector('.job-name')!.textContent)).toEqual(['Export Main'])
+    expect(document.querySelector('.jobs-readying')!.textContent).toBe('Preparing 1 file for playback')
   })
 
-  it('clips a long name on glass to three lines instead of mid-line', () => {
+  it('clips a long name to three lines instead of mid-line', () => {
     expect(rules('.thumb-name')).toMatch(/-webkit-line-clamp:\s*3/)
   })
 
-  it('draws both two-way view switches the same way, the chosen one amber (DESIGN.md §2, §5)', () => {
-    const chosen = ".dialog .store-switch[role='tablist'] [role='tab'][aria-selected='true']"
-    expect(rules(chosen)).toMatch(/background:\s*var\(--tally-wash\)/)
-    // One rule draws both.
-    expect(rules('.gen-pill.on')).toBe(rules(chosen))
+  it('fills the chosen one of every set the same way, in the brand’s colour (DESIGN.md §1)', () => {
+    const chosen = rules('.gen-pill.on')
+    expect(chosen).toMatch(/background:\s*var\(--chosen\)/)
+    for (const s of [".dialog .store-switch > button[aria-selected='true']", '.settings-choice.checked', '.gen-model.on', '.gen-look.on', '.style-version.on', '.record-source.checked', ".dialog [role='tablist'] [role='tab'][aria-selected='true']"])
+      expect(rules(s), s).toBe(chosen)
   })
 })
 
@@ -240,12 +231,6 @@ describe('settings', () => {
     expect(rules('.settings-field + .settings-field')).toMatch(/margin-top:\s*var\(--sp-5\)/)
   })
 
-  it('names the adult add-ons group apart from its checkbox', () => {
-    const dialog = openSettings('Models')
-    expect(within(dialog).getByText('Adult add-ons', { selector: 'legend' })).toBeTruthy()
-    expect(within(dialog).getByRole('checkbox', { name: 'Show adult add-ons' })).toBeTruthy()
-  })
-
   it('Updates outside the installed app: one card that says so, with the version when it is known', () => {
     const dialog = openSettings('Updates')
     const panel = within(dialog).getByRole('tabpanel')
@@ -254,7 +239,7 @@ describe('settings', () => {
   })
 
   it('a technique’s code opens inside its row’s card', () => {
-    expect(rules('.tech-row')).toMatch(/background:\s*var\(--lg-fill\)/)
+    expect(rules('.tech-row')).toMatch(/background:\s*var\(--raised\)/)
     expect(rules('.tech-row > .look-row')).toMatch(/background:\s*none/)
   })
 })
@@ -273,13 +258,12 @@ describe('model library', () => {
     expect(rules('.store-switch')).toMatch(/margin:\s*0;/)
   })
 
-  it('lights the switch’s other pill on hover, as a button does', () => {
-    expect(rules(".dialog .store-switch[role='tablist'] [role='tab']:hover:not([aria-selected='true'])")).toMatch(/background:\s*var\(--btn-bg-hi\)/)
+  it('lights the switch’s other part on hover, as a button does', () => {
+    expect(rules('.dialog .store-switch > button:hover')).toMatch(/background:\s*var\(--btn-bg-hi\)/)
   })
 
-  it('keeps amber for the agent and green for done: Commercial OK, Installable, slow and code are neutral', () => {
-    expect(rules('.licence-badge.use-commercial')).not.toMatch(/--tally|--ok/)
-    for (const s of ['.store-status.is-installable', '.store-version-status.is-installable', '.store-code', '.store-status.is-slow', '.store-version-status.is-slow']) {
+  it('keeps amber for the agent and green for done: what could be installed or runs slowly is neutral', () => {
+    for (const s of ['.store-status.is-installable', '.store-version-status.is-installable', '.store-status.is-slow', '.store-version-status.is-slow']) {
       expect(rules(s), s).not.toMatch(/--tally|--ok\b/)
     }
     // Installed (ready) is done: green stays.
@@ -312,10 +296,10 @@ describe('words', () => {
     typeof o === 'string' ? [[path, o]] : o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => strings(v, `${path}.${k}`)) : []
 
   it('a command that asks for more ends in “…” on the welcome screen too (DESIGN.md §6)', () => {
-    expect(en.welcome.openProject).toBe('Open project…')
-    expect(ko.welcome.openProject).toBe('프로젝트 열기…')
-    expect(en.welcome.newProject).toBe('New project…')
-    expect(ko.welcome.newProject).toBe('새 프로젝트…')
+    expect(en.welcome.openProject).toBe('Open project')
+    expect(ko.welcome.openProject).toBe('프로젝트 열기')
+    expect(en.welcome.newProject).toBe('New project')
+    expect(ko.welcome.newProject).toBe('새 프로젝트')
   })
 
   it('no line ends with an ellipsis and then a full stop', () => {

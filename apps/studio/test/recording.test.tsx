@@ -201,6 +201,16 @@ describe('File › Record…', () => {
 })
 
 describe('the Record dialog', () => {
+  it('keeps the room of the screens and windows while the shell lists them', async () => {
+    withProject()
+    bridge.sources.mockImplementationOnce(() => new Promise(() => undefined))
+    render(<ProjectBar />)
+    recordKeys()
+    const d = await screen.findByRole('dialog', { name: 'Record' })
+    await waitFor(() => expect(d.querySelectorAll('.record-sources .skel').length).toBeGreaterThan(0))
+    expect(within(d).queryByRole('radiogroup')).toBeNull()
+  })
+
   it('starts with Put on the timeline on, and sends the chosen sources and the open sequence through the bridge', async () => {
     const fx = withProject()
     render(<ProjectBar />)
@@ -211,7 +221,7 @@ describe('the Record dialog', () => {
     const notes = await within(d).findByRole('radio', { name: /Notes/ })
     expect((within(d).getByRole('radio', { name: /Display 1/ }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(notes)
-    expect(within(d).getByText('Records everything you hear on this computer.')).toBeTruthy()
+    expect(within(d).getByText('Everything you hear on this computer.')).toBeTruthy()
     fireEvent.click(within(d).getByRole('checkbox', { name: 'Computer sound' }))
     // Chromium's `communications` entry is not offered; `default` says which device it is.
     const mic = within(d).getByRole('combobox', { name: 'Mic' }) as HTMLSelectElement
@@ -297,7 +307,7 @@ describe('the Record dialog', () => {
     const d = await screen.findByRole('dialog', { name: 'Record' })
     expect(within(d).getByText('Make or open a project to record into.')).toBeTruthy()
     expect(within(d).queryByRole('button', { name: 'Start recording' })).toBeNull()
-    fireEvent.click(within(d).getByRole('button', { name: 'New project…' }))
+    fireEvent.click(within(d).getByRole('button', { name: 'New project' }))
     expect(useStudio.getState().newProjectOpen).toBe(true)
     expect(screen.queryByRole('dialog', { name: 'Record' })).toBeNull()
   })
@@ -312,7 +322,7 @@ describe('Record buttons', () => {
         <MediaPanel />
       </>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Record…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }))
     expect(await screen.findByRole('dialog', { name: 'Record' })).toBeTruthy()
   })
 
@@ -320,7 +330,7 @@ describe('Record buttons', () => {
     withProject()
     render(<MediaPanel />)
     const head = document.querySelector('.media-head') as HTMLElement
-    expect([...head.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Import media…', 'Record…'])
+    expect([...head.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Import', 'Record'])
     expect(head.querySelector('.media-count')!.textContent).toMatch(/^\d+ items?$/)
     expect(document.querySelector('.media-tools')).toBeNull()
   })
@@ -329,14 +339,14 @@ describe('Record buttons', () => {
     withProject()
     useStudio.setState({ recording: view({ phase: 'recording' }) })
     render(<MediaPanel />)
-    expect((screen.getByRole('button', { name: 'Record…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('the Media tab hides Record without the recorder', () => {
     withProject()
     useStudio.setState({ recorderAvailable: false })
     render(<MediaPanel />)
-    expect(screen.queryByRole('button', { name: 'Record…' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull()
   })
 
   it('the welcome screen has Record, which asks for a project', async () => {
@@ -346,7 +356,7 @@ describe('Record buttons', () => {
         <Welcome />
       </>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Record…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }))
     const d = await screen.findByRole('dialog', { name: 'Record' })
     expect(within(d).getByText('Make or open a project to record into.')).toBeTruthy()
   })
@@ -392,7 +402,7 @@ describe("an agent's ask in the notice strip", () => {
   it("Don't allow answers no", async () => {
     useStudio.setState({ recording: view({ note: null }) })
     render(<RecordingAsk />)
-    fireEvent.click(screen.getByRole('button', { name: 'Don’t allow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
     await waitFor(() => expect(bridge.answer).toHaveBeenCalledWith('r1', false))
   })
 
@@ -413,7 +423,7 @@ describe('Settings › Recording', () => {
     const box = (await within(dialog).findByRole('checkbox', { name: 'Let agents record without asking' })) as HTMLInputElement
     await waitFor(() => expect(calls.some((c) => c.url === '/api/settings' && c.method === 'GET')).toBe(true))
     expect(box.checked).toBe(false)
-    expect(within(dialog).getByText('When off, OVS asks you each time an agent wants to record. The recording bar always shows a recording.')).toBeTruthy()
+    expect(within(dialog).getByText('The recording bar always shows a recording.')).toBeTruthy()
     fireEvent.click(box)
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ recordWithoutAsking: true }))
     expect(box.checked).toBe(true)
@@ -453,13 +463,13 @@ describe('words', () => {
     expect(en.chat.ovsTool.start_recording).toBe('Start a recording')
     expect(ko.chat.ovsTool.start_recording).toBe('녹화 시작')
     expect(ko.record.webcamFallback).toBe('고른 웹캠을 찾지 못해서 기본 웹캠으로 녹화해요.')
-    expect(ko.media.record).toBe('녹화…')
+    expect(ko.media.record).toBe('녹화')
     expect(ko.record.start).toBe('녹화 시작')
     expect(ko.record.onTimeline).toBe('타임라인에 넣기')
-    expect(ko.record.computerSoundHint).toBe('이 컴퓨터에서 들리는 모든 소리를 녹음해요.')
+    expect(ko.record.computerSoundHint).toBe('이 컴퓨터에서 들리는 모든 소리예요.')
     expect(ko.record.titleBar('03:12')).toBe('녹화 중 03:12')
     expect(ko.recovery.recordingStopped('오후 2:30')).toBe('오후 2:30에 시작한 녹화가 끝나지 않았어요.')
     expect(ko.settings.recordWithoutAsking).toBe('에이전트가 묻지 않고 녹화하기')
-    expect(ko.settings.recordWithoutAskingHint).toBe('끄면 에이전트가 녹화하려 할 때마다 물어봐요. 녹화 중에는 항상 녹화 바가 보여요.')
+    expect(ko.settings.recordWithoutAskingHint).toBe('녹화 중에는 항상 녹화 바가 보여요.')
   })
 })

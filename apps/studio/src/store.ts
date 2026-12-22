@@ -57,7 +57,7 @@ export const accountUsable = (a: { connected?: boolean; invalid?: boolean; expir
   !!a?.connected && !a.invalid && !a.expired
 export const HUMAN: Actor = { kind: 'human', name: 'user' }
 
-export type Job = { id: string; kind: string; label: string; /** What it works on, for a line in the user's language. */ subject?: string; state: string; progress: number; etaSec: number | null; error: string | null; /** A download Hugging Face refused: `NeedsAccount`, `AcceptTerms` or `NoGatedAccess`; the page to open and the settings section, each only when there is one. */ errorCode?: string; errorUrl?: string; errorSettings?: string; /** A waiting export's place among the exports, once their order was changed. */ place?: number; result: unknown; log: string[] }
+export type Job = { id: string; kind: string; label: string; /** What it works on, for a line in the user's language. */ subject?: string; state: string; progress: number; etaSec: number | null; error: string | null; /** A download Hugging Face refused: `NeedsAccount`, `AcceptTerms` or `NoGatedAccess`; the page to open and the settings section, each only when there is one. */ errorCode?: string; errorUrl?: string; errorSettings?: string; /** A waiting job's place in its queue, once that was changed. */ place?: number; /** The queue it goes through (`gpu`: one at a time). */ lane?: string; /** The agent that asked for it; absent when the person did. */ by?: string; endedAt?: number | null; result: unknown; log: string[] }
 export type AgentInfo = ConnectedAgent
 /** A box on the frame, 0..1 of the output picture. */
 export type FrameBox = { x: number; y: number; w: number; h: number }

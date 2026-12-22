@@ -1,4 +1,4 @@
-// Settings › Styles (spec 2026-12-11-styles-design.md, Studio): every style as a glass card whose header is the
+// Settings › Styles (spec 2026-12-11-styles-design.md, Studio): every style as a card whose header is the
 // disclosure (a click on it, or its chevron button with aria-expanded): its first look picture (else its name's
 // initial) top left; the name, description and one status line ("Used by this project · version N", with Update to
 // version M when newer; else the version with Use in this project when a project is open); ⋯ opens the context menu
@@ -86,7 +86,7 @@ function PathField({ label, ok, onPath, onCancel }: { label: string; ok: string;
 /** The first letter of a name (a whole character, Hangul included). */
 const initial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase() ?? '?'
 
-/** The row's picture: the first look picture (small, fetched with the API token), else the name's initial on glass. */
+/** The row's picture: the first look picture (small, fetched with the API token), else the name's initial. */
 function StyleThumb({ x }: { x: StyleEntry }) {
   const { src, ref } = usePreview(x.look ? refRoute(x.id, x.look, 160) : undefined)
   if (!x.look)
@@ -216,7 +216,7 @@ function StyleView({ x, pin, projectOpen }: { x: StyleEntry; pin: StylePin | nul
           <Needs s={now.style} />
         </div>
       ) : (
-        // The document box at its size, its lines in faint glass, until the style is read.
+        // The document box at its size, its lines faint, until the style is read.
         <Skeleton kind="lines" count={6} className="style-doc style-doc-skel" label={m.loadingStyle} />
       )}
     </section>
@@ -334,12 +334,12 @@ function StyleRow({ x, pin, open, onToggle, projectOpen }: { x: StyleEntry; pin:
               <span className="style-status-line">{m.versionOf(x.version)}</span>
             )}
             {used?.updateAvailable && (
-              <button type="button" className="small" onClick={own(() => void useStyle(x.id, x.version))}>
-                {m.updateTo(x.version)}
+              <button type="button" className="small" title={m.updateTo(x.version)} onClick={own(() => void useStyle(x.id, x.version))}>
+                {m.updateShort}
               </button>
             )}
             {!used && projectOpen && (
-              <button type="button" className="small" onClick={own(() => void useStyle(x.id))}>
+              <button type="button" className="small" title={m.useHereHint} onClick={own(() => void useStyle(x.id))}>
                 {m.useHere}
               </button>
             )}
@@ -425,8 +425,7 @@ export function StylesSettings() {
   return (
     <fieldset className="settings-field styles-settings" aria-labelledby="settings-section-title">
       <div className="styles-top">
-        <p className="settings-hint">{m.hint}</p>
-        <button type="button" disabled={!projectOpen} onClick={openSaveStyle}>
+        <button type="button" title={m.saveProjectHint} disabled={!projectOpen} onClick={openSaveStyle}>
           {m.saveProject}
         </button>
         <button type="button" onClick={() => void startImport()}>

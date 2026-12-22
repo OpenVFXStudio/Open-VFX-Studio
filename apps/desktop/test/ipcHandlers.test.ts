@@ -1,5 +1,5 @@
 // Every channel the preload invokes or sends has a handler in the main process, so a missing one cannot ship again
-// (the Jobs panel's "Show in folder" did nothing for releases because REVEAL_CHANNEL had none).
+// (the Jobs panel's "Open folder" did nothing for releases because REVEAL_CHANNEL had none).
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

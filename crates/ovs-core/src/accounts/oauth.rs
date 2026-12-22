@@ -600,54 +600,38 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The page's look: OVS's emerald light on near-black (as on the welcome screen), a glass card; a light variant.
+/// The page's look: the studio's flat graphite (its values are those of the dialogs in styles.css), dark and light.
 /// Inline only (the CSP allows no other style or script).
 const PAGE_CSS: &str = "\
 *{box-sizing:border-box}\
-html,body{height:100%;margin:0}\
-body{display:flex;align-items:center;justify-content:center;padding:24px;\
+html{height:100%}\
+body{margin:0;min-height:100%;display:grid;place-items:center;padding:24px;\
 font:14px/1.5 'Segoe UI Variable Text','Segoe UI',-apple-system,BlinkMacSystemFont,'Malgun Gothic','Apple SD Gothic Neo',system-ui,sans-serif;\
-color:#ececea;background-color:#0b0c0d;\
-background-image:radial-gradient(60% 55% at 50% 30%,rgba(53,224,161,.2),transparent 70%),\
-radial-gradient(45% 50% at 85% 10%,rgba(53,224,161,.14),transparent 65%),\
-radial-gradient(50% 55% at 10% 90%,rgba(36,150,196,.17),transparent 65%),\
-radial-gradient(40% 45% at 60% 75%,rgba(124,92,214,.08),transparent 70%),\
-linear-gradient(180deg,#111213,#0b0c0d)}\
+color:#ececea;background:#0b0c0d}\
 :lang(ko){word-break:keep-all}\
-main{width:100%;max-width:400px;padding:36px 32px 30px;text-align:center;border-radius:24px;\
-background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.035));\
--webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);\
-box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.08),\
-0 30px 80px -30px rgba(0,0,0,.8),0 0 90px -30px rgba(53,224,161,.35)}\
-.mark{display:block;width:64px;height:64px;margin:0 auto;border-radius:15px;\
-filter:drop-shadow(0 8px 22px rgba(53,224,161,.35))}\
-.state{display:grid;place-items:center;width:40px;height:40px;margin:22px auto 14px;border-radius:50%}\
-.state svg{width:22px;height:22px;fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}\
-.ok{background:rgba(53,224,161,.14);box-shadow:inset 0 0 0 1px rgba(53,224,161,.45),0 0 24px -4px rgba(53,224,161,.55)}\
+main{width:100%;max-width:380px;padding:32px 28px 26px;text-align:center;border-radius:8px;\
+background:#212427;border:1px solid #3a3f43}\
+.mark{display:block;width:56px;height:56px;margin:0 auto}\
+.state{display:grid;place-items:center;width:36px;height:36px;margin:18px auto 12px;border-radius:50%}\
+.state svg{width:20px;height:20px;fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}\
+.ok{background:#20332c}\
 .ok svg{stroke:#35e0a1}\
-.warn{background:rgba(240,162,59,.12);box-shadow:inset 0 0 0 1px rgba(240,162,59,.45)}\
+.warn{background:#3a2f1f}\
 .warn svg{stroke:#f0a23b}\
-h1{margin:0 0 6px;font-size:19px;font-weight:600;line-height:1.35;letter-spacing:-.005em;text-wrap:balance}\
+h1{margin:0 0 6px;font-size:18px;font-weight:600;line-height:1.35;text-wrap:balance}\
 p{margin:0;color:#a4a4a0;text-wrap:balance}\
-footer{display:flex;align-items:center;justify-content:center;gap:8px;margin:24px 0 -8px;padding-top:16px;\
-border-top:1px solid rgba(255,255,255,.08);color:#75756f;font-size:12px}\
+footer{display:flex;align-items:center;justify-content:center;gap:8px;margin:22px 0 -6px;padding-top:14px;\
+border-top:1px solid #3a3f43;color:#a4a4a0;font-size:12px}\
 footer img{width:22px;height:22px}\
 @media (prefers-color-scheme:light){\
-body{color:#1c1c1d;background-color:#eef1f0;\
-background-image:radial-gradient(60% 55% at 50% 30%,rgba(18,176,122,.16),transparent 70%),\
-radial-gradient(45% 50% at 85% 10%,rgba(18,176,122,.12),transparent 65%),\
-radial-gradient(50% 55% at 10% 90%,rgba(36,130,196,.13),transparent 65%),\
-radial-gradient(40% 45% at 60% 75%,rgba(140,110,220,.08),transparent 70%),\
-linear-gradient(180deg,#eef1f0,#e4e9e7)}\
-main{background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,255,255,.62));\
-box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(0,0,0,.06),0 24px 60px -28px rgba(0,0,0,.3),0 0 80px -30px rgba(18,176,122,.3)}\
-.mark{filter:drop-shadow(0 8px 18px rgba(0,0,0,.22))}\
-.ok{background:rgba(18,176,122,.1);box-shadow:inset 0 0 0 1px rgba(18,176,122,.45),0 0 22px -6px rgba(18,176,122,.45)}\
-.ok svg{stroke:#0b8a5d}\
-.warn{background:rgba(192,111,0,.08);box-shadow:inset 0 0 0 1px rgba(192,111,0,.4)}\
+body{color:#1c1c1d;background:#d3d8da}\
+main{background:#fff;border-color:#c4cacd}\
+.ok{background:#d8efe5}\
+.ok svg{stroke:#0b7a53}\
+.warn{background:#f7e9d6}\
 .warn svg{stroke:#c06f00}\
-p{color:#58585b}\
-footer{border-top-color:rgba(0,0,0,.07);color:#8c8c8f}}";
+p,footer{color:#58585b}\
+footer{border-top-color:#c4cacd}}";
 
 /// The page's HTML: the app mark, a status mark, a title and one line; on `Done` a footer with Hugging Face's logo.
 pub fn callback_html(kind: CallbackPage, lang: PageLang) -> String {

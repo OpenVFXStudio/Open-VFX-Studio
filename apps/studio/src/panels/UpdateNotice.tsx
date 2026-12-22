@@ -1,4 +1,4 @@
-// The update strip ("OVS x is ready", Restart to update / Later) and the what's-new dialog after an update (spec:
+// The update strip ("OVS x is ready", Update / Later) and the what's-new dialog after an update (spec:
 // 2026-12-08-in-app-updates-design.md). A question, so the strip has the amber edge (DESIGN.md §5).
 import { useEffect, useRef } from 'react'
 import { useT } from '../i18n'

@@ -51,12 +51,12 @@ describe('the library', () => {
     expect(screen.getByTestId('tab-panel-media')).toBeTruthy()
   })
 
-  it('has no button for History and Jobs: they open over the last section and go back to it', () => {
+  it('has no button for History: it opens over the last section and goes back to it', () => {
     render(<Layout />)
     expect(screen.queryByTestId('tab-history')).toBeNull()
     fireEvent.click(screen.getByTestId('tab-generate'))
-    act(() => openLibrary('jobs'))
-    expect(screen.getByTestId('tab-panel-jobs')).toBeTruthy()
+    act(() => openLibrary('history'))
+    expect(screen.getByTestId('tab-panel-history')).toBeTruthy()
     fireEvent.click(within(library()!).getByRole('button', { name: 'Back' }))
     expect(screen.getByTestId('tab-panel-generate')).toBeTruthy()
   })

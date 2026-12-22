@@ -11,36 +11,7 @@
   min-height: 0;
   padding: 0 10px;
 }
-.find-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-.find-kinds label {
-  position: relative;
-  padding: 3px 8px;
-  border-radius: var(--r-small);
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-.find-kinds label:hover {
-  color: var(--ink);
-}
-.find-kinds label.on {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
-  color: var(--ink);
-}
-.find-kinds label:has(input:focus-visible) {
-  outline: 2px solid var(--brand);
-  outline-offset: -1px;
-}
-.find-kinds input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
+
 .media-tile {
   display: flex;
   flex-direction: column;
@@ -146,63 +117,21 @@
   gap: 8px;
   color: var(--ink);
 }
-.export-queue {
-  margin-top: 16px;
-  border-top: 1px solid var(--glass-line);
-  padding-top: 12px;
-}
-.export-queue h3 {
-  margin: 0 0 4px;
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.export-queue ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.xq-row {
+.dialog .exports-line {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  font-size: var(--fs-small);
-}
-.xq-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.xq-row progress {
-  flex: 0 0 72px;
-  width: 72px;
-}
-.xq-note {
-  color: var(--ink-3);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.xq-note.error {
-  color: var(--cue);
-  max-width: 50%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dialog .xq-row button {
-  flex: none;
-  margin: 0;
-  padding: 2px 8px;
-  font-size: var(--fs-small);
-}
-.dialog .xq-row .xq-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+  gap: 4px;
+  align-self: flex-start;
+  margin: 12px 0 0;
   padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.dialog .exports-line:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
 }
 
 /* The media library's list ---------------------------------------------------------------------------------------- */
@@ -231,9 +160,7 @@
   gap: 2px;
   min-height: 24px;
   padding: 2px 4px 2px 6px;
-  border-color: transparent;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
   font-size: var(--fs-small);
   white-space: nowrap;
@@ -313,7 +240,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   cursor: default;
 }
 .media-item:hover {
@@ -340,7 +267,7 @@
   background: var(--g3);
 }
 .media-lib .media-item > .media-thumb {
-  border-radius: 3px;
+  border-radius: var(--r-tiny);
 }
 /* Add: there when the pointer or the keys are on the line, so names have the room. */
 .media-item .media-add {
@@ -362,7 +289,7 @@
   align-items: center;
   gap: 6px;
   padding: 0 6px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   color: var(--ink-2);
   cursor: default;
 }
@@ -480,9 +407,7 @@
   gap: 2px;
   min-height: 24px;
   padding: 2px 6px 2px 2px;
-  border-color: transparent;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
   font-size: var(--fs-small);
 }

@@ -20,10 +20,8 @@
   height: 26px;
   margin-left: -6px;
   padding: 0 4px 0 6px;
-  border: 0;
-  border-radius: 5px;
+  border-radius: var(--r-small);
   background: none;
-  box-shadow: none;
   font-weight: 600;
 }
 .words-track span {
@@ -59,10 +57,8 @@
   width: 28px;
   height: 26px;
   padding: 0;
-  border: 0;
-  border-radius: 5px;
+  border-radius: var(--r-small);
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
 }
 .words-icon.small {
@@ -119,7 +115,6 @@
   border: 0;
   border-radius: 0;
   background: none;
-  box-shadow: none;
   color: var(--ink);
 }
 .words-field input:focus,
@@ -199,7 +194,7 @@
   background: var(--tl-header-hover);
 }
 .words-line.on {
-  background: var(--brand-wash);
+  background: var(--chosen);
 }
 /* Where the playhead is: the colour of time. */
 .words-line.now::before {
@@ -225,7 +220,7 @@
 }
 .words-tag {
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--r-tiny);
   background: var(--tl-caption);
   color: var(--tl-ink);
   font: 600 10px / 14px var(--ui);
@@ -243,7 +238,7 @@
   color: var(--ink-3);
 }
 .words-text mark {
-  border-radius: 2px;
+  border-radius: var(--r-tiny);
   background: var(--tally-wash);
   box-shadow: 0 0 0 1px var(--tally-line);
   color: inherit;
@@ -275,7 +270,7 @@
   width: 66px;
   height: 24px;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--r-small);
   font: var(--fs-tiny) / 1 var(--tc);
   text-align: center;
 }
@@ -286,10 +281,6 @@
 /* What goes when a line is cut from the video. */
 .dialog.words-cut {
   width: min(460px, calc(100vw - 32px));
-}
-.words-cut h2 {
-  margin: 0 0 12px;
-  font-size: var(--fs-title);
 }
 .words-cut-lines {
   display: grid;
@@ -394,7 +385,7 @@
   padding: 0;
   overflow: hidden;
   border-radius: var(--r-small);
-  background: color-mix(in srgb, var(--float-ink) 42%, var(--stage-bg));
+  background: color-mix(in srgb, var(--mark) 42%, var(--stage-bg));
 }
 .words-preset-name {
   position: relative;
@@ -437,10 +428,8 @@
   gap: 4px;
   width: 100%;
   padding: 0;
-  border: 0;
   border-radius: var(--r-small);
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
   text-align: left;
   cursor: grab;
@@ -487,8 +476,8 @@
   position: absolute;
   right: 5px;
   top: 5px;
-  background: var(--float-glass-solid);
-  color: var(--float-ink);
+  background: var(--mark-edge);
+  color: var(--mark);
   opacity: 0;
 }
 .words-tile:hover .words-icon.words-tile-add,
@@ -528,13 +517,12 @@
   margin: 0;
   border: 0;
   background: none;
-  box-shadow: none;
 }
 .words-place input::before {
   content: '';
   width: 5px;
   height: 5px;
-  border-radius: 1px;
+  border-radius: var(--r-tiny);
   background: var(--ink-3);
 }
 .words-place input:checked::before {
@@ -551,23 +539,17 @@
   gap: 4px;
   width: min(340px, calc(100% - 16px));
   padding: 6px;
-  border-radius: var(--r-inner);
-  background: var(--float-glass-solid);
-  backdrop-filter: blur(18px) saturate(170%);
-  color: var(--float-ink);
-  color-scheme: dark;
 }
 .words-on-picture textarea {
   width: 100%;
   padding: 6px 8px;
   border: 0;
   background: none;
-  box-shadow: none;
   color: inherit;
   resize: none;
 }
 .words-on-picture-hint {
   padding: 0 8px 2px;
-  color: var(--float-ink-2);
+  color: var(--ink-2);
   font-size: var(--fs-tiny);
 }

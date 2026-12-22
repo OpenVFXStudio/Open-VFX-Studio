@@ -61,7 +61,6 @@ describe('Settings › Models', () => {
     const dialog = await openModels()
     const box = (await within(dialog).findByRole('checkbox', { name: 'Show adult add-ons' })) as HTMLInputElement
     expect(box.checked).toBe(false)
-    expect(within(dialog).getByText('Off by default. Add-ons made for adult content stay out of search and lists.')).toBeTruthy()
     fireEvent.click(box)
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ showAdultAddons: true }))
     await waitFor(() => expect(box.checked).toBe(true))
@@ -87,10 +86,10 @@ describe('Settings › Models', () => {
     expect(row.closest('tr')!.textContent).toContain('bf16')
     expect(row.closest('tr')!.textContent).toContain('GPU')
     expect(row.closest('tr')!.textContent).toContain('12.3 GB')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Free GPU memory' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Free memory' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/models/engine/free'))).toBe(true))
     expect(await within(dialog).findByText('Nothing is loaded.')).toBeTruthy()
-    expect((within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('button', { name: 'Free memory' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('disables_free_while_busy_and_shows_the_line_on_a_409', async () => {
@@ -98,7 +97,7 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels()
     await within(dialog).findByText('z-image-turbo')
-    expect((within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('button', { name: 'Free memory' }) as HTMLButtonElement).disabled).toBe(true)
     expect(within(dialog).getByText('A generation is running.')).toBeTruthy()
   })
 
@@ -107,7 +106,7 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels()
     await within(dialog).findByText('z-image-turbo')
-    expect(within(dialog).getByText('Starting a fresh engine after a pipeline and loading its models again.')).toBeTruthy()
+    expect(within(dialog).getByText('Starting the engine again.')).toBeTruthy()
     expect(within(dialog).queryByText('A generation is running.')).toBeNull()
   })
 
@@ -117,7 +116,7 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels()
     await within(dialog).findByText('z-image-turbo')
-    const button = within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement
+    const button = within(dialog).getByRole('button', { name: 'Free memory' }) as HTMLButtonElement
     expect(button.disabled).toBe(false)
     fireEvent.click(button)
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/models/engine/free'))).toBe(true))
@@ -128,8 +127,8 @@ describe('Settings › Models', () => {
     engine = { running: true, parts: [], busy: true, refreshing: true }
     render(<ProjectBar />)
     const dialog = await openModels()
-    await within(dialog).findByText('Starting a fresh engine after a pipeline and loading its models again.')
-    expect((within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement).disabled).toBe(false)
+    await within(dialog).findByText('Starting the engine again.')
+    expect((within(dialog).getByRole('button', { name: 'Free memory' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('table_headers_do_not_wrap', () => {
@@ -146,7 +145,7 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels()
     await within(dialog).findByText('z-image-turbo')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Free GPU memory' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Free memory' }))
     expect(await within(dialog).findByText('A generation is running.')).toBeTruthy()
   })
 
@@ -155,13 +154,13 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels()
     await within(dialog).findByText('Image model')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Free GPU memory' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Free memory' }))
     await within(dialog).findByText('A generation is running.')
-    expect((within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('button', { name: 'Free memory' }) as HTMLButtonElement).disabled).toBe(true)
     // the generation ends: the next refresh says so
     engine = { ...engine, busy: false }
     await waitFor(() => expect(within(dialog).queryByText('A generation is running.')).toBeNull(), { timeout: 5000 })
-    expect((within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(dialog).getByRole('button', { name: 'Free memory' }) as HTMLButtonElement).disabled).toBe(false)
   }, 10000)
 
   it('a_failed_save_rolls_the_choice_back_and_says_so_by_the_controls', async () => {
@@ -181,7 +180,7 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels('모델')
     expect(await within(dialog).findByRole('radiogroup', { name: '품질' })).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: 'GPU 메모리 비우기' })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: '메모리 비우기' })).toBeTruthy()
     act(() => undefined)
   })
 })

@@ -1,6 +1,6 @@
 // The recording bar: the recorder window's whole page (`?view=recorder`). Asking (an agent wants to record: who, what,
 // the note, time left, Allow / Don't allow), the 3-2-1 countdown, recording (red dot, timer, mic level, Pause/Resume,
-// Stop, who started it), saving, and failed (the message, Close). Dark glass in both themes: it floats over whatever is
+// Stop, who started it), saving, and failed (the message, Close). Dark in both themes: it floats over whatever is
 // being recorded, like the comment box over the picture (DESIGN.md §1, §8). The shell keeps it out of the recording.
 import { useEffect, useMemo, useReducer, useSyncExternalStore } from 'react'
 import { useT, type Messages } from '../i18n'

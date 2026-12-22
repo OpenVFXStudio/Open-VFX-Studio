@@ -291,20 +291,20 @@ export function RecipeCardView({ asset }: { asset: Asset }) {
           {t.recipe.makeAgain}
         </button>
         <button type="button" disabled={busy} onClick={() => run(() => makeAgain(asset.id, 'more'))}>
-          {t.recipe.more}
+          {t.recipe.card.more}
         </button>
         {(!pipeline || card.technique) && (
           <button type="button" disabled={busy} onClick={() => run(() => changeThePrompt(asset.id))}>
-            {pipeline ? t.techniques.changeInputs : t.recipe.change}
+            {pipeline ? t.recipe.card.editInputs : t.recipe.card.change}
           </button>
         )}
         {pipeline ? (
           <button type="button" onClick={() => openSaveTechnique(asset.id)}>
-            {t.techniques.save}
+            {t.techniques.saveOk}
           </button>
         ) : (
           <button type="button" onClick={() => openSaveLook(asset.id)}>
-            {t.looks.save}
+            {t.looks.saveOk}
           </button>
         )}
         <button type="button" onClick={copy}>

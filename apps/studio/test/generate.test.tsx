@@ -69,7 +69,7 @@ describe('Generate tab', () => {
     expect(await screen.findByText('NVIDIA GeForce RTX 5090 · 31.8 GB')).toBeTruthy()
     const list = screen.getByRole('radiogroup', { name: 'Models' })
     expect(within(list).getAllByRole('radio').map((r) => r.closest('label')!.querySelector('.gen-model-name')!.textContent)).toEqual(['Z-Image Turbo', 'Whisper large-v3 turbo'])
-    fireEvent.click(screen.getByRole('button', { name: 'Browse models…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
     expect(opened).toHaveBeenCalled()
     window.removeEventListener('ovs:show-model-store', opened)
   })
@@ -78,8 +78,8 @@ describe('Generate tab', () => {
     MODELS.models.forEach((m) => ((m as { installed: boolean }).installed = false))
     try {
       render(<GeneratePanel />)
-      expect(await screen.findByText(/No models installed yet/)).toBeTruthy()
-      expect(screen.getByRole('button', { name: 'Browse models…' })).toBeTruthy()
+      expect(await screen.findByText(/No models yet/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Browse' })).toBeTruthy()
     } finally {
       MODELS.models[0]!.installed = true
       MODELS.models[2]!.installed = true
@@ -244,7 +244,7 @@ describe('Generate tab, add-ons', () => {
   it('the footer shows the strictest label of the model and its add-ons', async () => {
     await choose()
     const foot = () => within(document.querySelector('.gen-foot') as HTMLElement)
-    expect(foot().getByText('Commercial OK')).toBeTruthy()
+    expect(document.querySelector('.gen-foot .licence-badge')).toBeNull()
     addOne('lcm')
     expect(foot().getByText('Check licence')).toBeTruthy()
     addOne('nc')
@@ -309,7 +309,7 @@ describe('Generate tab, add-ons', () => {
     expect(screen.queryByText(/No longer available/)).toBeNull()
     expect(generateBtn().disabled).toBe(false)
     addonsFail = false
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.queryByText(/Could not read the installed add-ons/)).toBeNull())
   })
 

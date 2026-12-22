@@ -9,7 +9,7 @@ import { chooseCore, ovsHome, pidAlive, sessionFile, type CoreSession } from './
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
 import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
-import { materialFor, parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
+import { parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
 import { prepareCore, startUpdates, type Updates } from './updater.js'
 import { setIdentity, startAlerts, who, type Alerts } from './alerts.js'
 import { iconFile } from './identity.js'
@@ -119,10 +119,8 @@ function handleTheme(): void {
   ipcMain.on(THEME_CHANNEL, (e, v: unknown, pref: unknown) => {
     const theme = themeFromPage(v)
     if (!theme || !win || BrowserWindow.fromWebContents(e.sender) !== win) return
-    const c = THEME_COLORS[theme]
     nativeTheme.themeSource = themeSourceFor(pref, theme)
-    // A see-through window (Acrylic, vibrancy) stays clear; a solid one takes the theme's colour.
-    if (!materialFor(process.platform)) win.setBackgroundColor(c.background)
+    win.setBackgroundColor(THEME_COLORS[theme])
     try {
       const keep = pref === 'system' || pref === 'dark' || pref === 'light' ? pref : undefined
       writeFileSync(themeFile(), JSON.stringify({ theme, pref: keep }))

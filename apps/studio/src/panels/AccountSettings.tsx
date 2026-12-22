@@ -1,4 +1,4 @@
-// Settings › Accounts: connect Hugging Face, by signing in in the browser or with a pasted token. One glass card per
+// Settings › Accounts: connect Hugging Face, by signing in in the browser or with a pasted token. One card per
 // service: its logo, a status badge, then what to do (sign in, wait for the browser, or who is connected and Check).
 // A gated model (FLUX) downloads only for a connected account that accepted its terms. Also the one-line answer a
 // refused download gives (`Refusal`), with the step that fixes it.
@@ -187,7 +187,6 @@ export function AccountSettings() {
 
   return (
     <section className="accounts" aria-label={m.section}>
-      <p className="settings-hint">{m.intro}</p>
       <div className="account-card">
         <div className="account-head">
           <span className="account-logo" aria-hidden="true">

@@ -86,7 +86,7 @@ describe('the section switch', () => {
   it('no installed family: an empty state that points to Models', async () => {
     models = [{ ...SDXL, installed: false }, { id: 'sam', name: 'SAM', installed: true, kind: 'mask' }]
     await open()
-    expect(await screen.findByText(/Install an image or video model first/)).toBeTruthy()
+    expect(await screen.findByText(/Add-ons need an image or video model/)).toBeTruthy()
     expect(hfUrls()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Open Models' }))
     expect(await screen.findByRole('tablist', { name: 'Model library sections' })).toBeTruthy()
@@ -176,7 +176,8 @@ describe('the lists', () => {
     expect(c.textContent).toContain('170 MB')
     expect(c.textContent).toContain('12,345')
     expect((within(c).getByRole('link', { name: 'Source' }) as HTMLAnchorElement).href).toBe('https://huggingface.co/o/x')
-    expect(within(await cardOf('pixel-art-xl')).getByText('Commercial OK')).toBeTruthy()
+    // One that allows commercial use says nothing of it.
+    expect((await cardOf('pixel-art-xl')).querySelector('.licence-badge')).toBeNull()
   })
 
   it('asks for nothing about adult add-ons: the server leaves them out', async () => {
@@ -221,7 +222,7 @@ describe('the lists', () => {
     hf = () => (++n === 1 ? { status: 502, body: { error: { code: 'HubUnavailable', message: 'down' } } } : { status: 200, body: [moody] })
     await open()
     expect(await screen.findByText(/Could not reach Hugging Face/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await cardOf('moody')).toBeTruthy()
   })
 
@@ -359,7 +360,7 @@ describe('adding a file', () => {
   it('a typed path, kind LoRA, the family and a licence go to /api/addons/import', async () => {
     post = (url) => (url === '/api/addons/import' ? { status: 200, body: { id: 'file--mine--abcd1234' } } : { status: 200, body: {} })
     await open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a file…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add file' }))
     const form = screen.getByRole('dialog', { name: 'Add a LoRA file' })
     expect(within(form).getByText('LoRA')).toBeTruthy()
     fireEvent.change(within(form).getByLabelText('File path (.safetensors)'), { target: { value: 'C:\\Users\\김 철수\\my lora.safetensors' } })
@@ -375,7 +376,7 @@ describe('adding a file', () => {
 
   it('the licence starts as Unknown and is left out then', async () => {
     await open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a file…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add file' }))
     const form = screen.getByRole('dialog', { name: 'Add a LoRA file' })
     fireEvent.change(within(form).getByLabelText('File path (.safetensors)'), { target: { value: '/a/b.safetensors' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }))
@@ -392,7 +393,7 @@ describe('adding a file with the desktop picker', () => {
     const pick = vi.fn(async () => ['C:\\Users\\김\\내 로라.safetensors'])
     ;(globalThis as any).ovsDesktop = { shell: 'electron', pick }
     await open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a file…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add file' }))
     await waitFor(() => expect(pick).toHaveBeenCalledWith({ kind: 'addonFile', lang: 'en' }))
     const form = await screen.findByRole('dialog', { name: 'Add a LoRA file' })
     // The path is shown, not typed.
@@ -406,7 +407,7 @@ describe('adding a file with the desktop picker', () => {
     const pick = vi.fn(async () => [])
     ;(globalThis as any).ovsDesktop = { shell: 'electron', pick }
     await open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a file…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add file' }))
     await waitFor(() => expect(pick).toHaveBeenCalled())
     expect(screen.queryByRole('dialog', { name: 'Add a LoRA file' })).toBeNull()
   })
@@ -420,7 +421,6 @@ describe('Korean', () => {
     const c = await cardOf('moody')
     expect(c.textContent).toContain('비상업적 사용만')
     expect(c.textContent).toContain('출처 표기 필요')
-    expect((await cardOf('pixel-art-xl')).textContent).toContain('상업적 사용 가능')
   })
 })
 

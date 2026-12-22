@@ -21,7 +21,7 @@ use crate::import::{import_media, is_inside_rel, relative, resolve};
 use crate::jobs::CancelOwn;
 use crate::project_settings;
 use crate::server::AppState;
-use crate::service::{check_public_ops, default_actor};
+use crate::service::{MoveTo, check_public_ops, default_actor};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -490,14 +490,23 @@ async fn jobs_cancel_own(State(app): State<AppState>, UrlPath(id): UrlPath<Strin
     Ok(Json(json!(jobs.get(&id))))
 }
 
-/// `{to}`: a queued export goes to that place (0: next) among the exports waiting. 409 `NotQueued` for one that runs
-/// or has ended, and for other jobs.
+/// `{before}`: a queued job of the graphics card's lane goes right before that one, or last (`null`); `{to}`: to that
+/// place (0: next) among the waiting ones of its kind. 409 `NotQueued` when either of the two runs or has ended, and
+/// for other lanes' jobs.
 async fn jobs_move(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Body(b): Body) -> J {
-    let to = Fields::of(&b)?.opt_num("to", Some(0))?.ok_or_else(|| {
-        ApiError::invalid("to: the place among the exports waiting, 0 for the next")
-    })?;
+    let f = Fields::of(&b)?;
+    let to = match (f.opt_num("to", Some(0))?, f.raw("before")) {
+        (Some(n), None) => MoveTo::Place(n as usize),
+        (None, Some(Value::Null)) => MoveTo::Before(None),
+        (None, Some(_)) => MoveTo::Before(f.opt_str("before")?),
+        _ => {
+            return Err(ApiError::invalid(
+                "before: the job it goes before (null: last); or to: its place among those of its kind, 0 for the next",
+            ));
+        }
+    };
     let svc = app.svc.clone();
-    let job = tokio::task::spawn_blocking(move || svc.move_render(&id, to as usize))
+    let job = tokio::task::spawn_blocking(move || svc.move_job(&id, to))
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
     Ok(Json(json!(job)))

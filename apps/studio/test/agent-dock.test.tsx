@@ -1,5 +1,5 @@
 // The agent floats (spec: 2026-12-08-floating-agent-design.md): an orb at the bottom right from the start (the welcome
-// screen too), a glass chat window it opens, no Agent tab.
+// screen too), a chat window it opens, no Agent tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'

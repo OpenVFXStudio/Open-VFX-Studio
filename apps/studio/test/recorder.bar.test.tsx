@@ -64,7 +64,7 @@ describe('RecorderBar', () => {
     expect(t).toContain('1:45')
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     expect(c.allow).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Don’t allow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
     expect(c.dontAllow).toHaveBeenCalled()
   })
 
@@ -77,7 +77,7 @@ describe('RecorderBar', () => {
     expect(t).toContain('웹캠: HD Webcam')
     expect(t).toContain('마이크: USB Mic')
     expect(screen.getByRole('button', { name: '허용' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '허용 안 함' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '거부' })).toBeTruthy()
   })
 
   it('countdown: the number and a way to stop', () => {
@@ -145,7 +145,7 @@ describe('RecorderBar', () => {
 
   it('failed after a core restart, and nothing recorded', () => {
     render(<RecorderBar client={client({ mode: 'failed', error: { code: 'CoreRestarted', message: 'x' } })} now={now} />)
-    expect(bar().textContent).toContain('OVS restarted during the recording. What was recorded is kept; OVS offers it when the project opens.')
+    expect(bar().textContent).toContain('OVS restarted. What was recorded is kept.')
     cleanup()
     render(<RecorderBar client={client({ mode: 'failed', error: { code: 'NothingRecorded', message: 'x' } })} now={now} />)
     expect(bar().textContent).toContain('Nothing was recorded.')
@@ -156,7 +156,7 @@ describe('RecorderBar', () => {
       ['NoScreen', 'The screen or window could not be recorded'],
       ['NothingToRecord', 'Nothing was chosen to record'],
       ['ENOSPC', 'The disk is full'],
-      ['EPERM', 'could not write the recording'],
+      ['EPERM', 'could not write to the project folder'],
     ] as const) {
       render(<RecorderBar client={client({ mode: 'failed', error: { code, message: 'x' } })} now={now} />)
       expect(bar().textContent).toContain(words)
@@ -167,7 +167,7 @@ describe('RecorderBar', () => {
   it('Allow and Don’t allow are off while the answer is on its way; ko says who started a user’s recording', () => {
     render(<RecorderBar client={client({ mode: 'asking', view: view(), answering: true })} now={now} />)
     expect((screen.getByRole('button', { name: 'Allow' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Don’t allow' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(true)
     cleanup()
     useStudio.setState({ lang: 'ko' })
     const v = view({ phase: 'recording', by: { kind: 'human', name: 'user' } })

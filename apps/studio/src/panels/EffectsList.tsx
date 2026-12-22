@@ -557,7 +557,7 @@ export function EffectsList(p: EffectsListProps) {
           ) : (
             <span className="fx-start">{before ? m.startsBefore : m.startsAfter}</span>
           )}
-          <button type="button" disabled={p.held || !onClip || s.at === p.keyFrame} onClick={() => set(fx, { at: p.keyFrame })}>
+          <button type="button" title={m.moveToPlayheadHint} disabled={p.held || !onClip || s.at === p.keyFrame} onClick={() => set(fx, { at: p.keyFrame })}>
             {m.moveToPlayhead}
           </button>
         </div>

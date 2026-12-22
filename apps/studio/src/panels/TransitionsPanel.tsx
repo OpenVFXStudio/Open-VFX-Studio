@@ -130,7 +130,7 @@ export function TransitionsPanel() {
       </ul>
       {pages.length > 0 && <h4 className="cut-head">{m.cuts.pages}</h4>}
       {pages.length > 0 && <ul className="cut-tiles">{pages.map((p) => tile(p.use))}</ul>}
-      <button type="button" className="cut-describe" disabled={held} onClick={() => useStudio.getState().askAgent(m.cuts.describeDraft)}>
+      <button type="button" className="cut-describe" title={m.cuts.describeHint} disabled={held} onClick={() => useStudio.getState().askAgent(m.cuts.describeDraft)}>
         {m.cuts.describe}
       </button>
       <Leave>

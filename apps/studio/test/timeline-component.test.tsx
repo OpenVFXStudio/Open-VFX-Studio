@@ -92,7 +92,7 @@ describe('Timeline component keyboard edits', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(posts.filter((p) => p.url === '/api/ops')).toEqual([])
     expect(useStudio.getState().selection).toEqual(['c1'])
-    expect(useStudio.getState().toast).toBe('Track V1 is locked. Unlock it to change what is on it.')
+    expect(useStudio.getState().toast).toBe('Track V1 is locked.')
   })
 
   it('a click on a closed group goes to that time and selects what is there; a drag does nothing', async () => {

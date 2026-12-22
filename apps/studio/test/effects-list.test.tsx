@@ -347,18 +347,18 @@ describe('Effects list', () => {
   it('move to playhead starts the effect where the playhead is', async () => {
     patchItem('clipB', { effects: [SHAKE] })
     render(<PropertiesPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Move to playhead' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move here' }))
     await waitFor(() => expect(applied).toHaveLength(1))
     expect(calls[0]!.body.settings).toEqual({ ...SHAKE.settings, at: 80 })
     // Off the clip, or already there: nothing to do.
     cleanup()
     patchItem('clipB', { effects: [{ ...SHAKE, settings: { ...SHAKE.settings, at: 80 } }] })
     render(<PropertiesPanel />)
-    expect((screen.getByRole('button', { name: 'Move to playhead' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Move here' }) as HTMLButtonElement).disabled).toBe(true)
     cleanup()
     useStudio.setState({ playhead: 20 })
     render(<PropertiesPanel />)
-    expect((screen.getByRole('button', { name: 'Move to playhead' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Move here' }) as HTMLButtonElement).disabled).toBe(true)
     // The start time jumps the playhead there.
     fireEvent.click(screen.getByRole('button', { name: /^Starts at/ }))
     expect(useStudio.getState().playhead).toBe(150)
@@ -395,7 +395,7 @@ describe('Effects list', () => {
     for (const [playhead, off] of [[99, true], [100, false], [700, true]] as const) {
       useStudio.setState({ playhead })
       render(<PropertiesPanel />)
-      expect((screen.getByRole('button', { name: 'Move to playhead' }) as HTMLButtonElement).disabled).toBe(off)
+      expect((screen.getByRole('button', { name: 'Move here' }) as HTMLButtonElement).disabled).toBe(off)
       cleanup()
     }
   })
@@ -409,7 +409,7 @@ describe('Effects list', () => {
     expect((within(list).getByRole('checkbox') as HTMLInputElement).disabled).toBe(true)
     expect((within(list).getByRole('button', { name: 'Remove effect: Shake' }) as HTMLButtonElement).disabled).toBe(true)
     expect((within(list).getByRole('button', { name: /^Move Shake/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect((within(list).getByRole('button', { name: 'Move to playhead' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(list).getByRole('button', { name: 'Move here' }) as HTMLButtonElement).disabled).toBe(true)
     expect(field('e1-strength').disabled).toBe(true)
   })
 

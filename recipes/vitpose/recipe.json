@@ -5,8 +5,8 @@
   "capabilities": [
     "pose"
   ],
-  "summary": "Finds the people in a picture and their body joints (17 points), to guide a ControlNet with their pose. Free for commercial use.",
-  "summaryKo": "그림 속 사람을 찾아 몸의 관절(17곳)을 알려줘요. ControlNet에 포즈를 알려줄 때 써요. 상업적으로 써도 돼요.",
+  "summary": "Finds people and their body joints. 17 points, to guide a ControlNet with their pose.",
+  "summaryKo": "사람을 찾아 몸의 관절을 알려줘요. 17곳이고, ControlNet에 포즈를 알려줄 때 써요.",
   "guide": "Input: an image or a video frame. It finds each person (RT-DETR) and then their body joints (ViTPose, COCO-17: nose, eyes, ears, shoulders, elbows, wrists, hips, knees, ankles). OVS adds the neck as the midpoint of the shoulders and draws the OpenPose-style picture a pose ControlNet expects; the joints stay as data so they can be moved. Body only: no hands or face. Python packages: transformers, accelerate, pillow, numpy and scipy (BSD-3-Clause), which transformers' ViTPose image processor needs. Sources: https://huggingface.co/usyd-community/vitpose-base-simple and https://huggingface.co/PekingU/rtdetr_r50vd",
   "license": "Apache-2.0",
   "commercial": true,

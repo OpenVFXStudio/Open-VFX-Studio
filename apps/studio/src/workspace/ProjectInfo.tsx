@@ -44,7 +44,7 @@ export function ProjectInfo() {
       </dl>
       {dir && canReveal() && (
         <button type="button" onClick={() => void reveal(`${dir}${dir.includes('/') ? '/' : '\\'}project.json`)}>
-          {m.menu.showProjectFolder}
+          {m.projectSettings.openFolder}
         </button>
       )}
       <p className="muted">{m.workspace.selectHint}</p>

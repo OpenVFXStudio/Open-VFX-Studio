@@ -50,7 +50,7 @@ export function AgentWorkBar() {
           {m.editing(clientName(first.actor), first.description)}
           {long}
         </span>
-        <button className="primary" onClick={() => void post('/api/agent-work/stop')}>
+        <button onClick={() => void post('/api/agent-work/stop')}>
           {m.stop}
         </button>
       </div>

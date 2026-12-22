@@ -7,22 +7,25 @@ import { alertsEn, alertsKo } from '../../studio/src/i18n/alerts.js'
 const piece = (name: string, over: Partial<Piece> = {}): Piece => ({ id: name, kind: 'render', name, label: name, waiting: false, progress: 0.42, etaSec: null, fate: 'goesOn', ...over })
 
 describe('closeQuestion', () => {
-  it('names the work, with what closing does once under each group', () => {
-    const q = closeQuestion('close', [piece('a.mp4'), piece('b.mp4', { waiting: true }), piece('Codex', { kind: 'agent', fate: 'agentOutside' })], 'en')
-    expect(q.detail).toBe(`• a.mp4 (42%)\n• b.mp4 (waiting)\n${alertsEn.closing.fates.goesOn}\n\n• Codex\n${alertsEn.closing.fates.agentOutside}`)
+  it('one line for each job, its name and how far it is; only what is lost says so, and comes first', () => {
+    const q = closeQuestion('close', [piece('a.mp4'), piece('b.mp4', { waiting: true }), piece('Wan 2.2', { kind: 'generate', fate: 'lost' })], 'en')
+    expect(q.message).toBe('Still working. Close anyway?')
+    expect(q.detail).toBe('• Wan 2.2 (42%): Lost if you close\n• a.mp4 (42%)\n• b.mp4 (waiting)')
     expect(q.buttons).toEqual(['Keep working', 'Close when done', 'Close anyway'])
+    expect(closeQuestion('close', [piece('Codex', { kind: 'agent', fate: 'agentStops' })], 'ko')).toMatchObject({ message: '작업 중이에요. 닫을까요?', detail: '• Codex (작업 중)' })
   })
-  it('stays short for a long queue', () => {
-    const q = closeQuestion('update', Array.from({ length: 30 }, (_, i) => piece(`${i}.mp4`)), 'ko')
-    expect(q.detail.split('•')).toHaveLength(9)
-    expect(q.detail).toContain('외 22개')
+  it('names three at most, then how many more', () => {
+    const q = closeQuestion('update', Array.from({ length: 5 }, (_, i) => piece(`${i}.mp4`)), 'ko')
+    expect(q.detail).toBe('• 0.mp4 (42%)\n• 1.mp4 (42%)\n• 2.mp4 (42%)\n외 2개')
   })
   it('says the same as the studio, in both languages', () => {
     for (const [lang, w] of [['en', alertsEn.closing], ['ko', alertsKo.closing]] as const)
       for (const why of ['close', 'update'] as const) {
         const q = closeQuestion(why, [], lang)
         expect(q).toEqual({ message: w.ask[why], detail: '', buttons: [w.keep, w.whenDone[why], w.now[why]] })
-        for (const [fate, says] of Object.entries(w.fates)) expect(closeQuestion(why, [piece('a', { fate: fate as Piece['fate'] })], lang).detail).toContain(says)
+        for (const fate of ['lost', 'startsOver', 'restNotMade'] as const) expect(closeQuestion(why, [piece('a', { fate })], lang).detail).toBe(`• a (42%): ${w.lost[why]}`)
+        for (const fate of ['goesOn', 'filesKept', 'byItself', 'agentStops', 'agentOutside'] as const) expect(closeQuestion(why, [piece('a', { fate })], lang).detail).toBe('• a (42%)')
+        expect(closeQuestion(why, [piece('a', { waiting: true }), piece('b', { kind: 'agent' }), piece('c'), piece('d')], lang).detail).toBe(`• a (${w.waiting})\n• b (${w.working})\n• c (42%)\n${w.more(1)}`)
       }
   })
 })

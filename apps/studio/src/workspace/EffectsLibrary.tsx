@@ -45,12 +45,12 @@ export function EffectsLibrary() {
   return (
     <div className="lib-list">
       <div className="media-head">
-        <button type="button" onClick={describe}>
-          {m.describe}
+        <button type="button" title={m.describeHint} onClick={describe}>
+          {m.describeNew}
         </button>
       </div>
       <input type="search" aria-label={m.search} placeholder={m.search} value={text} onChange={(e) => setText(e.target.value)} />
-      <p className="lib-note">{onto > 0 ? m.addsTo(onto) : m.selectFirst}</p>
+      {onto === 0 && <p className="lib-note">{m.selectFirst}</p>}
       {groups.map((g) => (
         <section key={g.name} aria-label={g.name}>
           <h3>{g.name}</h3>

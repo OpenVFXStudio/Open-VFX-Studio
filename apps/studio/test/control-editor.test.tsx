@@ -151,23 +151,7 @@ describe('The control editor inside the preview', () => {
   })
 })
 
-// Live check L4: on the editor's dark glass bar the chosen pill read as the unchosen one (light mode's white pill fill
-// under light text). What floats over the picture keeps the dark glass's own fills, whatever the theme, and the chosen
-// pill is the amber one (DESIGN.md §2: the one chosen item in a set).
-describe('the editor bar in both themes', () => {
-  it('dark glass sets its own fills and line, and a chosen pill has an amber rim', async () => {
-    const { existsSync, readFileSync } = await import('node:fs')
-    const { dirname, join } = await import('node:path')
-    let dir = process.cwd()
-    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
-    const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8')
-    const block = css.match(/\/\* What floats over the picture: dark glass[^]*?\n\}/)![0]
-    for (const v of ['--lg-fill:', '--lg-fill-hi:', '--glass-line:', '--tally-wash:', '--tally-line:', '--ink:', '--range-track:']) expect(block).toContain(v)
-    expect(css).toMatch(/\.gen-pill\.on[^{]*\{[^}]*box-shadow:\s*inset 0 0 0 1px var\(--tally-line\)/)
-    // The chosen pill's rule comes after the glass pill rule it must win over.
-    expect(css.lastIndexOf('.gen-pill.on')).toBeGreaterThan(css.lastIndexOf('.gen-pill {'))
-  })
-
+describe('the editor bar', () => {
   it('the chosen view pill is marked chosen', async () => {
     await openEditor()
     const map = await waitFor(() => bar().getByRole('radio', { name: 'Show map' }))
@@ -527,9 +511,9 @@ describe('the editor knows its map', () => {
     fireEvent.click(joint('Nose'))
     fireEvent.keyDown(joint('Nose'), { key: 'ArrowRight' })
     moveMap('generated/aj2/control.png', POSE())
-    expect(await bar().findByText('This map was changed meanwhile (an undo or the agent).')).toBeTruthy()
+    expect(await bar().findByText('This map was changed meanwhile.')).toBeTruthy()
     expect(reads()).toBe(2)
-    fireEvent.click(bar().getByRole('button', { name: 'Load the new map' }))
+    fireEvent.click(bar().getByRole('button', { name: 'Load' }))
     await waitFor(() => expect(reads()).toBe(3))
     await waitFor(() => expect(joint('Neck')).toBeTruthy())
     expect(bar().queryByText(/This map was changed meanwhile/)).toBeNull()

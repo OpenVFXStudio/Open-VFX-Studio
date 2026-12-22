@@ -229,7 +229,8 @@ async fn a_failed_encode_leaves_nothing() {
     .await;
     let j = jobs.get(&id).unwrap();
     assert_eq!(j.state, JobState::Failed, "{j:?}");
-    assert!(j.error.unwrap().contains("encoding failed"));
+    let why = j.error.unwrap();
+    assert!(why.contains("encoding failed"), "{why}");
     within(Duration::from_secs(5), "nothing is left of the job", || {
         job_folders(&dir) == 0
     })

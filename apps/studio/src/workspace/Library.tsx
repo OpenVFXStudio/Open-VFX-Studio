@@ -34,27 +34,39 @@ const shut = (narrow: boolean) => {
   else w.setLibraryOpen(false)
 }
 
+/** `tellsState`: the section's own name for it (always the same for one section, so its hooks keep their order). */
+const useName = (t: LibrarySection): string => {
+  const m = useT()
+  return t.useCalled ? t.useCalled() : t.name(m)
+}
+function RailButton({ t }: { t: LibrarySection }) {
+  const m = useT()
+  const section = useSection()
+  const { open, narrow } = useLibraryOpen()
+  const called = useName(t)
+  const on = open && section?.id === t.id
+  const Mark = t.mark
+  return (
+    <button type="button" role="tab" aria-selected={on} aria-controls={LIBRARY_ID} data-testid={`tab-${t.id}`} aria-label={called} title={called} onClick={() => (on ? shut(narrow) : openLibrary(t.id))}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={t.icon} />
+      </svg>
+      <span>{t.name(m)}</span>
+      {Mark && <Mark />}
+    </button>
+  )
+}
+
 export function Rail() {
   const m = useT()
   const sections = useSections()
-  const section = useSection()
-  const { open, narrow } = useLibraryOpen()
   return (
     <nav className="panel rail" data-testid="rail" data-panel="rail" aria-label={m.workspace.library}>
       <div role="tablist" aria-orientation="vertical" aria-label={m.workspace.library}>
-        {sections
-          .filter((t) => t.rail !== false)
-          .map((t) => {
-            const on = open && section?.id === t.id
-            return (
-              <button key={t.id} type="button" role="tab" aria-selected={on} aria-controls={LIBRARY_ID} data-testid={`tab-${t.id}`} title={t.name(m)} onClick={() => (on ? shut(narrow) : openLibrary(t.id))}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d={t.icon} />
-                </svg>
-                <span>{t.name(m)}</span>
-              </button>
-            )
-          })}
+        <div role="presentation" className="rail-sections">
+          {sections.filter((t) => t.rail === undefined).map((t) => <RailButton key={t.id} t={t} />)}
+        </div>
+        {sections.filter((t) => t.rail === 'end').map((t) => <RailButton key={t.id} t={t} />)}
       </div>
     </nav>
   )
@@ -65,7 +77,7 @@ export function Library() {
   const section = useSection()
   const { open, narrow } = useLibraryOpen()
   const body = useOrbRoom<HTMLDivElement>('scroll', section?.id)
-  // Where Back goes from History and Jobs: the last section with a button of its own.
+  // Where Back goes from History: the last section with a button of its own.
   const last = useRef('media')
   useEffect(() => {
     if (section && section.rail !== false) last.current = section.id

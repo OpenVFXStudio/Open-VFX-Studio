@@ -34,14 +34,14 @@
   min-height: 0;
   padding: 6px 8px;
   border-radius: var(--r-small);
-  background: var(--lg-fill);
+  background: var(--raised);
   color: var(--ink);
   font-size: var(--fs-ui);
   font-weight: 400;
   text-align: start;
 }
 .tab-body .lib-list li button.lib-row:hover:not(:disabled) {
-  background: var(--lg-fill-hi);
+  background: var(--raised-hi);
 }
 .lib-name,
 .lib-about {
@@ -63,11 +63,11 @@
   height: 34px;
   padding: 0 3px;
   border-radius: var(--r-small);
-  background: var(--lg-fill);
+  background: var(--raised);
   cursor: grab;
 }
 .sound-row:hover {
-  background: var(--lg-fill-hi);
+  background: var(--raised-hi);
 }
 .tab-body .lib-list .sound-row button.icon {
   width: 28px;

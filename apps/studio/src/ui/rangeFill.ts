@@ -1,5 +1,6 @@
-// Sliders fill in the brand's emerald up to their value (DESIGN.md §1). CSS cannot read a range input's position, so
-// each one carries it as --fill: set when it appears, and again whenever it moves.
+// Sliders are filled up to their value, one with a middle (zero between its ends) from there (DESIGN.md §1). CSS cannot
+// read a range input's position, so each one carries where its fill begins and ends as --from and --fill: set when it
+// appears, and again whenever it moves.
 
 /** The value as a percentage of [min, max]; 0 when the range is empty. */
 export function fillPercent(min: number, max: number, value: number): number {
@@ -12,7 +13,10 @@ const isRange = (el: unknown): el is HTMLInputElement => el instanceof HTMLInput
 function mark(el: HTMLInputElement): void {
   const min = el.min === '' ? 0 : Number(el.min)
   const max = el.max === '' ? 100 : Number(el.max)
-  el.style.setProperty('--fill', `${Math.round(fillPercent(min, max, Number(el.value)) * 100) / 100}%`)
+  const at = (v: number) => Math.round(fillPercent(min, max, v) * 100) / 100
+  const [value, zero] = [at(Number(el.value)), min < 0 && max > 0 ? at(0) : 0]
+  el.style.setProperty('--from', `${Math.min(zero, value)}%`)
+  el.style.setProperty('--fill', `${Math.max(zero, value)}%`)
 }
 
 function markAll(node: ParentNode | Node): void {

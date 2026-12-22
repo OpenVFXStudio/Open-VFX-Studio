@@ -8,7 +8,6 @@ import { openRecord, useCanRecord } from '../recording'
 import { PathPrompt } from './PathPrompt'
 import { Grow } from '../ui/Grow'
 import { Skeleton } from '../ui/Skeleton'
-import { EmptyState } from './EmptyState'
 import loop from '../brand-loop.webm'
 import still from '../brand-loop.png'
 
@@ -72,10 +71,6 @@ export function Welcome() {
 
   return (
     <main data-testid="welcome" className="welcome">
-      {/* The brand's light, drifting slowly behind everything (DESIGN.md §1: the welcome screen is where it shows). */}
-      <div className="welcome-light" aria-hidden="true">
-        <div className="welcome-aurora" />
-      </div>
       <section className="welcome-start">
         <div className="welcome-hero" aria-hidden="true">
           <video src={loop} poster={still} autoPlay loop muted playsInline disablePictureInPicture />
@@ -93,35 +88,35 @@ export function Welcome() {
           {/* Recording goes into a project: the dialog asks to make or open one first. */}
           {recordable ? (
             <button type="button" onClick={openRecord}>
-              {m.menu.record}
+              {m.welcome.record}
             </button>
           ) : null}
         </div>
         <PathPrompt />
       </section>
-      <section className="welcome-recent" aria-label={m.welcome.recentProjects}>
-        <h2>{m.welcome.recent}</h2>
-        {recent === null ? (
-          <Skeleton kind="rows" count={3} className="welcome-recent-skel" label={m.loading.recent} />
-        ) : recent.length === 0 ? (
-          <div className="loaded">
-            <EmptyState icon="folder" text={m.welcome.empty} />
+      {recent?.length !== 0 && (
+        <section className="welcome-recent" aria-label={m.welcome.recentProjects}>
+          <h2>{m.welcome.recent}</h2>
+          <div className="welcome-recent-body">
+            {recent === null ? (
+              <Skeleton kind="rows" count={3} className="welcome-recent-skel" label={m.loading.recent} />
+            ) : (
+              // The list scrolls inside its column; Show all grows the rest open under the first five.
+              <div className="welcome-recent-list scroll-area loaded">
+                <ul>{recent.slice(0, RECENT_SHOWN).map(card)}</ul>
+                <Grow open={showAll && recent.length > RECENT_SHOWN}>
+                  <ul>{recent.slice(RECENT_SHOWN).map(card)}</ul>
+                </Grow>
+              </div>
+            )}
+            {recent && recent.length > RECENT_SHOWN ? (
+              <button type="button" className="welcome-more" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                {showAll ? m.welcome.showFewer : m.welcome.showAll}
+              </button>
+            ) : null}
           </div>
-        ) : (
-          // The list scrolls inside its column; Show all grows the rest open under the first five.
-          <div className="welcome-recent-list scroll-area loaded">
-            <ul>{recent.slice(0, RECENT_SHOWN).map(card)}</ul>
-            <Grow open={showAll && recent.length > RECENT_SHOWN}>
-              <ul>{recent.slice(RECENT_SHOWN).map(card)}</ul>
-            </Grow>
-          </div>
-        )}
-        {recent && recent.length > RECENT_SHOWN ? (
-          <button type="button" className="welcome-more" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? m.welcome.showFewer : m.welcome.showAll(recent.length)}
-          </button>
-        ) : null}
-      </section>
+        </section>
+      )}
     </main>
   )
 }

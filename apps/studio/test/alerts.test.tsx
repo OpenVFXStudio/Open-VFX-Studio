@@ -50,19 +50,27 @@ afterEach(() => {
 })
 
 describe('the question before closing', () => {
-  it('names each piece, how far it is and what closing does to it, and tells the shell it is up', () => {
+  it('one line for each piece, its name and how far it is, and tells the shell it is up', () => {
     const { closing } = bridge()
     render(<Layout />)
     expect(screen.queryByRole('dialog')).toBeNull()
     tell({ kind: 'asking', why: 'close', waiting: false, pieces: [piece(), piece({ id: 'b', name: '아주 긴 이름의 렌더.mp4', waiting: true, etaSec: null }), piece({ id: 'agent:Codex', kind: 'agent', name: 'Codex', label: 'Codex', fate: 'agentOutside', etaSec: null })] })
-    const d = screen.getByRole('dialog', { name: 'Work is still running. Close OVS?' })
+    const d = screen.getByRole('dialog', { name: 'Still working. Close anyway?' })
     expect(closing.answer).toHaveBeenCalledWith('seen')
-    expect(d.textContent).toContain('Export a.mp4')
-    expect(d.textContent).toContain('40% · 2m left')
-    expect(d.textContent).toContain('waiting')
-    // What closing does is said once for the two renders, once for the agent.
-    expect(within(d).getAllByText(alertsEn.closing.fates.goesOn)).toHaveLength(1)
-    expect(within(d).getByText(alertsEn.closing.fates.agentOutside)).toBeTruthy()
+    // No kind in front, no time left, and nothing is explained: nothing is lost.
+    expect(within(d).getAllByRole('listitem').map((l) => [...l.children].map((x) => x.textContent))).toEqual([['a.mp4', '40%'], ['아주 긴 이름의 렌더.mp4', 'waiting'], ['Codex', 'working']])
+    expect(d.textContent).not.toContain('Lost')
+    expect(within(d).getByRole('button', { name: 'Close anyway' }).className).not.toContain('danger')
+  })
+  it('puts what closing loses first and says so on its line; three lines at most', () => {
+    bridge()
+    useStudio.setState({ lang: 'ko' })
+    render(<Layout />)
+    tell({ kind: 'asking', why: 'close', waiting: false, pieces: [piece(), piece({ id: 'b', name: 'b.mp4' }), piece({ id: 'c', name: 'c.mp4' }), piece({ id: 'd', name: 'd.mp4' }), piece({ id: 'g', kind: 'generate', name: '빨간 문', fate: 'lost' })] })
+    const d = screen.getByRole('dialog', { name: '작업 중이에요. 닫을까요?' })
+    expect(within(d).getAllByRole('listitem').map((l) => [...l.children].map((x) => x.textContent))).toEqual([['빨간 문', '닫으면 사라져요', '40%'], ['a.mp4', '40%'], ['b.mp4', '40%']])
+    expect(d.textContent).toContain('외 2개')
+    expect(within(d).getByRole('button', { name: '그래도 닫기' }).className).toContain('danger')
   })
   it('starts on Keep working; Escape is Keep working; the others say what they do', () => {
     const { closing } = bridge()
@@ -97,7 +105,7 @@ describe('the question before closing', () => {
     expect(within(d).getByRole('button', { name: '계속 작업' })).toBeTruthy()
     expect(within(d).getByRole('button', { name: '끝나면 업데이트' })).toBeTruthy()
     expect(within(d).getByRole('button', { name: '그래도 업데이트' })).toBeTruthy()
-    expect(d.textContent).toContain(alertsKo.closing.fates.lost)
+    expect(d.textContent).toContain('업데이트하면 사라져요')
   })
   it('is there after the page was loaded again, and answers that it is', () => {
     const { closing } = bridge({ view: { kind: 'asking', why: 'close', waiting: false, pieces: [piece()] } })
@@ -135,13 +143,13 @@ describe('Settings › Notifications', () => {
   it('has a switch for each kind, and sends only what changed', () => {
     const { notify } = bridge()
     render(<NotificationSettings />)
-    const kinds = ['Exports', 'Things made with AI', 'Installs', 'The agent']
+    const kinds = ['Exports', 'Things made with AI', 'Installs', 'The agent: finished, or waiting for an answer']
     for (const k of kinds) expect((screen.getByRole('checkbox', { name: k }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Installs' }))
     expect(notify.set).toHaveBeenLastCalledWith({ installs: false })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sound' }))
     expect(notify.set).toHaveBeenLastCalledWith({ sound: false })
-    fireEvent.click(screen.getByRole('button', { name: 'Send a test' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send test' }))
     expect(notify.test).toHaveBeenCalled()
   })
   it('the kinds wait while all are off', () => {
@@ -153,11 +161,11 @@ describe('Settings › Notifications', () => {
   it('mutes, and says until when', () => {
     const { notify } = bridge()
     render(<NotificationSettings />)
-    fireEvent.click(screen.getByRole('radio', { name: 'Until tomorrow morning' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Until morning' }))
     expect(notify.mute).toHaveBeenLastCalledWith('morning')
     notifyState({ ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 23, 8).getTime() } } })
     expect(screen.getByRole('status').textContent).toMatch(/Muted until .*8:00/)
-    fireEvent.click(screen.getByRole('radio', { name: 'Not muted' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
     expect(notify.mute).toHaveBeenLastCalledWith('off')
   })
   it('says the day in each language as it is written there', () => {
@@ -170,7 +178,7 @@ describe('Settings › Notifications', () => {
     const { notify } = bridge({ notify: { windows: 'off' } })
     render(<NotificationSettings />)
     expect(screen.getByText(alertsEn.notify.windowsOff)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Windows settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
     expect(notify.openWindowsSettings).toHaveBeenCalled()
   })
   it('a run from the source and a browser say that they send none', () => {
@@ -189,7 +197,7 @@ describe('the bell in Jobs', () => {
     const { notify } = bridge()
     render(<NotifyBell />)
     fireEvent.click(screen.getByRole('button', { name: 'Mute notifications' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'For an hour' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '1 hour' }))
     expect(notify.mute).toHaveBeenLastCalledWith('hour')
     notifyState({ ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 22, 15, 30).getTime() } } })
     const on = screen.getByRole('button', { name: /^Muted until .*3:30.*\. Turn on again$/ })

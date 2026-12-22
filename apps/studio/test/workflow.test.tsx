@@ -55,18 +55,8 @@ afterEach(() => {
   useStudio.setState({ project: null, dir: null, sequences: new Map(), currentSequence: null })
 })
 
-describe('glass lens', () => {
-  it('puts one refraction filter in the page for the floating glass to bend what is behind it', () => {
-    render(<Layout />)
-    const lens = document.querySelectorAll('filter#lg-lens')
-    expect(lens.length).toBe(1)
-    expect(lens[0]!.querySelector('feDisplacementMap')).toBeTruthy()
-    expect(lens[0]!.closest('svg')!.getAttribute('aria-hidden')).toBe('true')
-  })
-})
-
 describe('welcome screen', () => {
-  it('opens on the logo: its loop plays (muted, looping, hidden from screen readers) over a soft brand light', () => {
+  it('opens on the logo: its loop plays (muted, looping, hidden from screen readers)', () => {
     render(<Layout />)
     const w = screen.getByTestId('welcome')
     const hero = w.querySelector('.welcome-hero')!
@@ -74,7 +64,6 @@ describe('welcome screen', () => {
     expect(v.getAttribute('src')).toMatch(/brand-loop/)
     expect(v.autoplay && v.loop && v.muted).toBe(true)
     expect(hero.getAttribute('aria-hidden')).toBe('true')
-    expect(w.querySelector('.welcome-aurora')).toBeTruthy()
   })
 
   it('shows New project, Open project and the recent projects when nothing is open', async () => {
@@ -84,8 +73,8 @@ describe('welcome screen', () => {
     ]
     render(<Layout />)
     const w = screen.getByTestId('welcome')
-    expect(within(w).getByRole('button', { name: 'New project…' })).toBeTruthy()
-    expect(within(w).getByRole('button', { name: 'Open project…' })).toBeTruthy()
+    expect(within(w).getByRole('button', { name: 'New project' })).toBeTruthy()
+    expect(within(w).getByRole('button', { name: 'Open project' })).toBeTruthy()
     const trailer = await within(w).findByRole('button', { name: /Trailer/ })
     expect((within(w).getByRole('button', { name: /Gone/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(w.textContent).toContain('Moved or deleted')
@@ -97,11 +86,11 @@ describe('welcome screen', () => {
     const pick = vi.fn(async () => ['C:/work/My film'])
     ;(window as any).ovsDesktop = { shell: 'electron', pick }
     render(<Layout />)
-    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project…' }))
+    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project' }))
     const d = screen.getByRole('dialog', { name: 'New project' })
     const create = within(d).getByRole('button', { name: 'Create' }) as HTMLButtonElement
     expect(create.disabled).toBe(true)
-    fireEvent.click(within(d).getByRole('button', { name: 'Choose…' }))
+    fireEvent.click(within(d).getByRole('button', { name: 'Choose' }))
     await waitFor(() => expect((within(d).getByLabelText('Folder') as HTMLInputElement).value).toBe('C:/work/My film'))
     expect(pick).toHaveBeenCalledWith({ kind: 'newProject', lang: 'en' })
     expect((within(d).getByLabelText('Name') as HTMLInputElement).value).toBe('My film')
@@ -121,12 +110,12 @@ describe('welcome screen', () => {
 
   it('New project outside the desktop app: a typed folder, a custom size, 30 fps by default; Escape closes it', async () => {
     render(<Layout />)
-    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project…' }))
+    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project' }))
     let d = screen.getByRole('dialog', { name: 'New project' })
-    expect(within(d).queryByRole('button', { name: 'Choose…' })).toBeNull()
+    expect(within(d).queryByRole('button', { name: 'Choose' })).toBeNull()
     fireEvent.keyDown(d, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull()
-    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project…' }))
+    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project' }))
     d = screen.getByRole('dialog', { name: 'New project' })
     fireEvent.change(within(d).getByLabelText('Folder'), { target: { value: 'D:/영상/Promo' } })
     expect((within(d).getByLabelText('Name') as HTMLInputElement).value).toBe('Promo')
@@ -146,7 +135,7 @@ describe('welcome screen', () => {
     await within(w).findByRole('button', { name: /P1/ })
     const names = () => [...w.querySelectorAll('.recent-name')].map((e) => e.textContent)
     expect(names()).toEqual(['P1', 'P2', 'P3', 'P4', 'P5'])
-    fireEvent.click(within(w).getByRole('button', { name: 'Show all (8)' }))
+    fireEvent.click(within(w).getByRole('button', { name: 'Show all' }))
     expect(names()).toHaveLength(8)
     fireEvent.click(within(w).getByRole('button', { name: 'Show fewer' }))
     expect(names()).toHaveLength(5)
@@ -170,7 +159,7 @@ describe('welcome screen', () => {
   it('does nothing when the picker is cancelled', async () => {
     ;(window as any).ovsDesktop = { shell: 'electron', pick: async () => [] }
     render(<Layout />)
-    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'Open project…' }))
+    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'Open project' }))
     await new Promise((r) => setTimeout(r, 0))
     expect(posts('/api/project/open')).toEqual([])
   })
@@ -194,7 +183,7 @@ describe('project bar in the desktop app', () => {
     render(<Layout />)
     fireEvent.click(screen.getByTestId('btn-render'))
     const dialog = await screen.findByRole('dialog', { name: 'Export video' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose…' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
     await waitFor(() => expect((within(dialog).getByLabelText('Save to') as HTMLInputElement).value).toBe('C:/out/Fx.mp4'))
     expect(pick).toHaveBeenCalledWith({ kind: 'renderTo', defaultPath: 'C:/work/Fx/Fx.mp4', lang: 'en' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }))
@@ -247,6 +236,6 @@ describe('Media tab', () => {
     render(<Layout />)
     fireEvent.click(screen.getByTestId('tab-media'))
     expect(screen.getByTestId('tab-panel-media').textContent).toContain('No media yet')
-    expect(within(screen.getByTestId('tab-panel-media')).getByRole('button', { name: 'Import media…' })).toBeTruthy()
+    expect(within(screen.getByTestId('tab-panel-media')).getByRole('button', { name: 'Import' })).toBeTruthy()
   })
 })

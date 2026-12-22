@@ -24,8 +24,12 @@ interface Part {
 export interface LibrarySection extends Part {
   /** A line drawing on a 24 px grid: the `d` of one path. */
   icon: string
-  /** No button on the rail: opened from the View menu and from what concerns it (History, Jobs). */
-  rail?: false
+  /** `false`: no button on the rail; opened from the View menu and from what concerns it (History). `end`: its button
+   *  stands at the rail's lower end, over a line, and is there in a low window too (Jobs). */
+  rail?: false | 'end'
+  /** What its button shows of its state (drawn over the button), and its name with that state in words. */
+  mark?: ComponentType
+  useCalled?(): string
   /** It lays out and scrolls itself, in a column as tall as the panel (a pinned button, a virtual list). */
   fills?: true
   /** A button of its own in the panel's header, before the one that shuts it (the bell of Jobs). */

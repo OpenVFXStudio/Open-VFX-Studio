@@ -4276,7 +4276,7 @@ impl ToolSession {
                 r
             }
             "render" => {
-                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});
+                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
                 for k in ["size", "quality", "format", "alpha"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
@@ -4368,7 +4368,7 @@ impl ToolSession {
                 Ok(json_result(&j))
             }
             "export_otio" => {
-                let mut body = json!({"path": arg(a, "path")});
+                let mut body = json!({"path": arg(a, "path"), "actor": self.actor()});
                 if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
                     body["sequence"] = Value::String(s);
                 }

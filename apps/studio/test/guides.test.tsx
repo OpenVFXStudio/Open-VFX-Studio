@@ -202,14 +202,14 @@ describe('Guides in the Generate tab', () => {
     await waitFor(() => expect(guide('Pose').getByText('ControlNet Union SDXL')).toBeTruthy())
   })
 
-  it("a failed read says so with Try again, not that no add-on is installed", async () => {
+  it("a failed read says so with Retry, not that no add-on is installed", async () => {
     replies['/api/controls/guides?model=sdxl'] = { status: 500, body: { error: { code: 'Internal', message: 'boom' } } }
     await open()
     add('pose')
     await screen.findByText(/Could not read the installed add-ons/)
     expect(guide('Pose').queryByText(/No installed add-on/)).toBeNull()
     delete replies['/api/controls/guides?model=sdxl']
-    fireEvent.click(within(document.querySelector('.gen-guides') as HTMLElement).getByRole('button', { name: 'Try again' }))
+    fireEvent.click(within(document.querySelector('.gen-guides') as HTMLElement).getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(guide('Pose').getByText('ControlNet Union SDXL')).toBeTruthy())
   })
 
@@ -230,7 +230,7 @@ describe('Guides in the Generate tab', () => {
     const seen: unknown[] = []
     const on = (e: Event) => seen.push((e as CustomEvent).detail)
     window.addEventListener(SHOW_MODEL_STORE, on)
-    fireEvent.click(g.getByRole('button', { name: 'Install ControlNet Union SDXL (xinsir)…' }))
+    fireEvent.click(g.getByRole('button', { name: 'Install ControlNet Union SDXL (xinsir)' }))
     window.removeEventListener(SHOW_MODEL_STORE, on)
     expect(seen).toEqual([{ view: 'addons', family: 'sdxl', kind: 'controlnet', q: 'xinsir/controlnet-union-sdxl-1.0' }])
   })
@@ -278,7 +278,7 @@ describe('Guides in the Generate tab', () => {
     await open()
     add('edges')
     fireEvent.click(guide('Edges').getByRole('radio', { name: 'File' }))
-    fireEvent.click(guide('Edges').getByRole('button', { name: 'Choose a file…' }))
+    fireEvent.click(guide('Edges').getByRole('button', { name: 'Choose file' }))
     await waitFor(() => expect(posts('/api/import')).toEqual([{ paths: ['D:/사진 폴더/pose.png'], actor: { kind: 'human', name: 'user' } }]))
     expect(pick).toHaveBeenCalledWith({ kind: 'importMedia', lang: 'en' })
   })
@@ -287,7 +287,7 @@ describe('Guides in the Generate tab', () => {
     await open()
     add('reference')
     expect(guide('Reference picture').queryByRole('button', { name: 'Make map' })).toBeNull()
-    fireEvent.click(guide('Reference picture').getByRole('button', { name: 'Use the frame at the playhead' }))
+    fireEvent.click(guide('Reference picture').getByRole('button', { name: 'Use frame' }))
     await waitFor(() => expect(posts('/api/controls/reference')).toEqual([{ item: 'clipA', atSec: 2, sequence: useStudio.getState().currentSequence, actor: { kind: 'human', name: 'user' } }]))
     // A job: the grabbed frame is the guide's picture when it ends.
     await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'rj1')).toBe(true))
@@ -443,7 +443,7 @@ describe('Guides in the Generate tab', () => {
     await open()
     typePrompt()
     add('pose')
-    const use = () => guide('Pose').getByRole('button', { name: 'Use as the map' }) as HTMLButtonElement
+    const use = () => guide('Pose').getByRole('button', { name: 'Use as is' }) as HTMLButtonElement
     fireEvent.click(guide('Pose').getByRole('radio', { name: 'Media' }))
     expect(use().disabled).toBe(true)
     fireEvent.change(guide('Pose').getByRole('combobox', { name: 'Picture' }), { target: { value: 'img1' } })
@@ -507,7 +507,7 @@ describe('Guides in the Generate tab', () => {
     fireEvent.click(guide('Pose').getByRole('button', { name: 'Make map' }))
     await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'cj1')).toBe(true))
     const foot = () => within(document.querySelector('.gen-foot') as HTMLElement)
-    expect(foot().getByText('Commercial OK')).toBeTruthy()
+    expect(document.querySelector('.gen-foot .licence-badge')).toBeNull()
     mapMade('map1', 'pose', { use: 'nonCommercial', credit: false }, 'dwpose')
     await waitFor(() => expect(foot().getByText('Non-commercial')).toBeTruthy())
   })
@@ -552,7 +552,7 @@ describe('Guides in the Generate tab', () => {
     fireEvent.click(guide('Pose').getByRole('button', { name: 'Make map' }))
     await waitFor(() => expect(posts('/api/controls/make')).toHaveLength(1))
     mapMade()
-    const again = () => guide('Pose').getByRole('button', { name: 'Use the frame at the playhead' })
+    const again = () => guide('Pose').getByRole('button', { name: 'Use frame' })
     await waitFor(() => expect(again()).toBeTruthy())
     expect(guide('Pose').queryByRole('button', { name: 'Make map' })).toBeNull()
     act(() => useStudio.getState().setPlayhead(90))
@@ -592,7 +592,7 @@ describe('Guides in the Generate tab', () => {
     await open()
     add('pose')
     pickMedia('Pose', 'img1')
-    fireEvent.click(guide('Pose').getByRole('button', { name: 'Use as the map' }))
+    fireEvent.click(guide('Pose').getByRole('button', { name: 'Use as is' }))
     fireEvent.click(guide('Pose').getByRole('radio', { name: 'Control map' }))
     const list = guide('Pose').getByRole('combobox', { name: 'Map' }) as HTMLSelectElement
     expect(list.value).toBe('img1')
@@ -658,7 +658,7 @@ describe('Guides in the Generate tab', () => {
     const key = useStudio.getState().guides.sdxl![0]!.key
     act(() => useStudio.setState((s) => ({ guides: { sdxl: s.guides.sdxl!.map((g) => ({ ...g, map: 'cm1' })) } })))
     const make = () => guide('Pose').getByRole('button', { name: 'Make map' }) as HTMLButtonElement
-    const useAs = () => guide('Pose').getByRole('button', { name: 'Use as the map' }) as HTMLButtonElement
+    const useAs = () => guide('Pose').getByRole('button', { name: 'Use as is' }) as HTMLButtonElement
     expect(make().disabled).toBe(false)
     act(() => useStudio.setState({ controlEdit: { asset: 'cm1', model: 'sdxl', key } }))
     expect(make().disabled).toBe(true)

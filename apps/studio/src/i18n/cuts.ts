@@ -5,6 +5,7 @@ type Align = 'start' | 'center' | 'end'
 const n = (v: number, one: string, many: string): string => `${v} ${v === 1 ? one : many}`
 
 export const cutsEn = {
+  describeHint: 'Tell the agent what it should do',
   title: 'Transitions',
   /** One transition, in the inspector and its menu. */
   one: 'Transition',
@@ -37,9 +38,9 @@ export const cutsEn = {
   between: (from: string, to: string) => `${from} → ${to}`,
   shortened: (time: string) => `The clips leave room for ${time} only.`,
   /** A picture without footage past its edge. `sec`: seconds, already written. */
-  heldBoth: (a: string, b: string) => `No footage left past the cut: the first clip stands still for ${a} s, the second for ${b} s. Trim the clips to give them some.`,
-  heldFrom: (a: string) => `No footage left after the first clip: its last frame stands still for ${a} s. Trim its end to give it some.`,
-  heldTo: (b: string) => `No footage left before the second clip: its first frame stands still for ${b} s. Trim its start to give it some.`,
+  heldBoth: (a: string, b: string) => `No footage left past the cut: the clips stand still for ${a} s and ${b} s.`,
+  heldFrom: (a: string) => `No footage left after the first clip: it stands still for ${a} s.`,
+  heldTo: (b: string) => `No footage left before the second clip: it stands still for ${b} s.`,
   holds: (still: number, of: number) => (of === 1 ? 'A clip has no footage left past the cut, so its edge frame stands still. Trim it to give it some.' : `At ${n(still, 'cut', 'cuts')} of ${of} a clip has no footage left, so its edge frame stands still.`),
   noCut: 'No cut here. Two clips have to touch for a transition.',
   locked: 'That track is locked. Unlock it to change its transitions.',
@@ -53,13 +54,14 @@ export const cutsEn = {
   add: (name: string) => `Add ${name}`,
   /** The transitions an agent wrote. */
   pages: 'Made for you',
-  describe: 'Describe a new one…',
+  describe: 'New transition',
   describeDraft: 'Make a new transition page and put it on the cut at the playhead: ',
   /** What History calls the edits. */
   edit: { transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade' },
 }
 
 export const cutsKo: typeof cutsEn = {
+  describeHint: '어떤 전환인지 에이전트에게 말해요',
   title: '전환',
   one: '전환',
   soundOne: '소리 크로스페이드',
@@ -88,9 +90,9 @@ export const cutsKo: typeof cutsEn = {
   several: (count) => `전환 ${count}개 선택: 바꾸면 모두 바뀌어요`,
   between: (from, to) => `${from} → ${to}`,
   shortened: (time) => `클립이 짧아서 ${time}만 들어가요.`,
-  heldBoth: (a, b) => `컷 너머에 남은 영상이 없어서 앞 클립은 ${a}초, 뒤 클립은 ${b}초 동안 멈춰 있어요. 클립을 다듬으면 움직여요.`,
-  heldFrom: (a) => `앞 클립 뒤에 남은 영상이 없어서 마지막 프레임이 ${a}초 동안 멈춰 있어요. 끝을 다듬으면 움직여요.`,
-  heldTo: (b) => `뒤 클립 앞에 남은 영상이 없어서 첫 프레임이 ${b}초 동안 멈춰 있어요. 시작을 다듬으면 움직여요.`,
+  heldBoth: (a: string, b: string) => `컷 너머에 남은 영상이 없어서 앞 클립은 ${a}초, 뒤 클립은 ${b}초 멈춰 있어요.`,
+  heldFrom: (a: string) => `앞 클립 뒤에 남은 영상이 없어서 ${a}초 멈춰 있어요.`,
+  heldTo: (b: string) => `뒤 클립 앞에 남은 영상이 없어서 ${b}초 멈춰 있어요.`,
   holds: (still, of) => (of === 1 ? '컷 너머에 남은 영상이 없어서 끝 프레임이 멈춰 있어요. 클립을 다듬으면 움직여요.' : `컷 ${of}곳 가운데 ${still}곳은 남은 영상이 없어서 끝 프레임이 멈춰 있어요.`),
   noCut: '여기에는 컷이 없어요. 두 클립이 맞닿아 있어야 전환을 넣을 수 있어요.',
   locked: '잠긴 트랙이에요. 전환을 바꾸려면 잠금을 푸세요.',
@@ -102,7 +104,7 @@ export const cutsKo: typeof cutsEn = {
   addTo: (count) => (count === 1 ? '컷에 추가' : `선택한 컷 ${count}곳에 추가`),
   add: (name) => `추가: ${name}`,
   pages: '직접 만든 전환',
-  describe: '새 전환 설명하기…',
+  describe: '새 전환',
   describeDraft: '새 전환 페이지를 만들어서 재생 헤드 자리의 컷에 넣어 주세요: ',
   edit: { transition: '전환', transitionOff: '전환 삭제', fade: '페이드' },
 }
