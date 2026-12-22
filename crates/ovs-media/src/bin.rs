@@ -51,14 +51,8 @@ fn shipped(tool: &str) -> Option<PathBuf> {
     Some(shipped_tool(me.parent()?, tool))
 }
 
-/// The shipped ffmpeg and ffprobe, when this program has both beside it.
-pub fn shipped_ffmpeg() -> Option<[PathBuf; 2]> {
-    let both = [shipped("ffmpeg")?, shipped("ffprobe")?];
-    both.iter().all(|p| p.is_file()).then_some(both)
-}
-
 /// Where versions up to 0.1.9 put the ffmpeg they downloaded: `<OVS home>/runtime/ffmpeg/bin/<tool>`. Used while there
-/// is no shipped one.
+/// is no shipped one; OVS never removes it (other programs and scripts may call it).
 pub fn managed_tool(ovs_home: &Path, tool: &str) -> PathBuf {
     ovs_home
         .join("runtime")

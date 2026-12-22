@@ -19,7 +19,7 @@ mod waveform;
 pub use atomic::{TempDir, with_temp_output};
 pub use bin::{
     ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
-    shipped_ffmpeg, shipped_tool,
+    shipped_tool,
 };
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use grid::{GridRead, grid_lead, grid_read};

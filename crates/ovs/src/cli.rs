@@ -590,8 +590,6 @@ pub async fn run(cli: Cli) -> R<()> {
             let opts = tokio::task::spawn_blocking(move || CoreOpts {
                 port,
                 project_dir,
-                // The app ships its own ffmpeg (see ovs_core::old_ffmpeg).
-                remove_old_ffmpeg: true,
                 crash_reports: true,
                 ..CoreOpts::default()
             })

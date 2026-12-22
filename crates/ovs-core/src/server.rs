@@ -52,9 +52,6 @@ pub struct CoreOpts {
     pub agent_runtime: Option<AcpRuntime>,
     /// The agents' API keys; `None` = the OS keychain.
     pub secrets: Option<Arc<dyn Secrets>>,
-    /// Remove the ffmpeg an earlier version downloaded, once the shipped one works (the app does; tests and embedders do
-    /// not).
-    pub remove_old_ffmpeg: bool,
     /// Write a crash report for a panic (the panic hook; the `ovs core` command does, tests do not). Unclean exits
     /// of earlier cores are reported either way.
     pub crash_reports: bool,
@@ -77,7 +74,6 @@ impl Default for CoreOpts {
             spawner: None,
             agent_runtime: None,
             secrets: None,
-            remove_old_ffmpeg: false,
             crash_reports: false,
             models: None,
             fetch: None,
@@ -319,11 +315,6 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         install: InstallDeps::real(spawner.clone()),
         mcp: McpLaunchOpts::default(),
     });
-    // The app ships ffmpeg: the copy an earlier version downloaded goes, when no other core runs on this home (an older
-    // one would still use it).
-    if opts.remove_old_ffmpeg && crash.others_running == 0 {
-        tokio::spawn(crate::old_ffmpeg::remove_when_replaced(home.clone()));
-    }
     // The verified model list, once a day when one is set up (failures keep the last good list).
     if let Some(url) = crate::models::registry::registry_url()
         && !crate::models::registry::fresh(&models)
