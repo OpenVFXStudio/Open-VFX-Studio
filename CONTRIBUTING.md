@@ -99,7 +99,7 @@ ovs mcp                     # the MCP server on stdio (what `connect` registers)
 ```
 
 `ovs --help` lists the rest (`import`, `timeline`, `ops`, `render`, ...). The desktop app in dev:
-`pnpm --filter desktop start` (uses `target/release/ovs`).
+`pnpm --filter desktop start` (uses `target/release/ovs`, and does not start with one older than the Rust source).
 
 #### Use OVS from the Claude Code desktop app
 

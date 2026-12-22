@@ -25,6 +25,7 @@ import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref, type U
 import { splashHold, splashMedia, splashOptions, splashPage } from './splash.js'
 import { devUserDataDir, onSecondInstance, projectArg } from './instance.js'
 import { ChildStartError, coreHealth, startCoreChild, type CoreChild } from './spawnCore.js'
+import { staleCore } from './staleCore.js'
 
 // A run from the source tree has the installed app's name, so it would share its settings folder and its
 // single-instance lock (and hand its launch to the installed OVS): it gets its own folder before anything reads either.
@@ -556,16 +557,22 @@ async function restartCore(): Promise<void> {
   }
 }
 
-/** Starts `ovs core` as a child; a core that does not come up is reported with the end of its stderr. */
-async function startChild(): Promise<CoreChild> {
+/**
+ * Starts `ovs core` as a child; a core that does not come up is reported with the end of its stderr. `atBoot`: a run from
+ * the source does not begin with a core older than the source (one that crashes later comes back as it was).
+ */
+async function startChild(atBoot = false): Promise<CoreChild> {
+  const repoRoot = path.resolve(__dirname, '../../..') // dev: apps/desktop/dist → workspace root
   const res = resolveResources({
     packaged: isPackaged(),
     resourcesPath: process.resourcesPath,
-    repoRoot: path.resolve(__dirname, '../../..'), // dev: apps/desktop/dist → workspace root
+    repoRoot,
     platform: process.platform,
     arch: process.arch,
   })
   try {
+    const old = atBoot && !isPackaged() ? staleCore(res.ovsBin, repoRoot) : null
+    if (old) throw new Error(old)
     return await startCoreChild(res)
   } catch (e) {
     const detail = e instanceof ChildStartError ? e.message : `${res.ovsBin}: ${e instanceof Error ? e.message : String(e)}`
@@ -601,7 +608,7 @@ async function boot(): Promise<void> {
       if (!closing && !core) void restartCore()
     })
   } else {
-    core = await startChild()
+    core = await startChild(true)
     session = core.session
     watchCore(core)
   }
