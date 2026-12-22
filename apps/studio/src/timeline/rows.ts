@@ -134,8 +134,13 @@ export function trackTag(tracks: readonly Track[], i: number): string {
  *  that the tag does not say better. */
 export const nameIsTag = (t: Track): boolean => !t.name.trim() || /^[AVC]\d+$/.test(t.name.trim()) || (t.kind === 'caption' && t.name === 'CC')
 
-/** A track as a message names it: its tag, and its name when it has one of its own ("A2 Music", "V1"). */
-export const trackCalled = (tracks: readonly Track[], i: number): string => (nameIsTag(tracks[i]!) ? trackTag(tracks, i) : `${trackTag(tracks, i)} ${tracks[i]!.name.trim()}`)
+/** A track as a message names it: its tag, and its name when it has one of its own ("A2 Music", "V1"; a name that
+ *  begins with the tag says it already). */
+export function trackCalled(tracks: readonly Track[], i: number): string {
+  const tag = trackTag(tracks, i)
+  const name = tracks[i]!.name.trim()
+  return nameIsTag(tracks[i]!) ? tag : name.startsWith(`${tag} `) ? name : `${tag} ${name}`
+}
 
 /** Sound that is not heard because it is off, or because another track of the sequence is on solo. */
 export const soundOff = (tracks: readonly Track[], t: Track): boolean => t.muted || (!t.solo && tracks.some((x) => x.solo))

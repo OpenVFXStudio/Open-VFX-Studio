@@ -7,7 +7,7 @@ import { itemEnd, snap, snapPoints, type Item, type Sequence, type Track } from 
 import { api } from '../api'
 import { t } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
-import { applyPlan, cutAt } from './act'
+import { applyPlan, cutAt, note } from './act'
 import { commandFor } from './commands'
 import { planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
 import type { DrawOptions } from './draw'
@@ -143,6 +143,16 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     return selectIds(seq, [...b.keep, ...ids.filter((id) => !kept.has(id))], useStudio.getState().linking)
   }
 
+  /** The clip is one of several that are chosen: a drag moves them all, by its edges too (they are most of a clip when the
+   *  whole timeline is in sight). */
+  const several = (id: string): boolean => {
+    const { sequence: seq } = latest.current
+    const { selection, linking } = useStudio.getState()
+    if (!seq || selection.length < 2 || !selection.includes(id)) return false
+    const own = selectIds(seq, [id], linking)
+    return selection.some((x) => !own.includes(x))
+  }
+
   const cursor = () => {
     const el = o.tv.canvas.current
     if (!el) return
@@ -157,7 +167,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     if (st.tool === 'blade') return set('crosshair')
     const h = hitTest(tv.view, rows, tracks, at.x, at.y)
     if (!h || h.folded || h.track.locked) return set('default')
-    set(st.tool === 'select' && h.zone === 'body' ? 'grab' : 'ew-resize')
+    set(st.tool === 'select' && (h.zone === 'body' || several(h.item.id)) ? 'grab' : 'ew-resize')
   }
 
   const stop = useCallback((): boolean => {
@@ -203,7 +213,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       if (p.kind === 'edit' && p.locked) {
         // A drag on a locked track says why nothing moves.
         const { tracks } = latest.current
-        useStudio.getState().showToast(t().timeline.trackLocked(trackCalled(tracks, p.hit.trackIndex)))
+        note(t().timeline.trackLocked(trackCalled(tracks, p.hit.trackIndex)))
         press.current = null
         return
       }
@@ -305,7 +315,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     // the menu.
     if (agentBusy(st) || e.button !== 0 || hit.folded || (more && was)) return
     const frame = frameAt(view, p.x)
-    const edge = hit.zone === 'startEdge' ? 'start' : hit.zone === 'endEdge' ? 'end' : undefined
+    const edge = several(id) ? undefined : hit.zone === 'startEdge' ? 'start' : hit.zone === 'endEdge' ? 'end' : undefined
     const nearer = frame - hit.item.start < itemEnd(hit.item) - frame ? 'start' : 'end'
     const how: Pick<Edit, 'mode' | 'edge'> = st.tool === 'slip' ? { mode: 'slip' } : st.tool === 'ripple' ? { mode: 'trim', edge: edge ?? nearer } : edge ? { mode: 'trim', edge } : { mode: 'move' }
     begin({ ...base, kind: 'edit', hit, ...how, frame, reduce: was && !more, locked: hit.track.locked === true, locks: [], points: null })

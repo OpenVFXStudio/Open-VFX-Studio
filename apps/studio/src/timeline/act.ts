@@ -12,6 +12,14 @@ export const sequenceShown = (s: Pick<StudioState, 'currentSequence' | 'sequence
 /** The project can be edited now: one is open and no agent is at work in it. */
 export const canEdit = (s: StudioState): boolean => s.project !== null && !agentBusy(s)
 
+const NOTE_MS = 6000
+/** Says why an edit did less than asked. It goes by itself: it covers the tracks, and there is nothing to answer. */
+export function note(text: string): void {
+  const s = useStudio.getState()
+  s.showToast(text)
+  setTimeout(() => useStudio.getState().toast === text && s.dismissToast(), NOTE_MS)
+}
+
 /** What stopped an edit, in the user's words. `done`: the rest of it was done. */
 function stoppedText(seq: Sequence, stop: Stop, done: boolean, what: 'gap' | 'place'): string | null {
   const m = t().timeline
@@ -28,7 +36,7 @@ export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'ga
   const done = plan.ops.length > 0
   const text = plan.stopped && stoppedText(seq, plan.stopped, done, what)
   if (done) void s.applyLocal(plan.ops)
-  if (text) s.showToast(text)
+  if (text) note(text)
   return done
 }
 
@@ -44,7 +52,7 @@ export function split(): void {
   if (!n) return
   const chosen = n.ids.length > 0
   const plan = splitPlan(n.seq, chosen ? n.ids : null, n.s.playhead)
-  if (!applyPlan(n.seq, plan) && !plan.stopped) n.s.showToast(chosen ? t().timeline.splitNotHere : t().timeline.splitNothing)
+  if (!applyPlan(n.seq, plan) && !plan.stopped) note(chosen ? t().timeline.splitNotHere : t().timeline.splitNothing)
 }
 
 /** Cuts at `at` the clip under the pointer (with what is linked to it), or every unlocked track. */
@@ -164,13 +172,18 @@ export function unlink(): void {
   if (n) applyPlan(n.seq, unlinkItems(n.seq, n.s.selection))
 }
 
-/** The chosen clip that is out of step with its partner, and by how many frames (the first one chosen counts). */
+/** The clip to move so that a chosen one is in step with its partner again, and how far it is off: the sound follows the
+ *  picture, which stays in its place among the others; of two of a kind, the chosen one. */
 export function outOfStep(s: StudioState): { id: string; by: number } | null {
   const seq = sequenceShown(s)
   if (!seq || !s.selection.length) return null
   const by = drifts(seq)
   const id = s.selection.find((x) => by.has(x))
-  return id === undefined ? null : { id, by: by.get(id)! }
+  if (id === undefined) return null
+  const link = clipsOf(seq, [id])[0]?.item.link
+  const sound = seq.tracks.flatMap((x) => (x.kind === 'audio' ? x.items : [])).find((i) => i.type === 'clip' && i.link === link && by.has(i.id))
+  const move = sound?.id ?? id
+  return { id: move, by: by.get(move)! }
 }
 export function resync(): void {
   const n = now()

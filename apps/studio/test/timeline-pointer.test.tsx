@@ -124,6 +124,12 @@ describe('dragging', () => {
     expect([at('r'), at('o')]).toEqual([['V1', 200, 300], ['V2', 350, 400]])
     expect(edits()).toHaveLength(1)
   })
+  it('several chosen clips move together, also held by an edge', async () => {
+    await show()
+    useStudio.setState({ selection: ['r', 'o'] })
+    drag([302, Y.v1], [322, Y.v1], { altKey: true })
+    expect([at('r'), at('o')]).toEqual([['V1', 320, 420], ['V2', 470, 520]])
+  })
   it('Alt frees it from the cuts; so does the switch', async () => {
     await show()
     drag([350, Y.v1], [255, Y.v1], { altKey: true })
@@ -290,7 +296,8 @@ describe('the toolbar and the menus', () => {
   it('a clip: put a pair back in sync only while it is out of it', async () => {
     const late = base().map((t) => (t.id === 'A1' ? { ...t, items: [clip('s', 3, 100, { link: 'l' })] } : t))
     await show({}, late)
-    fireEvent.contextMenu(canvas(), { clientX: 50, clientY: Y.a1 })
+    // From the picture too: it is the sound that moves.
+    fireEvent.contextMenu(canvas(), { clientX: 50, clientY: Y.v1 })
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Put back in sync' }))
     expect(at('s')).toEqual(['A1', 0, 100])
     cleanup()

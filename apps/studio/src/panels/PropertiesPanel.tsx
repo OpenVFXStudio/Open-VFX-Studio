@@ -56,7 +56,7 @@ export function PropertiesPanel() {
       setFolds((f) => ({ ...f, [id]: false }))
       requestAnimationFrame(() => {
         const el = box.current?.querySelector<HTMLElement>(`[data-section="${id}"]`)
-        el?.scrollIntoView?.({ block: 'nearest' })
+        el?.scrollIntoView?.({ block: 'start' })
         el?.querySelector<HTMLElement>('.props-fold')?.focus({ preventScroll: true })
       })
     }
