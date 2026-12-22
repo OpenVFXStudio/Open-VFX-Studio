@@ -10,11 +10,31 @@ export type ChatState = 'idle' | 'starting' | 'needsSignIn' | 'ready' | 'working
 export type AuthKind = { type: 'agent' } | { type: 'terminal'; command: string; args: string[] } | { type: 'apiKey'; provider: string }
 export type AuthMethod = { id: string; name: string; description: string | null; kind: AuthKind }
 
+/** Why the agent's own program was not started: not on this computer, not confirmed as its maker's, or too old. */
+export type AgentProblem = {
+  kind: 'missing' | 'refused' | 'tooOld'
+  reason?: 'unsigned' | 'wrongMaker' | 'cannotCheck' | 'notAProgram' | null
+  agent: 'claude' | 'codex'
+  installUrl: string
+}
+
+/** An agent's program on this computer (`GET /api/chat/programs`). */
+export type AgentProgram = {
+  state: 'ready' | AgentProblem['kind']
+  reason: AgentProblem['reason']
+  version: string | null
+  source: 'installed' | 'desktopApp' | null
+  signIn: 'signedIn' | 'signedOut' | 'unknown'
+  pays: 'plan' | 'key' | 'other' | null
+  installUrl: string
+}
+
 export type ChatStatus = {
   state: ChatState
   agent: string | null
   authMethods: AuthMethod[]
   error: string | null
+  problem?: AgentProblem | null
   queued: number
 }
 
@@ -45,7 +65,8 @@ export function stepsBySubagent(entries: ChatEntry[]): Map<string, ChatEntry[]> 
 
 export type Chat = { status: ChatStatus; entries: ChatEntry[] }
 
-/** Who edits the project, one at a time: Claude in OVS, or the Claude Code desktop app (an agent outside OVS). */
+/** Which side has the project: the agent in OVS, or one in its own app. `request`: that one asks to edit while the agent in
+ *  OVS works. */
 export type Owner = 'none' | 'inApp' | 'external'
 export type Control = { owner: Owner; request: { client: string; at: string } | null }
 export type ControlEvent = { type: 'control' } & Control
@@ -72,58 +93,23 @@ export function applyChat(chat: Chat, ev: ChatEvent): Chat {
   return { status: ev.status ?? chat.status, entries }
 }
 
-export type AgentChoice = 'claude' | 'codex' | 'custom' | 'external'
+export type AgentChoice = 'claude' | 'codex' | 'custom'
 /** How the in-app Claude Code is paid for: the user's Claude plan, or an Anthropic API key (pay per use). */
 export type ClaudeAuth = 'plan' | 'apiKey'
 export type AgentSettings = {
   agent: AgentChoice
+  /** Where the user talks to an agent: the tab of the agent window. */
+  talk: 'here' | 'ownApp'
   customCommand: string | null
   autoApproveOvsTools: boolean
   claudeAuth: ClaudeAuth
   keys: { anthropic: boolean; openai: boolean }
 }
 
-/** The picker's choices: which agent, and for Claude Code how it is paid for, as one decision. */
-export type PickerChoice = 'claude-plan' | 'claude-key' | 'codex' | 'custom' | 'external' | 'mcp'
-/** Labels: `messages.chat.picker[id]`. */
-export const PICKER: { id: PickerChoice; patch: Partial<AgentSettings> }[] = [
-  { id: 'claude-plan', patch: { agent: 'claude', claudeAuth: 'plan' } },
-  { id: 'claude-key', patch: { agent: 'claude', claudeAuth: 'apiKey' } },
-  { id: 'codex', patch: { agent: 'codex' } },
-  { id: 'custom', patch: { agent: 'custom' } },
-  { id: 'external', patch: { agent: 'external' } },
-  // Another agent over OVS's MCP server: the same outside-agent mode as the desktop app, under its own name.
-  { id: 'mcp', patch: { agent: 'external' } },
-]
-/** What the picker offers: what OVS has been tried with, and any other agent over MCP. A choice saved before (the API
- *  key, Codex, a custom command) is still shown while it is the current one. */
-export const OFFERED: PickerChoice[] = ['claude-plan', 'external', 'mcp']
-/** Which of the two outside-agent choices was picked last (both save `agent: external`). */
-export const OUTSIDE_KEY = 'ovs.outsideAgent'
-
-export const pickerChoice = (s: AgentSettings, outside: 'external' | 'mcp' = 'external'): PickerChoice =>
-  s.agent === 'claude' ? (s.claudeAuth === 'apiKey' ? 'claude-key' : 'claude-plan') : s.agent === 'external' ? outside : s.agent
-
-/** One line under the picker: who pays, and how (none for the desktop app: OVS runs nothing there to pay for). */
-export function billingLine(s: AgentSettings, m: Messages): string | null {
-  const b = m.chat.billing
-  switch (pickerChoice(s)) {
-    case 'claude-plan':
-      return b.plan
-    case 'claude-key':
-      return s.keys.anthropic ? b.key : `${b.key} ${b.noKeyYet}`
-    case 'codex':
-      return s.keys.openai ? b.codexKey : b.codexPlan
-    case 'custom':
-      return b.custom
-    case 'external':
-    case 'mcp':
-      return null
-  }
-}
-
-/** The agent's display name for a choice (before the core reports the running one). */
-export const agentName = (s: AgentSettings | null, m: Messages): string => (s?.agent === 'codex' ? 'Codex' : s?.agent === 'custom' ? m.chat.theAgent : 'Claude Code')
+/** The name to show for the agent chosen. The status keeps the last one that ran (`ran`) until the next starts, so it
+ *  counts only for another agent, and only when it is not one of ours. */
+export const chosenName = (s: AgentSettings | null, ran: string | null | undefined, other: string): string =>
+  s?.agent === 'codex' ? 'Codex' : s?.agent !== 'custom' ? 'Claude Code' : s.customCommand && ran && ran !== 'Claude Code' && ran !== 'Codex' ? ran : other
 
 /** The keychain account whose key the agent uses (`null`: none). */
 export const keyProvider = (agent: AgentChoice): 'anthropic' | 'openai' | null => (agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai' : null)

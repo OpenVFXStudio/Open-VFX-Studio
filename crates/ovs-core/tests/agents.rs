@@ -10,7 +10,7 @@ use common::*;
 use ovs_core::agents::split_command;
 use ovs_core::events::AgentInfo;
 use ovs_core::process::{Ended, SpawnSpec, Spawner, Stream, real_spawner, run_to_end, spawn_with};
-use ovs_core::settings::{AgentChoice, Settings, load_settings, save_settings};
+use ovs_core::settings::{AgentChoice, ClaudeAuth, Settings, Talk, load_settings, save_settings};
 use ovs_core::{JobSpec, JobState, Jobs};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -40,16 +40,13 @@ async fn add_comments(core: &Core, seq: &str, n: usize) -> Vec<String> {
     ids
 }
 
-fn save(core: &Core, agent: AgentChoice, custom: Option<&str>) {
-    save_settings(
-        core.home.path(),
-        &Settings {
-            agent,
-            custom_command: custom.map(str::to_string),
-            ..Settings::default()
-        },
-    )
-    .unwrap();
+/// The user talks to an agent in its own app.
+fn save_own_app(core: &Core) {
+    let s = Settings {
+        talk: Talk::OwnApp,
+        ..Settings::default()
+    };
+    save_settings(core.home.path(), &s).unwrap();
 }
 
 // --- settings, splitCommand, AgentRegistry, job log ------------------------------------------------------------
@@ -60,7 +57,7 @@ fn settings_defaults_to_claude_round_trips_through_ovs_home() {
     assert_eq!(load_settings(home.path()), Settings::default());
     assert_eq!(
         serde_json::to_value(Settings::default()).unwrap(),
-        json!({ "agent": "claude", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
+        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5, "recordWithoutAsking": false, "showAdultAddons": false })
     );
     let custom = Settings {
@@ -70,6 +67,72 @@ fn settings_defaults_to_claude_round_trips_through_ovs_home() {
     };
     save_settings(home.path(), &custom).unwrap();
     assert_eq!(load_settings(home.path()), custom);
+}
+
+#[test]
+fn agent_settings_default_round_trip_and_an_old_external_choice() {
+    let tmp = Tmp::new("ovs-settings-");
+    let home = tmp.path();
+    let d = load_settings(home);
+    assert_eq!(d.agent, AgentChoice::Claude);
+    assert!(d.auto_approve_ovs_tools);
+    assert_eq!(
+        d.claude_auth,
+        ClaudeAuth::Plan,
+        "Claude Code uses your Claude plan by default"
+    );
+
+    let s = Settings {
+        agent: AgentChoice::Custom,
+        talk: Talk::OwnApp,
+        custom_command: Some("x".into()),
+        auto_approve_ovs_tools: false,
+        claude_auth: ClaudeAuth::ApiKey,
+        developer_mode: true,
+        ..Settings::default()
+    };
+    save_settings(home, &s).unwrap();
+    assert_eq!(load_settings(home), s);
+    let file = std::fs::read_to_string(home.join("settings.json")).unwrap();
+    assert!(file.contains(r#""claudeAuth": "apiKey""#), "{file}");
+
+    std::fs::write(
+        home.join("settings.json"),
+        r#"{"agent":"external","autoApproveOvsTools":"yes","claudeAuth":"bogus"}"#,
+    )
+    .unwrap();
+    let parsed = load_settings(home);
+    // One choice held both once; "external" meant an agent in its own app. The chat has Claude Code then, as at first.
+    assert_eq!(parsed.agent, AgentChoice::Claude);
+    assert_eq!(parsed.talk, Talk::OwnApp);
+    assert!(
+        parsed.auto_approve_ovs_tools,
+        "a malformed value falls back to the default"
+    );
+    assert_eq!(parsed.claude_auth, ClaudeAuth::Plan);
+
+    // Anything else that is saved today opens on the chat, with its agent and how it pays.
+    for (file, agent, auth) in [
+        (
+            r#"{"agent":"claude","claudeAuth":"apiKey"}"#,
+            AgentChoice::Claude,
+            ClaudeAuth::ApiKey,
+        ),
+        (r#"{"agent":"codex"}"#, AgentChoice::Codex, ClaudeAuth::Plan),
+        (
+            r#"{"agent":"custom","customCommand":"gemini --acp"}"#,
+            AgentChoice::Custom,
+            ClaudeAuth::Plan,
+        ),
+    ] {
+        std::fs::write(home.join("settings.json"), file).unwrap();
+        let s = load_settings(home);
+        assert_eq!(
+            (s.agent, s.talk, s.claude_auth),
+            (agent, Talk::Here, auth),
+            "{file}"
+        );
+    }
 }
 
 #[test]
@@ -89,6 +152,7 @@ async fn agent_registry_registers_lists_unregisters_and_notifies() {
         id: "a1".into(),
         client: "claude-code".into(),
         connected_at: "now".into(),
+        in_app: false,
     });
     assert_eq!(
         r.list()
@@ -482,18 +546,26 @@ async fn creates_and_lists_pending_comments() {
     );
 }
 
-/// The `external` agent setting: Send to agent goes to the user's own connected session.
+/// While the user talks to an agent in its own app, Send to agent goes to that connected session.
 #[tokio::test(flavor = "multi_thread")]
-async fn external_with_a_connected_agent_marks_sent_and_broadcasts_pending_edits() {
+async fn own_app_with_a_connected_agent_marks_sent_and_broadcasts_pending_edits() {
     let fake = FakeSpawner::new();
     let (core, _, seq) = boot(Some(fake.clone())).await;
-    save(&core, AgentChoice::External, None);
+    save_own_app(&core);
     let mut ws = core.events().await;
     add_comments(&core, &seq, 2).await;
+    // The chat's own tools are connected as well; they are not who the user talks to there.
+    core.handle().agents().register(AgentInfo {
+        id: "a0".into(),
+        client: "the-chat".into(),
+        connected_at: "now".into(),
+        in_app: true,
+    });
     core.handle().agents().register(AgentInfo {
         id: "a1".into(),
         client: "claude-code".into(),
         connected_at: "now".into(),
+        in_app: false,
     });
     let r = core
         .post(
@@ -598,11 +670,138 @@ async fn ws_hello_registers_an_agent_close_unregisters_both_broadcast_agents() {
         .await;
 }
 
+/// The chat's own `ovs mcp` says so in its hello, and is told apart from an agent in its own app.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chats_own_tools_are_marked_in_the_list() {
+    let (core, _, _) = boot(None).await;
+    let _own = hello(&core, "claude-code", Some("inApp"), "s1").await;
+    let _app = hello(&core, "claude-code", Some("external"), "s2").await;
+    until("both", || core.handle().agents().list().len() == 2).await;
+    let listed = core.get("/api/agents").await.json();
+    let marks: Vec<bool> = listed["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["inApp"] == true)
+        .collect();
+    assert_eq!(marks.iter().filter(|m| **m).count(), 1, "{listed}");
+}
+
+/// An agent's connection as `ovs mcp` opens it.
+async fn hello(core: &Core, client: &str, side: Option<&str>, session: &str) -> Ws {
+    use futures::SinkExt;
+    let mut ws = core.events().await;
+    ws.ws
+        .send(tokio_tungstenite::tungstenite::Message::Text(
+            json!({ "type": "hello", "client": client, "role": "agent", "side": side, "session": session })
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    ws
+}
+
+async fn begin(core: &Core, name: &str, session: &str) -> Value {
+    let r = core
+        .post(
+            "/api/runs",
+            json!({ "actor": { "kind": "agent", "name": name }, "description": "titles", "side": "external", "session": session }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.json()
+}
+
+/// An agent in its own app that ends without a word (its window closed mid-run) holds neither the project nor the
+/// person's own edits: its run ends, with what it did kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_leaves_without_a_word_ends_its_runs_and_lets_go() {
+    let (core, _, seq) = boot(None).await;
+    let mut gone = hello(&core, "claude-code", Some("external"), "s1").await;
+    let _stays = hello(&core, "codex", Some("external"), "s2").await;
+    until("both", || core.handle().agents().list().len() == 2).await;
+    core.post(
+        "/api/control/claim",
+        json!({ "side": "external", "client": "claude-code" }),
+    )
+    .await;
+    let run = begin(&core, "claude-code", "s1").await;
+    assert_eq!(run["side"], "external");
+    let other = begin(&core, "codex", "s2").await;
+    let work = core.get("/api/agent-work").await.json();
+    assert_eq!(work["editing"].as_array().unwrap().len(), 2);
+    assert_eq!(work["editing"][0]["side"], "external");
+    let r = core
+        .post(
+            "/api/ops",
+            json!({ "actor": { "kind": "agent", "name": "claude-code" }, "runId": run["id"], "ops": [
+                { "op": "addTrack", "sequence": seq, "kind": "video", "name": "left behind" }] }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+
+    gone.ws.close(None).await.unwrap();
+    let open = || {
+        core.handle()
+            .service()
+            .agent_work()
+            .editing
+            .iter()
+            .map(|e| e.run_id.clone())
+            .collect::<Vec<_>>()
+    };
+    until("only the other's run", || {
+        open() == vec![other["id"].as_str().unwrap().to_string()]
+    })
+    .await;
+    // Another agent outside is still there, so the project stays with their side; what was done stays, to undo.
+    assert_eq!(core.get("/api/control").await.json()["owner"], "external");
+    core.post(
+        &format!("/api/runs/{}/end", other["id"].as_str().unwrap()),
+        json!({}),
+    )
+    .await;
+    let u = core.post("/api/undo", json!({ "runId": run["id"] })).await;
+    assert_eq!(u.json()["undone"], 1, "{}", u.text());
+}
+
+/// A connection that drops and comes back (the same session) keeps its run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_connects_again_keeps_its_run() {
+    let (core, _, _) = boot(None).await;
+    let mut ws = hello(&core, "claude-code", Some("external"), "s1").await;
+    until("connected", || core.handle().agents().list().len() == 1).await;
+    core.post(
+        "/api/control/claim",
+        json!({ "side": "external", "client": "claude-code" }),
+    )
+    .await;
+    begin(&core, "claude-code", "s1").await;
+    ws.ws.close(None).await.unwrap();
+    until("gone", || core.handle().agents().list().is_empty()).await;
+    let mut again = hello(&core, "claude-code", Some("external"), "s1").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5600)).await;
+    assert_eq!(core.handle().service().agent_work().editing.len(), 1);
+    assert_eq!(core.get("/api/control").await.json()["owner"], "external");
+
+    // The last one leaves for good: the project is free again.
+    again.ws.close(None).await.unwrap();
+    until("the run ended", || {
+        core.handle().service().agent_work().editing.is_empty()
+    })
+    .await;
+    until("free", || {
+        core.handle().chat().control().owner == ovs_core::chat::Owner::None
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_studio_style_ws_hello_role_ui_or_no_role_is_not_an_agent_c1() {
     let fake = FakeSpawner::new();
     let (core, _, seq) = boot(Some(fake.clone())).await;
-    save(&core, AgentChoice::External, None);
+    save_own_app(&core);
     let ids = add_comments(&core, &seq, 1).await;
     use futures::SinkExt;
     let mut ui = core.events().await;

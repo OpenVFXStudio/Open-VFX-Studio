@@ -234,13 +234,15 @@ struct Inner {
     save_failures: u32,
     generation: u64,
     next_id: u64,
-    /// Who is editing: Claude in OVS or the desktop app (one at a time), and a waiting request to take over.
+    /// Which side has the project ([`ChatHub::claim`]), and an outside agent's waiting question to go on.
     owner: Owner,
     request: Option<HandoverRequest>,
+    /// The user answered that question with "finish here first": not asked again while the agent in OVS works.
+    kept: bool,
 }
 
-/// Who is editing the project. One at a time: Claude in OVS (the in-app chat) or the Claude Code desktop app (any agent
-/// connected over MCP from outside). `None` until one of them edits first.
+/// Which side has the project: the agent in OVS (the in-app chat) or an agent in its own app (any agent connected over
+/// MCP from outside). `None` when neither has begun, and after the agent in OVS has finished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Owner {
@@ -256,7 +258,7 @@ pub enum Side {
     External,
 }
 
-/// The desktop app asked to edit while Claude in OVS is in control; the studio offers to hand over.
+/// An agent in its own app asked to edit while the agent in OVS works; the studio asks the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HandoverRequest {
@@ -271,13 +273,13 @@ pub struct Control {
     pub request: Option<HandoverRequest>,
 }
 
-/// What an agent connected from outside is told when Claude in OVS is editing.
 /// The folder under the OVS home where the agent works while no project is open.
 pub const AGENT_DESK: &str = "agent-desk";
 
-pub const NOT_IN_CONTROL: &str = "Claude in OVS is editing this project right now, so changes from here are paused. \
-Ask the user to click \"Hand over to the desktop app\" in the Agent tab of Open VFX Studio, then try again. \
-Reading the project (timeline, frames, comments) still works.";
+/// What an agent in its own app is told while the agent in OVS works.
+pub const NOT_IN_CONTROL: &str = "The agent inside OVS is working on this project right now, so changes from here wait. \
+OVS asks the user in its agent window: \"Hand over\" lets you go on at once. Otherwise try again when \
+it has finished. Reading the project (timeline, frames, comments) still works.";
 
 /// During a turn, text streamed into an entry is written at most this often (new entries and the end of the turn are
 /// written at once), so a crash mid-turn loses at most this much of it.
@@ -309,12 +311,6 @@ impl ChatHub {
 
     /// The hub, and a watcher that ends the session when another project is opened.
     pub fn new(deps: ChatDeps) -> Arc<ChatHub> {
-        // "Claude Code desktop app" chosen in the picker: it is in control from the start.
-        let owner = if load_settings(&deps.home).agent == AgentChoice::External {
-            Owner::External
-        } else {
-            Owner::None
-        };
         let hub = Arc::new_cyclic(|me| ChatHub {
             me: me.clone(),
             deps,
@@ -348,8 +344,9 @@ impl ChatHub {
                 save_failures: 0,
                 generation: 0,
                 next_id: 0,
-                owner,
+                owner: Owner::None,
                 request: None,
+                kept: false,
             }),
             wake: Notify::new(),
             saves: AtomicU64::new(0),
@@ -785,6 +782,17 @@ impl ChatHub {
             g.status.auth_methods.clear();
         }
         self.emit_status(g);
+        self.let_go(g);
+    }
+
+    /// The agent in OVS begins (or is about to): it has the project from here, also while an outside run is open (that
+    /// agent's next edit asks).
+    fn take_up(&self, g: &mut Inner) {
+        if g.owner != Owner::InApp && Self::at_work(g) {
+            g.owner = Owner::InApp;
+            g.request = None;
+            self.emit_control(g);
+        }
     }
 
     fn push_entry(&self, g: &mut Inner, role: EntryRole, text: String) -> String {
@@ -839,19 +847,14 @@ impl ChatHub {
         .await
     }
 
-    /// The settings the next session will use, checked: 409 `ExternalAgent` for `external` (its agent is the user's
-    /// own session), 400 for `custom` without a command. Blocking file read off the async threads.
+    /// The settings the next session will use, checked: 400 for `custom` without a command. Blocking file read off the
+    /// async threads.
     pub async fn usable_settings(&self) -> ApiResult<Settings> {
         let home = self.deps.home.clone();
         let settings = tokio::task::spawn_blocking(move || load_settings(&home))
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;
         match settings.agent {
-            AgentChoice::External => Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "ExternalAgent",
-                "The agent is set to your own connected session; send to it instead.",
-            )),
             AgentChoice::Custom
                 if crate::agents::split_command(
                     settings.custom_command.as_deref().unwrap_or(""),
@@ -890,13 +893,6 @@ impl ChatHub {
             None => self.desk()?,
         };
         self.usable_settings().await?;
-        self.claim(Side::InApp, "Claude in OVS").map_err(|_| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "ExternalInControl",
-                "The Claude Code desktop app is editing this project. Switch to Claude in OVS first.",
-            )
-        })?;
         {
             let mut g = self.lock();
             // A message on the welcome screen makes its conversation one that goes on into the project that opens.
@@ -904,6 +900,8 @@ impl ChatHub {
                 g.live = true;
             }
             g.queue.push_back(q);
+            // Under the lock that queues it, so an outside claim comes before both or after both.
+            self.take_up(&mut g);
         }
         self.ensure_session(dir);
         Ok(())
@@ -1073,7 +1071,7 @@ impl ChatHub {
         Ok(())
     }
 
-    /// Who is editing, and a waiting request from the desktop app to take over.
+    /// Which side has the project, and an outside agent's waiting question.
     pub fn control(&self) -> Control {
         let g = self.lock();
         Control {
@@ -1089,23 +1087,34 @@ impl ChatHub {
         });
     }
 
-    /// A side is about to edit. It may when it is in control or nobody is (it takes control then). Otherwise it is
-    /// refused (409 `NotInControl`); a refused desktop app leaves a request the studio offers to accept.
+    /// The agent in OVS works now or is about to: a turn runs, or a message waits that a session will take. One that
+    /// waits for a sign-in or after an error does not count.
+    fn at_work(g: &Inner) -> bool {
+        !matches!(g.status.state, ChatState::NeedsSignIn | ChatState::Error)
+            && (g.turn.is_some() || !g.queue.is_empty())
+    }
+
+    /// A side is about to edit. Where the user talks to an agent decides nothing here. An agent in its own app gets the
+    /// project unless the agent in OVS works at this moment: then it is refused (409 `NotInControl`) and OVS asks the
+    /// user, once per piece of work. The agent in OVS gets it while it works, and otherwise only when nobody has it (a
+    /// tool call left over from a session that was handed over or stopped does not take it back).
     pub fn claim(&self, side: Side, client: &str) -> ApiResult<()> {
         let mut g = self.lock();
-        let mine = match side {
-            Side::InApp => Owner::InApp,
-            Side::External => Owner::External,
+        let working = Self::at_work(&g);
+        let (mine, may) = match side {
+            Side::InApp => (Owner::InApp, working || g.owner == Owner::None),
+            Side::External => (Owner::External, !working),
         };
         if g.owner == mine {
             return Ok(());
         }
-        if g.owner == Owner::None {
+        if may {
             g.owner = mine;
+            g.request = None;
             self.emit_control(&g);
             return Ok(());
         }
-        if side == Side::External {
+        if side == Side::External && !g.kept {
             g.request = Some(HandoverRequest {
                 client: client.to_string(),
                 at: now(),
@@ -1118,20 +1127,49 @@ impl ChatHub {
             match side {
                 Side::External => NOT_IN_CONTROL,
                 Side::InApp => {
-                    "The Claude Code desktop app is editing this project; Claude in OVS is off until the user switches back."
+                    "An agent in its own app is editing this project now; the user stopped the work here."
                 }
             },
         ))
     }
 
-    /// The user hands control to a side. To the desktop app: Claude in OVS stops. Either way the request is settled.
+    /// The user answers an outside agent's question. `External`: the agent in OVS stops and the other goes on.
+    /// `InApp`: the agent in OVS finishes first, and the question is not put again until it has.
     pub async fn set_owner(&self, owner: Owner) {
         let mut g = self.lock();
         if owner == Owner::External && g.session.is_some() {
             self.end_session(&mut g);
             self.set_state(&mut g, ChatState::Idle);
         }
-        g.owner = owner;
+        g.owner = match owner {
+            // With no work running there is nothing to finish: the project is free.
+            Owner::InApp if !Self::at_work(&g) => Owner::None,
+            o => o,
+        };
+        g.kept = g.owner == Owner::InApp;
+        g.request = None;
+        self.emit_control(&g);
+    }
+
+    /// The agent in OVS has finished (or stopped, or failed): it lets go of the project, and an outside agent's question
+    /// has answered itself.
+    fn let_go(&self, g: &mut Inner) {
+        if g.owner == Owner::InApp && !Self::at_work(g) {
+            g.owner = Owner::None;
+            g.request = None;
+            g.kept = false;
+            self.emit_control(g);
+        }
+    }
+
+    /// The last agent in its own app has gone: nobody outside has the project or waits for it any more.
+    pub fn outside_gone(&self) {
+        let mut g = self.lock();
+        if g.owner == Owner::External {
+            g.owner = Owner::None;
+        } else if g.request.is_none() {
+            return;
+        }
         g.request = None;
         self.emit_control(&g);
     }
@@ -1351,6 +1389,7 @@ impl ChatHub {
             g.status.problem = None;
             g.status.queued = g.queue.len();
             self.emit_status(g);
+            self.let_go(g);
         }
     }
 
@@ -1379,6 +1418,7 @@ impl ChatHub {
         g.turn = Some(q.clone());
         g.open_text = None;
         self.set_state(g, ChatState::Working);
+        self.take_up(g);
         Some(q)
     }
 
@@ -1501,6 +1541,7 @@ impl ChatHub {
             g.status.problem = problem;
             g.status.auth_methods.clear();
             self.emit_status(g);
+            self.let_go(g);
         }
     }
 

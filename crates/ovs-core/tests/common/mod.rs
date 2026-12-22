@@ -253,6 +253,11 @@ pub struct Boot {
     pub playbooks: Option<PathBuf>,
 }
 
+/// The home whose agent settings (`.claude.json`, `.codex`) this core writes.
+pub fn agents_home(core: &Core) -> PathBuf {
+    core.home.path().join("agents-home")
+}
+
 impl Core {
     pub async fn boot() -> Core {
         Self::boot_with(Boot {
@@ -274,6 +279,8 @@ impl Core {
             scene_runtime: b.scene_runtime.unwrap_or_else(resolve_scene_runtime),
             ovs_home: Some(home.path().to_path_buf()),
             spawner: b.spawner,
+            // Never the user's own agents' settings.
+            agents_home: Some(home.path().join("agents-home")),
             programs: Some(
                 b.programs
                     .unwrap_or_else(|| std::sync::Arc::new(fake_agent::FakePrograms::default())),

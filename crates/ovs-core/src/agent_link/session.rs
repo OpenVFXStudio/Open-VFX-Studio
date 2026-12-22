@@ -348,11 +348,6 @@ impl<'a> Talk<'a> {
                 };
                 Ok(Ok((launch, Box::new(acp::AcpLink::new(open)))))
             }
-            AgentChoice::External => Err(
-                "The agent is your own connected session; there is nothing to start."
-                    .to_string()
-                    .into(),
-            ),
         }
     }
 

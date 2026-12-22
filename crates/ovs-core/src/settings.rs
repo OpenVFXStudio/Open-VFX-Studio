@@ -16,14 +16,27 @@ pub enum AgentChoice {
     Codex,
     /// `custom_command`: the command of any agent that speaks the Agent Client Protocol (e.g. `gemini --experimental-acp`), run in the in-app chat.
     Custom,
-    /// No in-app agent: Send to agent goes to an agent connected over MCP (the user's own terminal session).
-    External,
+}
+
+/// Where the user talks to an agent: the tab of the agent window. It opens there again, and review comments go there.
+/// It is not a lock: who may edit is [`crate::chat::ChatHub::claim`]'s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Talk {
+    /// In OVS, with [`Settings::agent`].
+    #[default]
+    Here,
+    /// In the agent's own app, connected over MCP.
+    OwnApp,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    /// The agent of the chat in OVS.
     pub agent: AgentChoice,
+    #[serde(default)]
+    pub talk: Talk,
     pub custom_command: Option<String>,
     /// Approve the in-app agent's OVS tool calls without asking (every OVS edit is undoable). Others always ask.
     pub auto_approve_ovs_tools: bool,
@@ -69,6 +82,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             agent: AgentChoice::Claude,
+            talk: Talk::Here,
             custom_command: None,
             auto_approve_ovs_tools: true,
             claude_auth: ClaudeAuth::Plan,
@@ -98,8 +112,14 @@ pub fn load_settings(home: &Path) -> Settings {
         Some("claude") => AgentChoice::Claude,
         Some("codex") => AgentChoice::Codex,
         Some("custom") => AgentChoice::Custom,
-        Some("external") => AgentChoice::External,
         _ => AgentChoice::Claude,
+    };
+    // Until 0.1.x the agent and the place were one choice, whose "external" meant an agent in its own app.
+    let talk = match v.get("talk").and_then(Value::as_str) {
+        Some("ownApp") => Talk::OwnApp,
+        Some("here") => Talk::Here,
+        _ if v.get("agent").and_then(Value::as_str) == Some("external") => Talk::OwnApp,
+        _ => Talk::Here,
     };
     let custom_command = v
         .get("customCommand")
@@ -142,6 +162,7 @@ pub fn load_settings(home: &Path) -> Settings {
         .unwrap_or(false);
     Settings {
         agent,
+        talk,
         custom_command,
         auto_approve_ovs_tools,
         claude_auth,

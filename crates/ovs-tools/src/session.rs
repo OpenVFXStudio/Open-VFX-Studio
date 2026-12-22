@@ -18,7 +18,7 @@ use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, ne
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
-pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Let agents edit again' in OVS.";
+pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Resume' in OVS.";
 
 pub const STALE_TEXT: &str =
     "The user changed or is holding this item; call get_timeline and try again.";
@@ -1548,6 +1548,8 @@ pub const NOT_IN_A_CHAIN: [&str; 14] = [
 pub struct ToolSession {
     /// `inApp` or `external`: the side whose control an edit claims.
     side: &'static str,
+    /// This connection's own name for itself, the same while it lives: the core ends its open runs when it goes away.
+    id: String,
     actor: Mutex<Value>,
     /// Open runs, oldest first. Several when subagents of one agent work in parallel (they share this connection):
     /// each edit then names its run (`runId`).
@@ -1650,6 +1652,7 @@ impl ToolSession {
     pub fn new(side: &'static str) -> ToolSession {
         ToolSession {
             side,
+            id: ovs_project::new_id("s"),
             actor: Mutex::new(json!({"kind": "agent", "name": "agent"})),
             runs: Mutex::new(Vec::new()),
             pinned: None,
@@ -1686,6 +1689,10 @@ impl ToolSession {
 
     pub fn side(&self) -> &'static str {
         self.side
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// Stop ended this session's runs in the core: forget them, so later edits do not name an ended run.
@@ -1941,8 +1948,12 @@ impl ToolSession {
             return fail(format!("Invalid: {name} cannot be a step of a chain."));
         }
         let side = self.side;
-        // Ask only when this side is not known to be in control (a `control` event clears that at once).
-        if !READ_TOOLS.contains(&name) && c.control_owner().as_deref() != Some(side) {
+        // Ask only when this side is not known to be in control (a `control` event clears that at once). A chain asked
+        // when it was handed over: its steps go on whoever begins meanwhile, each kept safe by versions and its run.
+        if !READ_TOOLS.contains(&name)
+            && self.pinned.is_none()
+            && c.control_owner().as_deref() != Some(side)
+        {
             let client = self.actor()["name"].as_str().unwrap_or("agent").to_string();
             let body = json!({ "side": side, "client": client });
             match c.request("POST", "/api/control/claim", Some(&body)).await {
@@ -2821,7 +2832,8 @@ impl ToolSession {
             }
             "begin_run" => {
                 // Other open runs stay open: subagents of one agent work in parallel on this connection.
-                let body = json!({"actor": self.actor(), "description": arg(a, "description")});
+                let body = json!({"actor": self.actor(), "description": arg(a, "description"),
+                    "side": self.side, "session": self.id});
                 let run = c.request("POST", "/api/runs", Some(&body)).await?;
                 if let Some(id) = run["id"].as_str() {
                     self.runs.lock().unwrap().push(id.to_string());

@@ -1407,30 +1407,6 @@ textarea {
   height: 100%;
   min-height: 0;
 }
-.chat-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--g3);
-}
-.picker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.picker label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.picker-label {
-  flex: none;
-  white-space: nowrap;
-  color: var(--ink-2);
-}
 .state {
   display: inline-flex;
   align-items: center;
@@ -1463,129 +1439,6 @@ textarea {
 .state-error::before {
   background: var(--cue);
 }
-/* A web address in a reply: the brand colour, underlined, opening in the system browser. */
-.chat-log a {
-  color: var(--brand);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  overflow-wrap: anywhere;
-}
-.chat-log {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  --scroll-pad: 14px;
-  padding-inline: 12px;
-}
-/* The log's end marker takes back the gap before it, so the end keeps only the 14 px (DESIGN.md §4). */
-.chat-end {
-  flex: none;
-  margin-top: -10px;
-}
-/* Agent tab, desktop app picked: what OVS can do here (connect once) and where the chat happens, padded like the log. */
-.chat-external {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  --scroll-pad: 14px;
-  padding-inline: 12px;
-  overflow: auto;
-}
-/* The one-time "connect OVS to Claude Code" question (spec 2026-12-08): the same box as the control banner above it,
- * not a red cue (nothing is wrong); Connect is the primary button. */
-.connect-desktop {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  color: var(--ink-2);
-  line-height: 1.5;
-}
-.connect-desktop strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-.connect-desktop .actions {
-  display: flex;
-  gap: 8px;
-}
-.connect-desktop code {
-  font-family: var(--tc);
-  user-select: all;
-}
-/* The hint fills the agent window's width: a cap in ch (a Latin digit) cut Korean lines at about half the window. */
-.chat-empty {
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-.msg {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-}
-.msg-you {
-  align-self: flex-end;
-  max-width: 88%;
-  padding: 7px 10px;
-}
-.msg-agent {
-  padding-left: 10px;
-  border-left: 2px solid var(--tally);
-}
-.msg-thought {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  white-space: pre-wrap;
-  padding-left: 12px;
-}
-.msg-thought summary {
-  cursor: pointer;
-}
-.msg-notice {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  align-self: flex-end;
-}
-.tool-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-small);
-  padding: 2px 0 2px 12px;
-  color: var(--ink-2);
-}
-.tool-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-}
-.tool-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1.5px solid var(--tally);
-  flex: none;
-}
-.tool-row.is-in_progress .tool-dot {
-  background: var(--tally);
-}
-.tool-row.is-completed .tool-dot {
-  background: var(--ok);
-  border-color: var(--ok);
-}
-.tool-row.is-failed .tool-dot {
-  background: var(--cue);
-  border-color: var(--cue);
-}
-.tool-row.is-failed .tool-status {
-  color: var(--cue-ink);
-}
 .ask {
   display: flex;
   flex-direction: column;
@@ -1604,26 +1457,6 @@ textarea {
   color: var(--ink-2);
   font-size: var(--fs-small);
 }
-.sign-in {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-}
-.sign-in h2 {
-  margin: 0;
-  font-size: var(--fs-head);
-  font-weight: 600;
-}
-.sign-in > p {
-  color: var(--ink-2);
-}
-.sign-in .sign-in-wait {
-  color: var(--tally);
-}
-.sign-in .link {
-  align-self: flex-start;
-}
 .key-form {
   display: flex;
   flex-wrap: wrap;
@@ -1640,139 +1473,6 @@ textarea {
 }
 .key-form .hint {
   flex-basis: 100%;
-}
-.stopped {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-left: 10px;
-  border-left: 2px solid var(--cue);
-}
-.composer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--g3);
-}
-.composer textarea {
-  resize: none;
-  min-height: 64px;
-}
-/* The message box: the text, with a round send button in its bottom-right corner (an up arrow; a square stops). */
-.composer-box {
-  position: relative;
-}
-.composer-box textarea {
-  display: block;
-  width: 100%;
-  padding-right: 44px;
-}
-.composer-send {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-}
-.composer-send:disabled {
-  background: var(--g3);
-  color: var(--ink-3);
-  cursor: default;
-}
-.composer-foot:empty,
-.composer-foot:has(> .composer-info:empty) {
-  display: none;
-}
-.composer-foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.composer-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-}
-/* Agent replies (Markdown.tsx): plain paragraphs and lists, not pre-wrapped text. */
-.msg-agent {
-  white-space: normal;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.msg-agent ul,
-.msg-agent ol {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.msg-agent code {
-  font-family: var(--tc);
-  font-size: var(--fs-small);
-  padding: 0 4px;
-}
-.msg-agent strong,
-.msg-agent .md-h {
-  font-weight: 600;
-}
-/* Who pays for the chosen agent, under the picker. */
-.billing {
-  flex-basis: 100%;
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-}
-/* The status sits at the end of the picker row; the billing line wraps under the picker only. */
-.chat-head {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-}
-.chat-head .picker {
-  flex: 1;
-  min-width: 0;
-}
-/* The agent menu takes the room left beside the status, never more (a long agent name used to run under it). */
-.chat-head .picker label {
-  flex: 1;
-  min-width: 0;
-}
-.chat-head .picker select {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  text-overflow: ellipsis;
-}
-.chat-head .state {
-  flex: none;
-  margin-top: 7px;
-  margin-left: 4px;
-}
-/* One editor at a time: who edits, and the switch. */
-.control-banner {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 10px 12px 0;
-  padding: 10px 12px;
-  color: var(--ink-2);
-}
-.control-banner.is-request {
-  background: var(--tally-wash);
-  border-color: var(--tally-line);
-  color: var(--ink);
-}
-.composer textarea:disabled {
-  opacity: 0.6;
 }
 
 /* A destructive answer (Delete, Discard: DESIGN.md §5) is a plain glass button with red words, never the brand's
@@ -4034,30 +3734,6 @@ button.primary:disabled {
   background: var(--brand);
   box-shadow: 0 0 6px var(--brand-glow);
 }
-/* A request handed to an agent outside OVS, to copy into it (the agent window). */
-.handed-request {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  border: 1px solid var(--tally-line);
-  border-radius: var(--r-card);
-  background: var(--tally-wash);
-}
-.handed-request p {
-  margin: 0;
-}
-.handed-text {
-  font-weight: 600;
-  user-select: text;
-  overflow-wrap: anywhere;
-}
-.handed-request .actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .store-how {
   margin: 0;
   font-size: var(--fs-small);
@@ -4154,8 +3830,7 @@ button,
   animation: ovs-toast var(--dur-base) var(--ease-out);
 }
 .recovery,
-.control-banner,
-.connect-desktop,
+
 .agent-bar,
 .prompt {
   animation: ovs-drop var(--dur-base) var(--ease-out);
@@ -4380,10 +4055,6 @@ details[open]::details-content {
 .scroll-area > :last-child {
   margin-block-end: 0;
 }
-.msg,
-.msg-notice,
-.msg-thought,
-.tool-row,
 .subagent {
   animation: ovs-rise var(--dur-base) var(--ease-out);
 }
@@ -4704,35 +4375,14 @@ button.primary:active:not(:disabled) {
   font-weight: 600;
 }
 
-/* The Agent tab. */
-.msg-you {
-  background: linear-gradient(180deg, var(--brand-wash), transparent), var(--g3);
-}
-.composer-box textarea {
-  border-radius: var(--r-inner);
-  transition:
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out);
-}
-.composer-box textarea:focus {
-  border-color: var(--brand-line);
-  box-shadow: 0 0 0 3px var(--brand-wash), 0 10px 30px -18px var(--brand-glow);
-  outline: none;
-}
-.composer-send {
-  border: none;
-}
-
 /* Liquid Glass (DESIGN.md §1). Chrome is glass floating over the work: a translucent fill, a blur that
  * saturates what is behind, a rim catching light top-left, depth below. Controls are capsules; corners concentric. */
-
 /* The rim: a 1 px gradient ring drawn inside the element's own corners. */
 .dialog::before,
 .menu::before,
 .store-card::before,
 .welcome-recent li button::before,
-.empty-icon::before,
-.msg-you::before {
+.empty-icon::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -4748,8 +4398,7 @@ button.primary:active:not(:disabled) {
 }
 .store-card,
 .welcome-recent li button,
-.empty-icon,
-.msg-you {
+.empty-icon {
   position: relative;
 }
 
@@ -4782,7 +4431,6 @@ input[type='radio'] {
   border-radius: var(--r-inner);
 }
 
-
 /* Cards: glass with concentric corners. */
 .store-card,
 .welcome-recent li button {
@@ -4798,11 +4446,6 @@ input[type='radio'] {
 .empty-icon {
   border: none;
   border-radius: var(--r-panel);
-}
-.msg-you {
-  border: none;
-  border-radius: var(--r-card) var(--r-card) var(--r-small) var(--r-card);
-  backdrop-filter: var(--lg-blur);
 }
 
 /* Lists of choices inside glass (menus, the sections of Settings and the library) are not buttons on their own: no
@@ -4964,19 +4607,15 @@ button.primary:disabled::before {
   box-shadow: none;
 }
 .transport-group button.play,
-.transport-group button.play:hover:not(:disabled),
-.composer-send,
-.composer-send:hover:not(:disabled) {
+.transport-group button.play:hover:not(:disabled) {
   background: var(--pri-bg);
   box-shadow: var(--pri-shadow);
   filter: none;
 }
-.transport-group button.play,
-.composer-send {
+.transport-group button.play {
   color: var(--brand);
 }
-.transport-group button.play svg,
-.composer-send svg {
+.transport-group button.play svg {
   filter: drop-shadow(0 0 4px var(--brand-glow));
 }
 /* The review tool in use, and loop while it is on: lit glass in the playback bar (the brand's colour stays Play's). In
@@ -5105,9 +4744,6 @@ input[type='range'] {
 
 /* Notices and cards inside the panels. */
 .comments-hint,
-.sign-in,
-.control-banner,
-.connect-desktop,
 .subagent,
 .store-confirm,
 .vfx-offer,
@@ -5231,19 +4867,14 @@ input[type='range'] {
   background: var(--lg-fill);
   border-radius: var(--r-inner);
 }
-.chat-head,
 .settings-nav,
 .dialog.settings h2,
 .dialog.store .store-head {
   border-color: var(--glass-line);
 }
 .gen-form,
-.settings-foot,
-.composer {
+.settings-foot {
   border-top-color: var(--glass-line);
-}
-.composer {
-  background: transparent;
 }
 .settings-nav {
   background: transparent;
@@ -5294,10 +4925,6 @@ input[type='range'] {
   box-shadow:
     inset 0 -1px 0 rgba(0, 0, 0, 0.3),
     inset 0 0 0 1px var(--glass-line);
-}
-.msg-agent code {
-  background: var(--lg-fill-hi);
-  border-radius: var(--r-small);
 }
 .approval-agent-text pre {
   background: var(--field-bg);
@@ -5439,59 +5066,6 @@ input[type='range']:disabled {
     0 0 0 2px var(--orb-bg), 0 0 10px var(--brand-glow);
   z-index: 1;
 }
-/* Its size is set inline (AgentDock: 380 × min(560, height - 140) at first, then the user's, kept). */
-.agent-window {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: var(--r-dialog);
-  background: color-mix(in srgb, var(--g2) 82%, transparent);
-  backdrop-filter: url(#lg-lens) blur(26px) saturate(170%);
-  box-shadow:
-    var(--lg-depth),
-    0 30px 80px -30px rgba(0, 0, 0, 0.55),
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
-  outline: none;
-  transform-origin: bottom right;
-  animation: ovs-grow var(--dur-base) var(--ease-out);
-}
-.agent-window-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 8px 14px;
-  border-bottom: 1px solid var(--glass-line);
-  font-weight: 600;
-  cursor: grab;
-  user-select: none;
-}
-.agent-window-head:active {
-  cursor: grabbing;
-}
-.agent-window-head > span {
-  flex: 1;
-}
-.agent-window-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-small);
-}
-.agent-window-head button.icon {
-  width: 28px;
-  height: 28px;
-}
-.agent-window-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.agent-window-body > * {
-  flex: 1;
-  min-height: 0;
-}
 /* Resize grips on the top and left edges and the top-left corner: invisible strips with the resize cursor. */
 .agent-resize {
   position: absolute;
@@ -5593,8 +5167,7 @@ input[type='range']:disabled {
 }
 
 /* Dragging the agent: the pointer stays ours (no touch scrolling, no picking up the logo picture). */
-.agent-orb,
-.agent-window-head {
+.agent-orb {
   touch-action: none;
 }
 .agent-dock img,
@@ -5932,31 +5505,6 @@ input[type='range']:disabled {
 .conversation-row:focus-within .conversation-open {
   padding-right: 40px;
 }
-.chat-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0 6px;
-  color: var(--brand);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.chat-divider::before,
-.chat-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--brand-line), transparent);
-}
-.chat-log .chat-fold {
-  align-self: center;
-  min-height: 0;
-  padding: 5px 12px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-small);
-  color: var(--ink-2);
-}
 
 /* What's new after an update: the version's release notes as plain text, in a calm dialog. */
 .dialog.whats-new {
@@ -6127,9 +5675,6 @@ option:disabled {
 .agent-dock.dragging .agent-orb {
   transform: scale(1.06);
   box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.6);
-}
-.agent-dock.dragging .agent-window {
-  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.6);
 }
 
 /* Settings › Accounts (DESIGN.md §5): the section's title and one line, then one glass card per service: its logo in

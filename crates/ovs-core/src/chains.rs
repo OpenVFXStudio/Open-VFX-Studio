@@ -112,9 +112,9 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
     let f = Fields::of(&b)?;
     let label = f.str("label")?;
     let actor = f.actor("actor")?;
-    let side: &'static str = match f.opt_str("side")?.as_deref() {
-        Some("inApp") => "inApp",
-        _ => "external",
+    let (side, run_side): (&'static str, _) = match f.opt_str("side")?.as_deref() {
+        Some("inApp") => ("inApp", ovs_project::RunSide::InApp),
+        _ => ("external", ovs_project::RunSide::External),
     };
     let steps = parse(f.array("steps")?)?;
     let seen: HashMap<String, Value> = b
@@ -123,7 +123,10 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
         .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
     // Begun now, so the agent gets its id at once (the job may wait in its lane).
-    let run = app.svc.begin_run(&actor, &format!("Chain: {label}"))?;
+    // It names no session: a chain goes on when the agent that began it leaves.
+    let run = app
+        .svc
+        .begin_run_of(&actor, &format!("Chain: {label}"), Some(run_side), None)?;
     let run_id = run.id.clone();
     let n = steps.len();
     let a = app.clone();

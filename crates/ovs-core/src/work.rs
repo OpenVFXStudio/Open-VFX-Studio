@@ -149,7 +149,10 @@ pub fn agent_pieces(
         .into_iter()
         .collect();
     if owner != Owner::InApp {
-        for e in editing.iter().filter(|e| connected.contains(&e.actor)) {
+        for e in editing
+            .iter()
+            .filter(|e| e.side != Some(ovs_project::RunSide::InApp) && connected.contains(&e.actor))
+        {
             let p = piece(&e.actor, Fate::AgentOutside);
             // Its subagents have runs of their own under its name.
             if !out.iter().any(|o| o.id == p.id) {

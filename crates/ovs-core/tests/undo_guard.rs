@@ -244,6 +244,7 @@ async fn send_to_agent_is_recorded_as_the_system_actor_so_the_humans_latest_undo
         id: "a".into(),
         client: "claude-code".into(),
         connected_at: "now".into(),
+        in_app: false,
     });
     let home = Tmp::new("ovs-home-");
     let deps = AgentDeps {

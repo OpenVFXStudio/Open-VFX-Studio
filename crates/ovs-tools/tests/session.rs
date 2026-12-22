@@ -479,6 +479,40 @@ async fn edits_claim_control_reads_do_not() {
     assert_eq!(claim.2.unwrap()["side"], "external");
 }
 
+/// A chain asked when it was handed over; a message to the agent in OVS meanwhile must not fail its later steps.
+#[tokio::test]
+async fn the_steps_of_a_chain_do_not_ask_again() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external").with_run("r1".into());
+    s.call(&core, "add_marker", args(json!({"atSec": 1, "label": "x"})))
+        .await;
+    assert_eq!(core.ops_bodies().len(), 1);
+    assert!(
+        !core
+            .sent()
+            .iter()
+            .any(|(_, p, _)| p == "/api/control/claim")
+    );
+}
+
+/// A run names its side and this connection's session, so the core can end it when the session goes away.
+#[tokio::test]
+async fn a_run_names_its_side_and_session() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("inApp");
+    s.call(&core, "begin_run", args(json!({"description": "x"})))
+        .await;
+    let body = core
+        .sent()
+        .into_iter()
+        .find(|(_, p, _)| p == "/api/runs")
+        .and_then(|(_, _, b)| b)
+        .unwrap();
+    assert_eq!(body["side"], "inApp");
+    assert_eq!(body["session"], s.id());
+    assert_ne!(s.id(), ToolSession::new("inApp").id());
+}
+
 #[tokio::test]
 async fn a_chain_session_starts_from_the_agents_seen_versions() {
     let core = FakeCore::default();

@@ -13,8 +13,8 @@ use indexmap::{IndexMap, IndexSet};
 use ovs_project::EntrySummary;
 use ovs_project::{
     Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryError, HistoryRecord,
-    INTERNAL_OPS, Item, NewEntry, Run, State, Store, StoreError, Touched, TrackKind, UndoTarget,
-    apply_json, summarize,
+    INTERNAL_OPS, Item, NewEntry, Run, RunSide, State, Store, StoreError, Touched, TrackKind,
+    UndoTarget, apply_json, summarize,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -205,6 +205,8 @@ struct Inner {
     runs_here: std::collections::HashSet<String>,
     /// When each run of this core began (ms), for how long an agent has been at it.
     run_began: HashMap<String, i64>,
+    /// The agent session each run of this core belongs to, when it said.
+    run_session: HashMap<String, String>,
     /// The user pressed Stop: agents may not edit until they let them again.
     stopped: Option<Stopped>,
     /// Damaged files put back as the project was opened, until the user has read it.
@@ -290,6 +292,7 @@ fn editing_of(g: &Inner, now: i64) -> Vec<Editing> {
                 .get(&r.id)
                 .map(|t| ((now - t) as f64 / 1000.0).max(0.0))
                 .unwrap_or(0.0),
+            side: r.side,
         })
         .collect()
 }
@@ -472,6 +475,7 @@ impl ProjectService {
         g.history = loaded.history;
         // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
         g.runs_here.clear();
+        g.run_session.clear();
         g.run_began.clear();
         self.agent_work_changed(&g);
         g.locks.clear();
@@ -523,6 +527,7 @@ impl ProjectService {
             g.rev += 1;
             g.history = History::default();
             g.runs_here.clear();
+            g.run_session.clear();
             g.run_began.clear();
             g.locks.clear();
             g.index.clear();
@@ -699,16 +704,58 @@ impl ProjectService {
     }
 
     pub fn begin_run(&self, actor: &Actor, description: &str) -> ApiResult<Run> {
-        self.begin_run_checked(actor, description, true)
+        self.begin_run_checked(actor, description, true, None, None)
+    }
+
+    /// [`Self::begin_run`] of an agent that says where it is (`side`) and which of its sessions this is.
+    pub fn begin_run_of(
+        &self,
+        actor: &Actor,
+        description: &str,
+        side: Option<RunSide>,
+        session: Option<&str>,
+    ) -> ApiResult<Run> {
+        self.begin_run_checked(actor, description, true, side, session)
+    }
+
+    /// An agent's session has gone: its open runs end. What they did stays, each run one undo step.
+    pub fn end_runs_of(&self, session: &str) {
+        self.end_open_runs(|g, e| g.run_session.get(&e.run_id).is_some_and(|s| s == session));
+    }
+
+    /// The user stopped the agents on one side: their open runs end, kept as in [`Self::end_runs_of`].
+    pub fn end_runs_on(&self, side: RunSide) {
+        self.end_open_runs(|_, e| e.side == Some(side));
+    }
+
+    fn end_open_runs(&self, which: impl Fn(&Inner, &Editing) -> bool) {
+        let open: Vec<String> = {
+            let g = self.lock();
+            editing_of(&g, (self.now)())
+                .into_iter()
+                .filter(|e| which(&g, e))
+                .map(|e| e.run_id)
+                .collect()
+        };
+        for id in open {
+            let _ = self.end_run(&id);
+        }
     }
 
     /// A run for the result of work the user started (a recording being saved): like [`Self::begin_run`] without the
     /// holds on direct edits (a person's while an agent works, an agent's after Stop). The caller picks the actor.
     pub fn begin_job_run(&self, actor: &Actor, description: &str) -> ApiResult<Run> {
-        self.begin_run_checked(actor, description, false)
+        self.begin_run_checked(actor, description, false, None, None)
     }
 
-    fn begin_run_checked(&self, actor: &Actor, description: &str, held: bool) -> ApiResult<Run> {
+    fn begin_run_checked(
+        &self,
+        actor: &Actor,
+        description: &str,
+        held: bool,
+        side: Option<RunSide>,
+        session: Option<&str>,
+    ) -> ApiResult<Run> {
         let mut g = self.lock();
         if g.state.is_none() {
             return Err(ApiError::no_project());
@@ -716,8 +763,11 @@ impl ProjectService {
         if held {
             check_agent_work(&g, actor, None, (self.now)())?;
         }
-        let run = g.history.begin_run(actor, description);
+        let run = g.history.begin_run_of(actor, description, side);
         g.runs_here.insert(run.id.clone());
+        if let Some(s) = session {
+            g.run_session.insert(run.id.clone(), s.to_string());
+        }
         let now = (self.now)();
         g.run_began.insert(run.id.clone(), now);
         self.history_changed(&mut g, vec![], vec![run.clone()]);

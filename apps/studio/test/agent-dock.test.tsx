@@ -60,6 +60,8 @@ describe('the floating agent', () => {
     expect(win()).toBeTruthy()
     fireEvent.keyDown(win()!, { key: 'Escape' })
     expect(win()).toBeNull()
+    // The keyboard goes on from the orb, not from the top of the page.
+    expect(document.activeElement).toBe(orb())
   })
 
   it('Ctrl+J opens and closes it from anywhere', () => {

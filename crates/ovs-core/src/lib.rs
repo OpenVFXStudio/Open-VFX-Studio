@@ -18,6 +18,7 @@ pub mod auth;
 pub mod chains;
 pub mod chat;
 pub mod claude_connect;
+pub mod codex_connect;
 pub mod colour;
 pub mod comments;
 pub mod controls;
