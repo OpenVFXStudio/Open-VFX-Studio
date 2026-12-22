@@ -850,6 +850,9 @@ textarea {
 /* The markers over the ruler. A marker at frame 0 is whole: it may reach over the headers' edge, as the playhead does. */
 .tl-marks {
   clip-path: inset(0 0 0 -6px);
+  /* The marker the keys were on stays there out of sight: the focus coming back to it scrolls nothing. */
+  overflow: clip;
+  overflow-clip-margin: 6px;
 }
 .tl-range-end {
   position: absolute;
@@ -5208,14 +5211,15 @@ button.primary:disabled::before {
 .composer-send svg {
   filter: drop-shadow(0 0 4px var(--brand-glow));
 }
-/* The review tool in use, and loop while it is on: lit glass in the playback bar (the brand's colour stays Play's). */
+/* The review tool in use, and loop while it is on: lit glass in the playback bar (the brand's colour stays Play's). In
+ * the light theme the bar is white already: there the glass is shaded. */
 .review-tools [aria-pressed='true'],
 .transport-group button.loop[aria-pressed='true'] {
   color: var(--ink-hi);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink-hi) 24%, transparent), color-mix(in srgb, var(--ink-hi) 10%, transparent));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    inset 0 0 0 1px color-mix(in srgb, var(--ink-hi) 14%, transparent);
 }
 
 /* The glass needs something behind it. The app sits on a wallpaper of the brand's light (slowly drifting),
