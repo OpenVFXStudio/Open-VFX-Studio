@@ -419,6 +419,7 @@ async fn pump_at(
         use_proxies: false,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_s),
+        untagged_hd: Default::default(),
         pages,
         cancel,
         progress,

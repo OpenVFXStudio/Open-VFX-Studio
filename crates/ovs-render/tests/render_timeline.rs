@@ -1095,6 +1095,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            untagged_hd: Default::default(),
         },
     )
     .unwrap();
@@ -1373,6 +1374,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            untagged_hd: Default::default(),
         },
     )
     .unwrap();
@@ -1519,6 +1521,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            untagged_hd: Default::default(),
         },
     )
     .unwrap();
@@ -1672,6 +1675,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            untagged_hd: Default::default(),
         },
     )
     .unwrap();
@@ -2344,6 +2348,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            untagged_hd: Default::default(),
         },
     )
     .unwrap();
@@ -4112,6 +4117,7 @@ async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
                     speed_files: Default::default(),
                     speed_sounds: Default::default(),
                     effect_files,
+                    untagged_hd: Default::default(),
                 },
             )
             .unwrap();

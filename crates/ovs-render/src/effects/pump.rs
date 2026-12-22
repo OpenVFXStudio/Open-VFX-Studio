@@ -428,6 +428,8 @@ pub struct EffectSpanReq {
     pub speed_files: HashMap<String, SpeedFiles>,
     /// As [`GraphOptions::alpha_files`].
     pub alpha_files: HashSet<String>,
+    /// As [`GraphOptions::untagged_hd`].
+    pub untagged_hd: HashSet<String>,
     /// Workers to draw with at once ([`super::effect_pages_for`]); at least one.
     pub pages: usize,
     pub cancel: CancellationToken,
@@ -451,6 +453,7 @@ impl EffectSpanReq {
             use_proxies: self.use_proxies,
             speed_files: self.speed_files.clone(),
             alpha_files: self.alpha_files.clone(),
+            untagged_hd: self.untagged_hd.clone(),
             pages: self.pages,
             cancel: self.cancel.clone(),
             progress: None,
@@ -732,6 +735,7 @@ fn graph_options(req: &EffectSpanReq, range: Range) -> GraphOptions {
         speed_files: req.speed_files.clone(),
         speed_sounds: HashMap::new(),
         effect_files: HashMap::new(),
+        untagged_hd: req.untagged_hd.clone(),
     }
 }
 

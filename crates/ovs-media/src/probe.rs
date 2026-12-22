@@ -28,6 +28,10 @@ pub struct Probe {
     /// The picture is stored turned and plays rotated (a display matrix, or the `rotate` tag phones write).
     #[serde(skip)]
     pub rotated: bool,
+    /// HD YUV without a colour tag (and without transparency): BT.709 by its size, which nothing in the file says
+    /// ([`is_untagged_hd`]).
+    #[serde(skip)]
+    pub untagged_hd: bool,
 }
 
 const IMAGE_CODECS: [&str; 8] = [
@@ -120,6 +124,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             vfr: false,
             alpha: false,
             rotated: false,
+            untagged_hd: false,
         });
     };
     let format_name = fmt["format_name"].as_str().unwrap_or("");
@@ -153,7 +158,19 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         vfr,
         alpha: has_alpha(v),
         rotated: is_rotated(v),
+        untagged_hd: !is_image && is_untagged_hd(v),
     })
+}
+
+/// A YUV picture 1280 wide or 720 high and up that names no colour matrix. Players and browsers take one for BT.709
+/// (a smaller one for BT.601); ffmpeg takes every untagged picture for BT.601. Transparent ones are left out: OVS's
+/// own come from RGB through ffmpeg's default, so BT.601 is right for them.
+fn is_untagged_hd(v: &Value) -> bool {
+    let said = v["color_space"].as_str().unwrap_or("unknown");
+    let hd = v["width"].as_u64().unwrap_or(0) >= 1280 || v["height"].as_u64().unwrap_or(0) >= 720;
+    let fmt = v["pix_fmt"].as_str().unwrap_or("");
+    let yuv = fmt.starts_with("yuv") || fmt.starts_with("nv") || fmt.starts_with("p0");
+    hd && yuv && !has_alpha(v) && matches!(said, "unknown" | "unspecified" | "reserved")
 }
 
 /// A non-zero rotation in the stream's display matrix (ffprobe's `side_data_list`) or in its `rotate` tag.
@@ -229,6 +246,23 @@ mod tests {
             (side.rotated, tag.rotated, upright.rotated),
             (true, true, false)
         );
+    }
+
+    #[test]
+    fn hd_yuv_without_a_tag_is_told_from_tagged_small_and_transparent_pictures() {
+        let of = |more: &str| {
+            parse_probe(&format!(r#"{{"streams":[{{"codec_type":"video","codec_name":"h264","r_frame_rate":"30/1","avg_frame_rate":"30/1",{more}}}],"format":{{"duration":"1"}}}}"#))
+                .unwrap()
+                .untagged_hd
+        };
+        assert!(of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p""#));
+        assert!(of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p10le","color_space":"unknown""#));
+        // A tall phone clip, narrower than 1280.
+        assert!(of(r#""width":720,"height":1280,"pix_fmt":"yuv420p""#));
+        assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p","color_space":"bt709""#));
+        assert!(!of(r#""width":640,"height":480,"pix_fmt":"yuv420p""#));
+        assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"gbrp""#));
+        assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p","tags":{"alpha_mode":"1"}"#));
     }
 
     #[test]
