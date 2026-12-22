@@ -475,7 +475,7 @@ async fn jobs_cancel_own(State(app): State<AppState>, UrlPath(id): UrlPath<Strin
     };
     if let Some(whose) = whose {
         return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
+            axum::http::StatusCode::FORBIDDEN,
             "NotYours",
             format!(
                 "\"{label}\" is not your job, so it was not cancelled: {whose}. You can cancel only what you started. \

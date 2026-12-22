@@ -23,7 +23,8 @@ const packages: Record<string, Pkg[]> = {
   'from-elsewhere': [{ version: '1.0.0', dependencies: { evil: 'https://example.invalid/evil.tgz' } }],
 }
 
-describe.skipIf(!npm)('the npm script of install_scene_package', () => {
+// (npm starts anew for each question, which a busy PC makes slow.)
+describe.skipIf(!npm)('the npm script of install_scene_package', { timeout: 60_000 }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ovs-npm-test-'))
   let server: http.Server, registry: string
   const tarballs: Record<string, Buffer> = {}
