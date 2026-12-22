@@ -2,6 +2,7 @@
 // None of them takes keys. The bands and the voice tools are made into a file by the core (`/api/speed/sound`); a
 // section asks for it as soon as a setting changes and says so until it is there.
 import { DUCK_BY, DUCK_FADE, TONE_FIELDS, toneOf, type ClipSound, type Duck, type Op, type Tone } from '@ovs/project'
+import type { ReactNode } from 'react'
 import { useT } from '../i18n'
 import { KeyedRow } from '../panels/KeyedRow'
 import { clipSoundRequest } from '../preview/player'
@@ -75,7 +76,7 @@ export function PanSection() {
   return clip && <Row key={clip.item.id} clip={clip} field="pan" label={m.sound.pan} held={held} />
 }
 
-function Tools({ fields, making }: { fields: readonly (keyof Tone)[]; making(t: Tone): boolean }) {
+function Tools({ fields, making, children }: { fields: readonly (keyof Tone)[]; making(t: Tone): boolean; children?: ReactNode }) {
   const m = useT()
   const clip = useSoundClip()
   const held = useStudio(agentBusy)
@@ -92,6 +93,7 @@ function Tools({ fields, making }: { fields: readonly (keyof Tone)[]; making(t: 
           {m.sound.reset}
         </button>
       )}
+      {children}
       {making(tone) && <Making clip={clip} />}
     </div>
   )
@@ -187,13 +189,12 @@ export function VoiceSection() {
   if (!clip) return null
   const others = toneOnTrackOps(clip)
   return (
-    <>
-      <Tools fields={VOICE} making={(t) => !banded(t) && VOICE.some((k) => t[k])} />
+    <Tools fields={VOICE} making={(t) => !banded(t) && VOICE.some((k) => t[k])}>
       {others.length > 0 && (
         <button type="button" className="snd-all" title={m.sound.sameOnTrackHint} disabled={held} onClick={() => void useStudio.getState().applyLocal(others)}>
           {m.sound.sameOnTrack}
         </button>
       )}
-    </>
+    </Tools>
   )
 }
