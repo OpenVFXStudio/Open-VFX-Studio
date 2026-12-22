@@ -406,7 +406,10 @@ async fn code_that_was_changed_since_does_not_run() {
     assert!(!m.join("code/__pycache__").exists());
     std::fs::write(m.join("model.safetensors"), [7; 5000]).unwrap();
     let good = held(&to);
-    let cases: [(&str, &dyn Fn()); 6] = [
+    let cases: [(&str, &dyn Fn()); 7] = [
+        ("a file called like one put aside", &|| {
+            put(&m.join("code/x.ovs-aside1.pt"), b"x")
+        }),
         ("code", &|| {
             std::fs::write(m.join("code/net.py"), &BAD[..20]).unwrap()
         }),
@@ -445,6 +448,29 @@ async fn code_that_was_changed_since_does_not_run() {
             );
         }
     }
+}
+
+/// A recipe that names a branch loads the commit the cache says it is: every commit there is looked at.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_files_of_a_branch_are_looked_at_too() {
+    let (t, hub) = (Tmp::new("ovs-own-"), Hub::made());
+    let to = t.path().join("own");
+    let s = ovs(
+        &hub,
+        json!({"files": [{"repo": "acme/made", "revision": "main"}]}),
+    )
+    .await;
+    install(&s, "made").await;
+    moved(&s.models.paths.home, &to);
+    assert_eq!(run(&s).await, None);
+    std::fs::write(made(&to).join("code/net.py"), &BAD[..20]).unwrap();
+    assert_eq!(run(&s).await.unwrap()["code"], "ModelNotChecked");
+    assert_eq!(install(&s, "made").await["state"], "done");
+    assert_eq!(run(&s).await, None);
+    assert_eq!(
+        std::fs::read(made(&to).join("code/net.py")).unwrap(),
+        CODE.0.as_bytes()
+    );
 }
 
 /// What changed while OVS was closed or the drive away is seen when the folder comes into use.

@@ -31,7 +31,7 @@ const JOURNAL: &str = "models-move.json";
 /// A file being copied.
 pub(super) const PART: &str = ".ovs-part";
 /// A file that was in the way of a copy and is not the same, with a number after it: it may be the better of the two.
-pub(super) const ASIDE: &str = ".ovs-aside";
+const ASIDE: &str = ".ovs-aside";
 const BUFFER: usize = 8 << 20;
 
 /// One file: its path in a [`Layout`] (`hf/hub/…`), its size and when it was last written.
@@ -1013,6 +1013,12 @@ impl Move<'_> {
         }
         Ok(hash.finalize().into())
     }
+}
+
+/// Whether [`aside`] gave this name.
+pub(super) fn is_aside(name: &str) -> bool {
+    name.rsplit_once(ASIDE)
+        .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Gives `file` another name beside its own, one nothing has.

@@ -33,9 +33,9 @@ use sha2::{Digest, Sha256};
 
 use super::family::Family;
 use super::folder::{self, Place};
-use super::folder_move::{ASIDE, PART, aside};
+use super::folder_move::{PART, aside, is_aside};
 use super::hub::{self, Listed, Named};
-use super::recipe::{ModelFiles, Recipe};
+use super::recipe::{ModelFiles, Recipe, is_commit};
 use super::sha1::Sha1;
 use super::{Models, Paths, registry, store};
 use crate::jobs::{JobCtx, JobError};
@@ -216,9 +216,9 @@ fn not_there(p: &Path) -> bool {
     matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 
-/// The commits of `repo` that are there: `rev`, or all when it names none.
+/// The commits of `repo` that are there: `rev`, or all when it names none (a branch leads to any of them).
 fn commits(paths: &Paths, repo: &str, rev: Option<&str>) -> io::Result<Vec<String>> {
-    if let Some(r) = rev {
+    if let Some(r) = rev.filter(|r| is_commit(r)) {
         return Ok(vec![r.to_string()]);
     }
     let dir = paths.repo_dir(repo).join("snapshots");
@@ -285,7 +285,7 @@ fn walk(
             continue;
         }
         // Put aside, or never finished: no loader takes a file of such a name.
-        if last.contains(ASIDE) || last.ends_with(PART) {
+        if is_aside(&last) || last.ends_with(PART) {
             continue;
         }
         if copies && m.is_file() && last.ends_with(".pyc") && std::fs::remove_file(&path).is_ok() {
@@ -777,9 +777,9 @@ async fn ask(
         .map_err(|e| no(e.message().unwrap_or_default().to_string()))?;
     for f in files {
         let mut want = vec![f.revision.clone().unwrap_or_default()];
-        if f.revision.is_none() {
+        if !f.revision.as_deref().is_some_and(is_commit) {
             let there = commits(&m.paths, &f.repo, None).map_err(JobError::failed)?;
-            want.extend(there.into_iter().filter(|c| super::recipe::is_commit(c)));
+            want.extend(there.into_iter().filter(|c| is_commit(c)));
         }
         for rev in want {
             let of = (f.repo.clone(), rev);
@@ -792,9 +792,7 @@ async fn ask(
             let got = hub::listed(m.fetch.clone(), token.clone(), &f.repo, rev)
                 .await
                 .map_err(no)?;
-            if of.1.is_empty() {
-                answers.insert((f.repo.clone(), got.sha.clone()), got.clone());
-            }
+            answers.insert((f.repo.clone(), got.sha.clone()), got.clone());
             answers.insert(of, got);
         }
     }
@@ -947,8 +945,9 @@ impl Check {
             }
         }
         for e in std::fs::read_dir(blobs)? {
-            let p = e?.path();
-            if !p.to_string_lossy().contains(ASIDE) && !led.contains(&p.canonicalize()?) {
+            let e = e?;
+            let (p, name) = (e.path(), e.file_name());
+            if !is_aside(&name.to_string_lossy()) && !led.contains(&p.canonicalize()?) {
                 return Ok(true);
             }
         }
