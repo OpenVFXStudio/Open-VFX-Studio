@@ -30,7 +30,7 @@ pub async fn measure_loudness(src: &Path) -> Result<Loudness> {
 
 /// Measures `src` from `span.0` seconds for `span.1` seconds (all of it with `None`): a clip plays only part of its file.
 pub async fn measure_loudness_span(src: &Path, span: Option<(f64, f64)>) -> Result<Loudness> {
-    let mut args: Vec<OsString> = ["-hide_banner", "-nostats"].map(OsString::from).into();
+    let mut args: Vec<OsString> = vec![];
     if let Some((from, len)) = span {
         args.extend([
             "-ss".into(),
@@ -39,6 +39,21 @@ pub async fn measure_loudness_span(src: &Path, span: Option<(f64, f64)>) -> Resu
             format!("{len:.3}").into(),
         ]);
     }
+    measure(args, src).await
+}
+
+/// Measures the files a concat list names (`file 'name'` lines, beside it), one after another as one sound.
+pub async fn measure_joined(list: &Path) -> Result<Loudness> {
+    measure(
+        ["-f", "concat", "-safe", "0"].map(OsString::from).into(),
+        list,
+    )
+    .await
+}
+
+async fn measure(before: Vec<OsString>, src: &Path) -> Result<Loudness> {
+    let mut args: Vec<OsString> = ["-hide_banner", "-nostats"].map(OsString::from).into();
+    args.extend(before);
     args.push("-i".into());
     args.push(src.as_os_str().to_owned());
     args.extend(

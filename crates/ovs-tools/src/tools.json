@@ -1087,6 +1087,63 @@
     }
   },
   {
+    "name": "measure_loudness",
+    "description": "Measures how loud the whole video is, as the export would mix it: lufs (integrated loudness; null when nothing is heard), truePeak (dB) and target (the loudness the export makes it, null: left as mixed). Waits for it up to waitSec; if it answers state: making, call it again.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "waitSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "Seconds to wait for it (default 120)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_loudness",
+    "description": "Sets how loud the export is made: lufs (-14 for YouTube, the default; -16 podcasts; -23 European TV), or asMixed: true to leave the mix as loud as it is. Peaks stay under -1 dB.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "lufs": {
+          "type": "number",
+          "minimum": -36,
+          "maximum": -9,
+          "description": "Integrated loudness in LUFS"
+        },
+        "asMixed": {
+          "type": "boolean",
+          "description": "true: no change to the loudness of the mix"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_transform",
     "description": "Sets position (x, y), scale, rotation (degrees), opacity (0..1) and more of an item's transform, all optional: scaleX and scaleY (extra multipliers of scale, default 1; they stretch the picture along the frame's own axes), anchorX and anchorY (project pixels from the picture's centre that rotate and scale turn around; moving the anchor alone moves nothing), cropLeft, cropRight, cropTop and cropBottom (0..1 of the picture as shown, after flip), flipX and flipY, and blend (normal, add, screen or multiply: how the picture mixes with what is below it). A number given here replaces any keys that field had; to change a field over time use set_keys. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {

@@ -31,7 +31,7 @@ import {
 } from './schema.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
-import { FADER_DB, withSound, type ClipSound, type Duck } from './sound.js'
+import { exportLoudness, FADER_DB, LOUDNESS, withSound, type ClipSound, type Duck } from './sound.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -114,6 +114,8 @@ export type Op =
   | { op: 'setTrack'; sequence: string; track: string; patch: TrackPatch }
   /** Sets the sequence's master fader, in decibels; 0 and null are stored as absent. */
   | { op: 'setMaster'; sequence: string; volumeDb: number | null }
+  /** The loudness of the export in LUFS; null leaves the mix as loud as it is. */
+  | { op: 'setLoudness'; lufs: number | null }
   /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
   | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
   /** Removes a track and the items on it. */
@@ -743,6 +745,14 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       if (v === null || v === 0) delete sm.masterDb
       else sm.masterDb = v as number
       return [{ op: 'setMaster', sequence: s.id, volumeDb: old }]
+    }
+    case 'setLoudness': {
+      const v: unknown = op.lufs
+      need(v === null || (typeof v === 'number' && v >= LOUDNESS.min && v <= LOUDNESS.max), `lufs must be a number from ${LOUDNESS.min} to ${LOUDNESS.max}, or null`)
+      const old = exportLoudness(d.project.settings)
+      const { asMixed: _, ...rest } = d.project.settings
+      d.projectMut().settings = v === null ? { ...rest, loudnessLufs: LOUDNESS.first, asMixed: true } : { ...rest, loudnessLufs: v as number }
+      return [{ op: 'setLoudness', lufs: old }]
     }
     case 'addItem': {
       const s = d.seq(op.sequence)

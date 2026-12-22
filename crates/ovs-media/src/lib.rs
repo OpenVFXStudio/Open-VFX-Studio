@@ -2,10 +2,10 @@
 //! Output formats match the TypeScript `@ovs/media` package exactly (the studio and core read them).
 
 mod atomic;
+mod beats;
 mod bin;
 mod channels;
 mod encoders;
-mod beats;
 pub mod fft;
 pub mod grid;
 mod hwdecode;
@@ -22,6 +22,7 @@ mod thumbs;
 mod waveform;
 
 pub use atomic::{TempDir, remove_dir_soon, with_temp_output};
+pub use beats::{Beats, find_beats};
 pub use bin::{
     KEEP_FILTERS, ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool,
     rebuilt_filters, resolve_tool, run,
@@ -29,12 +30,11 @@ pub use bin::{
 pub use channels::channels;
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use grid::{GridRead, grid_lead, grid_read};
-pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
+pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
-pub use beats::{Beats, find_beats};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 

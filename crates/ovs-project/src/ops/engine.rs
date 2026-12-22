@@ -500,6 +500,7 @@ enum Undo {
         seq: String,
         old: Option<f64>,
     },
+    SettingsSet(crate::Settings),
     TrackMoved {
         seq: String,
         from: usize,
@@ -644,6 +645,7 @@ impl Ctx<'_> {
                     *t = Track { items, ..old };
                 }
                 Undo::MasterSet { seq, old } => st.sequences[&seq].master_db = old,
+                Undo::SettingsSet(old) => st.project.settings = old,
                 Undo::TrackMoved { seq, from, to } => {
                     let tracks = &mut st.sequences[&seq].tracks;
                     let t = tracks.remove(to);
@@ -1003,6 +1005,7 @@ impl Ctx<'_> {
             "setTrack" => self.set_track(o),
             "moveTrack" => self.move_track(o),
             "setMaster" => self.set_master(o),
+            "setLoudness" => self.set_loudness(o),
             "addItem" => self.add_item(o),
             "restoreItems" => self.restore_items(o),
             "moveItem" => self.move_item(o),
@@ -1230,6 +1233,31 @@ impl Ctx<'_> {
             sequence: seq,
             volume_db: old,
         }])
+    }
+
+    /// Sets the loudness of the export; null: the mix's own.
+    fn set_loudness(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let (min, max) = crate::sound::LOUDNESS;
+        let lufs = match o.get("lufs") {
+            Some(Value::Null) => None,
+            Some(v) if v.as_f64().is_some_and(|v| (min..=max).contains(&v)) => v.as_f64(),
+            _ => {
+                return Err(invalid(
+                    format!("lufs must be a number from {min} to {max}, or null"),
+                    None,
+                ));
+            }
+        };
+        let now = crate::Settings {
+            loudness_lufs: lufs.unwrap_or(crate::sound::LOUDNESS_FIRST),
+            as_mixed: lufs.is_none().then_some(true),
+        };
+        let old = std::mem::replace(&mut self.st.project.settings, now);
+        let inverse = Op::SetLoudness {
+            lufs: old.export_loudness(),
+        };
+        self.journal.push(Undo::SettingsSet(old));
+        Ok(vec![inverse])
     }
 
     fn add_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {

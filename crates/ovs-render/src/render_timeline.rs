@@ -26,8 +26,10 @@ use tokio::sync::mpsc;
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, effect_use, input_args,
 };
-use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
+use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args_at};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+#[path = "mix_sound.rs"]
+pub mod mix_sound;
 use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
@@ -1602,7 +1604,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         prog.emit((i + 1) as f64 / n * 0.5, RenderStage::Audio);
     }
     manifest.audio_slices = Some(slices);
-    let audio_hash = hash(&[&slice_hashes.join(","), &loudness_args(None), &sr]);
+    // The project's loudness, or the mix as it is.
+    let lufs = state.project.settings.export_loudness();
+    let norm = |m: Option<&LoudnessMeasured>| lufs.map(|l| loudness_args_at(l, m));
+    let first_pass = norm(None).unwrap_or_else(|| "as-mixed".into());
+    let audio_hash = hash(&[&slice_hashes.join(","), &first_pass, &sr]);
     let audio_fresh = manifest
         .audio
         .as_ref()
@@ -1639,33 +1645,36 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         ffmpeg_to(&ffmpeg, &joined, args, opts).await?;
 
         let duration_sec = plan.total as f64 / fps;
-        let p = prog.clone();
-        let pass1 = run(
-            &ffmpeg,
-            &[
-                os("-hide_banner"),
-                os("-i"),
-                joined.clone().into_os_string(),
-                os("-af"),
-                os(format!("{}:print_format=json", loudness_args(None))),
-                os("-f"),
-                os("null"),
-                os("-"),
-            ],
-            RunOpts {
-                on_progress: Some(Box::new(move |f: f64| {
-                    p.emit(0.5 + f * 0.25, RenderStage::Audio)
-                })),
-                duration_sec: Some(duration_sec),
-                cancel: Some(cancel.clone()),
-                ..Default::default()
-            },
-        )
-        .await?;
-        let measured = parse_loudness(&pass1.stderr);
-        let af = match &measured {
-            Some(m) => format!("{},aresample={sr}", loudness_args(Some(m))),
-            None => format!("aresample={sr}"),
+        let mut measured = None;
+        if lufs.is_some() {
+            let p = prog.clone();
+            let pass1 = run(
+                &ffmpeg,
+                &[
+                    os("-hide_banner"),
+                    os("-i"),
+                    joined.clone().into_os_string(),
+                    os("-af"),
+                    os(format!("{first_pass}:print_format=json")),
+                    os("-f"),
+                    os("null"),
+                    os("-"),
+                ],
+                RunOpts {
+                    on_progress: Some(Box::new(move |f: f64| {
+                        p.emit(0.5 + f * 0.25, RenderStage::Audio)
+                    })),
+                    duration_sec: Some(duration_sec),
+                    cancel: Some(cancel.clone()),
+                    ..Default::default()
+                },
+            )
+            .await?;
+            measured = parse_loudness(&pass1.stderr);
+        }
+        let af = match (&measured, norm(measured.as_ref())) {
+            (Some(_), Some(args)) => format!("{args},aresample={sr}"),
+            _ => format!("aresample={sr}"),
         };
         let mut args = vec![
             os("-y"),

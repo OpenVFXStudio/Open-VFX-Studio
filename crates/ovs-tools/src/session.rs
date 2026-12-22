@@ -1411,7 +1411,8 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 34] = [
+pub const READ_TOOLS: [&str; 35] = [
+    "measure_loudness",
     "list_looks",
     "list_effects",
     "list_techniques",
@@ -1519,7 +1520,8 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" => strict_keys(schema, args, &[]),
-        "set_master" | "set_sound" | "set_ducking" | "mark_beats" => strict_keys(schema, args, &[]),
+        "set_master" | "set_sound" | "set_ducking" | "mark_beats" | "measure_loudness"
+        | "set_loudness" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -2865,6 +2867,8 @@ impl ToolSession {
             "set_sound" => self.set_sound(c, a).await,
             "set_ducking" => self.set_ducking(c, a).await,
             "mark_beats" => self.mark_beats(c, a).await,
+            "measure_loudness" => self.measure_loudness(c, a).await,
+            "set_loudness" => self.set_loudness(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,

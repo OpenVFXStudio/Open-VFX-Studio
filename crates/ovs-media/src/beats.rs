@@ -42,7 +42,12 @@ fn onsets(mut raw: impl Read) -> std::io::Result<Vec<f64>> {
     let edge = |b: usize| 40.0 * (11_000.0f64 / 40.0).powf(b as f64 / BANDS as f64);
     let bin = |hz: f64| (hz * WINDOW as f64 / RATE as f64).round() as usize;
     let bands: Vec<(usize, usize)> = (0..BANDS)
-        .map(|b| (bin(edge(b)).max(1), bin(edge(b + 1)).max(bin(edge(b)).max(1) + 1)))
+        .map(|b| {
+            (
+                bin(edge(b)).max(1),
+                bin(edge(b + 1)).max(bin(edge(b)).max(1) + 1),
+            )
+        })
         .collect();
     // The window stands with its middle on the hop: the first half is before the file.
     let mut x = vec![0f32; WINDOW];
@@ -119,7 +124,11 @@ fn pace(x: &[f64]) -> Option<f64> {
     }
     let mean = x.iter().sum::<f64>() / x.len() as f64;
     let same = |lag: usize| -> f64 {
-        x[lag..].iter().zip(x).map(|(a, b)| (a - mean) * (b - mean)).sum::<f64>()
+        x[lag..]
+            .iter()
+            .zip(x)
+            .map(|(a, b)| (a - mean) * (b - mean))
+            .sum::<f64>()
             / (x.len() - lag) as f64
     };
     let ac: Vec<f64> = (0..far).map(same).collect();
@@ -158,7 +167,11 @@ fn pace(x: &[f64]) -> Option<f64> {
 /// Where the top of a curve through three neighbours lies.
 fn top(a: f64, b: f64, c: f64, at: usize) -> f64 {
     let bend = a - 2.0 * b + c;
-    let off = if bend < -1e-12 { 0.5 * (a - c) / bend } else { 0.0 };
+    let off = if bend < -1e-12 {
+        0.5 * (a - c) / bend
+    } else {
+        0.0
+    };
     at as f64 + off.clamp(-0.5, 0.5)
 }
 
@@ -298,7 +311,10 @@ mod tests {
                 let t = j as f64 / RATE as f64;
                 let noise = rng.f64() * 2.0 - 1.0;
                 x[i0 + j] += match k % 4 {
-                    0 => 0.6 * (-t * 25.0).exp() * ((55.0 * t + 1.5 * (1.0 - (-t * 40.0).exp())) * TAU).sin(),
+                    0 => {
+                        0.6 * (-t * 25.0).exp()
+                            * ((55.0 * t + 1.5 * (1.0 - (-t * 40.0).exp())) * TAU).sin()
+                    }
                     2 => 0.35 * (-t * 30.0).exp() * noise,
                     _ => 0.0,
                 } + 0.06 * (-t * 90.0).exp() * noise;
@@ -313,7 +329,13 @@ mod tests {
     #[test]
     fn finds_the_beats_of_a_song_to_a_frame() {
         // Twice as slow is the same beat, counted the way people do.
-        for (bpm, from) in [(128.0, 0.37), (90.0, 1.2), (74.0, 0.0), (117.3, 0.8), (172.0, 0.1)] {
+        for (bpm, from) in [
+            (128.0, 0.37),
+            (90.0, 1.2),
+            (74.0, 0.0),
+            (117.3, 0.8),
+            (172.0, 0.1),
+        ] {
             let (x, mut truth) = song(bpm, from, 24.0);
             let bpm = if bpm > 160.0 { bpm / 2.0 } else { bpm };
             let b = beats(raw(&x).as_slice()).unwrap();
@@ -331,7 +353,11 @@ mod tests {
             let off: Vec<f64> = truth.iter().map(near).collect();
             let good = off.iter().filter(|o| o.abs() <= 0.015).count();
             assert!(good as f64 > truth.len() as f64 * 0.95, "{bpm}: {off:.3?}");
-            assert!(b.beats.len() <= truth.len() + 1, "{bpm}: {} beats", b.beats.len());
+            assert!(
+                b.beats.len() <= truth.len() + 1,
+                "{bpm}: {} beats",
+                b.beats.len()
+            );
         }
     }
 
@@ -355,6 +381,9 @@ mod tests {
         }
         assert_eq!(beats(raw(&words).as_slice()).unwrap(), Beats::default());
         assert_eq!(beats([].as_slice()).unwrap(), Beats::default());
-        assert_eq!(beats(vec![0u8; 960_000].as_slice()).unwrap(), Beats::default());
+        assert_eq!(
+            beats(vec![0u8; 960_000].as_slice()).unwrap(),
+            Beats::default()
+        );
     }
 }

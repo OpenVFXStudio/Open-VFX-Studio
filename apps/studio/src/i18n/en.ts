@@ -1618,6 +1618,7 @@ export const en = {
       setItem: 'Change clip',
       setTrack: 'Change track',
       setMaster: 'Change master level',
+      setLoudness: 'Change export loudness',
       setLookPin: 'Pin look version',
       removeLookPin: 'Unpin look',
       setTechniquePin: 'Pin technique version',
@@ -1774,6 +1775,21 @@ export const en = {
     duckUnder: 'Quieter while these speak',
     duckTrack: (name: string) => `Make track ${name} quieter under speech`,
     unduckTrack: (name: string) => `Keep track ${name} at its level under speech`,
+    /** How loud the whole video is, and how loud the export is made. */
+    loud: {
+      title: 'Loudness',
+      none: 'Not measured',
+      measure: 'Measure',
+      again: 'Again',
+      measureHint: 'Listens to the whole video as it is mixed now',
+      measuring: 'Measuring…',
+      failed: 'Did not work',
+      silent: 'Silent',
+      old: 'The video was changed after this',
+      target: 'Export made for',
+      targets: { youtube: 'YouTube', podcast: 'Podcast', tv: 'TV', asMixed: 'As mixed' },
+      asMixedHint: 'The export is as loud as the mix is',
+    },
   },
 
   timeline: {

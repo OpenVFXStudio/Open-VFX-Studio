@@ -1,8 +1,10 @@
 //! The sound tools: the master level, and the sound settings of clips.
+use std::time::{Duration, Instant};
+
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
-use crate::session::{ToolSession, arg, enc, fail};
+use crate::session::{ToolSession, arg, arg_num, enc, fail, json_result};
 use crate::{ClientError, Core};
 
 /// The settings `set_sound` takes: those of `Clip.sound`.
@@ -18,6 +20,52 @@ impl ToolSession {
         let seq = self.sequence_arg(c, a).await?;
         let op = json!({"op": "setMaster", "sequence": seq, "volumeDb": arg(a, "volumeDb")});
         self.apply(c, a, vec![op]).await
+    }
+
+    /// `measure_loudness`: the loudness of the whole video, waited for.
+    pub(crate) async fn measure_loudness<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let wait = arg_num(a, "waitSec").unwrap_or(120.0).clamp(0.0, 300.0);
+        let until = Instant::now() + Duration::from_secs_f64(wait);
+        let body = json!({ "sequence": seq });
+        let mut r = match c.request("POST", "/api/audio/mix", Some(&body)).await {
+            Ok(r) => r,
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                return Ok(fail(e.message));
+            }
+            Err(e) => return Err(e),
+        };
+        let path = format!("/api/audio/mix?sequence={}", enc(&seq));
+        while r["state"] == "making" && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            r = c.request("GET", &path, None).await?;
+        }
+        if r["state"] == "none" {
+            return Ok(fail(
+                "The sound was changed while it was being measured, or it could not be measured: call it again.",
+            ));
+        }
+        Ok(json_result(&r))
+    }
+
+    /// `set_loudness`: how loud the export is made.
+    pub(crate) async fn set_loudness<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let as_mixed = a.get("asMixed") == Some(&json!(true));
+        let lufs = match (a.get("lufs"), as_mixed) {
+            (Some(l), false) => l.clone(),
+            (None, true) => Value::Null,
+            _ => return Ok(fail("Invalid: give lufs, or asMixed: true.")),
+        };
+        self.apply(c, a, vec![json!({"op": "setLoudness", "lufs": lufs})])
+            .await
     }
 
     /// `mark_beats`: the beats of a clip's music, marked on it and told as timeline frames.
@@ -59,7 +107,7 @@ impl ToolSession {
         a: &Map<String, Value>,
     ) -> Result<CallToolResult, ClientError> {
         let seq = self.sequence_arg(c, a).await?;
-        let track = match self.track_of(c, &seq, arg(a, "track")).await? {
+        let track = match self.track_of(c, &seq, &arg(a, "track")).await? {
             Ok(t) => t.id,
             Err(e) => return Ok(e),
         };
@@ -95,7 +143,8 @@ impl ToolSession {
             }
             duck
         };
-        let op = json!({"op": "setTrack", "sequence": seq, "track": track, "patch": {"duck": duck}});
+        let op =
+            json!({"op": "setTrack", "sequence": seq, "track": track, "patch": {"duck": duck}});
         self.apply(c, a, vec![op]).await
     }
 

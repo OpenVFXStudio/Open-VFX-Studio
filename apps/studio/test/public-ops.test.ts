@@ -14,6 +14,7 @@ import { planDragTo } from '../src/timeline/dragPlan'
 import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
+import { loudnessOps } from '../src/sound/reading'
 import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
 import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
@@ -50,6 +51,7 @@ const drag = (mode: 'move' | 'trim' | 'slip', id: string, o: object) => {
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
   'add a video track at the end': () => addTrackOps('s', seq.tracks, 'video', 2),
+  'the loudness of the export': () => [...loudnessOps(-23), ...loudnessOps(null)],
   'add a sound track': () => addTrackOps('s', seq.tracks, 'audio', 0),
   'add a caption track': () => addTrackOps('s', seq.tracks, 'caption', 0),
   'move a track': () => moveTrackOps('s', seq.tracks, 0, -1),

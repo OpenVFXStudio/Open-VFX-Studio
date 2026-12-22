@@ -131,10 +131,10 @@ export function DuckSection() {
                 disabled={held || (on.size === 1 && on.has(t.id))}
                 onChange={() => set({ ...duck, under: others.map((o) => o.id).filter((id) => on.has(id) !== (id === t.id)) })}
               />
-              <span className="snd-tag" aria-hidden="true" style={t.color ? { background: t.color, color: lightInkOn(t.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
+              <span className={`snd-tag ${t.kind}`} aria-hidden="true" style={t.color ? { background: t.color, color: lightInkOn(t.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
                 {trackTag(sequence.tracks, sequence.tracks.indexOf(t))}
               </span>
-              {!nameIsTag(t) && <span>{t.name}</span>}
+              <span>{nameIsTag(t) ? m.timeline.kind[t.kind] : t.name}</span>
             </label>
           ))}
         </fieldset>

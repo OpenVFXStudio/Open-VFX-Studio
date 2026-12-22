@@ -13,6 +13,7 @@ pub mod agent_work;
 pub mod agents;
 pub mod audio_info;
 pub mod audio_level;
+pub mod audio_mix;
 pub mod auth;
 pub mod chains;
 pub mod chat;

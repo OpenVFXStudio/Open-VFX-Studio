@@ -3,7 +3,9 @@ use std::collections::HashMap;
 
 use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
 use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
-use ovs_render::compose::presets::{LoudnessMeasured, PRESETS, loudness_args, preset};
+use ovs_render::compose::presets::{
+    LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
+};
 use ovs_render::compose::resolve::{Layer, LayerKind, LayerSource, Range};
 
 fn opts() -> GraphOptions {
@@ -46,6 +48,7 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         pages: vec![],
         mix: vec![],
         tone: None,
+        ducks: vec![],
     }
 }
 
@@ -291,6 +294,10 @@ fn has_the_documented_presets() {
 #[test]
 fn builds_loudnorm() {
     assert_eq!(loudness_args(None), "loudnorm=I=-14:TP=-1:LRA=11");
+    assert_eq!(
+        loudness_args_at(-23.5, None),
+        "loudnorm=I=-23.5:TP=-1:LRA=11"
+    );
     let m = LoudnessMeasured {
         i: -20.0,
         tp: -3.0,

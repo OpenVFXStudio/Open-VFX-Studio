@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/audio/channels", get(channels))
         .route("/api/audio/ducking", get(ducking))
         .route("/api/audio/beats", get(beats))
+        .merge(crate::audio_mix::router())
 }
 
 async fn ducking(State(app): State<AppState>, uri: Uri) -> ApiResult<Json<Value>> {
@@ -76,7 +77,9 @@ async fn beats(State(app): State<AppState>, uri: Uri) -> ApiResult<Json<Value>> 
         ovs_media::Beats::default()
     };
     Ok(Json(match clip {
-        Some(c) => json!({"bpm": found.bpm, "frames": ovs_render::beats::beat_frames(c, &found.beats, state.project.fps)}),
+        Some(c) => {
+            json!({"bpm": found.bpm, "frames": ovs_render::beats::beat_frames(c, &found.beats, state.project.fps)})
+        }
         None => json!(found),
     }))
 }
