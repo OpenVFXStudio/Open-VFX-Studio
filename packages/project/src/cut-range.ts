@@ -4,6 +4,7 @@
 // ovs-project cut_range.rs; conformance/plan/cut-cases.json pins both.
 import { applyOps, type Op, type OpState } from './ops.js'
 import { rippleDelete, type IdMaker, type Plan, type Stop } from './plan.js'
+import { cutWords } from './caption-words.js'
 import { itemEnd, newId as randomId, type Item, type Sequence, type Track } from './schema.js'
 
 /** Frames of the sequence, `end` not among them. */
@@ -66,7 +67,7 @@ export function cutRanges(state: OpState, sequence: string, ranges: readonly Ran
     const inside: string[] = []
     const trims: Op[] = []
     /** The captions across: shorter by the frames that go, once what follows has moved. */
-    const shorter: { id: string; to: number }[] = []
+    const shorter: Op[] = []
     const trim = (i: Item, edge: 'start' | 'end', to: number): Op => ({ op: 'trimItem', sequence, item: i.id, edge, to, expect: i.version })
     for (const t of inCut())
       for (const i of t.items) {
@@ -74,7 +75,10 @@ export function cutRanges(state: OpState, sequence: string, ranges: readonly Ran
         if (e <= start || i.start >= end) continue
         if (i.start < start) {
           trims.push(trim(i, 'end', start))
-          if (e > end) shorter.push({ id: i.id, to: e - (end - start) })
+          if (e > end) {
+            shorter.push({ op: 'trimItem', sequence, item: i.id, edge: 'end', to: e - (end - start) })
+            if (i.type === 'caption' && i.words) shorter.push({ op: 'setItem', sequence, item: i.id, patch: { words: cutWords(i.words, start - i.start, end - i.start) } })
+          }
         } else if (e > end) trims.push(trim(i, 'start', end))
         else inside.push(i.id)
       }
@@ -89,7 +93,7 @@ export function cutRanges(state: OpState, sequence: string, ranges: readonly Ran
     const plan = rippleDelete({ ...seq(), tracks: [...tracks, { id: VIRTUAL, kind: 'caption', name: '', muted: false, items: [cut] }] }, [...inside, VIRTUAL])
     stopped ??= plan.stopped
     make(plan.ops.filter((op) => !('item' in op && op.item === VIRTUAL)))
-    make(shorter.map(({ id, to }): Op => ({ op: 'trimItem', sequence, item: id, edge: 'end', to })))
+    make(shorter)
   }
   return { ops, ...(stopped ? { stopped } : {}) }
 }

@@ -21,6 +21,16 @@ pub enum CaptionAlign {
     Right,
 }
 
+/// How the word being said stands out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionSpoken {
+    None,
+    Color,
+    Box,
+    Size,
+}
+
 /// Every field is optional and absent at its default; lengths are project pixels. A caption with no look at all is
 /// drawn as it always was; an empty one is a look with every default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +87,14 @@ pub struct CaptionLook {
     pub width: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub align: Option<CaptionAlign>,
+    /// How the word being said stands out (it needs the words' times), and its colour or its box's.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub spoken: Option<CaptionSpoken>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub spoken_color: Option<String>,
+    /// Each word appears when it is said.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub reveal: Option<bool>,
 }
 
 impl CaptionLook {
@@ -101,7 +119,15 @@ impl CaptionLook {
             dy: l.dy.or(t.dy),
             width: l.width.or(t.width),
             align: l.align.or(t.align),
+            spoken: l.spoken.or(t.spoken),
+            spoken_color: l.spoken_color.or(t.spoken_color),
+            reveal: l.reveal.or(t.reveal),
         })
+    }
+
+    /// Whether it shows which word is said.
+    pub fn follows_words(&self) -> bool {
+        self.reveal == Some(true) || self.spoken.is_some_and(|s| s != CaptionSpoken::None)
     }
 }
 
@@ -134,6 +160,7 @@ impl Schema for CaptionLook {
             ("color", &self.color),
             ("outlineColor", &self.outline_color),
             ("background", &self.background),
+            ("spokenColor", &self.spoken_color),
         ];
         for (name, c) in colors {
             if let Some(c) = c {

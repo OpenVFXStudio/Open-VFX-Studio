@@ -55,6 +55,23 @@ describe('plans', () => {
     expect(splitLine(seq, line('a'), 0)).toBeNull()
     expect(splitLine(seq, line('a'), 99)).toBeNull()
   })
+  it('words with times: they go along with a move, stay where they are said through the rest, and say where a line is cut', () => {
+    const word = (text: string, start: number, end: number) => ({ text, start, end })
+    const k = { ...cap('a', 10, 50, 'One two three.'), words: [word('One', 0, 10), word(' two', 12, 20), word(' three.', 30, 45)] }
+    const s = seqOf(track('K', [k, cap('b', 70, 20, 'Four five')]))
+    /** Each word with the frame of the timeline it is said at. */
+    const said = (plan: Plan | null) => {
+      const { project } = P.createProject('T')
+      const done = P.applyOps({ project: { ...project, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', s]]) }, plan!.ops, HUMAN, new Map())
+      if (!done.ok) throw new Error(done.error.message)
+      return linesOf(done.state.sequences.get('s')!.tracks, null).map((l) => `${l.start}-${l.end} ${(l.item.words ?? []).map((w) => `${w.text}@${l.start + w.start}`).join('')}`)
+    }
+    expect(said(retime(s, line('a', s), 0, 50))[0]).toBe('0-50 One@0 two@12 three.@30')
+    expect(said(retime(s, line('a', s), 5, 60))[0]).toBe('5-60 One@10 two@22 three.@40')
+    expect(said(splitLine(s, line('a', s), 8, 'r'))).toEqual(['10-40 One@10 two@22', '40-60 three.@40', '70-90 '])
+    expect(said(splitLine(s, line('a', s), 1, 'r')).slice(0, 2)).toEqual(['10-13 O@10', '13-60 ne@10 two@22 three.@40'])
+    expect(said(joinLine(s, line('a', s)))).toEqual(['10-90 One@10 two@22 three.@40 Four@70 five@80'])
+  })
   it('join takes in the next line and the gap before it', () => {
     expect(run(seq, joinLine(seq, line('b')))).toContain('60-150 second line 세 번째 줄')
     expect(joinLine(seq, line('c')).ops).toEqual([])

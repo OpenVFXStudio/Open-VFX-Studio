@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { BAND_DB, DUCK_BY, DUCK_FADE, FADER_DB } from './sound.js'
 import { CURVE_POINTS_MAX, hasGrade, isLutPath } from './grade.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
+import { wordsIssue } from './caption-words.js'
 
 const int = z.number().int()
 /**
@@ -322,6 +323,9 @@ export const SceneItemSchema = z.object({
   shapes: shapes.optional(),
 })
 
+/** More words than this are no caption. */
+export const WORDS_MAX = 5000
+
 /** A colour a person picked. */
 const lookColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
 
@@ -351,6 +355,11 @@ export const CaptionLookSchema = z.object({
   /** The widest a line gets before it wraps, in percent of the picture. */
   width: int.min(10).max(100).optional(),
   align: z.enum(['left', 'center', 'right']).optional(),
+  /** How the word being said stands out (it needs the words' times), and its colour or its box's. */
+  spoken: z.enum(['none', 'color', 'box', 'size']).optional(),
+  spokenColor: lookColor.optional(),
+  /** Each word appears when it is said. */
+  reveal: z.boolean().optional(),
 })
 export type CaptionLook = z.infer<typeof CaptionLookSchema>
 
@@ -359,14 +368,21 @@ export function lookOf(track: { look?: CaptionLook | undefined }, item: { look?:
   return track.look || item.look ? { ...track.look, ...item.look } : undefined
 }
 
-export const CaptionItemSchema = z.object({
-  ...itemBase,
-  type: z.literal('caption'),
-  duration: int.min(1),
-  text: z.string(),
-  style: z.string().default('default'),
-  look: CaptionLookSchema.optional(),
-})
+export const CaptionItemSchema = z
+  .object({
+    ...itemBase,
+    type: z.literal('caption'),
+    duration: int.min(1),
+    text: z.string(),
+    style: z.string().default('default'),
+    look: CaptionLookSchema.optional(),
+    /** Its words with their times (caption-words.ts): pieces of the text, frames from the caption's start. */
+    words: z.array(z.object({ text: z.string(), start: int, end: int })).min(1).max(WORDS_MAX).optional(),
+  })
+  .superRefine((c, ctx) => {
+    const issue = c.words ? wordsIssue(c.words, c.text) : null
+    if (issue) ctx.addIssue({ code: 'custom', path: ['words'], message: issue })
+  })
 
 export const SequenceItemSchema = z
   .object({
@@ -614,7 +630,7 @@ function proItem(it: Item): boolean {
   if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
   if (it.type === 'clip' && it.chroma !== undefined) return true
   if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
-  if (it.type === 'caption' && it.look !== undefined) return true
+  if (it.type === 'caption' && (it.look !== undefined || it.words !== undefined)) return true
   // A curve with handles, wherever the item keeps its keys.
   return JSON.stringify(it).includes('"ease":"bezier"')
 }

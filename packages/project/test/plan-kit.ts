@@ -42,6 +42,9 @@ export const clip = (id: string, start: number, end: number, over: Over = {}): I
   return { id, type: 'clip', version: 1, asset: 'a1', start, in: from, out: from + end - start, volumeDb: 0, transform: { ...TR }, ...over } as Item
 }
 export const cap = (id: string, start: number, end: number): Item => ({ id, type: 'caption', version: 1, start, duration: end - start, text: id, style: 'default' })
+/** A caption with the times of its words, counted from its start. */
+export const capWords = (id: string, start: number, end: number, words: readonly [text: string, start: number, end: number][]): Item =>
+  ({ ...cap(id, start, end), text: words.map((w) => w[0]).join(''), words: words.map(([text, start, end]) => ({ text, start, end })) }) as Item
 export const scene = (id: string, start: number, end: number, from?: number): Item => ({
   id, type: 'scene', version: 1, src: 'scenes/a.tsx', start, ...(from ? { in: from } : {}), duration: end - start, props: {}, transform: { ...TR },
 })

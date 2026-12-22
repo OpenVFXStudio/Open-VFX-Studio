@@ -8,9 +8,9 @@ use ovs_project::cuts::{
 };
 use ovs_project::sound::{DuckRef, MixStep, Tone};
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, CaptionLook, Chroma, ClipEffect, Color, DEFAULT_TRANSFORM,
-    Item, Keyed, PageEffect, PresetEffect, Shape, SpeedMap, State, TimeMap, TrackKind, Transform,
-    item_key_frame, item_uses_keys,
+    AssetKind, BlurKind, BlurRegion, CaptionLook, CaptionWord, Chroma, ClipEffect, Color,
+    DEFAULT_TRANSFORM, Item, Keyed, PageEffect, PresetEffect, Shape, SpeedMap, State, TimeMap,
+    TrackKind, Transform, item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -32,6 +32,13 @@ pub enum LayerKind {
 pub struct Range {
     pub start: i64,
     pub end: i64,
+}
+
+/// A word of a caption as it is drawn: the one being said from root timeline frame `at` until the next one is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaidWord {
+    pub text: String,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +68,9 @@ pub enum LayerSource {
         /// The line's own look over its track's; absent when neither has one (drawn as captions always were).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         look: Option<CaptionLook>,
+        /// With a look that shows which word is said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<Vec<SaidWord>>,
     },
     /// What is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels.
     Blur {
@@ -677,10 +687,18 @@ impl Walker<'_> {
                         self.out.push(Raw { layer, key });
                     }
                     Item::Caption(c) => {
+                        let look = CaptionLook::of(track.look.as_ref(), c.look.as_ref());
+                        let follows = look.as_ref().is_some_and(CaptionLook::follows_words);
+                        let said = |w: &CaptionWord| SaidWord {
+                            text: w.text.clone(),
+                            at: s + w.start,
+                        };
+                        let words = c.words.as_ref().filter(|_| follows);
                         let source = LayerSource::Text {
                             text: c.text.clone(),
                             style: c.style.clone(),
-                            look: CaptionLook::of(track.look.as_ref(), c.look.as_ref()),
+                            words: words.map(|w| w.iter().map(said).collect()),
+                            look,
                         };
                         self.out.push(Raw {
                             layer: mk(LayerKind::Caption, source, IDENTITY, Keyed::Num(0.0)),

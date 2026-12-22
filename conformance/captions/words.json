@@ -1,0 +1,63 @@
+{
+  "pieces": [
+    {"text":"One two  three, four! ","pieces":["One"," two","  three,"," four! "]},
+    {"text":"오늘은 학교에 \"안\" 갔어요.","pieces":["오늘은"," 학교에"," \"안\""," 갔어요."]},
+    {"text":"今日は東京タワーに行きました。「楽しかった」！","pieces":["今日は","東京タワーに","行きました。","「楽しかった」！"]},
+    {"text":"今天天气很好，我们去公园吧。","pieces":["今","天","天","气","很","好，","我","们","去","公","园","吧。"]},
+    {"text":"AI技術で動画を作る","pieces":["AI","技術で","動画を","作る"]},
+    {"text":"(yes) no — maybe…","pieces":["(yes)"," no"," —"," maybe…"]},
+    {"text":"สวัสดี ครับ","pieces":["สวัสดี"," ครับ"]},
+    {"text":"a\nb","pieces":["a","\nb"]},
+    {"text":"👍🏽 ok","pieces":["👍🏽"," ok"]}
+  ],
+  "even": [
+    {"text":"One two three","duration":60,"words":[["One",0,16],[" two",16,33],[" three",33,60]]},
+    {"text":"가 나다라","duration":7,"words":[["가",0,2],[" 나다라",2,7]]},
+    {"text":"   ","duration":30,"words":null},
+    {"text":"… !","duration":30,"words":[["…",0,15],[" !",15,30]]},
+    {"text":"a b c d e","duration":2,"words":[["a",0,0],[" b",0,1],[" c",1,1],[" d",1,2],[" e",2,2]]}
+  ],
+  "retexts": [
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One two three four.","duration":90,"to":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"one TWO, three four!","duration":90,"to":[["one",0,15],[" TWO,",15,30],[" three",45,60],[" four!",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One two, tree four.","duration":90,"to":[["One",0,15],[" two,",15,30],[" tree",45,60],[" four.",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One two and a three four.","duration":90,"to":[["One",0,15],[" two",15,30],[" and",30,41],[" a",41,45],[" three",45,60],[" four.",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One two three and four.","duration":90,"to":[["One",0,15],[" two",15,30],[" three",45,54],[" and",54,60],[" four.",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"three four","duration":90,"to":[["three",45,60],[" four",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"So one two","duration":90,"to":[["So",0,6],[" one",6,15],[" two",15,30]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"Something else","duration":90,"to":[["Something",0,52],[" else",52,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"Totally new words here now","duration":90,"to":[["Totally",0,24],[" new",24,34],[" words",34,51],[" here",51,65],[" now",65,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One two three four. Bye now","duration":90,"to":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75],[" Bye",75,83],[" now",83,90]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"A one two three four","duration":90,"to":[["A",0,4],[" one",4,15],[" two",15,30],[" three",45,60],[" four",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One — two three four","duration":90,"to":[["One —",0,15],[" two",15,30],[" three",45,60],[" four",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"(One) two \"three\" four","duration":90,"to":[["(One)",0,15],[" two",15,30],[" \"three\"",45,60],[" four",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"Two one four three","duration":90,"to":[["Two",0,8],[" one",8,15],[" four",15,30],[" three",45,60]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"One two three four.  ","duration":90,"to":[["One",0,15],[" two",15,30],[" three",45,60],[" four.  ",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"  ","duration":90,"to":null},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"...","duration":90,"to":[["...",0,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"Four","duration":90,"to":[["Four",60,75]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"text":"Ones twos threes","duration":90,"to":[["Ones",0,21],[" twos",21,43],[" threes",43,75]]},
+    {"words":[["학교",2,10],[" 갔다",10,20]],"text":"학교에 갔다","duration":90,"to":[["학교에",2,10],[" 갔다",10,20]]},
+    {"words":[["학교",2,10],[" 갔다",10,20]],"text":"학교 안 갔다","duration":90,"to":[["학교",2,7],[" 안",7,10],[" 갔다",10,20]]},
+    {"words":[["학교",2,10],[" 갔다",10,20]],"text":"어제 학교 갔다","duration":90,"to":[["어제",0,2],[" 학교",2,10],[" 갔다",10,20]]},
+    {"words":[["今日は",0,10],["東京に",10,20],["行きます",20,40]],"text":"今日東京に行きます","duration":90,"to":[["今",0,5],["日",5,10],["東京に",10,20],["行きます",20,40]]},
+    {"words":[["今日は",0,10],["東京に",10,20],["行きます",20,40]],"text":"今日は大阪に行きます","duration":90,"to":[["今日は",0,10],["大阪に",10,20],["行きます",20,40]]},
+    {"words":[["今日は",0,10],["東京に",10,20],["行きます",20,40]],"text":"今日は東京に行きます。","duration":90,"to":[["今日は",0,10],["東京に",10,20],["行きます。",20,40]]},
+    {"words":[["a",0,0],[" b",0,0]],"text":"x a b","duration":90,"to":[["x",0,0],[" a",0,0],[" b",0,0]]},
+    {"words":[["go",-20,-5],[" on",-5,200]],"text":"go right on","duration":90,"to":[["go",-20,-16],[" right",-16,-5],[" on",-5,200]]},
+    {"words":[["la",0,10],[" la",10,20],[" la",20,30]],"text":"la la","duration":90,"to":[["la",0,10],[" la",10,20]]}
+  ],
+  "splits": [
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"at":40,"to":[["One two",[["One",0,15],[" two",15,30]]],["three four.",[["three",5,20],[" four.",20,35]]]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"at":22,"to":[["One",[["One",0,15]]],["two three four.",[["two",-7,8],[" three",23,38],[" four.",38,53]]]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"at":23,"to":[["One two",[["One",0,15],[" two",15,30]]],["three four.",[["three",22,37],[" four.",37,52]]]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"at":1,"to":null},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"at":80,"to":null},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"at":60,"to":[["One two three",[["One",0,15],[" two",15,30],[" three",45,60]]],["four.",[["four.",0,15]]]]}
+  ],
+  "cuts": [
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"from":10,"to":50,"left":[["One",0,10],[" two",10,10],[" three",10,20],[" four.",20,35]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"from":0,"to":5,"left":[["One",0,10],[" two",10,25],[" three",40,55],[" four.",55,70]]},
+    {"words":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,75]],"from":70,"to":100,"left":[["One",0,15],[" two",15,30],[" three",45,60],[" four.",60,70]]}
+  ]
+}

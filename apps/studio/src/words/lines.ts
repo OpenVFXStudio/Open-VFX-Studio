@@ -1,6 +1,6 @@
 // The caption lines of a sequence and what the Captions panel does to them: pure plans, each one batch of ops (one undo
 // step), beside the package's plans (plan.ts). A line is a caption item; its neighbours on the same track bound its times.
-import { itemEnd, newId, type CaptionItem, type Op, type Plan, type Sequence, type Track } from '@ovs/project'
+import { evenWords, itemEnd, newId, retext, shiftWords, type CaptionItem, type CaptionWord, type Op, type Plan, type Sequence, type Track } from '@ovs/project'
 
 export type Line = {
   id: string
@@ -64,6 +64,8 @@ export function retime(seq: Sequence, line: Line, start: number, end: number): P
   const s = Math.min(Math.max(Math.round(start), room.from), room.to - 1)
   const e = Math.min(Math.max(Math.round(end), s + 1), room.to)
   const ops: Op[] = []
+  // As long as it was: a move, and its words go along. Another length: they stay where they are said.
+  if (e - s === line.end - line.start && s !== line.start) return { ops: [{ op: 'moveItem', ...op(seq, line.item), start: s }], ...stoppedAt(line, start, end, s, e) }
   const trim = (edge: 'start' | 'end', to: number) => ops.push({ op: 'trimItem', ...op(seq, line.item, ops.length === 0), edge, to })
   // Whole on the way too: the edge that would cross the other one goes second.
   if (s < line.end) {
@@ -73,15 +75,34 @@ export function retime(seq: Sequence, line: Line, start: number, end: number): P
     trim('end', e)
     trim('start', s)
   }
-  const held = s !== Math.round(start) || e !== Math.round(end)
-  return { ops, ...(held && Math.round(end) > Math.round(start) ? { stopped: { why: 'collision' as const, track: line.track.id } } : {}) }
+  return { ops, ...stoppedAt(line, start, end, s, e) }
 }
+
+/** A neighbour is in the way of the times asked for. */
+const stoppedAt = (line: Line, start: number, end: number, s: number, e: number): Pick<Plan, 'stopped'> =>
+  (s !== Math.round(start) || e !== Math.round(end)) && Math.round(end) > Math.round(start) ? { stopped: { why: 'collision', track: line.track.id } } : {}
 
 /** Letters that take time to say: how a line's time is shared out when it is cut. */
 const spoken = (s: string): number => s.replace(/[\s\p{P}]/gu, '').length
 
-/** Cuts a line at a place in its text; the time goes to the two halves by how much is said in each. Null where one of
- *  them would be empty or have no frame. */
+/** The frame (of the caption) at which its text goes on after `at` letters: where that word starts, or a part of the way
+ *  through one that is cut itself. */
+function saidAt(words: readonly CaptionWord[], at: number): number {
+  let from = 0
+  for (const w of words) {
+    const to = from + w.text.length
+    if (at <= from) return w.start
+    if (at < to) {
+      const [before, all] = [spoken(w.text.slice(0, at - from)), spoken(w.text)]
+      return before === all ? w.end : Math.round(w.start + ((w.end - w.start) * before) / Math.max(1, all))
+    }
+    from = to
+  }
+  return words[words.length - 1]!.end
+}
+
+/** Cuts a line at a place in its text: where the first word of the second half is said, or, when nobody knows, the time
+ *  goes to the two halves by how much is said in each. Null where one of them would be empty or have no frame. */
 export function splitLine(seq: Sequence, line: Line, at: number, rightId: string = newId('i')): Plan | null {
   const left = line.text.slice(0, at).trimEnd()
   const right = line.text.slice(at).trimStart()
@@ -89,7 +110,9 @@ export function splitLine(seq: Sequence, line: Line, at: number, rightId: string
   if (!left || !right || line.end - line.start < 2) return null
   if (line.track.locked) return locked(line.track)
   const share = all ? spoken(left) / all : 0.5
-  const cut = Math.min(line.end - 1, Math.max(line.start + 1, Math.round(line.start + (line.end - line.start) * share)))
+  const { words } = line.item
+  const where = words ? saidAt(words, line.text.length - right.length) : Math.round((line.end - line.start) * share)
+  const cut = Math.min(line.end - 1, Math.max(line.start + 1, line.start + where))
   return {
     ops: [
       { op: 'splitItem', ...op(seq, line.item), at: cut, rightId },
@@ -117,13 +140,26 @@ export function joinLine(seq: Sequence, line: Line): Plan {
   const next = nextLine(line)
   if (!next) return { ops: [] }
   if (line.track.locked) return locked(line.track)
+  const text = joined(line.text, next.text)
+  const words = joinedWords(line.item, next, text)
   return {
     ops: [
       { op: 'deleteItem', ...op(seq, next) },
       { op: 'trimItem', ...op(seq, line.item), edge: 'end', to: itemEnd(next) },
-      { op: 'setItem', sequence: seq.id, item: line.id, patch: { text: joined(line.text, next.text) } },
+      { op: 'setItem', sequence: seq.id, item: line.id, patch: { text, ...(words ? { words } : {}) } },
     ],
   }
+}
+
+/** The words of two lines that become one of `text`; one without times has its own shared out. Null when both have none. */
+function joinedWords(a: CaptionItem, b: CaptionItem, text: string): CaptionWord[] | null {
+  if (!a.words && !b.words) return null
+  const first = a.words ?? evenWords(a.text, a.duration) ?? []
+  // What a trim left outside of the first line does not reach into the second.
+  const from = Math.max(b.start - a.start, 0)
+  const held = first.map((w) => ({ ...w, start: Math.min(w.start, from), end: Math.min(w.end, from) }))
+  const then = shiftWords(b.words ?? evenWords(b.text, b.duration) ?? [], from).map((w) => ({ ...w, start: Math.max(w.start, from), end: Math.max(w.end, from) }))
+  return retext([...held, ...then], text, from + b.duration)
 }
 
 /** How long a new line is, in seconds, and the least room worth one. */

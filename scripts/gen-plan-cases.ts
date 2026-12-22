@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withSpeed, type ClipItem, type Item, type Keyed, type Track } from '../packages/project/src/index.js'
-import { ASSETS, cap, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
+import { ASSETS, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 
@@ -107,6 +107,9 @@ function captions() {
   add('captions: a cut made on one takes the others', [V('V1', [clip('a', 0, 40), clip('c', 60, 120)]), C('C1', [cap('x', 10, 40), cap('y', 40, 60), cap('z', 60, 90)], STAYS), C('C2', [cap('w', 30, 70)])], cut('y'))
   add('captions: a clip and a caption deleted together', [V('V1', abc), C('C1', [cap('x', 20, 42), cap('y', 42, 84), cap('z', 84, 100)])], cut('b', 'y'))
   add('captions: a gap closed under them', [V('V1', [clip('a', 0, 40), clip('b', 80, 100)]), C('C1', [cap('x', 30, 50), cap('y', 50, 90), cap('z', 90, 100)])], { fn: 'closeGap', track: 'V1', at: 50 }, [50])
+  const said = (id: string, start: number, end: number) => capWords(id, start, end, [['One', 0, 10], [' two', 12, 30], [' three', 30, 50], [' four', 55, 68]])
+  add('captions: their words lose the frames that close', [V('V1', abc), C('C1', [said('x', 30, 100)]), C('C2', [said('y', 60, 130)])], cut('b'))
+  add('captions: and those of several gaps', [V('V1', [clip('a', 0, 40), clip('b', 40, 50), clip('c', 50, 70), clip('d', 70, 75), clip('e', 75, 120)]), C('C1', [said('x', 30, 100)])], cut('b', 'd'))
   add('captions: a gap opened under one leaves it whole', [V('V1', abc), C('C1', [cap('x', 30, 50), cap('y', 50, 90)])], { fn: 'insertGap', at: 40, length: 9 })
 }
 

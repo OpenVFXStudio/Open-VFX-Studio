@@ -1,8 +1,9 @@
 //! `set_captions`: many caption lines at once (new ones, their words, times and looks) as one edit.
 use std::collections::BTreeMap;
 
+use ovs_project::caption_words::{even_words, retext, shift_words};
 use ovs_project::plan::Plan;
-use ovs_project::{CaptionLook, Item, TrackKind, new_id, parse_json};
+use ovs_project::{CaptionLook, CaptionWord, Item, TrackKind, new_id, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -11,7 +12,7 @@ use crate::session::{ToolSession, arg_num, arg_str, frames, json_result};
 use crate::{ClientError, Core};
 
 /// The fields a look has, as `set_captions` names them (tools.json).
-const LOOK_KEYS: [&str; 14] = [
+const LOOK_KEYS: [&str; 17] = [
     "font",
     "size",
     "weight",
@@ -26,6 +27,9 @@ const LOOK_KEYS: [&str; 14] = [
     "dy",
     "width",
     "align",
+    "spoken",
+    "spokenColor",
+    "reveal",
 ];
 
 /// `given` over the look that is there: its fields change, the others stay; null takes the look off.
@@ -87,6 +91,39 @@ impl Lines<'_> {
         arg_num(line, k).map(|s| frames(s, self.v.fps))
     }
 
+    /// The words given for a line of `text` from `start` to `end`: they need not be written just as the text is.
+    fn words(
+        &self,
+        given: &Value,
+        text: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<Option<Vec<CaptionWord>>, String> {
+        let Some(list) = given.as_array() else {
+            let even = given == "even";
+            return Ok(even.then(|| even_words(text, end - start)).flatten());
+        };
+        let mut words: Vec<CaptionWord> = vec![];
+        for w in list.iter().filter_map(Value::as_object) {
+            let (from, to) = (self.at(w, "startSec"), self.at(w, "endSec"));
+            let (Some(from), Some(to)) = (from, to) else {
+                return Err("Invalid: a word needs text, startSec and endSec.".to_string());
+            };
+            let late = words.last().is_some_and(|l| l.start > from - start);
+            if to < from || late {
+                return Err(format!(
+                    "Invalid: the words of \"{text}\" go in the order they are said, each from its startSec to its endSec."
+                ));
+            }
+            words.push(CaptionWord {
+                text: arg_str(w, "text").unwrap_or_default(),
+                start: from - start,
+                end: to - start,
+            });
+        }
+        Ok(retext(&words, text, end - start))
+    }
+
     fn change(&mut self, line: &Map<String, Value>, id: &str) -> Result<(), String> {
         let found = self.v.items().find(|(_, it)| it.id() == id);
         let Some((t, Item::Caption(c))) = found else {
@@ -109,15 +146,27 @@ impl Lines<'_> {
         if let Some(look) = line.get("look") {
             patch.insert("look".into(), look_over(c.look.as_ref(), look, id)?);
         }
-        if !patch.is_empty() {
-            self.first
-                .push(self.op("setItem", json!({"item": id, "patch": patch})));
-        }
         let start = self.at(line, "startSec").unwrap_or(c.start);
         // Only the start given: the line keeps its length.
         let end = self.at(line, "endSec").unwrap_or(start + c.duration);
         if end <= start {
             return Err(format!("Invalid: endSec of {id} must be after its start."));
+        }
+        let text = arg_str(line, "text").unwrap_or_else(|| c.text.clone());
+        if let Some(words) = line.get("words") {
+            let words = self.words(words, &text, start, end)?;
+            patch.insert("words".into(), json!(words));
+        } else if let Some(words) = c.words.as_ref()
+            && start != c.start
+            && end - start != c.duration
+        {
+            // Another start and another length: the words stay where they are said. (The same length is a move.)
+            let words = retext(&shift_words(words, c.start - start), &text, end - start);
+            patch.insert("words".into(), json!(words));
+        }
+        if !patch.is_empty() {
+            self.first
+                .push(self.op("setItem", json!({"item": id, "patch": patch})));
         }
         let len = c.duration.min(end - start);
         if len < c.duration {
@@ -152,6 +201,11 @@ impl Lines<'_> {
         let mut item = json!({"type": "caption", "id": id, "start": start, "duration": end - start, "text": text, "style": "default"});
         if let Some(look) = line.get("look").filter(|l| !l.is_null()) {
             item["look"] = look_over(None, look, &format!("\"{text}\""))?;
+        }
+        if let Some(words) = line.get("words")
+            && let Some(words) = self.words(words, &text, start, end)?
+        {
+            item["words"] = json!(words);
         }
         self.added
             .push(self.op("addItem", json!({"track": track, "item": item})));

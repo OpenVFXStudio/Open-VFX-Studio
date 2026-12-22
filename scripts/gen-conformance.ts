@@ -1406,6 +1406,33 @@ function trackFields() {
   ops(L, 'a look on a video track is Invalid', two, [st(V1, { look: { size: 40 } })], { want: 'Invalid' })
   ops(L, 'a look on a clip is Invalid', two, [li({ look: { size: 40 } }, 'c1')], { want: 'Invalid' })
 
+  // The words of a caption with their times.
+  const W = 'caption-words'
+  const words = [{ text: 'One', start: 0, end: 8 }, { text: ' two', start: 8, end: 14 }, { text: ' three', start: 16, end: 28 }]
+  const said = after(ops(W, 'addItem takes a caption with its words', two, [{ op: 'addItem', sequence: SEQ, track: CC, item: { type: 'caption', id: 'line', start: 40, duration: 30, text: 'One two three', style: 'default', words } } as Op]))
+  const onLine = (op: Record<string, unknown>): Op => ({ sequence: SEQ, item: 'line', ...op }) as unknown as Op
+  const edited = ops(W, 'a new text keeps the times of the words that stay', said, [li({ text: 'One, three!' })])
+  ops(W, 'and its inverse brings the text and the words back', after(edited), inverseOf(edited))
+  ops(W, 'a text of nothing but spaces has no words', said, [li({ text: ' ' })])
+  ops(W, 'words given with a text are taken as they are', said, [li({ text: 'Hi', words: [{ text: 'Hi', start: 3, end: 5 }] })])
+  ops(W, 'null takes the words off', said, [li({ words: null })])
+  ops(W, 'a move leaves the words as they are', said, [onLine({ op: 'moveItem', start: 100 })])
+  const began = ops(W, 'a later start brings the words that much nearer', said, [onLine({ op: 'trimItem', edge: 'start', to: 50 })])
+  ops(W, 'and nothing of them is lost on the way back', after(began), inverseOf(began))
+  ops(W, 'an earlier end leaves them', said, [onLine({ op: 'trimItem', edge: 'end', to: 50 })])
+  const halved = ops(W, 'a caption cut in two gives each half its own words and text', said, [onLine({ op: 'splitItem', at: 53, rightId: 'half' })])
+  ops(W, 'the inverse of that', after(halved), inverseOf(halved))
+  ops(W, 'cut before its first word is over, both halves keep it all', said, [onLine({ op: 'splitItem', at: 41, rightId: 'half' })])
+  for (const [name, bad] of [
+    ['that are not the text', [{ text: 'One', start: 0, end: 8 }]], ['none at all', []], ['out of order', [words[0], words[2], words[1]]],
+    ['that go back', [{ text: 'One two three', start: 9, end: 3 }]], ['with a time that is not whole', [{ text: 'One two three', start: 0.5, end: 3 }]],
+    ['an empty one', [{ text: '', start: 0, end: 0 }, ...words]], ['without a time', [{ text: 'One two three', start: 0 }]],
+  ] as const) ops(W, `words ${name} are Invalid`, said, [li({ words: bad })], { want: 'Invalid' })
+  const lit = { spoken: 'box', spokenColor: '#112233', reveal: true }
+  ops(W, 'a look that shows the word being said, on the track and on the line', said, [st(CC, { look: lit }), li({ look: { spoken: 'size', reveal: false } })])
+  for (const [name, bad] of [['there is not', { spoken: 'glow' }], ['in no colour', { spokenColor: 'red' }], ['neither true nor false', { reveal: 1 }]] as const) ops(W, `such a look ${name} is Invalid`, said, [li({ look: bad })], { want: 'Invalid' })
+  ops(W, 'words on a clip are Invalid', two, [li({ words }, 'c1')], { want: 'Invalid' })
+
   const move = (track: string, index: number, extra: Record<string, unknown> = {}): Op => ({ op: 'moveTrack', sequence: SEQ, track, index, ...extra }) as Op
   const down = ops(F, 'moveTrack puts a track at its index after the move', two, [move(V1, 1)])
   ops(F, 'the inverse of moveTrack', after(down), inverseOf(down))
@@ -1891,6 +1918,9 @@ function resolves() {
   res(F, 'a scene layer carries src, props, inSec and the full duration', project, [mk([T('v', 'video', [{ ...scene('s', 30, 60), version: 1 } as Item])])], { start: 45, end: 200 })
   res(F, 'a scene with an in point starts that far in and is that much longer', project, [mk([T('v', 'video', [{ ...scene('s', 30, 60), in: 25, version: 1 } as Item])])], { start: 45, end: 200 })
   res(F, 'a caption layer carries its look: the line over its track', project, [mk([{ ...T('cc', 'caption', [{ ...caption('k', 0, 30), version: 1, look: { color: '#ffcc00', place: 'top' } } as Item, { ...caption('n', 30, 30), version: 1 } as Item]), look: { color: '#ffffff', size: 64, shadow: false } }, T('cd', 'caption', [{ ...caption('o', 0, 30), version: 1, look: {} } as Item, { ...caption('p', 30, 30), version: 1 } as Item])])], { start: 0, end: 60 })
+  const saidLine = (id: string, start: number, look?: object) => ({ ...caption(id, start, 30, 'One two'), version: 1, words: [{ text: 'One', start: 2, end: 10 }, { text: ' two', start: 12, end: 28 }], ...(look ? { look } : {}) }) as Item
+  res('caption-words', 'a look that shows the word being said gets the words and their frames, any other none', project, [mk([{ ...T('cc', 'caption', [saidLine('k', 0), saidLine('n', 30, { spoken: 'none' }), saidLine('o', 60, { reveal: true })]), look: { spoken: 'color' } }, T('cd', 'caption', [saidLine('p', 0), saidLine('q', 30, { size: 40, spoken: 'size' })])])], { start: 0, end: 100 })
+  res('caption-words', 'the frames are the timeline\'s, in a sequence in it and from any frame on', project, [mk([T('v', 'video', [{ id: 's', type: 'sequence', version: 1, sequence: 'in', start: 100, in: 10, out: 60 } as Item])]), mk([T('cc', 'caption', [saidLine('k', 0, { spoken: 'box' })])], 'in')], { start: 105, end: 140 })
   res(F, 'a caption layer carries text and style and an identity transform', project, [mk([T('cc', 'caption', [{ ...caption('k', 0, 60, 'a:b "c"'), version: 1 } as Item])])], { start: 0, end: 30 })
   res(F, 'transform and volume pass through to the layer', project, [mk([T('v', 'video', [vitem('c', 0, 30, { volumeDb: -6, transform: { x: 10, y: -5, scale: 0.5, rotation: 90, opacity: 0.5 } })])])], { start: 0, end: 30 })
   res(F, 'z order follows track order then item order across kinds', project, [mk([

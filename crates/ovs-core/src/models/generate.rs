@@ -48,6 +48,8 @@ pub struct Request {
     pub again: Option<Again>,
     /// A generation with a look's extras (stage 3b, Decisions 3 and 4); none without one.
     pub look: Option<LookRun>,
+    /// The caption track whose lines get the times of their words from what is heard, instead of new captions.
+    pub words_of: Option<String>,
 }
 
 impl Request {
@@ -594,6 +596,7 @@ fn prepare_with(
     Ok(Request {
         again: None,
         look: None,
+        words_of: None,
         card,
         meta: made_of(&recipe, &resolved.made, &resolved.guides),
         addons: resolved.entries,

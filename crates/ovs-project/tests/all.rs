@@ -4,6 +4,7 @@
 
 mod common;
 
+mod caption_words;
 mod conformance_cut;
 mod conformance_effect_header;
 mod conformance_grade;
