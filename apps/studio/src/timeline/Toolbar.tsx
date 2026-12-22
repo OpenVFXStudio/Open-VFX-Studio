@@ -6,6 +6,7 @@ import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { command, tooltip, type CommandId } from './commands'
+import { TimelinePanelButtons } from '../workspace/TimelinePanels'
 import { fitFramesPerPx, zoomAtPart, zoomPart } from './hitTest'
 import type { TimelineView } from './useTimelineView'
 
@@ -57,6 +58,7 @@ export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'v
         </div>
       ))}
       <span className="tl-hint">{m.timeline.hint[tool]}</span>
+      <TimelinePanelButtons />
       <div className="tl-tools">
         <Tool id="fit" />
         <input

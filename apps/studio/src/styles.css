@@ -397,13 +397,14 @@ textarea {
 /* The project bar is also the window's title bar in the desktop app: it is the drag area and ends with our own window
  * buttons (Windows, Linux); on macOS it keeps clear of the traffic lights (CSS env(titlebar-area-*); elsewhere these
  * fall back to plain padding).
- * Its height (incl. the 1 px bottom border) = TITLE_BAR_H in apps/desktop/src/chrome.ts: 33 px, a standard Windows
- * title bar. Everything in it sits level (24-26 px controls). */
+ * Its height (incl. the 1 px bottom border) = TITLE_BAR_H in apps/desktop/src/chrome.ts. Everything in it sits level
+ * (26 px controls). */
 .project-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  gap: 6px;
-  height: 33px;
+  gap: 12px;
+  height: 38px;
   flex: none;
   padding: 0 12px;
   padding-left: calc(env(titlebar-area-x, 0px) + 12px);
@@ -443,32 +444,29 @@ textarea {
   white-space: nowrap;
   min-width: 0;
 }
-/* Left (logo, menus, project name), what this PC is using, right (Render video, window buttons). The meters sit
- * midway between the project name and Render video: their auto margins share the room between them. A long project
- * name is cut, never the meters. */
+/* Three parts: the logo and the menus; the project's name, always in the middle of the window; what this PC is using,
+ * Export and the window buttons. The name gives way first (it is cut), never the menus or the buttons. */
 .project-bar .bar-start,
+.project-bar .bar-middle,
 .project-bar .bar-end {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
-.project-bar .bar-start {
-  flex: 0 1 auto;
+.project-bar .bar-middle {
   min-width: 0;
 }
 .project-bar .bar-end {
-  flex: none;
-  margin-left: auto;
+  justify-content: flex-end;
 }
-.project-bar .usage-meters + .bar-end {
-  margin-left: 0;
-}
-/* What this PC is using: small meters (label, a thin neutral bar, the share; details on hover).
- * A nearly full one turns amber: a signal, not decoration. */
 .project-bar .usage-meters {
-  margin: 0 auto;
-  padding: 0 12px;
+  margin-right: 8px;
+}
+.project-saved {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
 }
 .usage-meters {
   flex: none;
@@ -518,14 +516,11 @@ textarea {
 }
 /* Narrower still (a window snapped small, a zoomed screen; the app's own minimum is 1024 px), the title bar keeps what
  * acts (the menus, Render video and the window buttons, never pushed off the screen) and lets the rest go in this
- * order: the meters, the wordmark (the logo stays), the project name and the recording time (the recording bar keeps
- * its state), then some of its left padding. It fits at 380 px in English and Korean. */
+ * order: the meters, the wordmark (the logo stays), the project's name and the recording time (the recording bar
+ * keeps its state), then some of its left padding. It fits at 380 px in English and Korean. */
 @media (max-width: 899px) {
   .project-bar .usage-meters {
     display: none;
-  }
-  .project-bar .usage-meters + .bar-end {
-    margin-left: auto;
   }
 }
 @media (max-width: 719px) {
@@ -559,51 +554,23 @@ textarea {
 .prompt input {
   width: 320px;
 }
-/* The side panel runs the window's full height, top to bottom; the timeline sits under the preview only (the user's
- * call, 2026-12-10: the Generate form and its guides were cut off where the timeline started). */
-.grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  /* The timeline's share of the window (Layout.tsx TimelineSplit); the preview always keeps 200px, and 8px between. */
-  grid-template-rows: minmax(0, 1fr) clamp(160px, calc(var(--tl-share, 0.4) * 100vh), calc(100% - 208px));
-  grid-template-areas: 'preview side' 'timeline side';
-}
+/* The editor's screen (its grid, the rail, the library, the inspector) is in styles/workspace.css. */
 .panel {
   overflow: auto;
-}
-.panel.preview {
-  grid-area: preview;
-}
-/* The right column (Layout.tsx SideColumn, DESIGN.md §4): the tabs card over the Properties card, the gap between them
- * resizes them. The tabs card takes what the Properties card leaves; neither ever moves the preview or the timeline. */
-.side-column {
-  grid-area: side;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  --props-head: 44px;
-  --props-min: 120px;
-}
-.panel.side {
-  flex: 1 1 0;
-  min-height: 160px;
-  overflow: clip;
 }
 .panel.timeline {
   grid-area: timeline;
 }
-/* Only the tab body scrolls: the panel itself never does, not even for a scroll into view, so its tabs stay put. */
+/* Only the tab body scrolls: the panel itself never does, not even for a scroll into view, so its header stays put. */
 .side {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: clip;
 }
-/* A scroll area (DESIGN.md §4): 12 px at both ends, plus room at the end for the agent orb while it sits over the end
- * of the side panel (AgentDock sets --orb-top: how high the orb's top stands over the window's bottom; the panel ends
- * 8 px above it), so the last row ends 12 px above the orb. The gutter keeps rows still when a scrollbar comes. */
+/* A scroll area (DESIGN.md §4): 12 px at both ends, plus room at the end for the agent orb while it sits over it
+ * (workspace/orbRoom.ts sets --scroll-end), so the last row can be scrolled clear of it. The gutter keeps rows still when
+ * a scrollbar comes. */
 .tab-body,
 .props-body {
   flex: 1;
@@ -612,38 +579,6 @@ textarea {
   /* The scrollbar's kept room counts toward the right side's 12 px, so content sits as far from both sides. */
   padding-inline: 12px calc(12px - var(--scrollbar));
   scrollbar-gutter: stable;
-}
-/* The Properties card's body fills the card to its bottom edge (the owner, 2026-12-17): it keeps no room for the agent
- * orb, which the user moves where it suits them. The tabs card keeps the orb's room at its end only when Properties is
- * folded and the orb sits at the column's end (the room left is what stands above the header and the gap). */
-.props-body {
-  --scroll-end: 0px;
-  /* 16 px above the first section and below the last (the scale's --sp-4), clear of the card's rounded edge. */
-  --scroll-pad: var(--sp-4);
-}
-.side-column.props-shut .tab-body {
-  --scroll-end: max(0px, calc(var(--orb-top, 0px) - 16px - var(--props-head)));
-}
-.tabs {
-  display: flex;
-  /* Names stay on one line; a narrow panel would scroll them sideways. */
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tabs button {
-  /* Six names fit the 380 px panel in English and Korean; extra room spreads between them. */
-  white-space: nowrap;
-  flex: 1 0 auto;
-  color: var(--ink-2);
-  z-index: 1;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-.tabs button:hover:not(:disabled) {
-  color: var(--ink);
-}
-.tabs [aria-selected='true'] {
-  text-shadow: none;
 }
 .timeline {
   overflow: hidden;
@@ -2136,7 +2071,7 @@ button.primary:disabled {
 }
 .menu {
   position: absolute;
-  top: calc(100% + 5px); /* right under the bar: (33 - 24) / 2 rounded up */
+  top: calc(100% + 7px); /* right under the bar: (38 - 24) / 2 */
   left: 0;
   z-index: 3000;
   min-width: 248px;
@@ -2300,7 +2235,7 @@ button.primary:disabled {
  * and menus. Each is as wide as its words, up to a limit. */
 .notices {
   position: fixed;
-  top: 41px;
+  top: 46px;
   left: 8px;
   right: 8px;
   z-index: 1600;
@@ -3248,95 +3183,7 @@ button.primary:disabled {
   flex-basis: 100%;
 }
 
-/* The Properties section (PropertiesCard.tsx): its own card under the tabs, its header always there, its body the only
- * part that scrolls. It grows and shrinks in place (the fold, the split); the tabs card above takes the rest. */
-.panel.props {
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 calc(var(--props-share) * (100% - 8px));
-  min-height: var(--props-min);
-  overflow: clip;
-  transition: flex-basis var(--dur-base) var(--ease-out), min-height var(--dur-base) var(--ease-out);
-}
-.panel.props.shut {
-  flex-basis: var(--props-head);
-  min-height: var(--props-head);
-  /* Closing shrinks back in the shorter time (DESIGN.md §9). */
-  transition-duration: var(--dur-fast);
-}
-.side-column.resizing .panel.props {
-  transition: none;
-}
-/* The gap between the two cards: drag it (or the arrow keys on it) to share the column; a small grabber shows on hover. */
-.side-split {
-  position: relative;
-  flex: none;
-  height: 8px;
-  cursor: row-resize;
-  touch-action: none;
-  outline: none;
-}
-.side-split::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: calc(50% - 18px);
-  width: 36px;
-  height: 4px;
-  border-radius: var(--r-pill);
-  background: var(--glass-line);
-  opacity: 0;
-  transition: opacity var(--dur-fast) ease;
-}
-.side-split:hover::after,
-.side-split:focus-visible::after,
-.side-column.resizing .side-split::after {
-  opacity: 1;
-}
-.side-split:focus-visible::after {
-  background: var(--brand);
-}
-/* The same between the preview and the timeline: it lies in the grid's gap, over the timeline's top edge. */
-.side-split.timeline-split {
-  grid-area: timeline;
-  align-self: start;
-  z-index: 3;
-  margin-top: -8px;
-}
-.side-split.timeline-split.resizing::after {
-  opacity: 1;
-}
-.side-split[aria-disabled='true'] {
-  cursor: default;
-}
-.side-split[aria-disabled='true']::after {
-  opacity: 0;
-}
-.props-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--props-head);
-  padding-inline: var(--sp-1) var(--sp-3);
-}
-.panel.props:not(.shut) .props-head {
-  box-shadow: inset 0 -1px 0 var(--glass-line);
-}
-/* The header is the fold's button: chevron, the section's name, what it shows. */
-.props-toggle {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-2);
-  border: none;
-  border-radius: var(--r-pill);
-  background: none;
-  box-shadow: none;
-  text-align: start;
-}
+/* A heading's fold: the chevron turns. */
 .props-chevron {
   flex: none;
   width: 12px;
@@ -3348,23 +3195,7 @@ button.primary:disabled {
   stroke-linejoin: round;
   transition: transform var(--dur-base) var(--ease-out);
 }
-.panel.props.shut .props-chevron {
-  transform: rotate(-90deg);
-}
-.props-title {
-  flex: none;
-  font-size: var(--fs-title);
-  font-weight: 600;
-  color: var(--ink);
-}
-.props-what {
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--fs-small);
-  color: var(--ink-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 /* The playhead is not on the item: its keyed rows are greyed; said once here, never as a line under each row. */
 .props-off {
   flex: none;
@@ -4310,7 +4141,6 @@ button.primary:disabled {
   }
 }
 button,
-.tabs button,
 .menu button {
   transition:
     background-color var(--dur-fast) ease,
@@ -4649,7 +4479,7 @@ button.primary:active:not(:disabled) {
 }
 .welcome-aurora {
   position: fixed;
-  top: 33px;
+  top: 38px;
   left: 0;
   right: 0;
   bottom: 0;
@@ -4845,11 +4675,6 @@ button.primary:active:not(:disabled) {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-/* Malgun Gothic has no medium weight: Hangul in a 500 button falls back to regular while a Latin name beside it (VFX)
- * takes 500 and reads heavier. Korean tabs are regular, so both scripts match. */
-:lang(ko) .tabs button {
-  font-weight: 400;
-}
 
 /* Dialogs and menus (DESIGN.md §1): dialogs and menus are black glass; the library's cards lift and glow; the preview's tools
  * are a glass pill (no glow: they sit on the picture); the Agent tab speaks in the brand's light. */
@@ -4912,7 +4737,6 @@ button.primary:active:not(:disabled) {
  * saturates what is behind, a rim catching light top-left, depth below. Controls are capsules; corners concentric. */
 
 /* The rim: a 1 px gradient ring drawn inside the element's own corners. */
-.tabs::before,
 .dialog::before,
 .menu::before,
 .store-card::before,
@@ -4951,54 +4775,6 @@ textarea {
 input[type='checkbox'],
 input[type='radio'] {
   border-radius: revert;
-}
-
-/* The side panel's tabs: a floating glass capsule; the chosen tab sits on a highlight that slides (Layout.tsx). */
-.tabs {
-  position: relative;
-  margin: 8px 8px 2px;
-  padding: 3px;
-  gap: 0;
-  border: none;
-  border-radius: var(--r-pill);
-  background: var(--lg-fill);
-  box-shadow: var(--lg-depth), var(--lg-spec);
-}
-.tabs button {
-  position: relative;
-  border: none;
-  border-radius: var(--r-pill);
-  margin: 0;
-  padding: 6px 6px;
-  background: none;
-}
-.tabs button:hover:not(:disabled) {
-  background: none;
-}
-.tabs [aria-selected='true'] {
-  color: var(--ink);
-  border-bottom-color: transparent;
-  box-shadow: none;
-}
-.tab-thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  width: var(--w, 0);
-  transform: translateX(var(--x, 0));
-  border-radius: var(--r-pill);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)),
-    var(--brand-wash);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 0 0 1px var(--brand-line),
-    0 6px 18px -8px var(--brand-glow);
-  transition:
-    transform 420ms cubic-bezier(0.3, 1.35, 0.5, 1),
-    width 420ms cubic-bezier(0.3, 1.35, 0.5, 1);
-  pointer-events: none;
 }
 
 /* Dialogs and menus: thicker glass (DESIGN.md: an expanded surface reads as more substantial). */
@@ -5140,10 +4916,7 @@ button.icon svg.filled {
 }
 
 /* The lens (GlassLens.tsx): the floating glass bends what is behind it near its edges. Only where there is something
- * behind to bend (the tabs over the brand light, the tools over the picture, menus and dialogs over the work). */
-.tabs {
-  backdrop-filter: url(#lg-lens) blur(18px) saturate(180%);
-}
+ * behind to bend (menus and dialogs over the work). */
 .menu,
 .dialog {
   backdrop-filter: url(#lg-lens) blur(24px) saturate(180%);
@@ -5246,29 +5019,12 @@ body,
 .studio::before {
   content: '';
   position: absolute;
-  inset: 33px 0 0 0;
+  inset: 38px 0 0 0;
   z-index: -1;
   background: var(--wall-glow);
   filter: blur(10px);
   animation: aurora 30s ease-in-out infinite alternate;
   pointer-events: none;
-}
-.grid {
-  gap: 8px;
-  padding: 8px;
-  background: transparent;
-}
-.panel,
-.panel.side {
-  border-radius: var(--r-panel);
-  background: var(--panel-glass);
-  backdrop-filter: blur(30px) saturate(160%);
-  box-shadow: var(--lg-depth), var(--panel-rim);
-}
-/* What work happens on is solid: glass only on what floats over it (spec 2026-12-22). */
-.panel.timeline {
-  background: var(--tl-header);
-  backdrop-filter: none;
 }
 .welcome {
   background: transparent;
@@ -5292,11 +5048,6 @@ html[data-material] .studio::before {
 html[data-material] .project-bar {
   background: var(--mat-bar);
 }
-html[data-material] .panel,
-html[data-material] .panel.side {
-  background: var(--mat-panel);
-}
-
 /* Light mode: Apple's light glass is bright, clear frosted white with colour in it, never grey. A dark
  * desktop behind must not turn it muddy: a strong white base over the window's material, livelier pastel light,
  * whiter panels with a crisp rim and soft, wide shadows. */

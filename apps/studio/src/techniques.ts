@@ -13,6 +13,7 @@ import { askConfirm } from './ui/ConfirmDialog'
 import { addonRefusal } from './panels/AddonStore'
 import { openAddonStore } from './panels/ModelStore'
 import type { ModelInput } from './panels/GeneratePanel'
+import { openLibrary } from './workspace/state'
 
 /** Something a technique uses that is not installed here; `verified`: OVS can install it by itself. */
 export type Missing = { id: string; kind: 'model' | 'addon'; name: string; verified: boolean }
@@ -380,6 +381,6 @@ export async function changeInputs(card: { technique?: { id: string }; inputs?: 
   const values = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, isObj(v) && typeof v.asset === 'string' && Object.keys(v).length === 1 ? v.asset : v]))
   useStudio.setState((s) => ({
     techniqueForm: { ...s.techniqueForm, on: true, chosen: x.id, values: { ...s.techniqueForm.values, [x.id]: values } },
-    tab: 'generate',
   }))
+  openLibrary('generate')
 }

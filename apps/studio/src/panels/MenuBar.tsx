@@ -1,4 +1,4 @@
-// The title bar's File, Edit, Clip and Help dropdowns, and the list of shortcuts. What the entries of Edit and Clip do,
+// The title bar's File, Edit, Clip, View and Help dropdowns, and the list of shortcuts. What the entries of Edit and Clip do,
 // their keys and when they can run come from the table of commands (timeline/commands.ts), and so do all keys.
 import { useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { api } from '../api'
@@ -15,6 +15,9 @@ import { openSettings, SettingsDialog, SHOW_SETTINGS, type Section } from './Set
 import { ModelStore, SHOW_MODEL_STORE, type StoreStart } from './ModelStore'
 import { RecordDialog } from './RecordDialog'
 import { canRecord, isBusy, openRecord, SHOW_RECORD } from '../recording'
+import { TIMELINE_PANELS } from '../workspace/panels'
+import { shownIn } from '../workspace/registry'
+import { toggleTimelinePanel, useWorkspace } from '../workspace/state'
 import { Leave, useFocusBack } from '../ui/Leave'
 
 type Recent = { dir: string; name: string; exists: boolean }
@@ -26,6 +29,9 @@ type Menu = { name: string; entries: Entry[] }
 /** Edit and Clip, as the table of commands has them. */
 const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'marker', 'rangeIn', 'rangeOut', 'clearRange', 'loop', 'separator', 'snapping', 'linking', 'closeGaps']
 const CLIP: readonly (CommandId | 'separator')[] = ['split', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+/** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
+const PANELS: readonly CommandId[] = ['library', 'inspector']
+const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
 
 function entriesOf(ids: readonly (CommandId | 'separator')[], s: StudioState, m: Messages): Entry[] {
   return ids.map((id): Entry => {
@@ -52,6 +58,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },
         'separator',
         { label: m.menu.importMedia, shortcut: shortcutOf('importMedia'), enabled: open, run: () => void startAction('import') },
+        { label: m.menu.export, shortcut: shortcutOf('render'), enabled: open, run: () => void startAction('render') },
         { label: m.menu.saveAsStyle, enabled: open, run: openSaveStyle },
         // Styles live in Settings › Styles; this is the way there from the menu (a place of its own, not only New project).
         { label: m.menu.styles, enabled: true, run: () => openSettings('styles') },
@@ -66,6 +73,15 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
     },
     { name: m.menu.edit, entries: entriesOf(EDIT, st, m) },
     { name: m.menu.clip, entries: entriesOf(CLIP, st, m) },
+    {
+      name: m.menu.view,
+      entries: [
+        ...entriesOf(PANELS, st, m),
+        ...shownIn(TIMELINE_PANELS, st).filter((p) => p.place === 'under').map((p): Entry => ({ label: p.name(m), enabled: open, on: useWorkspace.getState().under === p.id, run: () => toggleTimelinePanel(p.id) })),
+        'separator',
+        ...entriesOf(VIEW, st, m),
+      ],
+    },
     {
       name: m.menu.help,
       entries: [

@@ -11,6 +11,7 @@ import { LicenceBadge } from '../ui/LicenceBadge'
 import { AddonPreview } from './AddonStore'
 import { Leave } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
+import { openLibrary } from '../workspace/state'
 
 const size = (gb: number) => (gb < 10 ? gb.toFixed(1) : Math.round(gb).toString())
 
@@ -25,7 +26,7 @@ export function ModelApprovals() {
       await api.post(`/api/models/approvals/${encodeURIComponent(a.id)}`, { approve })
       // The core's model_approvals event refreshes the list; drop it here too so the answer shows at once.
       useStudio.setState({ modelApprovals: useStudio.getState().modelApprovals.filter((x) => x.id !== a.id) })
-      if (approve) useStudio.getState().setTab('jobs')
+      if (approve) openLibrary('jobs')
     } catch (e) {
       // A model refused on the yes (changed, installed meanwhile, no longer runs here): said in the user's language.
       s.showToast(storeRefusal(e, m, !!a.version) ?? plainError(e, m))

@@ -1,4 +1,4 @@
-// The title bar: logo, File / Help dropdowns, the project name and Render video.
+// The title bar: logo, File / Help dropdowns, the project name and Export.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProjectBar, Toast } from '../src/panels/Layout'
@@ -53,14 +53,14 @@ const openMenu = (name: string) => fireEvent.click(screen.getByRole('menuitem', 
 const item = (name: RegExp | string) => screen.getByRole('menuitem', { name })
 
 describe('title bar', () => {
-  it('shows the logo, the menus, the project name with its folder as a tooltip, and Render video', () => {
+  it('shows the logo, the menus, the project name with its folder as a tooltip, and Export', () => {
     withProject()
     render(<ProjectBar />)
     const bar = screen.getByTestId('project-bar')
     expect(within(bar).getByText('Open VFX Studio')).toBeTruthy()
-    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'Help'])
+    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'View', 'Help'])
     expect(within(bar).getByTitle('C:/work/Fx').textContent).toBe('Fx')
-    expect(within(bar).getByRole('button', { name: 'Render video' })).toBeTruthy()
+    expect(within(bar).getByRole('button', { name: 'Export' })).toBeTruthy()
   })
 
   it('File opens a dropdown with the project actions and recent projects; Escape closes it', async () => {
@@ -70,8 +70,8 @@ describe('title bar', () => {
     const menu = screen.getByRole('menu')
     expect(within(menu).getByRole('menuitem', { name: /New project/ }).textContent).toContain('Ctrl+N')
     expect(await within(menu).findByRole('menuitem', { name: /Trailer/ })).toBeTruthy()
-    // Render video is the bar's own button: not repeated in the menu.
-    expect(within(menu).queryByRole('menuitem', { name: /Render/ })).toBeNull()
+    // Export… is here too, with its key: a menu holds everything one can do.
+    expect(within(menu).getByRole('menuitem', { name: /Export/ }).textContent).toContain('Ctrl+E')
     fireEvent.keyDown(menu, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
   })
@@ -87,7 +87,7 @@ describe('title bar', () => {
 
   it('without a project, only New, Open and recent projects are available', () => {
     render(<ProjectBar />)
-    expect(screen.queryByRole('button', { name: 'Render video' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull()
     openMenu('File')
     expect(item(/New project/).getAttribute('aria-disabled')).toBe('false')
     expect(item(/Import media/).getAttribute('aria-disabled')).toBe('true')

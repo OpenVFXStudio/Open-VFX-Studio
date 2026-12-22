@@ -11,6 +11,7 @@ import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
 import { useStudio, type StudioState } from '../store'
+import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, useWorkspace } from '../workspace/state'
 import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
@@ -126,6 +127,11 @@ export const COMMANDS = [
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
 
+  { id: 'library', group: 'view', timeline: true, title: (m) => m.commands.library, keys: ['mod+1'], enabled: open, on: () => libraryShown(), run: toggleLibrary },
+  { id: 'inspector', group: 'view', timeline: true, title: (m) => m.commands.inspector, keys: ['mod+2'], enabled: open, on: () => useWorkspace.getState().inspectorOpen, run: () => useWorkspace.getState().setInspectorOpen(!useWorkspace.getState().inspectorOpen) },
+  { id: 'history', group: 'view', title: (m) => m.commands.history, enabled: open, run: () => openLibrary('history') },
+  { id: 'jobs', group: 'view', title: (m) => m.commands.jobs, enabled: open, run: () => openLibrary('jobs') },
+  { id: 'resetLayout', group: 'view', title: (m) => m.commands.resetLayout, enabled: open, run: resetWorkspace },
   { id: 'fit', group: 'view', timeline: true, title: (m) => m.commands.fit, keys: ['shift+z'], enabled: shows, run: () => timelineView.current?.fit() },
   { id: 'zoomIn', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomIn, keys: ['mod+plus'], enabled: shows, run: () => timelineView.current?.zoomBy(1.5) },
   { id: 'zoomOut', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomOut, keys: ['mod+minus'], enabled: shows, run: () => timelineView.current?.zoomBy(1 / 1.5) },

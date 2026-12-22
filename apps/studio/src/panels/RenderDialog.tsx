@@ -12,6 +12,7 @@ import { useStudio } from '../store'
 import { contentEnd } from '../timeline/hitTest'
 import { playSpan } from '../timeline/marks'
 import { trackCalled } from '../timeline/rows'
+import { openLibrary } from '../workspace/state'
 
 type Quality = 'standard' | 'high' | 'small'
 /** A size is the output's short side; 0 is the project's own size. */
@@ -99,7 +100,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
     localStorage.setItem(RENDER_OPTIONS_KEY, JSON.stringify({ size, quality }))
     try {
       await api.post('/api/render', { outFile: path.trim(), size: size || projectShort, quality, ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}) })
-      useStudio.getState().setTab('jobs')
+      openLibrary('jobs')
       onClose()
     } catch (err) {
       useStudio.getState().showToast(plainError(err, words()))
