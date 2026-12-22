@@ -127,7 +127,10 @@ function Words({ id, text, held }: { id: string; text: string; held: boolean }) 
   const w = useT().words
   const [draft, setDraft] = useState<string | null>(null)
   const save = () => {
-    if (draft !== null && draft !== text)
+    const changed = draft !== null && draft !== text
+    // An agent works: what was typed waits here.
+    if (changed && useStudio.getState().refusedNow()) return
+    if (changed)
       edit((s) => {
         const l = lineNow(s, id)
         return l ? setText(s, l, draft) : null
@@ -140,7 +143,7 @@ function Words({ id, text, held }: { id: string; text: string; held: boolean }) 
       aria-label={w.text}
       rows={2}
       value={draft ?? text}
-      disabled={held}
+      disabled={held && draft === null}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {

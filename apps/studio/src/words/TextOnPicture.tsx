@@ -143,9 +143,12 @@ function Editor({ on, stage, onClose }: { on: Target; stage: React.RefObject<HTM
   }, [])
   const finish = (keep: boolean) => {
     if (over.current) return
+    const changed = keep && text !== null && text !== now
+    // An agent works: what was typed waits here.
+    if (changed && useStudio.getState().refusedNow()) return
     over.current = true
     setDraft(null)
-    if (keep && text !== null && text !== now) {
+    if (changed) {
       if (on.kind === 'scene') setSceneProps(on.item, { [on.name]: text })
       else
         edit((s) => {

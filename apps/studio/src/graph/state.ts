@@ -42,7 +42,7 @@ export function linesNow(f: Found, words?: EffectWords): Line[] {
 /** Applies a plan as one edit (one undo step) and picks what it leaves picked. False: nothing changed. */
 export function applyKeys(f: Found, plan: Planned): boolean {
   const s = useStudio.getState()
-  if (agentBusy(s) || !plan.changes.size) return false
+  if (!plan.changes.size || s.refusedNow()) return false
   if (f.locked) {
     s.showToast(t().graph.locked)
     return false
@@ -90,7 +90,7 @@ export const canPasteKeys = (s: StudioState): boolean => useGraph.getState().cli
 export function pasteKeysNow(): void {
   const s = useStudio.getState()
   const { clipboard } = useGraph.getState()
-  if (!clipboard || agentBusy(s)) return
+  if (!clipboard || s.refusedNow()) return
   const ops: Op[] = []
   let first: { id: string; picked: Picked } | null = null
   let locked = false

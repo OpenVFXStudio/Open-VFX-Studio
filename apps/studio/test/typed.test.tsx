@@ -9,12 +9,14 @@ import { Toast } from '../src/panels/Layout'
 import { CutInspector, FadeRows } from '../src/panels/CutInspector'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
 import { KeySection } from '../src/cut/KeySection'
+import { cutItem, setChroma } from '../src/cut/state'
 import { ColourWheels } from '../src/colour/Wheels'
 import { undoLast } from '../src/timeline/interactions'
 import { Timeline } from '../src/timeline/Timeline'
 import { useStudio } from '../src/store'
 import { keepTyped } from '../src/ui/typed'
 import { CaptionInspector } from '../src/words/CaptionInspector'
+import { CaptionsPanel } from '../src/words/CaptionsPanel'
 import { api } from '../src/api'
 import { refused } from './publicOps'
 
@@ -250,6 +252,59 @@ describe('what is typed is kept for its own item', () => {
     await vi.waitFor(() => expect(edits()).toHaveLength(1))
     // The request goes on after the page is gone.
     expect(kept).toBe(true)
+  })
+})
+
+describe('an agent that begins while something is typed', () => {
+  const works = (editing: unknown[] = [{ actor: 'claude', runId: 'r', description: 'Trim', sinceSec: 0, side: 'inApp' }]) => act(() => useStudio.setState({ agentWork: { editing, stopped: null } as never }))
+  const told = () => screen.queryAllByText(/^Your edit was not applied\./).length
+  afterEach(() => void useStudio.setState({ agentWork: { editing: [], stopped: null }, toast: null }))
+
+  it('a caption line keeps the words until they can be saved, and says so', async () => {
+    await show(<CaptionsPanel />)
+    fireEvent.doubleClick(screen.getAllByRole('option')[0]!)
+    const field = () => screen.getByRole('textbox', { name: 'Caption text' }) as HTMLTextAreaElement
+    type(field(), 'new words')
+    works()
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect([field().value, field().disabled, told(), item('c').text]).toEqual(['new words', false, 1, 'words c'])
+    works([])
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(item('c').text).toBe('new words')
+  })
+
+  it('the words in the inspector stay in the field too', async () => {
+    await show(<CaptionInspector />, 'c')
+    type(words(), 'new words')
+    works()
+    press(screen.getByText('Elsewhere'))
+    expect([(words() as HTMLTextAreaElement).value, told()]).toEqual(['new words', 1])
+    works([])
+    words().focus()
+    press(screen.getByText('Elsewhere'))
+    expect(item('c').text).toBe('new words')
+  })
+
+  it('a number goes back, and says so', async () => {
+    await show(<PropertiesPanel tab="video" />, 'p')
+    const field = screen.getByTestId('prop-x-field') as HTMLInputElement
+    type(field, '40')
+    works()
+    expect([field.value, told()]).toEqual(['0', 1])
+  })
+
+  it('with nothing half made it says nothing', async () => {
+    await show(<><PropertiesPanel tab="video" /><ColourWheels /></>, 'p')
+    screen.getByTestId('prop-x-field').focus()
+    works()
+    expect(told()).toBe(0)
+  })
+
+  it('a key drag or a mask drag let go after it began says so', async () => {
+    await show(<KeySection />, 'p')
+    works()
+    act(() => setChroma(cutItem(useStudio.getState())!, { range: 0.5 }))
+    expect(told()).toBe(1)
   })
 })
 

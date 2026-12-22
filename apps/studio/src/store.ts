@@ -430,6 +430,8 @@ export interface StudioState {
   load(): Promise<void>
   /** `name`: what History calls it, for an edit that its ops do not say well (timeline/editNames.ts). */
   applyLocal(ops: Op[], name?: string): Promise<void>
+  /** Whether edits wait now because an agent works. If so the user is told: whoever asks has an edit that is not made. */
+  refusedNow(): boolean
   /** An edit still being made, as while a key that moves a clip is held down: shown like any other, sent as one by
    *  `sendHeld`. `make` gives all of it, on the sequences as they are without it; the next call with the same `id` makes
    *  it anew (`going`), unless it was sent meanwhile. An edit with another id, any other edit and undo send it first. */
@@ -905,6 +907,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           return
         }
         await send(batch, name)
+      },
+
+      refusedNow() {
+        const busy = agentBusy(get())
+        if (busy) set(agentRefused())
+        return busy
       },
 
       holdLocal(id, make) {

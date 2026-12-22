@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { toggleKey } from '../keyed'
 import { useColourClip, type ColourTools } from './clip'
 import { clearPatch, puckOf, tidy, valuesOf, wheelAt, wheelKeys, wheelPatch, type ColorPatch, type Rgb } from './edit'
+import { useDropWhenHeld } from '../ui/half'
 import { endDraft, showDraft } from './live'
 import { ResetButton } from './ResetButton'
 import '../styles/colour.css'
@@ -56,9 +57,11 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
     drop()
   }
   // An agent starting drops the half-made change; so does leaving.
-  useEffect(() => {
-    if (locked && moving.current) drop()
-  }, [locked])
+  useDropWhenHeld(
+    locked,
+    () => moving.current !== null,
+    () => moving.current && drop(),
+  )
   useEffect(
     () => () => {
       if (moving.current) endDraft()
@@ -218,6 +221,11 @@ function NumberField({ channel, label, testid, value, disabled, onChange }: { ch
     set(null)
     if (t !== null && t.trim() !== '' && Number.isFinite(Number(t))) onChange(Number(t))
   }
+  useDropWhenHeld(
+    disabled,
+    () => typed.current !== null,
+    () => set(null),
+  )
   const shown = value.toFixed(2)
   return (
     <label className={`colour-number ch-${channel}`}>

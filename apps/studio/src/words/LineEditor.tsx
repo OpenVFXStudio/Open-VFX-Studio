@@ -35,9 +35,11 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
     setDraft(line.text)
   }, [line.text])
 
-  const save = () => {
+  /** False: an agent works, and what was typed waits here. */
+  const save = (): boolean => {
     const [typed, before] = [draft.current, saved.current]
-    if (typed === before) return
+    if (typed === before) return true
+    if (useStudio.getState().refusedNow()) return false
     saved.current = typed
     const done = edit((s) => {
       const l = lineNow(s, line.id)
@@ -48,6 +50,7 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
       saved.current = draft.current = before
       setDraft(before)
     }
+    return true
   }
   const saveRef = useRef(save)
   saveRef.current = save
@@ -56,12 +59,12 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
     el?.focus({ preventScroll: true })
     el?.setSelectionRange(el.value.length, el.value.length)
     // Left by a click on another line, or with the panel: what was typed stays.
-    return () => saveRef.current()
+    return () => void saveRef.current()
   }, [])
 
   /** Its words are saved, then the plan runs on what is there now. */
   const act = (plan: (s: Sequence, l: Line) => Plan | null, name: EditName) => {
-    save()
+    if (!save()) return false
     return edit((s) => {
       const l = lineNow(s, line.id)
       return l ? plan(s, l) : null
@@ -79,7 +82,7 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
     if (!where) note(w.splitWhere)
   }
   const when = (edge: 'start' | 'end') => (frame: number) => {
-    save()
+    if (!save()) return
     const seq = sequenceNow()
     const l = seq && lineNow(seq, line.id)
     if (!seq || !l) return
@@ -117,7 +120,7 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
       <textarea
         ref={area}
         value={text}
-        disabled={held}
+        disabled={held && text === saved.current}
         aria-label={w.text}
         placeholder={w.text}
         onChange={(e) => type(e.target.value)}
@@ -126,8 +129,7 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
           if (e.nativeEvent.isComposing || e.key !== 'Enter' || e.shiftKey) return
           e.preventDefault()
           if (e.ctrlKey || e.metaKey) return split()
-          save()
-          onDone(true)
+          if (save()) onDone(true)
         }}
         onBlur={(e) => {
           if (!box.current?.contains(e.relatedTarget as Node | null)) save()
