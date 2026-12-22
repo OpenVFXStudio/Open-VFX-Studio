@@ -92,6 +92,7 @@ export function ModelSettings() {
       <Choices<Quality>
         name="model-quality"
         label={m.quality}
+        rows
         waiting={waiting}
         value={prefs?.modelQuality}
         options={[opt('best', m.best, m.bestHint), opt('balanced', m.balanced, m.balancedHint), opt('fastest', m.fastest, m.fastestHint)]}

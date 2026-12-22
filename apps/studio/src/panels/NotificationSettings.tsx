@@ -41,8 +41,12 @@ export function NotificationSettings() {
         <p id={`${id}-on`} className="settings-hint">
           {m.onHint}
         </p>
+        <label className="settings-check">
+          <input type="checkbox" checked={s.settings.sound} disabled={!s.settings.on} onChange={(e) => set({ sound: e.target.checked })} />
+          <span>{m.sound}</span>
+        </label>
       </fieldset>
-      <fieldset className="settings-field notify-kinds" disabled={!s.settings.on}>
+      <fieldset className="settings-field" disabled={!s.settings.on}>
         <legend>{m.which}</legend>
         {KINDS.map((k) => (
           <label key={k} className="settings-check">
@@ -50,14 +54,10 @@ export function NotificationSettings() {
             <span>{m.kinds[k]}</span>
           </label>
         ))}
-        <label className="settings-check notify-sound">
-          <input type="checkbox" checked={s.settings.sound} disabled={!s.settings.on} onChange={(e) => set({ sound: e.target.checked })} />
-          <span>{m.sound}</span>
-        </label>
       </fieldset>
       <fieldset className="settings-field" disabled={!s.settings.on}>
         <legend id={`${id}-mute`}>{m.mute}</legend>
-        <div role="radiogroup" aria-labelledby={`${id}-mute`} className="settings-choices">
+        <div role="radiogroup" aria-labelledby={`${id}-mute`} className="settings-choices segments">
           {MUTES.map((k) => (
             <label key={k} className={picked === k ? 'settings-choice checked' : 'settings-choice'}>
               <input type="radio" name={`${id}-mute`} value={k} checked={picked === k} onChange={() => b.mute(k)} />

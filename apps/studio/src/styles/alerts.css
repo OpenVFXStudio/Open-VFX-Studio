@@ -74,9 +74,6 @@
   margin-right: 0;
 }
 
-.notify-sound {
-  margin-top: 12px;
-}
 /* Windows shows none: said before the switches it makes useless. */
 .notify-off {
   display: flex;

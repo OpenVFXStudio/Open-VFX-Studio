@@ -4490,6 +4490,7 @@ label:has(> input[type='radio']:disabled) {
   cursor: default;
 }
 /* A few: segments joined in a row. */
+.settings-choices.segments,
 .gen-pills,
 .colour-tabs,
 .snd-targets,
@@ -4504,6 +4505,7 @@ label:has(> input[type='radio']:disabled) {
   overflow: hidden;
   border-radius: var(--r-card);
 }
+.segments > .settings-choice,
 .gen-pill,
 .colour-tabs > label,
 .snd-target,
@@ -4523,6 +4525,7 @@ label:has(> input[type='radio']:disabled) {
   font-size: var(--fs-small);
   white-space: nowrap;
 }
+.segments > .settings-choice:hover,
 .gen-pill:hover,
 .colour-tabs > label:hover,
 .snd-target:hover,
@@ -4531,6 +4534,9 @@ label:has(> input[type='radio']:disabled) {
 .dialog .addon-kinds > button:hover {
   background: var(--btn-bg-hi);
   color: var(--ink);
+}
+.settings-choices.segments {
+  flex-flow: row wrap;
 }
 /* Many: rows. */
 .settings-choice,
@@ -4545,6 +4551,7 @@ label:has(> input[type='radio']:disabled) {
   background: var(--raised-hi);
 }
 /* The chosen one of a set, whatever its shape. */
+.segments > .settings-choice.checked,
 .gen-pill.on,
 .colour-tabs > label.on,
 .snd-target.on,

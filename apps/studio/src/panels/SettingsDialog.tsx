@@ -37,9 +37,12 @@ export function Choices<T extends string>({
   options,
   onPick,
   waiting,
+  rows,
 }: {
   name: string
   label: string
+  /** Rows, for options that say more than their name; else segments joined in a row. */
+  rows?: boolean
   /** Undefined while the saved choice is being read (nothing shows as picked). */
   value: T | undefined
   options: { id: T; label: ReactNode }[]
@@ -50,7 +53,7 @@ export function Choices<T extends string>({
   return (
     <fieldset className="settings-field" disabled={waiting} aria-busy={waiting || undefined}>
       <legend id={`${name}-label`}>{label}</legend>
-      <div role="radiogroup" aria-labelledby={`${name}-label`} className="settings-choices">
+      <div role="radiogroup" aria-labelledby={`${name}-label`} className={rows ? 'settings-choices' : 'settings-choices segments'}>
         {options.map((o) => (
           <label key={o.id} className={value === o.id ? 'settings-choice checked' : 'settings-choice'}>
             <input type="radio" name={name} value={o.id} checked={value === o.id} onChange={() => onPick(o.id)} />
