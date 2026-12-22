@@ -39,7 +39,7 @@ function open(markers: Marker[]) {
   useStudio.setState({
     project: fx.project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id, playhead: 0, controlEdit: null, playing: false, lang: 'en',
     range: null, agentWork: { editing: [], stopped: null }, applyLocal: async (ops: Op[]) => void sent.push(ops),
-    holdLocal: (_id, make) => void (held = make(new Map([[seq.id, seq]]))),
+    holdLocal: (_id, make) => void (held = make(new Map([[seq.id, seq]]), held.length > 0)),
     sendHeld: async () => void (held.length && sent.push(held), (held = [])),
   })
   return render(<Host />)

@@ -1,7 +1,7 @@
 // The grade's arithmetic (grade.ts) against conformance/grade/tables.json, which the Rust twin checks too.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { curveAt, gradeAt, gradeTable, isLutPath, isTableNeutral, type GradeFields, type GradeValues } from '../src/grade.js'
+import { curveLevel, gradeAt, gradeTable, isLutPath, isTableNeutral, type GradeFields, type GradeValues } from '../src/grade.js'
 
 type Case = { name: string; color: GradeFields; frame: number; expect: { grade: GradeValues; table: number[][] } }
 const cases = JSON.parse(readFileSync(new URL('../../../conformance/grade/tables.json', import.meta.url), 'utf8')) as Case[]
@@ -23,9 +23,9 @@ describe('the grade', () => {
 
   it('a curve never goes past its points', () => {
     const p: [number, number][] = [[0, 0.1], [0.3, 0.1], [0.5, 0.8], [1, 0.9]]
-    for (const [x, y] of p) expect(curveAt(p, x)).toBeCloseTo(y, 12)
+    for (const [x, y] of p) expect(curveLevel(p, x)).toBeCloseTo(y, 12)
     for (let i = 0; i <= 500; i++) {
-      const v = curveAt(p, i / 500)
+      const v = curveLevel(p, i / 500)
       expect(v >= 0.1 && v <= 0.9).toBe(true)
     }
   })

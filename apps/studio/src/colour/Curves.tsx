@@ -1,8 +1,8 @@
 // The curves of a clip (pro editor, stage 4): one for every channel together and one for each. A press on the empty graph
 // makes a point and takes hold of it; Delete, a double-click, or a pull well off the graph takes one away. The curve drawn is
-// the one the render works out (grade.ts curveAt).
+// the one the render works out (grade.ts curveLevel).
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { CHANNELS, CURVE_POINTS_MAX, curveAt, type CurveKey, type CurvePoint } from '@ovs/project/grade'
+import { CHANNELS, CURVE_POINTS_MAX, curveLevel, type CurveKey, type CurvePoint } from '@ovs/project/grade'
 import { useT } from '../i18n'
 import { useColourClip } from './clip'
 import { addPoint, movePoint, STRAIGHT, storedCurve } from './edit'
@@ -18,7 +18,7 @@ const channelOf = (k: CurveKey): 'All' | (typeof CHANNELS)[number] => (k === 'cu
 
 function lineOf(p: readonly CurvePoint[]): string {
   let d = ''
-  for (let i = 0; i <= W; i++) d += `${i ? 'L' : 'M'}${i} ${(H - curveAt(p, i / W) * H).toFixed(2)}`
+  for (let i = 0; i <= W; i++) d += `${i ? 'L' : 'M'}${i} ${(H - curveLevel(p, i / W) * H).toFixed(2)}`
   return d
 }
 
@@ -119,7 +119,7 @@ export function ColourCurves() {
     let i = 0
     for (let n = 0; n + 1 < points.length; n++) if (points[n + 1]![0] - points[n]![0] > points[i + 1]![0] - points[i]![0]) i = n
     const x = (points[i]![0] + points[i + 1]![0]) / 2
-    const made = addPoint(points, x, curveAt(points, x))
+    const made = addPoint(points, x, curveLevel(points, x))
     if (!made) return
     setAt(made.at)
     save(made.points)

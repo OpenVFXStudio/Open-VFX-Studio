@@ -11,7 +11,6 @@ export function editNamed(text: string, m: Messages): string | null {
   const id = BY_TEXT.get(text)
   if (id === undefined) return null
   if (id === 'transition' || id === 'transitionOff' || id === 'fade') return m.cuts.edit[id]
-  if (id === 'transition' || id === 'transitionOff' || id === 'fade') return m.cuts.edit[id]
   if (id in m.words.edits) return m.words.edits[id as keyof Messages['words']['edits']]
   return id === 'closeGap' ? m.timeline.closeGap : id === 'keys' ? m.graph.edited : m.commands[id as Exclude<EditName, 'closeGap' | 'keys' | 'transition' | 'transitionOff' | 'fade' | keyof Messages['words']['edits']>]
 }
