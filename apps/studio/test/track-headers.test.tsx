@@ -279,12 +279,13 @@ describe('track headers', () => {
       </>,
     )
     fireEvent.click(within(menuOf('Track V2: v2')).getByRole('menuitem', { name: 'Delete track' }))
-    expect(await sent(1)).toEqual([{ op: 'removeTrack', sequence: seqId, track: 'v2' }])
+    expect(await sent(1)).toEqual([{ op: 'removeTrack', sequence: seqId, track: 'v2', items: {} }])
     fireEvent.click(within(menuOf('Track V1: v1')).getByRole('menuitem', { name: 'Delete track…' }))
     const ask = await screen.findByText(/The item on it is deleted too/)
     expect(posts).toHaveLength(1)
     fireEvent.click(within(ask.closest('.dialog') as HTMLElement).getByRole('button', { name: 'Delete track' }))
-    expect(await sent(2)).toEqual([{ op: 'removeTrack', sequence: seqId, track: 'v1' }])
+    // With the clips it had when asked: one that came meanwhile (an agent's) is not deleted unseen.
+    expect(await sent(2)).toEqual([{ op: 'removeTrack', sequence: seqId, track: 'v1', items: { c1: 1 } }])
   })
 
   it('Shift and the wheel over the headers change every row’s size, kept; the plain arrows go from header to header', async () => {
