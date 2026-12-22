@@ -1,0 +1,8 @@
+{
+  "done": { "title": "Connected to Hugging Face", "line": "Return to Open VFX Studio — you can close this tab." },
+  "failed": { "title": "Signing in did not finish", "line": "Return to Open VFX Studio to see why and try again." },
+  "refused": { "title": "This sign-in does not match", "line": "Return to Open VFX Studio and sign in again." },
+  "taken": { "title": "This sign-in was already used", "line": "Return to Open VFX Studio." },
+  "notFound": { "title": "Page not found", "line": "Return to Open VFX Studio." },
+  "with": "Signed in with Hugging Face"
+}
