@@ -89,6 +89,8 @@ pub struct AgentProblem {
     pub kind: &'static str,
     /// Why it was refused.
     pub reason: Option<Reason>,
+    /// The file that was refused.
+    pub path: Option<String>,
     pub agent: Maker,
     /// The maker's own page on installing it.
     pub install_url: &'static str,

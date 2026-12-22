@@ -14,6 +14,8 @@ export type AuthMethod = { id: string; name: string; description: string | null;
 export type AgentProblem = {
   kind: 'missing' | 'refused' | 'tooOld'
   reason?: 'unsigned' | 'wrongMaker' | 'cannotCheck' | 'notAProgram' | null
+  /** The file that was refused. */
+  path?: string | null
   agent: 'claude' | 'codex'
   installUrl: string
 }

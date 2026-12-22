@@ -155,6 +155,13 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     await waitFor(() => expect(calls.find((c) => c.url === '/api/agent-keys/anthropic')?.body).toEqual({ key: 'test-key' }))
   })
 
+  it('a refused program: the card says which file it was', async () => {
+    const path = 'C:\\Users\\me\\bin\\claude.cmd'
+    useStudio.setState({ chat: { status: status({ state: 'error', error: 'x', problem: { kind: 'refused', reason: 'notAProgram', path, agent: 'claude', installUrl: 'https://example.test/install' } }), entries: [] } })
+    render(<ChatPanel />)
+    expect(within(await screen.findByRole('region', { name: 'OVS did not start Claude Code' })).getByText(path)).toBeTruthy()
+  })
+
   it.each([
     ['missing', 'Not installed', 'Claude Code is not on this computer'],
     ['refused', 'Not started', 'OVS did not start Claude Code'],

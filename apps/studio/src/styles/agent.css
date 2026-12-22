@@ -485,6 +485,13 @@ div.agent-option-more {
 .sign-in > p {
   color: var(--ink-2);
 }
+/* The file OVS did not start: to read whole, and to copy. */
+.sign-in .refused-file {
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .sign-in .sign-in-wait {
   color: var(--tally);
 }

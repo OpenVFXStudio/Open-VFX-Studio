@@ -755,14 +755,15 @@ pub fn remove_old_adapters(home: &Path) -> bool {
 /// Whether a found problem is one the person can mend by installing (for the window).
 impl AgentProblem {
     pub fn new(maker: Maker, p: &Problem) -> AgentProblem {
-        let (kind, reason) = match p {
+        let (kind, refused) = match p {
             Problem::Missing => ("missing", None),
-            Problem::Refused { reason, .. } => ("refused", Some(*reason)),
+            Problem::Refused { reason, path } => ("refused", Some((*reason, path))),
             Problem::TooOld { .. } => ("tooOld", None),
         };
         AgentProblem {
             kind,
-            reason,
+            reason: refused.map(|r| r.0),
+            path: refused.map(|r| r.1.display().to_string()),
             agent: maker,
             install_url: maker.install_url(),
         }

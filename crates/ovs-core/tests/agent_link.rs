@@ -779,9 +779,11 @@ async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_s
             c.until(ChatState::Error).await;
             let s = c.core.get("/api/chat").await.json()["status"].clone();
             assert_eq!(s["error"], problem.sentence(maker));
+            // Which file it was: the person may not know of it.
+            let path = (kind == "refused").then_some("C:/x.exe");
             assert_eq!(
                 s["problem"],
-                json!({ "kind": kind, "reason": reason, "agent": maker.command(), "installUrl": maker.install_url() })
+                json!({ "kind": kind, "reason": reason, "path": path, "agent": maker.command(), "installUrl": maker.install_url() })
             );
             assert_eq!(c.agent.spawned(), 0);
         }

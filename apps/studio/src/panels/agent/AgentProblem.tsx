@@ -10,6 +10,7 @@ export function AgentProblem({ problem, agent }: { problem: Problem; agent: stri
     <section className="sign-in" aria-label={p.title(agent)}>
       <h2>{p.title(agent)}</h2>
       <p>{p.what}</p>
+      {problem.path && <p className="refused-file">{problem.path}</p>}
       {/* The desktop shell sends http(s) links to the system browser. */}
       <button type="button" className="primary wide" title={m.page} onClick={() => window.open(problem.installUrl, '_blank', 'noopener,noreferrer')}>
         {problem.kind === 'tooOld' ? m.update : m.install}
