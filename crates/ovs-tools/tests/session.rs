@@ -1024,6 +1024,46 @@ async fn render_tool_result_has_licences() {
     );
 }
 
+/// A part of the video, given in seconds: frames for the core, which puts the part's times into the file's name.
+#[tokio::test]
+async fn render_tool_renders_a_part() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    for part in [
+        json!({"startSec": 1.5, "endSec": 4}),
+        json!({"endSec": 2}),
+        json!({}),
+    ] {
+        let mut a = json!({"preset": "youtube", "outFile": "C:/out/a.mp4"});
+        a.as_object_mut()
+            .unwrap()
+            .extend(part.as_object().unwrap().clone());
+        let r = s.call(&core, "render", args(a)).await;
+        assert_ne!(r.is_error, Some(true), "{r:?}");
+    }
+    let sent: Vec<Value> = core
+        .sent()
+        .into_iter()
+        .filter(|(m, p, _)| m == "POST" && p == "/api/render")
+        .map(|(_, _, b)| b.unwrap())
+        .collect();
+    let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4"});
+    let with = |range: Value| {
+        let mut v = plain.clone();
+        v["range"] = range;
+        v["namePart"] = json!(true);
+        v
+    };
+    assert_eq!(
+        sent,
+        [
+            with(json!({"in": 45, "out": 120})),
+            with(json!({"in": 0, "out": 60})),
+            plain.clone(),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn render_tool_never_blocks_on_the_notes() {
     let core = FakeCore::default();

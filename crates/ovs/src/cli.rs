@@ -147,12 +147,18 @@ pub enum Cmd {
         /// render preset
         #[arg(long, default_value = "youtube")]
         preset: String,
-        /// output file (relative to the project)
-        #[arg(short = 'o', long = "out", default_value = "out.mp4")]
-        out: String,
+        /// output file (relative to the project) [default: out.mp4, or out-part-<from>-<to>.mp4 for a part]
+        #[arg(short = 'o', long = "out")]
+        out: Option<String>,
         /// sequence id
         #[arg(long)]
         sequence: Option<String>,
+        /// render only from this second of the video (to its end without --end)
+        #[arg(long, value_name = "SEC")]
+        start: Option<f64>,
+        /// render only up to this second of the video
+        #[arg(long, value_name = "SEC")]
+        end: Option<f64>,
     },
     /// export the sequence as an OpenTimelineIO file (renders scenes first; never overwrites)
     #[command(name = "export-otio")]
@@ -744,11 +750,25 @@ pub async fn run(cli: Cli) -> R<()> {
             preset,
             out,
             sequence,
+            start,
+            end,
         } => {
             let c = need_core().await?;
+            let named = out.is_some();
+            let out = out.unwrap_or_else(|| "out.mp4".into());
             let mut body = json!({"preset": preset, "outFile": out});
             if let Some(s) = sequence.filter(|s| !s.is_empty()) {
                 body["sequence"] = Value::String(s);
+            }
+            if start.is_some() || end.is_some() {
+                let p = c.request("GET", "/api/project", None).await?;
+                let fps = p["project"]["fps"].as_f64().unwrap_or(30.0);
+                let frame = |s: f64| (s * fps).round() as i64;
+                body["range"] = json!({"in": frame(start.unwrap_or(0.0))});
+                if let Some(e) = end {
+                    body["range"]["out"] = json!(frame(e));
+                }
+                body["namePart"] = json!(!named);
             }
             let job = c.request("POST", "/api/render", Some(&body)).await?;
             print(&format!(

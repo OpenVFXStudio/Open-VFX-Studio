@@ -16,8 +16,8 @@ use ovs_render::scene::{
 };
 use ovs_render::{
     GraphOptions, PreflightError, Progress, Range, RenderError, RenderOutput, RenderStage,
-    TimelineRenderReq, build_graph, chunk_ranges, parse_loudness, preset, render_timeline,
-    resolve_timeline,
+    TimelineRenderReq, build_graph, chunk_ranges, parse_loudness, part_file, preset,
+    render_timeline, resolve_timeline,
 };
 use serde_json::Map;
 use std::collections::HashSet;
@@ -245,6 +245,7 @@ fn req(
             cancel: CancellationToken::new(),
             progress: tx,
             runtime_js: ovs_render::scene::scene_runtime_path(),
+            range: None,
         },
         rx,
     )
@@ -641,6 +642,222 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
         items,
     });
     scene
+}
+
+/// 120 grey pictures (30 fps, 320×180) as two joined H.264 parts, frame N with the level 2 N, the second part tagged
+/// with another colour matrix: what a file joined from separately encoded parts can look like (OVS's own renders did).
+async fn retagged(dir: &Path) -> PathBuf {
+    let enc = ovs_media::detect_encoders().await.unwrap().h264;
+    let mut both = Vec::new();
+    for (first, tag) in [(0, "2"), (60, "6")] {
+        let part = dir.join(format!("{first}.h264"));
+        let ramp = format!("color=black:s=320x180:r=30,format=gray,geq=lum='(N+{first})*2'");
+        let tags = format!(
+            "h264_metadata=colour_primaries={tag}:transfer_characteristics={tag}:matrix_coefficients={tag}"
+        );
+        ffmpeg_make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                &ramp,
+                "-frames:v",
+                "60",
+                "-c:v",
+                &enc,
+                "-bf",
+                "0",
+                "-b:v",
+                "2M",
+                "-pix_fmt",
+                "yuv420p",
+                "-bsf:v",
+                &tags,
+            ],
+            &part,
+        )
+        .await;
+        both.extend(std::fs::read(&part).unwrap());
+    }
+    let joined = dir.join("joined.h264");
+    std::fs::write(&joined, both).unwrap();
+    let out = dir.join("retagged 이음.mp4");
+    ffmpeg_make(
+        &[
+            "-framerate",
+            "30",
+            "-i",
+            joined.to_str().unwrap(),
+            "-c",
+            "copy",
+            // Every frame's time said here: raw H.264 has none, and what is guessed differs by encoder.
+            "-bsf:v",
+            "setts=ts=N/(30*TB):duration=1/(30*TB)",
+        ],
+        &out,
+    )
+    .await;
+    out
+}
+
+/// A scene whose picture is a grey square in the middle, its level 2 N on frame N.
+const RAMP_SCENE: &str = r#"<!doctype html>
+<html><body style="margin:0;background:transparent">
+<div id="box" style="position:absolute;left:40%;top:40%;width:20%;height:20%"></div>
+<script>
+  window.__ovs = {
+    ready: Promise.resolve(),
+    durationInFrames: 120,
+    seek: async (f) => { document.getElementById('box').style.background = `rgb(${f * 2},${f * 2},${f * 2})` },
+    setProps: async () => {},
+  }
+</script>
+</body></html>
+"#;
+
+/// Found on an IRL Tonight Short: the colour tag of the clip under its captions scene changes part-way, ffmpeg rebuilt
+/// the whole filter graph there, and the scene ran ahead and then ran out. The render said done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_whose_colour_tag_changes_part_way_keeps_every_layer_in_time() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    let joined = retagged(b.root()).await;
+    let mut a = asset("joined", joined.to_str().unwrap(), AssetKind::Video, 120);
+    (a.width, a.height) = (Some(320.0), Some(180.0));
+    b.state.project.assets.insert("joined".into(), a);
+    let scene = b.project_dir.join("scenes").join("ramp.html");
+    std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    std::fs::write(&scene, RAMP_SCENE).unwrap();
+    let above = Item::Scene(SceneItem {
+        id: "above".into(),
+        start: 0,
+        version: 1,
+        src: "scenes/ramp.html".into(),
+        r#in: 0,
+        duration: 120,
+        props: Map::new(),
+        transform: DEFAULT_TRANSFORM,
+    });
+    b.seq_mut().tracks = vec![
+        video_track("v1", vec![clip("under", 0, "joined", 120)]),
+        video_track("v2", vec![above]),
+    ];
+    let r = render(&b, &b.root().join("out.mp4"), 60.0).await.unwrap();
+
+    for (layer, at) in [("above", "crop=8:8"), ("under", "crop=8:8:8:8")] {
+        let raw = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+            .args(["-v", "error", "-i"])
+            .arg(&r.out_file)
+            .args([
+                "-vf",
+                &format!("{at},scale=1:1"),
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(raw.len(), 120);
+        let shown: Vec<i64> = raw
+            .iter()
+            .map(|&g| (g as f64 / 2.0).round() as i64)
+            .collect();
+        assert!(
+            shown
+                .iter()
+                .enumerate()
+                .all(|(n, s)| (n as i64 - s).abs() <= 3),
+            "each frame of the layer {layer}, as shown: {shown:?}"
+        );
+    }
+}
+
+/// The same for sound cannot be kept whole by ffmpeg: the render says so instead of giving a file with its sound in
+/// the wrong places.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_whose_sound_changes_format_part_way_fails_the_render() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    let mut joined = Vec::new();
+    for ch in ["1", "2"] {
+        let part = b.root().join(format!("{ch}.aac"));
+        ffmpeg_make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:r=48000:d=2",
+                "-ac",
+                ch,
+                "-c:a",
+                "aac",
+                "-f",
+                "adts",
+            ],
+            &part,
+        )
+        .await;
+        joined.extend(std::fs::read(&part).unwrap());
+    }
+    let raw = b.root().join("joined.aac");
+    std::fs::write(&raw, joined).unwrap();
+    let src = b.root().join("mono then stereo.mka");
+    ffmpeg_make(&["-i", raw.to_str().unwrap(), "-c", "copy"], &src).await;
+    let toned = TempDir::new();
+    let beep = tone(&toned, "beep.wav", 880, 4).await;
+    for (id, file) in [("joined", src.to_str().unwrap()), ("beep", &beep)] {
+        b.state
+            .project
+            .assets
+            .insert(id.into(), asset(id, file, AssetKind::Audio, 120));
+    }
+    b.seq_mut().tracks = vec![
+        audio_track("a1", vec![clip("under", 0, "joined", 115)]),
+        audio_track("a2", vec![clip("late", 90, "beep", 25)]),
+    ];
+    let e = render(&b, &b.root().join("out.mp4"), 60.0)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("changes its format part-way"), "{e}");
+}
+
+/// A cached scene file with frames missing (the disk filled up, an ffmpeg that lost one) is drawn again, never shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_scene_with_frames_missing_is_drawn_again() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    add_scenes(&mut b, &[0]);
+    let out_file = b.root().join("out.mp4");
+    assert_eq!(render(&b, &out_file, 60.0).await.unwrap().scenes_drawn, 1);
+    let cached: Vec<PathBuf> = std::fs::read_dir(b.project_dir.join("cache").join("scenes"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "mov"))
+        .collect();
+    assert_eq!(cached.len(), 1);
+    let short = b.root().join("short.mov");
+    ffmpeg_make(
+        &[
+            "-i",
+            cached[0].to_str().unwrap(),
+            "-c",
+            "copy",
+            "-frames:v",
+            "20",
+        ],
+        &short,
+    )
+    .await;
+    std::fs::copy(&short, &cached[0]).unwrap();
+    let r = render(&b, &out_file, 60.0).await.unwrap();
+    assert_eq!((r.scenes_drawn, r.scenes_cached), (1, 0));
+    assert_eq!(ovs_media::frame_count(&cached[0]).await.unwrap(), 30);
 }
 
 /// One HTML scene: drawn, then taken from the cache with no browser launched, then drawn again once its file changes.
@@ -3548,6 +3765,7 @@ async fn render_effects(
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
     })
     .await;
     let mut seen = vec![];
@@ -3935,4 +4153,292 @@ async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
             assert_eq!(got, want, "{fps} fps, range {range:?}\n{}", g.filter);
         }
     }
+}
+
+/// Renders frames `range` of `b`'s video (`render_timeline` with a range).
+async fn render_part(
+    b: &Built,
+    out_file: &Path,
+    chunk_sec: f64,
+    (start, end): (i64, i64),
+) -> Result<RenderOutput, RenderError> {
+    let _permit = RENDERS.acquire().await.unwrap();
+    let (mut r, rx) = req(b, out_file, chunk_sec);
+    drop(rx);
+    r.range = Some(Range { start, end });
+    render_timeline(r).await
+}
+
+/// A scene whose frame N is N in binary, as [`coded_source`]: six bands down its left quarter, from a quarter of the
+/// height to three quarters.
+const CODED_SCENE: &str = r#"<!doctype html>
+<html><body style="margin:0;background:transparent">
+<script>
+  const bands = [0, 1, 2, 3, 4, 5].map((b) => {
+    const d = document.createElement('div')
+    d.style.cssText = `position:absolute;left:0;width:20%;top:${25 + (b * 50) / 6}%;height:${50 / 6}%`
+    document.body.append(d)
+    return d
+  })
+  window.__ovs = {
+    ready: Promise.resolve(),
+    durationInFrames: 128,
+    seek: async (f) => bands.forEach((d, b) => { d.style.background = f & (1 << b) ? '#ebebeb' : '#282828' }),
+    setProps: async () => {},
+  }
+</script>
+</body></html>
+"#;
+
+/// A part of a video shows, frame for frame, what the whole shows there, from its first frame to its last: a clip and
+/// a scene that both began before it, a caption that ends inside it and one that begins on its last frame, and sound.
+/// 64 frames in chunks of one second, so it is joined from three.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let src = coded_source_at(&tmp, "원본 coded.mkv", 128, "30").await;
+    // Bursts at 1.0 s and 2.5 s of the source.
+    let two = "if(between(t,1,1.01)+between(t,2.5,2.51),0.9*sin(2*PI*1000*t),0)";
+    let click = sound_source(&tmp, "딸깍 click.wav", two, 3, false).await;
+    let (from, to) = (37, 101);
+    let mut b = sound_built(tmp, vec![sound_asset("c", &click, 3)], vec![]);
+    b.state
+        .project
+        .assets
+        .insert("src".into(), asset("src", &src, AssetKind::Video, 128));
+    let scene = b.project_dir.join("scenes").join("coded.html");
+    std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    std::fs::write(&scene, CODED_SCENE).unwrap();
+    let Item::Clip(mut under) = clip("under", 10, "src", 125) else {
+        unreachable!()
+    };
+    under.r#in = 5;
+    let above = Item::Scene(SceneItem {
+        id: "above".into(),
+        start: 20,
+        version: 1,
+        src: "scenes/coded.html".into(),
+        r#in: 3,
+        duration: 100,
+        props: Map::new(),
+        transform: DEFAULT_TRANSFORM,
+    });
+    let caption = |id: &str, start: i64, duration: i64| {
+        Item::Caption(CaptionItem {
+            id: id.into(),
+            start,
+            version: 1,
+            duration,
+            text: "안녕하세요".into(),
+            style: "default".into(),
+        })
+    };
+    let mut captions = video_track("cap", vec![caption("k1", 30, 60), caption("k2", 100, 20)]);
+    captions.kind = TrackKind::Caption;
+    // The sound begins at frame 30: its bursts are at 2.0 s and 3.5 s of the video, the second one after the part.
+    b.seq_mut().tracks = vec![
+        video_track("v1", vec![Item::Clip(half(under))]),
+        video_track("v2", vec![above]),
+        audio_track("a1", vec![clip("sound", 30, "c", 90)]),
+        captions,
+    ];
+    let out = b.root().join("part.mp4");
+    let r = render_part(&b, &out, 1.0, (from, to)).await.unwrap();
+    assert_eq!(r.chunks, 3);
+
+    let raw = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args(["-vf", "scale=320:180", "-f", "rawvideo", "-pix_fmt", "gray"])
+        .arg("-")
+        .output()
+        .unwrap()
+        .stdout;
+    let frames: Vec<&[u8]> = raw.chunks(320 * 180).collect();
+    assert_eq!(frames.len() as i64, to - from);
+    let code = |x: (usize, usize)| -> Vec<i64> {
+        frames
+            .iter()
+            .map(|f| coded(f, x, (45, 135)).unwrap_or(-1))
+            .collect()
+    };
+    let want = |first: i64| -> Vec<i64> { (from..to).map(|t| (t - first) % 64).collect() };
+    assert_eq!(code((120, 200)), want(5), "the clip's frames");
+    assert_eq!(code((8, 56)), want(17), "the scene's frames");
+    let shown: Vec<bool> = frames
+        .iter()
+        .map(|f| f[140 * 320..].iter().filter(|&&p| p > 200).count() > 20)
+        .collect();
+    let captioned: Vec<bool> = (from..to).map(|t| !(90..100).contains(&t)).collect();
+    assert_eq!(shown, captioned, "the captions");
+
+    // The sound: the burst of 2.0 s where the part shows that time, nothing of the one after it, and its length.
+    let joined = b.render_dir().join("audio-joined.wav");
+    let wav = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&joined)
+        .args(["-ac", "1", "-ar", "48000", "-f", "f32le", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let s: Vec<f32> = wav
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    let len = (to - from) as f64 / 30.0;
+    assert!(
+        (s.len() as f64 / 48000.0 - len).abs() < 0.001,
+        "{}",
+        s.len()
+    );
+    let (first, last, _) = burst_in(&s, (0.0, len));
+    let at = 2.0 - from as f64 / 30.0;
+    assert!((first - at).abs() < 0.002, "{first}, not {at}");
+    assert!((last - at - 0.01).abs() < 0.002, "{last}: only one burst");
+    let p = ovs_media::probe(&out).await.unwrap();
+    assert!((p.duration_sec - len).abs() < 0.05, "{}", p.duration_sec);
+}
+
+/// A part and the whole keep their own finished chunks, also when both are rendered to one file name, and a part takes
+/// a scene the whole render drew from the cache.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_range_and_the_whole_keep_their_own_chunks() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    add_scenes(&mut b, &[30]);
+    let out = b.root().join("out.mp4");
+    let whole = render(&b, &out, 2.0).await.unwrap();
+    assert_eq!((whole.chunks, whole.resumed), (3, 0));
+    assert_eq!(whole.scenes_drawn, 1);
+    // Up to the middle of the scene.
+    let part = render_part(&b, &out, 1.0, (15, 45)).await.unwrap();
+    assert_eq!((part.chunks, part.resumed), (1, 0));
+    assert_eq!((part.scenes_drawn, part.scenes_cached), (0, 1));
+    assert!(!part.browser_launched);
+    let again = render(&b, &out, 2.0).await.unwrap();
+    assert_eq!((again.chunks, again.resumed), (3, 3));
+    let again = render_part(&b, &out, 1.0, (15, 45)).await.unwrap();
+    assert_eq!((again.chunks, again.resumed), (1, 1));
+    // The whole length as a range is the whole.
+    let all = render_part(&b, &out, 2.0, (0, 150)).await.unwrap();
+    assert_eq!((all.chunks, all.resumed), (3, 3));
+}
+
+/// A part draws only as much of a scene as it shows, when the cache does not hold the whole scene.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_range_draws_a_scene_only_as_far_as_it_shows() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    add_scenes(&mut b, &[0]);
+    let out = b.root().join("out.mp4");
+    let r = render_part(&b, &out, 1.0, (4, 9)).await.unwrap();
+    assert_eq!(r.scenes_drawn, 1);
+    let scenes = b.project_dir.join("cache").join("scenes");
+    let mov: Vec<PathBuf> = std::fs::read_dir(scenes)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mov"))
+        .collect();
+    assert_eq!(mov.len(), 1);
+    assert_eq!(ovs_media::frame_count(&mov[0]).await.unwrap(), 9);
+}
+
+/// A range past the end stops at the end; one that holds nothing of the video is refused; and only what the part uses
+/// has to be there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_range_is_checked_against_the_video() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 1,
+        ..Default::default()
+    });
+    let r = render_part(&b, &b.root().join("end.mp4"), 1.0, (140, 900))
+        .await
+        .unwrap();
+    assert!((duration(&r.out_file).await - 10.0 / 30.0).abs() < 0.05);
+    for bad in [(150, 160), (20, 20), (30, 20), (-5, 20)] {
+        let e = render_part(&b, &b.root().join("bad.mp4"), 1.0, bad)
+            .await
+            .unwrap_err();
+        assert!(matches!(e, RenderError::BadRequest(_)), "{bad:?}: {e:?}");
+    }
+    b.state.project.assets.insert(
+        "gone".into(),
+        asset("gone", "media/gone.mp4", AssetKind::Video, 30),
+    );
+    b.seq_mut().tracks[0].items.push(clip("g", 150, "gone", 30));
+    let ok = render_part(&b, &b.root().join("before.mp4"), 1.0, (140, 150)).await;
+    assert!(ok.is_ok(), "{ok:?}");
+    let e = render_part(&b, &b.root().join("with.mp4"), 1.0, (140, 151)).await;
+    assert!(matches!(e, Err(RenderError::Preflight { .. })), "{e:?}");
+}
+
+/// A part of a clip with page effects reads its span from inside the one the whole render drew.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_range_reads_the_effect_spans_of_the_whole() {
+    prerequisites().await;
+    effect_prerequisites();
+    let tmp = TempDir::new();
+    let video = level_video(&tmp).await;
+    let (project_dir, state, seq_id) = vignette_project(&tmp, &video);
+    let whole = tmp.0.join("whole.mp4");
+    let (r, _) = render_effects(&project_dir, &state, &seq_id, &whole, 1.0).await;
+    r.unwrap();
+    let b = Built {
+        tmp: TempDir(tmp.0.join("unused")),
+        project_dir,
+        state,
+        seq_id,
+    };
+    let part = tmp.0.join("part.mp4");
+    let o = render_part_high(&b, &part, (10, 40)).await;
+    assert_eq!((o.effects_drawn, o.effects_cached), (0, 1), "{o:?}");
+    let (w, p) = (grey_frames(&whole).await, grey_frames(&part).await);
+    assert_eq!(p.len(), 30);
+    for (k, f) in p.iter().enumerate() {
+        let off = |n: usize| -> f64 {
+            let d = f.iter().zip(&w[n]).map(|(a, b)| a.abs_diff(*b) as f64);
+            d.sum::<f64>() / f.len() as f64
+        };
+        assert!(off(10 + k) < 1.0, "frame {k}: {}", off(10 + k));
+    }
+}
+
+/// As [`render_effects`] renders (180 lines, high quality), for frames `range`.
+async fn render_part_high(b: &Built, out: &Path, (start, end): (i64, i64)) -> RenderOutput {
+    let _permit = RENDERS.acquire().await.unwrap();
+    let (mut r, rx) = req(b, out, 1.0);
+    drop(rx);
+    r.preset = ovs_render::sized(
+        preset("preview").unwrap(),
+        Some(180),
+        320,
+        180,
+        ovs_render::Quality::High,
+    );
+    r.range = Some(Range { start, end });
+    render_timeline(r).await.unwrap()
+}
+
+#[test]
+fn the_name_of_a_part_says_which_part() {
+    let name = |file: &str, a: i64, b: i64| {
+        part_file(Path::new(file), Range { start: a, end: b }, 30.0)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    assert_eq!(name("C:/v/a.b.mp4", 0, 45), "C:/v/a.b-part-0s-1.5s.mp4");
+    assert_eq!(
+        name("final.mp4", 1801, 2400),
+        "final-part-1m00.03s-1m20s.mp4"
+    );
+    assert_eq!(name("내 영상", 0, 108_300), "내 영상-part-0s-1h00m10s");
+    // A name that says it already stays.
+    assert_eq!(name("a-part-0s-1.5s.mp4", 0, 45), "a-part-0s-1.5s.mp4");
 }

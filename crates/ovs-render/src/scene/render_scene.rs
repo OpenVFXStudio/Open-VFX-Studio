@@ -245,7 +245,7 @@ pub struct PreparedScene {
 impl PreparedScene {
     /// Whether the cache already holds this render (rendering it is then only a file lookup).
     pub async fn is_cached(&self) -> bool {
-        cache_holds(&self.req.project_dir, &self.cached_file).await
+        cache_holds(&self.req.project_dir, &self.cached_file, self.plan.count).await
     }
 
     /// Called with 0..1 after each frame.
@@ -330,7 +330,7 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
         // Someone else may be rendering the same file: wait for them, then use theirs (or render ourselves if theirs
         // failed or was cancelled).
         let _guard = cancellable(cancel.as_ref(), lock.lock()).await?;
-        if cache_holds(&req.project_dir, &cached_file).await {
+        if cache_holds(&req.project_dir, &cached_file, plan.count).await {
             let out = deliver(&cached_file, req.out_file.as_deref()).await?;
             return Ok(SceneRenderOutput {
                 out_file: out,
@@ -394,10 +394,12 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
             meta["alpha"] = json!(false);
         }
         let files = std::mem::take(&mut *loads.lock().expect("scene loads"));
-        let project = req.project_dir.clone();
-        meta["loads"] = tokio::task::spawn_blocking(move || stamp_loads(&project, &files))
-            .await
-            .map_err(std::io::Error::other)?;
+        let (project, cached) = (req.project_dir.clone(), cached_file.clone());
+        (meta["loads"], meta["whole"]) = tokio::task::spawn_blocking(move || {
+            (stamp_loads(&project, &files), json!(file_stamp(&cached)))
+        })
+        .await
+        .map_err(std::io::Error::other)?;
         tokio::fs::write(dir.join(format!("{key}.json")), meta.to_string()).await?;
         let out = deliver(&cached_file, req.out_file.as_deref()).await?;
         Ok(SceneRenderOutput {
@@ -450,27 +452,45 @@ fn stamp_loads(project: &Path, files: &BTreeSet<PathBuf>) -> Value {
     Value::Array(list)
 }
 
-/// Whether the cache holds this render: its file is there and no project file it loaded (as `<key>.json` notes) has
-/// changed on disk since. A note without `loads` (written before they were noted) trusts the file.
-async fn cache_holds(project: &Path, cached_file: &Path) -> bool {
+/// Whether the cache holds this render: its file is there with all `count` frames, and no project file it loaded (as
+/// `<key>.json` notes) has changed on disk since. The note's `whole` is the stamp of the file whose frames were counted
+/// when it was made; any other file has them counted here. A note without `loads` (written before they were noted)
+/// trusts the project files.
+async fn cache_holds(project: &Path, cached_file: &Path, count: u32) -> bool {
     let (project, cached) = (project.to_path_buf(), cached_file.to_path_buf());
-    tokio::task::spawn_blocking(move || {
-        if !cached.is_file() {
-            return false;
-        }
+    // Whether it holds, and whether its frames were counted.
+    let (holds, counted) = tokio::task::spawn_blocking(move || {
+        let Some(stamp) = file_stamp(&cached) else {
+            return (false, false);
+        };
         let meta = std::fs::read_to_string(cached.with_extension("json"))
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let counted = meta.as_ref().is_some_and(|m| m["whole"] == json!(stamp));
         let Some(loads) = meta.as_ref().and_then(|m| m["loads"].as_array()) else {
-            return true;
+            return (true, counted);
         };
-        loads.iter().all(|l| match (l[0].as_str(), l[1].as_str()) {
+        let same = loads.iter().all(|l| match (l[0].as_str(), l[1].as_str()) {
             (Some(rel), Some(stamp)) => file_stamp(&project.join(rel)).as_deref() == Some(stamp),
             _ => false,
-        })
+        });
+        (same, counted)
     })
     .await
-    .unwrap_or(false)
+    .unwrap_or_default();
+    holds && (counted || whole(cached_file, count).await.is_ok())
+}
+
+/// An error unless the scene's file has all `count` frames: ffmpeg skips a picture it cannot read and still calls the
+/// encode a success, and the scene would run ahead of the timeline and end early.
+async fn whole(file: &Path, count: u32) -> Result<(), RenderError> {
+    let has = ovs_media::frame_count(file).await?;
+    if has == u64::from(count) {
+        return Ok(());
+    }
+    Err(RenderError::Ffmpeg(format!(
+        "the scene's file has {has} of its {count} frames"
+    )))
 }
 
 async fn deliver(cached: &Path, out_file: Option<&Path>) -> Result<PathBuf, RenderError> {
@@ -1027,7 +1047,7 @@ async fn encode(
         )));
     }
     drop(guard);
-    Ok(())
+    whole(&tmp, plan.count).await
 }
 
 fn tail_chars(s: &str) -> String {

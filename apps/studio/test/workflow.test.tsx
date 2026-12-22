@@ -223,7 +223,7 @@ describe('project bar in the desktop app', () => {
     await waitFor(() => expect((within(dialog).getByLabelText('Save to') as HTMLInputElement).value).toBe('C:/out/Fx.mp4'))
     expect(pick).toHaveBeenCalledWith({ kind: 'renderTo', defaultPath: 'C:/work/Fx/Fx.mp4', lang: 'en' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Render' }))
-    await waitFor(() => expect(posts('/api/render')[0]?.body).toEqual({ outFile: 'C:/out/Fx.mp4', quality: 'standard' }))
+    await waitFor(() => expect(posts('/api/render')[0]?.body).toEqual({ outFile: 'C:/out/Fx.mp4', size: 1080, quality: 'standard' }))
     await waitFor(() => expect(useStudio.getState().tab).toBe('jobs'))
   })
 

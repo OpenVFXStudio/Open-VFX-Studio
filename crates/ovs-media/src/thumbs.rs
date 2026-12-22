@@ -177,7 +177,9 @@ pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()>
                     .map(os),
                 );
                 args.push(tmp.into_os_string());
-                run(ffmpeg, &args, RunOpts::default()).await.map(|_| ())
+                run(ffmpeg, &args, RunOpts::default())
+                    .await
+                    .map(|r| r.stderr)
             })
         };
         // After one failed GPU sheet the rest go straight to the CPU.

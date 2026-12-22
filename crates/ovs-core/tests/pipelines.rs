@@ -401,6 +401,8 @@ async fn cancel_kills_a_stuck_pipeline_and_the_lane_frees() {
         "{took:?}"
     );
     assert_eq!(b.got("cancel").len(), 1);
+    let left = |id: &str| b.proj.join("generated").join(id).exists();
+    assert!(!left(&id), "a cancelled run leaves its folder");
     // The next run starts a fresh engine and works.
     let readies_before = b.engine_spawns();
     let job = b
@@ -431,6 +433,7 @@ async fn cancel_kills_a_stuck_pipeline_and_the_lane_frees() {
     assert_eq!(j["state"], "cancelled", "{j}");
     assert!(started.elapsed() < Duration::from_secs(4));
     assert_eq!(b.got("cancel").len(), 2);
+    assert!(!left(&id), "a cancelled run leaves its folder");
     assert!(b.got("answer").is_empty());
     let job = b
         .started(json!({"code": CODE, "models": ["fam-test"], "actor": human()}))

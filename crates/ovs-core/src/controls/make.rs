@@ -18,7 +18,7 @@ use crate::models::Models;
 use crate::models::install::{engine_spec_with, gpu_step, python_for, run_step};
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
-use crate::vfx::{Found, find_clip};
+use crate::vfx::{Found, find_clip, unless_cancelled};
 
 /// The file the engine writes a map to.
 const MAP_FILE: &str = "control.png";
@@ -253,21 +253,24 @@ async fn grab_reference(
 ) -> Result<Asset, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let file = out.join("reference.png");
-    crate::vfx::ffmpeg(&[
-        "-ss".into(),
-        format!("{src_sec:.6}").into(),
-        "-i".into(),
-        f.src_path.clone().into_os_string(),
-        "-frames:v".into(),
-        "1".into(),
-        file.clone().into_os_string(),
-    ])
-    .await?;
-    if !file.is_file() {
-        return Err(JobError::failed(format!(
-            "no frame at {src_sec:.2} s of the clip's source"
-        )));
-    }
+    crate::vfx::ffmpeg(
+        &[
+            "-ss".into(),
+            format!("{src_sec:.6}").into(),
+            "-i".into(),
+            f.src_path.clone().into_os_string(),
+            "-frames:v".into(),
+            "1".into(),
+        ],
+        &file,
+    )
+    .await
+    .map_err(|e| {
+        JobError::failed(format!(
+            "no frame at {src_sec:.2} s of the clip's source ({})",
+            e.message().unwrap_or_default()
+        ))
+    })?;
     let (dir, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
     let mut a = crate::import::probe_asset(&dir, state.project.fps, &file.to_string_lossy())
         .await
@@ -387,8 +390,13 @@ fn reference_job(
                     json!({ "asset": f.clip.asset, "grabbed": false })
                 } else {
                     let rel = format!("generated/{}", ctx.id());
-                    let a = grab_reference(&svc2, &f, src, at_sec, &f.dir.join(&rel)).await?;
+                    let grab = f.dir.join(&rel);
+                    let mut work =
+                        ovs_media::TempDir::at(grab.clone()).map_err(JobError::failed)?;
+                    let a = unless_cancelled(&ctx, grab_reference(&svc2, &f, src, at_sec, &grab))
+                        .await?;
                     add_assets(&svc2, &[&a], &actor, run_id.as_deref(), "Reference picture")?;
+                    work.keep();
                     json!({ "asset": a.id, "grabbed": true, "path": a.path })
                 };
                 if make {
@@ -532,11 +540,13 @@ pub fn make(
             let (dir, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
             let rel = format!("generated/{}", ctx.id());
             let out = dir.join(&rel);
+            let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
             let (reference, image, grabbed) = match from {
                 Origin::Picture(id, path) => (id, path, None),
                 Origin::Frame(f, src) => {
                     ctx.log("Taking the clip's frame…".to_string());
-                    let a = grab_reference(&svc, &f, src, at_sec, &out).await?;
+                    let a =
+                        unless_cancelled(&ctx, grab_reference(&svc, &f, src, at_sec, &out)).await?;
                     let path = crate::import::resolve(&dir, &a.path);
                     (a.id.clone(), path, Some(a))
                 }
@@ -566,6 +576,7 @@ pub fn make(
             let mut adds: Vec<&Asset> = grabbed.iter().collect();
             adds.push(&a);
             add_assets(&svc, &adds, &actor, run_id.as_deref(), "Control map")?;
+            work.keep();
             let grabbed = adds.len() > 1;
             Ok(json!({ "asset": a.id, "reference": reference, "grabbed": grabbed, "kind": kind, "path": a.path }))
         })
@@ -746,18 +757,11 @@ pub fn edit(
             let _slot = slot;
             let rel = format!("generated/{}", ctx.id());
             let out = dir.join(&rel);
-            let r = run_engine(&m, &ctx, recipe.as_ref(), inputs, &out).await;
-            let r = match r {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(&out);
-                    return Err(e);
-                }
-            };
+            let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
+            let r = run_engine(&m, &ctx, recipe.as_ref(), inputs, &out).await?;
             // Applied only over the map the edit started from: an undo or another change since then wins.
             let now = control_map(&svc, &id).ok();
             if now.is_none_or(|(a, _)| a.path != asset.path || a.meta != asset.meta) {
-                let _ = std::fs::remove_dir_all(&out);
                 return Err(JobError::failed(format!(
                     "{id} changed while it was being made again (an undo or another edit), so this result was not \
                      applied. Edit it again."
@@ -773,6 +777,7 @@ pub fn edit(
             let run = svc.open_run(run_id.as_deref());
             svc.apply(&ops, &actor, run.as_deref(), Some(label), None)
                 .map_err(|e| JobError::failed(e.message))?;
+            work.keep();
             Ok(json!({ "asset": id, "path": path }))
         })
         .about(subject),

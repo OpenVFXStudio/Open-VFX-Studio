@@ -1,7 +1,9 @@
+use crate::stall::{STALL_LIMIT, stalled};
 use crate::{CancellationToken, MediaError, Result};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
@@ -14,6 +16,9 @@ pub struct RunOpts {
     pub on_progress: Option<ProgressFn>,
     pub duration_sec: Option<f64>,
     pub cancel: Option<CancellationToken>,
+    /// How long it may do nothing (no CPU use, its output not growing) before it is ended with
+    /// [`MediaError::Stalled`]; default [`STALL_LIMIT`].
+    pub stall_limit: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -133,8 +138,32 @@ fn progress_frac(line: &str, duration: f64) -> Option<f64> {
     Some((n as f64 / 1e6 / duration).clamp(0.0, 1.0))
 }
 
+/// Input options for a source read through filters: the filters stay as they were built when the source's pictures
+/// change part-way (another colour tag, another size: they are converted to the first ones). Otherwise ffmpeg builds
+/// the whole graph again there, and what its filters held or counted, for every input, is lost: a layer jumps in time,
+/// a thumbnail sheet or a reversed piece loses the frames before the change. A file joined from parts can do this.
+pub const KEEP_FILTERS: [&str; 2] = ["-reinit_filter:v", "0"];
+
+/// What of a source changed part-way so that ffmpeg built its filters again, as it says in `stderr` (at its default
+/// log level): `"picture"` (also a change on the GPU, or of the rotation) before `"sound"`. None: it built them once.
+pub fn rebuilt_filters(stderr: &str) -> Option<&'static str> {
+    let mut found = None;
+    for (_, why) in stderr
+        .lines()
+        .filter_map(|l| l.split_once("Reconfiguring filter graph because "))
+    {
+        if !why.starts_with("audio") {
+            return Some("picture");
+        }
+        found = Some("sound");
+    }
+    found
+}
+
 /// Runs a binary with an argument list (never a shell string, so spaces and Korean paths are safe).
-/// Dropping the future (or cancelling the token) kills the child.
+/// The child gets no stdin: ffmpeg given a pipe that this process is reading hangs on Windows (its keyboard check waits
+/// for that read). Dropping the future (or cancelling the token) kills the child, and so does a stall
+/// ([`RunOpts::stall_limit`]; the last argument is taken as its output file).
 pub async fn run(bin: &Path, args: &[OsString], mut opts: RunOpts) -> Result<RunOutput> {
     if opts.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
         return Err(MediaError::Cancelled);
@@ -183,16 +212,25 @@ pub async fn run(bin: &Path, args: &[OsString], mut opts: RunOpts) -> Result<Run
             _ => read_all(stdout, false).await,
         }
     };
-    let work = async { tokio::join!(out_fut, read_all(stderr, true), child.wait()) };
-    let (stdout, stderr, status) = match &opts.cancel {
-        Some(tok) => {
-            tokio::select! {
-                r = work => r,
-                // `work` is dropped here; kill_on_drop reaps the child.
-                () = tok.cancelled() => return Err(MediaError::Cancelled),
-            }
+    let limit = opts.stall_limit.unwrap_or(STALL_LIMIT);
+    let stall = stalled(child.id(), args.last().map(PathBuf::from), limit);
+    let cancelled = async {
+        match &opts.cancel {
+            Some(tok) => tok.cancelled().await,
+            None => std::future::pending().await,
         }
-        None => work.await,
+    };
+    let work = async { tokio::join!(out_fut, read_all(stderr, true), child.wait()) };
+    // Leaving here drops `work`; kill_on_drop reaps the child.
+    let (stdout, stderr, status) = tokio::select! {
+        r = work => r,
+        () = cancelled => return Err(MediaError::Cancelled),
+        () = stall => {
+            return Err(MediaError::Stalled {
+                tool: tool_name(bin),
+                limit,
+            });
+        }
     };
     let status = status?;
     if status.success() {

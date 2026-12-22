@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobError, JobSpec};
 use crate::service::ProjectService;
+use crate::vfx::unless_cancelled;
 
 /// Node's `path.resolve(base, p)`: `p` if absolute (on Windows a rooted `p` keeps `base`'s drive), else joined;
 /// `.` and `..` folded lexically.
@@ -270,10 +271,10 @@ fn queue_media_jobs_at(
                 "thumbs",
                 format!("Thumbnails: {name}"),
                 false,
-                move |_ctx| async move {
-                    ovs_media::make_thumbs(&src, &dir.join(&thumbs), ThumbOpts::default())
-                        .await
-                        .map_err(JobError::failed)?;
+                move |ctx| async move {
+                    let thumbs_file = dir.join(&thumbs);
+                    let made = ovs_media::make_thumbs(&src, &thumbs_file, ThumbOpts::default());
+                    unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
                     if let Some(s) = svc2.upgrade() {
                         s.update_asset(&dir, &id, |a| meta_with(a, "thumbs", &thumbs));
                     }
@@ -296,10 +297,10 @@ fn queue_media_jobs_at(
                 "waveform",
                 format!("Waveform: {name}"),
                 false,
-                move |_ctx| async move {
-                    ovs_media::make_waveform(&src, &dir.join(&waveform))
-                        .await
-                        .map_err(JobError::failed)?;
+                move |ctx| async move {
+                    let peaks_file = dir.join(&waveform);
+                    let made = ovs_media::make_waveform(&src, &peaks_file);
+                    unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
                     if let Some(s) = svc2.upgrade() {
                         s.update_asset(&dir, &id, |a| meta_with(a, "waveform", &waveform));
                     }

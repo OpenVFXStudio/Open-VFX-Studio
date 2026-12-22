@@ -1,9 +1,15 @@
 """Speech → caption lines with word times (transformers automatic-speech-recognition, e.g. Whisper).
 
-Words are grouped into caption lines: a line ends at a sentence end, a pause, or when it gets long."""
+Words are grouped into caption lines: a line ends at a sentence end, a pause, or when it gets long.
+
+Speech longer than whisper's 30 s is heard in windows that overlap by 10 s. transformers joins them where both heard the
+same words, but only when the second window's times are not before the first's. Whisper often times a window's first word
+from the window's start, so the match is refused and the overlap comes twice, the second time going back in time.
+`joined` puts that right."""
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from ovs_engine.runners import loading_args
@@ -12,6 +18,60 @@ from ovs_engine.util import device, dtype, read_audio_16k
 MAX_CHARS = 42
 MAX_SECONDS = 6.0
 PAUSE = 0.6
+# A word this much before the one it follows starts another window; less is only two windows timing a word differently.
+STEP_BACK = 1.0
+# The same word heard by two windows is timed this close by both (seconds, its start's and end's difference together).
+SAME_WORD = 3.0
+
+
+def _seam(left: list[dict], right: list[dict]) -> tuple[int, int] | None:
+    """Where two windows' words for the same seconds meet: `left` up to the first index, then `right` from the second.
+    At the word both heard whose times agree best; `None` when there is none."""
+
+    def key(w: dict) -> str:
+        return "".join(c for c in w["text"].casefold() if c.isalnum())
+
+    a, b = [key(w) for w in left], [key(w) for w in right]
+    best = None
+    for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for i, j in zip(range(m.a, m.a + m.size), range(m.b, m.b + m.size)):
+            off = abs(left[i]["start"] - right[j]["start"]) + abs(left[i]["end"] - right[j]["end"])
+            if a[i] and off <= SAME_WORD and (best is None or off < best[0]):
+                best = (off, i, j)
+    return best and (best[1], best[2])
+
+
+def joined(words: list[dict]) -> list[dict]:
+    """The words in order, each said once: where the times go back (see above), the two readings of those seconds are
+    joined at a word both have, else in the middle. No word overlaps the next."""
+    out: list[dict] = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if not out or w["start"] >= out[-1]["start"]:
+            out.append(dict(w))
+            i += 1
+            continue
+        end = out[-1]["end"]
+        a = next((k for k, x in enumerate(out) if x["end"] > w["start"]), len(out) - 1)
+        j = i + 1
+        while j < len(words) and words[j - 1]["start"] <= words[j]["start"] <= end:
+            j += 1
+        left, right = out[a:], [dict(x) for x in words[i:j]]
+        seam = _seam(left, right)
+        if seam:
+            out[a + seam[0] :] = right[seam[1] :]
+        elif out[-1]["start"] - w["start"] < STEP_BACK:
+            out.extend(right)
+        else:
+            middle = (w["start"] + end) / 2
+            out[a:] = [x for x in left if x["start"] + x["end"] < 2 * middle] + [x for x in right if x["start"] + x["end"] >= 2 * middle]
+        i = j
+    for prev, w in zip(out, out[1:]):
+        w["start"] = max(w["start"], prev["start"])
+        w["end"] = max(w["end"], w["start"])
+        prev["end"] = min(prev["end"], w["start"])
+    return out
 
 
 def lines(words: list[dict]) -> list[dict]:
@@ -55,7 +115,7 @@ def transcribe(asr, audio, language: str = "auto") -> list[dict]:
         if a is None:
             continue
         words.append({"start": float(a), "end": float(a + 0.3 if b is None else b), "text": c["text"]})
-    return words
+    return joined(words)
 
 
 def generate(model: dict, inputs: dict, out: Path, report) -> dict:  # noqa: ARG001 - writes no files

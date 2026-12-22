@@ -24,7 +24,7 @@
 // taken for frozen: the hosts running its set go down (badge) until that set changes; every other host runs on. A set
 // that froze comes back on a new site, never into the frozen process (Chrome lets go of it only once its frames are
 // gone, and would put a new frame of that site in it meanwhile).
-import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { isPageEffect, type PageEffect } from '@ovs/project'
 import type { HostFrame, HostInit, HostToStudio } from '@ovs/scene/effect-protocol'
@@ -703,8 +703,12 @@ function HostFrame({
     )
   }
 
+  // The host starts to load as soon as its frame is in the page, and the clip's element may show a picture at any time.
+  // What listens to them, and the clock for the host's answers, starts in the same step (layout effects): React may run
+  // the others a moment later on a busy machine, and an answer lost in between would never be told again.
+
   // New pictures of the clip's element (bitmap mode): loaded, seeked, and each frame a playing video shows.
-  useEffect(() => {
+  useLayoutEffect(() => {
     pic.current = { gen: 0, sent: -1 }
     const el = mediaEl
     if (!el || init.config.input !== 'bitmap') return
@@ -732,7 +736,7 @@ function HostFrame({
   }, [mediaEl, init.config.input])
 
   // The host's answers: only from its own window (a page inside it, or anyone else, is not the host).
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onMsg = (e: MessageEvent) => {
       const win = ref.current?.contentWindow
       if (!win || e.source !== win) return
@@ -799,7 +803,7 @@ function HostFrame({
   }, [])
 
   // A hidden window's frames stop (the host's video, rAF): nothing it owes counts while hidden.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onVis = () => {
       if (!shownNow()) disarm()
       else if (owes.current) owed()
@@ -808,7 +812,7 @@ function HostFrame({
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true
     // The host owes its page load, then its ready: a frozen process never loads it.
     owed()
@@ -821,7 +825,7 @@ function HostFrame({
   }, [])
   useEffect(() => pump.current())
   // Replaced: it owes nothing more (its answers are not waited for).
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!retiring) return
     settle()
     disarm()

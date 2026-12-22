@@ -22,6 +22,9 @@ pub struct PendingRender {
     pub size: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quality: Option<String>,
+    /// The part of the video it renders (absent: all of it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<crate::service::RenderRange>,
 }
 
 pub fn journal_file(project_dir: &Path) -> PathBuf {

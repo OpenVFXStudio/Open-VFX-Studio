@@ -200,11 +200,23 @@ struct Inner {
     stopped: Option<Stopped>,
 }
 
-/// Render options (spec 2026-12-12-render-dialog): the output's short side (`None`: the preset's size) and quality.
+/// Render options (spec 2026-12-12-render-dialog): the output's short side (`None`: the preset's size) and quality, and
+/// the part of the video to render (`None`: all of it).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RenderOpts {
     pub size: Option<u32>,
     pub quality: ovs_render::Quality,
+    pub range: Option<RenderRange>,
+    /// The file's name gets the part's times (`ovs_render::part_file`), for a name whose giver did not choose it as
+    /// one of a part.
+    pub name_part: bool,
+}
+
+/// Frames `[in, out)` of a sequence, as the API and the render journal write a part of a video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RenderRange {
+    pub r#in: i64,
+    pub out: i64,
 }
 
 pub struct ProjectService {
@@ -1080,15 +1092,34 @@ impl ProjectService {
                 "sequence {sequence_id} not found"
             )));
         };
-        let out = resolve(&dir, out_file);
+        let mut out = resolve(&dir, out_file);
+        // The part to render, when it is one: a range that covers the video is the video.
+        let total = ovs_render::sequence_length(&state, sequence_id);
+        let part = match opts.range {
+            Some(r) if total > 0 => {
+                let asked = ovs_render::Range {
+                    start: r.r#in,
+                    end: r.out,
+                };
+                let part = ovs_render::part_of(asked, total).map_err(ApiError::invalid)?;
+                (part.start > 0 || part.end < total).then_some(part)
+            }
+            _ => None,
+        };
+        let fps = state.project.fps;
+        if let (Some(p), true) = (part, opts.name_part) {
+            out = ovs_render::part_file(&out, p, fps);
+        }
         let subject = out
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let label = format!(
-            "Render {} ({}) → {}",
+            "Render {} ({}{}) → {}",
             seq.name,
             preset.id,
+            part.map(|p| format!(", {}", ovs_render::part_times(p, fps)))
+                .unwrap_or_default(),
             out.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
@@ -1107,6 +1138,10 @@ impl ProjectService {
             size: opts.size,
             quality: (opts.quality != ovs_render::Quality::Standard)
                 .then(|| opts.quality.id().into()),
+            range: part.map(|p| RenderRange {
+                r#in: p.start,
+                out: p.end,
+            }),
         };
         let job_dir = jdir.clone();
         let job = self.jobs.add(
@@ -1138,6 +1173,7 @@ impl ProjectService {
                     progress: tx,
                     // P35: the same P6-resolved runtime the frame preview and the scene page use.
                     runtime_js,
+                    range: part,
                 })
                 .await;
                 let _ = drain.await;
@@ -1201,6 +1237,9 @@ impl ProjectService {
                 .as_deref()
                 .and_then(ovs_render::Quality::parse)
                 .unwrap_or_default(),
+            range: e.range,
+            // (The file is named already.)
+            name_part: false,
         };
         let job = self.render(&e.sequence, &e.preset, &e.out_file, opts)?;
         if let Some(dir) = self.dir() {

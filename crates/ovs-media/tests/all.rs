@@ -6,3 +6,4 @@ mod loudness;
 mod media;
 mod reverse;
 mod smoke;
+mod stall;

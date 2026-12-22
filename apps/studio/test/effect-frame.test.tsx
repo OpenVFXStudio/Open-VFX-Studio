@@ -39,6 +39,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   resetEffectCards()
@@ -88,6 +89,12 @@ async function mount(layer: Paged, props: Partial<Parameters<typeof EffectFrame>
   }) as any)
   const rerender = (p: Partial<Parameters<typeof EffectFrame>[0]>) => r.rerender(<EffectFrame {...base} {...p} />)
   return { ...r, frame, posted, transfers, rerender, base }
+}
+/** The clock the studio steers videos by (`performance.now`), moved by hand: how long the test takes says nothing. */
+function handClock() {
+  let now = performance.now()
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  return { pass: (ms: number) => void (now += ms) }
 }
 /** The host answering the studio. */
 const answer = (frame: HTMLIFrameElement, data: unknown) =>
@@ -143,6 +150,24 @@ describe('the effect frame', () => {
     expect(frames(graded.posted)[0].grade.uExposure).toBe(1)
   })
 
+  it('hears a host that answers the moment its frame is in the page', async () => {
+    // The host starts to load as soon as React puts its frame in the page, and may answer before React runs the
+    // passive effects of that render (a busy machine): that answer is not lost. A microtask is always before them.
+    const posted: any[] = []
+    const seen = new MutationObserver(() => {
+      const f = document.querySelector('iframe')
+      if (!f) return
+      seen.disconnect()
+      vi.spyOn(f.contentWindow!, 'postMessage').mockImplementation(((d: unknown) => posted.push(d)) as any)
+      f.dispatchEvent(new Event('load'))
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'ovs:host-ready' }, source: f.contentWindow as Window }))
+    })
+    seen.observe(document.body, { childList: true, subtree: true })
+    render(<EffectFrame layer={layerOf(paged(['effects/x.html']), 10)} mt="tok en" W={1920} H={1080} stageW={960} fps={30} rate={0} />)
+    await waitFor(() => expect(posted.map((m) => m.type)).toContain('ovs:host-init'))
+    expect(frames(posted)).toHaveLength(1)
+  })
+
   it('accepts host answers only from its own iframe', async () => {
     const { frame, posted } = await mount(layerOf(paged(['effects/x.html']), 10))
     act(() => frame.dispatchEvent(new Event('load')))
@@ -184,16 +209,18 @@ describe('the effect frame', () => {
     // without waiting (the host draws each new video frame with the latest), seeked only when it has drifted.
     const s = paged(['effects/x.html'], (c) => Object.assign(c, withSpeed(c, 0.5, null)))
     const { frame, posted, rerender } = await mount(layerOf(s, 20), { rate: 1 })
+    const clock = handClock()
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready' })
     const l = layerOf(s, 20) as Extract<PlayerLayer, { type: 'video' }>
     const [f0] = frames(posted)
     expect(f0.clock).toEqual({ seek: l.playSec + SEEK_INTO_FRAME, rate: 0.5, play: true })
+    clock.pass(5)
     rerender({ layer: layerOf(s, 21), rate: 1 })
     const [, f1] = frames(posted)
     expect(f1).toMatchObject({ frame: 21, clock: { play: true } })
-    // The playhead moved a frame with (almost) no time passing: the video is up to a frame behind, caught up by a
-    // nudge (1/30 s behind: 1/30 faster, less the few ms the test took), not a seek.
+    // The playhead moved a frame in 5 ms: the video is most of a frame behind, caught up by a nudge (1/30 s behind:
+    // 1/30 faster), not a seek.
     expect(f1.clock.rate).toBeGreaterThan(0.5)
     expect(f1.clock.rate).toBeLessThanOrEqual(0.5 * (1 + 1 / 30) + 1e-9)
     expect(f1.clock.seek).toBeUndefined()
@@ -323,8 +350,7 @@ describe('the effect frame', () => {
     expect(badge.getAttribute('title')).toBe(en.preview.effectMissing('effects/gone.html'))
     // Each frame's props are the running pages' only.
     answer(frame, { type: 'ovs:host-ready' })
-    // The first frame is posted once its picture is read, which a busy machine may finish after this line.
-    await waitFor(() => expect(frames(posted)).toHaveLength(1))
+    expect(frames(posted)).toHaveLength(1)
     expect(frames(posted)[0].props).toEqual([{}])
     // The host's effect index is among the pages it runs.
     answer(frame, { type: 'ovs:host-error', effect: 0, message: 'boom' })
@@ -544,6 +570,7 @@ describe('the effect frame', () => {
     const s = paged(['effects/x.html'])
     const l = layerOf(s, 20) as Extract<PlayerLayer, { type: 'video' }>
     const { frame, posted, rerender, unmount } = await mount(l, { rate: 1 })
+    const clock = handClock()
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready' })
     rerender({ layer: layerOf(s, 21), rate: 1 })
@@ -554,8 +581,9 @@ describe('the effect frame', () => {
     answer(frame, { type: 'ovs:host-drawn', frame: f, time: f / 30, picture: { w: 1, h: 1 }, mediaTime: at })
     const shown = shownClocks.get(l.itemId)
     expect(shown).toBeDefined()
-    expect(shown!()).toBeGreaterThanOrEqual(at)
-    expect(shown!()).toBeLessThan(at + 0.25)
+    expect(shown!()).toBeCloseTo(at, 9)
+    clock.pass(100)
+    expect(shown!()).toBeCloseTo(at + 0.1, 9)
     unmount()
     expect(shownClocks.get(l.itemId)).toBeUndefined()
   })
@@ -1095,8 +1123,7 @@ describe('the context budget', () => {
     const { frame } = await mount(layerOf(paged(['effects/x.html', 'effects/물결']), 10))
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready', forms: ['shader', 'free'] })
-    // The reported forms are kept once the message is handled, which a busy machine may finish after this line.
-    await waitFor(() => expect(effectContexts(pages, {})).toBe(2))
+    expect(effectContexts(pages, {})).toBe(2)
   })
 
   it('pickEffectHosts: on screen first, then standby, at most six', () => {

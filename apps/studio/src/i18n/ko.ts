@@ -392,6 +392,9 @@ export const ko: Messages = {
 
   renderDialog: {
     title: '영상 렌더',
+    range: '구간',
+    whole: '전체 영상',
+    selected: '선택한 구간',
     size: '크기',
     project: '프로젝트',
     short: { 720: '720p', 1440: '1440p', 2160: '4K' },

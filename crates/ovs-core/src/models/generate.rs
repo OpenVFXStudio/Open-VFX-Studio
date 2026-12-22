@@ -6,9 +6,10 @@
 //! - `{"kind":"video","frames":"frames/%05d.png","fps":16}` – OVS's own (LGPL) ffmpeg makes the MP4
 //! - `{"kind":"captions","segments":[{"start":0.0,"end":1.2,"text":"…","words":[…]}]}`
 //!
-//! Images and videos become project media; captions become caption items lined up with the clip they came from.
+//! Images and videos become project media; captions become caption items on
+//! the clips of the file they were heard in ([`super::captions`]).
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use ovs_project::Actor;
@@ -632,7 +633,8 @@ pub fn engine_job(
     job
 }
 
-/// The job body.
+/// The job body. The job's folder (`generated/<job>`) stays only with files the model finished: after a cancel, a
+/// failed run or a failed encode nothing of it is left, and captions leave no folder.
 pub async fn run(
     m: Arc<Models>,
     svc: Arc<ProjectService>,
@@ -642,7 +644,7 @@ pub async fn run(
     let (dir, _) = svc.require().map_err(|e| JobError::failed(e.message))?;
     let rel = format!("generated/{}", ctx.id());
     let out = dir.join(&rel);
-    std::fs::create_dir_all(&out).map_err(JobError::failed)?;
+    let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
     ctx.log(format!("Starting {}…", req.recipe.name));
     let result = if req.recipe.family.is_some() {
         // A LoRA needs peft in the family's environment. A LoRA installed from Hugging Face brought it, but one added
@@ -691,10 +693,12 @@ pub async fn run(
     match result["kind"].as_str() {
         // Finished files: pictures, sound (music, voice), or a video an adapter encoded itself.
         Some("image" | "audio") => {
+            work.keep();
             let files = names_in(&out, list(&result["files"]));
             import(&svc, &dir, &out, &rel, &files, &req).await
         }
         Some("video") if result["files"].is_array() => {
+            work.keep();
             let files = names_in(&out, list(&result["files"]));
             import(&svc, &dir, &out, &rel, &files, &req).await
         }
@@ -707,10 +711,10 @@ pub async fn run(
             let alpha = result["alpha"].as_bool() == Some(true);
             let name = if alpha { "video.webm" } else { "video.mp4" };
             ctx.log("Encoding the video…".to_string());
-            encode(&out, frames, fps, &out.join(name), alpha).await?;
-            let _ = std::fs::remove_dir_all(
-                out.join(Path::new(frames).parent().unwrap_or(Path::new("frames"))),
-            );
+            crate::vfx::unless_cancelled(&ctx, encode(&out, frames, fps, &out.join(name), alpha))
+                .await?;
+            work.keep();
+            crate::vfx::clear_frames(&out, frames);
             import(&svc, &dir, &out, &rel, &[name.to_string()], &req).await
         }
         Some("captions") => {
@@ -723,7 +727,7 @@ pub async fn run(
                     "another project was opened before the captions were ready, so they were not placed",
                 ));
             }
-            place_captions(&svc, &req, &result["segments"])
+            super::captions::place(&svc, &req, &result["segments"])
         }
         other => Err(JobError::failed(format!(
             "the model returned {other:?}, which OVS does not know"
@@ -800,7 +804,7 @@ pub fn model_version(m: &Models, r: &Recipe) -> Option<String> {
 
 /// The `setLookPin` a run of a look writes as it lands (see [`PinWrite`]), when the project's pin is still the one
 /// the request saw: a run that lands after another pinned the look leaves that pin alone.
-fn pin_ops(svc: &ProjectService, req: &Request) -> Vec<Value> {
+pub(super) fn pin_ops(svc: &ProjectService, req: &Request) -> Vec<Value> {
     let Some((l, w)) = req.look.as_ref().and_then(|l| Some((l, l.pin.as_ref()?))) else {
         return vec![];
     };
@@ -853,7 +857,7 @@ async fn import(
     req: &Request,
 ) -> Result<Value, JobError> {
     // A look's pin lands with the assets: one undo takes both (stage 3b, Review Focus 4).
-    import_files(
+    let landed = import_files(
         svc,
         Made {
             project,
@@ -867,7 +871,12 @@ async fn import(
         },
         || pin_ops(svc, req),
     )
-    .await
+    .await;
+    if landed.is_err() {
+        // Files that did not land stay (they took a model run to make); a folder with none goes.
+        let _ = std::fs::remove_dir(out);
+    }
+    landed
 }
 
 /// What [`import_files`] imports: the files (names inside `out`, `rel` its path in `project`, the project the job
@@ -1028,10 +1037,9 @@ async fn encode(
     out: &Path,
     frames: &str,
     fps: f64,
-    dest: &PathBuf,
+    dest: &Path,
     alpha: bool,
 ) -> Result<(), JobError> {
-    let ffmpeg = ovs_media::ffmpeg_path().map_err(|e| JobError::failed(format!("ffmpeg: {e}")))?;
     let h264 = ovs_media::detect_encoders()
         .await
         .map(|e| e.h264)
@@ -1054,164 +1062,20 @@ async fn encode(
     } else {
         vec!["-c:v", h264.as_str(), "-b:v", "12M"]
     };
-    let mut c = tokio::process::Command::new(ffmpeg);
-    c.args(["-y", "-hide_banner", "-loglevel", "error", "-framerate"])
-        .arg(format!("{fps}"))
-        .arg("-i")
-        .arg(ovs_media::frame_pattern(out, frames))
-        .args(&codec)
-        .args(if alpha {
-            vec![]
-        } else {
-            vec!["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-        })
-        .arg(dest)
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    c.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
-    let o = c.output().await.map_err(JobError::failed)?;
-    if !o.status.success() {
-        return Err(JobError::failed(format!(
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "-framerate".into(),
+        format!("{fps}").into(),
+        "-i".into(),
+        ovs_media::frame_pattern(out, frames),
+    ];
+    args.extend(codec.iter().map(Into::into));
+    if !alpha {
+        args.extend(["-pix_fmt", "yuv420p", "-movflags", "+faststart"].map(Into::into));
+    }
+    crate::vfx::ffmpeg(&args, dest).await.map_err(|e| {
+        JobError::failed(format!(
             "encoding failed: {}",
-            String::from_utf8_lossy(&o.stderr).trim()
-        )));
-    }
-    Ok(())
-}
-
-/// Caption items for the segments, on the first caption track that is free there (not a locked or a hidden one), lined
-/// up with the first clip of the source asset on the main sequence.
-///
-/// A person who asks gets captions whatever is there: from 0 when the asset is not on the sequence, on a new track when
-/// none is free. An agent asks mostly to hear what a file says (every voice take it makes), so then nothing goes on the
-/// timeline and the lines are the answer; otherwise each take adds a caption track at 0 (projects had 91 of them).
-fn place_captions(
-    svc: &Arc<ProjectService>,
-    req: &Request,
-    segments: &Value,
-) -> Result<Value, JobError> {
-    let (_, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
-    let fps = state.project.fps;
-    let seq_id = state.project.main_sequence.clone();
-    let seq = svc
-        .sequence(&seq_id, None, None)
-        .map_err(|e| JobError::failed(e.message))?;
-    let source = req
-        .inputs
-        .values()
-        .find_map(|v| v.get("asset").and_then(Value::as_str).map(str::to_string));
-    let tracks = seq["tracks"].as_array().cloned().unwrap_or_default();
-    let placed_sec = source
-        .as_deref()
-        .and_then(|aid| {
-            tracks
-                .iter()
-                .flat_map(|t| t["items"].as_array().cloned().unwrap_or_default())
-                .find(|i| i["asset"] == aid)
-        })
-        .map(|i| (i["start"].as_f64().unwrap_or(0.0) - i["in"].as_f64().unwrap_or(0.0)) / fps);
-    let offset_sec = placed_sec.unwrap_or(0.0);
-    let only_lines = |why: &str| {
-        let ms = |s: f64| (s * 1000.0).round() / 1000.0;
-        let lines: Vec<Value> = segments
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| {
-                let (start, end) = (s["start"].as_f64()?, s["end"].as_f64()?);
-                let text = s["text"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())?;
-                Some(json!({ "startSec": ms(start), "endSec": ms(end), "text": text }))
-            })
-            .collect();
-        let note = format!(
-            "Nothing went on the timeline: {why} lines is what the file says, in seconds from its start."
-        );
-        Ok(json!({ "captions": 0, "lines": lines, "note": note }))
-    };
-    let by_agent = req.actor.kind == ovs_project::ActorKind::Agent;
-    if by_agent && placed_sec.is_none() {
-        return only_lines(
-            "the file is not on the main sequence. To caption it, put its clip there first and generate again.",
-        );
-    }
-    // The caption items to add, in frames.
-    let mut wanted: Vec<(i64, i64, String)> = Vec::new();
-    for s in segments.as_array().into_iter().flatten() {
-        let text = s["text"].as_str().unwrap_or("").trim();
-        let (Some(a), Some(b)) = (s["start"].as_f64(), s["end"].as_f64()) else {
-            continue;
-        };
-        if text.is_empty() || b <= a {
-            continue;
-        }
-        let start = ((a + offset_sec) * fps).round().max(0.0) as i64;
-        let duration = (((b - a) * fps).round() as i64).max(1);
-        wanted.push((start, duration, text.to_string()));
-    }
-    // Back-to-back lines rounded to frames may touch: each ends where the next starts at the latest.
-    for i in 1..wanted.len() {
-        let next = wanted[i].0;
-        let (s0, d0, _) = &mut wanted[i - 1];
-        if *s0 + *d0 > next {
-            *d0 = (next - *s0).max(1);
-        }
-    }
-    // The first caption track in use where every line fits between what is already there, else a new one.
-    let free = |t: &Value| {
-        let items = t["items"].as_array().cloned().unwrap_or_default();
-        wanted.iter().all(|(s, d, _)| {
-            items.iter().all(|i| {
-                let is = i["start"].as_i64().unwrap_or(0);
-                let ie = is
-                    + i["duration"].as_i64().unwrap_or_else(|| {
-                        i["out"].as_i64().unwrap_or(0) - i["in"].as_i64().unwrap_or(0)
-                    });
-                s + d <= is || *s >= ie
-            })
-        })
-    };
-    let usable = |t: &&Value| t["kind"] == "caption" && t["locked"] != true && t["muted"] != true;
-    let found = tracks.iter().filter(usable).find(|t| free(t));
-    if by_agent && found.is_none() && tracks.iter().any(|t| usable(&t)) {
-        return only_lines(
-            "there are captions at that time already. Change those, or delete them and generate again.",
-        );
-    }
-    let mut ops = Vec::new();
-    let track = match found.and_then(|t| t["id"].as_str()) {
-        Some(t) => t.to_string(),
-        None => {
-            let id = ovs_project::new_id("t");
-            let n = tracks.iter().filter(|t| t["kind"] == "caption").count();
-            let name = if n == 0 {
-                "Captions".to_string()
-            } else {
-                format!("Captions {}", n + 1)
-            };
-            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id }));
-            id
-        }
-    };
-    for (start, duration, text) in &wanted {
-        ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track,
-            "item": { "type": "caption", "start": start, "duration": duration, "text": text, "style": "default" } }));
-    }
-    let n = ops.iter().filter(|o| o["op"] == "addItem").count();
-    if n == 0 {
-        return Ok(json!({ "captions": 0 }));
-    }
-    ops.extend(pin_ops(svc, req));
-    let run = svc.open_run(req.run_id.as_deref());
-    svc.apply(
-        &ops,
-        &req.actor,
-        run.as_deref(),
-        Some(&format!("Captions from {}", req.recipe.name)),
-        None,
-    )
-    .map_err(|e| JobError::failed(e.message))?;
-    Ok(json!({ "captions": n, "track": track }))
+            e.message().unwrap_or_default()
+        ))
+    })
 }

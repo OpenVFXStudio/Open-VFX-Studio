@@ -8,7 +8,7 @@ use ovs_project::AssetKind;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::ffmpeg;
+use super::{ffmpeg, unless_cancelled};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobError, JobSpec};
 use crate::service::ProjectService;
@@ -107,9 +107,12 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     let dest = dir.join(&rel);
     let filters = ovs_render::compose::graph::mask_filters(a.invert, a.feather, a.grow).join(",");
     let job = svc.jobs().add(
-        JobSpec::new("vfx-preview", label, true, move |_ctx| async move {
-            make(
-                &source, &mask_file, &dest, from, to, fps, image, alpha, has_audio, &filters,
+        JobSpec::new("vfx-preview", label, true, move |ctx| async move {
+            unless_cancelled(
+                &ctx,
+                make(
+                    &source, &mask_file, &dest, from, to, fps, image, alpha, has_audio, &filters,
+                ),
             )
             .await?;
             Ok(json!({ "path": dest.to_string_lossy() }))
@@ -123,7 +126,7 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
 async fn make(
     source: &Path,
     mask: &Path,
-    dest: &PathBuf,
+    dest: &Path,
     from: f64,
     to: f64,
     fps: f64,
@@ -135,8 +138,7 @@ async fn make(
     if let Some(d) = dest.parent() {
         std::fs::create_dir_all(d).map_err(JobError::failed)?;
     }
-    let tmp = dest.with_extension("part.webm");
-    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
     if alpha {
         args.extend(ovs_media::alpha_decoder_args(source));
     }
@@ -190,14 +192,8 @@ async fn make(
     if sound && !image {
         args.extend(["-map", "0:a?", "-c:a", "libopus", "-b:a", "128k"].map(Into::into));
     }
-    args.extend([
-        "-shortest".into(),
-        "-f".into(),
-        "webm".into(),
-        tmp.clone().into_os_string(),
-    ]);
-    ffmpeg(&args).await?;
-    std::fs::rename(&tmp, dest).map_err(JobError::failed)?;
+    args.extend(["-shortest", "-f", "webm"].map(Into::into));
+    ffmpeg(&args, dest).await?;
     if let Some(d) = dest.parent() {
         prune(d, KEEP);
     }

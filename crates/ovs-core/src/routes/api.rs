@@ -451,24 +451,48 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let seq = f.opt_str("sequence")?;
     let preset = f.opt_str("preset")?.unwrap_or_else(|| "youtube".into());
     let out_file = f.str("outFile")?;
-    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality.
-    let size = match f.opt_num("size", Some(240))? {
-        Some(s) if s > 4320.0 => {
-            return Err(ApiError::invalid("size: the short side, 240 to 4320"));
+    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The project's own size is
+    // always one to choose, however small or large.
+    let size = f.opt_num("size", Some(1))?.map(|s| s as i64);
+    if let Some(s) = size
+        && !(240..=4320).contains(&s)
+    {
+        let p = &app.svc.require()?.1.project;
+        if s != p.width.min(p.height) {
+            return Err(ApiError::invalid(
+                "size: the short side, 240 to 4320 (or the project's own)",
+            ));
         }
-        s => s.map(|s| s as u32),
-    };
+    }
+    let size = size.map(|s| s as u32);
     let quality = match f.opt_str("quality")? {
         None => ovs_render::Quality::default(),
         Some(q) => ovs_render::Quality::parse(&q)
             .ok_or_else(|| ApiError::invalid("quality: standard, high or small"))?,
     };
+    // Only frames [in, out) of the video; without one of them, from its start or to its end.
+    let range = match f.raw("range") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let r = Fields::at(v, "range")?;
+            Some(crate::service::RenderRange {
+                r#in: r.opt_num("in", Some(0))?.unwrap_or(0.0) as i64,
+                out: r.opt_num("out", Some(0))?.map_or(i64::MAX, |x| x as i64),
+            })
+        }
+    };
+    let name_part = f.opt_bool("namePart")?.unwrap_or(false);
     let seq = main_sequence(&app, seq)?;
     Ok(Json(json!(app.svc.render(
         &seq,
         &preset,
         &out_file,
-        crate::service::RenderOpts { size, quality }
+        crate::service::RenderOpts {
+            size,
+            quality,
+            range,
+            name_part,
+        }
     )?)))
 }
 

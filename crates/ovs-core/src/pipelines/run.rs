@@ -526,20 +526,43 @@ pub async fn run(
     let (dir, _) = svc.require().map_err(|e| JobError::failed(e.message))?;
     let rel = format!("generated/{}", ctx.id());
     let out = dir.join(&rel);
-    std::fs::create_dir_all(&out).map_err(JobError::failed)?;
+    // Cancelled: nothing of it stays. The files a failed run had finished do (hours of work, perhaps).
+    let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
+    let r = run_in(m, svc, req, &ctx, &dir, &out, &rel).await;
+    if !matches!(r, Err(JobError::Cancelled)) && std::fs::remove_dir(&out).is_err() {
+        work.keep();
+    }
+    r
+}
+
+/// [`run`] in the job's folder `out` (`rel` in the project `dir`).
+async fn run_in(
+    m: Arc<Models>,
+    svc: Arc<ProjectService>,
+    req: Request,
+    ctx: &JobCtx,
+    dir: &Path,
+    out: &Path,
+    rel: &str,
+) -> Result<Value, JobError> {
     ctx.log(format!("Starting the pipeline {}…", req.card.model_name));
     // A LoRA needs peft in the family's environment (see generate.rs).
     if req.addons.values().any(|a| a["kind"] == "lora") {
         for r in req.models.iter().filter(|r| r.family.is_some()) {
-            add_peft(&m, &ctx, r).await?;
+            add_peft(&m, ctx, r).await?;
         }
     }
-    let answer = asker(m.clone(), ctx.clone(), req.models.clone(), out.clone());
+    let answer = asker(
+        m.clone(),
+        ctx.clone(),
+        req.models.clone(),
+        out.to_path_buf(),
+    );
     let result = m
         .engines
         .pipeline(
             &m,
-            &ctx,
+            ctx,
             PipelineRun {
                 code: &req.code,
                 name: req.name.as_deref(),
@@ -547,7 +570,7 @@ pub async fn run(
                 force: &req.force,
                 addons: &req.addons,
                 inputs: &req.inputs,
-                out: &out,
+                out,
             },
             answer,
         )
@@ -570,7 +593,7 @@ pub async fn run(
     }
     // The same file named twice (by its path and by its name, or a list the code returned twice) is one asset.
     let mut seen: Vec<PathBuf> = Vec::new();
-    let files: Vec<String> = names_in(&out, files)
+    let files: Vec<String> = names_in(out, files)
         .into_iter()
         .filter(|f| {
             let p = out.join(f);
@@ -584,9 +607,9 @@ pub async fn run(
     import_files(
         &svc,
         Made {
-            project: &dir,
-            out: &out,
-            rel: &rel,
+            project: dir,
+            out,
+            rel,
             files: &files,
             actor: &req.actor,
             run_id: req.run_id.as_deref(),

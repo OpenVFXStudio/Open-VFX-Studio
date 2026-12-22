@@ -60,13 +60,14 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
             on_progress: progress.clone().map(shared_progress),
             duration_sec: Some(info.duration_sec),
             cancel: opts.cancel.clone(),
+            ..Default::default()
         };
         let ffmpeg = &ffmpeg;
         async move {
             let mut args = args?;
             with_temp_output(dest, |tmp| async move {
                 args.push(tmp.into_os_string());
-                run(ffmpeg, &args, run_opts).await.map(|_| ())
+                run(ffmpeg, &args, run_opts).await.map(|r| r.stderr)
             })
             .await
         }
@@ -194,6 +195,7 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
         on_progress: opts.on_progress,
         duration_sec: Some(info.duration_sec),
         cancel: opts.cancel,
+        ..Default::default()
     };
     with_temp_output(dest, |tmp| async move {
         args.push(tmp.into_os_string());
@@ -231,7 +233,7 @@ mod tests {
         .unwrap();
         let s = joined(&a);
         assert!(
-            s.starts_with("-y -hide_banner -hwaccel cuda -hwaccel_output_format cuda -i in.mp4"),
+            s.starts_with("-y -hide_banner -reinit_filter:v 0 -hwaccel cuda -hwaccel_output_format cuda -i in.mp4"),
             "{s}"
         );
         assert!(
@@ -258,7 +260,10 @@ mod tests {
         )
         .unwrap();
         let s = joined(&a);
-        assert!(s.starts_with("-y -hide_banner -i in.mp4"), "{s}");
+        assert!(
+            s.starts_with("-y -hide_banner -reinit_filter:v 0 -i in.mp4"),
+            "{s}"
+        );
         assert!(s.contains("-vf fps=30,scale=-2:540 "), "{s}");
         assert!(s.contains("-pix_fmt yuv420p"), "{s}");
         assert!(s.contains("-an"), "{s}");

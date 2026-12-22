@@ -68,6 +68,27 @@ pub async fn probe(file: &Path) -> Result<Probe> {
     parse_probe(&out.stdout)
 }
 
+/// How many pictures the video of `file` (a .mov or .mp4) holds, as its header says.
+pub async fn frame_count(file: &Path) -> Result<u64> {
+    let mut args: Vec<OsString> = [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=nb_frames",
+        "-of",
+        "default=nk=1:nw=1",
+    ]
+    .map(os)
+    .into();
+    args.push(file.as_os_str().to_owned());
+    let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
+    let said = out.stdout.trim();
+    said.parse()
+        .map_err(|_| MediaError::Parse(format!("no frame count in {}: {said:?}", file.display())))
+}
+
 pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
     let info: Value = serde_json::from_str(json).map_err(|e| MediaError::Parse(e.to_string()))?;
     let streams: Vec<&Value> = info["streams"]

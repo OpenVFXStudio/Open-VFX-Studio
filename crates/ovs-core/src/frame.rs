@@ -141,7 +141,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
             .into_iter()
             .map(OsString::from)
             .collect();
-        args.extend(g.inputs.iter().flatten().map(OsString::from));
+        args.extend(ovs_render::compose::graph::input_args(&g.inputs));
         args.push("-/filter_complex".into());
         args.push(script.clone().into_os_string());
         for a in [
