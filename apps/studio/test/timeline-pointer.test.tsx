@@ -116,6 +116,30 @@ describe('selecting', () => {
   })
 })
 
+describe('the line around the timeline', () => {
+  it('shows when Tab brings the keyboard there, and never after a press of the pointer, whatever keys follow', async () => {
+    await show()
+    const el = screen.getByTestId('timeline')
+    const lit = () => el.hasAttribute('data-keyboard')
+    const blur = () => act(() => el.blur())
+    blur()
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    act(() => el.focus())
+    expect(lit()).toBe(true)
+    down(150, Y.v1), up(150, Y.v1)
+    expect(lit()).toBe(false)
+    key('v')
+    // A button of the toolbar gives the focus back.
+    blur()
+    act(() => el.focus())
+    expect(lit()).toBe(false)
+    fireEvent.keyDown(document.body, { key: 'Tab', altKey: true })
+    blur()
+    act(() => el.focus())
+    expect(lit()).toBe(false)
+  })
+})
+
 describe('dragging', () => {
   it('moves the whole selection as one edit and snaps to a cut', async () => {
     await show()

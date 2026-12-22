@@ -755,7 +755,7 @@ textarea {
   background: var(--tl-header);
   --tl-headers: 188px;
 }
-.timeline-wrap:focus-visible::after {
+.timeline-wrap[data-keyboard]:focus::after {
   content: '';
   position: absolute;
   inset: 0;

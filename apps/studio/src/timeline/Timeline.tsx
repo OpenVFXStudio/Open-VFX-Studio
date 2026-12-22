@@ -24,6 +24,7 @@ import { TrackHeaders } from './TrackHeaders'
 import { useAssetImages } from './useAssetImages'
 import { useTimelinePointer } from './usePointer'
 import { useRows } from './useRows'
+import { useKeyboardFocus } from './useKeyboardFocus'
 import { useTimelineView } from './useTimelineView'
 import { timelineView } from './viewHandle'
 
@@ -186,6 +187,7 @@ export function Timeline() {
       .join(', ')
   }, [tracks, selection, m])
 
+  useKeyboardFocus(wrap)
   const focusTimeline = useCallback(() => wrap.current?.focus({ preventScroll: true }), [])
 
   return (
