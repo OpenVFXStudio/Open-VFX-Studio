@@ -187,7 +187,7 @@ describe('Settings › Styles', () => {
     const plain = row(list, 'Plain explainer')
     expect(plain.textContent).toContain('Cartoon explainers, one sentence one scene.')
     expect(row(list, 'Noir').textContent).toContain('Version 1')
-    // The first look picture, small, fetched with the API token; else the name's initial on glass.
+    // The first look picture, small, fetched with the API token; else the name's initial.
     await waitFor(() => expect(plain.querySelector('.style-thumb img')).toBeTruthy())
     expect(gets('/api/styles/plain-explainer/ref/aaa.png?max=160')).toHaveLength(1)
     expect(row(list, 'Noir').querySelector('.style-thumb')!.textContent).toBe('N')

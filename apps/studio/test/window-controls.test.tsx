@@ -1,5 +1,5 @@
 // The studio's own window buttons (Windows, Linux): the system's vanish over Acrylic, so the title bar draws
-// minimize, maximize / restore and close in the glass style. macOS (traffic lights) and a browser get none.
+// minimize, maximize / restore and close in its own style. macOS (traffic lights) and a browser get none.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WindowControls } from '../src/panels/WindowControls'

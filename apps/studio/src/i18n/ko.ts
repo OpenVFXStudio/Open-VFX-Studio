@@ -424,7 +424,6 @@ export const ko: Messages = {
     openProject: '프로젝트 열기…',
     recent: '최근 프로젝트',
     recentProjects: '최근 프로젝트',
-    empty: '연 프로젝트가 여기에 표시돼요.',
     missing: '옮겨졌거나 삭제됨',
     today: '오늘',
     yesterday: '어제',

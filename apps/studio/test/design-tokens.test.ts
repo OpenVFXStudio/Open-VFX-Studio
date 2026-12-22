@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-// DESIGN.md §2-3: every colour, corner and type size is a token on :root; components use the tokens, and each
-// component's look is set once (no later "rounds" that override earlier rules for the same selector).
+// DESIGN.md §1-3: one flat look. Every colour, corner and type size is a token on :root; components use the tokens, and
+// each component's look is set once (no later "rounds" that override earlier rules for the same selector).
 
 let dir = process.cwd()
 while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
-const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8')
+const src = join(dir, 'apps/studio/src')
+const sheets = ['styles.css', ...readdirSync(join(src, 'styles')).map((f) => `styles/${f}`)]
+const text = new Map(sheets.map((f) => [f, readFileSync(join(src, f), 'utf8')]))
+const css = text.get('styles.css')!
 
 interface Decl {
   prop: string
@@ -58,31 +61,74 @@ function parse(text: string): Rule[] {
   return out
 }
 const rules = parse(css)
-const used = rules.flatMap((r) => r.decls.filter((d) => !d.prop.startsWith('--')).map((d) => ({ ...d, selector: r.selector })))
+const everywhere = sheets.flatMap((file) => parse(text.get(file)!).map((r) => ({ ...r, file })))
+const uses = (rs: { selector: string; decls: Decl[]; file?: string }[]) => rs.flatMap((r) => r.decls.filter((d) => !d.prop.startsWith('--')).map((d) => ({ ...d, selector: r.selector, file: r.file ?? 'styles.css' })))
+const used = uses(everywhere)
 const rootTokens = new Set(rules.filter((r) => r.selector === ':root').flatMap((r) => r.decls.map((d) => d.prop)))
+
+/** The colours of a theme: dark is :root's, light sets over it. */
+const colours = (theme: 'dark' | 'light') => {
+  const of = (want: string) => rules.filter((r) => r.selector.split(', ').includes(want)).flatMap((r) => r.decls.filter((d) => d.prop.startsWith('--')).map((d) => [d.prop, d.value] as const))
+  return new Map([...of(':root'), ...(theme === 'light' ? of(":root[data-theme='light']") : [])])
+}
+const luminance = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string) => {
+  const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
 
 describe('design tokens', () => {
   it('defines the corner, type and space scales on :root', () => {
-    for (const t of ['--r-dialog', '--r-panel', '--r-card', '--r-inner', '--r-small', '--r-pill', '--fs-ui', '--fs-small', '--fs-head', '--sp-2', '--sp-4']) {
+    for (const t of ['--r-dialog', '--r-card', '--r-small', '--r-tiny', '--fs-ui', '--fs-small', '--fs-head', '--sp-2', '--sp-4']) {
       expect(rootTokens.has(t), t).toBe(true)
     }
-    expect(rootTokens.has('--radius')).toBe(false) // the old single radius is gone
   })
 
-  it('uses a corner token for every corner (a circle or the icon’s own shape may be a percentage)', () => {
+  it('uses a corner token for every corner, in every sheet (a circle or the icon’s own shape may be a percentage)', () => {
     const bad = used
       .filter((d) => /radius$/.test(d.prop))
-      .filter((d) => !d.value.split(/\s+(?![^(]*\))/).every((v) => /^(0|inherit|revert|\d+%|var\(--r-[a-z]+\)|calc\(var\(--r-[a-z]+\) [+-] \d+px\))$/.test(v)))
-    expect(bad.map((d) => `${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([])
+      .filter((d) => !d.value.split(/\s+(?![^(]*\))/).every((v) => /^(0|inherit|\d+%|var\(--r-[a-z]+\)|calc\(var\(--r-[a-z]+\) [+-] \d+px\))$/.test(v)))
+    expect(bad.map((d) => `${d.file} ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([])
+  })
+
+  it('keeps corners small: 8 px for what floats, 6 and 4 inside, 2 for bars and caps; only the orb has its own', () => {
+    const corners = Object.fromEntries([...colours('dark')].filter(([k]) => k.startsWith('--r-')))
+    expect(corners).toEqual({ '--r-dialog': '8px', '--r-card': '6px', '--r-small': '4px', '--r-tiny': '2px', '--r-orb': '18px' })
+  })
+
+  it('is flat: nothing see-through, blurred or bent, and none of the old glass values', () => {
+    const glass = /backdrop-filter|lg-lens|data-material|--(lg|glass|mat|wall|aurora|panel-glass|panel-rim|float-glass|rec-glass|grain|btn-shadow|pri-shadow|knob)\b/
+    const lines = [...text].flatMap(([file, t]) => t.split('\n').map((l, i) => `${file}:${i + 1} ${l.trim()}`))
+    expect(lines.filter((l) => glass.test(l))).toEqual([])
+  })
+
+  it('names only values that exist (a value set from the code counts)', () => {
+    const set = new Set(everywhere.flatMap((r) => r.decls.map((d) => d.prop)).filter((p) => p.startsWith('--')))
+    const code = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => readFileSync(join(src, f), 'utf8'))
+      .join('\n')
+    const named = new Set([...text.values()].flatMap((t) => [...t.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]!)))
+    expect([...named].filter((n) => !set.has(n) && !code.includes(`'${n}'`))).toEqual([])
+  })
+
+  it('shows the cap of a slider and of a switch, on and off, in both themes', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const c = colours(theme)
+      for (const ground of ['--switch-on', '--switch-off']) expect(contrast(c.get('--cap')!, c.get(ground)!), `${theme} ${ground}`).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('uses a type token for every font size (captions scale with the picture)', () => {
-    const bad = used.filter((d) => d.prop === 'font-size' && !/^(var\(--fs-[a-z]+\)|inherit|[\d.]+cqw|[\d.]+em)$/.test(d.value))
+    const bad = uses(rules).filter((d) => d.prop === 'font-size' && !/^(var\(--fs-[a-z]+\)|inherit|[\d.]+cqw|[\d.]+em)$/.test(d.value))
     expect(bad.map((d) => `${d.selector} { ${d.value} }`)).toEqual([])
   })
 
   it('uses colour tokens: no hex colours, and rgba only as black or white light and shade', () => {
-    const bad = used
+    const bad = uses(rules)
       .filter((d) => !/mask/.test(d.prop))
       .filter((d) => {
         if (/#[0-9a-f]{3,8}\b/i.test(d.value)) return true
@@ -98,7 +144,7 @@ describe('design tokens', () => {
 
   it('sets each component’s corners once (no later round overrides an earlier rule for the same selector)', () => {
     const seen = new Map<string, number>()
-    for (const r of rules) {
+    for (const r of everywhere) {
       for (const d of r.decls) {
         if (!/radius$/.test(d.prop)) continue
         for (const s of r.selector.split(/,(?![^(]*\))/).map((x) => x.trim())) {

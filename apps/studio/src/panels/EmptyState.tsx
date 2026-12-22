@@ -1,4 +1,4 @@
-// An empty panel: a glowing brand icon, what to do next, and the action that does it (DESIGN.md §1).
+// An empty panel: an icon, what to do next, and the action that does it (DESIGN.md §1).
 import type { ReactNode } from 'react'
 
 export type EmptyIcon = 'sparkle' | 'wand' | 'comment' | 'jobs' | 'history' | 'media' | 'folder' | 'update' | 'sliders'

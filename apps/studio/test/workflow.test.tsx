@@ -55,18 +55,8 @@ afterEach(() => {
   useStudio.setState({ project: null, dir: null, sequences: new Map(), currentSequence: null })
 })
 
-describe('glass lens', () => {
-  it('puts one refraction filter in the page for the floating glass to bend what is behind it', () => {
-    render(<Layout />)
-    const lens = document.querySelectorAll('filter#lg-lens')
-    expect(lens.length).toBe(1)
-    expect(lens[0]!.querySelector('feDisplacementMap')).toBeTruthy()
-    expect(lens[0]!.closest('svg')!.getAttribute('aria-hidden')).toBe('true')
-  })
-})
-
 describe('welcome screen', () => {
-  it('opens on the logo: its loop plays (muted, looping, hidden from screen readers) over a soft brand light', () => {
+  it('opens on the logo: its loop plays (muted, looping, hidden from screen readers)', () => {
     render(<Layout />)
     const w = screen.getByTestId('welcome')
     const hero = w.querySelector('.welcome-hero')!
@@ -74,7 +64,6 @@ describe('welcome screen', () => {
     expect(v.getAttribute('src')).toMatch(/brand-loop/)
     expect(v.autoplay && v.loop && v.muted).toBe(true)
     expect(hero.getAttribute('aria-hidden')).toBe('true')
-    expect(w.querySelector('.welcome-aurora')).toBeTruthy()
   })
 
   it('shows New project, Open project and the recent projects when nothing is open', async () => {

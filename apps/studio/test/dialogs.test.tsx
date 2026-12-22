@@ -1,6 +1,6 @@
 // Dialogs with motion on (ui/Leave.tsx, DESIGN.md §4, §9): focus goes back the moment a dialog closes, not when its
 // fade ends, and never over what opened as it closed; a dialog opened again while it fades is a new one; and every
-// dialog taller than the window scrolls its own body inside the glass.
+// dialog taller than the window scrolls its own body.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync, existsSync } from 'node:fs'

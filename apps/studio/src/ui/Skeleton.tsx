@@ -1,5 +1,5 @@
 // Skeletons, not "Loading…" (DESIGN.md §9): while a list, card, picture or panel waits for the core it shows its own
-// shape in faint glass with a slow light sweeping across. The shapes come only after 150 ms, so fast loads never
+// shape, faint, with a slow light sweeping across. The shapes come only after 150 ms, so fast loads never
 // flash; the region says it is busy (aria-busy) and a hidden status beside it says what it waits for. Reduced motion:
 // still bars.
 import { useEffect, useState } from 'react'
@@ -57,7 +57,7 @@ export function Skeleton({
   )
 }
 
-/** A thin glass line with the light sweeping along it: work in progress where there is no progress to show (a sign-in
+/** A thin line with the light sweeping along it: work in progress where there is no progress to show (a sign-in
  *  in the browser, a recording being saved, the core restarting). */
 export function Sweep({ className }: { className?: string }) {
   return <span className={`sweep-line${className ? ` ${className}` : ''}`} aria-hidden="true" />

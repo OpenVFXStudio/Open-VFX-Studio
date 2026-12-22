@@ -4,8 +4,6 @@ export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { 
 
 type Bridge = {
   shell: string
-  /** What the window is made of (Acrylic, vibrancy), when it is see-through. */
-  material?: string | null
   pick?: (req: PickRequest) => Promise<string[]>
   reveal?: (path: string) => Promise<boolean | void>
   /** In-app updates (the shell's updater); absent outside the desktop app. */
@@ -68,12 +66,6 @@ export type WindowButtons = {
 }
 
 const bridge = (): Bridge | undefined => (globalThis as { ovsDesktop?: Bridge }).ovsDesktop
-
-/** Marks <html data-material> when the desktop window is see-through, so the page's backgrounds let it through. */
-export function applyMaterial(): void {
-  const m = bridge()?.material
-  if (typeof m === 'string' && m) document.documentElement.dataset.material = m
-}
 
 /** The desktop window's buttons when the studio is to draw them; null elsewhere. */
 export const windowButtons = (): WindowButtons | null => bridge()?.windowButtons ?? null

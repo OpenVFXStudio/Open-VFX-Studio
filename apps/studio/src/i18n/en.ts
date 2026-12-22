@@ -440,7 +440,6 @@ export const en = {
     openProject: 'Open project…',
     recent: 'Recent',
     recentProjects: 'Recent projects',
-    empty: 'Projects you open show up here.',
     missing: 'Moved or deleted',
     today: 'Today',
     yesterday: 'Yesterday',

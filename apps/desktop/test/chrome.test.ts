@@ -1,53 +1,40 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { drawsOwnButtons, materialFor, parseSavedPref, parseSavedTheme, THEME_COLORS, themeFromPage, themeSourceFor, TITLE_BAR_H, windowAction, windowChrome } from '../src/chrome.js'
+import { drawsOwnButtons, parseSavedPref, parseSavedTheme, THEME_COLORS, themeFromPage, themeSourceFor, TITLE_BAR_H, windowAction, windowChrome } from '../src/chrome.js'
 
 describe('windowChrome', () => {
-  it('Windows: the desktop shows through the window, blurred (Acrylic); the system draws no buttons (the studio draws its own)', () => {
+  it('Windows: a solid window with no system buttons (the studio draws its own)', () => {
     const c = windowChrome('win32', 'C:/app/assets')
-    // The system's buttons on a clear overlay vanish over Acrylic, so there is no overlay at all.
     expect(c.titleBarOverlay).toBeUndefined()
-    expect(c).toMatchObject({
-      titleBarStyle: 'hidden',
-      autoHideMenuBar: false,
-      backgroundColor: '#00000000',
-      backgroundMaterial: 'acrylic',
-    })
+    expect(c).toMatchObject({ titleBarStyle: 'hidden', autoHideMenuBar: false, backgroundColor: THEME_COLORS.dark })
+    expect(c).not.toHaveProperty('backgroundMaterial')
     expect(c.icon?.replace(/\\/g, '/')).toBe('C:/app/assets/icon.ico')
   })
 
-  it('macOS: the traffic lights stay and the desktop shows through (vibrancy); Linux stays solid', () => {
+  it('macOS: a solid window that keeps the traffic lights; Linux: no system frame', () => {
     expect(windowChrome('darwin', '/a')).toEqual({
       titleBarStyle: 'hiddenInset',
       titleBarOverlay: { height: TITLE_BAR_H - 1 },
       autoHideMenuBar: false,
-      backgroundColor: '#00000000',
-      vibrancy: 'under-window',
-      visualEffectState: 'active',
+      backgroundColor: THEME_COLORS.dark,
       minWidth: 1024,
       minHeight: 640,
     })
     const linux = windowChrome('linux', '/a')
     expect(linux.frame).toBe(false)
     expect(linux.titleBarOverlay).toBeUndefined()
-    expect(linux.backgroundColor).toBe(THEME_COLORS.dark.background)
-    expect(linux.backgroundMaterial).toBeUndefined()
+    expect(linux.backgroundColor).toBe(THEME_COLORS.dark)
     expect(linux.icon?.replace(/\\/g, '/')).toBe('/a/icon.png')
   })
 
   it('the window never gets smaller than the studio can lay out (1024 × 640), on every system', () => {
     for (const p of ['win32', 'darwin', 'linux']) expect(windowChrome(p, '/a'), p).toMatchObject({ minWidth: 1024, minHeight: 640 })
   })
-
-  it('tells the page which material it sits on, so the page lets it through', () => {
-    expect(materialFor('win32')).toBe('acrylic')
-    expect(materialFor('darwin')).toBe('vibrancy')
-    expect(materialFor('linux')).toBeNull()
-  })
 })
 
 describe('theme in the shell', () => {
   it('starts in the last theme the studio reported, so the window does not flash the other one', () => {
-    expect(windowChrome('linux', '/a', 'light').backgroundColor).toBe(THEME_COLORS.light.background)
+    expect(windowChrome('linux', '/a', 'light').backgroundColor).toBe(THEME_COLORS.light)
   })
 
   it('remembers the reported theme; anything unreadable is dark', () => {
@@ -64,9 +51,9 @@ describe('theme in the shell', () => {
     expect(themeFromPage({ evil: true })).toBeNull()
   })
 
-  it('the light bar matches the studio light tokens (bar = --g2, symbols = --ink)', () => {
-    expect(THEME_COLORS.light).toEqual({ bar: '#fbfbfb', symbol: '#1c1c1d', background: '#f3f3f3' })
-    expect(THEME_COLORS.dark).toEqual({ bar: '#252526', symbol: '#ececea', background: '#1d1d1e' })
+  it('the window is the colour of the studio behind its panels (--ground), so nothing flashes before the page paints', () => {
+    const css = readFileSync(new URL('../../studio/src/styles.css', import.meta.url), 'utf8')
+    expect([...css.matchAll(/--ground: (#[0-9a-f]{6})/g)].map((m) => m[1])).toEqual([THEME_COLORS.dark, THEME_COLORS.light])
   })
 })
 

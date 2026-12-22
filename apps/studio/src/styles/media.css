@@ -11,36 +11,7 @@
   min-height: 0;
   padding: 0 10px;
 }
-.find-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-.find-kinds label {
-  position: relative;
-  padding: 3px 8px;
-  border-radius: var(--r-small);
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-.find-kinds label:hover {
-  color: var(--ink);
-}
-.find-kinds label.on {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
-  color: var(--ink);
-}
-.find-kinds label:has(input:focus-visible) {
-  outline: 2px solid var(--brand);
-  outline-offset: -1px;
-}
-.find-kinds input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
+
 .media-tile {
   display: flex;
   flex-direction: column;
@@ -148,7 +119,7 @@
 }
 .export-queue {
   margin-top: 16px;
-  border-top: 1px solid var(--glass-line);
+  border-top: 1px solid var(--line);
   padding-top: 12px;
 }
 .export-queue h3 {
@@ -231,9 +202,7 @@
   gap: 2px;
   min-height: 24px;
   padding: 2px 4px 2px 6px;
-  border-color: transparent;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
   font-size: var(--fs-small);
   white-space: nowrap;
@@ -313,7 +282,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   cursor: default;
 }
 .media-item:hover {
@@ -340,7 +309,7 @@
   background: var(--g3);
 }
 .media-lib .media-item > .media-thumb {
-  border-radius: 3px;
+  border-radius: var(--r-tiny);
 }
 /* Add: there when the pointer or the keys are on the line, so names have the room. */
 .media-item .media-add {
@@ -362,7 +331,7 @@
   align-items: center;
   gap: 6px;
   padding: 0 6px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   color: var(--ink-2);
   cursor: default;
 }
@@ -480,9 +449,7 @@
   gap: 2px;
   min-height: 24px;
   padding: 2px 6px 2px 2px;
-  border-color: transparent;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
   font-size: var(--fs-small);
 }

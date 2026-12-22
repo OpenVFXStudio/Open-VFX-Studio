@@ -1,23 +1,94 @@
-/* Open VFX Studio, "grading suite".
- * The interface is true neutral graphite (no blue tint) so it never colors how you judge the picture, and the
- * picture is the brightest thing on screen. Two signal colors carry meaning, from broadcast practice:
- *   tally amber = the agent (its words, its steps, "working"); cue red = time (the playhead) and errors.
- * Everything else is neutral. Your own marks on the picture are white.
+/* Open VFX Studio.
+ * One look everywhere, flat graphite (DESIGN.md §1): opaque surfaces with no tint, so the interface never colours how you
+ * judge the picture; thin lines, small corners. Emerald is the main button, what is chosen, the focus and progress; tally
+ * amber is the agent; cue red is time (the playhead) and errors.
  *
- * Dark and light mode: every color is a token below; <html data-theme="dark|light"> (theme.ts) picks the set.
- * In light mode the preview area keeps the dark set, as in grading apps: the picture is judged against a dark
- * neutral surround, and the marks and tools drawn on it stay white. */
+ * Dark and light: every colour is a token below; <html data-theme="dark|light"> (theme.ts) picks the set. In light mode the
+ * preview area keeps the dark set, as in grading apps: the picture is judged against a dark neutral surround, and the marks
+ * and tools drawn on it stay white. */
 :root {
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --tc: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
+  font: var(--fs-ui)/1.45 var(--ui);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Corners (DESIGN.md §3): what floats; a card, a field, a button; small pieces in them (thumbnails, keys, badges); bars
+   * and the caps of sliders and switches. The orb keeps its own. */
+  --r-dialog: 8px;
+  --r-card: 6px;
+  --r-small: 4px;
+  --r-tiny: 2px;
+  --r-orb: 18px;
+  /* Type (DESIGN.md §3): small labels and badges, secondary lines, the UI's 13 px, card titles, dialog headings, and
+   * the welcome screen's one large line. */
+  --fs-ui: 13px;
+  --fs-small: 12px;
+  --fs-tiny: 11px;
+  --fs-title: 14px;
+  --fs-head: 15px;
+  --fs-display: 40px;
+  /* Space (DESIGN.md §3): one scale for the gaps between parts. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  /* What sits on the picture: the stage's black, the user's own marks (white over a dark edge). */
+  --stage-bg: #000000;
+  --mark: #ffffff;
+  --mark-saved: rgba(255, 255, 255, 0.8);
+  --mark-fill: rgba(255, 255, 255, 0.08);
+  --mark-edge: rgba(0, 0, 0, 0.6);
+  /* The agent's orb: a black tile like the app icon. */
+  --orb-bg: #111213;
+  /* The window's close button turns red on hover, as on every Windows window (DESIGN.md §4). */
+  --win-close: #d93b40;
+  --win-close-press: #c4343a;
+  --win-close-ink: #ffffff;
+}
+:root,
+:root[data-theme='light'] .preview-area {
   color-scheme: dark;
-  --g0: #161617; /* stage surround, deepest */
-  --g1: #1d1d1e; /* app background */
-  --g2: #252526; /* bars and raised surfaces */
-  --g3: #2f2f31; /* controls */
-  --g4: #3b3b3e; /* lines, control hover */
-  --ink: #ececea;
-  --ink-2: #a4a4a0;
-  --ink-3: #75756f;
-  --ink-hi: #ffffff; /* the brightest ink (primary button hover) */
+  /* The surfaces: behind the panels, a panel, its head and the bars, round the picture. */
+  --ground: #0b0c0d;
+  --panel: #17181a;
+  --head: #1c1e20;
+  --surround: #050505;
+  /* Greys from deep to light, for wells, fills and lines. */
+  --g1: #111213;
+  --g2: #1c1e20;
+  --g3: #26292c;
+  --g4: #34383b;
+  --line: #26292c;
+  /* A card or a row on a panel, and under the pointer. */
+  --raised: #1f2123;
+  --raised-hi: #2a2d30;
+  /* What floats (dialogs, menus, messages): one step lighter than a panel, a thin line, one soft shadow. */
+  --float: #212427;
+  --float-line: #3a3f43;
+  --float-raised: #292d30;
+  --float-raised-hi: #33383b;
+  --float-btn: #33383b;
+  --float-btn-hi: #3f4549;
+  --float-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.7);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --ink: #e3e5e4;
+  --ink-2: #a4a9aa;
+  --ink-3: #868c8e;
+  --field-bg: #0f1011;
+  --field-line: #2d3033;
+  --btn-bg: #26292c;
+  --btn-bg-hi: #313539;
+  --pri-bg: #35e0a1;
+  --pri-bg-hi: #57e8b2;
+  --pri-ink: #06281b;
+  /* The chosen one of a set. */
+  --chosen: #20332c;
+  --chosen-ink: #35e0a1;
+  --brand: #35e0a1;
+  --brand-glow: rgba(53, 224, 161, 0.45);
+  --brand-line: rgba(53, 224, 161, 0.38);
   --tally: #f0a23b;
   --tally-ink: #1d1406;
   --tally-wash: rgba(240, 162, 59, 0.1);
@@ -25,46 +96,19 @@
   --cue: #e5484d;
   --cue-ink: #ff8f8f; /* error text */
   --ok: #5fb38a;
-  /* Brand emerald, from the icon's glass film (DESIGN.md §2): primary actions, the selected tab, focus, progress. */
-  --brand: #35e0a1;
-  --brand-2: #17a873;
-  --brand-ink: #03170f;
-  --brand-glow: rgba(53, 224, 161, 0.45);
-  --brand-line: rgba(53, 224, 161, 0.38);
-  --brand-wash: rgba(53, 224, 161, 0.1);
-  --aurora-a: rgba(53, 224, 161, 0.18);
-  --aurora-b: rgba(36, 150, 196, 0.14);
-  --glass: rgba(255, 255, 255, 0.035);
-  --glass-line: rgba(255, 255, 255, 0.09);
-  /* Liquid Glass (DESIGN.md §1): fill, highlight fill, rim light, blur, depth. */
-  --lg-fill: rgba(255, 255, 255, 0.055);
-  --lg-fill-hi: rgba(255, 255, 255, 0.1);
-  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.12) 28%, rgba(255, 255, 255, 0.03) 60%, rgba(255, 255, 255, 0.2) 100%);
-  --lg-blur: blur(26px) saturate(180%);
-  --lg-spec: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
-  --lg-depth: 0 14px 40px -14px rgba(0, 0, 0, 0.7), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
-  --field-bg: rgba(0, 0, 0, 0.26);
-  --range-track: rgba(255, 255, 255, 0.16);
-  --field-line: rgba(255, 255, 255, 0.1);
+  /* A slider's track and cap; a switch's ground, on and off, under the same cap. */
+  --range-track: #3a3e41;
+  --range-fill: #35e0a1;
+  --cap: #e9eceb;
+  --cap-edge: rgba(0, 0, 0, 0.55);
+  --switch-on: #178a61;
+  --switch-off: #3a3e41;
   --scroll-thumb: rgba(255, 255, 255, 0.16);
   --scroll-thumb-hi: rgba(255, 255, 255, 0.28);
-  /* The wallpaper behind the floating glass panels (DESIGN.md §1): the brand's light on deep graphite. */
-  --wall-base: linear-gradient(180deg, #111213 0%, #0b0c0d 100%);
-  --wall-glow: radial-gradient(48% 55% at 86% 8%, rgba(53, 224, 161, 0.2), transparent 62%), radial-gradient(52% 58% at 8% 92%, rgba(36, 150, 196, 0.17), transparent 62%), radial-gradient(38% 46% at 48% 42%, rgba(124, 92, 214, 0.1), transparent 70%);
-  --panel-glass: rgba(24, 24, 26, 0.6);
-  --panel-rim: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
-  --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
-  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.4);
-  /* The primary button (the user's pick, 2026-12-08): frosted glass with an emerald dot in dark (C1), white glass in light (C). */
-  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
-  --pri-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.29), rgba(255, 255, 255, 0.14));
-  --pri-ink: #f4f7f5;
-  --pri-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.7);
-  --ok-line: rgba(95, 179, 138, 0.5);
-  --shadow: rgba(0, 0, 0, 0.5);
-  --backdrop: rgba(0, 0, 0, 0.45);
-  /* The timeline is flat and solid (draw.ts and the track headers read these): rows, ruler, headers. */
+  --skel: rgba(255, 255, 255, 0.05);
+  --skel-hi: rgba(255, 255, 255, 0.12);
+  --sweep-light: rgba(255, 255, 255, 0.1);
+  /* The timeline (draw.ts and the track headers read these): rows, ruler, headers. */
   --tl-ground: #111213;
   --tl-lane: #17181a;
   --tl-lane-group: #1c1e20;
@@ -113,81 +157,47 @@
   --tl-adjust: #8a4a6d;
   --tl-adjust-body: #5a3148;
   --tl-own-wave: #dfe5e3;
-  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
-  --tc: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
-  font: var(--fs-ui)/1.45 var(--ui);
-  --dur-fast: 120ms;
-  --dur-base: 180ms;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --skel: rgba(255, 255, 255, 0.05);
-  --skel-hi: rgba(255, 255, 255, 0.12);
-  --sweep-light: rgba(255, 255, 255, 0.1);
-  /* Corners (DESIGN.md §3), concentric: a dialog or floating window, the studio's glass panels, the cards in them,
-   * rows and fields inside cards, small pieces inside rows (thumbnails, keys, code), capsules. */
-  --r-dialog: 24px;
-  --r-panel: 18px;
-  --r-card: 16px;
-  --r-inner: 10px;
-  --r-small: 6px;
-  --r-pill: 999px;
-  /* Type (DESIGN.md §3): small labels and badges, secondary lines, the UI's 13 px, card titles, dialog headings, and
-   * the welcome screen's one large line. */
-  --fs-ui: 13px;
-  --fs-small: 12px;
-  --fs-tiny: 11px;
-  --fs-title: 14px;
-  --fs-head: 15px;
-  --fs-display: 40px;
-  /* Space (DESIGN.md §3): one scale for the gaps between parts. */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 24px;
-  /* What sits on the picture: the stage's black, the user's own marks (white over a dark edge), and the dark glass
-   * that floats over the picture in both themes (DESIGN.md §1). */
-  --stage-bg: #000000;
-  --mark: #ffffff;
-  --mark-saved: rgba(255, 255, 255, 0.8);
-  --mark-fill: rgba(255, 255, 255, 0.08);
-  --mark-edge: rgba(0, 0, 0, 0.6);
-  --float-glass: rgba(20, 20, 22, 0.6);
-  --float-glass-thin: rgba(20, 20, 22, 0.38);
-  --float-glass-solid: rgba(18, 18, 20, 0.84);
-  --float-ink: #ececea;
-  --float-ink-2: #b9b9b5;
-  --float-ink-3: rgba(255, 255, 255, 0.5);
-  --float-ink-hi: #ffffff;
-  /* The recording bar is dark glass in both themes (DESIGN.md §5). */
-  --rec-glass: linear-gradient(180deg, rgba(34, 35, 38, 0.94), rgba(18, 19, 21, 0.95));
-  /* The agent's orb: a black tile like the app icon. */
-  --orb-bg: #111213;
-  /* A slider's knob: small white glass. */
-  --knob: linear-gradient(180deg, #ffffff, #e9eeec);
-  /* The window's close button turns red on hover, as on every Windows window (DESIGN.md §4). */
-  --win-close: linear-gradient(180deg, #f0555a, #d93b40);
-  --win-close-press: #c4343a;
-  --win-close-glow: rgba(217, 59, 64, 0.45);
-  --win-close-ink: #ffffff;
-  /* The page under the wallpaper, and the tints over a see-through window (Acrylic, vibrancy). */
-  --wall-solid: #0e0f10;
-  --mat-studio: rgba(12, 13, 14, 0.4);
-  --mat-bar: color-mix(in srgb, var(--g2) 40%, transparent);
-  --mat-panel: color-mix(in srgb, var(--panel-glass) 85%, transparent);
-  /* Grey grain (fractal noise), to dither soft gradients. */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-theme='light'] .preview-area {
+  --surround: #2a2c2e;
+  color: var(--ink);
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --g0: #ffffff; /* fields, deepest contrast */
-  --g1: #f3f3f3; /* app background */
-  --g2: #fbfbfb; /* bars and raised surfaces */
-  --g3: #e9e9e9; /* controls */
-  --g4: #d5d5d5; /* lines, control hover */
-  --ink: #1c1c1d;
-  --ink-2: #58585b;
-  --ink-3: #8c8c8f;
-  --ink-hi: #000000;
+  --ground: #d3d8da;
+  --panel: #f5f6f6;
+  --head: #fafbfb;
+  --surround: #2a2c2e;
+  --g1: #eceeef;
+  --g2: #ffffff;
+  --g3: #e6e9ea;
+  --g4: #ccd1d4;
+  --line: #dde1e3;
+  --raised: #ffffff;
+  --raised-hi: #eceff0;
+  --float: #ffffff;
+  --float-line: #c4cacd;
+  --float-raised: #f3f5f6;
+  --float-raised-hi: #e9edee;
+  --float-btn: #e7eaeb;
+  --float-btn-hi: #dbdfe1;
+  --float-shadow: 0 14px 36px -14px rgba(20, 24, 28, 0.35);
+  --backdrop: rgba(20, 24, 28, 0.4);
+  --ink: #1f2224;
+  --ink-2: #565c60;
+  --ink-3: #6f7579;
+  --field-bg: #ffffff;
+  --field-line: #ced3d6;
+  --btn-bg: #e7eaeb;
+  --btn-bg-hi: #dbdfe1;
+  --pri-bg: #0b8259;
+  --pri-bg-hi: #0a734f;
+  --pri-ink: #ffffff;
+  --chosen: #d8efe5;
+  --chosen-ink: #0b7a53;
+  --brand: #12a673;
+  --brand-glow: rgba(18, 166, 115, 0.3);
+  --brand-line: rgba(18, 166, 115, 0.45);
   --tally: #c06f00; /* amber, darkened to read on white */
   --tally-ink: #ffffff;
   --tally-wash: rgba(192, 111, 0, 0.1);
@@ -195,32 +205,17 @@
   --cue: #d33a3f;
   --cue-ink: #c42f35;
   --ok: #2e8a5e;
-  --brand: #12b07a;
-  --brand-2: #0b8a5d;
-  --brand-ink: #ffffff;
-  --brand-glow: rgba(18, 176, 122, 0.3);
-  --brand-line: rgba(18, 176, 122, 0.4);
-  --brand-wash: rgba(18, 176, 122, 0.09);
-  --aurora-a: rgba(18, 176, 122, 0.12);
-  --aurora-b: rgba(36, 130, 196, 0.08);
-  --glass: rgba(255, 255, 255, 0.7);
-  --glass-line: rgba(0, 0, 0, 0.07);
-  --lg-fill: rgba(255, 255, 255, 0.55);
-  --lg-fill-hi: rgba(255, 255, 255, 0.8);
-  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.5) 30%, rgba(0, 0, 0, 0.07) 65%, rgba(255, 255, 255, 0.75) 100%);
-  --lg-blur: blur(26px) saturate(160%);
-  --lg-spec: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
-  --wall-base: linear-gradient(180deg, #eef1f0 0%, #e4e9e7 100%);
-  --btn-bg: linear-gradient(180deg, #ffffff, #f0f0f0);
-  --btn-bg-hi: linear-gradient(180deg, #ffffff, #e7e7e7);
-  --btn-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 #ffffff;
-  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(234, 240, 237, 0.9));
-  --pri-bg-hi: linear-gradient(180deg, #ffffff, rgba(238, 246, 242, 0.95));
-  --pri-ink: #06231a;
-  --pri-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgba(0, 0, 0, 0.09), 0 4px 14px -6px rgba(0, 0, 0, 0.28);
-  --ok-line: rgba(46, 138, 94, 0.45);
-  --shadow: rgba(0, 0, 0, 0.16);
-  --backdrop: rgba(0, 0, 0, 0.3);
+  --range-track: #cdd3d5;
+  --range-fill: #12a673;
+  --cap: #ffffff;
+  --cap-edge: rgba(20, 24, 28, 0.55);
+  --switch-on: #0b7a53;
+  --switch-off: #868e92;
+  --scroll-thumb: rgba(0, 0, 0, 0.18);
+  --scroll-thumb-hi: rgba(0, 0, 0, 0.3);
+  --skel: rgba(0, 0, 0, 0.055);
+  --skel-hi: rgba(0, 0, 0, 0.018);
+  --sweep-light: rgba(255, 255, 255, 0.65);
   --tl-ground: #e6e9ea;
   --tl-lane: #f3f4f5;
   --tl-lane-group: #e9ebed;
@@ -256,55 +251,6 @@
   --tl-blur-body: #d3d9de;
   --tl-adjust-body: #ebd0de;
   --tl-own-wave: #2b3034;
-  --skel: rgba(0, 0, 0, 0.055);
-  --skel-hi: rgba(0, 0, 0, 0.018);
-  --sweep-light: rgba(255, 255, 255, 0.65);
-  --wall-glow: radial-gradient(46% 55% at 88% 6%, rgba(46, 214, 150, 0.26), transparent 62%), radial-gradient(50% 58% at 6% 94%, rgba(70, 160, 230, 0.22), transparent 62%), radial-gradient(40% 48% at 50% 40%, rgba(160, 130, 240, 0.14), transparent 70%);
-  --panel-glass: rgba(255, 255, 255, 0.8);
-  --panel-rim: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(20, 40, 30, 0.06);
-  --lg-depth: 0 18px 48px -22px rgba(20, 45, 35, 0.28), 0 2px 6px -2px rgba(20, 45, 35, 0.08);
-  --field-bg: rgba(255, 255, 255, 0.72);
-  --field-line: rgba(0, 0, 0, 0.1);
-  --scroll-thumb: rgba(0, 0, 0, 0.18);
-  --scroll-thumb-hi: rgba(0, 0, 0, 0.3);
-  --range-track: rgba(0, 0, 0, 0.12);
-  --wall-solid: #e9edeb;
-  --mat-studio: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(240, 246, 243, 0.24) 100%);
-  --mat-bar: rgba(255, 255, 255, 0.32);
-  --mat-panel: rgba(255, 255, 255, 0.58);
-}
-:root[data-theme='light'] .preview-area {
-  color-scheme: dark;
-  --g0: #161617; /* stage surround, deepest */
-  --g1: #1d1d1e; /* app background */
-  --g2: #252526; /* bars and raised surfaces */
-  --g3: #2f2f31; /* controls */
-  --g4: #3b3b3e; /* lines, control hover */
-  --ink: #ececea;
-  --ink-2: #a4a4a0;
-  --ink-3: #75756f;
-  --ink-hi: #ffffff; /* the brightest ink (primary button hover) */
-  --tally: #f0a23b;
-  --tally-ink: #1d1406;
-  --tally-wash: rgba(240, 162, 59, 0.1);
-  --tally-line: rgba(240, 162, 59, 0.35);
-  --cue: #e5484d;
-  --cue-ink: #ff8f8f; /* error text */
-  --ok: #5fb38a;
-  --ok-line: rgba(95, 179, 138, 0.5);
-  --shadow: rgba(0, 0, 0, 0.5);
-  --backdrop: rgba(0, 0, 0, 0.45);
-  color: var(--ink);
-  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
-  --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
-  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.4);
-  /* The primary button (the user's pick, 2026-12-08): frosted glass with an emerald dot in dark (C1), white glass in light (C). */
-  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
-  --pri-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.29), rgba(255, 255, 255, 0.14));
-  --pri-ink: #f4f7f5;
-  --pri-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.7);
-  --field-bg: rgba(0, 0, 0, 0.3);
-  --field-line: rgba(255, 255, 255, 0.14);
 }
 html,
 body,
@@ -332,20 +278,13 @@ button {
   cursor: pointer;
   line-height: 1.3;
   min-height: 28px;
-  box-shadow: var(--btn-shadow);
-  backdrop-filter: none;
   font-weight: 500;
 }
 button:disabled {
   opacity: 0.45;
   cursor: default;
 }
-button.primary:hover:not(:disabled) {
-  box-shadow:
-    var(--pri-shadow),
-    0 0 0 1px var(--brand-line),
-    0 8px 22px -10px var(--brand-glow);
-}
+
 button.wide {
   width: 100%;
   padding: 8px 12px;
@@ -412,8 +351,8 @@ textarea {
   padding: 0 12px;
   padding-left: calc(env(titlebar-area-x, 0px) + 12px);
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
-  background: var(--g2);
-  border-bottom: 1px solid var(--g4);
+  background: var(--head);
+  border-bottom: 1px solid var(--ground);
   -webkit-app-region: drag;
   app-region: drag;
   user-select: none;
@@ -434,11 +373,7 @@ textarea {
   height: 18px;
   flex: none;
 }
-.project-name {
-  font-size: var(--fs-head);
-  font-weight: 600;
-  white-space: nowrap;
-}
+
 .project-dir {
   color: var(--ink-3);
   font-size: var(--fs-small);
@@ -488,8 +423,8 @@ textarea {
 .usage-bar {
   width: 28px;
   height: 4px;
-  border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.16);
+  border-radius: var(--r-tiny);
+  background: var(--range-track);
   overflow: hidden;
 }
 .usage-bar > span {
@@ -547,9 +482,7 @@ textarea {
     margin-right: 0;
   }
 }
-:root[data-theme='light'] .usage-bar {
-  background: rgba(0, 0, 0, 0.1);
-}
+
 .prompt {
   display: flex;
   gap: 6px;
@@ -624,8 +557,6 @@ textarea {
   padding: 0;
   border-radius: var(--r-small);
   background: none;
-  box-shadow: none;
-  backdrop-filter: none;
   color: var(--tl-header-ink-2);
 }
 .tl-tool svg {
@@ -639,7 +570,6 @@ textarea {
 }
 .tl-tool:hover:not([aria-disabled='true'], :disabled) {
   background: var(--tl-header-hover);
-  box-shadow: none;
   color: var(--tl-header-ink);
 }
 .tl-tool[aria-pressed='true'],
@@ -703,7 +633,7 @@ textarea {
   inset: 0;
   z-index: 4;
   border: 1px solid var(--brand);
-  border-radius: 0 0 var(--r-panel) var(--r-panel);
+  border-radius: 0 0 var(--r-small) var(--r-small);
   pointer-events: none;
 }
 .tl-left {
@@ -842,22 +772,16 @@ textarea {
   align-items: flex-start;
   gap: 1px;
   border: none;
-  border-radius: calc(var(--r-small) - 3px);
+  border-radius: var(--r-tiny);
   background: none;
-  box-shadow: none;
-  filter: none;
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
 }
 .tl-mark:hover:not(:disabled) {
   background: none;
-  box-shadow: none;
-  filter: none;
 }
-.tl-mark:active:not(:disabled) {
-  scale: none;
-}
+
 .tl-mark svg {
   flex: none;
   fill: var(--mark-shown);
@@ -913,7 +837,7 @@ textarea {
   top: 28px;
   left: 12px;
   padding: 1px 6px;
-  border-radius: calc(var(--r-small) - 2px);
+  border-radius: var(--r-tiny);
   background: var(--tl-header-group);
   color: var(--tl-header-ink);
   font: 500 var(--fs-tiny) var(--tc);
@@ -951,18 +875,11 @@ textarea {
   height: 18px;
   border-radius: 50%;
   background: var(--mark-color, var(--tl-mark));
-  cursor: pointer;
 }
-.mark-color input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
+
 .mark-color.on {
   box-shadow:
-    0 0 0 2px var(--panel, var(--tl-header-group)),
+    0 0 0 2px var(--float),
     0 0 0 4px var(--ink);
 }
 .mark-color:has(input:focus-visible) {
@@ -1030,7 +947,7 @@ textarea {
 .track-tag {
   flex: none;
   width: 24px;
-  border-radius: calc(var(--r-small) - 3px);
+  border-radius: var(--r-tiny);
   background: var(--tl-clip);
   color: var(--tl-ink);
   font-size: var(--fs-tiny);
@@ -1071,7 +988,7 @@ textarea {
   height: 20px;
   padding: 0 5px;
   border: 1px solid var(--brand);
-  border-radius: calc(var(--r-small) - 2px);
+  border-radius: var(--r-tiny);
   background: var(--tl-ground);
   color: var(--tl-header-ink);
   font-size: var(--fs-small);
@@ -1086,9 +1003,8 @@ textarea {
   height: 22px;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--r-small) - 2px);
+  border-radius: var(--r-tiny);
   background: transparent;
-  box-shadow: none;
   color: var(--tl-header-ink-2);
   display: grid;
   place-items: center;
@@ -1146,7 +1062,6 @@ textarea {
   border: 0;
   border-radius: 0;
   background: transparent;
-  box-shadow: none;
   color: var(--tl-header-ink);
   cursor: pointer;
 }
@@ -1198,8 +1113,8 @@ textarea {
 }
 /* Dialogs are centred in the window (DESIGN.md §5), whatever their height, and never run past it: the margin takes
  * what the fixed inset leaves (as the HTML dialog element does), so no transform blurs the text. A column: what can run
- * long sits in a .dialog-body.scroll-area, which shrinks and scrolls inside the glass while the title, the answers and
- * the rim stay. */
+ * long sits in a .dialog-body.scroll-area, which shrinks and scrolls inside it while the title and the
+ * answers stay. */
 .dialog {
   position: fixed;
   z-index: 2000;
@@ -1212,6 +1127,11 @@ textarea {
   width: 360px;
   display: flex;
   flex-direction: column;
+}
+.dialog h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-head);
+  font-weight: 600;
 }
 .dialog button {
   margin-right: 8px;
@@ -1240,7 +1160,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--g0);
+  background: var(--surround);
 }
 .stage {
   position: relative;
@@ -1343,7 +1263,7 @@ textarea {
   align-items: center;
   gap: 4px 8px;
   padding: 9px 2px;
-  border-bottom: 1px solid var(--g3);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-ui);
 }
 .row .row-text {
@@ -1375,16 +1295,13 @@ textarea {
 .pill {
   font-size: var(--fs-tiny);
   padding: 1px 7px;
-  border-radius: var(--r-pill);
   color: var(--ink-2);
 }
 .pill-sent {
-  border-color: var(--tally);
   color: var(--tally);
 }
 .pill-resolved {
   color: var(--ok);
-  border-color: var(--ok-line);
 }
 .comments-hint {
   display: flex;
@@ -1412,7 +1329,7 @@ textarea {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--g3);
+  border-bottom: 1px solid var(--line);
 }
 .picker {
   display: flex;
@@ -1653,7 +1570,7 @@ textarea {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px 12px;
-  border-top: 1px solid var(--g3);
+  border-top: 1px solid var(--line);
 }
 .composer textarea {
   resize: none;
@@ -1677,7 +1594,7 @@ textarea {
   padding: 0;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--r-small);
 }
 .composer-send:disabled {
   background: var(--g3);
@@ -1768,24 +1685,17 @@ textarea {
 }
 .control-banner.is-request {
   background: var(--tally-wash);
-  border-color: var(--tally-line);
   color: var(--ink);
 }
 .composer textarea:disabled {
   opacity: 0.6;
 }
 
-/* A destructive answer (Delete, Discard: DESIGN.md §5) is a plain glass button with red words, never the brand's
- * primary with its emerald dot. */
+/* A destructive answer (Delete, Discard: DESIGN.md §5) is a plain button with red words, never the main one. */
 button.danger,
 button.danger:hover:not(:disabled) {
   color: var(--cue-ink);
   font-weight: 600;
-}
-/* A disabled primary button must not still read as the brightest call to action. */
-button.primary:disabled {
-  border-color: var(--g4);
-  opacity: 1;
 }
 
 /* Welcome (no project open) --------------------------------------------------------------------------------------- */
@@ -1801,14 +1711,16 @@ button.primary:disabled {
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   justify-content: center;
   align-items: center;
-  gap: 64px;
+  gap: 0 64px;
   padding: 48px 24px;
-  isolation: isolate;
+}
+/* No recent projects: what to start stands alone in the middle. */
+.welcome:not(:has(> .welcome-recent)) {
+  grid-template-columns: minmax(0, 440px);
 }
 .welcome-start h1 {
   margin: 0 0 10px;
   line-height: 1.15;
-  -webkit-background-clip: text;
 }
 .welcome-start p {
   color: var(--ink-2);
@@ -1832,15 +1744,20 @@ button.primary:disabled {
 .welcome-start {
   grid-row: 2;
 }
-/* The recent column takes the whole height and is measured (a size container): its heading starts half the height of
- * the first five cards (with Recent and Show all) above the middle, so they sit level with the start column, with no
- * empty band above them; Show all then grows the list down (scrolling inside) instead of re-centring it (2026-12-11, the
- * user: Recent started too low). */
+/* The two halves are one block: the first recent card starts level with the logo, its heading above it. The column takes
+ * the start column's rows, so Show all grows the list down (scrolling inside), never up. */
 .welcome-recent {
-  --recent-half: 245px;
   grid-row: 1 / 4;
   align-self: stretch;
-  container-type: size;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.welcome-recent > h2 {
+  align-self: end;
+}
+.welcome-recent-body {
+  grid-row: 2 / 4;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1851,14 +1768,10 @@ button.primary:disabled {
   overscroll-behavior: contain;
 }
 .welcome-recent h2 {
-  margin: 4px 0 10px;
+  margin: 0 0 10px;
   font-size: var(--fs-ui);
   font-weight: 600;
   color: var(--ink-2);
-}
-/* After the heading's own margin, which it overrides (see .welcome-recent). */
-.welcome-recent > h2 {
-  margin-top: max(0px, calc(50cqh - var(--recent-half)));
 }
 .welcome-recent ul {
   list-style: none;
@@ -1872,12 +1785,7 @@ button.primary:disabled {
   gap: 2px 12px;
   text-align: left;
 }
-.welcome-recent li button:hover:not(:disabled) {
-  background: var(--glass);
-  border-color: var(--brand-line);
-  box-shadow: 0 10px 30px -16px var(--brand-glow);
-  transform: translateY(-1px);
-}
+
 .recent-name {
   font-weight: 600;
 }
@@ -1910,11 +1818,7 @@ button.primary:disabled {
     grid-row: auto;
   }
   .welcome-recent {
-    max-height: none;
-    container-type: normal;
-  }
-  .welcome-recent > h2 {
-    margin-top: 4px;
+    display: block;
   }
   .welcome-recent-list {
     overflow-y: visible;
@@ -2003,15 +1907,10 @@ button.primary:disabled {
 }
 .project-bar .project-name {
   font-size: var(--fs-ui);
-  font-weight: 400;
-  color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  padding-left: 12px;
-  margin-left: 4px;
-  border-left: 1px solid var(--g4);
 }
 .menubar {
   display: flex;
@@ -2026,7 +1925,6 @@ button.primary:disabled {
 }
 .project-bar .menu-title {
   background: none;
-  border: none;
   height: 24px;
   padding: 0 8px;
   color: var(--ink-2);
@@ -2050,7 +1948,6 @@ button.primary:disabled {
   gap: 16px;
   width: 100%;
   padding: 5px 10px;
-  border: none;
   text-align: left;
   white-space: nowrap;
 }
@@ -2073,11 +1970,11 @@ button.primary:disabled {
 .menu-sep {
   height: 1px;
   margin: 4px 6px;
-  background: var(--g4);
+  background: var(--line);
 }
 .project-bar .menu-item[aria-checked='true']::after {
   content: '✓';
-  color: var(--tally);
+  color: var(--chosen-ink);
 }
 /* A menu with switches (Edit): the ticks have a column of their own on the left. */
 .project-bar .menu:has([role='menuitemcheckbox']) .menu-item {
@@ -2087,7 +1984,6 @@ button.primary:disabled {
 .project-bar .menu-item[role='menuitemcheckbox'][aria-checked='true']::after {
   position: absolute;
   left: 10px;
-  color: var(--brand);
 }
 .menu-heading {
   padding: 6px 10px 2px;
@@ -2101,7 +1997,6 @@ button.primary:disabled {
   inset: 0;
   z-index: 1999;
   background: var(--backdrop);
-  backdrop-filter: blur(3px);
 }
 .dialog.shortcuts {
   width: min(860px, calc(100vw - 48px));
@@ -2128,8 +2023,6 @@ button.primary:disabled {
 }
 .dialog.shortcuts h2 {
   margin: 0;
-  font-size: var(--fs-head);
-  font-weight: 600;
 }
 .dialog.shortcuts dl {
   margin: 0;
@@ -2148,7 +2041,7 @@ button.primary:disabled {
   grid-template-columns: 1fr auto;
   gap: 16px;
   padding: 5px 0;
-  border-bottom: 1px solid var(--g3);
+  border-bottom: 1px solid var(--line);
 }
 .dialog.shortcuts dt {
   color: var(--ink-2);
@@ -2165,13 +2058,13 @@ button.primary:disabled {
 .project-bar .bar-end > button,
 .project-bar .prompt button,
 .project-bar .prompt input {
-  height: 24px;
+  height: 26px;
   padding-top: 0;
   padding-bottom: 0;
 }
 .project-bar .bar-end > button {
-  padding-left: 10px;
-  padding-right: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
 }
 
 /* After a crash: what it left, under the title bar. Cue red marks it as an error; the rest stays neutral. */
@@ -2204,7 +2097,7 @@ button.primary:disabled {
   align-items: center;
   gap: 8px;
   padding: 4px 0;
-  border-top: 1px solid var(--g3);
+  border-top: 1px solid var(--line);
 }
 .recovery li span {
   flex: 1;
@@ -2236,11 +2129,20 @@ button.primary:disabled {
   pointer-events: auto;
 }
 /* One notice (NoticeCard.tsx): every card the same width, one line (the words cut with …, then the answers); Show
- * more (the chevron) opens what did not fit and any detail under it. The glass, the edge (red for a crash, amber for a
- * question) and the depth are the strips' own (.recovery, below); the stack's gap spaces them. */
+ * more (the chevron) opens what did not fit and any detail under it. Its look is .recovery's (below); the stack's gap spaces them. */
 .notices .notice {
   width: 100%;
   margin: 0;
+}
+/* Several at once: only the topmost has a main button. */
+.notices > * ~ * button.primary,
+.notices .notice ~ .notice button.primary {
+  background: var(--btn-bg);
+  color: var(--ink);
+}
+.notices > * ~ * button.primary:hover:not(:disabled),
+.notices .notice ~ .notice button.primary:hover:not(:disabled) {
+  background: var(--btn-bg-hi);
 }
 .notice .recovery-head {
   flex-wrap: nowrap;
@@ -2306,9 +2208,7 @@ button.primary:disabled {
 .dialog.settings h2 {
   margin: 0;
   padding: 14px 16px 12px;
-  font-size: var(--fs-head);
-  font-weight: 600;
-  border-bottom: 1px solid var(--g4);
+  border-bottom: 1px solid var(--line);
 }
 .settings-body {
   display: grid;
@@ -2322,23 +2222,16 @@ button.primary:disabled {
   flex-direction: column;
   gap: 2px;
   padding: 8px;
-  border-right: 1px solid var(--g4);
+  border-right: 1px solid var(--line);
 }
 .dialog .settings-nav button {
   margin: 0;
   text-align: left;
-  background: none;
-  border: none;
   padding: 6px 10px;
   color: var(--ink-2);
 }
-.dialog .settings-nav button:hover {
-  background: var(--g3);
-  color: var(--ink);
-}
+
 .dialog .settings-nav button[aria-selected='true'] {
-  background: var(--g3);
-  color: var(--ink);
   font-weight: 600;
 }
 .settings-panel {
@@ -2391,19 +2284,12 @@ button.primary:disabled {
   padding: 6px 10px;
   cursor: pointer;
 }
-.settings-choice.checked {
-  border-color: var(--tally-line);
-  background: var(--tally-wash);
-}
-.settings-choice input {
-  margin: 0;
-  accent-color: var(--tally);
-}
+
 .settings-foot {
   display: flex;
   justify-content: flex-end;
   padding: 10px 16px;
-  border-top: 1px solid var(--g4);
+  border-top: 1px solid var(--line);
 }
 .dialog .settings-foot button {
   margin: 0;
@@ -2416,7 +2302,7 @@ button.primary:disabled {
   .settings-nav {
     flex-direction: row;
     border-right: none;
-    border-bottom: 1px solid var(--g4);
+    border-bottom: 1px solid var(--line);
   }
 }
 
@@ -2428,7 +2314,6 @@ button.primary:disabled {
 }
 .subagent.is-in_progress,
 .subagent.is-pending {
-  border-color: var(--tally-line);
   box-shadow: inset 2px 0 0 var(--tally);
 }
 .subagent.is-failed {
@@ -2499,22 +2384,14 @@ button.primary:disabled {
 }
 .gen-model {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  grid-template-areas: 'dot name kind' 'dot state state';
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'name kind' 'state state';
   column-gap: 8px;
   align-items: center;
   padding: 6px 10px;
   cursor: pointer;
 }
-.gen-model input {
-  grid-area: dot;
-  margin: 0;
-  accent-color: var(--tally);
-}
-.gen-model.on {
-  border-color: var(--tally-line);
-  background: var(--tally-wash);
-}
+
 .gen-model-name {
   grid-area: name;
   font-weight: 600;
@@ -2534,7 +2411,7 @@ button.primary:disabled {
   flex-direction: column;
   gap: 10px;
   padding-top: 6px;
-  border-top: 1px solid var(--g3);
+  border-top: 1px solid var(--line);
 }
 .gen-summary {
   color: var(--ink-2);
@@ -2563,28 +2440,7 @@ button.primary:disabled {
   font-size: var(--fs-small);
   color: var(--ink-3);
 }
-.gen-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.gen-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
-  cursor: pointer;
-  font-size: var(--fs-small);
-}
-.gen-pill input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.gen-pill:has(input:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
-}
+
 .gen-form > button.primary {
   align-self: flex-start;
 }
@@ -2596,7 +2452,6 @@ button.primary:disabled {
 }
 .gen-job progress {
   width: 100%;
-  accent-color: var(--tally);
 }
 .gen-job-log {
   color: var(--ink-3);
@@ -2623,7 +2478,7 @@ button.primary:disabled {
   align-items: center;
   gap: 10px;
   padding: 6px 0;
-  border-bottom: 1px solid var(--g3);
+  border-bottom: 1px solid var(--line);
 }
 .settings-models .model-name {
   flex: 1;
@@ -2645,12 +2500,10 @@ button.primary:disabled {
   align-items: center;
   gap: 16px;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--g4);
+  border-bottom: 1px solid var(--line);
 }
 .dialog.store h2 {
   margin: 0;
-  font-size: var(--fs-head);
-  font-weight: 600;
 }
 .store-body {
   flex: 1;
@@ -2698,7 +2551,6 @@ button.primary:disabled {
 .store-tools input[type='search'] {
   flex: 1 1 220px;
   min-width: 0;
-  padding: 5px 8px;
 }
 .store-tools label {
   display: inline-flex;
@@ -2707,9 +2559,7 @@ button.primary:disabled {
   font-size: var(--fs-small);
   color: var(--ink-2);
 }
-.store-tools input[type='checkbox'] {
-  accent-color: var(--tally);
-}
+
 .store-tools select {
   font-size: var(--fs-small);
   padding: 3px 6px;
@@ -2762,12 +2612,10 @@ button.primary:disabled {
   flex: none;
   font-size: var(--fs-tiny);
   padding: 1px 7px;
-  border-radius: var(--r-pill);
   color: var(--ink-3);
 }
 .store-badge.verified {
   color: var(--ok);
-  border-color: var(--ok-line);
 }
 .store-card-summary,
 .store-card-repo {
@@ -3113,7 +2961,7 @@ button.primary:disabled {
 }
 .control-side-title {
   margin: 0;
-  color: var(--float-ink-2);
+  color: var(--ink-2);
 }
 .control-missing {
   display: flex;
@@ -3185,9 +3033,8 @@ button.primary:disabled {
 .props-off {
   flex: none;
   padding: 1px var(--sp-2);
-  border-radius: var(--r-pill);
-  background: var(--glass);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  border-radius: var(--r-small);
+  background: var(--raised);
   font-size: var(--fs-tiny);
   color: var(--ink-2);
   white-space: nowrap;
@@ -3276,7 +3123,6 @@ button.primary:disabled {
   padding: 0;
   border: none;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
 }
 .prop-keys button:disabled {
@@ -3300,11 +3146,7 @@ button.primary:disabled {
   display: flex;
   gap: var(--sp-1);
 }
-.prop-toggle.on {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
-  color: var(--ink);
-}
+
 /* A setting that takes no keys keeps the room of ‹ ◇ › so its field lines up with the rows above. */
 .prop-keys-none {
   width: calc(var(--prop-keys) - var(--prop-inset, 0px));
@@ -3326,13 +3168,12 @@ button.primary:disabled {
   min-width: 0;
   gap: var(--sp-1);
   padding: var(--prop-inset);
-  border-radius: var(--r-inner);
-  background: var(--glass);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  border-radius: var(--r-card);
+  background: var(--raised);
 }
 /* Where a dragged effect lands. */
 .fx-item.is-over {
-  box-shadow: inset 0 0 0 1px var(--brand-line);
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 .fx-head {
   display: flex;
@@ -3360,7 +3201,6 @@ button.primary:disabled {
   padding: 0;
   border: none;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
 }
 .fx-grip {
@@ -3398,7 +3238,6 @@ button.primary:disabled {
   overflow: hidden;
   border: none;
   background: none;
-  box-shadow: none;
   font-size: var(--fs-small);
   color: var(--ink-2);
   text-overflow: ellipsis;
@@ -3415,7 +3254,6 @@ button.primary:disabled {
   padding: 0;
   border: none;
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
 }
 .fx-more svg {
@@ -3478,7 +3316,6 @@ button.primary:disabled {
   border: none;
   border-radius: 0;
   background: none;
-  box-shadow: none;
   font: inherit;
   color: inherit;
   letter-spacing: inherit;
@@ -3489,9 +3326,7 @@ button.primary:disabled {
   background: none;
   color: var(--ink);
 }
-.props-fold:active:not(:disabled) {
-  transform: none;
-}
+
 .props-fold .props-chevron {
   width: 10px;
   height: 10px;
@@ -3549,17 +3384,13 @@ button.primary:disabled {
   gap: 6px;
   align-items: center;
   padding: 2px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-small);
 }
 .vfx-found li:hover {
   background: var(--g2);
 }
-/* The chosen object (what Remove object acts on) is washed in emerald. */
-.vfx-found li.chosen {
-  background: var(--brand-wash);
-  box-shadow: inset 0 0 0 1px var(--brand-line);
-}
-/* A row's own fill is the li's (hover, chosen): the button inside is not a capsule. */
+
+/* A row's own fill is the li's (hover, chosen): the button inside has none. */
 .vfx-panel .vfx-found li button.found-pick,
 .vfx-panel .vfx-found li button.found-pick:hover:not(:disabled) {
   flex: 1;
@@ -3569,9 +3400,8 @@ button.primary:disabled {
   align-items: center;
   text-align: left;
   background: none;
-  box-shadow: none;
   padding: 2px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
 }
 .found-thumb {
   flex: none;
@@ -3608,17 +3438,12 @@ button.primary:disabled {
   padding: 4px;
   text-align: left;
   background: none;
-  box-shadow: none;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
 }
-.vfx-bgs .vfx-bg:hover:not(:disabled) {
+.vfx-bgs .vfx-bg:hover:not([aria-checked='true']) {
   background: var(--g2);
 }
-.vfx-bgs .vfx-bg[aria-checked='true'],
-.vfx-bgs .vfx-bg[aria-checked='true']:hover:not(:disabled) {
-  background: var(--brand-wash);
-  box-shadow: inset 0 0 0 1px var(--brand-line);
-}
+
 .vfx-bg .media-thumb {
   flex: none;
   border-radius: var(--r-small);
@@ -3674,7 +3499,7 @@ button.primary:disabled {
 .dev-badge {
   margin-left: 8px;
   padding: 1px 6px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-tiny);
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -3693,7 +3518,7 @@ button.primary:disabled {
   gap: 6px;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid var(--g3);
+  border-top: 1px solid var(--line);
 }
 .settings-dev code {
   /* the browser's default monospace is a Korean font on Korean Windows, which draws \ as ₩ */
@@ -3732,8 +3557,6 @@ button.primary:disabled {
 .dialog.new-project h2 {
   /* With the body's 4 px and the first label's 8 px: 20 px to the first label. */
   margin: 0 0 8px;
-  font-size: var(--fs-head);
-  font-weight: 600;
 }
 /* The fields scroll in a small window (.dialog-body); Cancel and Create stay under them. */
 .dialog.new-project form {
@@ -3913,7 +3736,7 @@ button.primary:disabled {
   color: var(--ink-3);
 }
 .store-card.is-connect-agent {
-  border-color: var(--tally-line);
+  box-shadow: inset 3px 0 0 var(--tally);
 }
 .store-agent-first {
   font-size: var(--fs-small);
@@ -3930,7 +3753,7 @@ button.primary:disabled {
   list-style: none;
   margin: 2px 0 0;
   padding: 4px 0 0;
-  border-top: 1px solid var(--glass-line);
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3944,7 +3767,7 @@ button.primary:disabled {
   border-radius: var(--r-small);
 }
 .store-versions li.is-best {
-  background: var(--brand-wash);
+  background: var(--chosen);
 }
 .store-version-name {
   flex: 1;
@@ -3978,9 +3801,8 @@ button.primary:disabled {
   flex-direction: column;
   gap: 6px;
   padding: 12px 14px;
-  border: 1px solid var(--glass-line);
   border-radius: var(--r-card);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)), var(--g2);
+  background: var(--raised);
   color: var(--ink-2);
   line-height: 1.5;
   animation: ovs-drop var(--dur-base) var(--ease-out);
@@ -4032,7 +3854,6 @@ button.primary:disabled {
 }
 .store-agent-state.is-on::before {
   background: var(--brand);
-  box-shadow: 0 0 6px var(--brand-glow);
 }
 /* A request handed to an agent outside OVS, to copy into it (the agent window). */
 .handed-request {
@@ -4262,7 +4083,7 @@ details[open]::details-content {
   transition-duration: var(--dur-base);
 }
 
-/* Skeletons (ui/Skeleton.tsx, DESIGN.md §9): the shape of what is coming in faint glass, a slow light sweeping across
+/* Skeletons (ui/Skeleton.tsx, DESIGN.md §9): the shape of what is coming, faint, a slow light sweeping across
  * (1.4 s). :where() keeps the layout defaults weak, so a skeleton given a list's class (store-cards) lays out as it. */
 .sr-only {
   position: absolute;
@@ -4298,8 +4119,7 @@ details[open]::details-content {
     ovs-fade var(--dur-base) var(--ease-out);
 }
 .skel {
-  border-radius: var(--r-inner);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  border-radius: var(--r-card);
 }
 .skeleton-rows > .skel {
   height: var(--skel-h, 40px);
@@ -4310,8 +4130,7 @@ details[open]::details-content {
 }
 .skeleton-lines > .skel {
   height: 10px;
-  border-radius: var(--r-pill);
-  box-shadow: none;
+  border-radius: var(--r-tiny);
 }
 .skeleton-lines > .skel:nth-child(3n + 2) {
   width: 94%;
@@ -4327,7 +4146,7 @@ details[open]::details-content {
 }
 .sweep-line {
   height: 6px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   --skel-hi: var(--brand-line);
 }
 /* The sweep laid over something already there (a status line, a picture box, a badge). Weak (:where), so a badge
@@ -4393,19 +4212,18 @@ progress {
   appearance: none;
   height: 6px;
   border: none;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   overflow: hidden;
   background: var(--g3);
 }
 progress::-webkit-progress-bar {
   background: var(--g3);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
 }
 progress::-webkit-progress-value {
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   transition: width 400ms var(--ease-out);
-  background: linear-gradient(90deg, var(--brand-2), var(--brand));
-  box-shadow: 0 0 8px var(--brand-glow);
+  background: var(--brand);
 }
 .gen-job progress::-webkit-progress-value {
   background: var(--tally);
@@ -4426,428 +4244,85 @@ progress::-webkit-progress-value {
   }
 }
 
-/* Brand layer (DESIGN.md §1-2): the chrome is rich (black glass, the logo's emerald light, glow, depth); the stage and
- * the timeline stay neutral. Later rules here refine the plain ones above. */
+/* The look (DESIGN.md §1): flat graphite, set once here for every control and surface. ---------------------------- */
 :focus-visible {
   outline: 2px solid var(--brand);
 }
-button.primary {
-  border-color: transparent;
-  transition:
-    filter var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-fast) ease;
+html,
+body,
+#root {
+  background: var(--ground);
 }
-button.primary:active:not(:disabled) {
-  transform: translateY(1px);
-}
-/* The title bar over the welcome screen: a faint emerald line where it meets it. */
-.project-bar {
+.studio {
   position: relative;
+  isolation: isolate;
+  /* Nothing may scroll the studio (a focus or scroll into view would push the title bar out of sight): clip, not hidden. */
+  overflow: clip;
+  background: var(--ground);
 }
-.project-bar::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent 0%, var(--brand-line) 30%, var(--brand-line) 70%, transparent 100%);
-  pointer-events: none;
-}
-
-/* Welcome: the logo's loop over the brand's drifting light; recent projects as glass cards. */
-.welcome {
-  position: relative;
-}
-/* Pinned to the screen and clipped there, so the drifting light never adds scrollbars. */
-.welcome-light {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.welcome-aurora {
-  position: fixed;
-  top: 38px;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.welcome-aurora::before {
-  content: '';
-  position: absolute;
-  inset: -25%;
-  background:
-    radial-gradient(32% 30% at 30% 42%, var(--aurora-a), transparent 70%),
-    radial-gradient(30% 26% at 68% 58%, var(--aurora-b), transparent 70%),
-    radial-gradient(22% 20% at 52% 28%, var(--aurora-a), transparent 70%);
-  filter: blur(24px);
-  animation: aurora 22s ease-in-out infinite alternate;
-}
-/* A faint grain over the light: soft gradients on dark band into rings on an 8-bit display; the grain dithers them. */
-.welcome-aurora::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: var(--grain);
-  background-size: 160px 160px;
-  opacity: 0.05;
-  mix-blend-mode: overlay;
-}
-@keyframes aurora {
-  0% {
-    transform: translate(-3%, -2%) rotate(0deg) scale(1);
-  }
-  50% {
-    transform: translate(3%, 2%) rotate(6deg) scale(1.06);
-  }
-  100% {
-    transform: translate(-1%, 3%) rotate(-4deg) scale(1.02);
-  }
-}
-.welcome-hero {
-  width: 152px;
-  height: 152px;
-  margin: 0 0 28px;
-  border-radius: 19%;
-  overflow: hidden;
-  box-shadow:
-    0 28px 60px -24px rgba(0, 0, 0, 0.7),
-    0 0 90px -12px var(--brand-glow);
-  animation: ovs-rise var(--dur-base) var(--ease-out) both;
-}
-.welcome-hero video,
-.welcome-hero .still {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.welcome-hero .still {
-  display: none;
-}
-.welcome-start h1 {
-  font-size: var(--fs-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  background: linear-gradient(100deg, var(--ink) 0%, var(--ink) 45%, var(--brand) 100%);
-  background-clip: text;
-  color: transparent;
-  animation: ovs-rise var(--dur-base) var(--ease-out) 20ms both;
-}
-.welcome-start p,
-.welcome-actions {
-  animation: ovs-rise var(--dur-base) var(--ease-out) 40ms both;
-}
-.welcome-actions button {
-  padding: 10px 20px;
-}
-.welcome-recent {
-  animation: ovs-rise var(--dur-base) var(--ease-out) 60ms both;
-}
-.welcome-recent ul {
-  border-top: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-/* Room inside the scrolling list for the cards' shadow and hover lift, the same at both ends (DESIGN.md §4); the
- * margin keeps the cards where they were. */
-.welcome-recent-list {
-  --scroll-pad: 10px;
-  padding-inline: 4px 10px;
-  margin: -10px -10px 0 -4px;
-}
-/* The rest (Show all) under the first five, a card's gap apart. */
-.welcome-recent-list .grow-inner > ul {
-  padding-top: 8px;
-}
-.welcome-recent-skel {
-  --skel-h: 62px;
-}
-.welcome-recent li button {
-  padding: 12px 14px;
-  transition:
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-fast) ease;
-}
-/* "Show all (N)" under the five newest: quiet text, not another card. */
-.welcome-more {
-  align-self: flex-start;
-  margin-top: 10px;
-  padding: 4px 6px;
-  background: none;
-  border: none;
-  color: var(--ink-2);
-  font-size: var(--fs-ui);
-}
-.welcome-more:hover {
-  background: none;
-  color: var(--brand-ink);
-}
-@media (prefers-reduced-motion: reduce) {
-  .welcome-hero video {
-    display: none;
-  }
-  .welcome-hero .still {
-    display: block;
-  }
-}
-
-/* Empty panels: a glowing brand icon over what to do next (EmptyState.tsx). */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: var(--sp-5) var(--sp-4);
-  text-align: center;
-  color: var(--ink-2);
-  animation: ovs-rise var(--dur-base) var(--ease-out);
-}
-.empty-state p {
-  margin: 0;
-  max-width: 32ch;
-  line-height: 1.55;
-}
-.empty-icon {
-  width: 64px;
-  height: 64px;
-  display: grid;
-  place-items: center;
-  background:
-    radial-gradient(circle at 50% 35%, var(--brand-wash), transparent 70%),
-    var(--glass);
-  box-shadow:
-    0 0 32px -6px var(--brand-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  animation: empty-float 4s ease-in-out infinite;
-}
-.empty-icon svg {
-  width: 28px;
-  height: 28px;
-  fill: none;
-  stroke: var(--brand);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 0 6px var(--brand-glow));
-}
-/* In the middle of its tab, the same in every tab (DESIGN.md §8): the tab body and the panel in it become a column
- * the height of the tab, and the empty state takes the room left over, centred. */
-.tab-body:has(.empty-state),
-.props-body:has(.empty-state) {
-  display: flex;
-  flex-direction: column;
-}
-.tab-body:has(.empty-state) > :has(.empty-state),
-.props-body:has(.empty-state) > :has(.empty-state) {
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
-}
-.tab-body .empty-state,
-.props-body .empty-state {
-  margin-block: auto;
-}
-@keyframes empty-float {
-  50% {
-    transform: translateY(-3px);
-  }
-}
-
 /* Korean breaks between words, not inside them (DESIGN.md §7); long paths still wrap anywhere. */
 :lang(ko) {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
-/* Dialogs and menus (DESIGN.md §1): dialogs and menus are black glass; the library's cards lift and glow; the preview's tools
- * are a glass pill (no glow: they sit on the picture); the Agent tab speaks in the brand's light. */
-.menu {
-  padding: 5px;
-}
-/* Navigation inside dialogs (Settings, the library): the selected section in the brand's colour. */
-.dialog [role='tablist'] [role='tab'][aria-selected='true'] {
-  color: var(--ink);
-  border-color: transparent;
-  background: var(--brand-wash);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px var(--brand-line);
-}
-
-/* The model library's cards. */
-.store-card {
-  transition:
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-fast) ease;
-}
-.store-card:hover {
-  border-color: var(--brand-line);
-  box-shadow: 0 14px 34px -18px var(--brand-glow);
-  transform: translateY(-1px);
-}
-.store-card.is-ready {
-  border-color: var(--brand-line);
-}
-.store-card-name {
-  font-weight: 650;
-}
-
-/* The transport: the timecode in the neutral ink (time is not the brand's voice: DESIGN.md §2). */
-.transport .timecode {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-/* The Agent tab. */
-.msg-you {
-  background: linear-gradient(180deg, var(--brand-wash), transparent), var(--g3);
-}
-.composer-box textarea {
-  border-radius: var(--r-inner);
-  transition:
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out);
-}
-.composer-box textarea:focus {
-  border-color: var(--brand-line);
-  box-shadow: 0 0 0 3px var(--brand-wash), 0 10px 30px -18px var(--brand-glow);
-  outline: none;
-}
-.composer-send {
-  border: none;
-}
-
-/* Liquid Glass (DESIGN.md §1). Chrome is glass floating over the work: a translucent fill, a blur that
- * saturates what is behind, a rim catching light top-left, depth below. Controls are capsules; corners concentric. */
-
-/* The rim: a 1 px gradient ring drawn inside the element's own corners. */
-.dialog::before,
-.menu::before,
-.store-card::before,
-.welcome-recent li button::before,
-.empty-icon::before,
-.msg-you::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: var(--lg-rim);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-}
-.store-card,
-.welcome-recent li button,
-.empty-icon,
-.msg-you {
-  position: relative;
-}
-
-/* Capsule controls. */
-button.primary {
-  border-radius: var(--r-pill);
-}
-input,
-select,
-textarea {
-  border-radius: var(--r-inner);
-}
-input[type='checkbox'],
-input[type='radio'] {
-  border-radius: revert;
-}
-
-/* Dialogs and menus: thicker glass (DESIGN.md: an expanded surface reads as more substantial). */
-.dialog {
-  border: none;
+/* What floats: one step lighter than what is under it, a thin line, one soft shadow; what is in it is a step lighter
+ * again. */
+.dialog,
+.menu,
+.toast,
+.recovery,
+.store-confirm,
+.comment-form,
+.subject-bar,
+.control-bar,
+.control-side,
+.words-on-picture,
+.rec-bar,
+.rec-ask {
+  --raised: var(--float-raised);
+  --raised-hi: var(--float-raised-hi);
+  --btn-bg: var(--float-btn);
+  --btn-bg-hi: var(--float-btn-hi);
+  --line: var(--float-line);
+  border: 1px solid var(--float-line);
   border-radius: var(--r-dialog);
-  box-shadow: var(--lg-depth), var(--lg-spec), 0 30px 90px -30px rgba(0, 0, 0, 0.6);
-}
-.menu {
-  border: none;
-  border-radius: var(--r-card);
-  box-shadow: var(--lg-depth), var(--lg-spec);
-}
-.project-bar .menu-item {
-  border-radius: var(--r-inner);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+  color: var(--ink);
 }
 
-
-/* Cards: glass with concentric corners. */
-.store-card,
-.welcome-recent li button {
-  border: none;
-  border-radius: var(--r-card);
-  background: var(--lg-fill);
-  backdrop-filter: var(--lg-blur);
-  box-shadow: var(--lg-spec), 0 6px 22px -14px rgba(0, 0, 0, 0.55);
-}
-.store-card.is-ready::before {
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-line) 35%, transparent 70%, var(--brand-line) 100%);
-}
-.empty-icon {
-  border: none;
-  border-radius: var(--r-panel);
-}
-.msg-you {
-  border: none;
-  border-radius: var(--r-card) var(--r-card) var(--r-small) var(--r-card);
-  backdrop-filter: var(--lg-blur);
-}
-
-/* Lists of choices inside glass (menus, the sections of Settings and the library) are not buttons on their own: no
- * fill or edge until hovered or chosen. */
-.project-bar .menu-item,
-.dialog [role='tablist'] [role='tab'] {
-  border-color: transparent;
-  background: none;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-.dialog [role='tablist'] [role='tab'] {
-  border-radius: var(--r-inner);
-}
-.dialog [role='tablist'] [role='tab']:hover:not(:disabled) {
-  background: var(--lg-fill);
-}
-.project-bar .menu-item:hover:not([aria-disabled='true']),
-.project-bar .menu-item:focus-visible {
-  background: var(--brand-wash);
-  box-shadow: inset 0 0 0 1px var(--brand-line);
-}
-
-/* Buttons: filled, tinted capsules with no outline (Apple's gray buttons), a press, and an emerald primary
- * with its own light. Icon buttons sit in glass groups (the transport). */
+/* Buttons: a flat fill, no line. */
 button {
   padding: 4px 14px;
   border: none;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   background: var(--btn-bg);
-  transition:
-    background-color var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-fast) ease,
-    filter var(--dur-fast) ease;
 }
 button:hover:not(:disabled) {
   background: var(--btn-bg-hi);
 }
 button:active:not(:disabled) {
-  transform: scale(0.97);
+  background: var(--btn-bg);
 }
-button.link {
-  min-height: 0;
-  box-shadow: none;
+/* The one main button: solid emerald. */
+button.primary,
+.transport-group button.play {
+  background: var(--pri-bg);
+  color: var(--pri-ink);
+}
+button.primary {
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled),
+.transport-group button.play:hover:not(:disabled) {
+  background: var(--pri-bg-hi);
+}
+/* Disabled, it must not still read as the brightest call to action. */
+button.primary:disabled {
+  background: var(--btn-bg);
+  color: var(--ink-3);
+  opacity: 1;
 }
 /* Buttons inside lists (media, history, the library's cards) are compact. */
 .tab-body li button:not(.primary),
@@ -4857,18 +4332,6 @@ button.link {
   padding: 2px 11px;
   font-size: var(--fs-small);
 }
-/* The transport: one glass group of icon buttons; Play is the emerald one. */
-.transport-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 1px 3px rgba(0, 0, 0, 0.45);
-}
 button.icon {
   width: 30px;
   height: 30px;
@@ -4877,11 +4340,10 @@ button.icon {
   display: inline-grid;
   place-items: center;
   background: none;
-  box-shadow: none;
   color: var(--ink);
 }
 button.icon:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--raised-hi);
 }
 button.icon svg {
   width: 16px;
@@ -4896,6 +4358,11 @@ button.icon svg.filled {
   fill: currentColor;
   stroke: none;
 }
+.transport-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 .transport-group button.play {
   width: 34px;
   height: 34px;
@@ -4904,179 +4371,229 @@ button.icon svg.filled {
   width: 15px;
   height: 15px;
 }
-
-/* The lens (GlassLens.tsx): the floating glass bends what is behind it near its edges. Only where there is something
- * behind to bend (menus and dialogs over the work). */
-.menu,
-.dialog {
-  backdrop-filter: url(#lg-lens) blur(24px) saturate(180%);
-}
-
-/* The title bar's menus (File, Help) are words until hovered or open, then a soft glass pill. */
-.project-bar .menu-title {
-  min-height: 0;
-  border-radius: var(--r-pill);
-  box-shadow: none;
-  font-weight: 500;
-}
-.project-bar .menu-title:hover:not(:disabled),
-.project-bar .menu-title.open {
-  background: var(--lg-fill-hi);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-/* The primary button is glass with an emerald dot (C1 in dark, C in light; the user's pick). The same glass
- * marks the chosen tool, Play and Send, with the emerald on their icon. */
-button.primary,
-button.primary:hover:not(:disabled) {
-  filter: none;
-}
-button.primary {
-  background: var(--pri-bg);
-  color: var(--pri-ink);
-  box-shadow: var(--pri-shadow);
-  backdrop-filter: blur(14px) saturate(160%);
+/* The transport: the timecode in the neutral ink (time is not the brand's voice: DESIGN.md §2). */
+.transport .timecode {
+  color: var(--ink);
   font-weight: 600;
 }
-button.primary:hover:not(:disabled) {
-  background: var(--pri-bg-hi);
-}
-button.primary::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin: 0 7px 1px 0;
-  vertical-align: middle;
-  border-radius: 50%;
-  background: var(--brand);
-  box-shadow:
-    0 0 6px var(--brand),
-    0 0 12px var(--brand-glow);
-}
-button.primary:disabled {
-  background: var(--btn-bg);
-  box-shadow: none;
-  color: var(--ink-3);
-}
-button.primary:disabled::before {
-  background: var(--ink-3);
-  box-shadow: none;
-}
-.transport-group button.play,
-.transport-group button.play:hover:not(:disabled),
-.composer-send,
-.composer-send:hover:not(:disabled) {
-  background: var(--pri-bg);
-  box-shadow: var(--pri-shadow);
-  filter: none;
-}
-.transport-group button.play,
-.composer-send {
-  color: var(--brand);
-}
-.transport-group button.play svg,
-.composer-send svg {
-  filter: drop-shadow(0 0 4px var(--brand-glow));
-}
-/* The review tool in use, and loop while it is on: lit glass in the playback bar (the brand's colour stays Play's). In
- * the light theme the bar is white already: there the glass is shaded. */
-.review-tools [aria-pressed='true'],
-.transport-group button.loop[aria-pressed='true'] {
-  color: var(--ink-hi);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--ink-hi) 24%, transparent), color-mix(in srgb, var(--ink-hi) 10%, transparent));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 0 0 1px color-mix(in srgb, var(--ink-hi) 14%, transparent);
-}
-
-/* The glass needs something behind it. The app sits on a wallpaper of the brand's light (slowly drifting),
- * and the preview, the side panel and the timeline float over it as glass cards. The stage and the timeline's rows
- * keep their own neutral fill inside (DESIGN.md §1). */
-html,
-body,
-#root {
-  background: var(--wall-solid);
-}
-.studio {
-  position: relative;
-  isolation: isolate;
-  /* The drifting light is blurred past the edges; it must not add scrollbars, and nothing may scroll the studio (a
-   * focus or scroll into view would push the title bar out of sight): clip, not hidden. */
-  overflow: clip;
-  background: var(--wall-base);
-}
-.studio::before {
-  content: '';
-  position: absolute;
-  inset: 38px 0 0 0;
-  z-index: -1;
-  background: var(--wall-glow);
-  filter: blur(10px);
-  animation: aurora 30s ease-in-out infinite alternate;
-  pointer-events: none;
-}
-.welcome {
-  background: transparent;
-}
-
-/* A see-through window (Acrylic on Windows, vibrancy on macOS; <html data-material>, set from the desktop shell): the
- * desktop itself shows through, blurred by the system, under a light tint; the glass panels float over it. The stage
- * and the timeline's rows stay solid. The title bar is glass too, so the system's buttons sit on it. */
-:root[data-material],
-:root[data-material] body,
-:root[data-material] #root {
-  /* over the theme's own page colour (a more specific rule): the window itself is the background here */
-  background: transparent !important;
-}
-html[data-material] .studio {
-  background: var(--mat-studio);
-}
-html[data-material] .studio::before {
-  opacity: 0.55;
-}
-html[data-material] .project-bar {
-  background: var(--mat-bar);
-}
-/* Light mode: Apple's light glass is bright, clear frosted white with colour in it, never grey. A dark
- * desktop behind must not turn it muddy: a strong white base over the window's material, livelier pastel light,
- * whiter panels with a crisp rim and soft, wide shadows. */
-:root[data-material][data-theme='light'] .studio::before {
-  opacity: 1;
-}
-
-/* The design everywhere (the user: "find every place it is missing"). Notices are glass cards; what floats
- * over the picture is dark glass; fields are glass with an emerald focus ring; scrollbars are thin glass capsules;
- * lines are faint glass lines; pills, badges and keys are small glass pieces. */
 
 /* Fields. */
 select,
 input,
 textarea {
-  background: var(--field-bg);
   border: 1px solid var(--field-line);
-  transition:
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-base) var(--ease-out);
+  border-radius: var(--r-card);
+  background: var(--field-bg);
+  transition: border-color var(--dur-fast) ease;
 }
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
   outline: none;
-  border-color: var(--brand-line);
-  box-shadow: 0 0 0 3px var(--brand-wash);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
 }
-input[type='search'],
-.store-tools input[type='search'] {
-  border-radius: var(--r-pill);
-  padding-left: 14px;
-  background: var(--field-bg);
-  border: 1px solid var(--field-line);
+
+/* A checkbox: a square with a tick. */
+input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ink-3);
+  border-radius: calc(var(--r-small) - 1px);
+  cursor: pointer;
 }
-input[type='checkbox'],
-input[type='radio'],
+input[type='checkbox']::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+}
+input[type='checkbox']:checked {
+  border-color: var(--switch-on);
+  background: var(--switch-on);
+}
+input[type='checkbox']:checked:not([role='switch'])::before {
+  background: var(--cap);
+  clip-path: polygon(12% 46%, 0 60%, 38% 96%, 100% 22%, 87% 9%, 37% 68%);
+}
+/* A switch: the sliders' cap, left when off, right when on. */
+input[type='checkbox'][role='switch'] {
+  place-items: center start;
+  width: 34px;
+  height: 18px;
+  padding: 0 3px;
+  border: none;
+  border-radius: var(--r-small);
+  background: var(--switch-off);
+  transition: background-color var(--dur-fast) ease;
+}
+input[type='checkbox'][role='switch']::before {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-tiny);
+  background: var(--cap);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+input[type='checkbox'][role='switch']:checked {
+  background: var(--switch-on);
+}
+input[type='checkbox'][role='switch']:checked::before {
+  transform: translateX(16px);
+}
+input[type='checkbox']:hover:not(:checked, :disabled, [role='switch']) {
+  border-color: var(--ink);
+}
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A choice is its segment or its row, never a round dot: the input stays for the keys and screen readers. */
+input[type='radio'] {
+  appearance: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  pointer-events: none;
+}
+label:has(> input[type='radio']) {
+  position: relative;
+  cursor: pointer;
+}
+label:has(> input[type='radio']:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+label:has(> input[type='radio']:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+/* A few: segments joined in a row. */
+.gen-pills,
+.colour-tabs,
+.snd-targets,
+.find-kinds,
+.store-switch,
+.addon-kinds {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 1px;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: var(--r-card);
+}
+.gen-pill,
+.colour-tabs > label,
+.snd-target,
+.find-kinds > label,
+.dialog .store-switch > button,
+.dialog .addon-kinds > button {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: 0;
+  background: var(--btn-bg);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.gen-pill:hover,
+.colour-tabs > label:hover,
+.snd-target:hover,
+.find-kinds > label:hover,
+.dialog .store-switch > button:hover,
+.dialog .addon-kinds > button:hover {
+  background: var(--btn-bg-hi);
+  color: var(--ink);
+}
+/* Many: rows. */
+.settings-choice,
+.gen-model,
+.style-version {
+  border-radius: var(--r-small);
+  background: var(--raised);
+}
+.settings-choice:hover,
+.gen-model:hover,
+.style-version:hover {
+  background: var(--raised-hi);
+}
+/* The chosen one of a set, whatever its shape. */
+.gen-pill.on,
+.colour-tabs > label.on,
+.snd-target.on,
+.find-kinds > label.on,
+.dialog .store-switch > button[aria-selected='true'],
+.dialog .addon-kinds > button[aria-selected='true'],
+.settings-choice.checked,
+.gen-model.on,
+.gen-look.on,
+.style-version.on,
+.record-source.checked,
+.ps-shapes button[aria-pressed='true'],
+.prop-toggle.on,
+.vfx-found li.chosen,
+.vfx-bgs .vfx-bg[aria-checked='true'],
+.dialog [role='tablist'] [role='tab'][aria-selected='true'],
+.review-tools [aria-pressed='true'],
+.transport-group button.loop[aria-pressed='true'] {
+  background: var(--chosen);
+  color: var(--chosen-ink);
+}
+
+/* Sliders: the mixer's cap on a thin track (ui/rangeFill.ts marks --fill). The input is as high as a finger needs. */
 input[type='range'] {
-  accent-color: var(--brand);
+  appearance: none;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+input[type='range']:focus-visible {
+  box-shadow: none;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(90deg, var(--range-track) var(--from, 0%), var(--range-fill) var(--from, 0%) var(--fill, 0%), var(--range-track) var(--fill, 0%));
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 8px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: var(--r-tiny);
+  background: var(--cap);
+  box-shadow: 0 0 0 1px var(--cap-edge);
+}
+input[type='range']:hover:not(:disabled)::-webkit-slider-thumb {
+  box-shadow: 0 0 0 1px var(--cap-edge), 0 0 0 3px var(--ink-3);
+}
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 1px var(--cap-edge), 0 0 0 3px var(--brand);
+}
+input[type='range']:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* Scrollbars. Their room (--scrollbar) is kept where a list may grow (scrollbar-gutter: stable) and taken off that
@@ -5095,7 +4612,7 @@ input[type='range'] {
 ::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
   border: 3px solid transparent;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -5103,266 +4620,244 @@ input[type='range'] {
   background-clip: padding-box;
 }
 
-/* Notices and cards inside the panels. */
+/* Lists of choices in what floats (menus, the sections of Settings and the library): words until hovered or chosen. */
+.menu {
+  padding: 4px;
+}
+.project-bar .menu-title {
+  min-height: 0;
+  border-radius: var(--r-small);
+}
+.project-bar .menu-title:hover:not(:disabled),
+.project-bar .menu-title.open {
+  background: var(--raised-hi);
+}
+.project-bar .menu-item,
+.context-menu .menu-item,
+.dialog [role='tablist'] [role='tab'] {
+  border-radius: var(--r-small);
+}
+.project-bar .menu-item,
+.dialog [role='tablist'] [role='tab']:not([aria-selected='true']) {
+  background: none;
+}
+.project-bar .menu-item:hover:not([aria-disabled='true']),
+.project-bar .menu-item:focus-visible,
+.dialog [role='tablist'] [role='tab']:hover:not(:disabled, [aria-selected='true']) {
+  background: var(--raised-hi);
+}
+
+/* What a picture is waiting for, said on it. */
+.mask-badge {
+  padding: 2px 8px;
+  border-radius: var(--r-small);
+  background: var(--float);
+  color: var(--ink);
+}
+/* Cards and notices inside the panels. */
+.store-card,
+.welcome-recent li button,
 .comments-hint,
-.sign-in,
-.control-banner,
-.connect-desktop,
 .subagent,
-.store-confirm,
 .vfx-offer,
-.vfx-needs,
-.gen-model,
-.settings-choice {
-  border: none;
+.vfx-needs {
   border-radius: var(--r-card);
-  background: var(--lg-fill);
-  backdrop-filter: blur(16px) saturate(150%);
-  box-shadow:
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
+  background: var(--raised);
 }
 .vfx-offer,
 .vfx-needs {
-  box-shadow:
-    inset 3px 0 0 var(--cue),
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
+  box-shadow: inset 3px 0 0 var(--cue);
 }
-.store-confirm {
-  box-shadow:
-    var(--lg-depth),
-    var(--lg-spec),
-    inset 0 0 0 1px var(--tally-line);
-}
-.gen-model:hover,
-.settings-choice:hover {
-  background: var(--lg-fill-hi);
-}
-/* Notices (stacked at the top: .notices) and agents at work (over the timeline) float as glass cards. */
-.recovery,
-.agent-bar {
-  margin: 8px 8px 0;
-  border: none;
-  border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--g2) 70%, transparent);
-  backdrop-filter: blur(20px) saturate(160%);
-}
+/* A notice's edge says what it is: red for a crash, amber for a question. */
 .recovery {
-  box-shadow:
-    inset 3px 0 0 var(--cue),
-    var(--lg-depth),
-    var(--lg-spec);
+  box-shadow: inset 3px 0 0 var(--cue), var(--float-shadow);
 }
+.recovery.ask,
+.store-confirm {
+  box-shadow: inset 3px 0 0 var(--tally), var(--float-shadow);
+}
+/* Agents at work: a strip over the timeline. */
 .agent-bar {
-  margin: 6px 6px 0;
-  box-shadow:
-    inset 3px 0 0 var(--tally),
-    var(--lg-spec),
-    inset 0 0 0 1px var(--tally-line);
-}
-
-/* What floats over the picture: dark glass, whatever the theme. Its pills, buttons, fields and sliders take the dark
- * set's fills, lines and ink here, so in light mode a chosen pill still reads as chosen (live check, 2026-12-10). */
-.comment-form,
-.subject-bar,
-.control-bar,
-.control-side,
-.mask-badge {
-  color-scheme: dark;
-  --ink: var(--float-ink);
-  --ink-2: var(--float-ink-2);
-  --ink-3: #8a8a85;
-  --lg-fill: rgba(255, 255, 255, 0.07);
-  --lg-fill-hi: rgba(255, 255, 255, 0.13);
-  --lg-spec: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
-  --glass-line: rgba(255, 255, 255, 0.12);
-  --tally: #f0a23b;
-  --tally-wash: rgba(240, 162, 59, 0.2);
-  --tally-line: rgba(240, 162, 59, 0.6);
-  --field-bg: rgba(0, 0, 0, 0.3);
-  --field-line: rgba(255, 255, 255, 0.14);
-  --range-track: rgba(255, 255, 255, 0.24);
-  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.075));
-  --btn-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.11));
-  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --pri-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
-  --pri-bg-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.29), rgba(255, 255, 255, 0.14));
-  --pri-ink: #f4f7f5;
-  --pri-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.7);
-  border: none;
-  background: var(--float-glass);
-  backdrop-filter: blur(18px) saturate(170%);
-  box-shadow:
-    0 12px 30px -12px rgba(0, 0, 0, 0.7),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  color: var(--float-ink);
-}
-.comment-form,
-.subject-bar,
-.control-bar,
-.control-side {
-  border-radius: var(--r-card);
-}
-.mask-badge {
-  border-radius: var(--r-pill);
-  padding: 2px 10px;
-}
-
-/* The toast: a glass bar. */
-.toast {
-  border: none;
-  border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--g2) 72%, transparent);
-  backdrop-filter: blur(22px) saturate(170%);
-  box-shadow:
-    var(--lg-depth),
-    var(--lg-spec),
-    inset 3px 0 0 var(--brand);
-}
-
-/* Lines and bars inside glass. */
-.row,
-.settings-models li {
-  border-bottom-color: var(--glass-line);
+  background: var(--head);
+  box-shadow: inset 3px 0 0 var(--tally);
 }
 .comments .row:hover {
-  background: var(--lg-fill);
-  border-radius: var(--r-inner);
+  background: var(--raised);
+  border-radius: var(--r-small);
 }
-.chat-head,
-.settings-nav,
-.dialog.settings h2,
-.dialog.store .store-head {
-  border-color: var(--glass-line);
-}
-.gen-form,
-.settings-foot,
-.composer {
-  border-top-color: var(--glass-line);
-}
-.composer {
-  background: transparent;
-}
-.settings-nav {
-  background: transparent;
-}
-.transport {
-  background: transparent;
-  border-top: 1px solid var(--glass-line);
-}
-.project-bar .project-name {
-  border-color: var(--glass-line);
-}
-
-/* Small glass pieces. */
+/* Badges and keys: small pieces. */
 .pill,
 .store-badge,
-.gen-pill {
-  border: none;
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
-}
-/* A two-way view switch at the top of a view (Generate's Model | Technique, the library's Models / Add-ons) is glass
- * pills whatever its role (radios or tabs); the chosen pill of a set is amber (DESIGN.md §2), a wash and a rim. */
-.dialog .store-switch[role='tablist'] [role='tab'] {
-  margin: 0;
-  padding: 3px 12px;
-  border: none;
-  border-radius: var(--r-pill);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
-  color: var(--ink-2);
-  text-align: center;
-}
-.gen-pill.on,
-.dialog .store-switch[role='tablist'] [role='tab'][aria-selected='true'] {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
-  color: var(--ink);
-}
-/* The pill not chosen lights on hover as a button does (its own glass fill would beat the plain button hover). */
-.dialog .store-switch[role='tablist'] [role='tab']:hover:not([aria-selected='true']) {
-  background: var(--btn-bg-hi);
+.dialog.shortcuts kbd {
+  border-radius: var(--r-small);
+  background: var(--raised);
 }
 .dialog.shortcuts kbd {
-  border: none;
-  border-radius: var(--r-small);
   padding: 1px 7px;
-  background: var(--lg-fill-hi);
-  box-shadow:
-    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
-    inset 0 0 0 1px var(--glass-line);
-}
-.msg-agent code {
-  background: var(--lg-fill-hi);
-  border-radius: var(--r-small);
+  border: none;
 }
 .approval-agent-text pre {
   background: var(--field-bg);
   border: 1px solid var(--field-line);
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
 }
 .media-thumb {
   border-radius: var(--r-small);
 }
-
-/* Dialogs and menus hold text: over a vivid picture they must stay readable, so the glass is thicker. */
-.dialog {
-  background: color-mix(in srgb, var(--g2) 88%, transparent);
-}
-.menu {
-  background: color-mix(in srgb, var(--g2) 86%, transparent);
-}
-/* In a see-through window (Acrylic, vibrancy) the page itself is partly clear, so the backdrop a menu blurs is partly
- * clear too. Chromium draws that blurred copy over the sharp original, which then reads through a thin fill. Menus
- * there are nearly solid (measured in the dev app, 2026-12-18: at 97 % nothing behind is readable, in both themes). */
-html[data-material] .menu {
-  background: color-mix(in srgb, var(--g2) 97%, transparent);
+.store-card-name {
+  font-weight: 650;
 }
 
-/* Sliders (ui/rangeFill.ts marks --fill): a thin track, emerald up to the value, a small white glass knob. */
-input[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 18px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  box-shadow: none;
+/* Welcome: the logo's loop and what to start; recent projects beside it. */
+.welcome {
+  background: var(--panel);
 }
-input[type='range']:focus-visible {
-  box-shadow: none;
+.welcome-hero {
+  width: 152px;
+  height: 152px;
+  margin: 0 0 28px;
+  border-radius: 19%;
+  overflow: hidden;
+  animation: ovs-rise var(--dur-base) var(--ease-out) both;
 }
-input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--brand-2), var(--brand) var(--fill, 0%), var(--range-track) var(--fill, 0%));
+.welcome-hero video,
+.welcome-hero .still {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border-radius: 50%;
-  background: var(--knob);
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.35),
-    0 0 0 0.5px rgba(0, 0, 0, 0.15);
-  transition: box-shadow var(--dur-fast) ease;
+.welcome-hero .still {
+  display: none;
 }
-input[type='range']:hover::-webkit-slider-thumb,
-input[type='range']:focus-visible::-webkit-slider-thumb {
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.35),
-    0 0 0 0.5px rgba(0, 0, 0, 0.15),
-    0 0 0 5px var(--brand-wash);
+.welcome-start h1 {
+  font-size: var(--fs-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  animation: ovs-rise var(--dur-base) var(--ease-out) 20ms both;
 }
-input[type='range']:disabled {
-  opacity: 0.5;
+.welcome-start p,
+.welcome-actions {
+  animation: ovs-rise var(--dur-base) var(--ease-out) 40ms both;
 }
-/* The floating agent (AgentDock.tsx, spec 2026-12-08): an orb at the bottom right, and the glass chat window it opens
+.welcome-actions button {
+  padding: 10px 20px;
+}
+.welcome-recent {
+  animation: ovs-rise var(--dur-base) var(--ease-out) 60ms both;
+}
+.welcome-recent ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* Room inside the scrolling list for the focus ring, the same at both ends (DESIGN.md §4). */
+.welcome-recent-list {
+  --scroll-pad: 4px;
+  padding-inline: 4px 10px;
+  margin: -4px -10px 0 -4px;
+}
+/* The rest (Show all) under the first five, a card's gap apart. */
+.welcome-recent-list .grow-inner > ul {
+  padding-top: 4px;
+}
+.welcome-recent-skel {
+  --skel-h: 62px;
+}
+.welcome-recent li button {
+  padding: 12px 14px;
+}
+/* "Show all (N)" under the five newest: quiet text, not another card. */
+.welcome-more {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 4px 6px;
+  background: none;
+  color: var(--ink-2);
+}
+.welcome-more:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-hero video {
+    display: none;
+  }
+  .welcome-hero .still {
+    display: block;
+  }
+}
+
+/* Empty panels: an icon over what to do next (EmptyState.tsx). */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: var(--sp-5) var(--sp-4);
+  text-align: center;
+  color: var(--ink-2);
+  animation: ovs-rise var(--dur-base) var(--ease-out);
+}
+.empty-state p {
+  margin: 0;
+  max-width: 32ch;
+  line-height: 1.55;
+}
+.empty-icon svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* In the middle of its tab, the same in every tab (DESIGN.md §8): the tab body and the panel in it become a column
+ * the height of the tab, and the empty state takes the room left over, centred. */
+.tab-body:has(.empty-state),
+.props-body:has(.empty-state) {
+  display: flex;
+  flex-direction: column;
+}
+.tab-body:has(.empty-state) > :has(.empty-state),
+.props-body:has(.empty-state) > :has(.empty-state) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.tab-body .empty-state,
+.props-body .empty-state {
+  margin-block: auto;
+}
+
+/* The agent window until its own sheet is in (branch pro-agent: styles/agent.css). Take this block out then. */
+.agent-window {
+  --raised: var(--float-raised);
+  --raised-hi: var(--float-raised-hi);
+  --btn-bg: var(--float-btn);
+  --btn-bg-hi: var(--float-btn-hi);
+  --line: var(--float-line);
+  border: 1px solid var(--float-line);
+  border-radius: var(--r-dialog);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+}
+.msg-you,
+.sign-in,
+.control-banner,
+.connect-desktop,
+.msg-agent code {
+  border-radius: var(--r-card);
+  background: var(--raised);
+}
+.composer-send:not(:disabled) {
+  background: var(--pri-bg);
+  color: var(--pri-ink);
+}
+
+/* The floating agent (AgentDock.tsx, spec 2026-12-08): an orb at the bottom right, and the chat window it opens
  * above it. The orb is the logo; while the agent works it plays the logo loop in a tally ring; a dot marks a reply
  * that came while it was closed. */
 .agent-dock {
@@ -5384,7 +4879,7 @@ input[type='range']:disabled {
   height: 56px;
   min-height: 0;
   padding: 0;
-  border-radius: var(--r-panel);
+  border-radius: var(--r-orb);
   overflow: visible;
   background: var(--orb-bg);
   box-shadow:
@@ -5408,7 +4903,7 @@ input[type='range']:disabled {
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: var(--r-panel);
+  border-radius: var(--r-orb);
   object-fit: cover;
 }
 .agent-orb[aria-expanded='true'] {
@@ -5421,7 +4916,7 @@ input[type='range']:disabled {
   content: '';
   position: absolute;
   inset: -4px;
-  border-radius: calc(var(--r-panel) + 4px);
+  border-radius: calc(var(--r-orb) + 4px);
   border: 2px solid var(--tally);
   animation: tally 1.6s ease-in-out infinite;
   pointer-events: none;
@@ -5445,14 +4940,6 @@ input[type='range']:disabled {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--r-dialog);
-  background: color-mix(in srgb, var(--g2) 82%, transparent);
-  backdrop-filter: url(#lg-lens) blur(26px) saturate(170%);
-  box-shadow:
-    var(--lg-depth),
-    0 30px 80px -30px rgba(0, 0, 0, 0.55),
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
   outline: none;
   transform-origin: bottom right;
   animation: ovs-grow var(--dur-base) var(--ease-out);
@@ -5462,7 +4949,7 @@ input[type='range']:disabled {
   align-items: center;
   gap: 8px;
   padding: 10px 10px 8px 14px;
-  border-bottom: 1px solid var(--glass-line);
+  border-bottom: 1px solid var(--line);
   font-weight: 600;
   cursor: grab;
   user-select: none;
@@ -5527,9 +5014,8 @@ input[type='range']:disabled {
 }
 
 /* ---------- The window's own buttons (Windows, Linux) ----------
- * The system's minimize / maximize / close vanish over the see-through window, so the title bar draws them (DESIGN.md
- * §4): soft glass capsules at its right end, thin line icons in the ink, a glass lift on hover; close turns red on
- * hover, as on every Windows window. No border or fill until hovered, so the bar stays quiet. */
+ * The title bar draws them (DESIGN.md §4): thin line icons at its right end, no fill until hovered; close turns red on
+ * hover, as on every Windows window. */
 /* The window buttons reach into the bar's right padding (as close to the edge as before), so the bar's padding stays
  * even and its middle stays the window's middle. */
 .project-bar .bar-end > .window-buttons {
@@ -5550,16 +5036,10 @@ input[type='range']:disabled {
   width: 40px;
   height: 26px;
   padding: 0;
-  border: 0;
-  border-radius: var(--r-inner);
-  background: transparent;
-  box-shadow: none;
+  border-radius: var(--r-small);
+  background: none;
   color: var(--ink-2);
   cursor: default;
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    box-shadow 0.14s ease;
 }
 .project-bar .window-buttons .window-button svg {
   width: 10px;
@@ -5572,7 +5052,6 @@ input[type='range']:disabled {
 }
 .project-bar .window-buttons .window-button:hover {
   background: var(--btn-bg-hi);
-  box-shadow: var(--btn-shadow);
   color: var(--ink);
 }
 .project-bar .window-buttons .window-button:active {
@@ -5580,8 +5059,6 @@ input[type='range']:disabled {
 }
 .project-bar .window-buttons .window-button.close:hover {
   background: var(--win-close);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 3px var(--win-close-glow);
   color: var(--win-close-ink);
 }
 .project-bar .window-buttons .window-button.close:active {
@@ -5604,26 +5081,20 @@ input[type='range']:disabled {
 }
 
 /* ---------- Comments on the picture ----------
- * The comment box floats over the picture, so it is dark glass in both themes: the preview area keeps the dark field
- * colours too (light mode's white fields made white text on white). More opaque than other glass, so a bright picture
- * does not tint it. Cancel and Add sit side by side; Enter adds, Shift+Enter is a new line, Escape closes. */
+ * The comment box floats over the picture, dark in both themes as all of the preview area. Cancel and Add sit side by side; Enter adds, Shift+Enter is a new line, Escape closes. */
 .comment-form {
   width: 280px;
   padding: 12px;
   gap: 8px;
-  background: var(--float-glass-solid);
-  backdrop-filter: blur(26px) saturate(140%);
 }
 .comment-form textarea {
   min-height: 64px;
   resize: none;
-  border-radius: var(--r-inner);
   padding: 8px 10px;
-  color: var(--float-ink);
   line-height: 1.45;
 }
 .comment-form textarea::placeholder {
-  color: var(--float-ink-3);
+  color: var(--ink-3);
 }
 .comment-form-actions {
   display: flex;
@@ -5653,12 +5124,6 @@ input[type='range']:disabled {
 
 /* A question waiting for the user (an agent asking to install a model) is amber, like other things waiting; red is
  * kept for what went wrong (the crash strip). */
-.recovery.ask {
-  box-shadow:
-    inset 3px 0 0 var(--tally),
-    var(--lg-depth),
-    var(--lg-spec);
-}
 
 /* A yes-or-no question (ConfirmDialog): the question, then Cancel and the answer side by side, the answer primary. */
 .dialog.confirm {
@@ -5700,10 +5165,6 @@ input[type='range']:disabled {
 .dialog-body + .record-actions {
   margin-top: 12px;
 }
-.licence-check h2 {
-  margin: 0 0 12px;
-  font-size: var(--fs-head);
-}
 .licence-check h3 {
   margin: 0 0 6px;
   font-size: var(--fs-ui);
@@ -5726,8 +5187,6 @@ input[type='range']:disabled {
   margin: 2px 0;
 }
 .store-switch {
-  display: flex;
-  gap: 4px;
   margin: 0;
 }
 .addon-store {
@@ -5739,14 +5198,7 @@ input[type='range']:disabled {
 .addon-store .store-tools select {
   margin-left: 6px;
 }
-.addon-kinds {
-  display: inline-flex;
-  gap: 2px;
-}
-.addon-kinds button[aria-selected='true'] {
-  background: var(--g4);
-  border-color: var(--tally);
-}
+
 .addon-section h3 {
   margin: 0 0 6px;
   font-size: var(--fs-small);
@@ -5756,9 +5208,9 @@ input[type='range']:disabled {
 }
 .addon-kind {
   padding: 1px 7px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-tiny);
-  border: 1px solid var(--g4);
+  border: 1px solid var(--line);
   color: var(--ink-2);
 }
 .addon-preview-slot {
@@ -5816,9 +5268,9 @@ input[type='range']:disabled {
 }
 .licence-badge {
   padding: 1px 7px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-tiny);
-  border: 1px solid var(--g3);
+  border: 1px solid var(--line);
 }
 /* Commercial OK is a neutral outline: amber is the agent's, green is done (DESIGN.md §2); Non-commercial is red. */
 .licence-badge.use-commercial {
@@ -5844,8 +5296,8 @@ input[type='range']:disabled {
   overflow: auto;
   white-space: pre-wrap;
   user-select: text;
-  border: 1px solid var(--g3);
-  border-radius: var(--r-inner);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   font-size: var(--fs-small);
 }
 .confirm-actions {
@@ -5855,9 +5307,9 @@ input[type='range']:disabled {
 }
 
 /* ---------- Conversations in the agent window (spec: 2026-12-08-agent-conversations-design.md) ----------
- * The list: quiet rows that light up as glass on hover, the open one with an emerald wash; delete shows on hover and
+ * The list: quiet rows that light up on hover, the open one chosen; delete shows on hover and
  * focus. The divider where a welcome-screen conversation continues is an emerald hairline with its words; what came
- * before it folds into one glass pill. */
+ * before it folds into one button. */
 .conversation-list {
   flex: 1;
   min-height: 0;
@@ -5868,8 +5320,12 @@ input[type='range']:disabled {
   flex-direction: column;
   gap: 2px;
 }
-/* The delete button sits over the row's right end, so the row (and the current one's pill) spans the list's width
+/* The delete button sits over the row's right end, so the row (and the current one's fill) spans the list's width
  * with equal margins; the words make room for the button only while it shows. */
+.conversation-row:hover,
+.conversation-row:focus-within {
+  background: var(--raised-hi);
+}
 .conversation-row {
   position: relative;
   display: flex;
@@ -5877,10 +5333,7 @@ input[type='range']:disabled {
   border-radius: var(--r-card);
   transition: background-color var(--dur-fast) ease;
 }
-.conversation-row:hover,
-.conversation-row:focus-within {
-  background: var(--lg-fill-hi);
-}
+
 /* No conversations yet: the shared empty state in the middle of the list. */
 .conversation-list .empty-state {
   margin-block: auto;
@@ -5897,13 +5350,11 @@ input[type='range']:disabled {
   border: 0;
   border-radius: var(--r-card);
   background: transparent;
-  box-shadow: none;
   text-align: left;
   color: var(--ink);
 }
 .conversation-list .conversation-open[aria-current='true'] {
-  background: var(--brand-wash);
-  box-shadow: inset 0 0 0 1px var(--brand-line);
+  background: var(--chosen);
 }
 .conversation-title {
   max-width: 100%;
@@ -5953,7 +5404,7 @@ input[type='range']:disabled {
   align-self: center;
   min-height: 0;
   padding: 5px 12px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-small);
   color: var(--ink-2);
 }
@@ -5974,7 +5425,7 @@ input[type='range']:disabled {
   color: var(--ink-2);
 }
 
-/* Dropdowns: the open list is the app's own glass menu, not the system's grey one (customizable select, Chromium
+/* Dropdowns: the open list is the app's own menu, not the system's grey one (customizable select, Chromium
    135+; the element stays a native <select>, so keyboard, screen readers and forms work as before). */
 select,
 ::picker(select) {
@@ -5986,7 +5437,8 @@ select {
   gap: 10px;
   cursor: pointer;
 }
-select:disabled {
+select:disabled,
+input:is(:not([type]), [type='text'], [type='number'], [type='search']):disabled {
   cursor: default;
   opacity: 0.6;
 }
@@ -6007,12 +5459,10 @@ select:open::picker-icon {
 ::picker(select) {
   margin-top: 4px;
   padding: 4px;
-  border: 1px solid var(--glass-line);
+  border: 1px solid var(--float-line);
   border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--g2) 94%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: 0 12px 32px var(--shadow);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
   color: var(--ink);
   opacity: 1;
   scale: 1;
@@ -6040,7 +5490,7 @@ option {
   gap: 12px;
   min-height: 30px;
   padding: 5px 10px;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-small);
   background: transparent;
   color: var(--ink);
   white-space: nowrap;
@@ -6048,17 +5498,17 @@ option {
 }
 option:hover,
 option:focus-visible {
-  background: var(--g4);
+  background: var(--float-raised-hi);
   outline: none;
 }
 option:checked {
-  background: var(--brand-wash);
+  background: var(--chosen);
+  color: var(--chosen-ink);
 }
 option::checkmark {
   order: 1;
   margin-left: auto;
   content: '✓';
-  color: var(--brand);
 }
 option:disabled {
   color: var(--ink-3);
@@ -6069,7 +5519,7 @@ option:disabled {
 .review-tools button.icon {
   width: 28px;
   height: 28px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
 }
 .review-tools button.icon svg {
   width: 16px;
@@ -6106,8 +5556,7 @@ option:disabled {
 .transport-hint:empty {
   display: none;
 }
-/* The preview's volume, at the right end of the transport: the same glass group as Playback, the speaker and its
-   slider inside one capsule. */
+/* The preview's volume, at the right end of the transport. */
 .transport-group.transport-volume {
   gap: 6px;
   padding-right: 14px;
@@ -6132,9 +5581,9 @@ option:disabled {
   box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.6);
 }
 
-/* Settings › Accounts (DESIGN.md §5): the section's title and one line, then one glass card per service: its logo in
- * a glass tile, its name, a status badge (emerald connected, grey not connected, amber needs attention), then what to
- * do. Sign in with Hugging Face is the view's primary button, Hugging Face's logo in place of the emerald dot. */
+/* Settings › Accounts (DESIGN.md §5): the section's title and one line, then one card per service: its logo in
+ * a tile, its name, a status badge (emerald connected, grey not connected, amber needs attention), then what to
+ * do. Sign in with Hugging Face is the view's primary button, with Hugging Face's logo. */
 .settings-title {
   margin: 0 0 var(--sp-3);
   font-size: var(--fs-head);
@@ -6150,11 +5599,7 @@ option:disabled {
   gap: 14px;
   padding: 16px;
   border-radius: var(--r-card);
-  background: var(--lg-fill);
-  box-shadow:
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line),
-    0 6px 22px -14px rgba(0, 0, 0, 0.55);
+  background: var(--raised);
 }
 .account-head {
   display: flex;
@@ -6173,11 +5618,8 @@ option:disabled {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: var(--r-inner);
-  background: var(--lg-fill-hi);
-  box-shadow:
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
+  border-radius: var(--r-card);
+  background: var(--raised-hi);
 }
 .account-logo img {
   width: 28px;
@@ -6188,12 +5630,11 @@ option:disabled {
   align-items: center;
   gap: 6px;
   padding: 2px 10px 2px 8px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-small);
   white-space: nowrap;
   color: var(--ink-2);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised-hi);
 }
 .account-badge i {
   width: 7px;
@@ -6205,10 +5646,8 @@ option:disabled {
   color: var(--ink);
 }
 .account-badge.connected i {
-  background: var(--brand);
-  box-shadow:
-    0 0 6px var(--brand),
-    0 0 10px var(--brand-glow);
+  background: var(--ok);
+  box-shadow: 0 0 6px var(--brand);
 }
 .account-badge.attention {
   color: var(--tally);
@@ -6239,9 +5678,7 @@ option:disabled {
   padding: 6px 18px 6px 12px;
   font-size: var(--fs-ui);
 }
-button.hf-sign-in::before {
-  content: none;
-}
+
 button.hf-sign-in img {
   width: 22px;
   height: 22px;
@@ -6258,11 +5695,10 @@ button.hf-sign-in img {
 }
 button.quiet {
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
 }
 button.quiet:hover:not(:disabled) {
-  background: var(--lg-fill-hi);
+  background: var(--raised-hi);
   color: var(--ink);
 }
 .account-who {
@@ -6280,10 +5716,7 @@ button.quiet:hover:not(:disabled) {
   font-size: var(--fs-head);
   font-weight: 600;
   color: var(--ink);
-  background: var(--lg-fill-hi);
-  box-shadow:
-    var(--lg-spec),
-    inset 0 0 0 1px var(--glass-line);
+  background: var(--raised-hi);
 }
 .account-name {
   font-weight: 600;
@@ -6327,7 +5760,7 @@ button.quiet:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding-top: 14px;
-  border-top: 1px solid var(--glass-line);
+  border-top: 1px solid var(--line);
 }
 .account-token input {
   flex: 1;
@@ -6340,8 +5773,8 @@ button.quiet:hover:not(:disabled) {
 }
 
 /* The recording bar (recorder/RecorderBar.tsx): the desktop shell's recorder window (`?view=recorder`) is a transparent,
- * frameless, always-on-top window sized to it (bar 480 × 72, asking 560 × 220). Dark glass in both themes: it floats
- * over whatever is being recorded. A transparent window has nothing behind it to blur, so the glass is denser. */
+ * frameless, always-on-top window sized to it (bar 480 × 72, asking 560 × 220). Dark in both themes: it floats
+ * over whatever is being recorded. */
 html[data-view='recorder'],
 html[data-view='recorder'] body,
 html[data-view='recorder'] #root {
@@ -6351,17 +5784,11 @@ html[data-view='recorder'] #root {
 .rec-bar,
 .rec-ask {
   position: fixed;
-  color: var(--ink);
-  background: var(--rec-glass);
-  box-shadow:
-    var(--lg-spec),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   animation: ovs-drop var(--dur-base) var(--ease-out);
 }
 .rec-bar button,
 .rec-ask button {
-  border-radius: var(--r-pill);
   padding: 5px 14px;
   white-space: nowrap;
 }
@@ -6371,7 +5798,6 @@ html[data-view='recorder'] #root {
   align-items: center;
   gap: 12px;
   padding: 0 12px 0 20px;
-  border-radius: var(--r-pill);
 }
 .rec-dot {
   flex: none;
@@ -6426,14 +5852,14 @@ html[data-view='recorder'] #root {
   flex: none;
   width: 64px;
   height: 6px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   background: var(--range-track);
   overflow: hidden;
 }
 .rec-meter > span {
   display: block;
   height: 100%;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   background: var(--ink-2);
   transition: width 90ms linear;
 }
@@ -6457,9 +5883,7 @@ html[data-view='recorder'] #root {
   margin-top: 6px;
   max-width: 200px;
 }
-.rec-dot-error {
-  box-shadow: none;
-}
+
 .rec-error {
   font-size: var(--fs-small);
   line-height: 1.35;
@@ -6468,19 +5892,14 @@ html[data-view='recorder'] #root {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* An agent asks: a glass card with the agent's amber edge (DESIGN.md §1: notices keep their edge). */
+/* An agent asks: the agent's amber edge, as a notice's. */
 .rec-ask {
   inset: 6px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 16px 20px 14px;
-  border-radius: var(--r-dialog);
-  box-shadow:
-    inset 3px 0 0 var(--tally),
-    var(--lg-spec),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 3px 0 0 var(--tally), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 .rec-ask-title {
   display: flex;
@@ -6500,10 +5919,9 @@ html[data-view='recorder'] #root {
 }
 .rec-what li {
   padding: 2px 10px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-small);
-  background: var(--lg-fill-hi);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised-hi);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6530,19 +5948,13 @@ html[data-view='recorder'] #root {
   font-variant-numeric: tabular-nums;
 }
 
-/* Recording in the studio (spec: 2026-12-09-recording-design.md; DESIGN.md §5). The Record dialog is the app's glass
- * dialog: screens and windows as thumbnail tiles (the chosen one washed in emerald, like other single choices), toggles
- * with their line under them, the webcam's live picture and the mic's thin level, Cancel and Start recording. */
-/* The body scrolls between the title and the answers (.dialog-body), so the rim stays with the dialog. */
+/* Recording in the studio (spec: 2026-12-09-recording-design.md; DESIGN.md §5). The Record dialog:
+ * screens and windows as thumbnail tiles, toggles with their line under them, the webcam's live picture and the mic's thin level, Cancel and Start recording. */
+/* The body scrolls between the title and the answers (.dialog-body). */
 .dialog.record {
   width: min(560px, calc(100vw - 32px));
   max-height: 80vh;
   outline: none;
-}
-.dialog.record h2 {
-  margin: 0 0 12px;
-  font-size: var(--fs-head);
-  font-weight: 600;
 }
 .record-field {
   margin: 0 0 10px;
@@ -6571,27 +5983,13 @@ html[data-view='recorder'] #root {
   gap: 4px;
   padding: 6px;
   border-radius: var(--r-card);
-  cursor: pointer;
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised);
   transition: background var(--dur-fast) var(--ease-out);
 }
 .record-source:hover {
-  background: var(--lg-fill-hi);
+  background: var(--raised-hi);
 }
-.record-source.checked {
-  background: var(--brand-wash);
-  box-shadow: inset 0 0 0 1.5px var(--brand-line);
-}
-.record-source input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.record-source:has(input:focus-visible) {
-  outline: 2px solid var(--brand);
-  outline-offset: 1px;
-}
+
 .record-source img,
 .record-thumb-empty {
   display: block;
@@ -6626,7 +6024,7 @@ html[data-view='recorder'] #root {
 .record-camera {
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   background: var(--stage-bg);
   object-fit: cover;
 }
@@ -6634,14 +6032,14 @@ html[data-view='recorder'] #root {
   display: block;
   height: 6px;
   margin-top: 4px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   background: var(--range-track);
   overflow: hidden;
 }
 .record-meter > span {
   display: block;
   height: 100%;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-tiny);
   background: var(--ink-2);
   transition: width 90ms linear;
 }
@@ -6742,8 +6140,8 @@ html[data-view='recorder'] #root {
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  border: 1px solid var(--g4);
-  border-radius: var(--r-inner);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
 }
 .gen-addon-head {
   display: flex;
@@ -6759,7 +6157,7 @@ html[data-view='recorder'] #root {
 }
 .gen-addon-kind {
   padding: 1px 8px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   background: var(--tally-wash);
   font-size: var(--fs-tiny);
   color: var(--ink-2);
@@ -6833,7 +6231,7 @@ html[data-view='recorder'] #root {
   align-items: center;
   padding: 6px 8px;
   background: var(--g2);
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   box-shadow: inset 3px 0 0 var(--cue);
 }
 .gen-guide-needs span {
@@ -6854,7 +6252,7 @@ html[data-view='recorder'] #root {
   align-self: auto;
 }
 
-/* The context menu (ui/ContextMenu.tsx): the title bar's menu glass, at the pointer. Greyed items, and one line under
+/* The context menu (ui/ContextMenu.tsx): the title bar's menu, at the pointer. Greyed items, and one line under
    them that says why. */
 .context-menu {
   position: fixed;
@@ -6872,18 +6270,13 @@ html[data-view='recorder'] #root {
   min-height: 0;
   padding: 5px 10px;
   background: none;
-  border: none;
-  box-shadow: none;
-  backdrop-filter: none;
-  border-radius: var(--r-inner);
   text-align: left;
   white-space: nowrap;
 }
 .context-menu .menu-item:hover:not([aria-disabled='true']),
 .context-menu .menu-item:focus-visible,
 .context-menu .menu-item:focus:not([aria-disabled='true']) {
-  background: var(--brand-wash);
-  box-shadow: inset 2px 0 0 var(--brand);
+  background: var(--raised-hi);
   outline: none;
 }
 .context-menu .menu-item[aria-disabled='true'] {
@@ -6898,7 +6291,7 @@ html[data-view='recorder'] #root {
   content: '✓';
   margin-left: auto;
   padding-left: 16px;
-  color: var(--brand);
+  color: var(--chosen-ink);
 }
 .menu-swatch {
   flex: none;
@@ -6910,7 +6303,7 @@ html[data-view='recorder'] #root {
 .menu-note {
   margin: 4px 0 0;
   padding: 6px 10px 4px;
-  border-top: 1px solid var(--glass-line);
+  border-top: 1px solid var(--line);
   font-size: var(--fs-small);
   color: var(--ink-2);
   white-space: normal;
@@ -6928,7 +6321,6 @@ html[data-view='recorder'] #root {
 .recipe-back {
   min-height: 0;
   padding: 3px 10px;
-  border-radius: var(--r-pill);
   font-size: var(--fs-small);
 }
 .recipe-back::before {
@@ -6943,9 +6335,8 @@ html[data-view='recorder'] #root {
   width: 72px;
   max-height: 96px;
   object-fit: contain;
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   background: var(--stage-bg);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
 }
 .recipe-title {
   display: flex;
@@ -6963,8 +6354,8 @@ html[data-view='recorder'] #root {
   margin: 0;
   padding: 6px 10px;
   list-style: none;
-  border-radius: var(--r-inner);
-  background: var(--lg-fill);
+  border-radius: var(--r-card);
+  background: var(--raised);
   box-shadow: inset 3px 0 0 var(--ink-3);
   color: var(--ink-2);
   font-size: var(--fs-small);
@@ -6976,8 +6367,7 @@ html[data-view='recorder'] #root {
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--r-card);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised);
 }
 .recipe-facts dt {
   color: var(--ink-3);
@@ -7002,9 +6392,8 @@ html[data-view='recorder'] #root {
 }
 .recipe-pill {
   padding: 1px 8px;
-  border-radius: var(--r-pill);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  border-radius: var(--r-small);
+  background: var(--raised);
   font-size: var(--fs-small);
   color: var(--ink-2);
 }
@@ -7053,8 +6442,7 @@ html[data-view='recorder'] #root {
 }
 
 /* Looks (model engine stage 3b): the picker above the model's form, a wrapping row of tiles (a preview, the name, its
- * model), the chosen one amber like every chosen item of a set; what the chosen look sets as a glass card of pills
- * with Change; the name dialog of Save as look…; the list in Settings › Models. */
+ * model), the chosen one filled like every chosen one of a set; what the chosen look sets as a card with Change; the name dialog of Save as look…; the list in Settings › Models. */
 .gen-looks {
   display: flex;
   flex-direction: column;
@@ -7073,27 +6461,13 @@ html[data-view='recorder'] #root {
   min-width: 0;
   padding: 5px;
   border-radius: var(--r-card);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
-  cursor: pointer;
+  background: var(--raised);
   transition: background var(--dur-fast) var(--ease-out);
 }
 .gen-look:hover {
-  background: var(--g3);
+  background: var(--raised-hi);
 }
-.gen-look input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.gen-look.on {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
-}
-.gen-look:has(input:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
-}
+
 .gen-look-thumb {
   display: block;
   aspect-ratio: 4 / 3;
@@ -7107,13 +6481,12 @@ html[data-view='recorder'] #root {
   object-fit: cover;
   display: block;
 }
-/* A look with no preview (saved from ingredients): plain glass, not a black hole. */
+/* A look with no preview (saved from ingredients): a plain tile, not a black hole. */
 .gen-look-thumb.empty,
 .look-row-thumb.empty {
-  background: var(--lg-fill-hi);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised-hi);
 }
-/* A look with no picture at all: its model's name on glass, so the box is never blank. */
+/* A look with no picture at all: its model's name, so the box is never blank. */
 .gen-look-thumb.text,
 .look-row-thumb.text {
   display: flex;
@@ -7126,8 +6499,7 @@ html[data-view='recorder'] #root {
   line-height: 1.25;
   color: var(--ink-2);
   overflow-wrap: anywhere;
-  background: var(--lg-fill-hi);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised-hi);
 }
 /* The name: at most three lines, cut with an ellipsis, never mid-line. */
 .thumb-name {
@@ -7140,8 +6512,8 @@ html[data-view='recorder'] #root {
 /* None: an empty frame, no picture. */
 .gen-look-thumb.none {
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--glass-line);
-  background-image: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--glass-line) 50%, transparent calc(50% + 0.5px));
+  background-image: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--line) 50%, transparent calc(50% + 0.5px));
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .gen-look-name {
   font-size: var(--fs-small);
@@ -7157,7 +6529,7 @@ html[data-view='recorder'] #root {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Update available, on the tile: a small glass pill with the brand's dot. */
+/* Update available, on the tile: a small dark tag with the brand's dot. */
 .gen-look-badge {
   position: absolute;
   top: 9px;
@@ -7166,11 +6538,10 @@ html[data-view='recorder'] #root {
   align-items: center;
   gap: 4px;
   padding: 0 6px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   font-size: var(--fs-tiny);
-  color: var(--float-ink-hi);
-  background: var(--float-glass);
-  backdrop-filter: blur(6px);
+  color: var(--mark);
+  background: var(--mark-edge);
 }
 .gen-look-badge::before {
   content: '';
@@ -7178,7 +6549,6 @@ html[data-view='recorder'] #root {
   height: 5px;
   border-radius: 50%;
   background: var(--brand);
-  box-shadow: 0 0 6px var(--brand-glow);
 }
 .gen-look-sets {
   display: flex;
@@ -7229,10 +6599,6 @@ html[data-view='recorder'] #root {
 .dialog.confirm.save-look {
   width: min(440px, calc(100vw - 48px));
 }
-.save-look h2 {
-  margin: 0 0 12px;
-  font-size: var(--fs-head);
-}
 .save-look form {
   display: flex;
   flex-direction: column;
@@ -7263,8 +6629,7 @@ html[data-view='recorder'] #root {
   gap: 10px;
   padding: 6px 10px 6px 6px;
   border-radius: var(--r-card);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised);
 }
 .look-row-thumb {
   flex: none;
@@ -7305,9 +6670,9 @@ html[data-view='recorder'] #root {
   gap: 6px;
 }
 
-/* Techniques (model engine stage 3c): the Model | Technique switch at the top of Generate (glass pills, the chosen one
- * amber); the Technique view's tiles reuse the look tiles; Uses as a glass list with Install on what is missing; code
- * (Show code, a recipe card's Code, Settings' versions) in the mono face on the field's glass, scrolling inside. */
+/* Techniques (model engine stage 3c): the Model | Technique switch at the top of Generate (segments);
+ * the Technique view's tiles reuse the look tiles; Uses as a list with Install on what is missing; code
+ * (Show code, a recipe card's Code, Settings' versions) in the mono face on a field's ground, scrolling inside. */
 .gen-switch {
   align-self: flex-start;
 }
@@ -7364,7 +6729,7 @@ html[data-view='recorder'] #root {
   padding-inline: 10px;
   background: var(--field-bg);
   box-shadow: inset 0 0 0 1px var(--field-line);
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   font-family: var(--tc);
   font-size: var(--fs-small);
   line-height: 1.45;
@@ -7372,10 +6737,10 @@ html[data-view='recorder'] #root {
   tab-size: 4;
 }
 .code-view:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
-/* The code box's skeleton: the box at its size, lines in faint glass. */
+/* The code box's skeleton: the box at its size, its lines faint. */
 .code-view.code-skel {
   padding-block: 10px;
   overflow: hidden;
@@ -7417,12 +6782,10 @@ html[data-view='recorder'] #root {
   display: flex;
   flex-direction: column;
   border-radius: var(--r-card);
-  background: var(--lg-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised);
 }
 .tech-row > .look-row {
   background: none;
-  box-shadow: none;
 }
 .tech-row-code {
   display: flex;
@@ -7441,10 +6804,10 @@ html[data-view='recorder'] #root {
 
 /* Settings › Styles (spec 2026-12-11-styles-design.md): the hint with Import… beside it; a style is a card whose
  * header is the disclosure (a click anywhere on it, or its chevron button, opens and closes it): its first look
- * picture (else its initial on glass) top left, the name, description and one status line ("Used by this project ·
+ * picture (else its initial) top left, the name, description and one status line ("Used by this project ·
  * version N" after a brand dot, amber with Update to version M when a newer one is kept; else the version with Use in
  * this project), then ⋯ (Rename, Export…, Stop using, Delete…) and the chevron at the far right. Open, the style grows
- * under the card: the versions as a list (the one shown in the selected look: brand wash and edge), the document as
+ * under the card: the versions as a list (the one shown is the chosen one), the document as
  * text in a box that scrolls inside, the pictures, what it needs. */
 .style-card {
   display: grid;
@@ -7457,10 +6820,10 @@ html[data-view='recorder'] #root {
   transition: background var(--dur-fast) ease;
 }
 .style-card:hover {
-  background: var(--lg-fill);
+  background: var(--raised);
 }
 .style-card:has(.style-toggle:focus-visible) {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
 .style-row-text {
@@ -7530,14 +6893,13 @@ html[data-view='recorder'] #root {
   display: grid;
   place-items: center;
   border: none;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-small);
   background: none;
-  box-shadow: none;
   color: var(--ink-2);
 }
 .dialog .style-card-tools button:hover:not(:disabled),
 .dialog .style-card-tools .style-more[aria-expanded='true'] {
-  background: var(--lg-fill-hi);
+  background: var(--raised-hi);
   color: var(--ink);
 }
 .style-card-tools svg {
@@ -7627,29 +6989,9 @@ html[data-view='recorder'] #root {
   column-gap: 8px;
   align-items: baseline;
   padding: 4px 8px;
-  border-radius: var(--r-inner);
-  cursor: pointer;
   font-size: var(--fs-small);
 }
-.style-version:hover {
-  background: var(--lg-fill);
-}
-/* The version shown: the selected look of the app's lists and tabs (brand wash and edge), not amber. */
-.style-version.on {
-  background: var(--brand-wash);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 0 0 1px var(--brand-line);
-}
-.style-version input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.style-version:has(input:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
-}
+
 .style-version-n {
   grid-row: span 2;
   min-width: 2ch;
@@ -7674,7 +7016,7 @@ html[data-view='recorder'] #root {
   flex-direction: column;
   gap: var(--sp-3);
 }
-/* The document: text on the field's glass, scrolling inside its box (never past the panel). */
+/* The document: text on a field's ground, scrolling inside its box (never past the panel). */
 .style-doc {
   max-height: 320px;
   overflow: auto;
@@ -7683,12 +7025,12 @@ html[data-view='recorder'] #root {
   padding-inline: 12px;
   background: var(--field-bg);
   box-shadow: inset 0 0 0 1px var(--field-line);
-  border-radius: var(--r-inner);
+  border-radius: var(--r-card);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .style-doc:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
 .style-doc p,
@@ -7745,8 +7087,7 @@ html[data-view='recorder'] #root {
   background: var(--stage-bg);
 }
 .style-picture-img.empty {
-  background: var(--lg-fill-hi);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
+  background: var(--raised-hi);
 }
 .style-picture-img img {
   width: 100%;

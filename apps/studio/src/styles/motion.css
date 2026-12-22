@@ -169,15 +169,12 @@
   padding: 0 10px 0 12px;
   border-radius: 0;
   background: none;
-  box-shadow: none;
-  backdrop-filter: none;
   color: var(--tl-header-ink-3);
   font-size: var(--fs-small);
   text-align: left;
 }
 .gr-row:hover {
   background: var(--tl-header-hover);
-  box-shadow: none;
 }
 .gr-row i {
   flex: none;
@@ -225,14 +222,11 @@
   padding: 0 10px;
   border-radius: 0;
   background: none;
-  box-shadow: none;
-  backdrop-filter: none;
   color: var(--tl-header-ink-2);
   font-size: var(--fs-small);
 }
 .gr-add:hover:not(:disabled) {
   background: var(--tl-header-hover);
-  box-shadow: none;
   color: var(--tl-header-ink);
 }
 .gr-plot {
@@ -345,8 +339,8 @@
   z-index: 2;
   padding: 3px 8px;
   border-radius: var(--r-small);
-  background: var(--float-glass-solid);
-  color: var(--float-ink);
+  background: var(--float);
+  color: var(--ink);
   font-size: var(--fs-tiny);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

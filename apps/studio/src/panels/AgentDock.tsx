@@ -1,5 +1,5 @@
 // The agent floats (spec: Open-VFX-Studio-dev specs/2026-12-08-floating-agent-design.md): an orb at the bottom right, from
-// the welcome screen on, that opens a glass chat window holding everything the Agent tab had. Ctrl+J toggles it,
+// the welcome screen on, that opens a chat window holding everything the Agent tab had. Ctrl+J toggles it,
 // Escape closes it; it can be dragged by its header and stays where it was put, and resized from its top and left
 // edges (it sits above the orb, so it grows up and left); its size is kept.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'

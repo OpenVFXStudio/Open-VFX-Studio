@@ -8,7 +8,6 @@ import { useStudio } from '../store'
 import { openStyle } from '../styles'
 import { AppMark } from './AppMark'
 import { AgentDock } from './AgentDock'
-import { GlassLens } from './GlassLens'
 import { MenuBar } from './MenuBar'
 import { PathPrompt } from './PathPrompt'
 import { ModelApprovals } from './ModelApprovals'
@@ -48,7 +47,7 @@ export function ProjectBar() {
       <div className="bar-start">
         <span className="brand">
           <AppMark />
-          <span className="wordmark">{m.app.name}</span>
+          {!project && <span className="wordmark">{m.app.name}</span>}
           {dev && (
             <span className="dev-badge" title={m.settings.developerOnBadge}>
               DEV
@@ -202,7 +201,6 @@ export function Layout() {
   if (!open)
     return (
       <div className="studio">
-        <GlassLens />
         <ProjectBar />
         <ClosingStrip />
         <Notices />
@@ -216,7 +214,6 @@ export function Layout() {
     )
   return (
     <div className="studio editor">
-      <GlassLens />
       <ProjectBar />
       <ClosingStrip />
       <Notices />

@@ -5,7 +5,7 @@
 // the user's files.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { PICK_CHANNEL, REVEAL_CHANNEL } from './pickers.js' // bundled in by build.mjs
-import { drawsOwnButtons, materialFor, THEME_CHANNEL, THEME_PREF_CHANNEL, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL } from './chrome.js'
+import { drawsOwnButtons, THEME_CHANNEL, THEME_PREF_CHANNEL, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL } from './chrome.js'
 import { LANGUAGE_CHANNEL, LANGUAGE_PREF_CHANNEL } from './language.js'
 import { CLOSE_ANSWER_CHANNEL, CLOSE_GET_CHANNEL, CLOSE_STATE_CHANNEL, type CloseAnswer, type CloseView } from './closing.js'
 import {
@@ -70,8 +70,6 @@ function listen<T>(channel: string, cb: (v: T) => void): () => void {
 
 contextBridge.exposeInMainWorld('ovsDesktop', {
   shell: 'electron',
-  /** What the window is made of (Acrylic, vibrancy): the page lets it through. */
-  material: materialFor(process.platform),
   themePref,
   languagePref,
   uiPrefs,
