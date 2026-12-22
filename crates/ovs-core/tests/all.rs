@@ -28,6 +28,7 @@ mod colour;
 mod controls;
 mod controls_guides;
 mod controls_routes;
+mod cover_art;
 mod crash_hook;
 mod dev;
 mod effects;

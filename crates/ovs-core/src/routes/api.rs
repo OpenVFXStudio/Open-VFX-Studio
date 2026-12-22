@@ -120,6 +120,7 @@ async fn project_open(State(app): State<AppState>, Body(b): Body) -> J {
     app.svc.open(Path::new(&dir)).await?;
     // Previews made at another height than the project's (older projects: 540 p) are made again.
     crate::import::refresh_stale_proxies(&app.svc);
+    crate::cover_art::put_right(&app.svc);
     // Recordings stopped while this project was closed go into it now, and pictures, video and sound made for it.
     crate::recording::save::place_waiting(&app);
     if let Some(d) = app.svc.dir() {

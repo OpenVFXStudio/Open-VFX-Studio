@@ -279,6 +279,7 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
     if let Some(dir) = &opts.project_dir {
         service.open(dir).await.map_err(StartError::Open)?;
         crate::import::refresh_stale_proxies(&service);
+        crate::cover_art::put_right(&service);
     }
     let want = opts.port.unwrap_or(DEFAULT_PORT);
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, want)))

@@ -22,6 +22,7 @@ pub mod codex_connect;
 pub mod colour;
 pub mod comments;
 pub mod controls;
+pub mod cover_art;
 pub mod crash;
 pub mod dev;
 pub mod effects;
