@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Making media with models","about":"Generating images, video and captions with local models (list_models, install_model, find_models, install_hf_model, generate), and making a model OVS cannot run yet work (write_model); making a generated asset again from its recipe card (get_recipe, make_again); looks, saved sets of ingredients (list_looks, save_look, update_look, rename_look, generate with look); where pipelines and techniques start (get_guide(\"pipelines\"))."} -->
+<!-- ovs-guide: {"title":"Making media with models","about":"Generating images, video and captions with local models (list_models, install_model, find_models, install_hf_model, generate), and making a model OVS cannot run yet work (write_model), also for a tool of OVS that needs one (Follow object); making a generated asset again from its recipe card (get_recipe, make_again); looks, saved sets of ingredients (list_looks, save_look, update_look, rename_look, generate with look); where pipelines and techniques start (get_guide(\"pipelines\"))."} -->
 # Making media with models
 
 Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?, installed?, query?)` shows what
@@ -190,6 +190,37 @@ one that worked as a technique the user can run again (`save_technique`, `list_t
 5. Once it works it is a model like any other (`list_models` shows it; `inspect_model` gives the last error of one not working yet):
    `generate`, and put audio on an audio track with `add_clip`. Any later change to a working model asks the user
    again; until they allow and it works, the working version stays in use.
+
+**A model for one of OVS's tools.** OVS comes with no models: a tool that needs one shows "Needs model" until the user's
+agent brings one in. Such a tool asks for a job by its name (a capability) and takes whichever installed model has it, the
+one installed last. So any model will do that keeps the job's contract, and the user can change it later. **Look in OVS's own
+collection first** (`find_models({capability})` lists it before Hugging Face): what is there was written by OVS's
+makers for this contract. Only when it has none for this PC, or the user wants another, bring one in yourself. The way in is
+`write_model` as above, with the job's name in `capabilities`; OVS then does the try itself, with its own material, and
+checks what comes back, there and in every later run (`example` can be `{}`).
+
+*`track-points`: Follow object (`track_object`).*
+- **It gets** `inputs["video"]["path"]`: a video without loss (FFV1 in .mkv) with exactly the frames to go through, its longer
+  side 768 pixels at most; `inputs["points"]`: JSON text `[[x, y], ...]`, up to about 64 places in that video's pixels, all on
+  the thing to follow; and `inputs["atFrame"]`: the frame they were read on, counted from 0. That is seldom the first
+  one: follow from there to the end and also back to the start (run the frames in reverse when the model only goes forward).
+- **It gives back** `{"kind": "points", "files": ["points.json"]}`; in that file `{"points": [[[x, y, seen], ...], ...]}`: for every
+  frame of the video, every point in the order it was given, in the video's pixels, `seen` true or false (or 0 to 1). A point
+  that is hidden or out of the picture stays in the list with `seen` false. On `atFrame` each point lies where it was given.
+  OVS works out the way, the size and the turn from the points itself, and drops those that went astray.
+- **The recipe:** `kind` and `output` `"points"`, inputs `{id: "video", type: "asset", accepts: ["video"]}`, `{id: "points", type:
+  "text"}` and `{id: "atFrame", type: "integer"}`, all three required. Everything else has a default.
+- **What to look for:** a tracker of any points through a long video that says when one is hidden (not one that finds poses,
+  or a flow between two frames only); a licence the user can work with (say so when it is not for commercial use); weights in
+  `safetensors`, as a pickle (`.pt`, `.pth`, `.ckpt`) can run code when it is loaded: then `torch.load(..., weights_only=True)` and
+  compare the file's SHA-256 with the one its makers' page shows; enough memory for 768 pixels and some hundred frames on this PC
+  (go through a long video in overlapping parts).
+- **The try** is a card that goes over a wall for 32 frames, its places given on frame 12: they must end up within 4 pixels
+  of where it went. Then follow something in one of the user's own clips and look at it before you say it is good.
+- **Seen on 2026-12-23**, a hint of where to start and not OVS's choice; look for newer ones first: AllTracker, the user's
+  own suggestion (code and weights MIT; the weights are a pickle, so `weights_only=True` and the SHA-256). CoTracker
+  is not for commercial use.
+- It needs a second model, for the outline of what was pointed at: any installed one with `segment` (`list_models`).
 
 **Gated models (an account needed).** Some models (FLUX.1 [dev] and others) are gated: Hugging Face lets only a signed-in
 user who accepted the model's terms download them. `find_models` shows `needsAccount`. `install_model`,

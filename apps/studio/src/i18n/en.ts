@@ -1726,6 +1726,8 @@ export const en = {
       add_adjustment: 'Add an adjustment clip',
       set_chroma_key: 'Key out a colour',
       set_shape_masks: 'Draw masks',
+      set_steady: 'Steady a clip',
+      track_object: 'Follow an object',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',

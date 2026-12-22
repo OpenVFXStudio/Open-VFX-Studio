@@ -24,6 +24,16 @@ model to install: install it with `install_model` (verified) and say the size.
   feather?, invert?, points?}` in project pixels, `x, y` the shape's middle from the middle of the frame. `invert` makes it a
   hole. Any number may be keys (`[{atSec, value, ease?}]`): look at frames along the clip and give a place for each to
   follow something. The list replaces the one before; an empty one takes the masks off.
+- `track_object(item, box | point, method?, size?, turn?, atSec?)` makes something follow what moves in the video: a name over
+  a person, a picture on a wall, a drawn mask over a face (`shape`, no box needed). Put the item in its place at `atSec`
+  first, then say what to follow there. `method: "object"` uses the user's own models (one that follows points, one that
+  outlines) and finds the thing again after it was hidden; when one is missing the answer says which job: ask the user, then
+  bring one in (`get_guide("models")`, A model for one of OVS's tools). `method: "area"` needs no model: a flat spot with
+  a pattern (a sign, a screen, a car door). It stops where it loses the spot: the result's `lost` says the second, and what
+  was found stays. Then go on from there by hand (`set_keys`) or with `"object"`. What it writes are plain keys.
+- `set_steady(item, amount?, remove?)` takes the shake of a held camera out of a clip, no model needed. All of it is the default;
+  0.5 to 0.7 looks more natural for footage meant to feel held. The picture is enlarged a little so no edge shows. Do it before
+  `track_object` on the same clip: both know of each other, but a place you read from a frame is of the steadied picture.
 - `add_adjustment(startSec, durationSec, color?, track?)` puts one colour or built-in look (`add_effect`) on everything
   beneath it for its time, instead of the same on every clip; `set_keys` with `color.*` moves it. With drawn masks it
   changes only that part of the picture (a darker sky, a brighter face).

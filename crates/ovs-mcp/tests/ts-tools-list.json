@@ -2702,6 +2702,152 @@
       }
     },
     {
+      "name": "set_steady",
+      "description": "Takes the shake out of a clip (footage held in the hand), without a model. amount is how much of the shake goes: 1 all of it (the default), 0.5 half, for a picture that should still breathe; 0-1. The picture is enlarged by the least that hides the moving edges, 1.4 times at most: with a strong shake a lower amount keeps more of the picture. The first time a clip is measured, as a job (wait with get_job); after that a new amount is an edit at once. A pan or a walk forward stays; a cut inside the clip is kept apart. Check with get_frame at a few moments, not at one. It cannot sharpen frames the shake blurred. remove takes it off. Answers the job, or {touched, steady: {amount, zoom}} when there was nothing to measure.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The clip (item id): a video."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "sequence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "track_object",
+      "description": "Pins something to what moves in a video: item (a clip, a scene, text) then follows it, with plain keyframes on its place that set_keys can change afterwards. Put the item where it should be at atSec first (set_transform). box, or point, says what to follow at atSec, 0-1 of the frame as get_frame shows it (find_objects gives such a box from words). With shape it is a drawn mask of the item that follows what lies under it (set_shape_masks; no box needed). method \"object\" (the default) takes the models the user has: one that follows points and one that outlines; it finds the thing again after it was hidden. When one is missing the answer names the job: ask the user, then bring one in (get_guide(\"models\"), A model for one of OVS's tools). method \"area\" needs no model: it keeps to the pattern in that spot (a sign, a car door, a label), and stops where that is lost. size and turn also take over how it grows and turns. clip: the video to follow it in, when several lie under the item. A job (wait with get_job); its result: fromSec and toSec (what is keyed), keys (how many), lost {beforeSec?, afterSec?} where it was not found: tell the user that second. Keys outside fromSec-toSec stay as they were. Check with get_frame at the start, the middle and the end.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What is pinned (item id), or the item the drawn mask is on."
+          },
+          "box": {
+            "type": "object",
+            "description": "Around what to follow.",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "w": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "h": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "w",
+              "h"
+            ],
+            "additionalProperties": false
+          },
+          "point": {
+            "type": "object",
+            "description": "On what to follow, instead of box.",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A drawn mask's id: it follows instead of the item."
+          },
+          "clip": {
+            "type": "string",
+            "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "object",
+              "area"
+            ]
+          },
+          "atSec": {
+            "type": "number",
+            "description": "Seconds on the timeline where box or point was read (default: the middle of the item)."
+          },
+          "size": {
+            "type": "boolean"
+          },
+          "turn": {
+            "type": "boolean"
+          },
+          "sequence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "set_speed",
       "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames; the clip's sound follows with its pitch kept. The clip keeps the footage it shows (frames a fast speed never shows drop out of its range and do not come back), so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Check the result with get_frame at several times. One edit (one undo). It also answers lengthSec, the clip's new length in seconds, and shortened: true when it ran into the next item; speed 1 on a clip that has no speed changes nothing and answers unchanged: true. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
@@ -4685,7 +4831,7 @@
     },
     {
       "name": "write_model",
-      "description": "Makes a model OVS cannot run yet work on this PC, when the user wants something no model in list_models or find_models makes (e.g. music or voice). First research the model in its official documentation (model card, repository README): how to use it, its recommended settings, how to prompt it, and every repository file and Python package it needs. Apply those settings in the adapter. recipe: {id (lowercase-with-dashes), name, kind and output (image, video, audio or captions), capabilities, summary, vramGb, python {packages (from PyPI by name, with versions; no URL, git source or file; no torch), torch, torchVersion?}, files [{repo, allow (file names and * only)}] listing everything it downloads, inputs (each {id, type, label}; type is one of text, asset, choice, integer or number, any other is refused, and a file the user picks (audio, picture, video) is \"asset\", never \"audio\"; an asset input reaches generate as a dict {\"asset\": \"<id>\", \"path\": \"<absolute file path>\"}, not a bare path), guide (how to use and prompt it, from that documentation, with the link), keepLoaded? (true: a pipeline loads it once for all its calls; get_guide(\"models\") says when it may)}. adapter: the Python source of adapter.py, defining generate(inputs, out, report) that writes its files into out and returns {\"kind\", \"files\": [names in out]}; load model files with ovs_engine.util.model_dir(repo) (runs are offline: nothing unlisted downloads) and use ovs_engine.util.ffmpeg(). example: inputs for one try. notes: what those documents say about using it, in set_model_guide's shape (every agent gets them before it first uses the model). OVS reads the licence and sizes from Hugging Face and asks the user first (waitingForUser: tell them what and why, and wait). Then it installs it into its own environment and tries it once: get_job says works: true, or the error and log to fix; call write_model again with the same id (a note saying your version was not taken means the previous one is still being tried). Load decoders (VAE, vocoder) in float32, never bfloat16 or float16: in half precision they add noise (hiss in audio, banding in pictures); the answer carries a note when the adapter does. Once it works, any change asks the user again. A gated repository needs the user's Hugging Face account (Settings > Accounts) and their acceptance of its terms: write_model answers at once with NeedsAccount, AcceptTerms or NoGatedAccess (url and settings when there is one), and a download Hugging Face refuses later fails the job with errorCode (errorUrl and errorSettings only when set); tell the user, never ask for their token.",
+      "description": "Makes a model OVS cannot run yet work on this PC, when the user wants something no model in list_models or find_models makes (e.g. music or voice). First research the model in its official documentation (model card, repository README): how to use it, its recommended settings, how to prompt it, and every repository file and Python package it needs. Apply those settings in the adapter. recipe: {id (lowercase-with-dashes), name, kind and output (image, video, audio or captions; points for a model that follows points, get_guide(\"models\")), capabilities, summary, vramGb, python {packages (from PyPI by name, with versions; no URL, git source or file; no torch), torch, torchVersion?}, files [{repo, allow (file names and * only)}] listing everything it downloads, inputs (each {id, type, label}; type is one of text, asset, choice, integer or number, any other is refused, and a file the user picks (audio, picture, video) is \"asset\", never \"audio\"; an asset input reaches generate as a dict {\"asset\": \"<id>\", \"path\": \"<absolute file path>\"}, not a bare path), guide (how to use and prompt it, from that documentation, with the link), keepLoaded? (true: a pipeline loads it once for all its calls; get_guide(\"models\") says when it may)}. adapter: the Python source of adapter.py, defining generate(inputs, out, report) that writes its files into out and returns {\"kind\", \"files\": [names in out]}; load model files with ovs_engine.util.model_dir(repo) (runs are offline: nothing unlisted downloads) and use ovs_engine.util.ffmpeg(). example: inputs for one try. notes: what those documents say about using it, in set_model_guide's shape (every agent gets them before it first uses the model). OVS reads the licence and sizes from Hugging Face and asks the user first (waitingForUser: tell them what and why, and wait). Then it installs it into its own environment and tries it once: get_job says works: true, or the error and log to fix; call write_model again with the same id (a note saying your version was not taken means the previous one is still being tried). Load decoders (VAE, vocoder) in float32, never bfloat16 or float16: in half precision they add noise (hiss in audio, banding in pictures); the answer carries a note when the adapter does. Once it works, any change asks the user again. A gated repository needs the user's Hugging Face account (Settings > Accounts) and their acceptance of its terms: write_model answers at once with NeedsAccount, AcceptTerms or NoGatedAccess (url and settings when there is one), and a download Hugging Face refuses later fails the job with errorCode (errorUrl and errorSettings only when set); tell the user, never ask for their token.",
       "inputSchema": {
         "type": "object",
         "properties": {

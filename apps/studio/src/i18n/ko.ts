@@ -1627,6 +1627,8 @@ export const ko: Messages = {
       add_adjustment: '조정 클립 추가',
       set_chroma_key: '크로마키로 색 빼기',
       set_shape_masks: '마스크 그리기',
+      set_steady: '손떨림 보정하기',
+      track_object: '물체 따라가기',
       set_blur: '가린 영역 변경',
       add_marker: '마커 추가',
       set_marker: '마커 변경',

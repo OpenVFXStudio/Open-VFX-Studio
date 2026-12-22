@@ -1807,6 +1807,8 @@
  "chat.ovsTool.add_adjustment": "7720e040",
  "chat.ovsTool.set_chroma_key": "9b2c5467",
  "chat.ovsTool.set_shape_masks": "1961531a",
+ "chat.ovsTool.set_steady": "23dc8d13",
+ "chat.ovsTool.track_object": "467a2306",
  "chat.ovsTool.set_blur": "5ce64736",
  "chat.ovsTool.add_marker": "f593a8f6",
  "chat.ovsTool.set_marker": "bb7570d6",
