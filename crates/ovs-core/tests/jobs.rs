@@ -22,7 +22,8 @@ impl Gate {
         Gate(watch::channel(false).0)
     }
     fn open(&self) {
-        let _ = self.0.send(true);
+        // Also before the job got as far as waiting (`send` does nothing without one that waits).
+        self.0.send_replace(true);
     }
     async fn wait(&self) {
         let mut rx = self.0.subscribe();
