@@ -10,6 +10,7 @@ import { HUMAN, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { Leave } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
+import { openLibrary } from '../workspace/state'
 
 type Crash = { id: string; kind: string; message: string; at: string; file: string }
 type Render = { jobId: string; outFile: string; progress: number }
@@ -112,7 +113,7 @@ export function RecoveryNotice() {
                   onClick={() =>
                     void act(async () => {
                       await api.post(`/api/recovery/renders/${encodeURIComponent(x.jobId)}/resume`)
-                      useStudio.getState().setTab('jobs')
+                      openLibrary('jobs')
                     }, withoutRender(x.jobId))
                   }
                 >

@@ -5,8 +5,8 @@
 import path from 'node:path'
 
 /** Height of the studio's project bar = the title bar, incl. its 1 px bottom border (keep in step with `.project-bar`
- * in the studio CSS). 33 px matches a standard Windows title bar; Windows sizes its buttons to the overlay. */
-export const TITLE_BAR_H = 33
+ * in the studio CSS). Windows sizes its buttons to the overlay. */
+export const TITLE_BAR_H = 38
 /** macOS: the traffic lights' area stops 1 px above the bar's bottom, so the bar's border line runs on under it. */
 const OVERLAY_H = TITLE_BAR_H - 1
 

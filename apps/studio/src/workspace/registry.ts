@@ -31,6 +31,7 @@ export interface LibrarySection extends Part {
 }
 
 /** The inspector's tabs that are always there; one with nothing for what is selected is greyed. */
+/** `project` (for an InspectorSection's `tab`): what shows with nothing selected. */
 export type BaseTab = 'video' | 'effects' | 'colour' | 'sound' | 'speed'
 
 /** One more tab of the inspector, there while `shows` says so (a caption's words and style). */

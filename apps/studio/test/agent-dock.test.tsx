@@ -75,7 +75,6 @@ describe('the floating agent', () => {
     await useStudio.getState().load()
     render(<Layout />)
     expect(screen.queryByTestId('tab-chat')).toBeNull()
-    expect(screen.getAllByRole('tab').length).toBe(6) // Media, Generate, VFX, Comments, History, Jobs
     expect(orb()).toBeTruthy()
   })
 
@@ -161,8 +160,8 @@ describe('dragging it', () => {
     const closed = place()
     fireEvent.click(orb())
     const open = place()
-    // jsdom's window is 1024 × 768: the window (380 wide, min(560, 768 - 140) tall) and the orb under it fit.
-    expect(open.right).toBeLessThanOrEqual(1024 - 380 - 8)
+    // The window is 1600 × 768 (test/setup.ts): the window (380 wide, min(560, 768 - 140) tall) and the orb under it fit.
+    expect(open.right).toBeLessThanOrEqual(1600 - 380 - 8)
     expect(open.bottom).toBeLessThanOrEqual(768 - (560 + 12 + 56) - 8)
     fireEvent.click(orb())
     expect(place()).toEqual(closed)

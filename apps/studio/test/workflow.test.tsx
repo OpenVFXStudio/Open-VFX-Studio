@@ -65,31 +65,6 @@ describe('glass lens', () => {
   })
 })
 
-describe('side panel tabs', () => {
-  it('a glass highlight sits under the chosen tab and slides to the next one', async () => {
-    // jsdom has no layout: each tab says where it is from its index (80 px wide, side by side).
-    const left = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft')
-    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
-    const index = (el: HTMLElement) => (el.getAttribute('role') === 'tab' ? [...el.parentElement!.querySelectorAll('[role=tab]')].indexOf(el) : 0)
-    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get() { return index(this) * 80 + 4 } })
-    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return 80 } })
-    try {
-      await withProject()
-      render(<Layout />)
-      const thumb = screen.getByRole('tablist').querySelector('.tab-thumb') as HTMLElement
-      expect(thumb.getAttribute('aria-hidden')).toBe('true')
-      act(() => useStudio.getState().setTab('media'))
-      expect(thumb.style.getPropertyValue('--x')).toBe('4px')
-      expect(thumb.style.getPropertyValue('--w')).toBe('80px')
-      fireEvent.click(screen.getByTestId('tab-vfx'))
-      expect(thumb.style.getPropertyValue('--x')).toBe(`${2 * 80 + 4}px`) // Media, Generate, VFX
-    } finally {
-      if (left) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', left)
-      if (width) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width)
-    }
-  })
-})
-
 describe('welcome screen', () => {
   it('opens on the logo: its loop plays (muted, looping, hidden from screen readers) over a soft brand light', () => {
     render(<Layout />)

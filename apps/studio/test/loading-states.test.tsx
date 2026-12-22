@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ProjectBar } from '../src/panels/Layout'
 import { Welcome } from '../src/panels/Welcome'
-import { orbTop } from '../src/panels/AgentDock'
+import { orbRoom } from '../src/workspace/orbRoom'
 import { useStudio } from '../src/store'
 
 /** Every request waits for ever: the screens as they are before the core answers. */
@@ -79,13 +79,19 @@ describe('before the core answers', () => {
   })
 })
 
-describe('the agent orb and the side panel', () => {
-  it('the tab body leaves room for the orb only while the orb sits over the end of the side panel', () => {
-    // Where it starts (bottom right): its top is 20 + 56 px over the window's bottom.
-    expect(orbTop({ right: 20, bottom: 20 })).toBe(76)
-    // Moved left, off the side panel's column, or up the window: no room needed.
-    expect(orbTop({ right: 600, bottom: 20 })).toBe(0)
-    expect(orbTop({ right: 20, bottom: 400 })).toBe(0)
+describe('the agent orb over a panel', () => {
+  const view = { w: 1600, h: 1000 }
+  it('a panel whose end lies under the orb keeps room for it; one beside it, or that it only crosses higher up, does not', () => {
+    const panel = { left: 1268, right: 1600, top: 40, bottom: 1000 }
+    // Where it starts (bottom right): its top is 20 + 56 px over the panel's end, and 8 px clear of it.
+    expect(orbRoom(panel, { right: 20, bottom: 20 }, view)).toBe(84)
+    expect(orbRoom(panel, { right: 600, bottom: 20 }, view)).toBe(0)
+    expect(orbRoom(panel, { right: 20, bottom: 400 }, view)).toBe(0)
+    // The panel ends higher than the orb's place.
+    expect(orbRoom({ ...panel, bottom: 600 }, { right: 20, bottom: 20 }, view)).toBe(0)
+    // Never most of a low panel.
+    expect(orbRoom({ ...panel, top: 910 }, { right: 20, bottom: 20 }, view)).toBe(0)
+    expect(orbRoom(panel, null, view)).toBe(0)
   })
 })
 

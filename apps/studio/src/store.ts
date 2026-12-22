@@ -362,6 +362,8 @@ export interface StudioState {
    *  (until the next job starts or a form changes) and goes when an undo takes its subject away ([`toastGone`]). */
   toastAbout: ToastAbout | null
   tab: SideTab
+  /** An edit made here has not been answered by the core yet. */
+  saving: boolean
   /** The floating agent's chat window is open (AgentDock). */
   agentOpen: boolean
   /** A request for the agent its message box starts with (e.g. the model library's Ask the agent); taken once. */
@@ -763,6 +765,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       toast: null,
       toastAbout: null,
       tab: 'media',
+      saving: false,
       agentOpen: false,
       agentDraft: null,
       chatUnread: false,
@@ -824,6 +827,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           await track(resync())
           return
         }
+        set({ saving: true })
         try {
           const res = await api.post<{ rev?: number }>('/api/ops', { actor: HUMAN, clientBatchId: batch.id, ops: batch.ops, ...(name ? { description: name } : {}) })
           // Accepted. It stays shown until its echo (or a snapshot) confirms it; a reply rev <= confirmedRev means it already is.
@@ -849,6 +853,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           const m = MESSAGES[get().lang]
           set({ toast: m.store.editFailed(plainError(e, m)), toastAbout: null })
           await track(resync())
+        } finally {
+          if (!pending.some((p) => p.rev === null)) set({ saving: false })
         }
       },
 
