@@ -237,7 +237,6 @@ export function VfxPanel() {
             {m.vfx.pixelateArea}
           </button>
         </div>
-        <p className="muted">{m.vfx.hideAreaHint}</p>
       </section>
     </div>
   )

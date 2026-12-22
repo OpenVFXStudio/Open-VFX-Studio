@@ -5,8 +5,8 @@
   "capabilities": [
     "inpaint"
   ],
-  "summary": "Paints a masked object out of every frame. Frame by frame: busy backgrounds may flicker. Weights: TorchScript port of advimman/lama (Apache-2.0).",
-  "summaryKo": "마스크한 물체를 모든 프레임에서 지워요. 프레임마다 따로 칠해서 복잡한 배경은 깜빡일 수 있어요. 가중치: advimman/lama의 TorchScript 포트(Apache-2.0).",
+  "summary": "Paints an object out of a video. Frame by frame: busy backgrounds may flicker. Weights: TorchScript port of advimman/lama.",
+  "summaryKo": "영상에서 물체를 지워요. 프레임마다 따로 칠해서 복잡한 배경은 깜빡일 수 있어요. 가중치: advimman/lama의 TorchScript 포트.",
   "guide": "Give the clip and the mask of what to remove (make it with make_mask). It paints each frame on its own, so busy or moving backgrounds may flicker; it works best on small objects over plain backgrounds. Source: https://github.com/advimman/lama",
   "license": "Apache-2.0",
   "commercial": true,

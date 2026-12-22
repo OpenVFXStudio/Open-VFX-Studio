@@ -64,7 +64,7 @@ export function ProjectSettings() {
             </button>
           )}
         </div>
-        <p className="muted">{w === null || h === null ? m.range : m.sizeHint}</p>
+        {(w === null || h === null) && <p className="muted">{m.range}</p>}
       </form>
       <div className="ps-rate">
         <label className="ps-label" htmlFor="ps-fps">

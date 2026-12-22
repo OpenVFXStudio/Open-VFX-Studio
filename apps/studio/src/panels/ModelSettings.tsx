@@ -92,7 +92,6 @@ export function ModelSettings() {
       <Choices<Quality>
         name="model-quality"
         label={m.quality}
-        hint={m.qualityHint}
         waiting={waiting}
         value={prefs?.modelQuality}
         options={[opt('best', m.best, m.bestHint), opt('balanced', m.balanced, m.balancedHint), opt('fastest', m.fastest, m.fastestHint)]}
@@ -101,7 +100,6 @@ export function ModelSettings() {
       <Choices<string>
         name="engine-idle"
         label={m.keep}
-        hint={m.keepHint}
         waiting={waiting}
         value={prefs ? String(prefs.engineIdleMinutes) : undefined}
         options={[opt('5', m.min5), opt('15', m.min15), opt('60', m.hour1), opt('0', m.untilClose)]}
@@ -110,21 +108,16 @@ export function ModelSettings() {
       <Choices<string>
         name="engine-ram"
         label={m.memory}
-        hint={m.memoryHint}
         waiting={waiting}
         value={prefs ? String(prefs.engineRamShare) : undefined}
         options={[opt('0.25', m.less), opt('0.5', m.normal), opt('0.75', m.more)]}
         onPick={(v) => void save({ engineRamShare: Number(v) })}
       />
-      <fieldset className="settings-field" disabled={waiting} aria-busy={waiting || undefined}>
-        <legend>{m.adultGroup}</legend>
+      <fieldset className="settings-field" aria-label={m.adult} disabled={waiting} aria-busy={waiting || undefined}>
         <label className="settings-check">
-          <input type="checkbox" checked={prefs?.showAdultAddons === true} aria-describedby="adult-addons-hint" onChange={(e) => void save({ showAdultAddons: e.target.checked })} />
+          <input type="checkbox" checked={prefs?.showAdultAddons === true} onChange={(e) => void save({ showAdultAddons: e.target.checked })} />
           <span>{m.adult}</span>
         </label>
-        <p id="adult-addons-hint" className="settings-hint">
-          {m.adultHint}
-        </p>
       </fieldset>
       {saveFailed && (
         <p className="settings-hint" role="alert">

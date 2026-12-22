@@ -45,15 +45,10 @@ export function NotificationSettings() {
       <fieldset className="settings-field notify-kinds" disabled={!s.settings.on}>
         <legend>{m.which}</legend>
         {KINDS.map((k) => (
-          <div key={k}>
-            <label className="settings-check">
-              <input type="checkbox" checked={s.settings[k]} disabled={!s.settings.on} aria-describedby={`${id}-${k}`} onChange={(e) => set({ [k]: e.target.checked })} />
-              <span>{m.kinds[k]}</span>
-            </label>
-            <p id={`${id}-${k}`} className="settings-hint">
-              {m.kindHints[k]}
-            </p>
-          </div>
+          <label key={k} className="settings-check">
+            <input type="checkbox" checked={s.settings[k]} disabled={!s.settings.on} onChange={(e) => set({ [k]: e.target.checked })} />
+            <span>{m.kinds[k]}</span>
+          </label>
         ))}
         <label className="settings-check notify-sound">
           <input type="checkbox" checked={s.settings.sound} disabled={!s.settings.on} onChange={(e) => set({ sound: e.target.checked })} />
@@ -62,7 +57,6 @@ export function NotificationSettings() {
       </fieldset>
       <fieldset className="settings-field" disabled={!s.settings.on}>
         <legend id={`${id}-mute`}>{m.mute}</legend>
-        <p className="settings-hint">{m.muteHint}</p>
         <div role="radiogroup" aria-labelledby={`${id}-mute`} className="settings-choices">
           {MUTES.map((k) => (
             <label key={k} className={picked === k ? 'settings-choice checked' : 'settings-choice'}>

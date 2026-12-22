@@ -187,7 +187,6 @@ export function AccountSettings() {
 
   return (
     <section className="accounts" aria-label={m.section}>
-      <p className="settings-hint">{m.intro}</p>
       <div className="account-card">
         <div className="account-head">
           <span className="account-logo" aria-hidden="true">

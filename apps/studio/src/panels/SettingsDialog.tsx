@@ -33,7 +33,6 @@ export const openSettings = (section?: Section) => window.dispatchEvent(new Cust
 export function Choices<T extends string>({
   name,
   label,
-  hint,
   value,
   options,
   onPick,
@@ -41,7 +40,6 @@ export function Choices<T extends string>({
 }: {
   name: string
   label: string
-  hint: string
   /** Undefined while the saved choice is being read (nothing shows as picked). */
   value: T | undefined
   options: { id: T; label: ReactNode }[]
@@ -52,7 +50,6 @@ export function Choices<T extends string>({
   return (
     <fieldset className="settings-field" disabled={waiting} aria-busy={waiting || undefined}>
       <legend id={`${name}-label`}>{label}</legend>
-      <p className="settings-hint">{hint}</p>
       <div role="radiogroup" aria-labelledby={`${name}-label`} className="settings-choices">
         {options.map((o) => (
           <label key={o.id} className={value === o.id ? 'settings-choice checked' : 'settings-choice'}>
@@ -139,7 +136,6 @@ function Developer() {
             </button>
           </div>
           {restarting && <Sweep className="settings-sweep" />}
-          <p className="settings-hint">{m.devToolsHint}</p>
         </div>
       )}
       {note && <p className="settings-hint"><Reason said={note} /></p>}
@@ -202,7 +198,6 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
               <Choices<LangPref>
                 name="language"
                 label={m.settings.language}
-                hint={m.settings.languageHint}
                 value={language}
                 options={[{ id: 'system', label: m.settings.systemLanguage(systemName) }, ...LANGUAGES.map((l) => ({ id: l.id, label: <span lang={l.id}>{l.name}</span> }))]}
                 onPick={(v) => useStudio.getState().setLanguage(v)}
@@ -225,7 +220,6 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
               <Choices<ThemePref>
                 name="theme"
                 label={m.settings.theme}
-                hint={m.settings.themeHint}
                 value={theme}
                 options={[
                   { id: 'system', label: m.settings.system },
