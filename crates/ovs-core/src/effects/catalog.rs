@@ -128,7 +128,7 @@ pub fn read_header(path: &Path) -> Result<EffectHeader, String> {
     parse_effect_header(&read_page(path)?)
 }
 
-/// `{name, title, about, settings, alpha, ko?}` of the effect at `dir/rel` (a page file, or a folder with its
+/// `{name, title, about, settings, alpha, ko?, i18n?}` of the effect at `dir/rel` (a page file, or a folder with its
 /// `index.html`); a page whose header cannot be read is `{name, title: name, about: "", settings: [], alpha: false,
 /// error}` with the message. The callers add `use`, `path` or `id`.
 pub fn effect_card(dir: &Path, rel: &str) -> Value {
@@ -148,6 +148,9 @@ pub fn effect_card(dir: &Path, rel: &str) -> Value {
             card.insert("alpha".into(), json!(h.alpha));
             if let Some(ko) = &h.ko {
                 card.insert("ko".into(), json!(ko));
+            }
+            if let Some(i18n) = &h.i18n {
+                card.insert("i18n".into(), json!(i18n));
             }
         }
         Err(e) => {
@@ -176,7 +179,7 @@ pub fn builtin_cards(playbooks: &Path) -> Vec<Value> {
 
 /// The open project's effects (`<project>/effects/`), each with `use` and `path` its project path, and `copyOf` the
 /// `use` of the first of `sources` (built-in and kept effects, as `(use, entry)`) that holds the same bytes, while it
-/// does ([`same_content`]): a copy that was edited is no longer one.
+/// does ([`same_effect`]): a copy that was edited is no longer one.
 pub fn project_cards(project: &Path, sources: &[(String, Entry)]) -> Vec<Value> {
     let dir = project.join("effects");
     entries(&dir)
@@ -187,7 +190,7 @@ pub fn project_cards(project: &Path, sources: &[(String, Entry)]) -> Vec<Value> 
             c["path"] = json!(e.project_path());
             if let Some((u, _)) = sources
                 .iter()
-                .find(|(_, s)| same_content(&s.abs, s.single, &e.abs, e.single))
+                .find(|(_, s)| same_effect(&s.abs, s.single, &e.abs, e.single))
             {
                 c["copyOf"] = json!(u);
             }
@@ -299,6 +302,41 @@ pub fn same_content(a: &Path, a_single: bool, b: &Path, b_single: bool) -> bool 
 }
 
 /// A file-system error as a 500 naming what was being done.
+/// [`same_content`], but the words a page has in other languages (its header's `ko` and `i18n`) may differ: a copy that
+/// a project took of a built-in effect stays that effect's copy when OVS translates its words elsewhere.
+pub fn same_effect(a: &Path, a_single: bool, b: &Path, b_single: bool) -> bool {
+    let same_page = |a: &Path, b: &Path| {
+        same_file(a, b)
+            || matches!((read_page(a), read_page(b)), (Ok(x), Ok(y)) if without_words(&x).is_some_and(|x| Some(x) == without_words(&y)))
+    };
+    match (a_single, b_single) {
+        (true, true) => same_page(a, b),
+        (false, false) => match (folder_files(a), folder_files(b)) {
+            (Ok(x), Ok(y)) => {
+                x == y
+                    && x.iter().all(|f| {
+                        let (a, b) = (a.join(f), b.join(f));
+                        if f == INDEX {
+                            same_page(&a, &b)
+                        } else {
+                            same_file(&a, &b)
+                        }
+                    })
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// A page's header without its words in other languages, and the text under it.
+fn without_words(page: &str) -> Option<(EffectHeader, &str)> {
+    let mut h = parse_effect_header(page).ok()?;
+    h.ko = None;
+    h.i18n = None;
+    Some((h, page.split_once('\n')?.1))
+}
+
 fn io(what: String, e: std::io::Error) -> ApiError {
     ApiError::internal(format!("{what}: {e}"))
 }
@@ -404,7 +442,7 @@ pub fn write_page(project: &Path, file: &str, effect: &str, text: &str) -> ApiRe
 }
 
 /// Copies effect `src` into `<project>/effects/` as `name` ([`Entry::single`] decides `<name>.html` or `<name>/`):
-/// the name taken by the same bytes is reused; taken by others (either form), `<name>-2`, `-3`… The project path and
+/// the name taken by the same effect is reused ([`same_effect`]); taken by others (either form), `<name>-2`, `-3`… The project path and
 /// whether a copy was made.
 pub fn use_in(project: &Path, src: &Entry, name: &str) -> ApiResult<(String, bool)> {
     let _g = USE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -431,7 +469,7 @@ pub fn use_in(project: &Path, src: &Entry, name: &str) -> ApiResult<(String, boo
         .project_path();
         if let Ok(m) = std::fs::symlink_metadata(mine) {
             // A link is never followed: the name is taken.
-            if !m.file_type().is_symlink() && same_content(&src.abs, src.single, mine, src.single) {
+            if !m.file_type().is_symlink() && same_effect(&src.abs, src.single, mine, src.single) {
                 return Ok((path, false));
             }
             continue;

@@ -85,7 +85,7 @@ describe('Settings › Models', () => {
     const row = await within(dialog).findByText('z-image-turbo')
     expect(row.closest('tr')!.textContent).toContain('bf16')
     expect(row.closest('tr')!.textContent).toContain('GPU')
-    expect(row.closest('tr')!.textContent).toContain('12.3 GB')
+    expect(row.closest('tr')!.textContent).toContain('12.3\u00a0GB')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Free memory' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/models/engine/free'))).toBe(true))
     expect(await within(dialog).findByText('Nothing is loaded.')).toBeTruthy()

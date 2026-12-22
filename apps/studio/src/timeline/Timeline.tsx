@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { agentBusy, useStudio } from '../store'
 import { useCommandKeys } from './commands'
 import { cutName } from './cutPages'
@@ -232,7 +233,7 @@ export function Timeline() {
   // ("a.mp4: 200% reversed").
   const speedNote = useMemo(() => {
     const want = new Set(selection)
-    return tracks
+    const said = tracks
       .flatMap((t) => t.items)
       .flatMap((c) => {
         const tag = c.type === 'clip' && want.has(c.id) ? speedTag(c) : null
@@ -240,7 +241,7 @@ export function Timeline() {
         const what = tag.pct ?? m.timeline.speedRamp
         return [m.timeline.speedOf(nameOf(c.asset), tag.reversed ? m.timeline.speedReversed(what) : what)]
       })
-      .join(', ')
+    return formats().list(said)
   }, [tracks, selection, m])
 
   useKeyboardFocus(wrap)

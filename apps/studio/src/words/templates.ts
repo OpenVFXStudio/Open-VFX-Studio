@@ -3,6 +3,7 @@
 import { DEFAULT_TRANSFORM, itemEnd, newId, type Op, type Sequence, type Track } from '@ovs/project'
 import { api } from '../api'
 import { blurTrack } from '../blur'
+import { textWords } from '../cardWords'
 import { plainError } from '../errors'
 import { t } from '../i18n'
 import { agentBusy, useStudio } from '../store'
@@ -30,9 +31,6 @@ export function templates(): Promise<Template[]> {
   }
   return all
 }
-
-/** A template's own props, its words in the language of the app. */
-export const startProps = (c: SceneCard, lang: string): Record<string, unknown> => ({ ...c.props, ...(lang === 'ko' ? c.ko?.props : undefined) })
 
 /** The frame of a template where all of it is in: what a tile shows at rest, and where a title just added is looked at. */
 export const restFrame = (length: number): number => Math.floor(length * 0.6)
@@ -85,7 +83,7 @@ export async function addText(name: string, place: { at?: number; track?: string
     const card = await api.post<SceneCard & { src: string }>(`/api/scene-examples/${encodeURIComponent(name)}/use`, {})
     const seq = sequenceNow()
     if (!seq) return
-    const scene = { src: card.src, props: startProps(card, useStudio.getState().lang), start, duration: Math.max(1, Math.round((card.durationSec ?? 4) * fps)) }
+    const scene = { src: card.src, props: textWords(card, name, useStudio.getState().lang).props(), start, duration: Math.max(1, Math.round((card.durationSec ?? 4) * fps)) }
     const { ops, id } = addTextOps(seq, scene, newTrackName(seq.tracks, 'video'), place.track)
     await useStudio.getState().applyLocal(ops, EDIT_NAMES.addText)
     if (sequenceNow()?.tracks.some((tr) => tr.items.some((i) => i.id === id))) {

@@ -7,7 +7,7 @@
  * preview area keeps the dark set, as in grading apps: the picture is judged against a dark neutral surround, and the marks
  * and tools drawn on it stay white. */
 :root {
-  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans CJK KR', system-ui, sans-serif;
   --tc: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
   font: var(--fs-ui)/1.45 var(--ui);
   --dur-fast: 120ms;
@@ -46,6 +46,17 @@
   --win-close: #d93b40;
   --win-close-press: #c4343a;
   --win-close-ink: #ffffff;
+}
+/* The letters each system has, by language (DESIGN.md §7): Windows, macOS, Linux. Without its own font first, a Chinese or
+ * Japanese page takes the shapes of another. Latin letters and numbers stay Segoe UI. No font is shipped. */
+:root:lang(ja) {
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans CJK JP', 'Noto Sans JP', system-ui, sans-serif;
+}
+:root:lang(zh-Hans) {
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC', system-ui, sans-serif;
+}
+:root:lang(zh-Hant) {
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Microsoft JhengHei UI', 'PingFang TC', 'Noto Sans CJK TC', 'Noto Sans TC', system-ui, sans-serif;
 }
 :root,
 :root[data-theme='light'] .preview-area {
@@ -1434,11 +1445,13 @@ button.danger:hover:not(:disabled) {
 }
 .welcome-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 24px 0 12px;
 }
 .welcome-actions button {
   font-size: var(--fs-title);
+  white-space: nowrap;
 }
 .welcome-start .prompt input {
   width: 100%;
@@ -1911,8 +1924,12 @@ button.danger:hover:not(:disabled) {
   border-right: 1px solid var(--line);
 }
 .dialog .settings-nav button {
+  flex: none;
   margin: 0;
+  overflow: hidden;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 6px 10px;
   color: var(--ink-2);
 }
@@ -2195,14 +2212,15 @@ button.danger:hover:not(:disabled) {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px 1fr;
+  grid-template-columns: fit-content(230px) 1fr;
 }
 /* The Add-ons view has no nav column: its one child spans the whole body. */
 .store-body.store-body-single {
   grid-template-columns: 1fr;
 }
 .store-nav {
-  overflow: auto;
+  min-width: 180px;
+  overflow: hidden auto;
 }
 .store-nav-heading {
   margin: 10px 10px 2px;
@@ -2846,7 +2864,11 @@ button.danger:hover:not(:disabled) {
 }
 .prop-toggles {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-1);
+}
+.prop-toggle {
+  white-space: nowrap;
 }
 
 /* A setting that takes no keys keeps the room of ‹ ◇ › so its field lines up with the rows above. */
@@ -3050,6 +3072,19 @@ button.danger:hover:not(:disabled) {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+/* Longer words take a second row, never a second line in a button. */
+.vfx-row,
+.vfx-actions {
+  flex-wrap: wrap;
+}
+.vfx-row button,
+.vfx-actions button,
+.media-head button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vfx-row span {
   min-width: 110px;
@@ -3876,10 +3911,22 @@ body,
   overflow: clip;
   background: var(--ground);
 }
-/* Korean breaks between words, not inside them (DESIGN.md §7); long paths still wrap anywhere. */
+/* Line breaks by language (DESIGN.md §7). Everywhere a word too long for its box (a German one, a path) breaks rather than
+ * runs out. Korean breaks between words, not inside them. Japanese breaks between phrases, Chinese between any two
+ * characters, neither before a small kana or a full stop. */
+:root {
+  overflow-wrap: break-word;
+}
 :lang(ko) {
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+:lang(ja),
+:lang(zh) {
+  line-break: strict;
+}
+:lang(ja) {
+  word-break: auto-phrase;
 }
 
 /* What floats: one step lighter than what is under it, a thin line, one soft shadow; what is in it is a step lighter
@@ -5580,6 +5627,7 @@ html[data-view='recorder'] #root {
 /* The Media tab's Record: a quiet button above the list, and beside Import media when the list is empty. */
 .media-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 0 0 6px;

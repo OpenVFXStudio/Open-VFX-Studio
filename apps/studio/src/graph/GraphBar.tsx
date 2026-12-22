@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import { CURVES, itemEnd, valueAt, type Curve } from '@ovs/project'
 import { useT } from '../i18n'
+import { typedNumber } from '../i18n/format'
 import { useStudio } from '../store'
 import { addKey, curveShown, deleteKeys, keysOf, type Picked, type Planned } from './plan'
 import type { KeyedItem, Line } from './values'
@@ -98,7 +99,7 @@ export function Readings({ line, picks, fps, held, within, put }: { line: Line; 
     setText(v)
   }
   const commit = () => {
-    const v = typed.current?.trim() ? Number(typed.current.replace(',', '.')) : NaN
+    const v = typedNumber(typed.current ?? '')
     if (typed.current !== now && Number.isFinite(v)) put(v / line.factor, values ? null : playhead)
     set(null)
   }

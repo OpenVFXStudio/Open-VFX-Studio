@@ -1,10 +1,11 @@
 // The rows of the inspector's parts for captions and texts: a label, then its control.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { NumberField } from '../ui/NumberField'
 import { fonts } from './fonts'
 
 export const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="words-look-row">
-    <span className="prop-label">{label}</span>
+    <span className="prop-label" title={label}>{label}</span>
     {children}
   </div>
 )
@@ -53,7 +54,6 @@ type NumberRowProps = {
 export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, onLive, onChange }: NumberRowProps) {
   const slider = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState<number | null>(null)
-  const [typed, setTyped] = useState<string | null>(null)
   const send = useRef<(v: number) => void>(() => {})
   send.current = (v) => {
     const n = Math.min(max, Math.max(min, Number((Math.round(v / step) * step).toFixed(4))))
@@ -72,33 +72,12 @@ export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, o
     setDrag(v)
     onLive?.(v)
   }
-  const leave = () => {
-    if (typed !== null && typed.trim() !== '' && Number.isFinite(Number(typed))) send.current(Number(typed))
-    setTyped(null)
-  }
   return (
     <div className="words-look-row num">
-      <span className="prop-label">{label}</span>
+      <span className="prop-label" title={label}>{label}</span>
       <input ref={slider} type="range" aria-label={label} min={min} max={max} step={step} value={drag ?? value} disabled={held} onChange={(e) => e.nativeEvent.type === 'input' && live(Number(e.target.value))} />
       <span className="prop-number">
-        <input
-          type="number"
-          aria-label={label}
-          min={min}
-          max={max}
-          step={step}
-          value={typed ?? drag ?? value}
-          disabled={held}
-          onChange={(e) => setTyped(e.target.value)}
-          onBlur={leave}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') leave()
-            else if (e.key === 'Escape' && typed !== null) {
-              e.stopPropagation()
-              setTyped(null)
-            }
-          }}
-        />
+        <NumberField label={label} min={min} max={max} step={step} value={drag ?? value} disabled={held} late onChange={(v) => v !== null && send.current(v)} />
         <span className="prop-unit">{unit ?? ''}</span>
       </span>
     </div>

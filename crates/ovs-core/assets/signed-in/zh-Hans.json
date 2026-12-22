@@ -1,0 +1,8 @@
+{
+  "done": { "title": "已连接到 Hugging Face", "line": "请返回 Open VFX Studio。可以关闭此标签页了。" },
+  "failed": { "title": "登录没有完成", "line": "请返回 Open VFX Studio 查看原因并重试。" },
+  "refused": { "title": "登录信息不匹配", "line": "请返回 Open VFX Studio 重新登录。" },
+  "taken": { "title": "此登录已使用过", "line": "请返回 Open VFX Studio。" },
+  "notFound": { "title": "找不到页面", "line": "请返回 Open VFX Studio。" },
+  "with": "已通过 Hugging Face 登录"
+}

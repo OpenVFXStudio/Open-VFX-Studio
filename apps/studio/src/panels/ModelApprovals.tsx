@@ -5,6 +5,7 @@
 import { api } from '../api'
 import { plainError, storeRefusal } from '../errors'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { useStudio, type ModelApproval } from '../store'
 import { actorName } from './HistoryPanel'
 import { LicenceBadge } from '../ui/LicenceBadge'
@@ -13,7 +14,7 @@ import { Leave } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 import { openLibrary } from '../workspace/state'
 
-const size = (gb: number) => (gb < 10 ? gb.toFixed(1) : Math.round(gb).toString())
+const size = (gb: number) => formats().gb(gb, gb < 10 ? 1 : 0, true)
 
 export function ModelApprovals() {
   const list = useStudio((s) => s.modelApprovals)
@@ -81,7 +82,7 @@ export function ModelApprovals() {
                       ))}
                       {(req.envGb ?? 0) > 0 && <li>{m.approvals.pytorch(m.approvals.fileSize(req.envGb ?? 0))}</li>}
                     </ul>
-                    {req.packages.length > 0 && <p>{m.approvals.packages(req.packages.join(', '))}</p>}
+                    {req.packages.length > 0 && <p>{m.approvals.packages(formats().list(req.packages))}</p>}
                   </details>
                   <details>
                     <summary>{m.approvals.showCode}</summary>

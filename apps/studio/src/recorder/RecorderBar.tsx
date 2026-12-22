@@ -4,6 +4,7 @@
 // being recorded, like the comment box over the picture (DESIGN.md §1, §8). The shell keeps it out of the recording.
 import { useEffect, useMemo, useReducer, useSyncExternalStore } from 'react'
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { plainRefusal } from '../errors'
 import { actorName } from '../panels/HistoryPanel'
 import type { RecordingView, SourceKind } from './bridge'
@@ -147,7 +148,7 @@ export function RecorderBar({ client, now = Date.now }: { client: BarClient; now
     const line = state.diskFull
       ? r.diskFull
       : state.ended.length
-        ? r.ended(state.ended.map((k) => kindWord(k, r)).join(', '))
+        ? r.ended(formats().list(state.ended.map((k) => kindWord(k, r))))
         : v.by.kind === 'human' && v.by.name === 'user'
           ? r.startedByYou
           : r.startedBy(actorName(v.by, m))

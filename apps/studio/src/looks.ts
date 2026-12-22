@@ -9,6 +9,7 @@ import { api, ApiError } from './api'
 import { plainError } from './errors'
 import { addJob, GUIDE_KINDS, setGuides } from './controls'
 import { t, type Messages } from './i18n'
+import { formats } from './i18n/format'
 import { HUMAN, LOOKS_EVENT, madeBy, useStudio, type Guide, type GuideKind, type Job, type LoraRow, type ToastAbout } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
 import { addonRefusal, type InstalledAddon } from './panels/AddonStore'
@@ -285,18 +286,21 @@ export function lookRefusal(e: unknown, look: string, m: Messages = t()): string
   return addonRefusal(e, m)
 }
 
+/** A model's setting in quotes, by its name in the forms when it has one. */
+const settingName = (id: string, m: Messages): string => formats().quote(({ ...m.techniques.field, ...m.generate.field } as Record<string, string>)[id] ?? id)
+
 /** The toast of a picture made with a look: what it was made with, then what the core noted. */
 export function resultToast(name: string, info: LookRun, m: Messages = t()): string {
   const n = m.looks.notes
   const parts = [m.looks.made(name, info.version)]
   if (info.pins) parts.push(n.pinned(info.version))
   if (info.note === 'pinnedVersionGone') parts.push(n.versionGone)
-  if (info.without?.length) parts.push(n.without(info.without.join(', ')))
+  if (info.without?.length) parts.push(n.without(formats().list(info.without)))
   const notExact = Object.entries(info.notExact ?? {})
-  if (notExact.length) parts.push(n.notExact(notExact.map(([part, v]) => `${part} ${v}`).join(', ')))
+  if (notExact.length) parts.push(n.notExact(formats().list(notExact.map(([part, v]) => `${part} ${v}`))))
   if (info.familyChanged) parts.push(n.familyChanged)
   // The core's `notes` are English; what they say (settings the model no longer takes) is said from `droppedDefaults`.
-  if (info.droppedDefaults?.length) parts.push(n.droppedDefaults(info.droppedDefaults.join(', ')))
+  if (info.droppedDefaults?.length) parts.push(n.droppedDefaults(formats().list(info.droppedDefaults.map((id) => settingName(id, m)))))
   return parts.join(' ')
 }
 

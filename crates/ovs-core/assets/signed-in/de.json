@@ -1,0 +1,8 @@
+{
+  "done": { "title": "Mit Hugging Face verbunden", "line": "Kehren Sie zu Open VFX Studio zurück. Diesen Tab können Sie schließen." },
+  "failed": { "title": "Die Anmeldung wurde nicht abgeschlossen", "line": "Kehren Sie zu Open VFX Studio zurück. Dort sehen Sie den Grund und können es erneut versuchen." },
+  "refused": { "title": "Diese Anmeldung passt nicht", "line": "Kehren Sie zu Open VFX Studio zurück und melden Sie sich noch einmal an." },
+  "taken": { "title": "Diese Anmeldung wurde schon verwendet", "line": "Kehren Sie zu Open VFX Studio zurück." },
+  "notFound": { "title": "Seite nicht gefunden", "line": "Kehren Sie zu Open VFX Studio zurück." },
+  "with": "Angemeldet mit Hugging Face"
+}

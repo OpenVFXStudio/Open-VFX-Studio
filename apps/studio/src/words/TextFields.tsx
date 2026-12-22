@@ -1,11 +1,12 @@
 // The inspector's part for a scene with fields: its words, colours, font, size, place and timing as controls. It takes no
 // props and shows nothing for a scene without any.
 import { useEffect, useState } from 'react'
+import { textWords } from '../cardWords'
 import { useT } from '../i18n'
 import { ColourField } from '../panels/ColourField'
 import { agentBusy, useStudio } from '../store'
 import { setDraft } from './draft'
-import { named, PLACES, type Field } from './fields'
+import { PLACES, type Field } from './fields'
 import { Choice, FontRow, NumberRow, Row } from './rows'
 import { sceneIn, setSceneProps, useSceneCard } from './sceneText'
 import '../styles/words.css'
@@ -28,6 +29,7 @@ export function TextFields() {
   useEffect(() => () => setDraft(null), [id])
   if (!on || !card?.fields?.length) return null
   const { item } = on
+  const words = textWords(card, item.src, lang)
   const held = busy || on.track.locked === true
   const value = (f: Field): unknown => item.props[f.name] ?? card.props[f.name]
   const set = (f: Field, v: unknown) => {
@@ -36,7 +38,7 @@ export function TextFields() {
   }
   const live = (f: Field, v: unknown) => setDraft({ item: item.id, props: { [f.name]: v } })
   const control = (f: Field) => {
-    const label = named(f, lang)
+    const label = words.label(f)
     const v = value(f)
     const text = typeof v === 'string' ? v : ''
     switch (f.kind) {
@@ -61,7 +63,7 @@ export function TextFields() {
       case 'choice':
         return (
           <Row key={f.name} label={label}>
-            <Choice label={label} value={text} options={f.options.map((o) => ({ id: o.value, name: named(o, lang) }))} held={held} onChange={(o) => set(f, o)} />
+            <Choice label={label} value={text} options={f.options.map((o) => ({ id: o.value, name: words.option(f, o) }))} held={held} onChange={(o) => set(f, o)} />
           </Row>
         )
       case 'place':
@@ -76,12 +78,12 @@ export function TextFields() {
         )
     }
   }
-  const words = card.fields.filter((f) => f.kind === 'text')
+  const first = card.fields.filter((f) => f.kind === 'text')
   const rest = card.fields.filter((f) => f.kind !== 'text')
   return (
     <section className="words-fields" aria-label={m.fields}>
-      <h3>{(lang === 'ko' && card.ko?.title) || card.title}</h3>
-      {words.map(control)}
+      <h3>{words.title}</h3>
+      {first.map(control)}
       {rest.map(control)}
     </section>
   )
@@ -97,7 +99,7 @@ function TextRow({ label, value, lines, held, onLive, onChange, onLeave }: { lab
   }
   return (
     <label className="words-field-text">
-      <span className="prop-label">{label}</span>
+      <span className="prop-label" title={label}>{label}</span>
       <textarea
         aria-label={label}
         rows={lines}

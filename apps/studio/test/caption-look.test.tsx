@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // How captions look: the preview draws a look with the drawing the render shares, and the inspector sets it for one line
 // or for the whole track.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as P from '@ovs/project'
 import type { CaptionLook, Op, Track } from '@ovs/project'
+import { MESSAGES } from '../src/i18n/prefs'
 import { HUMAN, useStudio } from '../src/store'
 import { layersAt } from '../src/preview/player'
 import { addLinePlan } from '../src/words/addLine'
@@ -129,6 +130,26 @@ describe('the caption inspector', () => {
     expect(Math.max(...shown)).toBeLessThanOrEqual(28)
   })
 
+  it('a longer name in another language is drawn smaller, to stay on one line of its tile; ours keep their size', () => {
+    const presets = MESSAGES.en.words.look.presets
+    const size = (name: string): number => {
+      const inner = screen.getByRole('button', { name }).querySelector<HTMLElement>('[style*="font-size"]')
+      return Number.parseFloat(inner!.style.fontSize)
+    }
+    open(['a'], track('K', [cap('a', 0)]))
+    const yellow = size('Yellow')
+    act(() => useStudio.setState({ lang: 'ko' }))
+    expect(size(MESSAGES.ko.words.look.presets.yellow)).toBe(yellow)
+    act(() => useStudio.setState({ lang: 'en' }))
+    presets.yellow = 'Amarillo claro'
+    try {
+      cleanup()
+      open(['a'], track('K', [cap('a', 0)]))
+      expect(size('Amarillo claro')).toBeCloseTo(yellow / 2)
+    } finally {
+      presets.yellow = 'Yellow'
+    }
+  })
   it('every style is one the project takes, on a wide and on a tall picture', () => {
     for (const { id } of PRESETS)
       for (const f of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }, { width: 160, height: 90 }, { width: 7680, height: 4320 }]) expect(P.CaptionLookSchema.safeParse(presetLook(id, f)).success, `${id} ${f.width}`).toBe(true)

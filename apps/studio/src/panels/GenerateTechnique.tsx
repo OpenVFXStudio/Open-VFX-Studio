@@ -4,6 +4,7 @@
 // models and add-ons, with Install for what is missing), Show code (the version in use, said to run on this PC), Run.
 import { useEffect, useMemo, useState } from 'react'
 import { t as words, useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { plainError } from '../errors'
 import { useStudio, type Job } from '../store'
 import { inUse, installMissing, isTechnique, newest, pictureRoute, readCode, runTechnique, techniqueLabel, updateTechnique, type DeletedTechnique, type Missing, type Technique, type TechniqueEntry } from '../techniques'
@@ -163,7 +164,7 @@ export function GenerateTechnique({ entries, models }: { entries: TechniqueEntry
     return (
       <div className="gen-techniques">
         <p className="gen-hint">{m.none}</p>
-        {deleted.length > 0 && <p className="gen-hint">{m.deletedPins(deleted.map((d) => d.name ?? d.id).join(', '))}</p>}
+        {deleted.length > 0 && <p className="gen-hint">{m.deletedPins(formats().list(deleted.map((d) => d.name ?? d.id)))}</p>}
       </div>
     )
 
@@ -196,7 +197,7 @@ export function GenerateTechnique({ entries, models }: { entries: TechniqueEntry
             </label>
           ))}
         </div>
-        {deleted.length > 0 && <p className="gen-hint">{m.deletedPins(deleted.map((d) => d.name ?? d.id).join(', '))}</p>}
+        {deleted.length > 0 && <p className="gen-hint">{m.deletedPins(formats().list(deleted.map((d) => d.name ?? d.id)))}</p>}
       </div>
       {x && (
         <section className="gen-form gen-technique" aria-label={x.name}>

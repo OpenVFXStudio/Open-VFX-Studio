@@ -21,7 +21,8 @@ import { clipSpeedMap, isReverse } from '@ovs/project/timemap'
 import type { EffectHeader, SettingSpec } from '@ovs/scene/effect-protocol'
 import { api } from '../api'
 import { plainError } from '../errors'
-import { cardTitle, refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
+import { effectWords } from '../cardWords'
+import { refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { HUMAN, useStudio } from '../store'
@@ -197,7 +198,7 @@ export function EffectsList(p: EffectsListProps) {
     void refreshEffectCatalog()
   }
   const removeKept = async (c: EffectCard) => {
-    if (!(await askConfirm(m.removeKeptAsk(cardTitle(c, lang)), m.removeKeptOk, undefined, true))) return
+    if (!(await askConfirm(m.removeKeptAsk(effectWords(c, lang).title), m.removeKeptOk, undefined, true))) return
     try {
       await api.delete(`/api/effects/kept/${encodeURIComponent(c.id ?? c.name ?? '')}`, { actor: HUMAN })
     } catch (e) {
@@ -294,7 +295,7 @@ export function EffectsList(p: EffectsListProps) {
             if (page && card && !card.error) knownRows.set(roomKey, card.settings.length)
             // Not read yet: the rows it had last time (one before it was ever read), as empty rows of the same height.
             const room = page && !card && !fresh ? (knownRows.get(roomKey) ?? 1) : 0
-            const name = preset ? m.name[preset.effect] : card && !card.error ? cardTitle(card, lang) : pageName(fx.effect)
+            const name = preset ? m.name[preset.effect] : card && !card.error ? effectWords(card, lang).title : pageName(fx.effect)
             // Missing only by a read made for the effects as they are now (one being read again may not have it yet).
             const problem = !page ? null : card?.error !== undefined ? m.pageError : !card && fresh ? m.pageMissing : null
             const cls = ['fx-item', fx.on ? '' : 'is-off', over === fx.id ? 'is-over' : ''].filter(Boolean).join(' ')
@@ -413,7 +414,7 @@ export function EffectsList(p: EffectsListProps) {
                   <PageEffectSettings
                     fx={page}
                     specs={card.settings}
-                    {...(lang === 'ko' && card.ko?.labels ? { labels: card.ko.labels } : {})}
+                    label={effectWords(card, lang).label}
                     keyFrame={p.keyFrame}
                     range={p.range}
                     onItem={onClip}
@@ -446,7 +447,7 @@ export function EffectsList(p: EffectsListProps) {
         {keptMenu && (
           <ContextMenu
             at={keptMenu.at}
-            label={cardTitle(keptMenu.card, lang)}
+            label={effectWords(keptMenu.card, lang).title}
             items={[{ id: 'remove', label: m.removeKept, danger: true, run: () => void removeKept(keptMenu.card) }]}
             onClose={() => setKeptMenu(null)}
           />
@@ -459,7 +460,7 @@ export function EffectsList(p: EffectsListProps) {
    *  effect… after a line. Until the catalog is read (or when it cannot be), the presets and one greyed line. */
   function addItems(): MenuItem[] {
     const byTitle = (a: MenuItem, b: MenuItem) => a.label.localeCompare(b.label, lang)
-    const page = (c: EffectCard): MenuItem => ({ id: c.use, label: cardTitle(c, lang), run: () => void addPage(c) })
+    const page = (c: EffectCard): MenuItem => ({ id: c.use, label: effectWords(c, lang).title, run: () => void addPage(c) })
     const builtIn: MenuItem[] = [
       ...PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) })),
       ...(catalog?.builtin ?? []).filter((c) => !c.error).map(page),

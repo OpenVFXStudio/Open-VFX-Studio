@@ -201,6 +201,7 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
               <Choices<LangPref>
                 name="language"
                 label={m.settings.language}
+                rows={LANGUAGES.length > 3}
                 value={language}
                 options={[{ id: 'system', label: m.settings.systemLanguage(systemName) }, ...LANGUAGES.map((l) => ({ id: l.id, label: <span lang={l.id}>{l.name}</span> }))]}
                 onPick={(v) => useStudio.getState().setLanguage(v)}

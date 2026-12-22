@@ -1,13 +1,19 @@
 // The shell's own words (system dialogs) follow the language the studio picked, and remember it for the next start.
 import { describe, expect, it } from 'vitest'
 import { dialogPlan } from '../src/pickers.js'
+import { LANGUAGES } from '../../studio/src/i18n/prefs.js'
 import { langFromPage, parseSavedLanguage, shellLang, shellText } from '../src/language.js'
+import { LANGS } from '../src/words/index.js'
 
 describe('language in the shell', () => {
+  it('has the languages the studio has', () => {
+    expect([...LANGS].sort()).toEqual(LANGUAGES.map((l) => l.id).sort())
+  })
+
   it('takes only languages it has from the page', () => {
     expect(langFromPage('ko')).toBe('ko')
     expect(langFromPage('en')).toBe('en')
-    expect(langFromPage('fr')).toBeNull()
+    expect(langFromPage('xx')).toBeNull()
     expect(langFromPage({ evil: true })).toBeNull()
   })
 
@@ -22,7 +28,7 @@ describe('language in the shell', () => {
   it('before the studio has said anything, follows the OS locale', () => {
     expect(shellLang(null, 'ko-KR')).toBe('ko')
     expect(shellLang(null, 'en-GB')).toBe('en')
-    expect(shellLang(null, 'de')).toBe('en')
+    expect(shellLang(null, 'xx-YY')).toBe('en')
     expect(shellLang('en', 'ko-KR')).toBe('en')
   })
 

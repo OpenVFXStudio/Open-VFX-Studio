@@ -9,7 +9,7 @@ import { askConfirm } from '../ui/ConfirmDialog'
 import { ContextMenu, isMenuKey, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { lightInkOn } from './draw'
-import { CAPTIONS_GROUP, clampTrackHeight, groupId, nameIsTag, ROW_SIZES, soundOff, trackTag, visibleRows, type GroupRow, type Row, type RowSize, type TrackRow } from './rows'
+import { CAPTIONS_GROUP, clampTrackHeight, groupId, nameIsTag, ROW_SIZES, soundOff, trackName, trackTag, visibleRows, type GroupRow, type Row, type RowSize, type TrackRow } from './rows'
 import { addTrackOps, freeGroupName, groupWithOps, moveTrackOps, setTracks, TRACK_COLORS } from './trackEdits'
 
 /** Line icons on a 24 px grid. */
@@ -38,7 +38,7 @@ function Icon({ d, off }: { d: string; off?: boolean }) {
  *  caption track's CC), reads as its kind, quieter: "V2 Video", not "V2 V1". */
 function shownName(track: Track, m: Messages): { text: string; plain: boolean } {
   const plain = nameIsTag(track)
-  return { text: plain ? m.timeline.kind[track.kind] : track.name, plain }
+  return { text: plain ? m.timeline.kind[track.kind] : trackName(track, m), plain }
 }
 
 interface Props {
@@ -110,7 +110,7 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
   )
 
   const remove = async (t: Track) => {
-    if (t.items.length && !(await askConfirm(m.timeline.deleteTrackAsk(t.name, t.items.length), m.timeline.deleteTrackYes, undefined, true))) return
+    if (t.items.length && !(await askConfirm(m.timeline.deleteTrackAsk(trackName(t, m), t.items.length), m.timeline.deleteTrackYes, undefined, true))) return
     // The clips it had when asked about: one that came or changed meanwhile keeps the track.
     apply([{ op: 'removeTrack', sequence, track: t.id, items: Object.fromEntries(t.items.map((i) => [i.id, i.version])) }])
   }
@@ -182,7 +182,7 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
   const menuTrack = menu && menu.of !== 'group' ? tracks.findIndex((t) => t.id === menu.track) : -1
   const menuGroup = menu?.of === 'group' ? rows.find((r): r is GroupRow => r.kind === 'group' && r.id === menu.group) : undefined
   const items = menu?.of === 'group' ? (menuGroup ? groupItems(menuGroup) : null) : menuTrack >= 0 ? (menu!.of === 'color' ? colorItems(tracks[menuTrack]!) : trackItems(menuTrack)) : null
-  const menuLabel = menu?.of === 'group' ? (menuGroup?.name ?? m.timeline.captions) : menuTrack >= 0 ? tracks[menuTrack]!.name : ''
+  const menuLabel = menu?.of === 'group' ? (menuGroup?.name ?? m.timeline.captions) : menuTrack >= 0 ? trackName(tracks[menuTrack]!, m) : ''
 
   /** The arrow keys go from header to header (scrolling to one out of sight). */
   const step = useCallback(
@@ -324,7 +324,8 @@ const TrackHeader = memo(function TrackHeader(
   const sound = track.kind === 'audio'
   const { text, plain } = shownName(track, m)
   // The switches name another track's tag no more than the header does.
-  const called = nameIsTag(track) && track.name !== 'CC' ? p.tag : track.name
+  const name = trackName(track, m)
+  const called = nameIsTag(track) && track.name !== 'CC' ? p.tag : name
   const set = (patch: Parameters<typeof setTracks>[2]) => apply(setTracks(sequence, [track.id], patch))
   const off = track.muted || (sound && p.silent)
   // A caption track under the captions' own row needs no tag: its row says what it is.
@@ -334,7 +335,7 @@ const TrackHeader = memo(function TrackHeader(
     <div
       className={cls}
       role="group"
-      aria-label={tl.trackLabel(p.tag, track.name)}
+      aria-label={tl.trackLabel(p.tag, name)}
       data-track={track.id}
       style={{ top: row.top, height: row.height }}
       {...headerProps(row, track.id, { track: track.id }, !held, p)}
@@ -347,9 +348,9 @@ const TrackHeader = memo(function TrackHeader(
         <span className="track-tag none" aria-hidden="true" />
       )}
       {p.renaming ? (
-        <NameField value={track.name} label={tl.trackNameField} onDone={(name) => p.onRenamed([track.id], (n) => setTracks(sequence, [track.id], { name: n }), track.name, name)} />
+        <NameField value={name} label={tl.trackNameField} onDone={(typed) => p.onRenamed([track.id], (n) => setTracks(sequence, [track.id], { name: n }), name, typed)} />
       ) : (
-        <span className={plain ? 'track-name plain' : 'track-name'} title={track.name} onDoubleClick={() => !held && p.onRename(track.id)}>
+        <span className={plain ? 'track-name plain' : 'track-name'} title={name} onDoubleClick={() => !held && p.onRename(track.id)}>
           {text}
         </span>
       )}

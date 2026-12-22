@@ -1,9 +1,10 @@
 // The timeline's rows (spec 2026-12-22, stage 1): which tracks show, in what order, how tall. The canvas, the hit test,
-// the scroll bars and the track headers all take their geometry from here. Pure: no DOM, no state.
+// the scroll bars and the track headers all take their geometry from here. Pure: no DOM, no state (but the language, for a track's name).
 //
 // From the top: captions, video from front to back (the file keeps its tracks from back to front), a thin divider,
 // sound in the file's order. Only the drawing order is ours: the file's order never changes.
 import { TRACK_HEIGHT, type Track } from '@ovs/project'
+import { t as words, type Messages } from '../i18n'
 
 export type Section = 'caption' | 'video' | 'audio'
 export type TrackRow = { kind: 'track'; /** Index in `sequence.tracks`. */ track: number; top: number; height: number; /** The open group it shows under. */ inGroup?: string }
@@ -134,11 +135,23 @@ export function trackTag(tracks: readonly Track[], i: number): string {
  *  that the tag does not say better. */
 export const nameIsTag = (t: Track): boolean => !t.name.trim() || /^[AVC]\d+$/.test(t.name.trim()) || (t.kind === 'caption' && t.name === 'CC')
 
+/** What the core calls the tracks it makes (vfx/effects.rs, recording/place.rs, models/captions.rs): in English, in every
+ *  project, so that agents and old projects find them. */
+const MADE = { 'Behind subject': 'behindSubject', Subject: 'subject', Background: 'background', Screen: 'screen', 'Screen sound': 'screenSound', Webcam: 'webcam', Mic: 'mic' } as const
+
+/** A track's name as people read it: one the core gave in their language, any other as it is. */
+export function trackName(track: Pick<Track, 'name' | 'kind'>, m: Messages = words()): string {
+  const { name } = track
+  if (Object.hasOwn(MADE, name)) return m.timeline.made[MADE[name as keyof typeof MADE]]
+  const captions = track.kind === 'caption' && /^Captions( \d+)?$/.exec(name)
+  return captions ? m.words.captions + (captions[1] ?? '') : name
+}
+
 /** A track as a message names it: its tag, and its name when it has one of its own ("A2 Music", "V1"; a name that
  *  begins with the tag says it already). */
 export function trackCalled(tracks: readonly Track[], i: number): string {
   const tag = trackTag(tracks, i)
-  const name = tracks[i]!.name.trim()
+  const name = trackName(tracks[i]!).trim()
   return nameIsTag(tracks[i]!) ? tag : name.startsWith(`${tag} `) ? name : `${tag} ${name}`
 }
 

@@ -1961,5 +1961,359 @@
         "the effect header is not JSON (recursion limit exceeded"
       ]
     }
+  },
+  {
+    "name": "several languages beside the Korean",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"zh-Hant\":{\"title\":\"光暈\",\"about\":\"\"},\"pt-BR\":{\"title\":\"Brilho\",\"about\":\"\",\"labels\":{}}}} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "ko": {
+          "title": "글로우",
+          "about": "밝은 곳 둘레에 부드러운 빛.",
+          "labels": {
+            "strength": "세기"
+          }
+        },
+        "i18n": {
+          "ja": {
+            "title": "グロー",
+            "about": "明るい部分のまわりのやわらかい光。",
+            "labels": {
+              "strength": "強さ"
+            }
+          },
+          "zh-Hant": {
+            "title": "光暈",
+            "about": "",
+            "labels": {}
+          },
+          "pt-BR": {
+            "title": "Brilho",
+            "about": "",
+            "labels": {}
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "Korean in i18n",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":null,\"i18n\":{\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}}}} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "i18n": {
+          "ko": {
+            "title": "글로우",
+            "about": "밝은 곳 둘레에 부드러운 빛.",
+            "labels": {
+              "strength": "세기"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "no language in i18n",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{}} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "ko": {
+          "title": "글로우",
+          "about": "밝은 곳 둘레에 부드러운 빛.",
+          "labels": {
+            "strength": "세기"
+          }
+        },
+        "i18n": {}
+      }
+    }
+  },
+  {
+    "name": "i18n null is left out",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":null} -->",
+    "expect": {
+      "header": {
+        "title": "Glow",
+        "about": "A soft glow around bright parts.",
+        "settings": [
+          {
+            "name": "strength",
+            "label": "Strength",
+            "kind": "number",
+            "min": 0,
+            "max": 1,
+            "default": 0.5,
+            "step": 0.01
+          },
+          {
+            "name": "tint",
+            "kind": "color",
+            "default": "#ff8800"
+          },
+          {
+            "name": "soft",
+            "label": "Soft",
+            "kind": "toggle",
+            "default": true
+          },
+          {
+            "name": "mode",
+            "kind": "choice",
+            "default": "screen",
+            "options": [
+              "screen",
+              "add"
+            ]
+          }
+        ],
+        "alpha": true,
+        "ko": {
+          "title": "글로우",
+          "about": "밝은 곳 둘레에 부드러운 빛.",
+          "labels": {
+            "strength": "세기"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "i18n as a list",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":[{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}]} -->",
+    "expect": {
+      "error": "the effect header's i18n is an object by language: {\"ja\": {\"title\": \"...\", \"about\": \"...\", \"labels\": {...}}}"
+    }
+  },
+  {
+    "name": "i18n as text",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":\"ja\"} -->",
+    "expect": {
+      "error": "the effect header's i18n is an object by language: {\"ja\": {\"title\": \"...\", \"about\": \"...\", \"labels\": {...}}}"
+    }
+  },
+  {
+    "name": "a language of i18n as text",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":\"グロー\"}} -->",
+    "expect": {
+      "error": "the effect header's i18n is an object by language: {\"ja\": {\"title\": \"...\", \"about\": \"...\", \"labels\": {...}}}"
+    }
+  },
+  {
+    "name": "a language of i18n that is null",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":null}} -->",
+    "expect": {
+      "error": "the effect header's i18n is an object by language: {\"ja\": {\"title\": \"...\", \"about\": \"...\", \"labels\": {...}}}"
+    }
+  },
+  {
+    "name": "a language without an about",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":{\"title\":\"グロー\"}}} -->",
+    "expect": {
+      "errorContains": [
+        "the effect header: ",
+        "missing field `about`"
+      ]
+    }
+  },
+  {
+    "name": "the language tag japanese",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"japanese\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"japanese\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "the language tag JA",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"JA\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"JA\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "the language tag j",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"j\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"j\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "the language tag zh_TW",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"zh_TW\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"zh_TW\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "the language tag ja-",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja-\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"ja-\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "the language tag __proto__",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"__proto__\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"__proto__\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "an index-like language tag is named first",
+    "page": "<!-- ovs-effect: {\"title\":\"G\",\"about\":\"\",\"i18n\":{\"zz_\":{\"title\":\"a\",\"about\":\"\"},\"7\":{\"title\":\"a\",\"about\":\"\"},\"3\":{\"title\":\"a\",\"about\":\"\"}}} -->",
+    "expect": {
+      "error": "\"3\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "tags are checked before the words",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":{\"title\":\"\",\"about\":\"\"},\"JA\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "\"JA\" in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
+    }
+  },
+  {
+    "name": "65 languages",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"xaa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xba\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xca\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xda\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xea\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xfa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xga\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xha\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xia\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xja\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xka\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xla\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xma\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xna\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xoa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xpa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xqa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xra\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xsa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xta\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xua\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xva\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xwa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xxa\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xya\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xza\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xab\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xbb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xcb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xdb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xeb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xfb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xgb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xhb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xib\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xjb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xkb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xlb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xmb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xnb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xob\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xpb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xqb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xrb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xsb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xtb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xub\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xvb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xwb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xxb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xyb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xzb\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xac\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xbc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xcc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xdc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xec\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xfc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xgc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xhc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xic\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xjc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xkc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xlc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}},\"xmc\":{\"title\":\"グロー\",\"about\":\"明るい部分のまわりのやわらかい光。\",\"labels\":{\"strength\":\"強さ\"}}}} -->",
+    "expect": {
+      "error": "the effect header's i18n lists 65 languages; at most 64"
+    }
+  },
+  {
+    "name": "an empty title in a language",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":{\"title\":\" \",\"about\":\"\"}}} -->",
+    "expect": {
+      "error": "the effect header's ja title is empty"
+    }
+  },
+  {
+    "name": "a title of 81 characters in a language",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":{\"title\":\"グググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググ\",\"about\":\"\"}}} -->",
+    "expect": {
+      "error": "the effect header's ja title is longer than 80 characters"
+    }
+  },
+  {
+    "name": "an about of 401 characters in a language",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"ja\":{\"title\":\"グ\",\"about\":\"グググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググググ\"}}} -->",
+    "expect": {
+      "error": "the effect header's ja about is longer than 400 characters"
+    }
+  },
+  {
+    "name": "a label in a language naming no setting",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"글로우\",\"about\":\"밝은 곳 둘레에 부드러운 빛.\",\"labels\":{\"strength\":\"세기\"}},\"i18n\":{\"pt-BR\":{\"title\":\"Brilho\",\"about\":\"\",\"labels\":{\"strenght\":\"Força\"}}}} -->",
+    "expect": {
+      "error": "the pt-BR label \"strenght\" names no setting of this effect"
+    }
+  },
+  {
+    "name": "the Korean is checked before i18n",
+    "page": "<!-- ovs-effect: {\"title\":\"Glow\",\"about\":\"A soft glow around bright parts.\",\"settings\":[{\"name\":\"strength\",\"kind\":\"number\",\"min\":0,\"max\":1,\"default\":0.5,\"step\":0.01,\"label\":\"Strength\"},{\"name\":\"tint\",\"kind\":\"color\",\"default\":\"#ff8800\"},{\"name\":\"soft\",\"kind\":\"toggle\",\"default\":true,\"label\":\"Soft\"},{\"name\":\"mode\",\"kind\":\"choice\",\"options\":[\"screen\",\"add\"],\"default\":\"screen\"}],\"alpha\":true,\"ko\":{\"title\":\"\",\"about\":\"\"},\"i18n\":{\"ja\":{\"title\":\"\",\"about\":\"\"}}} -->",
+    "expect": {
+      "error": "the effect header's Korean title is empty"
+    }
   }
 ]

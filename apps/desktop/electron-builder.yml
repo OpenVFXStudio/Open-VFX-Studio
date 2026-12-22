@@ -84,6 +84,8 @@ nsis:
   artifactName: Open-VFX-Studio-Setup-${version}.exe
   license: ../../LICENSE
   include: installer.nsh
+  # Its languages: electron-builder's own list, which has every one OVS speaks; it opens in the system's. What it asks
+  # itself (installer.nsh) is in src/installerWords.ts.
   deleteAppDataOnUninstall: false
 
 # In-app updates (spec: in-app updates): the installed app reads latest.yml from this repository's GitHub Releases.

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { notifyBridge, type NoteOpen, type NotifyState } from './desktop'
 import type { Messages } from './i18n'
+import { formatsOf } from './i18n/format'
 import { openAddonStore } from './panels/ModelStore'
 import { useStudio } from './store'
 import { openLibrary } from './workspace/state'
@@ -19,9 +20,10 @@ export function mutedLine(s: NotifyState, m: Messages, lang: string, now = new D
   const until = s.settings.mute?.until
   if (until == null) return m.notify.muted
   const d = new Date(until)
+  const f = formatsOf(lang)
   // The two apart: together, Korean puts the day in brackets.
-  const day = d.toDateString() === now.toDateString() ? '' : `${d.toLocaleDateString(lang, { weekday: lang === 'ko' ? 'long' : 'short' })} `
-  return m.notify.mutedUntil(day + d.toLocaleTimeString(lang, { hour: 'numeric', minute: '2-digit' }))
+  const day = d.toDateString() === now.toDateString() ? '' : `${f.weekday(d)} `
+  return m.notify.mutedUntil(day + f.time(d))
 }
 
 function go(to: NoteOpen): void {

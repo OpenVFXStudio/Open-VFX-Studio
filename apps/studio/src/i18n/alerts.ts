@@ -15,7 +15,7 @@ export const alertsEn = {
     waiting: 'waiting',
     working: 'working',
     /** On the line of a piece whose work so far would be gone. */
-    lost: { close: 'Lost if you close', update: 'Lost if you update' },
+    lost: { close: 'Progress lost if you close', update: 'Progress lost if you update' },
     more: (n: number) => `and ${n} more`,
     region: 'Closing when done',
     strip: { close: 'OVS closes when the work is done', update: 'OVS updates when the work is done' },
@@ -55,7 +55,7 @@ export const alertsKo: typeof alertsEn = {
     go: { close: 'OVS 닫기', update: '지금 업데이트' },
     waiting: '대기 중',
     working: '작업 중',
-    lost: { close: '닫으면 사라져요', update: '업데이트하면 사라져요' },
+    lost: { close: '닫으면 진행한 만큼 사라져요', update: '업데이트하면 진행한 만큼 사라져요' },
     more: (n) => `외 ${n}개`,
     region: '끝나면 닫기',
     strip: { close: '작업이 끝나면 OVS가 닫혀요', update: '작업이 끝나면 OVS를 업데이트해요' },

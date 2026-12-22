@@ -1,5 +1,5 @@
 // The effect pages there are to choose from, as `GET /api/effects` lists them (stage 3): built-ins, kept effects and
-// the open project's, each card with its header's title, settings and Korean words (`error` for a header the core
+// the open project's, each card with its header's title, settings and words by language (cardWords.ts reads them; `error` for a header the core
 // could not read). One read serves every reader (the preview's effect frames, the Effects list and its Add effect
 // menu) and is made again whenever the effects change: an `effects` core event (an effect written, copied in, kept or
 // removed: EFFECTS_EVENT), an `effect` event (a file under `effects/` changed on disk: `effectVersions`), or another
@@ -8,12 +8,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
 import { api } from './api'
+import type { SaidBy } from './cardWords'
 import { EFFECTS_EVENT, useStudio } from './store'
 
 /** An effect as the catalog lists it. `use` is what `POST /api/effects/use` takes (`builtin:<name>`, `kept:<id>`, or
  *  a project path); `path` a project effect's path; `id` a kept effect's id; `name` its file or folder name;
  *  `copyOf` the `use` of the built-in or kept effect a project effect holds the same bytes as (only while it does). */
-export type EffectCard = {
+export type EffectCard = SaidBy & {
   use: string
   name?: string
   path?: string
@@ -23,7 +24,6 @@ export type EffectCard = {
   about?: string
   settings: SettingSpec[]
   alpha?: boolean
-  ko?: { title?: string; about?: string; labels?: Record<string, string> }
   error?: string
 }
 export type EffectCatalog = { builtin: EffectCard[]; kept: EffectCard[]; project: EffectCard[] }
@@ -143,5 +143,3 @@ export function useEffectCatalog(): CatalogState {
   return { catalog: got.catalog, cards: got.cards, fresh: got.key === key && got.error === null && got.catalog !== null, error: got.error }
 }
 
-/** A card's title in the language shown. */
-export const cardTitle = (c: Pick<EffectCard, 'title' | 'ko'>, lang: string): string => (lang === 'ko' && c.ko?.title) || c.title

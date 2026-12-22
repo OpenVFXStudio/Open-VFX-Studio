@@ -11,6 +11,15 @@ import { recorderBridge } from './recorder/bridge'
 import { runBrowserRecorder } from './recorder/client'
 import { RecorderBar } from './recorder/RecorderBar'
 
+// Our own look at whether the screens have room for longer languages (i18n/long.ts): never on its own.
+const long = () => {
+  try {
+    if (localStorage.getItem('ovs.devLong')) void import('./i18n/long').then((m) => m.startLong())
+  } catch {
+    /* storage blocked */
+  }
+}
+
 const root = createRoot(document.getElementById('root')!)
 
 if (new URLSearchParams(location.search).get('view') === 'recorder') {
@@ -18,6 +27,7 @@ if (new URLSearchParams(location.search).get('view') === 'recorder') {
   // page talks to the core only through the shell's bridge. Dark in both themes, so the theme is not applied.
   document.documentElement.dataset.view = 'recorder'
   startLanguage(useStudio)
+  long()
   const bridge = recorderBridge()
   if (bridge) root.render(<RecorderBar client={runBrowserRecorder(bridge)} />)
 } else {
@@ -26,6 +36,7 @@ if (new URLSearchParams(location.search).get('view') === 'recorder') {
   keepKeysInDialog()
   startTheme(useStudio)
   startLanguage(useStudio)
+  long()
 
   root.render(
     <StrictMode>

@@ -6,6 +6,7 @@ import { api } from './api'
 import { hasPickers, pick } from './desktop'
 import { plainError } from './errors'
 import { t } from './i18n'
+import { formats } from './i18n/format'
 import { readKept, writeKept } from './kept'
 import { assetName, displayName } from './media'
 import { HUMAN, useStudio } from './store'
@@ -80,7 +81,7 @@ export const ROW_H = 48
 export const BIN_H = 32
 
 const KIND_ORDER = { video: 0, image: 1, audio: 2 } as Record<string, number>
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
+const byName = (a: string, b: string): number => formats().compare(a, b)
 export const binsByName = (bins: readonly Bin[]): Bin[] => [...bins].sort((a, b) => byName(a.name, b.name))
 
 export function sorted(assets: readonly Asset[], sort: Sort, desc: boolean): Asset[] {

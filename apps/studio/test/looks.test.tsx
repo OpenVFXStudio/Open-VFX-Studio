@@ -285,7 +285,7 @@ describe('the look picker', () => {
     act(() => useStudio.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === 'g9' ? { ...j, state: 'done', result: { assets: ['x'] } } : j)) })))
     await waitFor(() =>
       expect(useStudio.getState().toast).toBe(
-        'Made with Neon noir (version 2) — in Media. Without lora-old. The model no longer takes the look’s steps, so it was left out.',
+        'Made with Neon noir (version 2) — in Media. Without lora-old. The model no longer takes the look’s “Steps”, so it was left out.',
       ),
     )
   })

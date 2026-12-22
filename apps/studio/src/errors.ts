@@ -3,6 +3,7 @@
 // happened. `test/errors.test.tsx` fails when another file shows an error's own message.
 import { ApiError } from './api'
 import type { Messages } from './i18n'
+import { formats } from './i18n/format'
 
 /** A refusal with the core's code, whatever brought it (an op batch, a request, the recorder). */
 export type Refused = { code: string; message: string }
@@ -60,7 +61,7 @@ export function known({ code, message }: Refused, m: Messages): string | null {
   }
   if (code === 'NeedsModel') {
     const model = /^This needs (.+?) \(([\d.]+) GB download\)/.exec(message)
-    if (model) return w.needsModel(model[1]!, model[2]!)
+    if (model) return w.needsModel(model[1]!, formats().gb(Number(model[2]), 2))
   }
   return Object.hasOwn(w.code, code) ? w.code[code as keyof typeof w.code] : null
 }

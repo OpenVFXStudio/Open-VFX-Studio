@@ -3,6 +3,7 @@
 // its add-ons, guide pictures, settings and style, with Update when this project uses an older version, the note when
 // the model changed since, and Change, which puts it all in the normal fields (a generation without the look).
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { chooseLook, detachLook, inUse, isLook, lookLoras, pictureRoute, refGuideKind, updateLook, type DeletedLook, type Look } from '../looks'
 import { usePreview, type InstalledAddon } from './AddonStore'
 import { fieldLabel, optionLabel, type ModelInfo } from './GeneratePanel'
@@ -55,7 +56,7 @@ export function LookPicker({ entries, chosen, models }: { entries: (Look | Delet
           )
         })}
       </div>
-      {deleted.length > 0 && <p className="gen-hint">{m.looks.deletedPins(deleted.map((d) => d.id).join(', '))}</p>}
+      {deleted.length > 0 && <p className="gen-hint">{m.looks.deletedPins(formats().list(deleted.map((d) => d.id)))}</p>}
     </div>
   )
 }

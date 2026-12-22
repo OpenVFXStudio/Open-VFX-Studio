@@ -6,14 +6,20 @@ import { wordsEn } from './words'
 import { cutsEn } from './cuts'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
+import { ownEn } from './own'
+import { formatsOf } from './intl'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
 
 const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const f = formatsOf('en')
+/** A size as the core gives it, up to two decimals. */
+const gb = (n: number) => f.gb(n, 2)
 
 export const en = {
   app: { name: 'Open VFX Studio' },
+  own: ownEn,
 
   // What a skeleton waits for, said to screen readers only (DESIGN.md §9: skeletons, not "Loading…").
   loading: {
@@ -228,7 +234,7 @@ export const en = {
     balancedHint: 'Nearly the same, less memory',
     fastest: 'Fastest',
     fastestHint: 'A little rougher',
-    keep: 'Keep models in memory',
+    keep: 'How long models stay loaded',
     min5: '5 minutes',
     min15: '15 minutes',
     hour1: '1 hour',
@@ -244,7 +250,7 @@ export const en = {
     variant: 'Version',
     where: 'Where',
     size: 'Size',
-    gb: (n: number) => `${n.toFixed(1)} GB`,
+    gb: (n: number) => f.gb(n, 1, true),
     free: 'Free memory',
     busy: 'A generation is running.',
     refreshing: 'Starting the engine again.',
@@ -281,7 +287,7 @@ export const en = {
     file: 'File',
     pickFile: 'Pick a file…',
     source: 'Source',
-    size: (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : bytes > 0 ? '< 1 MB' : ''),
+    size: (bytes: number) => (bytes >= 1e9 ? f.gb(bytes / 1e9, 1, true) : bytes >= 1e6 ? f.mb(Math.round(bytes / 1e6)) : bytes > 0 ? '< 1 MB' : ''),
     downloads: (n: number) => `${n.toLocaleString('en')} downloads`,
     trigger: (words: string) => `Trigger words: ${words}`,
     adult: 'Adult content',
@@ -409,7 +415,7 @@ export const en = {
   /** Captions, cutting by the words, caption looks, text templates (words.ts). */
   words: wordsEn,
 
-  tabs: { media: 'Media', generate: 'Generate', captions: 'Text', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
+  tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
   actions: {
     label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Export video' },
@@ -496,13 +502,13 @@ export const en = {
 
   generate: {
     models: 'Models',
-    gpu: (name: string, gb: number) => `${name} · ${gb} GB`,
+    gpu: (name: string, size: number) => `${name} · ${gb(size)}`,
     noGpu: 'No GPU OVS can use: models run on the CPU, slower.',
     kind: { image: 'Image', video: 'Video', captions: 'Captions', audio: 'Audio' },
     installed: 'Installed',
-    notInstalled: (gb: number) => `Not installed · ${gb} GB`,
+    notInstalled: (size: number) => `Not installed · ${gb(size)}`,
     fit: { fits: 'Fits this GPU', tight: 'Runs slower on this GPU', tooBig: 'Too big for this GPU', cpu: 'Runs on the CPU (slower)', unsupported: 'Not supported on this PC' },
-    install: (gb: number) => `Install (${gb} GB)`,
+    install: (size: number) => `Install (${gb(size)})`,
     installing: 'Installing…',
     installingAt: (percent: number) => `Installing · ${percent}%`,
     /** The shipped recipes' one-line descriptions (others show the recipe's own). */
@@ -539,6 +545,7 @@ export const en = {
       addPlaceholder: 'Add…',
       none: 'No LoRA for this model yet.',
       strength: 'Strength',
+      strengthNumber: 'Strength (number)',
       start: 'Start',
       end: 'End',
       remove: (name: string) => `Remove ${name}`,
@@ -585,8 +592,8 @@ export const en = {
       /** This guide's map is open in the control editor: Make map and the map list wait. */
       inEditor: 'The map is open in the editor.',
       edit: 'Edit',
-      mapOf: (kind: string) => `${kind} map`,
-      needsModel: (name: string, gb: number | null) => `${name} is not installed${gb ? ` (${gb} GB download)` : ''}.`,
+      mapOf: (kind: string) => (/ map$/.test(kind) ? kind : `${kind} map`),
+      needsModel: (name: string, size: number | null) => `${name} is not installed${size ? ` (${gb(size)} download)` : ''}.`,
       installModel: 'Install',
       noAddon: (kind: string) => `No installed add-on for ${kind} fits this model.`,
       install: (name: string) => `Install ${name}`,
@@ -917,19 +924,19 @@ export const en = {
 
   approvals: {
     region: 'Model install requests',
-    asks: (client: string, name: string, gb: string) => `${client} wants to install ${name} (${gb} GB, not verified by OVS).`,
+    asks: (client: string, name: string, gb: string) => `${client} wants to install ${name} (${gb}, not verified by OVS).`,
     runsCode: 'It runs code from its download on this computer.',
     install: 'Install',
     decline: "Don't install",
-    made: (client: string, name: string, gb: string) => `${client} made ${name} run on this computer (${gb} GB to download).`,
+    made: (client: string, name: string, gb: string) => `${client} made ${name} run on this computer (${gb} to download).`,
     agentCode: (client: string) => `It runs code ${client} wrote.`,
     familyCode: 'Runs its own code in the OVS engine.',
     version: (v: string) => `Version: ${v}.`,
     licence: (licence: string, commercial: boolean | null) =>
       `Licence: ${licence} · ${commercial === false ? 'not for commercial use' : commercial ? 'commercial use allowed' : 'commercial use unclear'}`,
-    downloads: (n: number, gb: string) => `What it downloads (${n} files, ${gb} GB)`,
+    downloads: (n: number, gb: string) => `What it downloads (${n} files, ${gb})`,
     packages: (list: string) => `Python packages: ${list}`,
-    fileSize: (gb: number) => (gb >= 1 ? `${gb.toFixed(1)} GB` : gb >= 0.001 ? `${Math.round(gb * 1000)} MB` : '< 1 MB'),
+    fileSize: (gb: number) => (gb >= 1 ? f.gb(gb, 1, true) : gb >= 0.001 ? f.mb(Math.round(gb * 1000)) : '< 1 MB'),
     pytorch: (gb: string) => `PyTorch for your GPU · ${gb}`,
     showCode: 'Show code',
     allow: 'Allow',
@@ -1006,22 +1013,22 @@ export const en = {
     },
     because: {
       ready: 'Installed on this PC.',
-      fits: (need: number, have: number) => `Needs about ${need} GB GPU memory; this PC has ${have} GB.`,
-      slow: (need: number, have: number) => `Needs ${need} GB GPU memory, this PC has ${have} GB: the rest runs from RAM.`,
+      fits: (need: number, have: number) => `Needs about ${gb(need)} GPU memory; this PC has ${gb(have)}.`,
+      slow: (need: number, have: number) => `Needs ${gb(need)} GPU memory, this PC has ${gb(have)}: the rest runs from RAM.`,
       slower: 'Its makers say it runs slower on this kind of PC.',
       cpu: 'Runs on the CPU: no GPU OVS can use.',
       cpuUntested: 'Not tried on the CPU yet. OVS tries it once after installing.',
       gated: 'Hugging Face asks for an account and approval before it can be downloaded.',
-      disk: (need: number, free: number, env = 0) => `Needs ${need} GB${env > 0 ? ` (${env} GB of it for Python, once)` : ''}, ${free} GB is free.`,
-      tooBig: (need: number, have: number) => `Needs ${need} GB GPU memory, this PC has ${have} GB.`,
+      disk: (need: number, free: number, env = 0) => `Needs ${gb(need)}${env > 0 ? ` (${gb(env)} of it for Python, once)` : ''}, ${gb(free)} is free.`,
+      tooBig: (need: number, have: number) => `Needs ${gb(need)} GPU memory, this PC has ${gb(have)}.`,
       noGpu: 'Needs a GPU OVS can use.',
       platform: (p: string) => `Not supported on ${p} yet.`,
       noRunner: 'OVS cannot run this kind of model yet.',
     },
     reason: {
-      gpu: (name: string, have: number, need: number) => `GPU: ${name || 'none'}, ${have} GB (needs about ${need} GB)`,
-      ram: (gb: number) => `System memory: ${gb} GB`,
-      disk: (need: number, free: number, env = 0) => `Download: ${need} GB${env > 0 ? `, ${env} GB of it for Python, once` : ''} (${free} GB free)`,
+      gpu: (name: string, have: number, need: number) => `GPU: ${name || 'none'}, ${gb(have)} (needs about ${gb(need)})`,
+      ram: (size: number) => `System memory: ${gb(size)}`,
+      disk: (need: number, free: number, env = 0) => `Download: ${gb(need)}${env > 0 ? `, ${gb(env)} of it for Python, once` : ''} (${gb(free)} free)`,
       platform: (p: string, s: string) => `This PC: ${p} (${s})`,
       runner: (r: string) => `Runs with OVS's ${r} runner`,
       license: (l: string, commercial: boolean | null) =>
@@ -1036,7 +1043,7 @@ export const en = {
     installing: (percent: number) => `Installing · ${percent}%`,
     verifiedBadge: 'Verified',
     downloads: (n: number) => `${n.toLocaleString('en')} downloads`,
-    size: (gb: number) => `${gb} GB`,
+    size: (size: number) => gb(size),
     confirmTitle: 'Install a model that runs its own code?',
     confirmBody: (repo: string) => `${repo} runs its own Python code on this PC. OVS has not checked it, so install it only if you trust it.`,
     installAnyway: 'Install anyway',
@@ -1085,6 +1092,29 @@ export const en = {
     },
     inspectFailed: "Couldn't check how it runs here",
     checkAgain: 'Check again',
+    /** Hugging Face's kinds of model, inside a sentence and in quotes (one that is not here is said as Hugging Face writes it). */
+    tasks: {
+      'text-to-image': 'text to image',
+      'image-to-image': 'image to image',
+      'text-to-video': 'text to video',
+      'image-to-video': 'image to video',
+      'video-to-video': 'video to video',
+      'text-to-audio': 'text to audio',
+      'text-to-speech': 'text to speech',
+      'audio-to-audio': 'audio to audio',
+      'automatic-speech-recognition': 'speech recognition',
+      'text-generation': 'text generation',
+      'image-text-to-text': 'image and text to text',
+      'image-to-text': 'image to text',
+      'any-to-any': 'anything to anything',
+      'image-classification': 'image classification',
+      'object-detection': 'object detection',
+      'image-segmentation': 'image segmentation',
+      'mask-generation': 'mask generation',
+      'depth-estimation': 'depth estimation',
+      'text-to-3d': 'text to 3D',
+      'image-to-3d': 'image to 3D',
+    } as Record<string, string>,
     whyCode: {
       noModelIndex: () => 'It has no model_index.json.',
       indexUnreadable: () => 'Its model_index.json is not one OVS reads.',
@@ -1093,7 +1123,7 @@ export const en = {
       shipsPython: () => 'The repository ships its own Python code.',
       customCode: () => 'The repository runs its own code.',
       unknownPipeline: (p: WhyParams) => `OVS does not know its pipeline (${p.class}).`,
-      tagMismatch: (p: WhyParams) => `${p.class} makes ${p.makes}, but the repository says it is ${p.says || 'of no kind'}.`,
+      tagMismatch: (p: WhyParams) => `${p.class} is for ${p.makes}, but the repository says ${p.says || 'nothing about its kind'}.`,
       componentForm: (p: WhyParams) => `Its part ${p.name} is not in a form OVS reads.`,
       componentName: (p: WhyParams) => `Its part ${p.name} has a name OVS cannot use as a folder.`,
       componentLibrary: (p: WhyParams) => `Its part ${p.name} comes from ${p.lib}, not diffusers or transformers.`,
@@ -1101,9 +1131,9 @@ export const en = {
       componentNoFiles: (p: WhyParams) => `Its part ${p.name} has no files in the repository.`,
       componentWeights: (p: WhyParams) => `Its part ${p.name} has no safetensors weights OVS loads as they are.`,
       noDenoiser: () => 'It has no transformer or UNet weights.',
-      kind: (p: WhyParams) => `It is a ${p.tag} model; OVS makes images, video, audio and captions.`,
+      kind: (p: WhyParams) => `Its kind is ${p.tag}; OVS makes images, video, audio and captions.`,
       noWeights: () => 'The repository has no model weights.',
-      tooBig: (p: WhyParams) => `Its smallest version (${p.label}) needs ${p.needGb} GB of GPU memory, or ${p.slowGb} GB to run slowly. This PC has ${p.haveGb} GB.`,
+      tooBig: (p: WhyParams) => `Its smallest version (${p.label}) needs ${p.needGb} of GPU memory, or ${p.slowGb} to run slowly. This PC has ${p.haveGb}.`,
       noGpu: () => 'Needs a GPU OVS can use.',
       platform: (p: WhyParams) => `OVS does not run it on this PC's GPU yet (${p.platform}).`,
       notStandard: () => 'It is not a standard diffusers repository.',
@@ -1203,7 +1233,7 @@ export const en = {
     ram: 'RAM',
     gpuBusy: (name: string, percent: number) => `GPU: ${name}, ${percent}% busy`,
     cpuBusy: (percent: number) => `CPU: ${percent}% busy`,
-    memory: (what: string, used: number, total: number) => `${what}: ${used} / ${total} GB`,
+    memory: (what: string, used: number, total: number) => `${what}: ${used} / ${gb(total)}`,
   },
 
   /** Recipe cards (stage 3a): the context menu of a picture or video OVS made (Media, timeline clips), the card view
@@ -1399,10 +1429,10 @@ export const en = {
     deletedPins: (list: string) => `Deleted techniques this project used: ${list}.`,
     uses: 'Uses',
     notInstalled: 'Not installed',
-    install: (name: string, gb: number) => `Install ${name} (${gb} GB)`,
+    install: (name: string, size: number) => `Install ${name} (${gb(size)})`,
     installNoSize: (name: string) => `Install ${name}`,
     /** The button's words (the row says the name). */
-    installSize: (gb: number) => `Install (${gb} GB)`,
+    installSize: (size: number) => `Install (${gb(size)})`,
     installShort: 'Install',
     installing: (pct: number) => `Installing… ${pct}%`,
     find: (name: string) => `Find ${name} in the library`,
@@ -1580,7 +1610,9 @@ export const en = {
   record: {
     title: 'Record',
     screen: 'Screen or window',
-    none: 'None',
+    noScreen: 'No screen',
+    noWebcam: 'No webcam',
+    noMic: 'No mic',
     computerSoundHint: 'Everything you hear on this computer.',
     onTimeline: 'Put on the timeline',
     onTimelineHint: 'After the last clip, on new tracks.',
@@ -1613,7 +1645,7 @@ export const en = {
     dismiss: 'Dismiss',
     renderStopped: (file: string, percent: number) => `Export of ${file} stopped at ${percent}%.`,
     renderNotStarted: (file: string) => `Export of ${file} had not started.`,
-    queueLeft: (n: number) => `${n} exports were not finished.`,
+    queueLeft: (n: number) => `${s(n, 'export was', 'exports were')} not finished.`,
     resumeAll: 'Resume all',
     resume: 'Resume',
     forget: 'Ignore',
@@ -2231,6 +2263,8 @@ export const en = {
     captions: 'Captions',
     groupLabel: (name: string, n: number) => `Group ${name}: ${s(n, 'track', 'tracks')}`,
     trackCount: (n: number) => s(n, 'track', 'tracks'),
+    /** Tracks the core makes and names in English (timeline/rows.ts, trackName); their name in the project stays. */
+    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
     openGroup: (name: string) => `Open group ${name}`,
     closeGroup: (name: string) => `Close group ${name}`,
     open: 'Open',
@@ -2436,7 +2470,7 @@ export const en = {
     fileUnreadable: (file: string) => `OVS cannot open this file: ${file}. It may be damaged, or a kind OVS does not read.`,
     lut1d: (file: string) => `${file} is a 1D LUT. OVS uses 3D LUTs; the curves do what a 1D one does.`,
     lutBroken: (file: string) => `${file} is not a 3D LUT that OVS can read. It may be damaged.`,
-    needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} GB download).`,
+    needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} download).`,
     diskFull: 'The disk is full. Free some space, then try again.',
     gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
@@ -2465,7 +2499,7 @@ export const en = {
       OutsideClip: 'That point is not on the clip’s picture. Pick a point on the clip.',
       UnknownAsset: 'That file is not in this project any more.',
       InUse: 'The video still uses it, so nothing was removed. Take it off the timeline first.',
-      NoH265: 'This PC has no graphics card that can make H.265. Export as MP4 instead.',
+      NoH265: 'This PC has no graphics card that can make H.265. Export as plain MP4 (H.264) instead.',
       OtherKind: 'That file is of another kind. Choose a video for a video, a sound for a sound.',
       Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
     },

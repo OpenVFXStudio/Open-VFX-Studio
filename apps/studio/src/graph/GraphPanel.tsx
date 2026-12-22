@@ -4,7 +4,8 @@
 // usePlot.ts, what an edit does plan.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CURVES, isKeyed, itemEnd, valueAt, type Curve } from '@ovs/project'
-import { cardTitle, useEffectCatalog } from '../effectCatalog'
+import { effectWords } from '../cardWords'
+import { useEffectCatalog } from '../effectCatalog'
 import { useT } from '../i18n'
 import { EmptyState } from '../panels/EmptyState'
 import { agentBusy, useStudio } from '../store'
@@ -59,7 +60,7 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
   const all = useMemo(() => {
     const words: EffectWords = (path) => {
       const c = cards?.get(path)
-      return c ? { title: cardTitle(c, lang), specs: c.settings ?? [], label: (n) => (lang === 'ko' && c.ko?.labels?.[n]) || c.settings?.find((s) => s.name === n)?.label || n } : null
+      return c ? { ...effectWords(c, lang), specs: c.settings ?? [] } : null
     }
     const parts = partsOf(item, found.asset)
     return parts ? linesOf(item, parts, m, words) : []

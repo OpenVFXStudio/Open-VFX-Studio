@@ -193,6 +193,7 @@
 .snd-reading {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -208,6 +209,7 @@
 }
 .snd-lufs {
   min-width: 0;
+  overflow-wrap: normal;
   font-variant-numeric: tabular-nums;
 }
 .snd-lufs.old {

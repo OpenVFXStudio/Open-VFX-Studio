@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { TRANSITION_KINDS } from '@ovs/project'
 import { cutLook, isCutKind, type CutLook } from '@ovs/project/cuts'
+import { effectWords } from '../cardWords'
 import { useT } from '../i18n'
 import { sideStyle } from '../preview/CutStage'
 import { agentBusy, useStudio } from '../store'
@@ -76,7 +77,7 @@ export function TransitionsPanel() {
   const about = (kind: string): string => {
     if (isCutKind(kind)) return m.cuts.about[kind]
     const c = page(kind)
-    return (lang === 'ko' && c?.ko?.about) || c?.about || title(kind)
+    return (c && effectWords(c, lang).about) || title(kind)
   }
   const tile = (kind: string) => (
     <li

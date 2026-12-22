@@ -68,7 +68,7 @@ describe('the question before closing', () => {
     render(<Layout />)
     tell({ kind: 'asking', why: 'close', waiting: false, pieces: [piece(), piece({ id: 'b', name: 'b.mp4' }), piece({ id: 'c', name: 'c.mp4' }), piece({ id: 'd', name: 'd.mp4' }), piece({ id: 'g', kind: 'generate', name: '빨간 문', fate: 'lost' })] })
     const d = screen.getByRole('dialog', { name: '작업 중이에요. 닫을까요?' })
-    expect(within(d).getAllByRole('listitem').map((l) => [...l.children].map((x) => x.textContent))).toEqual([['빨간 문', '닫으면 사라져요', '40%'], ['a.mp4', '40%'], ['b.mp4', '40%']])
+    expect(within(d).getAllByRole('listitem').map((l) => [...l.children].map((x) => x.textContent))).toEqual([['빨간 문', '닫으면 진행한 만큼 사라져요', '40%'], ['a.mp4', '40%'], ['b.mp4', '40%']])
     expect(d.textContent).toContain('외 2개')
     expect(within(d).getByRole('button', { name: '그래도 닫기' }).className).toContain('danger')
   })
@@ -105,7 +105,7 @@ describe('the question before closing', () => {
     expect(within(d).getByRole('button', { name: '계속 작업' })).toBeTruthy()
     expect(within(d).getByRole('button', { name: '끝나면 업데이트' })).toBeTruthy()
     expect(within(d).getByRole('button', { name: '그래도 업데이트' })).toBeTruthy()
-    expect(d.textContent).toContain('업데이트하면 사라져요')
+    expect(d.textContent).toContain('업데이트하면 진행한 만큼 사라져요')
   })
   it('is there after the page was loaded again, and answers that it is', () => {
     const { closing } = bridge({ view: { kind: 'asking', why: 'close', waiting: false, pieces: [piece()] } })

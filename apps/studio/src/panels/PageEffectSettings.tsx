@@ -2,7 +2,7 @@
 // plans/2026-12-18-effect-pages, "On a clip"): built from the page's header, in its order. A number is a KeyedRow (the
 // slider from the header's min to max; ◇ keys it at the playhead's key time, as every clip key, in source frames), a
 // colour the colour well, a toggle a switch, a choice a select. A setting the clip leaves out shows the header's
-// default. The labels are the header's (`ko.labels` in Korean), else the setting's name. Each change goes to `onChange`
+// default. The labels are the caller's. Each change goes to `onChange`
 // as the setting's whole new value: the list sends it as one setItem.
 import { isKeyed, type Keyed } from '@ovs/project/keys'
 import type { PageEffect, SettingValue } from '@ovs/project'
@@ -14,8 +14,8 @@ export type PageEffectSettingsProps = {
   fx: PageEffect
   /** The header's settings, in order. */
   specs: readonly SettingSpec[]
-  /** The header's Korean labels, when the studio is in Korean. */
-  labels?: Record<string, string>
+  /** What a setting is called in the language shown (cardWords.ts). */
+  label(name: string): string
   /** The clip's key time at the playhead, the key times it shows (inclusive, lowest first), and whether the playhead
    *  is on it (decided in timeline frames). */
   keyFrame: number
@@ -42,7 +42,7 @@ export function autoStep(min: number, max: number): number {
 }
 
 export function PageEffectSettings(p: PageEffectSettingsProps) {
-  const label = (s: SettingSpec) => p.labels?.[s.name] || s.label || s.name
+  const label = (s: SettingSpec) => p.label(s.name)
   const stored = (name: string): SettingValue | undefined => (Object.prototype.hasOwnProperty.call(p.fx.settings, name) ? p.fx.settings[name] : undefined)
   return (
     <>

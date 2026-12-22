@@ -18,8 +18,9 @@ change every field in the studio. `text-plain` (words anywhere), `text-headline`
 `text-chapter` (a full card), `text-hook` (the first words of a short video), `text-tag` (place and time), `text-quote`.
 `get_scene_example` lists each one's `fields`. They fit any frame size and Korean.
 A scene of your own gets the same controls when its first line has `fields`: `<!-- ovs-example: {"title": "…", "about": "…",
-"durationSec": 4, "props": {…}, "fields": [{"name": "title", "label": "Title", "ko": "제목", "kind": "text", "lines": 2}]} -->`; kinds:
-text, number (min, max, step, unit), color, toggle, font, choice (options: value, label), place. Mark the element that shows a
+"durationSec": 4, "props": {…}, "fields": [{"name": "title", "label": "Title", "kind": "text", "lines": 2}]} -->`; kinds:
+text, number (min, max, step, unit), color, toggle, font, choice (options: value, label), place. Words in other languages go in
+`"i18n": {"ko": {"title": "…", "props": {…}, "labels": {"title": "제목"}, "options": {"<field>": {"<value>": "…"}}}}`. Mark the element that shows a
 text with `data-text="<prop>"`: a double click on it in the picture edits it there.
 
 **Styled captions** (short-video style, the word being spoken highlighted) are a scene: start from

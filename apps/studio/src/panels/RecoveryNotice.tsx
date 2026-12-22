@@ -7,6 +7,7 @@ import { api } from '../api'
 import { plainError, Said } from '../errors'
 import { canReveal, reveal } from '../desktop'
 import { t, useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { HUMAN, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { Leave } from '../ui/Leave'
@@ -25,7 +26,7 @@ type Recovery = { crashes: Crash[]; renders: Render[]; runs: Run[]; recordings: 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? p
 
 /** When a recording started, in the user's language and time zone. */
-const startedWhen = (ms: number): string => new Date(ms).toLocaleString(useStudio.getState().lang, { dateStyle: 'medium', timeStyle: 'short' })
+const startedWhen = (ms: number): string => formats().dateTime(ms)
 
 export function RecoveryNotice() {
   const dir = useStudio((s) => s.dir)

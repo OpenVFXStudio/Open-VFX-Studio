@@ -54,8 +54,8 @@ describe('the effect header', () => {
   })
 })
 
-// The built-in effects (playbooks/effects/): their headers parse here as they do in Rust (Task 8), with a Korean
-// title, about and a label for every setting.
+// The built-in effects (playbooks/effects/): their headers parse here as they do in Rust (Task 8), with a label
+// for every setting. Their words in other languages are the studio's (apps/studio/src/i18n/own.ts).
 describe('the built-in effect pages', () => {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../playbooks/effects')
   for (const name of ['glitch', 'chromatic-aberration', 'vignette', 'film-grain']) {
@@ -63,9 +63,8 @@ describe('the built-in effect pages', () => {
       const r = parseEffectHeader(readFileSync(path.join(dir, `${name}.html`), 'utf8'))
       if (!r.ok) throw new Error(r.error)
       const { header } = r
-      expect(header.ko?.title).toBeTruthy()
-      expect(header.ko?.about).toBeTruthy()
-      expect(Object.keys(header.ko?.labels ?? {}).sort()).toEqual(header.settings.map((s) => s.name).sort())
+      expect(header.title && header.about).toBeTruthy()
+      expect(header.ko ?? header.i18n).toBeUndefined()
       for (const s of header.settings) expect(s.label, s.name).toBeTruthy()
     })
   }

@@ -1,7 +1,8 @@
 // The decisions behind notifications (spec: closing and notifications): the settings and the mute, what a job counts as,
 // whether one may be shown now, its words, and the taskbar's progress. Pure (no electron import). notifier.ts follows
 // the work, alerts.ts puts it on the screen.
-import type { Lang } from './language.js'
+import { formatsOf } from '../../studio/src/i18n/intl.js'
+import { wordsBy, type Lang } from './words/index.js'
 
 /** The page asks for the settings as it loads (NotifyState), changes them, and is told when they change. */
 export const NOTIFY_GET_CHANNEL = 'ovs:notify-get'
@@ -206,8 +207,9 @@ const KO: typeof EN = {
   why: '이유는 OVS에서 볼 수 있어요.',
   showInFolder: '폴더 열기',
 }
-const wordsOf = (lang: Lang) => (lang === 'ko' ? KO : EN)
-export const showInFolder = (lang: Lang): string => wordsOf(lang).showInFolder
+export type NoteWords = typeof EN
+export const noteWords = wordsBy('notes', EN, KO)
+export const showInFolder = (lang: Lang): string => noteWords(lang).showInFolder
 
 /** Why, only where it can be said plainly: the error's own text may hold a path or a prompt. */
 function reason(error: string, w: typeof EN): string {
@@ -219,7 +221,7 @@ function reason(error: string, w: typeof EN): string {
 
 /** The words. The names come first in the body, on their own line: Windows cuts a long title, and wraps the body. */
 export function noteText(n: Note | Omit<Extract<Note, { what: 'renderDone' }>, 'file'>, lang: Lang): { title: string; body: string } {
-  const w = wordsOf(lang)
+  const w = noteWords(lang)
   switch (n.what) {
     case 'renderDone':
       return { title: w.renderDone, body: `${n.name}\n${w.renderDoneBody(n.seconds ? clock(n.seconds) : null, w.took(n.tookMs))}` }
@@ -230,7 +232,7 @@ export function noteText(n: Note | Omit<Extract<Note, { what: 'renderDone' }>, '
     case 'installFailed':
       return { title: w.installFailed, body: `${n.name}\n${reason(n.error, w)}` }
     case 'made': {
-      const names = n.models.slice(0, 2).join(', ')
+      const names = formatsOf(lang).list(n.models.slice(0, 2))
       return { title: w.counts(n.made, n.failed), body: n.models.length > 2 ? w.andMore(names, n.models.length - 2) : names }
     }
     case 'agentDone': {

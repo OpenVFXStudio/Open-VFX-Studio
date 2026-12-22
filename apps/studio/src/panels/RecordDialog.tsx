@@ -209,7 +209,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
                     <label className={screen === 'none' ? 'record-source none checked' : 'record-source none'}>
                       <input type="radio" name="record-screen" value="none" checked={screen === 'none'} onChange={() => set({ screen: 'none' })} />
                       <span className="record-thumb-empty" aria-hidden="true" />
-                      <span className="record-source-name">{r.none}</span>
+                      <span className="record-source-name">{r.noScreen}</span>
                     </label>
                   </div>
                 ) : null}
@@ -227,7 +227,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
                 <div className="record-device">
                   <label htmlFor="record-webcam">{rec.webcam}</label>
                   <select id="record-webcam" value={webcam ?? ''} onChange={(e) => set({ webcam: e.target.value || null })}>
-                    <option value="">{r.none}</option>
+                    <option value="">{r.noWebcam}</option>
                     {devices?.cameras.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -240,7 +240,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
                 <div className="record-device">
                   <label htmlFor="record-mic">{rec.mic}</label>
                   <select id="record-mic" value={mic ?? ''} onChange={(e) => set({ mic: e.target.value || null })}>
-                    <option value="">{r.none}</option>
+                    <option value="">{r.noMic}</option>
                     {devices?.mics.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}

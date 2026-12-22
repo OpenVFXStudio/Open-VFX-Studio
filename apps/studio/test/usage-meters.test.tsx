@@ -42,8 +42,8 @@ describe('UsageMeters', () => {
     expect(meters.map((x) => x.getAttribute('aria-label'))).toEqual(['CPU', 'RAM', 'GPU', 'GPU memory'])
     expect(meters.map((x) => x.getAttribute('aria-valuenow'))).toEqual(['8', '33', '34', '93'])
     expect(meters[2]!.getAttribute('title')).toBe('GPU: NVIDIA GeForce RTX 5090, 34% busy')
-    expect(meters[3]!.getAttribute('title')).toBe('GPU memory: 29.5 / 31.8 GB')
-    expect(meters[1]!.getAttribute('title')).toBe('RAM: 21.3 / 63.9 GB')
+    expect(meters[3]!.getAttribute('title')).toBe('GPU memory: 29.5 / 31.8\u00a0GB')
+    expect(meters[1]!.getAttribute('title')).toBe('RAM: 21.3 / 63.9\u00a0GB')
     // Nearly full: the meter turns amber (a signal), the rest stay neutral.
     expect(meters[3]!.classList.contains('full')).toBe(true)
     expect(meters[2]!.classList.contains('full')).toBe(false)

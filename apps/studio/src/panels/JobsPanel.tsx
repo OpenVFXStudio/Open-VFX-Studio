@@ -6,6 +6,7 @@ import { api } from '../api'
 import { plainError } from '../errors'
 import { canReveal, reveal } from '../desktop'
 import { t as words, useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { showInMedia } from '../mediaLibrary'
 import { useStudio, type Job } from '../store'
 import { Refusal } from './AccountSettings'
@@ -100,7 +101,7 @@ function Steps({ job, jobs }: { job: Job; jobs: Job[] }) {
         const sub = st.state === 'running' && st.jobId ? jobs.find((x) => x.id === st.jobId) : undefined
         return (
           <li key={k} data-testid="chain-step" className={`chain-step step-${st.state}`}>
-            {[toolWord(st.tool, m), stepWord(st.state, m), ...(sub ? [`${Math.round(sub.progress * 100)}%`] : [])].join(' · ')}
+            {[toolWord(st.tool, m), stepWord(st.state, m), ...(sub ? [formats().percent(sub.progress * 100)] : [])].join(' · ')}
           </li>
         )
       })}
@@ -173,7 +174,7 @@ export function JobsPanel() {
             {now.map((j) => (
               <Row key={j.id} job={j} acts={<Cancel job={j} />}>
                 <progress value={j.progress} max={1} aria-label={jobLine(j, m)} />
-                <Notes of={[`${Math.round(j.progress * 100)}%`, timeLeft(j, m), askedBy(j, m)]} />
+                <Notes of={[formats().percent(j.progress * 100), timeLeft(j, m), askedBy(j, m)]} />
                 <Steps job={j} jobs={jobs} />
               </Row>
             ))}

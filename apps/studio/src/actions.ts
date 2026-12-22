@@ -4,6 +4,7 @@ import { api, ApiError } from './api'
 import { plainError } from './errors'
 import { baseName, hasPickers, pick, type PickRequest } from './desktop'
 import { t } from './i18n'
+import { formats } from './i18n/format'
 import { jobLine } from './panels/JobsPanel'
 import { askLicences, hasLicenceNews } from './panels/LicenceCheckDialog'
 import { HUMAN, useStudio, type LicenceNotes, type PathAction } from './store'
@@ -110,7 +111,7 @@ function closeRefusal(err: unknown): string {
       .getState()
       .jobs.filter((j) => LIVE.includes(j.state) && !APP_WIDE_JOBS.includes(j.kind))
       .map((j) => jobLine(j, m))
-    if (names.length) return m.menu.closeJobsRunning(names.slice(0, 3).join(', '), Math.max(0, names.length - 3))
+    if (names.length) return m.menu.closeJobsRunning(formats().list(names.slice(0, 3)), Math.max(0, names.length - 3))
   }
   return plainError(err, m)
 }

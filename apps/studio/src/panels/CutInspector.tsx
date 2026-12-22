@@ -4,6 +4,7 @@
 import { TRANSITION_KINDS, itemEnd, type Item } from '@ovs/project'
 import { canCut, isCutKind, type CutItem, type CutSetting } from '@ovs/project/cuts'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
+import { effectWords } from '../cardWords'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { agentBusy, useStudio, type StudioState } from '../store'
@@ -57,7 +58,7 @@ export function CutInspector() {
   const specs: (CutSetting | SettingSpec)[] = card ? cutCardSettings(card) : settingsOf(tr.kind)
 
   const settingRow = (c: CutSetting | SettingSpec) => {
-    const label = card ? (s.lang === 'ko' && card.ko?.labels?.[c.name]) || ('label' in c && c.label) || c.name : (m.cuts.settings[c.name] ?? c.name)
+    const label = card ? effectWords(card, s.lang).label(c.name) : (m.cuts.settings[c.name] ?? c.name)
     const v = tr.settings?.[c.name] ?? c.default
     if (c.kind === 'number') return <KeyedRow key={c.name} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? (card ? autoStep(c.min, c.max) : 1)} {...(card ? {} : { unit: m.properties.unit.percent })} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
     if (c.kind === 'toggle')
@@ -88,7 +89,7 @@ export function CutInspector() {
       <p className="cut-what">{cuts.length > 1 ? m.cuts.several(cuts.length) : m.cuts.between(nameOf(cut.from), nameOf(cut.to))}</p>
       {!sound && (
         <div className="prop-row">
-          <span className="prop-label">{m.cuts.kind}</span>
+          <span className="prop-label" title={m.cuts.kind}>{m.cuts.kind}</span>
           <select
             className="prop-select"
             aria-label={m.cuts.kind}
@@ -111,7 +112,7 @@ export function CutInspector() {
       )}
       <KeyedRow {...NO_KEYS} id="cut-length" label={m.cuts.length} keyed={tr.length} factor={1 / fps} min={1 / fps} max={Math.min(3, most / fps)} hi={most / fps} step={0.01} unit={m.cuts.seconds} held={held} onChange={(n) => typeof n === 'number' && changeCut({ length: Math.min(most, Math.max(1, Math.round(n))) })} />
       <div className="prop-row">
-        <span className="prop-label">{m.cuts.place}</span>
+        <span className="prop-label" title={m.cuts.place}>{m.cuts.place}</span>
         <select className="prop-select" aria-label={m.cuts.place} value={tr.align ?? 'center'} disabled={held} onChange={(e) => changeCut({ align: e.target.value as 'start' | 'center' | 'end' })}>
           {(['end', 'center', 'start'] as const).map((a) => (
             <option key={a} value={a}>{m.cuts.align[a]}</option>

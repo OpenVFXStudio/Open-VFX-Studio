@@ -968,7 +968,7 @@ async fn the_listener_gives_up_after_five_minutes() {
         fetch: hub.clone(),
         bus,
         shutdown: tokio_util::sync::CancellationToken::new(),
-        lang: oauth::PageLang::En,
+        lang: oauth::PageLang::default(),
         connected: None,
     })
     .await
@@ -1581,7 +1581,7 @@ async fn a_failed_sign_in_says_so_in_korean() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_known_language_the_page_is_english() {
-    for body in [json!({}), json!({ "lang": "fr" }), json!({ "lang": 3 })] {
+    for body in [json!({}), json!({ "lang": "xx" }), json!({ "lang": 3 })] {
         let core = boot(good_hub(), Arc::new(MemorySecrets::default())).await;
         let (_, q, port) = start_sign_in_with(&core, body.clone()).await;
         let page = callback(port, &format!("code=c&state={}", q["state"])).await;
@@ -1620,77 +1620,48 @@ async fn the_page_runs_no_script_and_loads_nothing() {
 }
 
 #[test]
-fn each_page_has_its_title_and_line_in_both_languages() {
+fn each_page_has_its_title_and_line_in_every_language() {
     use oauth::{CallbackPage as P, PageLang as L};
-    let cases = [
-        (
-            P::Done,
-            L::En,
-            "Connected to Hugging Face",
-            "Return to Open VFX Studio — you can close this tab.",
-        ),
-        (
-            P::Done,
-            L::Ko,
-            "허깅페이스에 연결됐어요",
-            "Open VFX Studio로 돌아가세요. 이 탭은 닫아도 돼요.",
-        ),
-        (
-            P::Failed,
-            L::En,
-            "Signing in did not finish",
-            "Return to Open VFX Studio to see why and try again.",
-        ),
-        (
-            P::Failed,
-            L::Ko,
-            "로그인을 마치지 못했어요",
-            "Open VFX Studio로 돌아가서 이유를 확인하고 다시 해 보세요.",
-        ),
-        (
-            P::Refused,
-            L::En,
-            "This sign-in does not match",
-            "Return to Open VFX Studio and sign in again.",
-        ),
-        (
-            P::Refused,
-            L::Ko,
-            "기다리던 로그인이 아니에요",
-            "Open VFX Studio로 돌아가서 다시 로그인해 주세요.",
-        ),
-        (
-            P::Taken,
-            L::En,
-            "This sign-in was already used",
-            "Return to Open VFX Studio.",
-        ),
-        (
-            P::Taken,
-            L::Ko,
-            "이미 사용된 로그인이에요",
-            "Open VFX Studio로 돌아가세요.",
-        ),
-        (
-            P::NotFound,
-            L::En,
-            "Page not found",
-            "Return to Open VFX Studio.",
-        ),
-        (
-            P::NotFound,
-            L::Ko,
-            "페이지를 찾을 수 없어요",
-            "Open VFX Studio로 돌아가세요.",
-        ),
-    ];
-    for (p, l, title, line) in cases {
-        let html = oauth::callback_html(p, l);
-        assert!(html.contains(&format!("<h1>{title}</h1>")), "{title}");
-        assert!(html.contains(&format!("<p>{line}</p>")), "{line}");
-        // Hugging Face's logo only where it signed the user in.
-        assert_eq!(html.contains("data:image/svg+xml"), p == P::Done, "{title}");
+    let mut said = std::collections::HashSet::new();
+    for l in L::all() {
+        for p in [P::Done, P::Failed, P::Refused, P::Taken, P::NotFound] {
+            let html = oauth::callback_html(p, l);
+            assert!(html.contains(&format!("<html lang=\"{}\">", l.tag())));
+            let part = |a: &str, b: &str| {
+                let at = html.find(a).unwrap() + a.len();
+                html[at..at + html[at..].find(b).unwrap()].to_string()
+            };
+            let (title, line) = (part("<h1>", "</h1>"), part("<p>", "</p>"));
+            assert!(
+                line.contains("Open VFX Studio"),
+                "{} {p:?}: {line}",
+                l.tag()
+            );
+            assert!(!title.contains(['<', '&']) && !line.contains(['<', '&']));
+            assert!(said.insert(title.clone()), "{title}: said twice");
+            // Hugging Face's logo only where it signed the user in.
+            assert_eq!(html.contains("data:image/svg+xml"), p == P::Done, "{title}");
+        }
     }
+    let html = oauth::callback_html(P::Taken, L::from_tag(Some("ko")));
+    assert!(html.contains("<h1>이미 사용된 로그인이에요</h1><p>Open VFX Studio로 돌아가세요.</p>"));
+}
+
+/// The studio sends its language with the sign-in (`KNOWN` in tags.ts has more: only those with a dictionary count).
+#[test]
+fn every_language_of_the_studio_has_the_page() {
+    let i18n = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/studio/src/i18n");
+    let tags = std::fs::read_to_string(i18n.join("tags.ts")).unwrap();
+    let mut studio: Vec<&str> = tags
+        .split("{ id: '")
+        .skip(1)
+        .filter_map(|s| s.split('\'').next())
+        .filter(|id| i18n.join(format!("{id}.ts")).is_file())
+        .collect();
+    let mut page: Vec<&str> = oauth::PageLang::all().iter().map(|l| l.tag()).collect();
+    studio.sort();
+    page.sort();
+    assert_eq!(page, studio);
 }
 
 /// A token endpoint that rotates refresh tokens and issues tokens that are already due again (so every call renews).
@@ -2036,7 +2007,7 @@ async fn a_sign_in_that_connects_says_so_before_the_event() {
         fetch: good_hub(),
         bus,
         shutdown: tokio_util::sync::CancellationToken::new(),
-        lang: oauth::PageLang::En,
+        lang: oauth::PageLang::default(),
         connected: Some(Arc::new(move || {
             seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })),

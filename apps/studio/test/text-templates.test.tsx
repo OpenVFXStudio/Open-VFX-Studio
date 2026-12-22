@@ -7,6 +7,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import type { Op, SceneItem, Track } from '@ovs/project'
+import { textWords } from '../src/cardWords'
+import { en } from '../src/i18n/en'
+import { LANGUAGES, MESSAGES } from '../src/i18n/prefs'
 import { HUMAN, useStudio } from '../src/store'
 import { headerOf, type SceneCard } from '../src/words/fields'
 import { useDraft, withDraft } from '../src/words/draft'
@@ -72,7 +75,7 @@ afterEach(() => {
 })
 
 describe('the templates OVS ships', () => {
-  it('are a handful, each with its fields, in both languages', () => {
+  it('are a handful, each with its fields, in every language', () => {
     expect(files.length).toBeGreaterThanOrEqual(6)
     for (const c of cards) {
       expect(c.library, c.name).toBe('text')
@@ -82,13 +85,17 @@ describe('the templates OVS ships', () => {
       expect(Object.keys(c.props).sort(), c.name).toEqual([...names].sort())
       for (const f of c.fields!) {
         const v = c.props[f.name]
-        expect(f.label && f.ko, `${c.name} ${f.name}`).toBeTruthy()
+        expect(f.label, `${c.name} ${f.name}`).toBeTruthy()
+        for (const { id } of LANGUAGES) {
+          const { fields, texts } = MESSAGES[id].own as { fields: Record<string, string>; texts: Record<string, { fields: Record<string, string> }> }
+          expect(textWords(c, c.name, id).label(f), `${c.name} ${f.name} ${id}`).toBe(texts[c.name.replace('.html', '')]!.fields[f.name] ?? fields[f.name])
+        }
         if (f.kind === 'number') expect(typeof v === 'number' && v >= f.min && v <= f.max, `${c.name} ${f.name}`).toBe(true)
         else if (f.kind === 'color') expect(v).toMatch(/^#[0-9a-f]{6}$/)
         else expect(typeof v).toBe(f.kind === 'toggle' ? 'boolean' : 'string')
       }
       const texts = c.fields!.filter((f) => f.kind === 'text').map((f) => f.name)
-      expect(Object.keys(c.ko!.props!), c.name).toEqual(texts)
+      expect(Object.keys(en.own.texts[c.name.replace('.html', '') as keyof typeof en.own.texts].props), c.name).toEqual(texts)
       const html = source(c.name)
       // A prop left out is the same in the page as on the tile, and every text can be edited on the picture.
       expect(JSON.parse(/const defaults = (.*)/.exec(html)![1]!), c.name).toEqual(c.props)

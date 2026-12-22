@@ -27,6 +27,8 @@ export interface LibrarySection extends Part {
   /** `false`: no button on the rail; opened from the View menu and from what concerns it (History). `end`: its button
    *  stands at the rail's lower end, over a line, and is there in a low window too (Jobs). */
   rail?: false | 'end'
+  /** What the rail calls it, where the heading's word is too long for it (some 11 letters fit). */
+  short?(m: Messages): string
   /** What its button shows of its state (drawn over the button), and its name with that state in words. */
   mark?: ComponentType
   useCalled?(): string

@@ -6,6 +6,7 @@ import { agentName } from '../agents'
 import { api, ApiError } from '../api'
 import { plainError, plainRefusal } from '../errors'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { displayName } from '../media'
 import { agentBusy, HUMAN, useStudio, type FrameBox } from '../store'
 import { cropStyle, removeTarget, startPick } from '../vfx'
@@ -182,7 +183,7 @@ export function VfxPanel() {
                     <button type="button" className="found-pick" aria-pressed={chosen === o.id} aria-label={m.vfx.foundName(o.id, o.label, percent)} onClick={() => choose(o)} onFocus={() => show(o)} onBlur={unshow}>
                       {thumb(o)}
                       <span className="found-name">{m.vfx.match(o.id, o.label)}</span>
-                      <span className="found-score">{percent}%</span>
+                      <span className="found-score">{formats().percent(percent)}</span>
                     </button>
                     <button type="button" disabled={busy} aria-label={m.vfx.maskN(o.id)} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'select', atSec, target: { box: o.box } }))}>
                       {m.vfx.mask}

@@ -31,10 +31,12 @@ const toggle = (name) => ({ name, kind: 'toggle', default: true })
 const num = (o) => ({ name: 'amount', kind: 'number', min: 0, max: 1, default: 0, ...o })
 const choice = (o) => ({ name: 'mode', kind: 'choice', options: ['a', 'b'], default: 'a', ...o })
 
-/** The header as Rust writes it back: alpha always, ko only when present (labels always), label/step only when set. */
+/** The header as Rust writes it back: alpha always, ko and i18n only when present (labels always), label/step only when set. */
 const written = (h) => {
   const w = { title: h.title, about: h.about, settings: h.settings ?? [], alpha: h.alpha ?? false }
-  if (h.ko) w.ko = { title: h.ko.title, about: h.ko.about, labels: h.ko.labels ?? {} }
+  const one = (l) => ({ title: l.title, about: l.about, labels: l.labels ?? {} })
+  if (h.ko) w.ko = one(h.ko)
+  if (h.i18n) w.i18n = Object.fromEntries(Object.entries(h.i18n).map(([tag, l]) => [tag, one(l)]))
   return w
 }
 const flat = (s) => {
@@ -241,6 +243,32 @@ err('the last index', '<!-- ovs-effect: {"title":"G","about":"","ko":{"title":"�
 ok('127 levels of JSON', `<!-- ovs-effect: {"title":"a","about":"","x":${'['.repeat(126)}${']'.repeat(126)}} -->`, written({ title: 'a', about: '' }))
 has('128 levels of JSON', `<!-- ovs-effect: {"title":"a","about":"","x":${'['.repeat(127)}${']'.repeat(127)}} -->`, ['the effect header is not JSON (recursion limit exceeded'])
 has('deep objects', `<!-- ovs-effect: {"title":"a","about":"","x":${'{"a":'.repeat(200)}1${'}'.repeat(200)}} -->`, ['the effect header is not JSON (recursion limit exceeded'])
+
+// --- i18n: the same words for any language ------------------------------------------------------------------------
+{
+  const ja = { title: 'グロー', about: '明るい部分のまわりのやわらかい光。', labels: { strength: '強さ' } }
+  const I18N = `the effect header's i18n is an object by language: {"ja": {"title": "...", "about": "...", "labels": {...}}}`
+  const tag = (t) => `${JSON.stringify(t)} in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR`
+  const all = { ...glow, settings: glow.settings.map(flat) }
+  ok('several languages beside the Korean', over({ i18n: { ja, 'zh-Hant': { title: '光暈', about: '' }, 'pt-BR': { title: 'Brilho', about: '', labels: {} } } }), written({ ...all, i18n: { ja, 'zh-Hant': { title: '光暈', about: '' }, 'pt-BR': { title: 'Brilho', about: '' } } }))
+  ok('Korean in i18n', over({ ko: null, i18n: { ko: glow.ko } }), written({ ...all, ko: null, i18n: { ko: glow.ko } }))
+  ok('no language in i18n', over({ i18n: {} }), written({ ...all, i18n: {} }))
+  ok('i18n null is left out', over({ i18n: null }), written(all))
+  err('i18n as a list', over({ i18n: [ja] }), I18N)
+  err('i18n as text', over({ i18n: 'ja' }), I18N)
+  err('a language of i18n as text', over({ i18n: { ja: 'グロー' } }), I18N)
+  err('a language of i18n that is null', over({ i18n: { ja: null } }), I18N)
+  has('a language without an about', over({ i18n: { ja: { title: 'グロー' } } }), ['the effect header: ', 'missing field `about`'])
+  for (const bad of ['japanese', 'JA', 'j', 'zh_TW', 'ja-', '__proto__']) err(`the language tag ${bad}`, over({ i18n: JSON.parse(`{${JSON.stringify(bad)}:${JSON.stringify(ja)}}`) }), tag(bad))
+  err('an index-like language tag is named first', '<!-- ovs-effect: {"title":"G","about":"","i18n":{"zz_":{"title":"a","about":""},"7":{"title":"a","about":""},"3":{"title":"a","about":""}}} -->', tag('3'))
+  err('tags are checked before the words', over({ i18n: { ja: { title: '', about: '' }, JA: ja } }), tag('JA'))
+  err('65 languages', over({ i18n: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`x${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`, ja])) }), "the effect header's i18n lists 65 languages; at most 64")
+  err('an empty title in a language', over({ i18n: { ja: { title: ' ', about: '' } } }), "the effect header's ja title is empty")
+  err('a title of 81 characters in a language', over({ i18n: { ja: { title: 'グ'.repeat(81), about: '' } } }), "the effect header's ja title is longer than 80 characters")
+  err('an about of 401 characters in a language', over({ i18n: { ja: { title: 'グ', about: 'グ'.repeat(401) } } }), "the effect header's ja about is longer than 400 characters")
+  err('a label in a language naming no setting', over({ i18n: { 'pt-BR': { title: 'Brilho', about: '', labels: { strenght: 'Força' } } } }), 'the pt-BR label "strenght" names no setting of this effect')
+  err('the Korean is checked before i18n', over({ ko: { title: '', about: '' }, i18n: { ja: { title: '', about: '' } } }), "the effect header's Korean title is empty")
+}
 
 const names = new Set()
 for (const c of cases) {

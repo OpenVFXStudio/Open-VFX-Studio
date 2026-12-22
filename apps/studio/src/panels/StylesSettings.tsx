@@ -9,6 +9,7 @@
 // dialogs, else a path typed in place.
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { plainError } from '../errors'
 import { useStudio } from '../store'
 import {
@@ -152,7 +153,6 @@ function Needs({ s }: { s: StyleFull }) {
 function StyleView({ x, pin, projectOpen }: { x: StyleEntry; pin: StylePin | null; projectOpen: boolean }) {
   const t = useT()
   const m = t.styles
-  const lang = useStudio((s) => s.lang)
   const [version, setVersion] = useState(x.version)
   // A newer version arrives (the agent): it is the one shown.
   useEffect(() => setVersion(x.version), [x.version])
@@ -174,7 +174,7 @@ function StyleView({ x, pin, projectOpen }: { x: StyleEntry; pin: StylePin | nul
     if (now?.style) setVersions(now.style.versions)
   }, [now?.style])
   const who = (by: StyleActor) => actorName(by as never, t)
-  const when = (at?: string) => (at && !Number.isNaN(Date.parse(at)) ? new Date(at).toLocaleDateString(lang, { year: 'numeric', month: 'short', day: 'numeric' }) : '')
+  const when = (at?: string) => (at && !Number.isNaN(Date.parse(at)) ? formats().date(at) : '')
   // The newest is used from the card (Update to version N, Use in this project); here only an older version not in use.
   const inUse = !!pin && !pin.deleted && pin.id === x.id && pin.version === version
   const canUse = projectOpen && version !== x.version && !inUse

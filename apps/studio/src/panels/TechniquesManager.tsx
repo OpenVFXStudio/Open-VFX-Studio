@@ -5,6 +5,7 @@
 // their recipes.
 import { useEffect, useRef, useState } from 'react'
 import { t as words, useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { plainError } from '../errors'
 import { deleteTechnique, isTechnique, readCode, renameTechnique, useTechniques, type Technique } from '../techniques'
 import { useModels } from './GeneratePanel'
@@ -125,7 +126,7 @@ function TechniqueRow({ x, models }: { x: Technique; models: string }) {
             </span>
           )}
           <span className="settings-hint">{m.versionModels(x.version, models)}</span>
-          <span className="settings-hint">{m.versions(x.versions.join(', '))}</span>
+          <span className="settings-hint">{m.versions(formats().list(x.versions.map(String)))}</span>
           {/* The code sits with the versions it belongs to, so the row keeps two actions as the Looks rows do. */}
           <button type="button" className="tech-row-code-toggle" aria-expanded={codeOpen} aria-label={m.codeOfRow(x.name)} onClick={() => setCodeOpen((o) => !o)}>
             {codeOpen ? m.hideCode : m.showCode}
@@ -164,7 +165,7 @@ export function TechniquesManager() {
   const entries = useTechniques()
   const { models } = useModels()
   const list = entries?.filter(isTechnique) ?? null
-  const names = (x: Technique) => x.models.map((id) => models?.find((y) => y.id === id)?.name ?? id).join(', ')
+  const names = (x: Technique) => formats().list(x.models.map((id) => models?.find((y) => y.id === id)?.name ?? id))
   return (
     <fieldset className="settings-field">
       <legend>{m.manager}</legend>

@@ -421,6 +421,41 @@ async fn a_project_copy_names_its_source_only_while_its_bytes_are_the_same() {
     assert!(named(&c["builtin"], "vignette").get("copyOf").is_none());
 }
 
+/// OVS moved the Korean of its own effects out of their pages: a project with the page as it was before still has a copy
+/// of the built-in one, and using that again makes no second one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_with_other_translations_is_still_a_copy() {
+    let fx = Fx::boot().await;
+    let dir = fx.project().await;
+    fx.use_effect("builtin:vignette").await;
+    let file = dir.join("effects").join("vignette.html");
+    let ko = VIGNETTE.find(",\"ko\"").unwrap()..VIGNETTE.find("} -->").unwrap();
+    for words in [
+        "",
+        r#","i18n":{"ja":{"title":"ビネット","about":"","labels":{"amount":"量"}}}"#,
+    ] {
+        let mut page = VIGNETTE.to_string();
+        page.replace_range(ko.clone(), words);
+        std::fs::write(&file, &page).unwrap();
+        let card = project_card(&fx, "vignette").await;
+        assert_eq!(card["copyOf"], "builtin:vignette", "{words}");
+        if !words.is_empty() {
+            assert_eq!(card["i18n"]["ja"]["labels"]["amount"], "量");
+        }
+        assert_eq!(
+            fx.use_effect("builtin:vignette").await["path"],
+            "effects/vignette.html"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), page);
+        // Another setting is another effect.
+        std::fs::write(&file, page.replace("\"max\":1", "\"max\":2")).unwrap();
+        assert!(
+            project_card(&fx, "vignette").await.get("copyOf").is_none(),
+            "{words}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_user_removes_a_kept_effect_and_its_id_is_never_given_again() {
     let fx = Fx::boot().await;

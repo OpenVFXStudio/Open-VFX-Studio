@@ -10,7 +10,7 @@ import { useSpeedMedia } from '../preview/Preview'
 import { agentBusy, useStudio } from '../store'
 import '../styles/sound.css'
 import { lightInkOn } from '../timeline/draw'
-import { nameIsTag, trackTag } from '../timeline/rows'
+import { nameIsTag, trackName, trackTag } from '../timeline/rows'
 import { beatsOf, markedBeats, useBeats } from './beats'
 import { duckedBy, duckOps, switchDuck } from './ducking'
 import { useSoundClip, type SoundClip } from './inspected'
@@ -126,7 +126,7 @@ export function DuckSection() {
         <fieldset className="snd-under">
           <legend>{m.sound.duckUnder}</legend>
           {others.map((t) => (
-            <label key={t.id} className="snd-check" title={t.name}>
+            <label key={t.id} className="snd-check" title={trackName(t, m)}>
               <input
                 type="checkbox"
                 checked={on.has(t.id)}
@@ -136,7 +136,7 @@ export function DuckSection() {
               <span className={`snd-tag ${t.kind}`} aria-hidden="true" style={t.color ? { background: t.color, color: lightInkOn(t.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
                 {trackTag(sequence.tracks, sequence.tracks.indexOf(t))}
               </span>
-              <span>{nameIsTag(t) ? m.timeline.kind[t.kind] : t.name}</span>
+              <span>{nameIsTag(t) ? m.timeline.kind[t.kind] : trackName(t, m)}</span>
             </label>
           ))}
         </fieldset>

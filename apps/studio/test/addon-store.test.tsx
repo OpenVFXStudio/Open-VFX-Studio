@@ -173,7 +173,7 @@ describe('the lists', () => {
     expect(c.textContent).toContain('LoRA')
     expect(c.textContent).toContain('Non-commercial')
     expect(c.textContent).toContain('Credit required')
-    expect(c.textContent).toContain('170 MB')
+    expect(c.textContent).toContain('170\u00a0MB')
     expect(c.textContent).toContain('12,345')
     expect((within(c).getByRole('link', { name: 'Source' }) as HTMLAnchorElement).href).toBe('https://huggingface.co/o/x')
     // One that allows commercial use says nothing of it.

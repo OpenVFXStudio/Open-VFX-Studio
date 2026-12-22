@@ -276,7 +276,7 @@ there are then); a video track goes right after the last video track (first with
 }
 ```
 
-`EffectHeader` is `{title, about, settings, alpha, ko?}` with `alpha` always present, `ko` (with `labels`, `{}` when
+`EffectHeader` is `{title, about, settings, alpha, ko?, i18n?}` with `alpha` always present, `ko` and each language of `i18n` (with `labels`, `{}` when
 left out) only when given and not null, and each setting flat (`{name, label?, kind, min, max, default, step?,
 options}`, `label` and `step` only when given and not null). `error` cases pin the checks (bounds, names, GLSL words,
 kinds, Korean labels) word for word in both languages. `errorContains` cases are the ones where the Rust wording comes

@@ -1,6 +1,7 @@
 // Over the picture (outside it): the comment tools on the left, how the picture is looked at on the right.
 import { useEffect } from 'react'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { useStudio } from '../store'
 import { command, tooltip, type CommandId } from '../timeline/commands'
 import { ReviewTools } from './Overlay'
@@ -31,7 +32,7 @@ export function ViewerHead({ tools, inspector, onZoom }: { tools: boolean; inspe
   const m = useT()
   const { safe, before, zoom, full } = useViewer()
   const listed = zoom === null || (ZOOMS as readonly number[]).includes(zoom)
-  const percent = (z: number) => `${Math.round(z * 100)}%`
+  const percent = (z: number) => formats().percent(z * 100)
   return (
     <div className="viewer-head" data-testid="viewer-head">
       {tools && <ReviewTools />}

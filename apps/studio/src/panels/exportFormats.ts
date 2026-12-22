@@ -1,6 +1,8 @@
 // What a video can be exported as and for (pro editor stage 6; the core's twin: crates/ovs-render compose/formats.rs and
 // presets.rs): each format's file ending and choices, the places with a set shape, and what can be said of the size of
 // the file before it is made.
+import { formats } from '../i18n/format'
+
 export type Format = 'h264' | 'h265' | 'prores' | 'gif' | 'wav' | 'm4a'
 export type Quality = 'standard' | 'high' | 'small'
 export const FORMATS: Format[] = ['h264', 'h265', 'prores', 'gif', 'wav', 'm4a']
@@ -45,7 +47,7 @@ export function sizeOf(o: { format: Format; quality: Quality; alpha: boolean; wi
 
 /** `850 KB`, `34 MB`, `1.2 GB`: two figures say as much as is known. */
 export function roughBytes(n: number): string {
-  const [v, unit] = n >= 1e9 ? [n / 1e9, 'GB'] : n >= 1e6 ? [n / 1e6, 'MB'] : [n / 1e3, 'KB']
-  const p = Math.max(1, Number(v.toPrecision(2)))
-  return `${p} ${unit}`
+  const f = formats()
+  const [v, said] = n >= 1e9 ? [n / 1e9, f.gb] : n >= 1e6 ? [n / 1e6, f.mb] : [n / 1e3, f.kb]
+  return said(Math.max(1, Number(v.toPrecision(2))))
 }

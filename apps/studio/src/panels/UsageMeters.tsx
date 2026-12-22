@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 
 type Usage = {
   cpu: { percent: number }
@@ -59,7 +60,7 @@ function Meter({ label, value, title }: { label: string; value: number; title: s
         <span style={{ width: `${v}%` }} />
       </span>
       <span className="usage-num" aria-hidden="true">
-        {v}%
+        {formats().percent(v)}
       </span>
     </span>
   )

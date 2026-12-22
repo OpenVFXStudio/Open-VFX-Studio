@@ -78,8 +78,8 @@ fn card(entry: &Path) -> Option<Value> {
     for k in ["title", "about", "durationSec", "props"] {
         out.insert(k.into(), meta.get(k).cloned().unwrap_or(Value::Null));
     }
-    // A template of the text library: the props a person changes as controls (`fields`), and its Korean words.
-    for k in ["library", "fields", "ko"] {
+    // A template of the text library: the props a person changes as controls (`fields`), and its words by language.
+    for k in ["library", "fields", "ko", "i18n"] {
         if let Some(v) = meta.get(k) {
             out.insert(k.into(), v.clone());
         }

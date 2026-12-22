@@ -491,27 +491,73 @@ async fn run(listener: TcpListener, flow: Arc<Flow>) -> Outcome {
     outcome
 }
 
+/// What that page says, a file for each language OVS has. A further one: its file and its line here (the studio's list is
+/// apps/studio/src/i18n/prefs.ts; `every_language_of_the_studio_has_the_page` compares the two).
+const PAGE_WORDS: [(&str, &str); 9] = [
+    ("en", include_str!("../../assets/signed-in/en.json")),
+    ("ko", include_str!("../../assets/signed-in/ko.json")),
+    ("ja", include_str!("../../assets/signed-in/ja.json")),
+    (
+        "zh-Hans",
+        include_str!("../../assets/signed-in/zh-Hans.json"),
+    ),
+    (
+        "zh-Hant",
+        include_str!("../../assets/signed-in/zh-Hant.json"),
+    ),
+    ("es", include_str!("../../assets/signed-in/es.json")),
+    ("pt-BR", include_str!("../../assets/signed-in/pt-BR.json")),
+    ("fr", include_str!("../../assets/signed-in/fr.json")),
+    ("de", include_str!("../../assets/signed-in/de.json")),
+];
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageWords {
+    done: Said,
+    failed: Said,
+    refused: Said,
+    taken: Said,
+    not_found: Said,
+    /// Beside Hugging Face's logo.
+    with: String,
+}
+#[derive(serde::Deserialize)]
+struct Said {
+    title: String,
+    line: String,
+}
+
 /// The language of the page the browser shows after Hugging Face: the studio's, sent with the sign-in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PageLang {
-    #[default]
-    En,
-    Ko,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageLang {
+    tag: &'static str,
+    words: &'static str,
+}
+
+impl Default for PageLang {
+    fn default() -> Self {
+        Self::all()[0]
+    }
 }
 
 impl PageLang {
-    /// `ko` is Korean; anything else (or nothing) is English.
-    pub fn from_tag(tag: Option<&str>) -> Self {
-        match tag {
-            Some("ko") => PageLang::Ko,
-            _ => PageLang::En,
-        }
+    /// Every language there is, English first.
+    pub fn all() -> [Self; PAGE_WORDS.len()] {
+        PAGE_WORDS.map(|(tag, words)| PageLang { tag, words })
     }
-    fn tag(self) -> &'static str {
-        match self {
-            PageLang::En => "en",
-            PageLang::Ko => "ko",
-        }
+    /// The studio's name of a language (`ko`); English for one there is no page in, and for none.
+    pub fn from_tag(tag: Option<&str>) -> Self {
+        Self::all()
+            .into_iter()
+            .find(|l| Some(l.tag) == tag)
+            .unwrap_or_default()
+    }
+    pub fn tag(self) -> &'static str {
+        self.tag
+    }
+    fn words(self) -> PageWords {
+        serde_json::from_str(self.words).expect("each file is read by a test")
     }
 }
 
@@ -531,43 +577,14 @@ pub enum CallbackPage {
 }
 
 impl CallbackPage {
-    /// The title and the one line, in `lang`. Fixed words only: nothing from the request is echoed.
-    fn words(self, lang: PageLang) -> (&'static str, &'static str) {
-        use CallbackPage::*;
-        match (self, lang) {
-            (Done, PageLang::En) => (
-                "Connected to Hugging Face",
-                "Return to Open VFX Studio — you can close this tab.",
-            ),
-            (Done, PageLang::Ko) => (
-                "허깅페이스에 연결됐어요",
-                "Open VFX Studio로 돌아가세요. 이 탭은 닫아도 돼요.",
-            ),
-            (Failed, PageLang::En) => (
-                "Signing in did not finish",
-                "Return to Open VFX Studio to see why and try again.",
-            ),
-            (Failed, PageLang::Ko) => (
-                "로그인을 마치지 못했어요",
-                "Open VFX Studio로 돌아가서 이유를 확인하고 다시 해 보세요.",
-            ),
-            (Refused, PageLang::En) => (
-                "This sign-in does not match",
-                "Return to Open VFX Studio and sign in again.",
-            ),
-            (Refused, PageLang::Ko) => (
-                "기다리던 로그인이 아니에요",
-                "Open VFX Studio로 돌아가서 다시 로그인해 주세요.",
-            ),
-            (Taken, PageLang::En) => (
-                "This sign-in was already used",
-                "Return to Open VFX Studio.",
-            ),
-            (Taken, PageLang::Ko) => ("이미 사용된 로그인이에요", "Open VFX Studio로 돌아가세요."),
-            (NotFound, PageLang::En) => ("Page not found", "Return to Open VFX Studio."),
-            (NotFound, PageLang::Ko) => {
-                ("페이지를 찾을 수 없어요", "Open VFX Studio로 돌아가세요.")
-            }
+    /// The title and the one line. Fixed words only: nothing from the request is echoed.
+    fn said(self, w: &PageWords) -> &Said {
+        match self {
+            CallbackPage::Done => &w.done,
+            CallbackPage::Failed => &w.failed,
+            CallbackPage::Refused => &w.refused,
+            CallbackPage::Taken => &w.taken,
+            CallbackPage::NotFound => &w.not_found,
         }
     }
 }
@@ -609,6 +626,9 @@ body{margin:0;min-height:100%;display:grid;place-items:center;padding:24px;\
 font:14px/1.5 'Segoe UI Variable Text','Segoe UI',-apple-system,BlinkMacSystemFont,'Malgun Gothic','Apple SD Gothic Neo',system-ui,sans-serif;\
 color:#ececea;background:#0b0c0d}\
 :lang(ko){word-break:keep-all}\
+:lang(ja){font-family:'Segoe UI Variable Text','Segoe UI','Yu Gothic UI','Hiragino Sans','Noto Sans CJK JP',sans-serif;word-break:auto-phrase}\
+:lang(zh-Hans){font-family:'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI','PingFang SC','Noto Sans CJK SC',sans-serif}\
+:lang(zh-Hant){font-family:'Segoe UI Variable Text','Segoe UI','Microsoft JhengHei UI','PingFang TC','Noto Sans CJK TC',sans-serif}\
 main{width:100%;max-width:380px;padding:32px 28px 26px;text-align:center;border-radius:8px;\
 background:#212427;border:1px solid #3a3f43}\
 .mark{display:block;width:56px;height:56px;margin:0 auto}\
@@ -635,17 +655,15 @@ footer{border-top-color:#c4cacd}}";
 
 /// The page's HTML: the app mark, a status mark, a title and one line; on `Done` a footer with Hugging Face's logo.
 pub fn callback_html(kind: CallbackPage, lang: PageLang) -> String {
-    let (title, line) = kind.words(lang);
+    let words = lang.words();
+    let Said { title, line } = kind.said(&words);
     let state = if kind == CallbackPage::Done {
         "<div class=\"state ok\"><svg viewBox=\"0 0 24 24\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg></div>"
     } else {
         "<div class=\"state warn\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 6v7.5\"/><path d=\"M12 18v.01\"/></svg></div>"
     };
     let footer = if kind == CallbackPage::Done {
-        let with = match lang {
-            PageLang::En => "Signed in with Hugging Face",
-            PageLang::Ko => "허깅페이스로 로그인했어요",
-        };
+        let with = &words.with;
         format!(
             "<footer><img src=\"data:image/svg+xml;base64,{}\" alt=\"\" width=\"22\" height=\"22\"><span>{with}</span></footer>",
             base64(HF_LOGO_SVG)

@@ -3,7 +3,8 @@
 // clip before the cut and the one after it each go through it while the transition plays.
 import { isCutKind } from '@ovs/project/cuts'
 import { api } from '../api'
-import { cardTitle, refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
+import { effectWords } from '../cardWords'
+import { refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
 import { t } from '../i18n'
 import { HUMAN, useStudio } from '../store'
 
@@ -40,7 +41,7 @@ export function useCutPages(): { pages: EffectCard[]; page(kind: string): Effect
     page,
     title: (kind) => {
       const c = page(kind)
-      return c && !c.error ? cardTitle(c, lang) : cutName(kind)
+      return c && !c.error ? effectWords(c, lang).title : cutName(kind)
     },
   }
 }

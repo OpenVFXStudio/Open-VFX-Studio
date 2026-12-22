@@ -1,0 +1,8 @@
+{
+  "done": { "title": "Connecté à Hugging Face", "line": "Retournez dans Open VFX Studio. Vous pouvez fermer cet onglet." },
+  "failed": { "title": "La connexion n’a pas abouti", "line": "Retournez dans Open VFX Studio pour voir pourquoi et réessayer." },
+  "refused": { "title": "Cette connexion n’est pas celle attendue", "line": "Retournez dans Open VFX Studio et connectez-vous à nouveau." },
+  "taken": { "title": "Cette connexion a déjà été utilisée", "line": "Retournez dans Open VFX Studio." },
+  "notFound": { "title": "Page introuvable", "line": "Retournez dans Open VFX Studio." },
+  "with": "Connexion avec Hugging Face réussie"
+}
