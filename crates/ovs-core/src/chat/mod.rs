@@ -1,10 +1,9 @@
-//! The in-app agent chat (spec §5.4): the core runs the user's own agent over ACP in the open project and keeps the
+//! The in-app agent chat (spec §5.4): the core runs the user's own agent in the open project and keeps the
 //! conversation — its state, a transcript, a prompt queue and the open permission requests — for the studio, which
 //! sees every change as a `chat` event. One session at a time; opening another project ends it.
 //!
-//! [`ChatHub`] owns the state; [`acp`] runs one agent process and its ACP session and reports into the hub. Every
+//! [`ChatHub`] owns the state; [`crate::agent_link::session`] runs the agent and reports into the hub. Every
 //! report carries the session's generation, so a late message from an ended session changes nothing.
-pub mod acp;
 pub mod conversations;
 pub mod routes;
 
@@ -16,12 +15,11 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::acp_launch::AcpRuntime;
-use crate::agent_install::InstallDeps;
+use crate::agent_link::program::{Maker, Programs, Reason};
+use crate::agent_link::{Event, ToolStep, session};
 use crate::errors::{ApiError, ApiResult};
 use crate::events::CoreEvent;
 use crate::mcp_launch::McpLaunchOpts;
@@ -52,7 +50,7 @@ pub enum ChatState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AuthKind {
-    /// ACP `authenticate`: the agent does it (e.g. opens the browser).
+    /// The agent does it (e.g. opens the browser).
     Agent,
     /// The agent's own login command (`_meta["terminal-auth"]`), which the core runs.
     Terminal { command: String, args: Vec<String> },
@@ -77,8 +75,23 @@ pub struct ChatStatus {
     pub agent: Option<String>,
     pub auth_methods: Vec<AuthMethodInfo>,
     pub error: Option<String>,
+    /// With an error the person can mend: the agent's program is missing, refused or too old.
+    pub problem: Option<AgentProblem>,
     /// Prompts waiting for the agent.
     pub queued: usize,
+}
+
+/// What is wrong with the agent's program, for the window to offer the way out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentProblem {
+    /// `missing`, `refused` or `tooOld`.
+    pub kind: &'static str,
+    /// Why it was refused.
+    pub reason: Option<Reason>,
+    pub agent: Maker,
+    /// The maker's own page on installing it.
+    pub install_url: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +111,7 @@ pub enum EntryRole {
 #[serde(rename_all = "camelCase")]
 pub struct ToolInfo {
     pub title: String,
-    /// The tool's own name when the agent says it (Claude Code: `_meta.claudeCode.toolName`). `Agent` / `Task` is
+    /// The tool's own name when the agent says it. `Agent` / `Task` is
     /// a subagent: the studio shows it as a card holding its steps.
     pub name: Option<String>,
     pub kind: Option<String>,
@@ -132,7 +145,7 @@ pub struct ChatEntry {
     pub text: String,
     pub tool: Option<ToolInfo>,
     pub permission: Option<PermissionInfo>,
-    /// For a step a subagent took: the entry of that subagent's tool call (its `parentToolUseId`).
+    /// For a step a subagent took: the entry of that subagent's tool call.
     pub parent: Option<String>,
     pub at: String,
 }
@@ -158,8 +171,10 @@ pub struct ChatDeps {
     pub home: PathBuf,
     pub spawner: Arc<dyn Spawner>,
     pub secrets: Arc<dyn Secrets>,
-    pub runtime: AcpRuntime,
-    pub install: InstallDeps,
+    /// Finds Claude Code and Codex.
+    pub programs: Arc<dyn Programs>,
+    /// The Node the scene packages use when one is set (`OVS_NODE`, or a test's); else OVS manages its own.
+    pub node: Option<PathBuf>,
     /// Which `ovs` the agent's MCP server runs (default: this binary).
     pub mcp: McpLaunchOpts,
 }
@@ -195,10 +210,8 @@ struct Inner {
     /// The open welcome-screen conversation got a message in this run: only such a one is handed to a project that
     /// opens (one the welcome screen merely reopened stays on its list).
     live: bool,
-    /// The agent's session of that chat, resumed (`session/load`) when the agent can.
+    /// The agent's session of that chat, resumed when the agent can.
     resume: Option<String>,
-    /// While a session loads, the agent replays the old conversation: those updates are already shown.
-    replaying: bool,
     status: ChatStatus,
     entries: Vec<ChatEntry>,
     queue: VecDeque<Queued>,
@@ -289,9 +302,9 @@ fn now() -> String {
 }
 
 impl ChatHub {
-    /// The Node the in-app agent runs on when one is set (`OVS_NODE`, or a test's); else OVS manages its own.
-    pub fn node(&self) -> Option<std::path::PathBuf> {
-        self.deps.runtime.node.clone()
+    /// The Node the scene packages use when one is set ([`ChatDeps::node`]).
+    pub fn node(&self) -> Option<PathBuf> {
+        self.deps.node.clone()
     }
 
     /// The hub, and a watcher that ends the session when another project is opened.
@@ -311,6 +324,7 @@ impl ChatHub {
                     agent: None,
                     auth_methods: Vec::new(),
                     error: None,
+                    problem: None,
                     queued: 0,
                 },
                 entries: Vec::new(),
@@ -322,7 +336,6 @@ impl ChatHub {
                 carry: false,
                 live: false,
                 resume: None,
-                replaying: false,
                 queue: VecDeque::new(),
                 session: None,
                 turn: None,
@@ -766,6 +779,7 @@ impl ChatHub {
         g.status.queued = g.queue.len();
         if state != ChatState::Error {
             g.status.error = None;
+            g.status.problem = None;
         }
         if state != ChatState::NeedsSignIn {
             g.status.auth_methods.clear();
@@ -924,7 +938,7 @@ impl ChatHub {
         };
         match start {
             Some((generation, rx, kill)) => {
-                tokio::spawn(acp::run(self.clone(), generation, dir, rx, kill));
+                tokio::spawn(session::run(self.clone(), generation, dir, rx, kill));
             }
             None => self.wake.notify_one(),
         }
@@ -980,7 +994,7 @@ impl ChatHub {
         }
     }
 
-    /// Stops the running turn: open permission requests are answered `cancelled`, the agent gets `session/cancel`.
+    /// Stops the running turn: open permission requests are answered with a no, the agent is told to stop.
     pub async fn cancel(&self) {
         let mut g = self.lock();
         self.cancel_perms(&mut g);
@@ -1295,14 +1309,6 @@ impl ChatHub {
         }
     }
 
-    /// While on, updates are the replay of a loading session (already in the transcript): ignored.
-    pub(crate) fn set_replaying(&self, generation: u64, on: bool) {
-        let mut g = self.lock();
-        if let Some(g) = self.current(&mut g, generation) {
-            g.replaying = on;
-        }
-    }
-
     // --- reports from the session (ignored when `generation` is not the current session's) ---------------------------
 
     fn current<'a>(&self, g: &'a mut Inner, generation: u64) -> Option<&'a mut Inner> {
@@ -1342,14 +1348,18 @@ impl ChatHub {
             g.status.state = ChatState::NeedsSignIn;
             g.status.auth_methods = methods;
             g.status.error = error;
+            g.status.problem = None;
             g.status.queued = g.queue.len();
             self.emit_status(g);
         }
     }
 
+    /// The agent takes messages. With one waiting the chat goes straight to work: it is not said to be ready in between.
     pub(crate) fn ready(&self, generation: u64) {
         let mut g = self.lock();
-        if let Some(g) = self.current(&mut g, generation) {
+        if let Some(g) = self.current(&mut g, generation)
+            && g.queue.is_empty()
+        {
             self.set_state(g, ChatState::Ready);
         }
     }
@@ -1358,7 +1368,13 @@ impl ChatHub {
     pub(crate) fn take_prompt(&self, generation: u64) -> Option<Queued> {
         let mut g = self.lock();
         let g = self.current(&mut g, generation)?;
-        let q = g.queue.pop_front()?;
+        let Some(q) = g.queue.pop_front() else {
+            // The waiting message was taken back meanwhile.
+            if matches!(g.status.state, ChatState::Starting | ChatState::NeedsSignIn) {
+                self.set_state(g, ChatState::Ready);
+            }
+            return None;
+        };
         self.push_entry(g, EntryRole::User, q.shown.clone());
         g.turn = Some(q.clone());
         g.open_text = None;
@@ -1463,7 +1479,13 @@ impl ChatHub {
     }
 
     /// The session ended on its own (the agent exited, or failed to start or sign in).
-    pub(crate) fn session_failed(&self, generation: u64, error: String) {
+    /// `problem`: what is wrong with its program, when that is why.
+    pub(crate) fn session_failed(
+        &self,
+        generation: u64,
+        error: String,
+        problem: Option<AgentProblem>,
+    ) {
         let mut g = self.lock();
         if let Some(g) = self.current(&mut g, generation) {
             g.session = None;
@@ -1476,115 +1498,105 @@ impl ChatHub {
             g.open_text = None;
             g.status.state = ChatState::Error;
             g.status.error = Some(error);
+            g.status.problem = problem;
             g.status.auth_methods.clear();
             self.emit_status(g);
         }
     }
 
-    /// One `session/update` from the agent (its JSON `update` object).
-    pub(crate) fn on_update(&self, generation: u64, u: &Value) {
+    /// Text, a thought or a step from the agent; other events are not for the transcript.
+    pub(crate) fn on_event(&self, generation: u64, event: Event) {
         let mut g = self.lock();
         let Some(g) = self.current(&mut g, generation) else {
             return;
         };
-        if g.replaying {
-            return;
+        let (role, text) = match event {
+            Event::Text(t) => (EntryRole::Agent, t),
+            Event::Thought(t) => (EntryRole::Thought, t),
+            Event::Tool(step) => return self.on_step(g, generation, step),
+            _ => return,
+        };
+        match g.open_text.clone() {
+            Some((r, id)) if r == role => {
+                self.update_entry(g, &id, |e| e.text.push_str(&text));
+                self.touch(g);
+            }
+            _ => {
+                let text = text.trim_start_matches('\n').to_string();
+                let id = self.push_entry(g, role, text);
+                g.open_text = Some((role, id));
+            }
         }
-        let text_of = |u: &Value| u["content"]["text"].as_str().map(str::to_string);
-        match u["sessionUpdate"].as_str().unwrap_or("") {
-            kind @ ("agent_message_chunk" | "agent_thought_chunk") => {
-                let Some(t) = text_of(u) else { return };
-                let role = if kind == "agent_message_chunk" {
-                    EntryRole::Agent
-                } else {
-                    EntryRole::Thought
-                };
-                match g.open_text.clone() {
-                    Some((r, id)) if r == role => {
-                        self.update_entry(g, &id, |e| e.text.push_str(&t));
-                        self.touch(g);
+    }
+
+    fn on_step(&self, g: &mut Inner, generation: u64, step: ToolStep) {
+        g.open_text = None;
+        let id = format!("g{generation}-tool-{}", step.id);
+        let ToolStep {
+            title,
+            name,
+            kind,
+            status,
+            ..
+        } = step;
+        let parent = step.parent.map(|p| format!("g{generation}-tool-{p}"));
+        if let Some(was) = g.entries.iter().find(|e| e.id == id) {
+            // A step that starts, finishes or fails is written at once; other changes as streamed text.
+            let moved = status.is_some() && was.tool.as_ref().map(|t| &t.status) != status.as_ref();
+            self.update_entry(g, &id, |e| {
+                if let Some(tool) = &mut e.tool {
+                    if let Some(t) = title {
+                        tool.title = t;
                     }
-                    _ => {
-                        let id = self.push_entry(g, role, t);
-                        g.open_text = Some((role, id));
+                    if let Some(s) = status {
+                        tool.status = s;
+                    }
+                    if kind.is_some() {
+                        tool.kind = kind;
+                    }
+                    if name.is_some() {
+                        tool.name = name;
                     }
                 }
-            }
-            "tool_call" | "tool_call_update" => {
-                let Some(call) = u["toolCallId"].as_str() else {
-                    return;
-                };
-                g.open_text = None;
-                let id = format!("g{generation}-tool-{call}");
-                let title = u["title"].as_str().map(str::to_string);
-                let status = u["status"].as_str().map(str::to_string);
-                let kind = u["kind"].as_str().map(str::to_string);
-                let claude = &u["_meta"]["claudeCode"];
-                let name = claude["toolName"].as_str().map(str::to_string);
-                let parent = claude["parentToolUseId"]
-                    .as_str()
-                    .map(|p| format!("g{generation}-tool-{p}"));
-                if let Some(was) = g.entries.iter().find(|e| e.id == id) {
-                    // A step that starts, finishes or fails is written at once; other changes as streamed text.
-                    let moved =
-                        status.is_some() && was.tool.as_ref().map(|t| &t.status) != status.as_ref();
-                    self.update_entry(g, &id, |e| {
-                        if let Some(tool) = &mut e.tool {
-                            if let Some(t) = title {
-                                tool.title = t;
-                            }
-                            if let Some(s) = status {
-                                tool.status = s;
-                            }
-                            if kind.is_some() {
-                                tool.kind = kind;
-                            }
-                            if name.is_some() {
-                                tool.name = name;
-                            }
-                        }
-                        // A later update can lose the parent; one it names is kept.
-                        if parent.is_some() {
-                            e.parent = parent;
-                        }
-                    });
-                    if moved {
-                        self.autosave(g);
-                    } else {
-                        self.touch(g);
-                    }
-                } else {
-                    let e = ChatEntry {
-                        id,
-                        role: EntryRole::Tool,
-                        text: String::new(),
-                        tool: Some(ToolInfo {
-                            title: title.unwrap_or_else(|| "Tool".into()),
-                            name,
-                            kind,
-                            status: status.unwrap_or_else(|| "pending".into()),
-                        }),
-                        permission: None,
-                        parent,
-                        at: now(),
-                    };
-                    self.emit_entry(&e);
-                    g.entries.push(e);
-                    self.autosave(g);
+                // A later update can lose the parent; one it names is kept.
+                if parent.is_some() {
+                    e.parent = parent;
                 }
+            });
+            if moved {
+                self.autosave(g);
+            } else {
+                self.touch(g);
             }
-            _ => {}
+        } else {
+            let e = ChatEntry {
+                id,
+                role: EntryRole::Tool,
+                text: String::new(),
+                tool: Some(ToolInfo {
+                    title: title.unwrap_or_else(|| "Tool".into()),
+                    name,
+                    kind,
+                    status: status.unwrap_or_else(|| "pending".into()),
+                }),
+                permission: None,
+                parent,
+                at: now(),
+            };
+            self.emit_entry(&e);
+            g.entries.push(e);
+            self.autosave(g);
         }
     }
 
     /// A permission request the user must answer: adds its entry; the answer (or `None` = cancelled) arrives on the
-    /// returned receiver. `None` when `generation` is not the current session.
+    /// returned receiver, with the request's id. `None` when `generation` is not the current session.
     pub(crate) fn ask_permission(
         &self,
         generation: u64,
         title: String,
         options: Vec<PermOption>,
-    ) -> Option<oneshot::Receiver<Option<String>>> {
+    ) -> Option<(String, oneshot::Receiver<Option<String>>)> {
         let mut g = self.lock();
         let g = self.current(&mut g, generation)?;
         g.next_id += 1;
@@ -1599,7 +1611,7 @@ impl ChatHub {
             text: String::new(),
             tool: None,
             permission: Some(PermissionInfo {
-                request_id,
+                request_id: request_id.clone(),
                 title,
                 options,
                 outcome: None,
@@ -1610,7 +1622,18 @@ impl ChatHub {
         self.emit_entry(&e);
         g.entries.push(e);
         self.autosave(g);
-        Some(rx)
+        Some((request_id, rx))
+    }
+
+    /// The agent no longer waits for an answer: the request closes unanswered.
+    pub(crate) fn withdraw_permission(&self, generation: u64, request_id: &str) {
+        let mut g = self.lock();
+        if let Some(g) = self.current(&mut g, generation)
+            && g.perms.remove(request_id).is_some()
+        {
+            self.set_perm_outcome(g, request_id, "cancelled");
+            self.touch(g);
+        }
     }
 
     pub(crate) fn wake(&self) -> &Notify {

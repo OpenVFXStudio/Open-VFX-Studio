@@ -7,8 +7,8 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod accounts;
-pub mod acp_launch;
 pub mod agent_install;
+pub mod agent_link;
 pub mod agent_work;
 pub mod agents;
 pub mod audio_info;

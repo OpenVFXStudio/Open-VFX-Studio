@@ -1,7 +1,6 @@
-//! First use of an in-app agent. The ACP adapters are not shipped with the app (the Claude one is built on the Claude
-//! Agent SDK, which is under Anthropic's own terms), so the core installs the chosen one on the user's machine, as Zed
-//! does: it gets its own pinned Node.js (the official release archive from nodejs.org, checked against a SHA-256 pinned
-//! here) into `<OVS home>/runtime`, then runs that Node's npm to install the adapter into `<OVS home>/agents`.
+//! Checked downloads into the OVS home, and OVS's own pinned Node.js (the official release archive from nodejs.org,
+//! checked against a SHA-256 pinned here) in `<OVS home>/runtime`, for the packages of motion scenes. The agents need
+//! none of it: they are the person's own programs ([`crate::agent_link`]).
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,21 +8,13 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
-use crate::acp_launch::{AcpRuntime, adapter_entry, adapter_package};
 use crate::errors::{ApiError, ApiResult};
-use crate::process::{Ended, SpawnSpec, Spawner, Stream, run_to_end, spawn_with};
+use crate::process::Spawner;
 use crate::settings::AgentChoice;
 
-/// The Node.js release the agents run on (LTS).
+/// The Node.js release (LTS).
 pub const NODE_VERSION: &str = "26.14.0";
-
-/// The adapter versions installed (tested with this build).
-pub const ADAPTER_VERSIONS: [(&str, &str); 2] = [
-    (crate::acp_launch::CLAUDE_ADAPTER, "0.115.0"),
-    (crate::acp_launch::CODEX_ADAPTER, "2.13.0"),
-];
 
 /// SHA-256 of the `node-v{NODE_VERSION}-*` archives (from nodejs.org's SHASUMS256.txt).
 const NODE_SHA256: [(&str, &str); 6] = [
@@ -518,7 +509,7 @@ pub(crate) async fn unpack_as(
 }
 
 /// The managed Node in `<home>/runtime`, downloaded and unpacked when missing. Returns its executable.
-pub(crate) async fn ensure_node(
+pub async fn ensure_node(
     home: &Path,
     deps: &InstallDeps,
     log: &(dyn Fn(String) + Sync),
@@ -530,7 +521,7 @@ pub(crate) async fn ensure_node(
                 StatusCode::CONFLICT,
                 "AgentUnavailable",
                 format!(
-                    "The in-app agent isn't available on {} {}.",
+                    "Scene packages can't be installed on {} {}.",
                     std::env::consts::OS,
                     std::env::consts::ARCH
                 ),
@@ -544,7 +535,7 @@ pub(crate) async fn ensure_node(
         return Ok(node);
     }
     let url = format!("https://nodejs.org/dist/v{NODE_VERSION}/{}", dist.archive);
-    log(format!("Downloading Node.js {NODE_VERSION} for the agent…"));
+    log(format!("Downloading Node.js {NODE_VERSION}…"));
     let bytes = download_verified(deps, &url, &dist.sha256).await?;
     log(format!("Unpacking Node.js {NODE_VERSION}…"));
     unpack_as(&runtime, &dist.archive, bytes, &dist.dir, &dist.dir)
@@ -557,78 +548,4 @@ pub(crate) async fn ensure_node(
         )));
     }
     Ok(node)
-}
-
-/// Makes `agent` ready to start: its Node (from `rt.node`, else the managed one) and its adapter. Installs only what
-/// is missing; returns the runtime with `node` set. Custom and external agents need nothing.
-pub async fn ensure_agent(
-    agent: AgentChoice,
-    rt: &AcpRuntime,
-    home: &Path,
-    deps: &InstallDeps,
-    log: &(dyn Fn(String) + Sync),
-) -> ApiResult<AcpRuntime> {
-    let Some(package) = adapter_package(agent) else {
-        return Ok(rt.clone());
-    };
-    let node = match &rt.node {
-        Some(n) => n.clone(),
-        None => ensure_node(home, deps, log).await?,
-    };
-    let ready = AcpRuntime {
-        node: Some(node.clone()),
-        agents_dir: rt.agents_dir.clone(),
-    };
-    if adapter_entry(&rt.agents_dir, package).is_file() {
-        return Ok(ready);
-    }
-    let version = ADAPTER_VERSIONS
-        .iter()
-        .find(|(p, _)| *p == package)
-        .map(|(_, v)| *v)
-        .ok_or_else(|| ApiError::internal(format!("no pinned version for {package}")))?;
-    let label = agent_label(agent);
-    log(format!("Installing {label} ({package}@{version})…"));
-    tokio::fs::create_dir_all(&rt.agents_dir)
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    let spec = SpawnSpec::new(node.into_os_string()).args([
-        npm_cli_for(&ready.node.clone().unwrap_or_default()).into_os_string(),
-        "install".into(),
-        "--prefix".into(),
-        rt.agents_dir.clone().into_os_string(),
-        "--no-audit".into(),
-        "--no-fund".into(),
-        "--omit=dev".into(),
-        format!("{package}@{version}").into(),
-    ]);
-    let failed =
-        |m: String| bad_gateway("InstallFailed", format!("Could not install {label}: {m}"));
-    let sp = spawn_with(deps.spawner.clone(), spec)
-        .await
-        .map_err(|e| failed(e.to_string()))?;
-    let mut last_err = String::new();
-    let ended = run_to_end(sp, &CancellationToken::new(), |kind, line| {
-        if kind == Stream::Stderr && !line.trim().is_empty() {
-            last_err = line.trim().to_string();
-        }
-    })
-    .await
-    .map_err(|e| failed(e.to_string()))?;
-    match ended {
-        Ended::Exited(Some(0)) if adapter_entry(&rt.agents_dir, package).is_file() => {
-            log(format!("{label} is installed."));
-            Ok(ready)
-        }
-        Ended::Exited(Some(0)) => Err(failed("npm finished but the adapter is missing".into())),
-        Ended::Exited(code) => Err(failed(if last_err.is_empty() {
-            format!(
-                "npm exited with code {}",
-                code.map_or("none".into(), |c| c.to_string())
-            )
-        } else {
-            last_err
-        })),
-        Ended::Cancelled => Err(failed("cancelled".into())),
-    }
 }

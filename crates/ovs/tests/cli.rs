@@ -883,10 +883,10 @@ fn scopeguard(pid: u32) -> KillOnDrop {
     KillOnDrop(pid)
 }
 
-/// Review Focus 3 through the binary: `ovs connect claude --yes` with a fake `claude.cmd` in a folder with a space on
-/// PATH and a user home with a space; the recorded argv is exactly what connect.ts built.
+/// `ovs connect claude --yes` with a `claude.cmd` on PATH that is not Anthropic's, in a folder with a space: it is not run.
+/// OVS writes itself into Claude Code's own config in the user's home (with a space) instead.
 #[tokio::test(flavor = "multi_thread")]
-async fn connect_claude_through_the_binary_with_a_fake_claude_cmd_in_a_dir_with_a_space() {
+async fn connect_claude_never_runs_a_claude_that_is_not_anthropics() {
     // ASCII only: cmd.exe reads a .cmd file in the OEM code page, so a Korean log path inside it would be mangled.
     let root = Tmp(std::env::temp_dir().join(format!(
         "ovs connect {}-{:08x}",
@@ -939,22 +939,13 @@ async fn connect_claude_through_the_binary_with_a_fake_claude_cmd_in_a_dir_with_
         },
     )
     .await;
-    let argv: Vec<String> = serde_json::from_str(&std::fs::read_to_string(&log).unwrap()).unwrap();
-    println!("recorded argv: {argv:?}");
+    assert!(!log.exists(), "the fake was run");
     let exe = std::path::absolute(OVS).unwrap();
-    assert_eq!(
-        argv,
-        [
-            "mcp",
-            "add",
-            "--scope",
-            "user",
-            "ovs",
-            "--",
-            exe.to_str().unwrap(),
-            "mcp"
-        ]
-    );
+    let config: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(user.join(".claude.json")).unwrap()).unwrap();
+    let server = &config["mcpServers"]["ovs"];
+    assert_eq!(server["command"], exe.to_str().unwrap());
+    assert_eq!(server["args"], serde_json::json!(["mcp"]));
     let skill = user
         .join(".claude")
         .join("skills")
@@ -962,8 +953,7 @@ async fn connect_claude_through_the_binary_with_a_fake_claude_cmd_in_a_dir_with_
         .join("SKILL.md");
     assert!(skill.is_file());
     assert!(
-        r.out
-            .contains("This will:\n  run: claude mcp add --scope user ovs -- "),
+        r.out.contains("(no claude CLI found that OVS can check)"),
         "{}",
         r.out
     );

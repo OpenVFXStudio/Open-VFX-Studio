@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 //! Test harness: a started core on port 0 with a temp OVS home, and a raw HTTP/1.1 client (exact paths and Host
 //! headers: no URL normalization, so `/%61pi/...` and `/media/asset/..` reach the server as written).
-pub mod fake_acp;
+pub mod fake_agent;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -237,8 +237,10 @@ pub struct Boot {
     pub spawner: Option<std::sync::Arc<dyn ovs_core::Spawner>>,
     /// Prefix of the temp OVS home folder (default `ovs-home-`).
     pub home_prefix: Option<&'static str>,
-    /// Where the in-app agent's Node and adapters are (default: `<temp home>/agents`, nothing installed).
-    pub agent_runtime: Option<ovs_core::acp_launch::AcpRuntime>,
+    /// Finds Claude Code and Codex (default: none installed; tests never look at this computer's own).
+    pub programs: Option<std::sync::Arc<dyn ovs_core::agent_link::program::Programs>>,
+    /// The Node the scene packages use.
+    pub node: Option<PathBuf>,
     /// The agents' keys (default: in memory; tests never touch the real keychain).
     pub secrets: Option<std::sync::Arc<dyn ovs_core::secrets::Secrets>>,
     /// An existing OVS home (a "next launch" on the same home); default a new temp one.
@@ -272,7 +274,11 @@ impl Core {
             scene_runtime: b.scene_runtime.unwrap_or_else(resolve_scene_runtime),
             ovs_home: Some(home.path().to_path_buf()),
             spawner: b.spawner,
-            agent_runtime: b.agent_runtime,
+            programs: Some(
+                b.programs
+                    .unwrap_or_else(|| std::sync::Arc::new(fake_agent::FakePrograms::default())),
+            ),
+            node: b.node,
             secrets: Some(b.secrets.unwrap_or_else(|| {
                 std::sync::Arc::new(ovs_core::secrets::MemorySecrets::default())
             })),

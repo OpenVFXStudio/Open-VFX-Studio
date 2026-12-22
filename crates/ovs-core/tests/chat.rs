@@ -1,15 +1,17 @@
-//! The in-app agent chat: the core starts the chosen ACP agent in the open project with the OVS MCP server attached,
-//! streams its turn into a transcript, approves OVS tool calls (others wait for the user), handles sign-in, queues
-//! prompts, and recovers from a dying agent or a project switch. The agent is [`FakeAgent`] over real pipes.
+//! The in-app agent chat: the core starts the chosen agent in the open project with OVS's tools attached, streams its turn
+//! into a transcript, approves OVS tool calls (others wait for the user), handles sign-in, queues prompts, and recovers
+//! from a dying agent or a project switch. The agent is [`FakeAgent`] over real pipes, and each test that talks runs three
+//! times: with Claude Code's language, with Codex's, and with another agent's (`every_agent!` at the end).
 use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use common::fake_acp::{FakeAcpSpawner, FakeAgent, Step};
+use common::fake_agent::{
+    CLAUDE_EXE, CODEX_EXE, FakeAgent, FakeAgentSpawner, FakePrograms, Step, Who,
+};
 use common::*;
-use ovs_core::acp_launch::{AcpRuntime, CLAUDE_ADAPTER, adapter_entry};
 use ovs_core::chat::{ChatHub, ChatState, EntryRole, PromptOrigin};
 use ovs_core::secrets::{MemorySecrets, Secrets};
 use ovs_core::settings::{Settings, save_settings};
@@ -19,7 +21,7 @@ struct Chat {
     core: Core,
     agent: Arc<FakeAgent>,
     dir: PathBuf,
-    _agents: Tmp,
+    who: Who,
 }
 
 impl Chat {
@@ -28,28 +30,24 @@ impl Chat {
     }
 }
 
-/// A core with a project, Claude "installed" (its adapter entry exists, Node given), and the fake agent as the process.
-async fn chat_with(secrets: Arc<dyn Secrets>) -> Chat {
-    let mut c = chat_no_project(secrets).await;
+/// A core with a project, the agent installed and chosen, and the fake agent as the process.
+async fn chat_with(who: Who, secrets: Arc<dyn Secrets>) -> Chat {
+    let mut c = chat_no_project(who, secrets).await;
     let (dir, _, _) = c.core.with_project().await;
     c.dir = dir;
     c
 }
 
 /// The same, with no project open (the welcome screen).
-async fn chat_no_project(secrets: Arc<dyn Secrets>) -> Chat {
+async fn chat_no_project(who: Who, secrets: Arc<dyn Secrets>) -> Chat {
     let agent = FakeAgent::new();
-    let agents = Tmp::new("ovs-agents-");
-    let entry = adapter_entry(agents.path(), CLAUDE_ADAPTER);
-    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-    std::fs::write(&entry, "// adapter").unwrap();
+    let home = Tmp::new("ovs-home-");
+    save_settings(home.path(), &who.settings()).unwrap();
     let core = Core::boot_with(Boot {
-        spawner: Some(Arc::new(FakeAcpSpawner(agent.clone()))),
-        agent_runtime: Some(AcpRuntime {
-            node: Some(PathBuf::from("C:/node 홈/node.exe")),
-            agents_dir: agents.path().to_path_buf(),
-        }),
+        spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
+        programs: Some(FakePrograms::both()),
         secrets: Some(secrets),
+        home: Some(home),
         ..Default::default()
     })
     .await;
@@ -57,12 +55,21 @@ async fn chat_no_project(secrets: Arc<dyn Secrets>) -> Chat {
         core,
         agent,
         dir: PathBuf::new(),
-        _agents: agents,
+        who,
     }
 }
 
-async fn chat() -> Chat {
-    chat_with(Arc::new(MemorySecrets::default())).await
+/// As a conversation's list says whose it is.
+fn name(who: Who) -> &'static str {
+    match who {
+        Who::Claude => "claude",
+        Who::Codex => "codex",
+        Who::Other => "custom",
+    }
+}
+
+async fn chat(who: Who) -> Chat {
+    chat_with(who, Arc::new(MemorySecrets::default())).await
 }
 
 fn state(hub: &ChatHub) -> ChatState {
@@ -73,9 +80,10 @@ async fn until_state(hub: &ChatHub, want: ChatState) {
     until(&format!("chat state {want:?}"), || state(hub) == want).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_streams_the_reply() {
-    let c = chat().await;
+async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_streams_the_reply(
+    who: Who,
+) {
+    let c = chat(who).await;
     let hub = c.hub();
     let mut ws = c.core.events().await;
     c.agent.turn(vec![Step::Chunk("Hel"), Step::Chunk("lo")]);
@@ -93,35 +101,33 @@ async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_st
     let spawn = c.agent.spawns.lock().unwrap()[0].clone();
     assert_eq!(
         spawn.program,
-        PathBuf::from("C:/node 홈/node.exe").into_os_string()
+        match who {
+            Who::Claude => CLAUDE_EXE,
+            Who::Codex => CODEX_EXE,
+            Who::Other => "other-agent",
+        }
     );
     assert_eq!(spawn.cwd.as_deref(), Some(c.dir.as_path()));
     assert!(spawn.stdin_piped);
 
-    let new = c.agent.params_of("session/new");
-    assert_eq!(new.len(), 1);
-    assert_eq!(new[0]["cwd"], json!(c.dir.to_string_lossy()));
-    let ovs = &new[0]["mcpServers"][0];
-    assert_eq!(ovs["name"], "ovs");
-    assert!(
-        ovs["args"].as_array().unwrap().iter().any(|a| a == "mcp"),
-        "{ovs}"
-    );
+    let starts = c.agent.starts();
+    assert_eq!(starts.len(), 1);
+    let start = &starts[0];
+    assert_eq!((start.who, start.resume.clone()), (who, None));
+    assert_eq!(start.cwd, c.dir);
+    assert!(start.args.iter().any(|a| a == "mcp"), "{:?}", start.args);
+    assert!(!start.command.is_empty());
     let home = c.core.home.path().to_string_lossy().into_owned();
-    assert!(
-        ovs["env"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["name"] == "OVS_HOME" && e["value"] == json!(home)),
-        "the MCP server finds this core: {ovs}"
+    assert_eq!(
+        start.env.get("OVS_HOME"),
+        Some(&home),
+        "OVS's tools find this core"
     );
+    assert_eq!(start.env.get("OVS_MCP_IN_APP").unwrap(), "1");
     assert_eq!(c.agent.prompts(), vec!["make it red".to_string()]);
     // The agent is told it works inside OVS: what it makes goes on the timeline with the ovs tools, not into a
     // web page or an artifact (it once answered "make a motion graphic" with an artifact link).
-    let guide = new[0]["_meta"]["systemPrompt"]["append"]
-        .as_str()
-        .unwrap_or_default();
+    let guide = &start.guide;
     assert!(guide.contains("Open VFX Studio"), "{guide}");
     assert!(
         guide.contains("write_scene") && guide.contains("add_scene"),
@@ -143,21 +149,16 @@ async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_st
         .await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn tool_calls_become_tool_entries_updated_in_place() {
-    let c = chat().await;
+async fn tool_calls_become_tool_entries_updated_in_place(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![
         Step::Chunk("Trimming."),
         Step::Tool {
             id: "t1",
             title: "Trim clip",
-            status: "pending",
         },
-        Step::ToolUpdate {
-            id: "t1",
-            status: "completed",
-        },
+        Step::ToolDone { id: "t1", ok: true },
         Step::Chunk("Done."),
     ]);
     hub.prompt("trim".into(), PromptOrigin::User).await.unwrap();
@@ -168,6 +169,13 @@ async fn tool_calls_become_tool_entries_updated_in_place() {
     let tool = tools[0].tool.as_ref().unwrap();
     assert_eq!(tool.title, "Trim clip");
     assert_eq!(tool.status, "completed");
+    // Each text once, though the agents send it in pieces and then whole.
+    let said: Vec<_> = t
+        .iter()
+        .filter(|e| e.role == EntryRole::Agent)
+        .map(|e| e.text.as_str())
+        .collect();
+    assert_eq!(said, vec!["Trimming.", "Done."]);
     // Text after the tool call is a new agent entry, so the order reads as it happened.
     let roles: Vec<_> = t.iter().map(|e| e.role).collect();
     assert_eq!(
@@ -181,43 +189,31 @@ async fn tool_calls_become_tool_entries_updated_in_place() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn ovs_tool_permissions_are_approved_automatically_others_wait_for_the_user() {
-    let c = chat().await;
+async fn ovs_tool_permissions_are_approved_automatically_others_wait_for_the_user(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![
-        // Claude names the tool in _meta.claudeCode.toolName; Codex titles it "MCP <tool> on ovs".
-        Step::Permission {
-            tool_id: "t1",
-            title: "Trim",
-            meta: json!({"claudeCode": {"toolName": "mcp__ovs__trim_item"}}),
+        Step::AskOvs {
+            tool: "trim_item",
+            input: json!({}),
         },
-        Step::Permission {
-            tool_id: "t2",
-            title: "MCP add_scene on ovs",
-            meta: json!({}),
+        Step::AskOvs {
+            tool: "add_scene",
+            input: json!({}),
         },
-        Step::Permission {
-            tool_id: "t3",
-            title: "rm -rf build",
-            meta: json!({"claudeCode": {"toolName": "Bash"}}),
-        },
+        Step::AskCommand("rm -rf build"),
         Step::Chunk("ok"),
     ]);
     hub.prompt("go".into(), PromptOrigin::User).await.unwrap();
-    until("the Bash permission entry", || {
+    until("the command's permission entry", || {
         hub.transcript()
             .iter()
             .any(|e| e.role == EntryRole::Permission)
     })
     .await;
-    let outcomes = c.agent.outcomes.lock().unwrap().clone();
     assert_eq!(
-        outcomes,
-        vec![
-            json!({"outcome": "selected", "optionId": "allow"}),
-            json!({"outcome": "selected", "optionId": "allow"}),
-        ],
+        c.agent.answers(),
+        vec!["once", "once"],
         "the two OVS tools were allowed once without asking"
     );
     assert_eq!(state(&hub), ChatState::Working);
@@ -229,15 +225,13 @@ async fn ovs_tool_permissions_are_approved_automatically_others_wait_for_the_use
         .permission
         .unwrap();
     assert_eq!(p.title, "rm -rf build");
-    assert_eq!(p.options.len(), 3);
-    hub.answer_permission(&p.request_id, Some("reject"))
+    let kinds: Vec<_> = p.options.iter().map(|o| o.kind.as_str()).collect();
+    assert_eq!(kinds, vec!["allow_once", "allow_always", "reject_once"]);
+    hub.answer_permission(&p.request_id, Some(who.no()))
         .await
         .unwrap();
     until_state(&hub, ChatState::Ready).await;
-    assert_eq!(
-        c.agent.outcomes.lock().unwrap()[2],
-        json!({"outcome": "selected", "optionId": "reject"})
-    );
+    assert_eq!(c.agent.answers()[2], "no");
     let answered = hub
         .transcript()
         .into_iter()
@@ -245,26 +239,24 @@ async fn ovs_tool_permissions_are_approved_automatically_others_wait_for_the_use
         .unwrap();
     assert_eq!(
         answered.permission.unwrap().outcome.as_deref(),
-        Some("reject")
+        Some(who.no())
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn with_auto_approve_off_ovs_tools_ask_too() {
-    let c = chat().await;
+async fn with_auto_approve_off_ovs_tools_ask_too(who: Who) {
+    let c = chat(who).await;
     save_settings(
         c.core.home.path(),
         &Settings {
             auto_approve_ovs_tools: false,
-            ..Settings::default()
+            ..who.settings()
         },
     )
     .unwrap();
     let hub = c.hub();
-    c.agent.turn(vec![Step::Permission {
-        tool_id: "t1",
-        title: "Trim",
-        meta: json!({"claudeCode": {"toolName": "mcp__ovs__trim_item"}}),
+    c.agent.turn(vec![Step::AskOvs {
+        tool: "trim_item",
+        input: json!({}),
     }]);
     hub.prompt("go".into(), PromptOrigin::User).await.unwrap();
     until("the permission entry", || {
@@ -273,12 +265,12 @@ async fn with_auto_approve_off_ovs_tools_ask_too() {
             .any(|e| e.role == EntryRole::Permission)
     })
     .await;
-    assert!(c.agent.outcomes.lock().unwrap().is_empty());
+    assert!(c.agent.answers().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn auth_required_puts_the_chat_in_needs_sign_in_with_the_methods() {
-    let c = chat().await;
+    let c = chat(Who::Other).await;
     *c.agent.auth_methods.lock().unwrap() = json!([
         {"id": "chat-gpt", "name": "ChatGPT", "description": "Use ChatGPT"},
         {"id": "claude-ai-login", "name": "Claude Subscription",
@@ -305,7 +297,6 @@ async fn auth_required_puts_the_chat_in_needs_sign_in_with_the_methods() {
 
     hub.sign_in("chat-gpt").await.unwrap();
     until_state(&hub, ChatState::Ready).await;
-    assert_eq!(c.agent.params_of("authenticate")[0]["methodId"], "chat-gpt");
     assert_eq!(c.agent.prompts(), vec!["hello".to_string()]);
     assert!(
         hub.transcript()
@@ -314,9 +305,8 @@ async fn auth_required_puts_the_chat_in_needs_sign_in_with_the_methods() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_prompt_while_working_is_queued_and_sent_after_the_turn() {
-    let c = chat().await;
+async fn a_prompt_while_working_is_queued_and_sent_after_the_turn(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("first"), Step::Hold]);
     c.agent.turn(vec![Step::Chunk("second")]);
@@ -330,21 +320,14 @@ async fn a_prompt_while_working_is_queued_and_sent_after_the_turn() {
     until_state(&hub, ChatState::Ready).await;
     assert_eq!(c.agent.prompts(), vec!["one".to_string(), "two".into()]);
     assert_eq!(hub.status().queued, 0);
-    assert_eq!(c.agent.spawns.lock().unwrap().len(), 1, "one session");
+    assert_eq!(c.agent.spawned(), 1, "one session");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn cancel_answers_a_pending_permission_cancelled_and_ends_the_turn() {
-    let c = chat().await;
+async fn cancel_answers_a_pending_permission_cancelled_and_ends_the_turn(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
-    c.agent.turn(vec![
-        Step::Permission {
-            tool_id: "t1",
-            title: "rm -rf build",
-            meta: json!({}),
-        },
-        Step::WaitCancel,
-    ]);
+    c.agent
+        .turn(vec![Step::AskCommand("rm -rf build"), Step::WaitStop]);
     hub.prompt("go".into(), PromptOrigin::User).await.unwrap();
     until("the permission entry", || {
         hub.transcript()
@@ -354,16 +337,12 @@ async fn cancel_answers_a_pending_permission_cancelled_and_ends_the_turn() {
     .await;
     hub.cancel().await;
     until_state(&hub, ChatState::Ready).await;
-    assert_eq!(
-        c.agent.outcomes.lock().unwrap()[0],
-        json!({"outcome": "cancelled"})
-    );
-    assert_eq!(c.agent.params_of("session/cancel").len(), 1);
+    assert_eq!(c.agent.answers(), vec!["no"], "no answer is a no");
+    assert_eq!(c.agent.stops.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_agent_dying_mid_turn_is_an_error_and_the_next_prompt_starts_a_new_one() {
-    let c = chat().await;
+async fn the_agent_dying_mid_turn_is_an_error_and_the_next_prompt_starts_a_new_one(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![
         Step::Chunk("working"),
@@ -378,13 +357,12 @@ async fn the_agent_dying_mid_turn_is_an_error_and_the_next_prompt_starts_a_new_o
     assert!(err.contains("model overloaded"), "{err}");
     hub.prompt("two".into(), PromptOrigin::User).await.unwrap();
     until_state(&hub, ChatState::Ready).await;
-    assert_eq!(c.agent.spawns.lock().unwrap().len(), 2);
+    assert_eq!(c.agent.spawned(), 2);
     assert!(hub.transcript().iter().any(|e| e.text == "back"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn opening_another_project_stops_the_session() {
-    let c = chat().await;
+async fn opening_another_project_stops_the_session(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("hi")]);
     hub.prompt("one".into(), PromptOrigin::User).await.unwrap();
@@ -402,18 +380,19 @@ async fn opening_another_project_stops_the_session() {
     c.agent.turn(vec![Step::Chunk("hi again")]);
     hub.prompt("two".into(), PromptOrigin::User).await.unwrap();
     until_state(&hub, ChatState::Ready).await;
-    let new = c.agent.params_of("session/new");
-    assert_eq!(new.len(), 2);
-    assert_eq!(new[1]["cwd"], json!(other.to_string_lossy()));
+    let starts = c.agent.starts();
+    assert_eq!(starts.len(), 2);
+    assert_eq!(starts[1].resume, None);
+    assert_eq!(starts[1].cwd, other);
 }
 
 /// The welcome screen's chat (spec: floating agent): with no project open, the agent starts in OVS's own folder; a
 /// project that opens during the conversation (the agent made it, or the user opened it) keeps the same session and
 /// transcript.
-#[tokio::test(flavor = "multi_thread")]
-async fn with_no_project_the_agent_starts_in_ovs_own_folder_and_a_project_opening_keeps_the_conversation()
- {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn with_no_project_the_agent_starts_in_ovs_own_folder_and_a_project_opening_keeps_the_conversation(
+    who: Who,
+) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("on it")]);
     hub.prompt("make me a 4K project".into(), PromptOrigin::User)
@@ -449,11 +428,7 @@ async fn with_no_project_the_agent_starts_in_ovs_own_folder_and_a_project_openin
             .any(|e| e.role == EntryRole::Agent && e.text == "done")
     })
     .await;
-    assert_eq!(
-        c.agent.params_of("session/new").len(),
-        1,
-        "the same session"
-    );
+    assert_eq!(c.agent.fresh(), 1, "the same session");
     assert_eq!(
         hub.transcript()
             .iter()
@@ -467,7 +442,7 @@ async fn with_no_project_the_agent_starts_in_ovs_own_folder_and_a_project_openin
 async fn an_api_key_never_reaches_events_or_the_transcript() {
     let secrets = Arc::new(MemorySecrets::default());
     secrets.set("anthropic", "sk-secret-123").unwrap();
-    let c = chat_with(secrets).await;
+    let c = chat_with(Who::Claude, secrets).await;
     save_settings(
         c.core.home.path(),
         &Settings {
@@ -508,13 +483,12 @@ async fn an_api_key_never_reaches_events_or_the_transcript() {
             .unwrap()
             .iter()
             .any(|m| m.to_string().contains("sk-secret-123")),
-        "the key is never sent over ACP"
+        "the key is never sent in a message"
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn shutting_down_the_core_stops_the_agent() {
-    let mut c = chat().await;
+async fn shutting_down_the_core_stops_the_agent(who: Who) {
+    let mut c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("hi")]);
     hub.prompt("one".into(), PromptOrigin::User).await.unwrap();
@@ -535,7 +509,7 @@ fn pid_alive(pid: u32) -> bool {
     String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
 }
 
-/// The adapter starts its own processes (Claude Code, and its `ovs mcp`). Stopping the chat must end them all, or
+/// The agent starts its own processes (such as `ovs mcp`). Stopping the chat must end them all, or
 /// they would keep running — and keep editing — on Windows, where killing a parent leaves its children.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
@@ -549,7 +523,7 @@ async fn stopping_the_chat_kills_the_agents_whole_process_tree() {
          setInterval(() => {}, 1e9);\n",
     )
     .unwrap();
-    // The "agent": starts a grandchild and then waits on stdin forever (never answers ACP).
+    // The "agent": starts a grandchild and then waits on stdin forever (never answers).
     std::fs::write(
         dir.join("agent.cjs"),
         "require('child_process').spawn(process.execPath, [require('path').join(__dirname, 'hang.cjs')], { stdio: 'ignore' });\n\
@@ -629,9 +603,8 @@ fn comment_status(core: &Core, seq: &str, id: &str) -> String {
 }
 
 /// No Send button: any message to the agent carries the open review comments, which the agent reads itself.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_tells_the_agent_about_the_open_comments_and_marks_them_sent() {
-    let c = chat().await;
+async fn a_message_tells_the_agent_about_the_open_comments_and_marks_them_sent(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     let (seq, ids) = add_comments(&c.core, 2).await;
     c.agent.turn(vec![Step::Chunk("on it")]);
@@ -667,9 +640,8 @@ async fn a_message_tells_the_agent_about_the_open_comments_and_marks_them_sent()
     assert!(c.agent.prompts()[1].contains("2 open review comments"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn without_open_comments_the_message_goes_as_written() {
-    let c = chat().await;
+async fn without_open_comments_the_message_goes_as_written(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("hi")]);
     hub.prompt("hello".into(), PromptOrigin::User)
@@ -680,12 +652,11 @@ async fn without_open_comments_the_message_goes_as_written() {
     assert!(!hub.transcript().iter().any(|e| e.role == EntryRole::Notice));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stopped_turn_hands_its_comments_back_to_pending() {
-    let c = chat().await;
+async fn a_stopped_turn_hands_its_comments_back_to_pending(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     let (seq, ids) = add_comments(&c.core, 1).await;
-    c.agent.turn(vec![Step::WaitCancel]);
+    c.agent.turn(vec![Step::WaitStop]);
     hub.prompt("go".into(), PromptOrigin::User).await.unwrap();
     until("sent", || comment_status(&c.core, &seq, &ids[0]) == "sent").await;
     hub.cancel().await;
@@ -696,84 +667,43 @@ async fn a_stopped_turn_hands_its_comments_back_to_pending() {
     .await;
 }
 
-/// Parallel agents (Open-VFX-Studio-dev specs/2026-12-07-parallel-agents-design.md): Claude Code's subagents are Agent
-/// tool calls, and every step a subagent takes carries `_meta.claudeCode.parentToolUseId`. Entries keep both, so the
-/// studio can show each subagent's steps in its own card.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_subagents_steps_name_the_subagent_that_made_them() {
-    let c = chat().await;
-    let hub = c.hub();
-    let cc = |name: &str, parent: Option<&str>| match parent {
-        Some(p) => json!({"claudeCode": {"toolName": name, "parentToolUseId": p}}),
-        None => json!({"claudeCode": {"toolName": name}}),
-    };
-    c.agent.turn(vec![
-        Step::Update(json!({"sessionUpdate": "tool_call", "toolCallId": "a1", "title": "Make the titles", "kind": "think", "status": "in_progress", "_meta": cc("Agent", None)})),
-        Step::Update(json!({"sessionUpdate": "tool_call", "toolCallId": "a2", "title": "Write captions", "kind": "think", "status": "in_progress", "_meta": cc("Agent", None)})),
-        Step::Update(json!({"sessionUpdate": "tool_call", "toolCallId": "s1", "title": "ovs: write_scene", "status": "pending", "_meta": cc("mcp__ovs__write_scene", Some("a1"))})),
-        Step::Update(json!({"sessionUpdate": "tool_call", "toolCallId": "s2", "title": "ovs: add_caption", "status": "pending", "_meta": cc("mcp__ovs__add_caption", Some("a2"))})),
-        // A later update can lose the parent: the step stays where it was.
-        Step::Update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "s1", "status": "completed"})),
-        Step::Update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "a1", "status": "completed", "_meta": cc("Agent", None)})),
-        Step::Chunk("Both done."),
-    ]);
-    hub.prompt("titles and captions".into(), PromptOrigin::User)
-        .await
-        .unwrap();
-    until_state(&hub, ChatState::Ready).await;
-    let t = hub.transcript();
-    let by_title = |s: &str| {
-        t.iter()
-            .find(|e| e.tool.as_ref().is_some_and(|x| x.title == s))
-            .unwrap()
-            .clone()
-    };
-    let (a1, a2) = (by_title("Make the titles"), by_title("Write captions"));
-    let (s1, s2) = (by_title("ovs: write_scene"), by_title("ovs: add_caption"));
-    assert_eq!(a1.tool.as_ref().unwrap().name.as_deref(), Some("Agent"));
-    assert_eq!(a1.parent, None);
-    assert_eq!(s1.parent.as_deref(), Some(a1.id.as_str()));
-    assert_eq!(s2.parent.as_deref(), Some(a2.id.as_str()));
-    assert_eq!(s1.tool.as_ref().unwrap().status, "completed");
-    assert_eq!(a1.tool.as_ref().unwrap().status, "completed");
-    assert_eq!(a2.tool.as_ref().unwrap().status, "in_progress");
-}
-
 /// When the user approves each OVS tool, the ask for a chain lists its steps: one yes covers those, nothing else.
-#[test]
-fn a_chain_ask_lists_its_steps() {
-    let call = json!({
-        "title": "mcp__ovs__run_chain",
-        "_meta": {"claudeCode": {"toolName": "mcp__ovs__run_chain"}},
-        "rawInput": {"label": "title behind", "steps": [
+async fn a_chain_ask_lists_its_steps(who: Who) {
+    let c = chat(who).await;
+    save_settings(
+        c.core.home.path(),
+        &Settings {
+            auto_approve_ovs_tools: false,
+            ..who.settings()
+        },
+    )
+    .unwrap();
+    c.agent.turn(vec![Step::AskOvs {
+        tool: "run_chain",
+        input: json!({"label": "title behind", "steps": [
             {"tool": "make_mask", "args": {"item": "c1", "method": "select"}},
             {"tool": "render", "args": {"preset": "1080p", "outFile": "C:/내 영상/out.mp4"}},
             {"tool": "add_marker", "args": {"atSec": 1}}
-        ]}
-    });
+        ]}),
+    }]);
+    let hub = c.hub();
+    hub.prompt("go".into(), PromptOrigin::User).await.unwrap();
+    let asked = || {
+        hub.transcript()
+            .into_iter()
+            .find_map(|e| e.permission.map(|p| p.title))
+    };
+    until("the question", || asked().is_some()).await;
     assert_eq!(
-        ovs_core::chat::acp::ask_title(&call),
-        "Run 3 steps: title behind
-1. make_mask c1
-2. render C:/내 영상/out.mp4
-3. add_marker"
-    );
-    let other = json!({"title": "mcp__ovs__add_marker"});
-    assert_eq!(
-        ovs_core::chat::acp::ask_title(&other),
-        "mcp__ovs__add_marker"
-    );
-    assert_eq!(
-        ovs_core::chat::acp::ask_title(&json!({})),
-        "The agent asks for permission"
+        asked().unwrap(),
+        "Run 3 steps: title behind\n1. make_mask c1\n2. render C:/내 영상/out.mp4\n3. add_marker"
     );
 }
 
 /// The chat of a project is kept (in OVS's home, by project) and comes back when the project is opened again; the
 /// agent resumes that conversation when it can, so it remembers it too.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_chat_is_kept_and_the_agent_resumes_it() {
-    let c = chat().await;
+async fn the_chat_is_kept_and_the_agent_resumes_it(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("hi there")]);
     hub.prompt("hello".into(), PromptOrigin::User)
@@ -806,7 +736,6 @@ async fn the_chat_is_kept_and_the_agent_resumes_it() {
     .await;
     assert!(hub.transcript().iter().any(|e| e.text == "hi there"));
     // The next message resumes the agent's session; what it replays while loading is not shown twice.
-    c.agent.can_load.store(true, Ordering::SeqCst);
     c.agent.turn(vec![Step::Chunk("again")]);
     hub.prompt("one more".into(), PromptOrigin::User)
         .await
@@ -815,14 +744,10 @@ async fn the_chat_is_kept_and_the_agent_resumes_it() {
         hub.transcript().iter().any(|e| e.text == "again")
     })
     .await;
-    let load = c.agent.params_of("session/load");
+    let load = c.agent.resumed();
     assert_eq!(load.len(), 1, "{load:?}");
-    assert_eq!(load[0]["sessionId"], "s1");
-    assert_eq!(
-        c.agent.params_of("session/new").len(),
-        1,
-        "no second new session"
-    );
+    assert_eq!(load[0], "s1");
+    assert_eq!(c.agent.fresh(), 1, "no second new session");
     assert!(
         !hub.transcript()
             .iter()
@@ -831,9 +756,8 @@ async fn the_chat_is_kept_and_the_agent_resumes_it() {
 }
 
 /// In developer mode the in-app agent is told the user is developing OVS itself.
-#[tokio::test(flavor = "multi_thread")]
-async fn developer_mode_is_in_the_in_app_guide() {
-    let c = chat().await;
+async fn developer_mode_is_in_the_in_app_guide(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.core
         .api(
@@ -845,10 +769,7 @@ async fn developer_mode_is_in_the_in_app_guide() {
     c.agent.turn(vec![Step::Chunk("ok")]);
     hub.prompt("hi".into(), PromptOrigin::User).await.unwrap();
     until_state(&hub, ChatState::Ready).await;
-    let new = c.agent.params_of("session/new");
-    let guide = new[0]["_meta"]["systemPrompt"]["append"]
-        .as_str()
-        .unwrap_or_default();
+    let guide = c.agent.starts()[0].guide.clone();
     assert!(guide.contains("developing OVS itself"), "{guide}");
 }
 
@@ -865,11 +786,9 @@ async fn talk(c: &Chat, text: &str, reply: &'static str) {
     .await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_conversation_keeps_the_old_one_and_starts_a_fresh_session() {
-    let c = chat().await;
+async fn a_new_conversation_keeps_the_old_one_and_starts_a_fresh_session(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "first topic", "ok one").await;
     hub.new_conversation(false).await.unwrap();
     assert!(hub.transcript().is_empty());
@@ -881,17 +800,16 @@ async fn a_new_conversation_keeps_the_old_one_and_starts_a_fresh_session() {
         "the new one is not saved until it has a message"
     );
     talk(&c, "second topic", "ok two").await;
-    assert_eq!(c.agent.params_of("session/new").len(), 2, "a fresh session");
-    assert!(c.agent.params_of("session/load").is_empty());
+    assert_eq!(c.agent.fresh(), 2, "a fresh session");
+    assert!(c.agent.resumed().is_empty());
     let list = hub.conversations();
     assert_eq!(list.conversations.len(), 2);
     assert_eq!(list.conversations[0].title, "second topic");
-    assert_eq!(list.conversations[0].agent.as_deref(), Some("claude"));
+    assert_eq!(list.conversations[0].agent.as_deref(), Some(name(who)));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn switching_while_the_agent_works_asks_first() {
-    let c = chat().await;
+async fn switching_while_the_agent_works_asks_first(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![Step::Chunk("working on it"), Step::Hold]);
     hub.prompt("long job".into(), PromptOrigin::User)
@@ -919,9 +837,8 @@ async fn switching_while_the_agent_works_asks_first() {
     c.agent.release();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn reopening_a_conversation_resumes_its_agent_session() {
-    let c = chat().await;
+async fn reopening_a_conversation_resumes_its_agent_session(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     talk(&c, "first topic", "ok one").await;
     let first = hub.conversations().current.clone().unwrap();
@@ -931,23 +848,18 @@ async fn reopening_a_conversation_resumes_its_agent_session() {
     assert!(hub.transcript().iter().any(|e| e.text == "ok one"));
     assert!(!hub.transcript().iter().any(|e| e.text == "ok two"));
     assert_eq!(hub.conversations().current.as_deref(), Some(first.as_str()));
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "back again", "welcome back").await;
-    let load = c.agent.params_of("session/load");
+    let load = c.agent.resumed();
     assert_eq!(load.len(), 1, "{load:?}");
-    assert_eq!(
-        load[0]["sessionId"], "s1",
-        "the first conversation's session"
-    );
+    assert_eq!(load[0], "s1", "the first conversation's session");
     assert_eq!(
         hub.open_conversation("nope", false).await.unwrap_err().code,
         "NotFound"
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn deleting_the_open_conversation_leaves_an_empty_one() {
-    let c = chat().await;
+async fn deleting_the_open_conversation_leaves_an_empty_one(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     talk(&c, "old topic", "ok").await;
     let id = hub.conversations().current.clone().unwrap();
@@ -958,9 +870,8 @@ async fn deleting_the_open_conversation_leaves_an_empty_one() {
     assert_eq!(list.current, None);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn opening_a_project_opens_its_most_recently_used_conversation() {
-    let c = chat().await;
+async fn opening_a_project_opens_its_most_recently_used_conversation(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     talk(&c, "older", "ok older").await;
     hub.new_conversation(false).await.unwrap();
@@ -981,9 +892,8 @@ async fn opening_a_project_opens_its_most_recently_used_conversation() {
     assert_eq!(hub.conversations().conversations.len(), 2);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_welcome_screen_conversation_is_kept_and_listed() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn a_welcome_screen_conversation_is_kept_and_listed(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     talk(&c, "what can you do", "lots").await;
     let desk = c.core.home.path().join("chats").join("desk");
@@ -1037,7 +947,7 @@ async fn project_with_a_conversation(c: &Chat) -> PathBuf {
         &ovs_core::chat::conversations::Scope::Project(id),
         "c-old",
         &kept,
-        Some("claude"),
+        Some(name(c.who)),
     )
     .unwrap();
     dir
@@ -1050,9 +960,8 @@ fn roles(hub: &ChatHub) -> Vec<(EntryRole, String)> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn opening_a_project_hands_the_welcome_talk_to_its_conversation() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn opening_a_project_hands_the_welcome_talk_to_its_conversation(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     let dir = project_with_a_conversation(&c).await;
     talk(&c, "make the logo glow", "sure").await;
@@ -1085,10 +994,9 @@ async fn opening_a_project_hands_the_welcome_talk_to_its_conversation() {
         "the welcome conversation now lives in the project's"
     );
     // The next message resumes the project's own session and carries the welcome exchange once.
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "and make it pulse", "pulsing").await;
-    let load = c.agent.params_of("session/load");
-    assert_eq!(load.last().unwrap()["sessionId"], "s-old");
+    let load = c.agent.resumed();
+    assert_eq!(load.last().unwrap(), "s-old");
     let prompts = c.agent.prompts();
     let sent = prompts.last().unwrap();
     assert!(sent.contains("welcome screen"), "{sent}");
@@ -1107,9 +1015,8 @@ fn conversations_on_desk(c: &Chat) -> Vec<ovs_core::chat::conversations::Convers
     .conversations
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_agent_opening_the_project_mid_turn_finishes_its_task_first() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn the_agent_opening_the_project_mid_turn_finishes_its_task_first(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     let dir = project_with_a_conversation(&c).await;
     c.agent.turn(vec![
@@ -1163,12 +1070,8 @@ async fn the_agent_opening_the_project_mid_turn_finishes_its_task_first() {
     })
     .await;
     // The conversation goes on in the project's own session, in the project's folder.
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "now add a title", "title added").await;
-    assert_eq!(
-        c.agent.params_of("session/load").last().unwrap()["sessionId"],
-        "s-old"
-    );
+    assert_eq!(c.agent.resumed().last().unwrap(), "s-old");
     let spawn = c.agent.spawns.lock().unwrap().last().unwrap().clone();
     assert_eq!(spawn.cwd.as_deref(), Some(dir.as_path()));
     let prompts = c.agent.prompts();
@@ -1181,9 +1084,8 @@ async fn the_agent_opening_the_project_mid_turn_finishes_its_task_first() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_failed_turn_after_the_project_opened_still_hands_off() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn a_failed_turn_after_the_project_opened_still_hands_off(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     let dir = project_with_a_conversation(&c).await;
     c.agent.turn(vec![
@@ -1207,32 +1109,24 @@ async fn a_failed_turn_after_the_project_opened_still_hands_off() {
     .await;
     c.agent.release();
     until_state(&hub, ChatState::Error).await;
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "try again", "done").await;
-    assert_eq!(
-        c.agent.params_of("session/load").last().unwrap()["sessionId"],
-        "s-old"
-    );
+    assert_eq!(c.agent.resumed().last().unwrap(), "s-old");
     assert!(c.agent.prompts().last().unwrap().contains("User: open Old"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn another_agent_starts_fresh_with_the_conversation_as_text() {
-    let c = chat().await;
+    let c = chat(Who::Claude).await;
     let hub = c.hub();
-    let codex = adapter_entry(c._agents.path(), ovs_core::acp_launch::CODEX_ADAPTER);
-    std::fs::create_dir_all(codex.parent().unwrap()).unwrap();
-    std::fs::write(&codex, "// adapter").unwrap();
     talk(&c, "first topic", "ok one").await;
     hub.stop().await;
     let home = c.core.home.path();
     let mut s = ovs_core::settings::load_settings(home);
     s.agent = ovs_core::settings::AgentChoice::Codex;
     save_settings(home, &s).unwrap();
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "carry on", "carrying on").await;
     assert!(
-        c.agent.params_of("session/load").is_empty(),
+        c.agent.resumed().is_empty(),
         "no memory to load across agents"
     );
     assert!(
@@ -1254,9 +1148,8 @@ async fn another_agent_starts_fresh_with_the_conversation_as_text() {
 
 // --- final review fixes ----------------------------------------------------------------------------------------------
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_reopened_conversation_never_reuses_an_entry_id() {
-    let c = chat().await;
+async fn a_reopened_conversation_never_reuses_an_entry_id(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     let id = c.core.get("/api/project").await.json()["project"]["id"]
         .as_str()
@@ -1284,7 +1177,7 @@ async fn a_reopened_conversation_never_reuses_an_entry_id() {
         &ovs_core::chat::conversations::Scope::Project(id),
         "c-high",
         &kept,
-        Some("claude"),
+        Some(name(who)),
     )
     .unwrap();
     hub.new_conversation(false).await.unwrap();
@@ -1307,13 +1200,11 @@ async fn a_reopened_conversation_never_reuses_an_entry_id() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_failed_resume_sends_the_conversation_as_text() {
-    let c = chat().await;
+async fn a_failed_resume_sends_the_conversation_as_text(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     talk(&c, "first topic", "ok one").await;
     hub.stop().await;
-    c.agent.can_load.store(true, Ordering::SeqCst);
     c.agent.load_fails.store(true, Ordering::SeqCst);
     talk(&c, "carry on", "carrying on").await;
     assert!(
@@ -1327,9 +1218,8 @@ async fn a_failed_resume_sends_the_conversation_as_text() {
     assert!(sent.contains("User: first topic"), "{sent}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn only_a_welcome_conversation_used_this_run_is_handed_over() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn only_a_welcome_conversation_used_this_run_is_handed_over(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     let dir = project_with_a_conversation(&c).await;
     talk(&c, "an old idea", "noted").await;
@@ -1360,9 +1250,8 @@ async fn only_a_welcome_conversation_used_this_run_is_handed_over() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn stopping_the_carried_turn_still_hands_off() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn stopping_the_carried_turn_still_hands_off(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     let dir = project_with_a_conversation(&c).await;
     c.agent.turn(vec![Step::Chunk("on it"), Step::Hold]);
@@ -1382,18 +1271,13 @@ async fn stopping_the_carried_turn_still_hands_off() {
     .await;
     hub.stop().await;
     c.agent.release();
-    c.agent.can_load.store(true, Ordering::SeqCst);
     talk(&c, "go on", "going").await;
-    assert_eq!(
-        c.agent.params_of("session/load").last().unwrap()["sessionId"],
-        "s-old"
-    );
+    assert_eq!(c.agent.resumed().last().unwrap(), "s-old");
     assert!(c.agent.prompts().last().unwrap().contains("User: open Old"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn restarting_the_agent_mid_carry_moves_to_the_projects_session() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn restarting_the_agent_mid_carry_moves_to_the_projects_session(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     let dir = project_with_a_conversation(&c).await;
     c.agent.turn(vec![Step::Chunk("on it"), Step::Hold]);
@@ -1411,7 +1295,6 @@ async fn restarting_the_agent_mid_carry_moves_to_the_projects_session() {
         hub.transcript().iter().any(|e| e.text == "trimmed")
     })
     .await;
-    c.agent.can_load.store(true, Ordering::SeqCst);
     c.agent.turn(vec![Step::Chunk("resumed")]);
     hub.restart_keeping_queue().await;
     c.agent.release();
@@ -1419,10 +1302,7 @@ async fn restarting_the_agent_mid_carry_moves_to_the_projects_session() {
         hub.transcript().iter().any(|e| e.text == "resumed")
     })
     .await;
-    assert_eq!(
-        c.agent.params_of("session/load").last().unwrap()["sessionId"],
-        "s-old"
-    );
+    assert_eq!(c.agent.resumed().last().unwrap(), "s-old");
     let spawn = c.agent.spawns.lock().unwrap().last().unwrap().clone();
     assert_eq!(spawn.cwd.as_deref(), Some(dir.as_path()));
     let saved = ovs_core::chat::conversations::load_index(
@@ -1453,9 +1333,8 @@ async fn restarting_the_agent_mid_carry_moves_to_the_projects_session() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_welcome_conversation_stays_until_the_projects_copy_is_written() {
-    let c = chat_no_project(Arc::new(MemorySecrets::default())).await;
+async fn the_welcome_conversation_stays_until_the_projects_copy_is_written(who: Who) {
+    let c = chat_no_project(who, Arc::new(MemorySecrets::default())).await;
     let hub = c.hub();
     // A project on disk with no conversation, whose conversation folder cannot be made (a file is in the way).
     let maker = Core::boot_with(Boot::default()).await;
@@ -1529,16 +1408,14 @@ fn agent_text(entries: &[ovs_core::chat::ChatEntry]) -> String {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_turn_in_progress_is_on_disk() {
-    let c = chat().await;
+async fn a_turn_in_progress_is_on_disk(who: Who) {
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![
         Step::Chunk("Drafting the style: warm paper, ink lines."),
         Step::Tool {
             id: "t1",
             title: "Write style",
-            status: "in_progress",
         },
         Step::Hold,
     ]);
@@ -1575,8 +1452,9 @@ async fn a_turn_in_progress_is_on_disk() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn streamed_text_is_written_at_most_every_two_seconds() {
+    let who = Who::Claude;
     const CHUNKS: usize = 40;
-    let c = chat().await;
+    let c = chat(who).await;
     let hub = c.hub();
     let mut steps = vec![Step::Chunk("style ")];
     for _ in 0..CHUNKS {
@@ -1620,9 +1498,8 @@ async fn streamed_text_is_written_at_most_every_two_seconds() {
     assert_eq!(agent_text(&on_disk(&c)), full);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_crash_mid_turn_keeps_what_was_said() {
-    let mut c = chat().await;
+async fn a_crash_mid_turn_keeps_what_was_said(who: Who) {
+    let mut c = chat(who).await;
     let hub = c.hub();
     c.agent
         .turn(vec![Step::Chunk("Here is the draft so far."), Step::Hold]);
@@ -1679,7 +1556,8 @@ async fn a_crash_mid_turn_keeps_what_was_said() {
 /// more text arrives.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_tried_again() {
-    let c = chat().await;
+    let who = Who::Claude;
+    let c = chat(who).await;
     let hub = c.hub();
     c.agent.turn(vec![
         Step::Chunk("start "),
@@ -1721,3 +1599,59 @@ async fn a_failed_write_is_tried_again() {
     c.agent.release();
     until_state(&hub, ChatState::Ready).await;
 }
+
+/// Every test above that takes an agent, for each of the three.
+macro_rules! every_agent {
+    ($($test:ident,)*) => {
+        every_agent!(claude, Who::Claude, $($test,)*);
+        every_agent!(codex, Who::Codex, $($test,)*);
+        every_agent!(other, Who::Other, $($test,)*);
+    };
+    ($module:ident, $who:expr, $($test:ident,)*) => {
+        mod $module {
+            use super::Who;
+            $(
+                #[tokio::test(flavor = "multi_thread")]
+                async fn $test() {
+                    super::$test($who).await
+                }
+            )*
+        }
+    };
+}
+
+every_agent!(
+    a_chain_ask_lists_its_steps,
+    a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_streams_the_reply,
+    tool_calls_become_tool_entries_updated_in_place,
+    ovs_tool_permissions_are_approved_automatically_others_wait_for_the_user,
+    with_auto_approve_off_ovs_tools_ask_too,
+    a_prompt_while_working_is_queued_and_sent_after_the_turn,
+    cancel_answers_a_pending_permission_cancelled_and_ends_the_turn,
+    the_agent_dying_mid_turn_is_an_error_and_the_next_prompt_starts_a_new_one,
+    opening_another_project_stops_the_session,
+    with_no_project_the_agent_starts_in_ovs_own_folder_and_a_project_opening_keeps_the_conversation,
+    shutting_down_the_core_stops_the_agent,
+    a_message_tells_the_agent_about_the_open_comments_and_marks_them_sent,
+    without_open_comments_the_message_goes_as_written,
+    a_stopped_turn_hands_its_comments_back_to_pending,
+    the_chat_is_kept_and_the_agent_resumes_it,
+    developer_mode_is_in_the_in_app_guide,
+    a_new_conversation_keeps_the_old_one_and_starts_a_fresh_session,
+    switching_while_the_agent_works_asks_first,
+    reopening_a_conversation_resumes_its_agent_session,
+    deleting_the_open_conversation_leaves_an_empty_one,
+    opening_a_project_opens_its_most_recently_used_conversation,
+    a_welcome_screen_conversation_is_kept_and_listed,
+    opening_a_project_hands_the_welcome_talk_to_its_conversation,
+    the_agent_opening_the_project_mid_turn_finishes_its_task_first,
+    a_failed_turn_after_the_project_opened_still_hands_off,
+    a_reopened_conversation_never_reuses_an_entry_id,
+    a_failed_resume_sends_the_conversation_as_text,
+    only_a_welcome_conversation_used_this_run_is_handed_over,
+    stopping_the_carried_turn_still_hands_off,
+    restarting_the_agent_mid_carry_moves_to_the_projects_session,
+    the_welcome_conversation_stays_until_the_projects_copy_is_written,
+    a_turn_in_progress_is_on_disk,
+    a_crash_mid_turn_keeps_what_was_said,
+);

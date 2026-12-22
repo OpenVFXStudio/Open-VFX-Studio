@@ -6,14 +6,15 @@ mod common;
 mod pipeline_bench;
 
 mod accounts;
-mod acp_launch;
 mod addon_install;
 mod addon_store;
 mod addons;
 mod again;
 mod agent_family;
 mod agent_install;
+mod agent_link;
 mod agent_models;
+mod agent_program;
 mod agent_work;
 mod agents;
 mod asset_meta;
