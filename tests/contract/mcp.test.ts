@@ -2,15 +2,15 @@ import path from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { addFakeAsset, cleanupTmp, clipOp, createProject, hasChrome, hasFfmpeg, human, itemsOf, mcpClient, skipUnless, startBinaryCore, until, type BinaryCore } from './harness.js'
+import { addFakeAsset, cleanupTmp, clipOp, createProject, fakeAsset, hasChrome, hasFfmpeg, human, itemsOf, mcpClient, skipUnless, startBinaryCore, until, type BinaryCore } from './harness.js'
 
 const STALE_TEXT = 'The user changed or is holding this item; call get_timeline and try again.'
 
 // The MCP tool surface: the 19 tools of packages/mcp/src/tools.ts, 6 item-edit shortcuts and get_recovery.
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
-  'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'add_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'set_blur',
+  'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'set_marker', 'delete_marker', 'add_track', 'move_track', 'delete_track', 'apply_ops', 'render', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'ripple_delete', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_volume', 'level_audio', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -180,6 +180,54 @@ describe('mcp: editing tools convert seconds to frames', () => {
     // Edits show up for the human with the agent as actor, named after the MCP client.
     const hist = (await core.api('GET', '/api/history?summary=1')).json.entries
     expect(hist.some((e: any) => e.actor.kind === 'agent' && e.actor.name === 'contract-agent')).toBe(true)
+  })
+})
+
+describe('mcp: tracks and edits of many items', () => {
+  it('tags, a locked track, ripple_delete, insert_gap, duplicate_items, detach_audio and the marker tools reach the core', async () => {
+    // Tracks of its own, so the other tests' clips stay where they are; far past them in time.
+    const talk = fakeAsset('talk', { hasAudio: true })
+    expect((await core.api('POST', '/api/ops', { actor: human, ops: [{ op: 'addAsset', asset: talk }] })).status).toBe(200)
+    const track = async (kind: string, name: string) => (await ok('add_track', { kind, name })).json()
+    const [pic, over, sound] = [await track('video', 'Cut'), await track('video', 'Over'), await track('audio', 'Takes')]
+    const at = async () => (await ok('get_timeline')).json()
+    const t0 = await at()
+    expect(t0.tracks.find((t: any) => t.id === pic.id)).toMatchObject({ tag: pic.tag, name: 'Cut' })
+    const add = async (t: string, startSec: number) => {
+      const r = (await ok('add_clip', { asset: 'talk', track: t, startSec, outSec: 2 })).json()
+      expect(r.track).toMatchObject({ name: 'Cut', tag: pic.tag })
+      return r.created[0] as string
+    }
+    const [a, b, c] = [await add(pic.tag, 1000), await add('cut', 1002), await add(pic.id, 1004)]
+    await ok('set_track', { track: over.tag, name: 'Titles', locked: true, color: '#ff8800', group: 'Text' })
+    expect((await at()).tracks.find((t: any) => t.id === over.id)).toMatchObject({ name: 'Titles', locked: true, color: '#ff8800', group: 'Text' })
+    const locked = await call('add_clip', { asset: 'av', track: over.tag, startSec: 1000, outSec: 1 })
+    expect(locked.r.isError).toBe(true)
+    expect(locked.text).toMatch(/^Locked: track Titles \(.+\) is locked\. The user locked it/)
+    // Its sound on a track of its own, linked; the cut takes both out and what follows closes up.
+    const d = (await ok('detach_audio', { items: [b] })).json()
+    expect(d.sound).toEqual([expect.objectContaining({ clip: b, startSec: 1002 })])
+    const m = (await ok('add_marker', { atSec: 1005, label: 'end', color: '#112233' })).json().created[0]
+    const rip = (await ok('ripple_delete', { items: [b] })).json()
+    expect(rip).toMatchObject({ deleted: expect.arrayContaining([b, d.sound[0].item]), closedSec: 2, moved: { items: 1, markers: 1 } })
+    const t1 = await at()
+    expect(itemsOf(t1).find((i) => i.id === c)).toMatchObject({ start: 1002 * 30 })
+    expect(t1.markers.find((x: any) => x.id === m)).toMatchObject({ at: 1003 * 30, color: '#112233' })
+    expect((await ok('insert_gap', { atSec: 1002, durationSec: 0.5, tracks: ['Cut'] })).json().moved).toEqual({ items: 1, markers: 0, comments: 0 })
+    expect((await humanItem(c)).start).toBe(1002.5 * 30)
+    const dup = (await ok('duplicate_items', { items: [a, c] })).json()
+    expect(dup.copies.map((x: any) => [x.from, x.startSec])).toEqual([[a, 1004.5], [c, 1007]])
+    expect(dup.created.slice(0, 2)).toEqual(dup.copies.map((x: any) => x.item))
+    await ok('set_marker', { marker: m, label: 'the end', color: null })
+    expect((await at()).markers.find((x: any) => x.id === m)).toEqual({ id: m, at: 1003 * 30, label: 'the end', kind: 'marker' })
+    await ok('delete_marker', { marker: m })
+    expect((await ok('move_track', { track: 'Takes', position: 1 })).json().track).toEqual({ id: sound.id, tag: 'A1', name: 'Takes' })
+    expect((await call('delete_track', { track: 'Cut' })).text).toContain('withItems')
+    await ok('delete_track', { track: 'Cut', withItems: true })
+    await ok('set_track', { track: 'Titles', locked: false })
+    await ok('delete_track', { track: 'Titles' })
+    await ok('delete_track', { track: 'Takes', withItems: true })
+    expect((await at()).tracks.map((t: any) => t.id)).not.toContain(pic.id)
   })
 })
 

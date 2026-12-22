@@ -5,3 +5,4 @@
 mod recording;
 mod session;
 mod styles_tools;
+mod timeline;

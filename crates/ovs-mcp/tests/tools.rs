@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 93] = [
+const NAMES: [&str; 101] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -37,6 +37,10 @@ const NAMES: [&str; 93] = [
     "trim_item",
     "split_item",
     "delete_item",
+    "ripple_delete",
+    "insert_gap",
+    "duplicate_items",
+    "detach_audio",
     "set_volume",
     "level_audio",
     "set_transform",
@@ -49,9 +53,13 @@ const NAMES: [&str; 93] = [
     "list_effects",
     "keep_effect",
     "set_track",
+    "move_track",
+    "delete_track",
     "add_blur",
     "set_blur",
     "add_marker",
+    "set_marker",
+    "delete_marker",
     "add_track",
     "apply_ops",
     "render",
@@ -166,7 +174,7 @@ async fn tool_list_is_the_ts_list_names_descriptions_and_schemas() {
     );
     // The rmcp client view (which drops `execution`) still sees the same tools.
     let s = setup("claude-test").await;
-    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 93);
+    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 101);
     s.close().await;
 }
 
@@ -433,6 +441,14 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "add_caption",
         "add_track",
         "add_marker",
+        "set_marker",
+        "delete_marker",
+        "move_track",
+        "delete_track",
+        "ripple_delete",
+        "insert_gap",
+        "duplicate_items",
+        "detach_audio",
         "move_item",
         "trim_item",
         "split_item",
