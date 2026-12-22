@@ -1,0 +1,193 @@
+{
+  "build": "8.1.4-ovs1",
+  "sources": [
+    {
+      "name": "ffmpeg",
+      "version": "8.1.4",
+      "file": "ffmpeg-8.1.4.tar.xz",
+      "folder": "ffmpeg-8.1.4",
+      "size": 11782376,
+      "url": "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz",
+      "sha256": "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac",
+      "signature": {
+        "url": "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz.asc",
+        "key": "ffmpeg.asc",
+        "fingerprint": "FCF986EA15E6E293A5644F10B4322F04D67658D8"
+      },
+      "maker": "FFmpeg",
+      "licence": "LGPL-2.1-or-later",
+      "licenceFiles": [
+        "COPYING.LGPLv2.1"
+      ],
+      "use": "the programs themselves"
+    },
+    {
+      "name": "zlib",
+      "version": "1.4",
+      "file": "zlib-1.4.tar.xz",
+      "folder": "zlib-1.4",
+      "size": 1320316,
+      "url": "https://zlib.net/zlib-1.4.tar.xz",
+      "mirror": "https://github.com/madler/zlib/releases/download/v1.4/",
+      "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c",
+      "signature": {
+        "url": "https://zlib.net/zlib-1.4.tar.xz.asc",
+        "key": "zlib.asc",
+        "fingerprint": "5ED46A6721D365587791E2AA783FCD8E58BCAFBA"
+      },
+      "maker": "Jean-loup Gailly and Mark Adler",
+      "licence": "Zlib",
+      "licenceFiles": [
+        "LICENSE"
+      ],
+      "use": "PNG pictures"
+    },
+    {
+      "name": "nv-codec-headers",
+      "version": "12.1.14.1",
+      "file": "nv-codec-headers-12.1.14.1.tar.gz",
+      "folder": "nv-codec-headers-12.1.14.1",
+      "size": 78065,
+      "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n12.1.14.1/nv-codec-headers-12.1.14.1.tar.gz",
+      "sha256": "043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781",
+      "maker": "FFmpeg and NVIDIA",
+      "licence": "MIT",
+      "licenceFiles": [
+        "include/ffnvcodec/nvEncodeAPI.h"
+      ],
+      "targets": [
+        "win32-x64",
+        "linux-x64",
+        "linux-arm64"
+      ],
+      "use": "NVIDIA encoding and decoding (drivers from 531.61 on; newer headers would shut out older drivers)"
+    },
+    {
+      "name": "amf-headers",
+      "version": "1.5.3",
+      "file": "AMF-headers-v1.5.3.tar.gz",
+      "folder": "amf-headers-v1.5.3",
+      "size": 88584,
+      "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz",
+      "sha256": "0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be",
+      "maker": "AMD",
+      "licence": "MIT",
+      "licenceFiles": [
+        "AMF/core/Version.h"
+      ],
+      "targets": [
+        "win32-x64"
+      ],
+      "use": "AMD encoding"
+    },
+    {
+      "name": "libvpx",
+      "version": "1.17.0",
+      "file": "libvpx-1.17.0.tar.gz",
+      "folder": "libvpx-1.17.0",
+      "size": 5662999,
+      "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webm/libvpx-1.17.0.tar.gz",
+      "sha256": "7f98aae5c52c46e85b7b26feabcab9b1554605e771bd1df1d6e6a00ee22fa8ed",
+      "maker": "The WebM project (Google)",
+      "licence": "BSD-3-Clause",
+      "licenceFiles": [
+        "LICENSE",
+        "PATENTS"
+      ],
+      "use": "VP9 and VP8 with transparency, both ways"
+    },
+    {
+      "name": "dav1d",
+      "version": "1.5.5",
+      "file": "dav1d-1.5.5.tar.xz",
+      "folder": "dav1d-1.5.5",
+      "size": 1051484,
+      "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz",
+      "mirror": "https://download.videolan.org/pub/videolan/dav1d/1.5.5/",
+      "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e",
+      "signature": {
+        "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz.asc",
+        "key": "dav1d.asc",
+        "fingerprint": "65F7C6B4206BD057A7EB73787180713BE58D1ADC"
+      },
+      "maker": "VideoLAN",
+      "licence": "BSD-2-Clause",
+      "licenceFiles": [
+        "COPYING"
+      ],
+      "use": "AV1 files people import"
+    },
+    {
+      "name": "freetype",
+      "version": "2.15.0",
+      "file": "freetype-2.15.0.tar.xz",
+      "folder": "freetype-2.15.0",
+      "size": 2716928,
+      "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz",
+      "mirror": "https://download-mirror.savannah.gnu.org/releases/freetype/",
+      "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+      "signature": {
+        "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz.sig",
+        "key": "freetype.asc",
+        "fingerprint": "E30674707856409FF1948010BE6C3AAC63AD8E3F"
+      },
+      "maker": "The FreeType Project",
+      "licence": "FTL",
+      "licenceFiles": [
+        "docs/FTL.TXT"
+      ],
+      "use": "captions (drawtext)"
+    },
+    {
+      "name": "harfbuzz",
+      "version": "15.2.0",
+      "file": "harfbuzz-15.2.0.tar.xz",
+      "folder": "harfbuzz-15.2.0",
+      "size": 20761992,
+      "url": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz",
+      "sha256": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb",
+      "maker": "The HarfBuzz project",
+      "licence": "MIT-Modern-Variant",
+      "licenceFiles": [
+        "COPYING"
+      ],
+      "use": "captions (drawtext)"
+    }
+  ],
+  "tools": [
+    {
+      "name": "nasm",
+      "version": "3.02",
+      "file": "nasm-3.02-win64.zip",
+      "folder": "nasm-3.02",
+      "size": 641314,
+      "url": "https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip",
+      "sha256": "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7",
+      "maker": "The NASM project",
+      "targets": [
+        "win32-x64"
+      ],
+      "use": "assembler for FFmpeg, libvpx and dav1d"
+    },
+    {
+      "name": "make",
+      "version": "4.4.1",
+      "file": "make-4.4.1.tar.gz",
+      "folder": "make-4.4.1",
+      "size": 2348200,
+      "url": "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz",
+      "mirror": "https://ftpmirror.gnu.org/make/",
+      "sha256": "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+      "signature": {
+        "url": "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz.sig",
+        "key": "make.asc",
+        "fingerprint": "6D4EEB02AD834703510B117680CB727A20C79BB2"
+      },
+      "maker": "GNU",
+      "targets": [
+        "win32-x64"
+      ],
+      "use": "runs FFmpeg's and libvpx's makefiles; built from source with Visual Studio"
+    }
+  ]
+}
