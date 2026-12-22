@@ -8,13 +8,15 @@ const f = formatsOf('pt-BR')
 const int = (x: number): string => f.num(x, 0)
 /** "1 clipe", "3 clipes". */
 const n = (x: number, one: string, other: string): string => `${int(x)} ${f.count(x, { one, other })}`
+/** A number of GB that came as text: "6.5" → "6,5". */
+const gbOf = (x: string | undefined): string => (x && Number.isFinite(Number(x)) ? f.num(Number(x), 2) : (x ?? ''))
 /** A size as given: "0,35 GB". */
 const gb = (x: number): string => f.gb(x, 2)
 
 /** An agent at the start of a sentence: "O agente" when it has no name of its own, else its name, which takes no article. */
 const who = (name: string): string => (/^(o )?agente$/i.test(name) ? 'O agente' : name)
 /** "pelo agente", "por Codex". */
-const by = (name: string): string => (/^(o )?agente$/i.test(name) ? 'pelo agente' : `por ${name}`)
+const by = (name: string): string => (/^(o )?agente$/i.test(name) ? 'pelo agente' : /^outro agente$/i.test(name) ? 'por outro agente' : `por ${name}`)
 
 /** A name in the middle of a sentence. */
 const low = (name: string): string => `${name}`.toLowerCase()
@@ -155,7 +157,7 @@ export const ptBR: Messages = {
     developer: 'Desenvolvedor',
     developerMode: 'Modo de desenvolvedor',
     developerHint: 'Para alterar o próprio OVS com seu agente. Vale a partir da próxima sessão do agente.',
-    developerOnBadge: 'O modo de desenvolvedor está ativado',
+    developerOnBadge: 'Modo de desenvolvedor ativado',
     version: 'Versão',
     source: 'Código-fonte do OVS:',
     noSource: 'não está neste computador (OVS instalado)',
@@ -824,7 +826,7 @@ export const ptBR: Messages = {
     cancel: 'Cancelar',
     tool: 'Selecionar assunto',
     noClip: 'Selecione um clipe.',
-    notPicture: 'VFX funciona em clipes de vídeo e imagem.',
+    notPicture: 'Os VFX funcionam em clipes de vídeo e imagem.',
     mask: 'Máscara',
     noMask: 'Este clipe ainda não tem máscara.',
     invert: 'Inverter',
@@ -928,7 +930,7 @@ export const ptBR: Messages = {
       'text-to-speech': 'Voz',
       music: 'Música',
     },
-    groups: { generate: 'Gerar', vfx: 'VFX', quality: 'Qualidade', audio: 'Áudio' },
+    groups: { generate: 'Geração', vfx: 'VFX', quality: 'Qualidade', audio: 'Áudio' },
     askAgent: 'Ainda não há modelo para isto. Seu agente pode encontrar um e fazê-lo funcionar.',
     search: 'Buscar modelos',
     hfHint: 'Busque no Hugging Face, por exemplo “sam”, “background”, “depth”.',
@@ -1020,7 +1022,7 @@ export const ptBR: Messages = {
       depth: 'estime a profundidade',
       'speech-to-text': 'transforme fala em texto',
       'text-to-audio': 'crie sons',
-      upscale: 'amplie imagens',
+      upscale: 'aumente a resolução de imagens',
       interpolate: 'crie quadros intermediários',
       'text-to-speech': 'leia textos em voz alta',
       music: 'crie música',
@@ -1055,7 +1057,7 @@ export const ptBR: Messages = {
       noDenoiser: () => 'Não tem pesos de transformer nem de UNet.',
       kind: (p: WhyParams) => `É um modelo do tipo ${p.tag}; o OVS cria imagens, vídeo, áudio e legendas.`,
       noWeights: () => 'O repositório não tem pesos de modelo.',
-      tooBig: (p: WhyParams) => `A menor versão (${p.label}) precisa de ${p.needGb} GB de memória da GPU, ou ${p.slowGb} GB para rodar devagar. Este PC tem ${p.haveGb} GB.`,
+      tooBig: (p: WhyParams) => `A menor versão (${p.label}) precisa de ${gbOf(p.needGb)} GB de memória da GPU, ou ${gbOf(p.slowGb)} GB para rodar devagar. Este PC tem ${gbOf(p.haveGb)} GB.`,
       noGpu: () => 'Precisa de uma GPU que o OVS possa usar.',
       platform: (p: WhyParams) => `O OVS ainda não roda este modelo na GPU deste PC (${p.platform}).`,
       notStandard: () => 'Não é um repositório diffusers padrão.',
@@ -1108,7 +1110,7 @@ export const ptBR: Messages = {
     noFolder: 'Sem pasta',
     remove: (x) => (x === 1 ? 'Remover do projeto' : `Remover ${int(x)} do projeto`),
     removed: (x) => (x === 1 ? 'Removido do projeto. O arquivo continua no disco.' : `${n(x, 'arquivo removido', 'arquivos removidos')} do projeto. Continuam no disco.`),
-    notUsed: 'Nenhum clipe ou cena usa estes.',
+    notUsed: 'Nenhum clipe ou cena usa estes arquivos.',
     someMissing: (x) => (x === 1 ? 'Falta 1 arquivo.' : `Faltam ${n(x, 'arquivo', 'arquivos')}.`),
     showThem: 'Mostrar',
     asTiles: 'Mostrar em blocos',
@@ -1321,7 +1323,7 @@ export const ptBR: Messages = {
     updateBadge: 'Atualizar',
     preview: (name) => `Prévia de ${name}`,
     deletedPins: (list) => `Técnicas excluídas que este projeto usava: ${list}.`,
-    uses: 'Usa',
+    uses: 'Requisitos',
     notInstalled: 'Não instalado',
     install: (name, size) => `Instalar ${name} (${gb(size)})`,
     installNoSize: (name) => `Instalar ${name}`,
@@ -1350,7 +1352,7 @@ export const ptBR: Messages = {
       deleted: (name) => `A técnica ${name} foi excluída. Os resultados criados com ela mantêm suas receitas.`,
       codeMissing: (name, version) => `O código de ${name}, versão ${version}, não está na pasta. Atualize para a versão mais nova ou salve de novo.`,
       needsModels: (name, list, x) =>
-        x === 1 ? `${name} precisa de ${list}, que não está instalado. Instale em Usa.` : `${name} precisa de ${list}, que não estão instalados. Instale em Usa.`,
+        x === 1 ? `${name} precisa de ${list}, que não está instalado. Instale-o em Requisitos.` : `${name} precisa de ${list}, que não estão instalados. Instale-os em Requisitos.`,
       missingInput: (label) => `Preencha o campo ${label}.`,
       unknownAsset: 'Uma imagem ou vídeo que ela usa não está mais neste projeto. Escolha outro arquivo.',
       cardInvalid: 'O código deste resultado não corresponde à receita, então não pode ser usado.',
@@ -1489,7 +1491,7 @@ export const ptBR: Messages = {
   record: {
     title: 'Gravar',
     screen: 'Tela ou janela',
-    none: 'Nenhuma',
+    none: 'Não gravar',
     computerSoundHint: 'Tudo o que você ouve neste computador.',
     onTimeline: 'Colocar na linha do tempo',
     onTimelineHint: 'Depois do último clipe, em novas trilhas.',
@@ -1736,7 +1738,7 @@ export const ptBR: Messages = {
     problem: {
       missing: {
         state: 'Não instalado',
-        title: (agent) => `${agent} não está neste computador`,
+        title: (agent) => `${who(agent)} não está neste computador`,
         what: 'Instale e envie sua mensagem de novo.',
       },
       refused: {
@@ -1762,7 +1764,7 @@ export const ptBR: Messages = {
     billed: 'Cobrança por uso.',
     otherKey: 'Trocar chave',
     question: {
-      wants: (x) => `${who(x)}, no próprio app, também quer editar.`,
+      wants: (x) => `${who(x)} também quer editar, no próprio app.`,
       finishFirst: 'Continuar aqui',
       letIt: 'Passar o controle',
       letItWhat: 'Para o agente daqui',
@@ -2057,7 +2059,7 @@ export const ptBR: Messages = {
     linkedStayed: (name) => `Um clipe vinculado na trilha ${name} ficou onde estava: não havia espaço para ele acompanhar.`,
     followCuts: 'Acompanhar cortes',
     groupFollowAgain: (name) => `Nem todas as trilhas do grupo ${name} acompanham os cortes: fazer todas voltarem a acompanhar`,
-    followAgain: (name) => `A trilha ${name} não acompanha os cortes: fazer com que volte a acompanhar`,
+    followAgain: (name) => `A trilha ${name} não acompanha os cortes: fazer voltar a acompanhar`,
     noPlace: (name) => `Não há mais espaço: o próximo clipe na trilha ${name} está logo ali.`,
     splitNotHere: 'Coloque o indicador de reprodução no clipe selecionado para dividi-lo.',
     splitNothing: 'Não há nada para dividir no indicador de reprodução.',
@@ -2195,7 +2197,7 @@ export const ptBR: Messages = {
     auto: 'Verificar atualizações automaticamente',
     autoHint: 'Pergunta antes de instalar.',
     beta: 'Receber versões beta',
-    betaHint: 'Novidades antes, ainda com imperfeições.',
+    betaHint: 'Novidades mais cedo, ainda com imperfeições.',
     version: (v) => `Versão instalada: ${v}`,
     whatsNew: (v) => `Novidades do OVS ${v}`,
     noNotes: 'Esta versão não tem notas de lançamento.',

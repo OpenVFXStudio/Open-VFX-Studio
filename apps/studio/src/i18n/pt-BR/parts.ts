@@ -14,7 +14,7 @@ const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${f
 export const wordsPtBR: typeof wordsEn = {
   captions: 'Legendas',
   list: 'Linhas de legenda',
-  allTracks: 'Todas as trilhas de legenda',
+  allTracks: 'Todas as trilhas',
   track: (name) => `Trilha de legenda: ${name}`,
   newTrack: 'Nova trilha de legenda',
   count: (lines) => n(lines, 'linha', 'linhas'),
@@ -44,7 +44,7 @@ export const wordsPtBR: typeof wordsEn = {
     title: 'Cortar do vídeo',
     what: (time: string) => `${time} de vídeo sai, e o que vem depois avança.`,
     tracks: 'De onde será cortado',
-    goes: (whole, part, captions) => f.list([whole && (captions ? n(whole, 'linha sai', 'linhas saem') : n(whole, 'clipe sai', 'clipes saem')), part && n(part, 'fica mais curto', 'ficam mais curtos')].filter((x): x is string => !!x)),
+    goes: (whole, part, captions) => f.list([whole && (captions ? n(whole, 'linha sai', 'linhas saem') : n(whole, 'clipe sai', 'clipes saem')), part && (captions ? n(part, 'fica mais curta', 'ficam mais curtas') : n(part, 'fica mais curto', 'ficam mais curtos'))].filter((x): x is string => !!x)),
     seconds: (s) => `${f.num(s, 2)} s`,
     stays: 'Fica como está',
     locked: 'Bloqueada, fica como está',
@@ -196,7 +196,7 @@ export const alertsPtBR: typeof alertsEn = {
   notify: {
     section: 'Notificações',
     on: 'Mostrar notificações',
-    onHint: 'Quando um trabalho de 10 segundos ou mais termina e você está em outra janela.',
+    onHint: 'Quando um trabalho de 10 segundos ou mais termina enquanto você está em outra janela.',
     which: 'Notificar sobre',
     kinds: { renders: 'Exportações', made: 'O que foi criado com IA', installs: 'Instalações', agent: 'O agente: terminou ou espera uma resposta' },
     sound: 'Som',
@@ -252,7 +252,7 @@ export const ownPtBR: Messages['own'] = {
     'text-hook': {
       title: 'Gancho',
       fields: { text: 'Linhas', accent: 'Caixa da última linha' },
-      props: { text: 'Ninguém te conta\nisto sobre\nedição de vídeo' },
+      props: { text: 'Ninguém te conta\nisso sobre\nedição de vídeo' },
     },
     'text-lower-third': {
       title: 'Nome e função',
