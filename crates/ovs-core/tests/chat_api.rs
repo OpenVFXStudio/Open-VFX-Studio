@@ -664,7 +664,10 @@ async fn waiting_for_a_sign_in_does_not_hold_the_project() {
     assert_eq!(claim(&e.core, "external").await.status, 200);
     let r = e
         .core
-        .post("/api/chat/sign-in", json!({ "methodId": "claude-ai-login" }))
+        .post(
+            "/api/chat/sign-in",
+            json!({ "methodId": "claude-ai-login" }),
+        )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
     until_chat(&e.core, "working").await;
