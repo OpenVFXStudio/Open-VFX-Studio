@@ -329,7 +329,8 @@ async fn run_chain(
         .with_run(run_id.clone())
         .with_seen(seen);
     session.set_actor(serde_json::to_value(&actor).unwrap_or(Value::Null));
-    let client = SelfClient::new(app.router.clone(), app.port, app.tokens.api.clone());
+    let agent = jobs.starter_of(ctx.id());
+    let client = SelfClient::new(app.router.clone(), app.port, app.tokens.api.clone(), agent);
     let mut p = Progress {
         ctx: &ctx,
         jobs: &jobs,

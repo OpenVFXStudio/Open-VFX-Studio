@@ -106,6 +106,18 @@ fn poisoned(v: &Value) -> bool {
     }
 }
 
+/// Route layer (inside the token check): the jobs a request starts are marked with the agent that sent it
+/// ([`crate::jobs::AGENT_HEADER`]; the studio sends none, so its jobs are the user's).
+pub async fn agent_of(req: Request, next: Next) -> Response {
+    let agent = req
+        .headers()
+        .get(crate::jobs::AGENT_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    crate::jobs::started_by(agent, next.run(req)).await
+}
+
 /// Route layer (inside the token check): Fastify's body handling for every method but GET/HEAD, with the same
 /// statuses and messages (P34). `application/json` (any case, any parameters) is parsed as JSON; `text/plain` is a
 /// string; any other type is 415; a body without a content type is 415; over 64 MB is 413.

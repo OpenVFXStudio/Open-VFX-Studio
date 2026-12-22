@@ -4385,6 +4385,28 @@
       }
     },
     {
+      "name": "cancel_job",
+      "description": "Cancels a job you started yourself, queued or running (a generation, a pipeline, a mask, a chain, a render, an install, ...): one you no longer need, or started with the wrong inputs. A queued one never starts; a running one is stopped, and nothing it was making is left in the project (what a chain's finished steps made stays: undo_run takes it back). It refuses a job the user or another agent started, and says whose it is: then ask the user. Answers the job as it is afterwards.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The job's id, as the tool that started it answered it."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "export_otio",
       "description": "Exports a sequence as an OpenTimelineIO file for Premiere/Resolve/Final Cut (scenes are rendered to clips first) and waits. An existing file is never overwritten (-2, -3 appended). Returns the written path.",
       "inputSchema": {

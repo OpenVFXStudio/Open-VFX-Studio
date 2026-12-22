@@ -1475,7 +1475,7 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 38] = [
+pub const READ_TOOLS: [&str; 39] = [
     "measure_loudness",
     "list_luts",
     "read_scopes",
@@ -1508,6 +1508,7 @@ pub const READ_TOOLS: [&str; 38] = [
     "list_assets",
     "get_pending_edits",
     "get_job",
+    "cancel_job",
     "get_recipe",
     "export_otio",
     "render",
@@ -1525,7 +1526,8 @@ struct FpsInfo {
 /// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
 /// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
 /// run agent code: one at a time, each looked at before the next (plan 3c, Decision 8).
-pub const NOT_IN_A_CHAIN: [&str; 13] = [
+pub const NOT_IN_A_CHAIN: [&str; 14] = [
+    "cancel_job",
     "export_queue",
     "write_model",
     "write_family",
@@ -1586,7 +1588,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         }
         "list_styles" | "use_style" | "rename_style" | "export_style" | "import_style"
         | "get_style_sources" => strict_keys(schema, args, &[]),
-        "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
+        "write_effect" | "list_effects" | "keep_effect" | "cancel_job" => {
+            strict_keys(schema, args, &[])
+        }
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" | "export_queue" | "move_to_folder" | "edit_folder" | "remove_media"
@@ -4339,6 +4343,17 @@ impl ToolSession {
                     Some(_) => json!({ "jobs": jobs }),
                     None => jobs.remove(0),
                 }))
+            }
+            "cancel_job" => {
+                let path = format!("/api/jobs/{}/cancel-own", enc(&arg_str(a, "id").unwrap_or_default()));
+                let mut j = short_job(c.request("POST", &path, Some(&json!({}))).await?);
+                j["note"] = json!(match j["state"].as_str() {
+                    Some("cancelled") => "Cancelled. Nothing it was making is left in the project.",
+                    Some("done") => "It had finished already: its result is in the project.",
+                    Some("failed") => "It had failed already.",
+                    _ => "It is being stopped, which can take a moment: get_job says when it has ended.",
+                });
+                Ok(json_result(&j))
             }
             "export_otio" => {
                 let mut body = json!({"path": arg(a, "path")});

@@ -93,6 +93,7 @@ const NAMES: [&str; 128] = [
     "render",
     "export_queue",
     "get_job",
+    "cancel_job",
     "export_otio",
     "list_models",
     "find_models",
@@ -1624,6 +1625,38 @@ async fn run_chain_runs_steps_and_waits() {
     assert!(v["runId"].is_string());
     let st = s.tool("get_status", json!({})).await.json();
     assert_eq!(st["chains"], json!([]), "{st}");
+    s.close().await;
+}
+
+/// cancel_job: a connection's own jobs only, told by the id its requests carry.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_job_takes_only_this_connections_jobs() {
+    let s = setup("claude-test").await;
+    let steps = json!([{"tool": "add_marker", "args": {"atSec": 1, "label": "x"}}]);
+    let r = s
+        .tool(
+            "run_chain",
+            json!({"label": "mine", "waitSec": 20, "steps": steps}),
+        )
+        .await;
+    let mine = r.json()["job"]["id"].clone();
+    let r = s.tool("cancel_job", json!({ "id": mine })).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(r.json()["state"], "done");
+    assert!(r.text.contains("finished already"), "{}", r.text);
+    // One the user started (the studio sends no id).
+    let core = s.core.as_ref().unwrap();
+    let spec = ovs_core::jobs::JobSpec::new("render", "a.mp4", true, |ctx| async move {
+        ctx.cancel_token().cancelled().await;
+        Ok(Value::Null)
+    });
+    let theirs = core.service().jobs().add(spec).id;
+    let r = s.tool("cancel_job", json!({ "id": theirs })).await;
+    assert!(r.is_error, "{}", r.text);
+    assert!(r.text.contains("is not your job"), "{}", r.text);
+    let j = core.service().jobs().get(&theirs).unwrap();
+    assert!(j.state.is_live(), "{j:?}");
+    core.service().jobs().cancel(&theirs);
     s.close().await;
 }
 

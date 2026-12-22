@@ -1670,6 +1670,7 @@ export const ko: Messages = {
       apply_ops: '편집 적용',
       render: '영상 내보내기',
       get_job: '작업 확인',
+      cancel_job: '자기가 시작한 작업 취소',
       export_queue: '내보내기 대기열 관리',
       export_otio: '다른 편집기용 내보내기',
       list_models: '모델 살펴보기',

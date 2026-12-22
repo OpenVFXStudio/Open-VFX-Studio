@@ -47,6 +47,8 @@ type OnStopped = Arc<dyn Fn() + Send + Sync>;
 
 struct Inner {
     home: PathBuf,
+    /// This connection's id: the core marks the jobs it starts with it ([`ovs_core::jobs::AGENT_HEADER`]).
+    agent: String,
     http: reqwest::Client,
     target: Mutex<Target>,
     events_open: AtomicBool,
@@ -114,6 +116,7 @@ impl CoreClient {
         Ok(CoreClient {
             inner: Arc::new(Inner {
                 home,
+                agent: ovs_core::jobs::random_uuid(),
                 http,
                 target: Mutex::new(Target {
                     port: s.port,
@@ -229,7 +232,8 @@ impl CoreClient {
             .inner
             .http
             .request(m, format!("http://127.0.0.1:{}{path}", t.port))
-            .header("authorization", format!("Bearer {}", t.token));
+            .header("authorization", format!("Bearer {}", t.token))
+            .header(ovs_core::jobs::AGENT_HEADER, &self.inner.agent);
         if let Some(b) = body {
             req = req
                 .header("content-type", "application/json")

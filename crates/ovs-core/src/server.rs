@@ -139,6 +139,7 @@ pub struct AppState {
 pub fn app(state: AppState) -> Router {
     // Route layers, innermost first: body parsing (Fastify's 400/413/415), then the token check, then /media headers.
     let routed = crate::routes::router()
+        .route_layer(from_fn(crate::routes::agent_of))
         .route_layer(from_fn(crate::routes::body_parser))
         .route_layer(from_fn_with_state(state.clone(), authorize))
         .route_layer(from_fn(media_headers))

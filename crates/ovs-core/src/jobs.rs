@@ -287,6 +287,8 @@ struct Entry {
     lane: String,
     run: Option<JobRun>,
     cancel: CancellationToken,
+    /// The agent that started it ([`starter`]).
+    starter: Option<String>,
 }
 
 struct LaneState {
@@ -474,6 +476,7 @@ impl Jobs {
                 lane: lane.clone(),
                 run: Some(spec.run),
                 cancel: CancellationToken::new(),
+                starter: starter(),
             },
         );
         g.order.push(job.id.clone());
@@ -491,14 +494,36 @@ impl Jobs {
 
     /// A queued job ends `cancelled` without running; a running one gets its token cancelled.
     pub fn cancel(&self, id: &str) {
+        self.cancel_in(&mut self.lock(), id);
+    }
+
+    /// [`cancel`](Self::cancel), when the agent `agent` started the job.
+    pub fn cancel_own(&self, id: &str, agent: &str) -> CancelOwn {
         let mut g = self.lock();
+        match g.entries.get(id).map(|e| e.starter.as_deref()) {
+            None => CancelOwn::Missing,
+            Some(None) => CancelOwn::NotAnAgents,
+            Some(Some(s)) if s != agent => CancelOwn::AnotherAgents,
+            Some(Some(_)) => {
+                self.cancel_in(&mut g, id);
+                CancelOwn::Yes
+            }
+        }
+    }
+
+    /// The agent that started a job ([`starter`]).
+    pub fn starter_of(&self, id: &str) -> Option<String> {
+        self.lock().entries.get(id)?.starter.clone()
+    }
+
+    fn cancel_in(&self, g: &mut Inner, id: &str) {
         let Some(e) = g.entries.get_mut(id) else {
             return;
         };
         match e.job.state {
             JobState::Queued => {
                 e.run = None;
-                self.finish(&mut g, id, JobState::Cancelled);
+                self.finish(g, id, JobState::Cancelled);
             }
             JobState::Running => e.cancel.cancel(),
             _ => {}
@@ -720,6 +745,36 @@ pub fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// The request header a tool connection names itself with: a random id for as long as the connection lives, so a job
+/// knows which agent started it. Two agents may have the same name; no two have the same id.
+pub const AGENT_HEADER: &str = "x-ovs-agent";
+
+tokio::task_local! {
+    static STARTER: Option<String>;
+}
+
+/// Runs `f` with the jobs it adds marked as started by the agent `id` (none: the user, or OVS itself).
+pub async fn started_by<F: Future>(id: Option<String>, f: F) -> F::Output {
+    STARTER.scope(id, f).await
+}
+
+/// The agent whose request runs now, by its [`AGENT_HEADER`].
+pub fn starter() -> Option<String> {
+    STARTER.try_with(Clone::clone).ok().flatten()
+}
+
+/// What [`Jobs::cancel_own`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CancelOwn {
+    /// It is the agent's: cancelled, or it had ended already.
+    Yes,
+    /// The user started it, or OVS itself.
+    NotAnAgents,
+    /// Another agent did (or this one, on an earlier connection).
+    AnotherAgents,
+    Missing,
 }
 
 /// `n` random bytes from the OS (tokens).

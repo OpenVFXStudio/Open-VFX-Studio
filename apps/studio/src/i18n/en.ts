@@ -1768,6 +1768,7 @@ export const en = {
       apply_ops: 'Apply edits',
       render: 'Export the video',
       get_job: 'Check a job',
+      cancel_job: 'Cancel its own job',
       export_queue: 'Look after the export queue',
       export_otio: 'Export for another editor',
       list_models: 'Look at the models',
