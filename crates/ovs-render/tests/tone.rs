@@ -7,7 +7,7 @@ use ovs_project::{Item, Keyed, SpeedMap, State};
 use ovs_render::tone::{ClipSoundReq, clip_sound_cached, clip_sound_path, clip_sound_run};
 use serde_json::json;
 
-use crate::render_timeline::{Built, TempDir, amplitude, ffmpeg_make, prerequisites, render};
+use crate::render_timeline::{Built, TempDir, amplitude, ffmpeg_make, prerequisites, render_wav};
 use crate::sound::both_sides;
 
 const SR: usize = 48000;
@@ -275,7 +275,7 @@ async fn a_render_mixes_the_very_file_the_preview_plays() {
             (r.map.clone(), r.cut()),
             (map, if speed.is_some() { 0 } else { 40 })
         );
-        render(&b, &project_dir.join("out.mp4"), 1.0).await.unwrap();
+        render_wav(&b, &project_dir.join("out.wav"), 1.0).await;
         let made = both_sides(&clip_sound_path(&r, &project_dir).unwrap());
         let mix = both_sides(&b.render_dir().join("audio-joined.wav"));
         let (start, g) = (7 * 1600, 10f32.powf(-6.0 / 20.0));

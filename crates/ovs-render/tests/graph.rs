@@ -2,7 +2,9 @@
 use std::collections::HashMap;
 
 use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
-use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
+use ovs_render::compose::graph::{
+    GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
+};
 use ovs_render::compose::presets::{
     LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
 };
@@ -473,6 +475,29 @@ fn a_blur_layer_blurs_a_crop_of_the_picture_so_far_and_puts_it_back() {
     assert_eq!(g.inputs.len(), 1);
 }
 
+/// On a transparent ground an overlay that works in bands mixes up the colours where they meet (matrix.rs).
+#[test]
+fn overlays_on_a_transparent_ground_take_one_thread() {
+    let mut under = layer(LayerKind::Video, vsrc("under.mp4", None));
+    under.end = 90;
+    let mut moving = keyed_x(vec![key(0, 0.0, None), key(30, 10.5, None)]);
+    moving.z = 1;
+    let mut b = blur(101.0, 51.0, 400.0, 80.0, BlurKind::Blur, 20.0);
+    b.z = 2;
+    let layers = [under, moving, b];
+    // What goes onto the picture so far; the canvas of a moving clip has whole colours (`format=rgb`).
+    let onto = |clear| -> Vec<bool> {
+        let f = build_graph_on(&layers, &opts(), clear).unwrap().filter;
+        let parts = split_unescaped(&f, ';').into_iter();
+        parts
+            .filter(|p| p.contains("]overlay") && !p.contains("format=rgb"))
+            .map(|p| p.contains(":threads=1"))
+            .collect()
+    };
+    assert_eq!(onto(true), [true; 3]);
+    assert_eq!(onto(false), [false; 3]);
+}
+
 #[test]
 fn blurs_in_a_row_take_their_crops_from_one_split() {
     // One split per blur nests each in the one before, and ffmpeg's frame requests double at every level: 16 name
@@ -776,6 +801,7 @@ fn crop_flip_and_colour_go_before_the_fit() {
         [
             "fps",
             "setpts",
+            "scale",
             "format",
             "hflip",
             "drawbox",
@@ -973,7 +999,10 @@ fn blend_screen_uses_a_black_canvas_and_gbrp() {
         f.contains(":eof_action=pass:format=gbrp:enable='between(n,30,59)',format=gbrp[kb1]"),
         "{f}"
     );
-    assert!(f.contains("[v1]format=gbrp[vb1]"), "{f}");
+    assert!(
+        f.contains("[v1]scale=flags=bicubic+accurate_rnd+full_chroma_int,format=gbrp[vb1]"),
+        "{f}"
+    );
     assert!(f.contains(",format=gbrp[kb1]"), "{f}");
     assert!(
         f.contains("[vb1][kb1]blend=all_mode=screen:enable='between(n,30,59)',format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv[v2]"),
@@ -1020,7 +1049,7 @@ fn a_scene_layer_takes_the_chain_without_colour_or_washes() {
     assert_eq!(
         names,
         [
-            "setpts", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
+            "setpts", "scale", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
         ],
         "{f}"
     );
@@ -1408,6 +1437,7 @@ fn keyed_order_is_opacity_rotate_scale_overlay() {
         [
             "fps",
             "setpts",
+            "scale",
             "sendcmd",
             "format",
             "scale",
@@ -2019,6 +2049,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
             "fps",
             "trim",
             "setpts",
+            "scale",
             "format",
             "colorlevels@c0",
             "scale",

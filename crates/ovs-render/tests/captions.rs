@@ -246,8 +246,8 @@ async fn a_drawn_caption_keeps_its_transparency_on_a_transparent_ground() {
                 seen[3].abs_diff(want[3]) <= 2,
                 "at {x},{y}: {seen:?}, drawn {want:?}"
             );
-            // The colour has half the picture's size, and the scaler that halves and doubles it reaches 8 pixels far: an
-            // edge is off by 5 levels and more. Compared where all around is one colour: only the rounding is left there.
+            // The colour has half the picture's size, and halving and doubling it mixes in what is up to 3 pixels away:
+            // near an edge it is off by many levels. Compared well inside one colour: only the rounding is left there.
             let inside = (8..cw - 8).contains(&cx) && (8..ch - 8).contains(&cy);
             if want[3] < 100
                 || !inside

@@ -20,22 +20,27 @@ impl Drop for TempGuard {
         if !self.armed {
             return;
         }
-        remove_soon(self.path.clone(), |p| std::fs::remove_file(p));
+        remove_soon(self.path.clone(), |p| std::fs::remove_file(p), LATE);
     }
 }
+
+/// For how many tries (two seconds) a temp file that is not there is looked for: an ffmpeg killed while it was opening
+/// its output can still make it. Not for folders, whose name a next try of the same job may take.
+const LATE: u32 = 40;
 
 /// Removes `path` now, or, when that fails, keeps trying off-thread, for ten minutes: on Windows a just-killed ffmpeg
 /// (TerminateProcess is asynchronous) still holds its file until it is gone, and one that was using a busy GPU goes only
 /// when the driver is done with it (more than twenty seconds were seen). Every 50 ms at first, every 2 s after ten
-/// seconds. Off-thread so a Drop never blocks a tokio worker.
-fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>) {
-    if remove(&path).is_ok() || !path.exists() {
+/// seconds. Off-thread so a Drop never blocks a tokio worker. A path that is not there counts as removed after `late`
+/// tries.
+fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>, late: u32) {
+    if remove(&path).is_ok() || late == 0 && !path.exists() {
         return;
     }
     std::thread::spawn(move || {
         for i in 0..500 {
             std::thread::sleep(Duration::from_millis(if i < 200 { 50 } else { 2000 }));
-            if remove(&path).is_ok() || !path.exists() {
+            if remove(&path).is_ok() || i >= late && !path.exists() {
                 return;
             }
         }
@@ -44,7 +49,7 @@ fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>) {
 
 /// Removes a folder and everything in it, retrying off-thread while a just-ended program still holds a file in it.
 pub fn remove_dir_soon(path: &Path) {
-    remove_soon(path.to_path_buf(), |p| std::fs::remove_dir_all(p));
+    remove_soon(path.to_path_buf(), |p| std::fs::remove_dir_all(p), 0);
 }
 
 /// A work folder removed with everything in it when dropped (done, failed, or the future dropped or cancelled
@@ -143,6 +148,22 @@ mod tests {
             "{n}"
         );
         assert_eq!(t.parent(), Some(Path::new("a/b")));
+    }
+
+    /// An ffmpeg killed while it opens its output can make the file after it was looked for: it goes all the same.
+    #[test]
+    fn a_temp_file_made_just_after_the_cancel_goes_too() {
+        let file = std::env::temp_dir().join(format!("ovs-late-{:08x}.part", fastrand::u32(..)));
+        drop(TempGuard::new(file.clone()));
+        std::thread::sleep(Duration::from_millis(120));
+        std::fs::write(&file, "late").unwrap();
+        for _ in 0..100 {
+            if !file.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("{} is left behind", file.display());
     }
 
     /// What an encode or a render wrote is on the disk before it gets its name; when it cannot be, there is no file.

@@ -68,11 +68,11 @@ async fn fixtures() -> &'static Fixtures {
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=1280x720:rate=30:duration=5",
+            "testsrc2=size=1280x720:rate=30:duration=2",
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=440:sample_rate=48000:duration=5",
+            "sine=frequency=440:sample_rate=48000:duration=2",
             "-c:v",
             "mpeg4",
             "-q:v",
@@ -103,7 +103,7 @@ async fn fixtures() -> &'static Fixtures {
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=640x360:rate=30:duration=4",
+            "testsrc2=size=640x360:rate=30:duration=2",
             // A fine time base in the filter and the encoder: at testsrc2's 1/30 (ffmpeg 8) the ±0.01 s jitter rounds
             // away twice (setpts, then mpeg4), leaving a constant-rate file.
             "-vf",
@@ -122,18 +122,17 @@ async fn fixtures() -> &'static Fixtures {
         ])
         .await;
         tokio::fs::copy(&bars, &kclip).await.unwrap();
-        // Long source so mid-encode cancellation tests are deterministic (never finishes within a test).
+        // Long source so mid-encode cancellation tests are deterministic (never finishes within a test): the short
+        // one, copied over and over.
         ff(&[
-            "-f",
-            "lavfi",
+            "-stream_loop",
+            "299",
             "-i",
-            "testsrc2=size=1280x720:rate=30:duration=600",
-            "-c:v",
-            "mpeg4",
-            "-q:v",
-            "8",
-            "-pix_fmt",
-            "yuv420p",
+            &s(&bars),
+            "-map",
+            "0:v",
+            "-c",
+            "copy",
             &s(&fx.dir.join("long-600s.mp4")),
         ])
         .await;
@@ -193,7 +192,7 @@ async fn probes_cfr_video() {
             false
         )
     );
-    assert!((p.duration_sec - 5.0).abs() < 0.5, "{}", p.duration_sec);
+    assert!((p.duration_sec - 2.0).abs() < 0.5, "{}", p.duration_sec);
 }
 
 #[tokio::test]
@@ -222,7 +221,7 @@ async fn run_reports_progress_and_rejects_on_failure() {
     ];
     let opts = RunOpts {
         on_progress: Some(Box::new(move |f| sink.lock().unwrap().push(f))),
-        duration_sec: Some(5.0),
+        duration_sec: Some(2.0),
         cancel: None,
         ..Default::default()
     };
@@ -342,7 +341,7 @@ async fn makes_a_thumbnail_sheet_with_a_tile_count() {
         &fx.bars(),
         &dest,
         ThumbOpts {
-            every_sec: Some(1.0),
+            every_sec: Some(0.4),
             width: Some(160),
         },
     )
@@ -352,7 +351,7 @@ async fn makes_a_thumbnail_sheet_with_a_tile_count() {
         serde_json::from_slice(&std::fs::read(dest.with_extension("json")).unwrap()).unwrap();
     assert_eq!(meta["count"], 5);
     assert_eq!(meta["sheets"], serde_json::json!(["thumbs.jpg"]));
-    assert_eq!(meta["everySec"], 1);
+    assert_eq!(meta["everySec"], 0.4);
     assert_eq!(meta["tileWidth"], 160);
     assert_eq!(meta["tileHeight"], 90);
     assert!(dest.exists());

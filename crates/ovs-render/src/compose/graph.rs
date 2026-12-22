@@ -808,6 +808,7 @@ pub fn build_graph_on(
     } else {
         ("black", "yuv420p")
     };
+    let threads = matrix::overlay_threads(clear);
     let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
     let sr_n = o.sample_rate.unwrap_or(f64::from(SAMPLE_RATE));
     let sr = js_num(sr_n);
@@ -905,7 +906,7 @@ pub fn build_graph_on(
                 // One picture, held for as long as the caption shows.
                 parts.push(format!("[{idx}:v]format=rgba[l{idx}]"));
                 parts.push(format!(
-                    "[v{vi}][l{idx}]overlay=x={}:y={}:eof_action=repeat:{enable}[v{}]",
+                    "[v{vi}][l{idx}]overlay=x={}:y={}:eof_action=repeat{threads}:{enable}[v{}]",
                     drawn.x,
                     drawn.y,
                     vi + 1
@@ -973,7 +974,7 @@ pub fn build_graph_on(
                     js_num(cw),
                     js_num(ch)
                 ),
-                place: format!("overlay=x={x0}:y={y0}:eof_action=pass:{enable}"),
+                place: format!("overlay=x={x0}:y={y0}:eof_action=pass{threads}:{enable}"),
             });
             continue;
         }
@@ -1234,7 +1235,7 @@ pub fn build_graph_on(
                             format!("vc{idx}")
                         };
                         parts.push(format!(
-                            "[{main}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:{enable}[v{}]",
+                            "[{main}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass{threads}:{enable}[v{}]",
                             vi + 1
                         ))
                     }
@@ -1251,7 +1252,7 @@ pub fn build_graph_on(
                             "[c{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:format=rgb:eof_action=pass:{enable}[p{idx}]"
                         ));
                         parts.push(format!(
-                            "[v{vi}][p{idx}]overlay=x=0:y=0:eof_action=pass:{enable}[v{}]",
+                            "[v{vi}][p{idx}]overlay=x=0:y=0:eof_action=pass{threads}:{enable}[v{}]",
                             vi + 1
                         ));
                     }
@@ -1292,7 +1293,7 @@ pub fn build_graph_on(
             }
             parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
             parts.push(format!(
-                "[v{vi}][l{idx}]overlay=x='(main_w-overlay_w)/2+{}':y='(main_h-overlay_h)/2+{}':eof_action=pass:{enable}[v{}]",
+                "[v{vi}][l{idx}]overlay=x='(main_w-overlay_w)/2+{}':y='(main_h-overlay_h)/2+{}':eof_action=pass{threads}:{enable}[v{}]",
                 sec(t.x * kx),
                 sec(t.y * kx),
                 vi + 1
