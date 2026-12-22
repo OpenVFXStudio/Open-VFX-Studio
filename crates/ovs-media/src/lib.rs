@@ -10,6 +10,7 @@ mod encoders;
 mod encoders_hevc;
 pub mod fft;
 pub mod grid;
+mod hdr;
 mod hwdecode;
 pub mod js;
 mod loudness;
@@ -31,10 +32,13 @@ pub use bin::{
     rebuilt_filters, resolve_tool, run,
 };
 pub use channels::channels;
-pub use colour::{READ, READ_AS_709, TAG_709, picture_to_709, rgb_to_709};
+pub use colour::{
+    Colours, READ, READ_AS_709, TAG_709, escape_filter_text, picture_to_709, rgb_to_709,
+};
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read};
+pub use hdr::Hdr;
 pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};

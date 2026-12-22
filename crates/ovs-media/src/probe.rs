@@ -1,5 +1,5 @@
 use crate::bin::{ffprobe_path, os, run};
-use crate::{MediaError, Result, RunOpts};
+use crate::{Colours, Hdr, MediaError, Result, RunOpts};
 use serde::Serialize;
 use serde_json::Value;
 use std::ffi::OsString;
@@ -41,6 +41,20 @@ pub struct Probe {
     /// Its YUV values are BT.709 in limited range, as it says or by its size ([`Self::untagged_hd`]).
     #[serde(skip)]
     pub holds_709: bool,
+    /// A video that says it is HDR in BT.2020 ([`hdr_of`]).
+    #[serde(skip)]
+    pub hdr: Option<Hdr>,
+}
+
+impl Probe {
+    /// How its colours are read.
+    pub fn colours(&self) -> Colours {
+        match self.hdr {
+            Some(h) => Colours::Hdr(h),
+            None if self.untagged_hd => Colours::Plain709,
+            None => Colours::Said,
+        }
+    }
 }
 
 const IMAGE_CODECS: [&str; 8] = [
@@ -159,6 +173,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             untagged_hd: false,
             says_709: false,
             holds_709: false,
+            hdr: None,
         });
     };
     let format_name = fmt["format_name"].as_str().unwrap_or("");
@@ -197,7 +212,21 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         untagged_hd,
         says_709: says_709(v),
         holds_709: !is_full_range(v) && (untagged_hd || v["color_space"] == "bt709"),
+        hdr: if is_image { None } else { hdr_of(v) },
     })
+}
+
+/// The HDR signal a picture says it holds: HLG or PQ with BT.2020's matrix, and no other primaries than BT.2020's. One that
+/// leaves any of it out is not guessed at.
+fn hdr_of(v: &Value) -> Option<Hdr> {
+    let said = |k: &str| v[k].as_str().unwrap_or("unknown");
+    let wide = said("color_space").starts_with("bt2020")
+        && matches!(said("color_primaries"), "bt2020" | "unknown");
+    match said("color_transfer") {
+        "arib-std-b67" if wide => Some(Hdr::Hlg),
+        "smpte2084" if wide => Some(Hdr::Pq),
+        _ => None,
+    }
 }
 
 /// A picture that names BT.709 for everything and is not in full range: what a browser shows as the render does.
