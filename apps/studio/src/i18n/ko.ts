@@ -1753,17 +1753,17 @@ export const ko: Messages = {
     problem: {
       missing: {
         state: '설치 안 됨',
-        title: (agent: string) => `이 컴퓨터에 없는 프로그램: ${agent}`,
+        title: (agent: string) => `${agent} 설치가 필요해요`,
         what: '만든 회사의 페이지에서 설치한 다음 메시지를 다시 보내세요.',
       },
       refused: {
         state: '시작 안 함',
-        title: (agent: string) => `시작하지 않은 프로그램: ${agent}`,
+        title: (agent: string) => `${agent} 시작을 막았어요`,
         what: '만든 회사의 정품인지 확인하지 못했어요. 만든 회사의 페이지에서 다시 설치하세요.',
       },
       tooOld: {
         state: '업데이트 필요',
-        title: (agent: string) => `업데이트가 필요한 프로그램: ${agent}`,
+        title: (agent: string) => `${agent} 업데이트가 필요해요`,
         what: '업데이트한 다음 메시지를 다시 보내세요.',
       },
       page: '설치 페이지 열기',

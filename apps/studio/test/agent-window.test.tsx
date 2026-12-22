@@ -313,7 +313,7 @@ describe('In your own app', () => {
     expect(other.textContent).toContain('MCP')
   })
 
-  it('what it is doing: the open run with Stop and the last ones, above the apps; nothing at all before the first', async () => {
+  it('what it is doing: the open run with Stop, else the last ones, above the apps; nothing at all before the first', async () => {
     render(<ChatPanel />)
     await row('claude')
     expect(screen.queryByRole('heading', { name: 'What it is doing' })).toBeNull()
@@ -331,11 +331,12 @@ describe('In your own app', () => {
     expect(heading.compareDocumentPosition(await row('claude')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getAllByTestId('doing-now')).toHaveLength(1)
     expect(screen.getByTestId('doing-now').textContent).toContain('Claude Code')
-    expect(screen.getAllByTestId('doing-done').map((r) => r.querySelector('.doing-what')!.textContent)).toEqual(['Add titles'])
+    expect(screen.queryByTestId('doing-done')).toBeNull()
     fireEvent.click(within(screen.getByTestId('doing-now')).getByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/agent-work/stop')).toBe(true))
     act(() => useStudio.setState({ agentWork: { editing: [], stopped: null } }))
     expect(screen.getByRole('heading', { name: 'What it did' })).toBeTruthy()
+    expect(screen.getAllByTestId('doing-done').map((r) => r.querySelector('.doing-what')!.textContent)).toEqual(['Add titles'])
   })
 
   it('a handed-over request stays with Copy until it is cleared, and goes to the chat when the user goes there', async () => {

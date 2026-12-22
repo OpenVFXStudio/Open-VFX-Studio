@@ -103,9 +103,10 @@ svg.agent-logo {
   stroke-linejoin: round;
 }
 .agent-choice {
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
+  min-height: 36px;
   max-height: 70%;
   border-bottom: 1px solid var(--glass-line);
 }
@@ -221,7 +222,23 @@ div.agent-option-more {
   cursor: pointer;
 }
 
-/* In your own app: one row for each app, then what agents there are doing here. */
+/* A short window keeps its message box whole, also under a question or an open choice. */
+.agent-window[data-short] .composer {
+  flex: none;
+}
+.agent-window[data-short] .composer textarea {
+  height: 44px;
+  min-height: 44px;
+}
+.agent-window[data-short] .chat-log {
+  --scroll-pad: 6px;
+}
+.agent-window[data-short] .edit-question {
+  margin-top: 6px;
+  padding-block: 8px;
+}
+
+/* In your own app: what agents there are doing here, then one row for each app. */
 .own-app {
   flex: 1;
   min-height: 0;

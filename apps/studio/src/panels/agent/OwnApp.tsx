@@ -247,7 +247,7 @@ function OtherApps() {
   )
 }
 
-/** The open runs of agents in their own apps, and the last ones they finished. Nothing before the first. */
+/** The open runs of agents in their own apps, else the last ones they finished. Nothing before the first. */
 function Doing() {
   const all = useT()
   const m = all.agentWindow.own
@@ -255,7 +255,7 @@ function Doing() {
   const history = useStudio((s) => s.history)
   const chatWorking = useStudio((s) => s.chat.status.state === 'working')
   const now = ownAppRuns(work, chatWorking)
-  const last = lastOwnAppRuns(history, 3)
+  const last = now.length > 0 ? [] : lastOwnAppRuns(history, 3)
   const post = (path: string) => void api.post(path, {}).catch(toastError)
   const stopped = work.stopped && work.editing.length === 0
   if (now.length + last.length === 0 && !stopped) return null

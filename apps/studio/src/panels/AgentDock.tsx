@@ -247,6 +247,7 @@ export function AgentDock() {
             role="dialog"
             aria-label={m.agentDock.title}
             className="agent-window"
+            data-short={winSize.h < 440 || undefined}
             style={{ width: winSize.w, height: winSize.h }}
             tabIndex={-1}
             onKeyDown={(e) => {
