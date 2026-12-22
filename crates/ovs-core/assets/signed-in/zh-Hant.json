@@ -1,0 +1,8 @@
+{
+  "done": { "title": "已連接 Hugging Face", "line": "請回到 Open VFX Studio，這個分頁可以關閉了。" },
+  "failed": { "title": "登入沒有完成", "line": "請回到 Open VFX Studio 查看原因，然後再試一次。" },
+  "refused": { "title": "這不是 OVS 在等的登入", "line": "請回到 Open VFX Studio 重新登入。" },
+  "taken": { "title": "這次登入已經用過了", "line": "請回到 Open VFX Studio。" },
+  "notFound": { "title": "找不到網頁", "line": "請回到 Open VFX Studio。" },
+  "with": "已透過 Hugging Face 登入"
+}
