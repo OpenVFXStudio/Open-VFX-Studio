@@ -108,6 +108,23 @@ async fn what_cannot_be_made_is_said() {
 }
 
 /// With `OVS_ENCODERS=software` no card is asked, so this PC has no H.265 encoder.
+/// A folder that cannot be made (a drive that is gone, a file in its place) is said at once: not after the whole video is
+/// made, and by its name.
+#[tokio::test]
+async fn a_folder_that_cannot_be_made_is_said_before_anything_is_rendered() {
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    std::fs::write(dir.join("a file"), "x").unwrap();
+    let r = core
+        .post("/api/render", json!({ "outFile": "a file/in it.mp4" }))
+        .await;
+    assert!(matches!(r.status, 400 | 404), "{} {}", r.status, r.text());
+    let said = r.json()["error"]["message"].as_str().unwrap().to_string();
+    assert!(said.contains("a file"), "{said}");
+    assert_eq!(queued(&core).await, []);
+    assert!(journal(&dir).is_empty());
+}
+
 #[tokio::test]
 async fn h265_is_offered_and_taken_only_where_a_card_makes_it() {
     let core = Core::boot().await;

@@ -1268,6 +1268,17 @@ impl ProjectService {
         let pixels = frames as f64 * f64::from(preset.width) * f64::from(preset.height);
         let (seq_id, preset, runtime_js) =
             (sequence_id.to_string(), *preset, self.scene_runtime.clone());
+        // Now, not when the video is made: a drive that is gone is told before the work.
+        if let Some(folder) = out.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| {
+                let said = format!("the folder {} cannot be made: {e}", folder.display());
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    ApiError::not_found(said)
+                } else {
+                    ApiError::invalid(said)
+                }
+            })?;
+        }
         // Kept in <project>/cache/renders.json until it ends, so a crash leaves something to resume (render_journal).
         let jdir = dir.clone();
         let entry = crate::render_journal::PendingRender {

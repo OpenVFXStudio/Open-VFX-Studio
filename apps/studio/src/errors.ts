@@ -10,9 +10,10 @@ export type Refused = { code: string; message: string }
 /** An error whose message is already a sentence for the person. */
 export class Said extends Error {}
 
-/** The numbers are Windows': 112 is full, 5 and 32 not allowed or in use. */
+/** The numbers are Windows': 112 is full, 5 and 32 not allowed or in use; 3, 21, 53 and 67 a folder, drive or network place not there. */
 const DISK_FULL = /os error (112|39|28)\b|No space left|ENOSPC/i
 const NO_ACCESS = /os error (5|13|32|33)\b|EACCES|EPERM|EBUSY/
+const NOT_THERE = /os error (3|21|53|67)\b/
 
 const fileName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
@@ -26,6 +27,7 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
   const file = /Error opening input file ([^\n]+?)\.?\s*(?:\n|Error opening|$)/.exec(text)?.[1]
   if (file) return /No such file/i.test(text) ? w.fileGone(fileName(file)) : /Invalid data found/i.test(text) ? w.fileUnreadable(fileName(file)) : null
   if (NO_ACCESS.test(text) || /Permission denied/i.test(text)) return w.noAccess
+  if (NOT_THERE.test(text)) return w.gone
   return null
 }
 
@@ -35,6 +37,7 @@ export function known({ code, message }: Refused, m: Messages): string | null {
   // What the disk said, whatever the code.
   if (DISK_FULL.test(message)) return w.diskFull
   if (NO_ACCESS.test(message)) return w.noAccess
+  if (NOT_THERE.test(message)) return w.gone
   if (code === 'Locked') {
     const track = /track (.+) \([^()]*\) is locked/.exec(message)
     if (track) return m.timeline.trackLocked(track[1]!)

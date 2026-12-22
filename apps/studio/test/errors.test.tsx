@@ -38,6 +38,7 @@ const CASES: [name: string, e: unknown, en: string, ko: string][] = [
   ['a folder without a project', refused('NotFound', 'no project at C:\\work\\Intro', 404), en.errors.noProjectThere('Intro'), ko.errors.noProjectThere('Intro')],
   ['a full disk', refused('Internal', 'write project.json: There is not enough space on the disk. (os error 112)', 500), en.errors.diskFull, ko.errors.diskFull],
   ['a file in use', refused('Internal', 'The process cannot access the file (os error 32)', 500), en.errors.noAccess, ko.errors.noAccess],
+  ['a folder on a drive that is gone', refused('Internal', '지정된 경로를 찾을 수 없습니다. (os error 3)', 500), en.errors.gone, ko.errors.gone],
   ['a model to install', refused('NeedsModel', 'This needs SAM 2.1 (0.9 GB download), which is not installed yet. Install it first (install_model sam2).'), en.errors.needsModel('SAM 2.1', '0.9'), ko.errors.needsModel('SAM 2.1', '0.9')],
   ['the core does not answer', new TypeError('Failed to fetch'), en.errors.unreachable, ko.errors.unreachable],
   ['a value out of range', refused('Invalid', 'op 0 (setItem): speed must be at most 100', 400), en.errors.invalid, ko.errors.invalid],
