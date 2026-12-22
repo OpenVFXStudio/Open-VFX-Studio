@@ -9,6 +9,7 @@ import type { Found } from '../graph/state'
 import { useT } from '../i18n'
 import { penPath } from '../preview/shapes'
 import { agentBusy, useStudio } from '../store'
+import { commandFor } from '../timeline/commands'
 import { sampleAt } from './sample'
 import { changed, fromBox, intoBox, newPen, newShape, onFrame, onPicture, placeOf, resized, shapeName, shapesNow, type Corner, type Pt, type ShapeNumber } from './shapes'
 import { chooseShape, cutItem, setChroma, setShapes, setTool, useCut } from './state'
@@ -71,6 +72,29 @@ function useFrame() {
   return { ref, W, H, at, px, css, hold }
 }
 
+/** A key that is for something else than the picture: a field, a menu, the agent's window, a dialog over it all. */
+const keyElsewhere = (e: KeyboardEvent, more = ''): boolean =>
+  (e.target instanceof Element && e.target.closest(`input, textarea, select, [role="menu"], .agent-window${more}`) !== null) || document.querySelector('[aria-modal="true"]') !== null
+
+/** Keys while something is drawn, before the timeline takes them for the clip or the project. `back`: one step back, false
+ *  when there is nothing drawn yet (undo is the project's then). */
+function useDrawKeys(back: () => boolean, close?: () => void): void {
+  const now = useRef({ back, close })
+  now.current = { back, close }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (keyElsewhere(e)) return
+      if (e.key === 'Delete' || e.key === 'Backspace') now.current.back()
+      else if (e.key === 'Enter' && now.current.close) now.current.close()
+      else if (commandFor(e)?.id !== 'undo' || !now.current.back()) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+}
+
 const Hint = ({ text }: { text: string }) => (
   <p className="cut-says" role="status">
     {text}
@@ -118,6 +142,7 @@ function addShape(found: Found, s: Shape): void {
   setTool(null)
   setShapes(found, [...(found.item.shapes ?? []), s])
   chooseShape(found.item.id, s.id)
+  useCut.setState({ inHand: true })
 }
 
 /** Rectangle and ellipse: dragged from corner to corner; a click alone puts one of half the frame's size there. */
@@ -127,6 +152,12 @@ function DrawBox({ found, shape }: { found: Found; shape: 'rect' | 'ellipse' }) 
   const playhead = useStudio((s) => s.playhead)
   const from = useRef<Pt | null>(null)
   const [draft, setDraft] = useState<Shape | null>(null)
+  useDrawKeys(() => {
+    const had = from.current !== null
+    from.current = null
+    setDraft(null)
+    return had
+  })
   const place = placeOf(found.item, playhead)
   const make = (a: Pt, b: Pt, even: boolean): Shape | null => {
     let [p, q] = [onPicture(place, a), onPicture(place, b)]
@@ -180,19 +211,11 @@ function DrawPen({ found }: { found: Found }) {
   const close = () => {
     if (points.length >= 3) addShape(found, newPen(points))
   }
-  const last = useRef(close)
-  last.current = close
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') last.current()
-      else if (e.key === 'Backspace') setPoints((ps) => ps.slice(0, -1))
-      else return
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  useDrawKeys(() => {
+    down.current = null
+    setPoints(points.slice(0, -1))
+    return points.length > 0
+  }, close)
   const shown = (q: Pt): string => {
     const p = onFrame(place, q)
     return `${p.x} ${p.y}`
@@ -288,21 +311,22 @@ function Handles({ found, shape }: { found: Found; shape: Shape }) {
   const s = (draft ?? now).find((x) => x.id === shape.id)
   const put = (next: Shape) => setShapes(found, shapes.map((x) => (x.id === shape.id ? next : x)))
 
-  // The chosen point goes with Delete, before the timeline takes the key for the clip.
+  // Delete takes the chosen point, else the shape, before the timeline takes the key for the clip.
   useEffect(() => {
-    if (point === null) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return
-      if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return
+      if ((e.key !== 'Delete' && e.key !== 'Backspace') || !useCut.getState().inHand || keyElsewhere(e, ', [data-panel]')) return
       e.preventDefault()
       e.stopPropagation()
-      if (!shape.points || shape.points.length <= 3 || held) return
-      setPoint(null)
+      if (point === null) return setShapes(found, shapes.filter((x) => x.id !== shape.id))
+      if (!shape.points || shape.points.length <= 3) return
+      if (!held) setPoint(null)
       put({ ...shape, points: shape.points.filter((_, i) => i !== point) })
     }
-    // A press anywhere but on a point lets it go, so the key is the timeline's again.
+    // A press anywhere but on a point lets it go, one off the shape lets that go: the key is the timeline's again.
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement | null)?.closest?.('.cut-dot, .cut-arm')) setPoint(null)
+      const on = e.target instanceof Element ? e.target : null
+      if (!on?.closest('.cut-dot, .cut-arm')) setPoint(null)
+      useCut.setState({ inHand: !!on && on !== ref.current && !!ref.current?.contains(on) })
     }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onDown, true)

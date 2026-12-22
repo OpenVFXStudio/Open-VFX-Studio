@@ -17,8 +17,10 @@ export interface CutState {
   chosen: { item: string; shape: string } | null
   /** An item's shapes as a drag would leave them: the preview shows these until it ends. */
   draft: { item: string; shapes: ShapeAt[] } | null
+  /** The last press was on the chosen shape in the picture, or drew it: Delete means the shape, not its clip. */
+  inHand: boolean
 }
-export const useCut = create<CutState>(() => ({ tool: null, chosen: null, draft: null }))
+export const useCut = create<CutState>(() => ({ tool: null, chosen: null, draft: null, inHand: false }))
 
 export const setTool = (tool: CutTool | null): void => useCut.setState({ tool, draft: null })
 export const chooseShape = (item: string, shape: string | null): void => useCut.setState({ chosen: shape === null ? null : { item, shape }, draft: null })
