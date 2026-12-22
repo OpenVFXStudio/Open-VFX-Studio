@@ -59,7 +59,7 @@ impl ToolSession {
         a: &Map<String, Value>,
     ) -> Result<CallToolResult, ClientError> {
         let seq = self.sequence_arg(c, a).await?;
-        let track = match self.track_of(c, &seq, arg(a, "track")).await? {
+        let track = match self.track_of(c, &seq, &arg(a, "track")).await? {
             Ok(t) => t.id,
             Err(e) => return Ok(e),
         };
