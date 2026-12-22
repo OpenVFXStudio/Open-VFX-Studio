@@ -18,6 +18,7 @@ use tokio::sync::broadcast::error::RecvError;
 use super::{Body, Fields, Query};
 use crate::errors::{ApiError, ApiResult};
 use crate::import::{import_media, is_inside_rel, relative, resolve};
+use crate::project_settings;
 use crate::server::AppState;
 use crate::service::{check_public_ops, default_actor};
 
@@ -300,13 +301,16 @@ async fn ops(State(app): State<AppState>, Body(b): Body) -> J {
     // P15: raw JSON ops go to `apply_json`, so malformed ops get the engine's codes and items.
     let ops = check_public_ops(f.raw("ops").unwrap_or(&Value::Null))?;
     app.svc.may_edit(&actor, Some(ops), run_id.as_deref())?;
+    let ops = project_settings::with_pictures(&app.svc, ops).await;
+    let was = project_settings::shape(&app.svc);
     let r = app.svc.apply(
-        ops,
+        &ops,
         &actor,
         run_id.as_deref(),
         description.as_deref(),
         client_batch_id.as_deref(),
     )?;
+    project_settings::follow(&app.svc, was);
     let mut out = Map::new();
     out.insert("touched".into(), json!(r.touched));
     out.insert("rev".into(), json!(r.rev));

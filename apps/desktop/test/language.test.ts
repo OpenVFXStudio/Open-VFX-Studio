@@ -43,7 +43,7 @@ describe('file pickers in Korean', () => {
     const media = dialogPlan({ kind: 'importMedia', lang: 'ko' })
     expect(media).toMatchObject({ options: { title: '미디어 가져오기' } })
     expect(media?.type === 'open' && media.options.filters?.map((f) => f.name)).toEqual(['영상, 오디오, 이미지', '모든 파일'])
-    expect(dialogPlan({ kind: 'renderTo', lang: 'ko' })).toMatchObject({ options: { title: '영상 렌더', filters: [{ name: 'MP4 영상' }] } })
+    expect(dialogPlan({ kind: 'renderTo', lang: 'ko' })).toMatchObject({ options: { title: '영상 내보내기', filters: [{ name: 'MP4 영상' }] } })
   })
 
   it('an unknown language is English', () => {

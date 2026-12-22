@@ -15,6 +15,7 @@ pub mod ops;
 pub mod otio;
 pub mod plan;
 pub mod presets;
+pub mod refit;
 pub mod schema;
 pub mod sound;
 pub mod store;
@@ -34,9 +35,9 @@ pub use keys::{
 };
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
-    InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, RestoreEntry,
-    RestorePut, State, Touched, TrackPatch, TransformPatch, apply, apply_json, inverse_phase,
-    is_internal_op, room_after, with_ids,
+    InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, ProjectPatch,
+    RestoreEntry, RestorePut, State, Touched, TrackPatch, TransformPatch, apply, apply_json,
+    inverse_phase, is_internal_op, room_after, with_ids,
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{

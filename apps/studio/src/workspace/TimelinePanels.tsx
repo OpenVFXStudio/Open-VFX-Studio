@@ -2,8 +2,9 @@
 // the narrow columns at the right end. Each has `data-panel`, as the library and the inspector do: the timeline's keys
 // (Delete, S, …) do nothing while the focus is in one (timeline/commands.ts).
 import { useRef } from 'react'
-import { useT } from '../i18n'
+import { useT, type Messages } from '../i18n'
 import { useStudio } from '../store'
+import { COMMANDS, tooltip, type CommandId } from '../timeline/commands'
 import { TIMELINE_PANELS } from './panels'
 import { shownIn, type TimelinePanel } from './registry'
 import { Splitter } from './Splitter'
@@ -15,6 +16,9 @@ export function useTimelinePanels(place: TimelinePanel['place']): TimelinePanel[
   return TIMELINE_PANELS.filter((p) => p.place === place && ids.includes(p.id))
 }
 
+/** A panel's name with its key, when a command of the same name opens it. */
+const hint = (p: TimelinePanel, m: Messages): string => (COMMANDS.some((c) => c.id === p.id) ? tooltip(p.id as CommandId, m) : p.name(m))
+
 /** Their buttons, in the timeline's bar. */
 export function TimelinePanelButtons() {
   const m = useT()
@@ -24,7 +28,7 @@ export function TimelinePanelButtons() {
   return (
     <div className="tl-tools tl-panels">
       {panels.map((p) => (
-        <button key={p.id} type="button" className="tl-tool" title={p.name(m)} aria-label={p.name(m)} aria-pressed={under === p.id} onClick={() => toggleTimelinePanel(p.id)}>
+        <button key={p.id} type="button" className="tl-tool" title={hint(p, m)} aria-label={p.name(m)} aria-pressed={under === p.id} onClick={() => toggleTimelinePanel(p.id)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={p.icon} />
           </svg>
@@ -59,6 +63,13 @@ export function UnderTracks() {
       />
       <section id="under-tracks" data-testid={`timeline-panel-${panel.id}`} data-panel={panel.id} aria-label={name} className="under-body">
         <panel.component />
+        {!panel.closes && (
+          <button type="button" className="tl-tool under-close" aria-label={m.workspace.closePanel(name)} title={m.workspace.closePanel(name)} onClick={() => useWorkspace.getState().setUnder(null)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 7l10 10M17 7L7 17" />
+            </svg>
+          </button>
+        )}
       </section>
     </div>
   )

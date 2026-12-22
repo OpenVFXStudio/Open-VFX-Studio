@@ -39,7 +39,7 @@ const path = () => (screen.getByLabelText('Save to') as HTMLInputElement).value
 const sent = () => calls.filter((c) => c.url === '/api/render').at(-1)?.body
 const go = async () => {
   const before = calls.length
-  fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
   await waitFor(() => expect(calls.length).toBeGreaterThan(before))
   return sent()
 }

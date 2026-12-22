@@ -39,6 +39,7 @@ import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
 import { exportLoudness, FADER_DB, LOUDNESS, withSound, type ClipSound, type Duck } from './sound.js'
 import { BinEditSchema, editBins, type BinEdit } from './bins.js'
+import { nothingPlaced, projectEditIssue, recount, refitItems, refitLooks, type ProjectEdit, type ProjectPatch } from './refit.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -167,6 +168,9 @@ export type Op =
   | { op: 'removeStylePin' }
   /** Makes, renames and removes the media library's folders and moves files between them (bins.ts). */
   | ({ op: 'editBins' } & BinEdit)
+  /** Changes the project's size (what is placed goes on filling the frame as it did, refit.ts) or, while nothing stands
+   *  at a frame, its frame rate. */
+  | ({ op: 'setProject' } & ProjectEdit)
   | ({ op: 'addSequence'; sequence: Sequence } & At)
   // The ops below exist so every op has an exact inverse; `inverse` arrays use them (R15: internal only).
   /**
@@ -1227,6 +1231,46 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       if (e.bins.length) d.projectMut().bins = e.bins
       else delete d.projectMut().bins
       return [{ op: 'editBins', ...e.back }]
+    }
+    case 'setProject': {
+      const issue = projectEditIssue(op)
+      if (issue) fail('Invalid', issue)
+      const old = d.project
+      const to = { width: op.patch.width ?? old.width, height: op.patch.height ?? old.height }
+      const fps = op.patch.fps ?? old.fps
+      const back: ProjectPatch = {
+        ...(to.width === old.width ? {} : { width: old.width }),
+        ...(to.height === old.height ? {} : { height: old.height }),
+        ...(fps === old.fps ? {} : { fps: old.fps }),
+      }
+      if (Object.keys(back).length === 0) return []
+      const durations: Record<string, number> = {}
+      if (fps !== old.fps) {
+        need(nothingPlaced(d.sequences.values()), 'the frame rate can only change while the timeline is empty: every clip, marker and comment sits on a frame number')
+        for (const [id, a] of Object.entries(old.assets)) {
+          const n = op.durations?.[id] ?? recount(a.durationFrames, old.fps, fps)
+          if (n === a.durationFrames) continue
+          durations[id] = a.durationFrames
+          d.projectMut().assets[id] = { ...a, durationFrames: n }
+        }
+      }
+      const resized = to.width !== old.width || to.height !== old.height
+      const looks: Op[] = []
+      if (resized && !op.asIs) {
+        for (const { sequence, track, look } of refitLooks([...d.sequences.values()], old, to)) {
+          const t = d.track(sequence, track)
+          const sm = d.seqMut(sequence)
+          sm.tracks[sm.tracks.indexOf(t)] = { ...t, look }
+          looks.push({ op: 'setTrack', sequence, track, patch: { look: t.look! } })
+        }
+        for (const { sequence, item } of refitItems(d.sequences, old.assets, old, to, op.pictures)) {
+          const found = d.locate(sequence, item.id)!
+          checkAccess({}, found.item, actor, locks)
+          replace(sequence, found.track, found.item, item)
+        }
+      }
+      Object.assign(d.projectMut(), to, { fps })
+      return [{ op: 'setProject', patch: back, ...(resized ? { asIs: true as const } : {}), ...(Object.keys(durations).length > 0 ? { durations } : {}) }, ...looks]
     }
     case 'removeStylePin': {
       const old: StylePin | undefined = d.project.stylePin

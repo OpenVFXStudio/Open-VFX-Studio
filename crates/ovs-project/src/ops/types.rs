@@ -535,6 +535,20 @@ pub enum Op {
     RemoveStylePin,
     /// Makes, renames and removes the media library's folders and moves files between them (`crate::bins`).
     EditBins(crate::bins::BinEdit),
+    /// Changes the project's size (what is placed goes on filling the frame as it did, `crate::refit`) or, while
+    /// nothing stands at a frame, its frame rate.
+    SetProject {
+        patch: ProjectPatch,
+        /// The size a video is shown at where its asset has another; the core fills it in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pictures: Option<crate::refit::PictureSizes>,
+        /// Written by inverses: the size only, since the items go back by themselves.
+        #[serde(rename = "asIs", default, skip_serializing_if = "std::ops::Not::not")]
+        as_is: bool,
+        /// Written by inverses: the length in frames each file had at the rate.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        durations: Option<IndexMap<String, i64>>,
+    },
     AddSequence {
         sequence: Sequence,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -555,6 +569,21 @@ pub enum Op {
     RemoveSequence {
         sequence: String,
     },
+}
+
+/// `setProject` patch: at least one field.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProjectPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::schema::num::ser_opt"
+    )]
+    pub fps: Option<f64>,
 }
 
 /// Op names only History undo may apply (R15).

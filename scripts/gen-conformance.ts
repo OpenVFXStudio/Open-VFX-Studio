@@ -1683,6 +1683,135 @@ function cutting() {
   ops(F, 'nine masks are Invalid', withTrack, [set(c1, { shapes: Array.from({ length: 9 }, (_, i) => ({ ...box, id: `s${i}` })) })], { want: 'Invalid' })
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// ops: setProject (project-settings)
+
+function projectSettings() {
+  const F = 'project-settings'
+  const size = (width: number, height: number, more: Record<string, unknown> = {}): Op => ({ op: 'setProject', patch: { width, height }, ...more }) as Op
+  const put = (id: string, start: number, over: Record<string, unknown>, assetId = 'a1', track = V1): Op =>
+    ({ op: 'addItem', sequence: SEQ, track, item: { ...clip(id, start, 0, 30, assetId), ...over } }) as Op
+  const tr = (o: Record<string, unknown>) => ({ transform: { ...TR, ...o } })
+  const V2 = 't-v2'
+  const shake = { id: 'fx', effect: 'shake', on: true, settings: { at: 0, length: 9, strength: 12, speed: 8, seed: 3 }, channels: { x: [{ f: 0, v: 0 }, { f: 4, v: -11.5 }, { f: 9, v: 0 }], y: [{ f: 0, v: 0 }, { f: 9, v: 6 }] } }
+  const media: Op[] = [
+    { op: 'addAsset', asset: asset('tall', 300, { width: 1080, height: 1920 }) },
+    { op: 'addAsset', asset: asset('odd', 300, { width: 1366, height: 768 }) },
+    { op: 'addAsset', asset: asset('made', 300, { width: 832, height: 480 }) },
+    { op: 'addAsset', asset: asset('sound', 300, { kind: 'audio', width: null, height: null }) },
+    { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: V2 },
+  ]
+  const pictures = build(emptyState(), [
+    ...media,
+    put('full', 0, {}),
+    put('almost', 30, {}, 'odd'),
+    put('nearly', 700, {}, 'made'),
+    put('tall-whole', 60, {}, 'tall'),
+    put('tall-filling', 90, tr({ scale: 3.2, y: 300 }), 'tall'),
+    put('zoomed-off-centre', 120, tr({ scale: 1.5, x: -400, y: 120.5 })),
+    put('pushed-in', 150, tr({ scale: { keys: [{ f: 0, v: 1 }, { f: 29, v: 1.25, ease: 'inOut' }] }, x: { keys: [{ f: 0, v: 0 }, { f: 29, v: 200 }] } })),
+    put('full-to-corner', 180, tr({ scale: { keys: [{ f: 0, v: 1, ease: 'bezier', out: { x: 0.4, v: -0.1 } }, { f: 20, v: 0.3, in: { x: 0.3, v: 0.02 } }] }, x: { keys: [{ f: 0, v: 0 }, { f: 20, v: 640 }] }, y: { keys: [{ f: 0, v: 0 }, { f: 20, v: -340 }] } })),
+    put('turned', 210, tr({ rotation: 90 })),
+    put('slanted', 240, tr({ rotation: 12, scale: 1.4, anchorX: 100, anchorY: -50 })),
+    put('cropped', 270, tr({ cropLeft: 0.2, cropBottom: 0.1, scaleX: 1.2 })),
+    put('corner', 0, tr({ scale: 0.25, x: 680, y: 370 }), 'a1', V2),
+    put('outside', 30, tr({ scale: 0.25, x: 1300 }), 'a1', V2),
+    put('at-the-edge', 60, tr({ scale: 0.25, x: 720, anchorX: 40 }), 'a1', V2),
+    put('no-picture', 90, tr({ scale: 0 }), 'a1', V2),
+  ])
+  const upright = ops(F, 'a wide project made upright: pictures that filled the frame still fill it', pictures, [size(1080, 1920)])
+  ops(F, 'its inverse puts back the size and every item', after(upright), inverseOf(upright))
+  ops(F, 'a wide project made wider', pictures, [size(2560, 1080)])
+  ops(F, 'the same shape, smaller: only distances change', pictures, [size(1280, 720)])
+  ops(F, 'one side alone', pictures, [{ op: 'setProject', patch: { height: 1350 } }])
+  const page = { id: 'pg', effect: 'effects/glow.html', on: true, settings: {} }
+  const rest = build(pictures, ([
+    { op: 'addSequence', sequence: { id: 'q-child', name: 'Child', tracks: [{ id: 'ct1', kind: 'video', name: 'V1', muted: false, items: [{ ...clip('inner', 0, 0, 60), ...tr({ x: 100, scale: 1.2 }), version: 1 }] }], markers: [], comments: [] } } as Op,
+    { op: 'addItem', sequence: SEQ, track: V1, item: { ...scene('s1', 300, 40), transform: { ...TR, x: 96, y: { keys: [{ f: 0, v: 108 }, { f: 10, v: 0 }] }, scale: 1.1 } } },
+    { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n1', type: 'sequence', start: 340, sequence: 'q-child', in: 10, out: 50 } },
+    put('shaken', 380, { effects: [shake, page] }),
+    { op: 'addItem', sequence: SEQ, track: V2, item: { id: 'adj', type: 'adjustment', start: 120, duration: 30, effects: [shake] } } as Op,
+    ...[[0, 'b-full'], [150, 'b-moving'], [180, 'b-corner'], [305, 'b-scene'], [345, 'b-nested'], [500, 'b-nothing']].map(
+      ([start, id], i): Op => ({ op: 'addItem', sequence: SEQ, track: 't-v3', item: { id: id as string, type: 'blur', start: start as number, duration: 10, region: { x: 860 + i, y: 440, w: 200.5, h: 100 }, kind: 'blur', strength: 40 } }) as Op,
+    ),
+    { op: 'addItem', sequence: SEQ, track: CC, item: caption('k', 0, 30) },
+    { op: 'addItem', sequence: SEQ, track: A1, item: clip('heard', 0, 0, 30, 'sound') },
+  ] as unknown as Op[]).flatMap((o, i): Op[] => (i === 0 ? [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V3', id: 't-v3' }, o] : [o])))
+  const all = ops(F, 'scenes, blurs, nested sequences and effects follow', rest, [size(1080, 1350)])
+  ops(F, 'and come back', after(all), inverseOf(all))
+  const box = { id: 'm1', kind: 'ellipse', x: { keys: [{ f: 0, v: 0 }, { f: 20, v: 100, ease: 'bezier', out: { x: 0.3, v: 10 } }] }, y: -60, w: 400, h: 300, rotation: 15, feather: 12 }
+  const soft = { id: 'm2', kind: 'rect', x: 10, y: 20.5, w: 1920, h: 1080, feather: 900 }
+  const captions = { font: 'Pretendard', size: 72, outline: 4, place: 'bottom', dx: -30, dy: 45, width: 80 }
+  const drawn = build(rest, ([
+    { op: 'setItem', sequence: SEQ, item: 'full', patch: { shapes: [box] } },
+    { op: 'setItem', sequence: SEQ, item: 'tall-whole', patch: { shapes: [box, soft] } },
+    { op: 'setItem', sequence: SEQ, item: 's1', patch: { shapes: [box] } },
+    { op: 'setItem', sequence: SEQ, item: 'adj', patch: { shapes: [soft] } },
+    { op: 'setTrack', sequence: SEQ, track: CC, patch: { look: captions } },
+    { op: 'setItem', sequence: SEQ, item: 'k', patch: { look: { size: 391, outline: 39, dx: 7999, color: '#ffcc00' } } },
+  ]) as unknown as Op[])
+  const redrawn = ops(F, 'drawn masks and the looks of captions follow', drawn, [size(2560, 1440)])
+  ops(F, 'and come back, the track\'s look too', after(redrawn), inverseOf(redrawn))
+  ops(F, 'drawn masks and looks in a smaller frame of another shape', drawn, [size(320, 568)])
+  ops(F, 'a video stored on its side goes by the size it is shown at', pictures, [size(1080, 1920, { pictures: { tall: [1920, 1080] } })])
+  ops(F, 'a size and an edit of an item in one batch', pictures, [size(1080, 1080), { op: 'setItem', sequence: SEQ, item: 'corner', patch: { transform: { x: 0 } } }])
+  ops(F, 'clips on a locked track follow too', build(pictures, [{ op: 'setTrack', sequence: SEQ, track: V2, patch: { locked: true } }]), [size(1080, 1920)])
+  ops(F, 'a clip someone else holds refuses the size', pictures, [size(1080, 1920)], { actor: agent, locks: { corner: human }, want: 'Locked' })
+  ops(F, 'the size a project has changes nothing', pictures, [size(1920, 1080)])
+  ops(F, 'a side below 16 is Invalid', pictures, [size(15, 1080)], { want: 'Invalid' })
+  ops(F, 'a side above 8192 is Invalid', pictures, [size(1920, 8193)], { want: 'Invalid' })
+  ops(F, 'half a pixel is Invalid', pictures, [size(1920.5, 1080)], { want: 'Invalid' })
+  ops(F, 'setProject without a field is Invalid', pictures, [{ op: 'setProject', patch: {} }], { want: 'Invalid' })
+  ops(F, 'setProject without a patch is Invalid', pictures, [{ op: 'setProject' } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setProject of another field is Invalid', pictures, [{ op: 'setProject', patch: { name: 'x' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'a picture without a height is Invalid', pictures, [size(1080, 1920, { pictures: { tall: [1920] } })], { want: 'Invalid' })
+
+  const empty = build(emptyState(), [
+    { op: 'addAsset', asset: asset('one', 1) },
+    { op: 'addAsset', asset: asset('still', 0, { kind: 'image' }) },
+    { op: 'addAsset', asset: asset('long', 100_001) },
+  ])
+  const slower = ops(F, 'the frame rate of an empty timeline: lengths are counted again', empty, [{ op: 'setProject', patch: { fps: 24 } }])
+  ops(F, 'its inverse gives every length back', after(slower), inverseOf(slower))
+  const faster = ops(F, 'a higher rate never counts past the end of a file', empty, [{ op: 'setProject', patch: { fps: 60 } }])
+  ops(F, 'and back from the higher rate', after(faster), inverseOf(faster))
+  ops(F, 'a rate with a fraction', empty, [{ op: 'setProject', patch: { fps: 23.976, width: 1080, height: 1920 } }])
+  ops(F, 'the frame rate with a clip on the timeline is Invalid', twoClips(), [{ op: 'setProject', patch: { fps: 24 } }], { want: 'Invalid' })
+  ops(F, 'the frame rate with only a marker is Invalid', build(emptyState(), [{ op: 'addMarker', sequence: SEQ, marker: { id: 'm', at: 5, label: 'a', kind: 'marker' } }]), [{ op: 'setProject', patch: { fps: 24 } }], { want: 'Invalid' })
+  ops(F, 'the frame rate it has, with clips, changes nothing', twoClips(), [{ op: 'setProject', patch: { fps: 30 } }])
+  ops(F, 'no frames a second is Invalid', empty, [{ op: 'setProject', patch: { fps: 0 } }], { want: 'Invalid' })
+  ops(F, 'more than 240 frames a second is Invalid', empty, [{ op: 'setProject', patch: { fps: 300 } }], { want: 'Invalid' })
+}
+
+/** Undo of a project's size: item by item as any other edit, and a conflict when the size was set again since. */
+function projectSettingsHistory() {
+  const F = 'project-settings'
+  const size = (width: number, height: number): Op => ({ op: 'setProject', patch: { width, height } })
+  const corner: Op = { op: 'setItem', sequence: SEQ, item: 'c2', patch: { transform: { scale: 0.25, x: 680, y: 370 } } }
+  const start = (then: (w: World) => void) => {
+    const w = new World()
+    w.apply([corner], human, 'corner', null)
+    w.apply([size(1080, 1920)], human, 'upright', null)
+    then(w)
+    return w
+  }
+  hist(F, 'undo of a size puts back the size and the clips', start(() => {}), { entryId: 'h3' })
+  hist(F, 'undo of a size after a clip was moved since names the clip', start((w) => w.apply([mv('c2', 200)], agent, 'move', null)), { entryId: 'h3' })
+  hist(F, 'undo of a size set again since is a conflict', start((w) => w.apply([size(1080, 1080)], agent, 'square', null)), { entryId: 'h3' })
+  hist(F, 'undo of a size after another project field changed is not', start((w) => w.apply([{ op: 'setProject', patch: { width: 1000 } }], agent, 'narrower', null)), { entryId: 'h3' }, { force: true })
+  const looks = new World()
+  looks.apply([{ op: 'setTrack', sequence: SEQ, track: CC, patch: { look: { size: 80 } } }], human, 'look', null)
+  looks.apply([size(960, 540)], human, 'half', null)
+  hist(F, 'undo of a size gives a caption track its look back', looks, { entryId: 'h2' })
+  looks.apply([size(480, 270)], agent, 'quarter', null)
+  hist(F, 'a caption track whose look went with a later size is a conflict', looks, { entryId: 'h2' }, { force: true })
+  const empty = new World(false)
+  empty.apply([{ op: 'setProject', patch: { fps: 24 } }], human, 'rate', null)
+  hist(F, 'undo of a frame rate', empty, { entryId: 'h1' })
+  empty.apply([{ op: 'addItem', sequence: SEQ, track: V1, item: clip('c1', 0, 0, 30) }], human, 'add', null)
+  hist(F, 'undo of a frame rate once something is placed is a conflict', empty, { entryId: 'h1' })
+}
+
 function assertEq(got: unknown, want: unknown) {
   const a = JSON.stringify(got)
   const b = JSON.stringify(want)
@@ -2464,9 +2593,11 @@ function main() {
     blurs()
     adjustments()
     cutting()
+    projectSettings()
     history()
     trackHistory()
     soundHistory()
+    projectSettingsHistory()
     resolves()
     scalars()
     timemaps()

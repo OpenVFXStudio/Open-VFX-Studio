@@ -47,7 +47,7 @@ describe('RecoveryNotice', () => {
   it('starts open when work stopped, so what to pick up shows at once; with nothing to pick up it is one line', async () => {
     recovery = { crashes: [crash], renders: [renderEntry], runs: [] }
     const v = render(<RecoveryNotice />)
-    expect(await screen.findByRole('button', { name: 'Resume render' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Resume export' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
     v.unmount()
     recovery = { crashes: [crash], renders: [], runs: [] }
@@ -91,7 +91,7 @@ describe('RecoveryNotice', () => {
     recovery = { crashes: [], renders: [renderEntry, { ...renderEntry, jobId: 'old2', outFile: 'b.gif', progress: 0 }], runs: [] }
     render(<RecoveryNotice />)
     const n = await opened()
-    expect(n.textContent).toContain('Render to b.gif had not started.')
+    expect(n.textContent).toContain('Export of b.gif had not started.')
     fireEvent.click(await screen.findByRole('button', { name: 'Resume all' }))
     await waitFor(() => expect(posts()).toEqual(['/api/recovery/renders/old1/resume', '/api/recovery/renders/old2/resume']))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Recovery' })).toBeNull())
@@ -101,7 +101,7 @@ describe('RecoveryNotice', () => {
     recovery = { crashes: [], renders: [renderEntry], runs: [] }
     render(<RecoveryNotice />)
     await opened()
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume render' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume export' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/renders/old1/resume'))
     await waitFor(() => expect(useStudio.getState().tab).toBe('jobs'))
   })

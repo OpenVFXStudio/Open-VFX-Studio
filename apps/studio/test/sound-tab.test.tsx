@@ -78,7 +78,7 @@ describe('the Sound tab', () => {
     const op = (duck: unknown) => [{ op: 'setTrack', sequence: seq.id, track: 'A', patch: { duck } }]
     show()
     render(<DuckSection />)
-    const on = screen.getByRole('switch', { name: 'Quieter under speech' }) as HTMLInputElement
+    const on = screen.getByRole('switch', { name: 'Make this track quieter while someone speaks' }) as HTMLInputElement
     fireEvent.click(on)
     expect(sent).toEqual([op({ by: 12, fade: 0.5, under: ['N'] })])
     show({ by: 12, fade: 0.5, under: ['N'] })

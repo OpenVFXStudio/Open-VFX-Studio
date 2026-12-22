@@ -117,7 +117,7 @@ describe('Captions panel', () => {
 
   it('search shows only the lines with the words, and Replace all changes them as one edit', () => {
     open(track('K', [cap('a', 0, 30, 'red car'), cap('b', 60, 30, 'blue car'), cap('c', 90, 30, 'boat')]))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search the captions' }), { target: { value: 'CAR' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search captions' }), { target: { value: 'CAR' } })
     expect(rows()).toHaveLength(2)
     expect(within(rows()[0]!).getByText('car').tagName).toBe('MARK')
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }))

@@ -12,6 +12,7 @@ import { addBlurOps, middleRegion } from '../blur'
 import { clipLength, type BlurItem } from '@ovs/project'
 import { openLibrary } from '../workspace/state'
 import { EmptyState } from './EmptyState'
+import { KeyedRow } from './KeyedRow'
 import { Thumb } from './MediaPanel'
 
 type Found = { id: number; label: string; score: number; box: FrameBox; /** The object's box on the found picture (0..1). */ crop?: FrameBox }
@@ -22,6 +23,11 @@ const THUMB_W = 48
 const THUMB_H = 36
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
+
+/** A whole number in the rows of the other tabs: a name, a slider and a field to type in; it takes no keyframes. */
+function Amount({ value, onChange, ...row }: { id: string; label: string; value: number; min: number; max: number; unit?: string; held: boolean; onChange: (value: number) => void }) {
+  return <KeyedRow {...row} keyed={value} keyFrame={0} range={{ from: 0, to: 0 }} onItem keys={false} step={1} onChange={(v) => typeof v === 'number' && onChange(Math.round(v))} onJump={() => {}} />
+}
 
 export function VfxPanel() {
   const m = useT()
@@ -123,15 +129,8 @@ export function VfxPanel() {
               <input type="checkbox" checked={mask.invert} onChange={(e) => void setMask({ invert: e.target.checked })} />
               {m.vfx.invert}
             </label>
-            <label className="vfx-row">
-              <span>{m.vfx.feather}</span>
-              {/* Keyed by clip and value: switching clips or undoing shows the clip's own setting. */}
-              <input key={`f-${clip.id}-${mask.asset}-${mask.feather}`} type="range" min={0} max={50} step={1} defaultValue={mask.feather} onPointerUp={(e) => void setMask({ feather: Number((e.target as HTMLInputElement).value) })} onKeyUp={(e) => void setMask({ feather: Number((e.target as HTMLInputElement).value) })} />
-            </label>
-            <label className="vfx-row">
-              <span>{m.vfx.grow}</span>
-              <input key={`g-${clip.id}-${mask.asset}-${mask.grow}`} type="range" min={-20} max={20} step={1} defaultValue={mask.grow} onPointerUp={(e) => void setMask({ grow: Number((e.target as HTMLInputElement).value) })} onKeyUp={(e) => void setMask({ grow: Number((e.target as HTMLInputElement).value) })} />
-            </label>
+            <Amount key={`${clip.id}-${mask.asset}`} id="mask-feather" label={m.vfx.feather} value={mask.feather} min={0} max={50} unit={m.properties.unit.px} held={busy} onChange={(feather) => void setMask({ feather })} />
+            <Amount key={`g-${clip.id}-${mask.asset}`} id="mask-grow" label={m.vfx.grow} value={mask.grow} min={-20} max={20} unit={m.properties.unit.px} held={busy} onChange={(grow) => void setMask({ grow })} />
             <button type="button" onClick={() => void setMask({ remove: true })}>
               {m.vfx.removeMask}
             </button>
@@ -272,22 +271,7 @@ export function BlurSettings({ item, sequence }: { item: BlurItem; sequence: str
             </label>
           ))}
         </div>
-        <label className="vfx-row">
-          <span>{m.vfx.strength}</span>
-          {/* Keyed by item and value: an undo or another item shows its own strength. */}
-          <input
-            key={`s-${item.id}-${item.strength}`}
-            type="range"
-            min={1}
-            max={100}
-            step={1}
-            aria-label={m.vfx.strength}
-            defaultValue={item.strength}
-            disabled={held}
-            onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
-            onKeyUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
-          />
-        </label>
+        <Amount key={item.id} id="blur-strength" label={m.vfx.strength} value={item.strength} min={1} max={100} held={held} onChange={commit} />
         <p className="muted">{m.vfx.areaHint}</p>
         <button type="button" disabled={held} onClick={() => void useStudio.getState().applyLocal([{ op: 'deleteItem', sequence, item: item.id, expect: item.version }])}>
           {m.vfx.deleteArea}

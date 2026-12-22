@@ -4214,7 +4214,7 @@
   },
   {
     "name": "apply_ops",
-    "description": "Applies raw ops (frames, not seconds) atomically. Internal inverse ops are rejected. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Applies raw ops (frames, not seconds) atomically. Internal inverse ops are rejected. {op: setProject, patch: {width, height}} gives the project another size (pixels, 16 to 8192) at any time: clips that fill the frame go on filling it, others keep their size and place beside it, nothing is stretched, and it is one undo step; {fps} works only while the timeline is empty. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {

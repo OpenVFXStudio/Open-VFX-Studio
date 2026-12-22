@@ -8,8 +8,8 @@ use ovs_project::cuts::{
 };
 use ovs_project::sound::{DuckRef, MixStep, Tone};
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, CaptionLook, ClipEffect, Color, DEFAULT_TRANSFORM, Item,
-    Keyed, PageEffect, PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform,
+    AssetKind, BlurKind, BlurRegion, CaptionLook, Chroma, ClipEffect, Color, DEFAULT_TRANSFORM,
+    Item, Keyed, PageEffect, PresetEffect, Shape, SpeedMap, State, TimeMap, TrackKind, Transform,
     item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};

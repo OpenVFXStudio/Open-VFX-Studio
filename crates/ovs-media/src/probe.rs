@@ -28,6 +28,9 @@ pub struct Probe {
     /// The picture is stored turned and plays rotated (a display matrix, or the `rotate` tag phones write).
     #[serde(skip)]
     pub rotated: bool,
+    /// It plays on its other side: `rotated` by a quarter turn, so it is shown `height` wide and `width` high.
+    #[serde(skip)]
+    pub turned: bool,
     /// HD YUV without a colour tag (and without transparency): BT.709 by its size, which nothing in the file says
     /// ([`is_untagged_hd`]).
     #[serde(skip)]
@@ -146,6 +149,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             vfr: false,
             alpha: false,
             rotated: false,
+            turned: false,
             untagged_hd: false,
         });
     };
@@ -179,7 +183,8 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         has_audio,
         vfr,
         alpha: has_alpha(v),
-        rotated: is_rotated(v),
+        rotated: rotations(v).any(|deg| deg.rem_euclid(360.0) != 0.0),
+        turned: rotations(v).any(|deg| (deg.rem_euclid(180.0) - 90.0).abs() < 1.0),
         untagged_hd: !is_image && is_untagged_hd(v),
     })
 }
@@ -195,8 +200,8 @@ fn is_untagged_hd(v: &Value) -> bool {
     hd && yuv && !has_alpha(v) && matches!(said, "unknown" | "unspecified" | "reserved")
 }
 
-/// A non-zero rotation in the stream's display matrix (ffprobe's `side_data_list`) or in its `rotate` tag.
-fn is_rotated(v: &Value) -> bool {
+/// The rotations, in degrees, in the stream's display matrix (ffprobe's `side_data_list`) and in its `rotate` tag.
+fn rotations(v: &Value) -> impl Iterator<Item = f64> {
     let side = v["side_data_list"]
         .as_array()
         .into_iter()
@@ -208,7 +213,7 @@ fn is_rotated(v: &Value) -> bool {
         .flatten()
         .filter(|(k, _)| k.eq_ignore_ascii_case("rotate"))
         .filter_map(|(_, t)| num_str(Some(t)));
-    side.chain(tag).any(|deg| deg.rem_euclid(360.0) != 0.0)
+    side.chain(tag)
 }
 
 /// FFmpeg reports VP9 alpha as a tag (its decoder gives yuv420p); other codecs show it in the pixel format.
@@ -267,6 +272,10 @@ mod tests {
         assert_eq!(
             (side.rotated, tag.rotated, upright.rotated),
             (true, true, false)
+        );
+        assert_eq!(
+            (side.turned, tag.turned, upright.turned),
+            (true, false, false)
         );
     }
 

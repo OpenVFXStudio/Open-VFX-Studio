@@ -675,6 +675,9 @@ describe('page effects in the player model (stage 3)', () => {
     expect(v.effectSource).toEqual({ kind: 'bitmap' })
     speedReady.set(speedKey(speedRequest(v)!, v.type === 'video' ? v.speed!.version : ''), 'cache/speed/rev b.mp4')
     expect(vid(layersAt(111, s)).effectSource).toEqual({ kind: 'video', path: 'cache/speed/rev b.mp4' })
+    // Its file was made again (the project got another size): the reversed one is asked for again too.
+    const b = { ...s.project!.assets.b!, proxy: 'cache/proxies/b.mp4', meta: { proxyHeight: 1920 } }
+    expect(vid(layersAt(112, { ...s, project: { ...s.project!, assets: { ...s.project!.assets, b } } })).effectSource).toEqual({ kind: 'bitmap' })
     speedReady.clear()
   })
 

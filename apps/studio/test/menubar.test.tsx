@@ -130,7 +130,7 @@ describe('title bar', () => {
     render(<ProjectBar />)
     fireEvent.keyDown(window, { key: 'i', ctrlKey: true })
     await waitFor(() => expect((window as any).ovsDesktop.pick).toHaveBeenCalledWith({ kind: 'importMedia', lang: 'en' }))
-    // Ctrl+E opens the Render video dialog (size, quality, where), which picks the file itself.
+    // Ctrl+E opens the Export video dialog (size, quality, where), which picks the file itself.
     fireEvent.keyDown(window, { key: 'e', ctrlKey: true })
     await waitFor(() => expect(useStudio.getState().renderOpen).toBe(true))
     useStudio.setState({ renderOpen: false })
@@ -229,7 +229,7 @@ describe('File › Close project', () => {
     render(<ProjectBar />)
     openMenu('File')
     fireEvent.click(item(/Close project/))
-    await waitFor(() => expect(useStudio.getState().toast).toContain('Render Fx.mp4'))
+    await waitFor(() => expect(useStudio.getState().toast).toContain('Export Fx.mp4'))
     expect(useStudio.getState().toast).not.toContain('FLUX.2')
     expect(useStudio.getState().project).not.toBeNull()
   })
@@ -318,6 +318,18 @@ describe('the window has no full screen of its own; the picture has (View, F)', 
     fireEvent.click(item(/Keyboard shortcuts/))
     const d = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
     expect(d.textContent).not.toContain('F11')
+  })
+
+  it('the panels under the timeline and the usual transition are in the menus with their keys', () => {
+    withProject()
+    render(<ProjectBar />)
+    openMenu('View')
+    const tick = (name: RegExp) => screen.getByRole('menuitemcheckbox', { name })
+    expect(tick(/Keyframe graph/).textContent).toBe('Keyframe graphG')
+    expect(tick(/Mixer/).textContent).toBe('MixerShift+M')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    openMenu('Clip')
+    expect(item(/transition/).textContent).toMatch(/Ctrl\+T$/)
   })
 
   it('the list of shortcuts is searched by what a key does or by the key itself', () => {
