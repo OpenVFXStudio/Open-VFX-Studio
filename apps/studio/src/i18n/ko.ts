@@ -362,7 +362,7 @@ export const ko: Messages = {
 
   bar: { renderVideo: '내보내기' },
 
-  sound: {
+  soundFiles: {
     empty: '아직 소리 파일이 없어요. 음악, 목소리, 효과음을 가져와 보세요.',
     search: '소리 검색',
     play: (name: string) => `재생: ${name}`,
@@ -481,7 +481,7 @@ export const ko: Messages = {
       m4a: '소리만 작은 파일로 담아요.',
     },
     place: '올릴 곳',
-    places: { project: '프로젝트와 같게', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram 게시물' },
+    places: { project: '프로젝트와 같게', youtube: 'YouTube', shorts: '쇼츠 · 릴스 · 틱톡', instagram: 'Instagram 게시물' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h} · ${shape}`,
     bars: { sides: '· 프로젝트가 더 좁아서 양옆에 검은 띠가 생겨요.', top: '· 프로젝트가 더 넓어서 위아래에 검은 띠가 생겨요.' },
     alpha: '투명 배경',

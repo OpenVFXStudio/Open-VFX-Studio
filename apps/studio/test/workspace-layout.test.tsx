@@ -212,13 +212,13 @@ describe('keys and panels', () => {
   it('a panel under the tracks and a column beside them have it, their buttons in the timeline’s bar do not', () => {
     const list = TIMELINE_PANELS as unknown[]
     const part = (id: string, place: string) => ({ id, name: () => id, icon: 'M0 0', place, component: () => <button type="button">{`in ${id}`}</button> })
-    list.push(part('graph', 'under'), part('mixer', 'end'))
+    list.push(part('one', 'under'), part('two', 'end'))
     try {
-      act(() => toggleTimelinePanel('graph'))
+      act(() => toggleTimelinePanel('one'))
       render(<Layout />)
-      expect(screen.getByText('in graph').closest('[data-panel]')?.getAttribute('data-panel')).toBe('graph')
-      expect(screen.getByText('in mixer').closest('[data-panel]')?.getAttribute('data-panel')).toBe('mixer')
-      expect(screen.getByRole('button', { name: 'graph' }).closest('[data-panel]')).toBeNull()
+      expect(screen.getByText('in one').closest('[data-panel]')?.getAttribute('data-panel')).toBe('one')
+      expect(screen.getByText('in two').closest('[data-panel]')?.getAttribute('data-panel')).toBe('two')
+      expect(screen.getByRole('button', { name: 'one' }).closest('[data-panel]')).toBeNull()
     } finally {
       cleanup()
       list.splice(-2)

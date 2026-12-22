@@ -53,7 +53,7 @@ export function SoundLibrary() {
       {m.media.import}
     </button>
   )
-  if (all.length === 0) return <EmptyState icon="media" text={m.sound.empty} action={importing} />
+  if (all.length === 0) return <EmptyState icon="media" text={m.soundFiles.empty} action={importing} />
   const found = findMedia(all, text, 'all')
   return (
     <div className="lib-list">
@@ -61,7 +61,7 @@ export function SoundLibrary() {
         {importing}
         <span className="media-count">{found.length === all.length ? m.media.count(all.length) : m.media.countOf(found.length, all.length)}</span>
       </div>
-      <input type="search" aria-label={m.sound.search} placeholder={m.sound.search} value={text} onChange={(e) => setText(e.target.value)} />
+      <input type="search" aria-label={m.soundFiles.search} placeholder={m.soundFiles.search} value={text} onChange={(e) => setText(e.target.value)} />
       <ul>
         {found.map((a) => {
           const name = displayName(a)
@@ -82,7 +82,7 @@ export function SoundLibrary() {
                 if (!(e.target as Element).closest('button')) addAsset(a, { at: useStudio.getState().playhead })
               }}
             >
-              <button type="button" className="icon" aria-label={on ? m.sound.stop(name) : m.sound.play(name)} aria-pressed={on} disabled={a.missing === true} onClick={() => (on ? stop() : void listen(a))}>
+              <button type="button" className="icon" aria-label={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} aria-pressed={on} disabled={a.missing === true} onClick={() => (on ? stop() : void listen(a))}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" className="filled">
                   <path d={on ? 'M7 7h10v10H7z' : 'M8 5.5v13l11-6.5z'} />
                 </svg>

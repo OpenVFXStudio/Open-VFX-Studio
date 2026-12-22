@@ -375,7 +375,7 @@ export const en = {
   bar: { renderVideo: 'Export' },
 
   /** The library's Sound. */
-  sound: {
+  soundFiles: {
     empty: 'No sound files yet. Import music, voices or effects.',
     search: 'Search sounds',
     play: (name: string) => `Play ${name}`,
