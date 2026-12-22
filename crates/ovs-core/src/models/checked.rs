@@ -39,6 +39,7 @@ use super::recipe::{ModelFiles, Recipe};
 use super::sha1::Sha1;
 use super::{Models, Paths, registry, store};
 use crate::jobs::{JobCtx, JobError};
+use crate::process::BoxFuture;
 
 /// The key of the usual place in the [`Record`]; a folder's is its id.
 const USUAL: &str = "usual";
@@ -684,10 +685,10 @@ pub(super) async fn fetch<G>(
     get: G,
 ) -> Result<Right, JobError>
 where
-    G: AsyncFn(&[ModelFiles]) -> Result<(), JobError>,
+    G: Fn(Vec<ModelFiles>) -> BoxFuture<'static, Result<(), JobError>> + Send + Sync,
 {
     let Some(known) = known_here(&m.paths.home) else {
-        get(&files).await?;
+        get(files).await?;
         return Ok(Right(None));
     };
     let mut answers = Answers::new();
@@ -706,7 +707,7 @@ where
     for _ in 0..4 {
         let _coming = Coming::into(m, &files);
         let before = check.clone();
-        let came = match get(&files).await {
+        let came = match get(files.clone()).await {
             Ok(()) => check.run(ctx, &files, &answers, false).await,
             Err(e) => Err(e),
         };

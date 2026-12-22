@@ -21,7 +21,7 @@ use super::recipe::Recipe;
 use crate::agent_install::{InstallDeps, download_verified, unpack_as};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobCtx, JobError};
-use crate::process::{Ended, SpawnSpec, Stream, run_to_end, spawn_with};
+use crate::process::{BoxFuture, Ended, SpawnSpec, Stream, run_to_end, spawn_with};
 
 pub const UV_VERSION: &str = "0.13.5";
 /// PyTorch's wheels for CUDA 12.8 (the first with RTX 50 / Blackwell support).
@@ -1049,6 +1049,30 @@ fn version_at_least(v: &str, min: &str) -> bool {
     true
 }
 
+/// Downloads `files` with the environment of `python`.
+async fn download(
+    m: &Models,
+    ctx: &JobCtx,
+    python: &Path,
+    files: Vec<super::recipe::ModelFiles>,
+) -> Result<(), JobError> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let job = json!({ "files": files });
+    let mut spec = engine_spec_with(m, python, "fetch", Runs::NoModel);
+    // The one step that is handed the user's Hugging Face token (never logged: the job log shows output only), and only
+    // for huggingface.co, the host the account was checked with.
+    if let Some(token) = download_token(m, &files).await? {
+        spec = spec
+            .env("HF_TOKEN", token)
+            .env("HF_ENDPOINT", super::hub::HF);
+    }
+    run_step(m, ctx, spec, Some(job.to_string()), (0.45, 0.99))
+        .await
+        .map(drop)
+}
+
 /// What an install of `r` downloads on this PC, and the plan its family gives for it.
 pub(super) fn files_of(
     r: &Recipe,
@@ -1261,22 +1285,9 @@ pub(super) async fn make_ready(
     if !files.is_empty() {
         ctx.log(format!("Downloading the model ({disk_gb:.0} GB)…"));
     }
-    let get = async |files: &[super::recipe::ModelFiles]| {
-        if files.is_empty() {
-            return Ok(());
-        }
-        let job = json!({ "files": files });
-        let mut spec = engine_spec_with(&m, &python, "fetch", Runs::NoModel);
-        // The one step that is handed the user's Hugging Face token (never logged: the job log shows output only),
-        // and only for huggingface.co, the host the account was checked with.
-        if let Some(token) = download_token(&m, files).await? {
-            spec = spec
-                .env("HF_TOKEN", token)
-                .env("HF_ENDPOINT", super::hub::HF);
-        }
-        run_step(&m, ctx, spec, Some(job.to_string()), (0.45, 0.99))
-            .await
-            .map(drop)
+    let get = |files| -> BoxFuture<'static, Result<(), JobError>> {
+        let (m, ctx, python) = (m.clone(), ctx.clone(), python.clone());
+        Box::pin(async move { download(&m, &ctx, &python, files).await })
     };
     let right = match checked::fetch(&m, ctx, &r, files.clone(), get).await {
         Ok(right) => right,

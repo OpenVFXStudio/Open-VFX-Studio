@@ -558,3 +558,30 @@ async fn what_is_there_needs_no_space() {
         "2 GB, one of them is there: {disk}"
     );
 }
+
+/// Whoever starts the engine says what it runs, and a model's files only `before_run` gives. These say "no model":
+/// downloads, the list of what a script imports, a control that needs none, and the long-lived engine, whose families
+/// are looked at before each run. One more needs a reason here.
+#[test]
+fn what_starts_an_engine_without_a_look_is_known() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (mut without, mut starts) = (BTreeMap::new(), BTreeSet::new());
+    for (name, bytes) in files(&src).into_iter().filter(|(n, _)| n.ends_with(".rs")) {
+        let text = String::from_utf8(bytes).unwrap();
+        let n = text.matches("Runs::NoModel").count();
+        if n > 0 {
+            without.insert(name.clone(), n);
+        }
+        if text.contains(r#""ovs_engine".into()"#) {
+            starts.insert(name);
+        }
+    }
+    let known = [
+        ("controls/make.rs", 1),
+        ("models/engine.rs", 1),
+        ("models/install.rs", 2),
+        ("pipelines/imports.rs", 1),
+    ];
+    assert_eq!(without, known.map(|(n, c)| (n.to_string(), c)).into());
+    assert_eq!(starts, ["models/install.rs".to_string()].into());
+}
