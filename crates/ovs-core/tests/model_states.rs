@@ -299,7 +299,7 @@ impl World {
     fn used(&self) -> Option<Files> {
         let now = files(self.t.path());
         let p = judge::in_use(&now, self.t.path(), HOMES[self.me].0)?;
-        let mine = |(k, v)| {
+        let mine = |(k, v): (&String, &Vec<u8>)| {
             let (at, rel) = judge::listed(k)?;
             (at == p).then(|| (rel.to_string(), Vec::clone(v)))
         };
@@ -758,7 +758,7 @@ fn table(from: &str, to: &str) -> String {
                     }
                 }
                 let state = format!("{from} to {to} | {journal} | note {note} | {folders}");
-                let seen = seen(&w);
+                let shown = seen(&w);
                 let was = w.snap();
                 let mut said = Vec::new();
                 for b in [
@@ -797,7 +797,7 @@ fn table(from: &str, to: &str) -> String {
                     said.push(line);
                     w.restore(&was);
                 }
-                out += &format!("{state} | {seen} | {}\n", said.join("; "));
+                out += &format!("{state} | {shown} | {}\n", said.join("; "));
             }
         }
     }
