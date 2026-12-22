@@ -10,6 +10,7 @@ import { inDesktopApp, studioRecorder } from '../desktop'
 import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
+import { dialogOpen } from '../ui/dialogKeys'
 import { useStudio, type StudioState } from '../store'
 import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, toggleTimelinePanel, useWorkspace } from '../workspace/state'
 import { addAdjustment } from '../adjustment'
@@ -245,10 +246,16 @@ export function onCommandKey(e: KeyboardEvent): void {
   const s = useStudio.getState()
   if (c.always?.()) {
     e.preventDefault()
-    if (c.enabled(s)) c.run?.()
+    if (c.enabled(s) && !dialogOpen()) c.run?.()
     return
   }
   if (e.defaultPrevented || typesHere(e.target, e.key) || absentKeys(c)) return
+  // Nothing behind a dialog changes unseen; nor does the project while a pose is edited over it.
+  if (dialogOpen() || (c.group === 'edit' && document.querySelector('.control-editor'))) {
+    // Not the browser's own meaning of the key either (Ctrl+N, Ctrl+O). Copy and the like are the dialog's.
+    if (!c.timeline) e.preventDefault()
+    return
+  }
   if (c.timeline) {
     if (s.project === null || ownKeysHere(e.target) || (c.id === 'back' && !onTimeline(e.target))) return
     // Words marked somewhere on the page are what Copy means.

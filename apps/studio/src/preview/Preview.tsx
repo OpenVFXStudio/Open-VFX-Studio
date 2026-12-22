@@ -34,6 +34,7 @@ import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swa
 import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, type CommandId } from '../timeline/commands'
+import { dialogOpen } from '../ui/dialogKeys'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
@@ -767,7 +768,7 @@ export function Preview() {
   toggleRef.current = toggle
   useEffect(() => {
     const onSpace = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || dialogOpen()) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       // Also on a focused button: no click of that button, one toggle.
