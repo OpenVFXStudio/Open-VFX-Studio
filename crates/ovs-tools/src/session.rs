@@ -3922,6 +3922,16 @@ impl ToolSession {
                         body[k] = v.clone();
                     }
                 }
+                // Only a part of the video, whose times go into the file's name.
+                let (from, to) = (arg_num(a, "startSec"), arg_num(a, "endSec"));
+                if from.is_some() || to.is_some() {
+                    let fps = fps_of(&self.project(c).await?);
+                    body["range"] = json!({"in": frames(from.unwrap_or(0.0), fps)});
+                    if let Some(s) = to {
+                        body["range"]["out"] = json!(frames(s, fps));
+                    }
+                    body["namePart"] = json!(true);
+                }
                 let mut notes_path = "/api/render/licences".to_string();
                 if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
                     notes_path = format!("{notes_path}?sequence={}", enc(&s));

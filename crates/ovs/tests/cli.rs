@@ -388,6 +388,30 @@ async fn render_waits_for_the_job_and_prints_progress_exit_0_on_done() {
     );
     assert!(lines.last().unwrap().starts_with("done {"), "{}", r.out);
     assert!(out.is_file());
+
+    // Only a part, in seconds; a name nobody chose says so, a chosen one is kept.
+    let r = ok(
+        w.h(),
+        &["render", "--start", "0.25", "--end", "0.5"],
+        Opt::default(),
+    )
+    .await;
+    assert!(r.out.contains("(youtube, 0.25s-0.5s)"), "{}", r.out);
+    assert!(
+        w.proj().join("out-part-0.25s-0.5s.mp4").is_file(),
+        "{}",
+        r.out
+    );
+    ok(
+        w.h(),
+        &["render", "--start", "0.5", "-o", "end.mp4"],
+        Opt::default(),
+    )
+    .await;
+    assert!(w.proj().join("end.mp4").is_file());
+    let late = ovs(w.h(), &["render", "--start", "60"], Opt::default()).await;
+    assert_ne!(late.code, Some(0));
+    assert!(late.err.contains("after the video's end"), "{}", late.err);
     w.close().await;
 }
 

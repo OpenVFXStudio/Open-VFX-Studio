@@ -2088,6 +2088,14 @@
           ],
           "description": "standard (default), high (bigger file) or small (smaller file)."
         },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Render only a part of the video, from this second (default: its start) to endSec (default: its end). The part's times are added to the file's name; get_job's result has the file."
+        },
+        "endSec": {
+          "$ref": "#/properties/startSec"
+        },
         "sequence": {
           "type": "string",
           "description": "Sequence id (default: the main sequence)"
