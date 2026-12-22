@@ -117,28 +117,59 @@ describe('releases (in-app updates)', () => {
     expect(readFileSync(path.join(root, 'Cargo.toml'), 'utf8')).toMatch(new RegExp(`\\[workspace\\.package\\]\\s+version = "${v.replace(/\./g, '\\.')}"`))
   })
 
-  it('a pushed v* tag builds and publishes the installer on Windows, with the repository token only', () => {
-    const wf = readFileSync(path.join(here, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8')
+  // The release job could be taken over through any action, tool or package it runs (audit of 2026-12-22): so nothing it
+  // uses moves by itself, and what runs other people's packages has no right to publish.
+  const root = path.join(here, '..', '..')
+  const wf = readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8').replace(/\r\n/g, '\n')
+  const job = (name: string) => new RegExp(`^  ${name}:\n((?:(?:    .*)?\n)+)`, 'm').exec(wf)?.[1] ?? ''
+  const [build, publish] = [job('build'), job('publish')]
+
+  it('a pushed v* tag builds the installer on Windows with rights to read only, and a second job publishes it', () => {
     expect(wf).toMatch(/tags:\s*\n\s+- 'v\*'/)
-    expect(wf).toMatch(/runs-on: windows-latest/)
-    expect(wf).toMatch(/contents: write/)
-    expect(wf).toMatch(/--publish always/)
-    expect(wf).toMatch(/GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/)
+    expect(wf).toMatch(/^permissions:\n  contents: read\n/m)
+    expect(build).toMatch(/runs-on: windows-2025\n/)
+    expect(build).toMatch(/--publish never/)
+    expect(build).not.toMatch(/contents: write|GH_TOKEN|GITHUB_TOKEN|secrets\./)
+    expect(publish).toMatch(/permissions:\n      contents: write\n/)
+    expect(wf.match(/^ +[\w-]+: write$/gm)).toHaveLength(1)
+    // Every checkout leaves no token behind for the steps after it.
+    expect(wf.match(/persist-credentials: false/g)).toHaveLength(wf.match(/uses: actions\/checkout@/g)!.length)
   })
 
-  it('makes one release per tag: created as a draft before the upload, published after it', () => {
-    // electron-builder uploads its files in parallel and, with no release yet, each upload may create one: v0.1.0
-    // came out as two releases with the same tag, and the tag's download links then pointed at the one without the
-    // installer. So the workflow creates the draft first, uploads into it, then publishes it.
-    const wf = readFileSync(path.join(here, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8')
-    const create = wf.indexOf('gh release create')
-    const build = wf.indexOf('--publish always')
-    const publish = wf.indexOf('gh release edit')
-    expect(create).toBeGreaterThan(-1)
-    expect(wf.slice(create, build)).toMatch(/--draft/)
-    expect(build).toBeGreaterThan(create)
-    expect(wf).toMatch(/releaseType=draft/)
-    expect(publish).toBeGreaterThan(build)
-    expect(wf.slice(publish)).toMatch(/--draft=false/)
+  it('the job that publishes runs no package manager and builds nothing', () => {
+    expect(publish).toMatch(/needs: (build|\[.*\bbuild\b.*\])\n/)
+    expect(publish).not.toMatch(/\b(pnpm|npm|npx|corepack|cargo|rustup)\b/)
+  })
+
+  it("every action is GitHub's own, at a commit; Node, pnpm and Rust at an exact version", () => {
+    const uses = [...wf.matchAll(/uses: (.+)/g)].map((m) => m[1]!)
+    expect(uses.length).toBeGreaterThan(3)
+    for (const u of uses.filter((u) => !u.startsWith('./'))) expect(u).toMatch(/^actions\/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
+    expect(wf).toMatch(/node-version: \d+\.\d+\.\d+\n/)
+    expect(wf).toMatch(/PNPM: pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}\n/)
+    const rust = /RUSTUP_TOOLCHAIN: (\d+\.\d+)\.\d+\n/.exec(wf)?.[1]
+    // The one everybody builds with.
+    expect(readFileSync(path.join(root, 'rust-toolchain.toml'), 'utf8')).toContain(`channel = "${rust}"`)
+    expect(build).toMatch(/pnpm install --frozen-lockfile/)
+    // A cache another run wrote would be one more way in.
+    expect(wf).not.toMatch(/\bcache:|actions\/cache/)
+  })
+
+  it('makes one release per tag: a draft that gets every file, checked, and is published after that', () => {
+    // electron-builder once uploaded its files in parallel and each upload made a release of its own: v0.1.0 came out
+    // as two releases with the same tag, and the tag's links pointed at the one without the installer.
+    const at = (s: string) => publish.indexOf(s)
+    expect(at('release-files.mjs')).toBeGreaterThan(-1)
+    expect(at('gh release create')).toBeGreaterThan(at('release-files.mjs'))
+    expect(publish).toMatch(/gh release create .*--draft/)
+    expect(at('--draft=false')).toBeGreaterThan(at('gh release create'))
+    // Notes are looked for before the long build, too.
+    expect(build).toMatch(/release-notes\/[\s\S]*Build the installer/)
+  })
+
+  it('the core is built from the locked versions, and the pinned Chrome is what is packed, whatever lay there before', () => {
+    const pack = readFileSync(path.join(here, 'package.mjs'), 'utf8')
+    expect(pack).toMatch(/run\('cargo', \['build', '--release', '--locked', '-p', 'ovs'\]\)/)
+    expect(pack).toMatch(/^await fetchChromeHeadlessShell\(/m)
   })
 })

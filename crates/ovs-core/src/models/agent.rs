@@ -148,6 +148,14 @@ pub(crate) fn check_recipe(
     {
         check_package("recipe.python.packages", p.as_str().unwrap_or_default())?;
     }
+    let torch = obj.get("python").and_then(|p| p.get("torchVersion"));
+    if let Some(t) = torch.and_then(Value::as_str)
+        && !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+    {
+        return Err(format!(
+            "recipe.python.torchVersion {t:?}: give a version only (e.g. \"2.5.1\")"
+        ));
+    }
     let mut v = Value::Object(obj.clone());
     // OVS's to fill, whatever the agent wrote.
     v["license"] = json!("unknown");
@@ -228,8 +236,8 @@ pub(crate) fn check_files(what: &str, repo: &str, allow: &[&str]) -> Result<(), 
     Ok(())
 }
 
-/// A Python package an agent lists (`what`: where): a name with a version, not a pip option, and never PyTorch (OVS
-/// installs the one built for this GPU).
+/// A Python package an agent lists (`what`: where): from PyPI by name with a version ([`super::agent_family::from_pypi`]),
+/// not a pip option, and never PyTorch (OVS installs the one built for this GPU).
 pub(crate) fn check_package(what: &str, p: &str) -> Result<(), String> {
     let p = p.trim();
     let name: String = p
@@ -247,7 +255,7 @@ pub(crate) fn check_package(what: &str, p: &str) -> Result<(), String> {
             "{what} {p:?}: PyTorch comes from python.torch / python.torchVersion (built for this GPU)"
         ));
     }
-    Ok(())
+    super::agent_family::from_pypi(what, p)
 }
 
 /// An agent-made model with its own Python environment (an adapter); an agent-made family runs in the shared engine

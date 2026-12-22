@@ -156,6 +156,7 @@ impl Spawner for Fake {
             .iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        let args = with_requirements(args);
         let (mut out_w, out_r) = tokio::io::duplex(1 << 16);
         let (in_w, mut in_r) = tokio::io::duplex(1 << 16);
         let (tx, rx) = tokio::sync::oneshot::channel();

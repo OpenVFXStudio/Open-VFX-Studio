@@ -49,7 +49,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 ## Tools
 
-Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets(show?: unused | missing, folder?)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`.
+Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets(show?: unused | missing, folder?)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`. `cancel_job(id)` stops a job you started and no longer need, queued or running; never the user's or another agent's.
 
 Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. Both answer a summary; `get_timeline`, `list_assets` and `get_project` have the rest. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
 

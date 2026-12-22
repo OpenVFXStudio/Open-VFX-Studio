@@ -425,7 +425,7 @@ fn explain_missing(stderr: &str) -> String {
         }
         out.push_str(&format!(
             "
-\"{pkg}\" is not installed in this project: install it with the install_scene_package tool (OVS asks the user first, except for {}).",
+\"{pkg}\" is not installed in this project: install it with the install_scene_package tool (OVS asks the user first; the main module of {} is part of OVS, for another file of one name its version).",
             SCENE_LIBS.join(", ")
         ));
     }

@@ -81,6 +81,9 @@ pub struct Job {
     /// How much work it is (frames for masks), so its time can be guessed from an earlier job of its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
+    /// Which earlier jobs its time may be guessed from, when its kind alone does not say (see [`JobSpec::work`]).
+    #[serde(skip)]
+    pub like: Option<String>,
     /// A queued job's place among those of its kind, once somebody changed their order ([`Jobs::move_queued`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<usize>,
@@ -125,6 +128,9 @@ pub struct JobSpec {
     pub lane: Option<String>,
     pub run: JobRun,
     pub size: Option<f64>,
+    pub like: Option<String>,
+    /// Its progress is that of one step of it at a time, not of the whole job (see [`JobSpec::bar_of_a_step`]).
+    pub step_bar: bool,
     pub subject: Option<String>,
 }
 
@@ -141,6 +147,8 @@ impl JobSpec {
             lane: None,
             run: Box::new(move |ctx| Box::pin(run(ctx))),
             size: None,
+            like: None,
+            step_bar: false,
             subject: None,
         }
     }
@@ -148,6 +156,20 @@ impl JobSpec {
     /// How much work it is (frames), for time guesses.
     pub fn with_size(mut self, size: f64) -> Self {
         self.size = Some(size);
+        self
+    }
+
+    /// The work it does: its time is guessed only from jobs that were `like` it and of about this size, never from
+    /// another job of its kind.
+    pub fn work(mut self, w: crate::models::work::Work) -> Self {
+        self.like = Some(w.like);
+        self.size = Some(w.size);
+        self
+    }
+
+    /// Its bar starts again with each step (a pipeline's models), so it says nothing of the time the job has left.
+    pub fn bar_of_a_step(mut self) -> Self {
+        self.step_bar = true;
         self
     }
 
@@ -212,7 +234,8 @@ impl JobCtx {
         self.cancel.is_cancelled()
     }
 
-    /// 0..1; the ETA appears once progress reaches 5%.
+    /// 0..1; the ETA appears with the first progress after 5%, from the pace since then: what came before the bar moved
+    /// (a model being loaded) is over and does not come again with every step.
     pub fn progress(&self, frac: f64) {
         self.progress_and(frac, None);
     }
@@ -244,13 +267,22 @@ impl JobCtx {
         } else {
             frac.clamp(0.0, 1.0)
         };
+        let back = p < e.job.progress;
         e.job.progress = p;
         if let Some(v) = result {
             e.job.result = Some(v);
         }
-        if p >= 0.05 {
-            let elapsed = (now_ms() - e.job.started_at.unwrap_or_else(now_ms)) as f64 / 1000.0;
-            e.job.eta_sec = Some(elapsed / p - elapsed);
+        if back {
+            e.pace = None;
+            e.job.eta_sec = None;
+        }
+        if p >= 0.05 && !e.step_bar {
+            let now = now_ms();
+            let (at, from) = *e.pace.get_or_insert((now, p));
+            if now > at && p > from {
+                let sec = (now - at) as f64 / 1000.0;
+                e.job.eta_sec = Some((1.0 - p) * sec / (p - from));
+            }
         }
         let snap = e.job.clone();
         self.jobs.emit(snap);
@@ -287,6 +319,11 @@ struct Entry {
     lane: String,
     run: Option<JobRun>,
     cancel: CancellationToken,
+    /// The agent that started it ([`starter`]).
+    starter: Option<String>,
+    step_bar: bool,
+    /// When its progress first passed 5%, and what it was then: its pace is counted from there.
+    pace: Option<(i64, f64)>,
 }
 
 struct LaneState {
@@ -309,12 +346,32 @@ pub struct Jobs {
     times: Arc<Mutex<Times>>,
 }
 
-/// How long the last finished job of each kind took (and its size), kept in `<home>/job-times.json` when set.
+/// How long the last finished jobs took, by kind or, where the kind says too little, by the work ([`JobSpec::work`]);
+/// kept in `<home>/job-times.json` when set.
 #[derive(Default)]
 struct Times {
     file: Option<std::path::PathBuf>,
-    last: HashMap<String, (f64, Option<f64>)>,
+    /// The one measured last at the end.
+    done: IndexMap<String, Vec<Took>>,
 }
+
+/// One finished job: its seconds and its size.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct Took {
+    sec: f64,
+    size: Option<f64>,
+}
+
+/// Runs kept of each work: the middle one is the guess, so one that had to load its model first, or found it loaded,
+/// does not decide alone.
+const RUNS: usize = 5;
+/// Works kept (every change of a pipeline's code is a new one).
+const WORKS: usize = 300;
+/// A model's time grows with the size only roughly (loading does not, attention grows faster), so a run more than this
+/// many times bigger or smaller says nothing.
+const NEAR: f64 = 2.0;
+/// Kinds always timed by their work: what an older OVS kept under the kind alone is not used.
+const BY_WORK: [&str; 2] = ["generate", "pipeline"];
 
 impl Jobs {
     /// A queue with [`default_lanes`]; job snapshots go to `bus` as `job` events when given.
@@ -349,28 +406,63 @@ impl Jobs {
 
     /// Keeps job times in `file` (read now, written as jobs finish).
     pub fn set_times_file(&self, file: std::path::PathBuf) {
-        let read: HashMap<String, (f64, Option<f64>)> = std::fs::read_to_string(&file)
+        let read: IndexMap<String, Vec<Took>> = std::fs::read_to_string(&file)
             .ok()
-            .and_then(|t| serde_json::from_str::<HashMap<String, Value>>(&t).ok())
+            .and_then(|t| serde_json::from_str::<IndexMap<String, Value>>(&t).ok())
             .map(|m| {
                 m.into_iter()
-                    .filter_map(|(k, v)| Some((k, (v["sec"].as_f64()?, v["size"].as_f64()))))
+                    .filter(|(k, _)| !BY_WORK.contains(&k.as_str()))
+                    .filter_map(|(k, v)| {
+                        // (An older OVS kept one run: `{sec, size}`.)
+                        let runs = serde_json::from_value(v.clone())
+                            .or_else(|_| serde_json::from_value(v).map(|t| vec![t]))
+                            .ok()?;
+                        Some((k, runs))
+                    })
                     .collect()
             })
             .unwrap_or_default();
         let mut t = self.times.lock().unwrap_or_else(|p| p.into_inner());
-        t.last.extend(read);
+        t.done.extend(read);
         t.file = Some(file);
     }
 
-    /// A guess at how long a job of `kind` takes: the last finished one, scaled by size when both have one.
+    /// A guess at how long a job of `kind` takes: the middle one of the last finished ones, each scaled by size when
+    /// both have one. `None` when none was measured, and for the kinds whose time depends on more ([`guess`](Self::guess)).
     pub fn guess_sec(&self, kind: &str, size: Option<f64>) -> Option<f64> {
+        self.guess_from(kind, size, f64::INFINITY)
+    }
+
+    /// A guess at how long `job` takes from start to end, from earlier jobs that did the same work; `None` when none was
+    /// measured (another pipeline's time says nothing of this one's).
+    pub fn guess(&self, job: &Job) -> Option<f64> {
+        match &job.like {
+            Some(like) => self.guess_from(like, job.size, NEAR),
+            None => self.guess_sec(&job.kind, job.size),
+        }
+    }
+
+    fn guess_from(&self, key: &str, size: Option<f64>, near: f64) -> Option<f64> {
         let t = self.times.lock().unwrap_or_else(|p| p.into_inner());
-        let (sec, last) = *t.last.get(kind)?;
-        Some(match (size, last) {
-            (Some(s), Some(l)) if l > 0.0 => sec * s / l,
-            _ => sec,
-        })
+        let mut secs: Vec<f64> = t
+            .done
+            .get(key)?
+            .iter()
+            .filter_map(|r| match (size, r.size) {
+                (Some(s), Some(l)) if l > 0.0 => {
+                    let by = s / l;
+                    (by <= near && by >= 1.0 / near).then_some(r.sec * by)
+                }
+                _ => Some(r.sec),
+            })
+            .collect();
+        secs.sort_by(f64::total_cmp);
+        let mid = secs.len() / 2;
+        match secs.len() {
+            0 => None,
+            n if n % 2 == 1 => Some(secs[mid]),
+            _ => Some((secs[mid - 1] + secs[mid]) / 2.0),
+        }
     }
 
     fn record_time(&self, job: &Job) {
@@ -379,20 +471,27 @@ impl Jobs {
         };
         let sec = (end - start).max(0) as f64 / 1000.0;
         let mut t = self.times.lock().unwrap_or_else(|p| p.into_inner());
-        t.last.insert(job.kind.clone(), (sec, job.size));
+        let key = job.like.as_ref().unwrap_or(&job.kind);
+        let mut runs = t.done.shift_remove(key).unwrap_or_default();
+        runs.push(Took {
+            sec,
+            size: job.size,
+        });
+        if runs.len() > RUNS {
+            runs.remove(0);
+        }
+        t.done.insert(key.clone(), runs);
+        if t.done.len() > WORKS {
+            t.done.shift_remove_index(0);
+        }
     }
 
     /// Writes the job times to their file (called without the jobs lock held: it is disk I/O).
     fn save_times(&self) {
         let t = self.times.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(file) = &t.file {
-            let out: serde_json::Map<String, Value> = t
-                .last
-                .iter()
-                .map(|(k, (s, z))| (k.clone(), serde_json::json!({ "sec": s, "size": z })))
-                .collect();
             // Not flushed: guesses at how long a job takes; without them the first job of a kind shows none.
-            let _ = std::fs::write(file, Value::Object(out).to_string());
+            let _ = std::fs::write(file, serde_json::json!(t.done).to_string());
         }
     }
 
@@ -453,6 +552,7 @@ impl Jobs {
             ended_at: None,
             log: Vec::new(),
             size: spec.size,
+            like: spec.like,
             place: None,
         };
         let snapshot = job.clone();
@@ -474,6 +574,9 @@ impl Jobs {
                 lane: lane.clone(),
                 run: Some(spec.run),
                 cancel: CancellationToken::new(),
+                starter: starter(),
+                step_bar: spec.step_bar,
+                pace: None,
             },
         );
         g.order.push(job.id.clone());
@@ -491,14 +594,36 @@ impl Jobs {
 
     /// A queued job ends `cancelled` without running; a running one gets its token cancelled.
     pub fn cancel(&self, id: &str) {
+        self.cancel_in(&mut self.lock(), id);
+    }
+
+    /// [`cancel`](Self::cancel), when the agent `agent` started the job.
+    pub fn cancel_own(&self, id: &str, agent: &str) -> CancelOwn {
         let mut g = self.lock();
+        match g.entries.get(id).map(|e| e.starter.as_deref()) {
+            None => CancelOwn::Missing,
+            Some(None) => CancelOwn::NotAnAgents,
+            Some(Some(s)) if s != agent => CancelOwn::AnotherAgents,
+            Some(Some(_)) => {
+                self.cancel_in(&mut g, id);
+                CancelOwn::Yes
+            }
+        }
+    }
+
+    /// The agent that started a job ([`starter`]).
+    pub fn starter_of(&self, id: &str) -> Option<String> {
+        self.lock().entries.get(id)?.starter.clone()
+    }
+
+    fn cancel_in(&self, g: &mut Inner, id: &str) {
         let Some(e) = g.entries.get_mut(id) else {
             return;
         };
         match e.job.state {
             JobState::Queued => {
                 e.run = None;
-                self.finish(&mut g, id, JobState::Cancelled);
+                self.finish(g, id, JobState::Cancelled);
             }
             JobState::Running => e.cancel.cancel(),
             _ => {}
@@ -720,6 +845,36 @@ pub fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// The request header a tool connection names itself with: a random id for as long as the connection lives, so a job
+/// knows which agent started it. Two agents may have the same name; no two have the same id.
+pub const AGENT_HEADER: &str = "x-ovs-agent";
+
+tokio::task_local! {
+    static STARTER: Option<String>;
+}
+
+/// Runs `f` with the jobs it adds marked as started by the agent `id` (none: the user, or OVS itself).
+pub async fn started_by<F: Future>(id: Option<String>, f: F) -> F::Output {
+    STARTER.scope(id, f).await
+}
+
+/// The agent whose request runs now, by its [`AGENT_HEADER`].
+pub fn starter() -> Option<String> {
+    STARTER.try_with(Clone::clone).ok().flatten()
+}
+
+/// What [`Jobs::cancel_own`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CancelOwn {
+    /// It is the agent's: cancelled, or it had ended already.
+    Yes,
+    /// The user started it, or OVS itself.
+    NotAnAgents,
+    /// Another agent did (or this one, on an earlier connection).
+    AnotherAgents,
+    Missing,
 }
 
 /// `n` random bytes from the OS (tokens).

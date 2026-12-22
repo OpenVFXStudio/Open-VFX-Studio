@@ -602,3 +602,18 @@ pub fn node() -> PathBuf {
 fn which_node() -> Option<PathBuf> {
     ovs_core::process::resolve_program(std::ffi::OsStr::new("node"), None, None).ok()
 }
+
+/// The arguments of a `uv pip install` and, after them, the packages its `--requirement` file names (`torch==2.11.0+cu128`
+/// and `torch`).
+pub fn with_requirements(mut args: Vec<String>) -> Vec<String> {
+    if let Some(at) = args.iter().position(|a| a == "--requirement") {
+        let text = std::fs::read_to_string(&args[at + 1]).unwrap_or_default();
+        for l in text.lines() {
+            assert!(l.contains(" --hash=sha256:"), "{l}");
+            let pin = l.split(' ').next().unwrap();
+            args.push(pin.to_string());
+            args.push(pin.split("==").next().unwrap().to_string());
+        }
+    }
+    args
+}

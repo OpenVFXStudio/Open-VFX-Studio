@@ -1871,6 +1871,34 @@ async fn make_again_refusals_say_what_to_do_next() {
     }
 }
 
+/// cancel_job asks the core to cancel a job this agent started, and says what came of it.
+#[tokio::test]
+async fn cancel_job_cancels_by_id_and_says_what_came_of_it() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    for (state, says) in [
+        ("cancelled", "Nothing it was making is left"),
+        ("done", "finished already"),
+        ("running", "being stopped"),
+    ] {
+        *core.job.lock().unwrap() =
+            Some(json!({"id": "g 1", "kind": "pipeline", "state": state, "log": []}));
+        let r = s
+            .call(&core, "cancel_job", args(json!({"id": "g 1"})))
+            .await;
+        assert_ne!(r.is_error, Some(true), "{r:?}");
+        assert!(format!("{r:?}").contains(says), "{state}: {r:?}");
+        let (method, path, _) = core.sent().pop().unwrap();
+        assert_eq!(
+            (method.as_str(), path.as_str()),
+            ("POST", "/api/jobs/g%201/cancel-own")
+        );
+    }
+    assert!(ovs_tools::check_args("cancel_job", &args(json!({"id": "a", "all": true}))).is_some());
+    assert!(ovs_tools::NOT_IN_A_CHAIN.contains(&"cancel_job"));
+    assert!(ovs_tools::READ_TOOLS.contains(&"cancel_job"));
+}
+
 /// 3a: strict schemas, and the tools' places in the lists: get_recipe reads, make_again is a chain step.
 #[test]
 fn recipe_tools_have_strict_schemas_and_places() {

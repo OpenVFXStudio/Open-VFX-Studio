@@ -904,6 +904,8 @@ export const ko: Messages = {
     allow: '허락',
     dontAllow: '허락 안 함',
     scenePackage: (client: string, name: string) => `${client}의 설치 요청: npm 패키지 ${name} (이 프로젝트의 씬에 쓸 패키지)`,
+    packageBy: (publisher: string) => `올린 사람: ${publisher}.`,
+    packagesAlong: (n: number) => (n === 0 ? '함께 설치되는 패키지는 없어요.' : `함께 설치되는 패키지: ${n}개.`),
     packageCode: '패키지 코드는 씬 안에서만 실행돼요.',
   },
 
@@ -1674,6 +1676,7 @@ export const ko: Messages = {
       apply_ops: '편집 적용',
       render: '영상 내보내기',
       get_job: '작업 확인',
+      cancel_job: '자기가 시작한 작업 취소',
       export_queue: '내보내기 대기열 관리',
       export_otio: '다른 편집기용 내보내기',
       list_models: '모델 살펴보기',

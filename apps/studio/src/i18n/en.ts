@@ -955,6 +955,8 @@ export const en = {
     allow: 'Allow',
     dontAllow: "Don't allow",
     scenePackage: (client: string, name: string) => `${client} wants to install the npm package ${name} for this project's scenes.`,
+    packageBy: (publisher: string) => `Published by ${publisher}.`,
+    packagesAlong: (n: number) => (n === 0 ? 'No other package comes with it.' : n === 1 ? '1 more package comes with it.' : `${n} more packages come with it.`),
     packageCode: 'Its code runs only inside your scenes.',
   },
 
@@ -1772,6 +1774,7 @@ export const en = {
       apply_ops: 'Apply edits',
       render: 'Export the video',
       get_job: 'Check a job',
+      cancel_job: 'Cancel its own job',
       export_queue: 'Look after the export queue',
       export_otio: 'Export for another editor',
       list_models: 'Look at the models',

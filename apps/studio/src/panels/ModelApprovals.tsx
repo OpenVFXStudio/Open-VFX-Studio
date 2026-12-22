@@ -132,7 +132,12 @@ export function ModelApprovals() {
                 key={a.id}
                 label={m.approvals.region}
                 tone="ask"
-                text={`${m.approvals.scenePackage(who, a.name)} ${m.approvals.packageCode}`}
+                text={[
+                  m.approvals.scenePackage(who, a.name),
+                  a.package?.publisher && m.approvals.packageBy(a.package.publisher),
+                  a.package && m.approvals.packagesAlong(a.package.along),
+                  m.approvals.packageCode,
+                ].filter(Boolean).join(' ')}
                 actions={buttons(a, m.approvals.install, m.approvals.decline)}
               />
             )

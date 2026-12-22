@@ -1,6 +1,11 @@
 //! Installing a recipe, as one job with progress: OVS's own `uv` (pinned, SHA-256 checked, like ffmpeg), Python
 //! 3.12 and one virtual environment under `<OVS home>/engine`, PyTorch for the GPU, the recipe's packages, and its
 //! model files (fetched by the engine, which reports bytes). A marker file says it is done.
+//!
+//! OVS's own packages have fixed versions and hashes ([`super::locks`]) and are wheels only. An environment that is
+//! there keeps its versions: an update of OVS changes nothing in it, and a later install adds only what is missing,
+//! unless the versions would not go together (`install_locked`).
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,6 +15,7 @@ use serde_json::{Value, json};
 use super::Models;
 use super::engine::EngineHold;
 use super::family::Family;
+use super::locks::{self, Lock};
 use super::recipe::Recipe;
 use crate::agent_install::{InstallDeps, download_verified, unpack_as};
 use crate::errors::{ApiError, ApiResult};
@@ -40,7 +46,8 @@ fn torch_installed(have: &str, want: &str, index: &str) -> bool {
 }
 /// What the env's PyTorch step installs (both from the GPU index, so their versions match).
 const TORCH_PACKAGES: &str = "torch torchvision";
-pub const PYTHON_VERSION: &str = "3.12";
+/// Python itself, exactly: uv knows the SHA-256 of each build of it.
+pub const PYTHON_VERSION: &str = "3.12.15";
 /// Installed with every recipe: the engine downloads model files with it.
 pub const HF_HUB: &str = "huggingface_hub>=1.0";
 /// The oldest huggingface_hub the engine's fetch and `model_dir` work with (for an agent-made model's own environment).
@@ -375,9 +382,8 @@ pub(crate) fn missing_family_packages(
         .collect()
 }
 
-/// Installs [`missing_family_packages`] into `r`'s environment with the installer's uv and records them in its
-/// marker; an agent-made family's under the same constraints as its install (every installed package held, or
-/// nothing installs). The caller stops an engine that has the environment loaded first.
+/// Installs [`missing_family_packages`] into `r`'s environment as its install would and records them in its marker.
+/// The caller stops an engine that has the environment loaded first.
 pub(crate) async fn add_family_packages(
     m: &Models,
     ctx: &JobCtx,
@@ -392,36 +398,7 @@ pub(crate) async fn add_family_packages(
         return Ok(());
     }
     ctx.log(format!("Installing {} for {}…", missing.join(", "), f.name));
-    let python = python_for(m, r);
-    let mut args = vec![
-        "pip".to_string(),
-        "install".into(),
-        "--python".into(),
-        python.to_string_lossy().to_string(),
-    ];
-    args.extend(missing.iter().cloned());
-    let held = if agent_family(r) {
-        let h = hold_engine(m, &python).await?;
-        args.push("--constraint".into());
-        args.push(h.path.to_string_lossy().to_string());
-        Some(h)
-    } else {
-        None
-    };
-    let ran = run_step(
-        m,
-        ctx,
-        SpawnSpec::new(m.paths.uv()).args(args),
-        None,
-        (0.0, 0.0),
-    )
-    .await;
-    match (ran, &held) {
-        (Ok(_), _) => {}
-        (Err(e), Some(h)) => return Err(held_failure(e, h)),
-        (Err(e), None) => return Err(e),
-    }
-    drop(held);
+    install_packages(m, ctx, r, &missing, (0.0, 0.0)).await?;
     have.extend(missing);
     marker["packages"] = json!(have);
     ovs_disk::write_whole(
@@ -446,9 +423,8 @@ fn requirement_name(req: &str) -> String {
 }
 
 /// Installs [`PEFT`] into the environment of `r` (an installed family recipe) unless its install marker records peft
-/// already, and records it there, so it is installed once. The engine environment's packages are held as for an
-/// agent-made family: peft may add packages but never move one that is there (else nothing installs). The engine
-/// stops while pip runs in the shared environment. `Ok(true)` when it installed.
+/// already, and records it there, so it is installed once. The engine stops while uv runs in the shared environment.
+/// `Ok(true)` when it installed.
 pub(crate) async fn add_peft(m: &Models, ctx: &JobCtx, r: &Recipe) -> Result<bool, JobError> {
     let Some((mut marker, mut have)) = marker_packages(m, r) else {
         return Err(JobError::failed(format!("{} is not installed.", r.name)));
@@ -456,8 +432,7 @@ pub(crate) async fn add_peft(m: &Models, ctx: &JobCtx, r: &Recipe) -> Result<boo
     if have.iter().any(|p| requirement_name(p) == "peft") {
         return Ok(false);
     }
-    let python = python_for(m, r);
-    // pip cannot replace files the engine has loaded from the shared environment (Windows refuses).
+    // uv cannot replace files the engine has loaded from the shared environment (Windows refuses).
     let hold = if env_for(m, r) == m.paths.env() {
         match m
             .engines
@@ -475,26 +450,7 @@ pub(crate) async fn add_peft(m: &Models, ctx: &JobCtx, r: &Recipe) -> Result<boo
         None
     };
     ctx.log(format!("Installing {PEFT} for {}…", r.name));
-    let held = hold_engine(m, &python).await?;
-    let args = vec![
-        "pip".to_string(),
-        "install".into(),
-        "--python".into(),
-        python.to_string_lossy().to_string(),
-        PEFT.into(),
-        "--constraint".into(),
-        held.path.to_string_lossy().to_string(),
-    ];
-    run_step(
-        m,
-        ctx,
-        SpawnSpec::new(m.paths.uv()).args(args),
-        None,
-        (0.0, 0.1),
-    )
-    .await
-    .map_err(|e| held_failure(e, &held))?;
-    drop(held);
+    install_packages(m, ctx, r, &[PEFT.to_string()], (0.0, 0.1)).await?;
     drop(hold);
     have.push(PEFT.into());
     marker["packages"] = json!(have);
@@ -547,14 +503,24 @@ pub(crate) async fn fetch_into(
         .map(|_| ())
 }
 
-/// OVS's own `uv` (downloaded once).
+/// Beside uv: its version.
+const UV_STAMP: &str = ".ovs-uv-version";
+
+/// The version of the uv that is there. Without a stamp it is the first pinned one (OVS wrote none then).
+fn uv_there(uv: &Path) -> Option<String> {
+    let stamp = uv.with_file_name(UV_STAMP);
+    uv.is_file()
+        .then(|| std::fs::read_to_string(stamp).map_or("0.13.5".into(), |v| v.trim().to_string()))
+}
+
+/// OVS's own `uv` (downloaded once per pinned version).
 async fn ensure_uv(
     m: &Models,
     deps: &InstallDeps,
     ctx: &JobCtx,
     dist: Option<UvDist>,
 ) -> Result<(), JobError> {
-    if m.paths.uv().is_file() {
+    if uv_there(&m.paths.uv()).as_deref() == Some(UV_VERSION) {
         return Ok(());
     }
     let dist = dist
@@ -579,6 +545,8 @@ async fn ensure_uv(
     unpack_as(&runtime, &dist.archive, bytes, &dist.inner, "uv")
         .await
         .map_err(JobError::failed)?;
+    // Not flushed: read back wrong, uv is only downloaded again.
+    std::fs::write(m.paths.uv().with_file_name(UV_STAMP), UV_VERSION).map_err(JobError::failed)?;
     Ok(())
 }
 
@@ -672,21 +640,22 @@ async fn ensure_env_at(
         } else {
             "Installing PyTorch for your GPU (about 3 GB)…".to_string()
         });
-        let mut args = vec![
-            "pip".to_string(),
-            "install".into(),
-            "--python".into(),
-            python.to_string_lossy().to_string(),
-        ];
-        args.extend(packages);
-        args.extend(["--index-url".to_string(), index.into()]);
-        // Built for another backend before (the same version, another build): replace it, not keep it.
-        if !have.trim().is_empty() && !have.lines().any(|l| l.trim() == index) {
-            for p in ["torch", "torchvision"] {
-                args.extend(["--reinstall-package".to_string(), p.into()]);
+        let span = (0.08, 0.35);
+        if *torch == Torch::Default {
+            install_locked(m, ctx, &python, lock_here(backend)?, &packages, true, span).await?;
+        } else {
+            let mut args = pip_install(&python);
+            args.extend(["--only-binary".to_string(), ":all:".into()]);
+            args.extend(packages);
+            args.extend(["--index-url".to_string(), index.into()]);
+            // Built for another backend before (the same version, another build): replace it, not keep it.
+            if !have.trim().is_empty() && !have.lines().any(|l| l.trim() == index) {
+                for p in ["torch", "torchvision"] {
+                    args.extend(["--reinstall-package".to_string(), p.into()]);
+                }
             }
+            run_step(m, ctx, SpawnSpec::new(&uv).args(args), None, span).await?;
         }
-        run_step(m, ctx, SpawnSpec::new(&uv).args(args), None, (0.08, 0.35)).await?;
         // Not flushed: read back wrong, PyTorch is only installed again.
         std::fs::write(
             &torch_marker,
@@ -700,16 +669,170 @@ async fn ensure_env_at(
     Ok(())
 }
 
-/// The exact versions (`name==version`) of every package the environment of `python` has now, from `uv pip freeze`:
-/// an agent family's install may add packages but never move one that is there (the engine's own and those shipped
-/// families use, e.g. timm, einops, kornia, ftfy). An error when they cannot be read, when the engine's own packages
-/// are not among them, or when one is installed from a file or URL or as an editable (`-e`) one (its version cannot be
-/// held). huggingface_hub is held only when it already meets OVS's own requirement ([`HF_HUB`]), which otherwise
-/// upgrades it.
-async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
+/// `uv pip install --python <python>`: the start of every install.
+fn pip_install(python: &Path) -> Vec<String> {
+    vec![
+        "pip".into(),
+        "install".into(),
+        "--python".into(),
+        python.to_string_lossy().to_string(),
+    ]
+}
+
+/// The fixed versions for this PC and `backend`.
+fn lock_here(backend: &str) -> Result<&'static Lock, JobError> {
+    locks::here(backend).ok_or_else(|| {
+        JobError::failed(format!(
+            "Local models aren't available on {} {} yet: PyTorch has no build for it.",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ))
+    })
+}
+
+/// Installs exactly `names` from `lock`: its versions, its hashes, wheels only, nothing else pulled in.
+async fn put_locked(
+    m: &Models,
+    ctx: &JobCtx,
+    python: &Path,
+    lock: &Lock,
+    names: &BTreeSet<String>,
+    span: (f64, f64),
+) -> Result<(), JobError> {
+    let (torch, pypi): (Vec<&String>, Vec<&String>) =
+        names.iter().partition(|n| lock.packages[*n].torch_index);
+    for (index, names) in [(lock.torch_index.as_str(), torch), (TORCH_INDEX_PYPI, pypi)] {
+        if names.is_empty() {
+            continue;
+        }
+        let list = TempList::new("ovs-packages", &lock.requirements(names))?;
+        let mut args = pip_install(python);
+        args.extend(
+            [
+                "--no-deps",
+                "--require-hashes",
+                "--only-binary",
+                ":all:",
+                "--index-url",
+                index,
+                "--requirement",
+            ]
+            .map(String::from),
+        );
+        args.push(list.0.to_string_lossy().to_string());
+        run_step(m, ctx, SpawnSpec::new(m.paths.uv()).args(args), None, span).await?;
+    }
+    Ok(())
+}
+
+/// Installs `reqs` (each one [`Lock::name_of`] knows) and what they need into the environment of `python`, at `lock`'s
+/// versions. A new environment gets exactly the lock. One that is there with other versions keeps them: only what is
+/// missing is added. When that does not go together (uv checks), or a package there is older than `reqs` ask for, all
+/// of OVS's packages in it move to the lock, whose versions are known to go together. `again`: `reqs` themselves move to
+/// the lock even when they are there (another build of PyTorch).
+async fn install_locked(
+    m: &Models,
+    ctx: &JobCtx,
+    python: &Path,
+    lock: &Lock,
+    reqs: &[String],
+    again: bool,
+    span: (f64, f64),
+) -> Result<(), JobError> {
+    let text = freeze(m, python).await.map_err(|why| {
+        JobError::failed(format!(
+            "OVS could not read which packages the engine's environment has ({why}), so nothing was installed."
+        ))
+    })?;
+    // One installed from a file or an address has no version to compare: it is there, and not the lock's.
+    let there: BTreeMap<String, &str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with(['#', '-']))
+        .map(|l| (requirement_name(l), l.split_once("==").map_or("", |x| x.1)))
+        .collect();
+    let at_lock = |n: &String| there.get(n).is_some_and(|v| *v == lock.packages[n].version);
+    let named: Vec<String> = reqs.iter().filter_map(|r| lock.name_of(r)).collect();
+    let old = reqs.iter().any(|r| {
+        there
+            .get(&requirement_name(r))
+            .is_some_and(|v| !v.is_empty() && !locks::meets(v, r))
+    });
+    let names = lock.with_needs(named.iter().cloned());
+    if !old {
+        let missing: BTreeSet<String> = names
+            .iter()
+            .filter(|n| !there.contains_key(*n) || (again && named.contains(n) && !at_lock(n)))
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        put_locked(m, ctx, python, lock, &missing, span).await?;
+        let mixed = names.iter().any(|n| !missing.contains(n) && !at_lock(n));
+        if !mixed || go_together(m, python).await? {
+            return Ok(());
+        }
+    }
+    ctx.log(
+        "What is installed does not go with what is needed now: OVS's packages move to this release's versions…"
+            .to_string(),
+    );
+    let ours = there.keys().filter(|n| lock.packages.contains_key(*n));
+    let all: BTreeSet<String> = names
+        .iter()
+        .chain(ours)
+        .filter(|n| !at_lock(n))
+        .cloned()
+        .collect();
+    put_locked(m, ctx, python, lock, &all, span).await
+}
+
+/// Installs `reqs` for `r` into the shared engine environment: OVS's own packages from the lock ([`install_locked`]);
+/// any other (a recipe of the online list) from PyPI as wheels, with every package that is there held at its version, so
+/// it may add packages but never move one. All of an agent-made family's go that second way too, after the lock had its
+/// say.
+async fn install_packages(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    reqs: &[String],
+    span: (f64, f64),
+) -> Result<(), JobError> {
+    let python = python_for(m, r);
+    let lock = lock_here(m.gpu().await.backend())?;
+    let (ours, mut others): (Vec<String>, Vec<String>) = reqs
+        .iter()
+        .cloned()
+        .partition(|p| lock.name_of(p).is_some());
+    if agent_family(r) {
+        // Its versions can be held, or nothing installs.
+        hold_engine(m, &python).await?;
+        others = reqs.to_vec();
+    }
+    if !ours.is_empty() {
+        install_locked(m, ctx, &python, lock, &ours, false, span).await?;
+    }
+    if others.is_empty() {
+        return Ok(());
+    }
+    let held = hold_engine(m, &python).await?;
+    let mut args = pip_install(&python);
+    args.extend(["--only-binary".to_string(), ":all:".into()]);
+    args.extend(others);
+    args.push("--constraint".into());
+    args.push(held.list.0.to_string_lossy().to_string());
+    run_step(m, ctx, SpawnSpec::new(m.paths.uv()).args(args), None, span)
+        .await
+        .map(|_| ())
+        .map_err(|e| held_failure(e, &held))
+}
+
+/// `uv pip <what>` about the environment of `python`: how it ended, and what it printed.
+async fn uv_says(m: &Models, python: &Path, what: &str) -> Result<(Ended, String), String> {
     let spec = m.paths.apply_env(SpawnSpec::new(m.paths.uv()).args([
         "pip".to_string(),
-        "freeze".into(),
+        what.into(),
         "--python".into(),
         python.to_string_lossy().to_string(),
     ]));
@@ -726,9 +849,33 @@ async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
     })
     .await
     .map_err(|e| format!("uv: {e}"))?;
-    if !matches!(ended, Ended::Exited(Some(0))) {
-        return Err("uv pip freeze failed".into());
+    Ok((ended, out))
+}
+
+/// Whether the packages in the environment of `python` agree on each other's versions.
+async fn go_together(m: &Models, python: &Path) -> Result<bool, JobError> {
+    let (ended, _) = uv_says(m, python, "check")
+        .await
+        .map_err(JobError::failed)?;
+    Ok(matches!(ended, Ended::Exited(Some(0))))
+}
+
+/// Every package in the environment of `python`, one line each.
+async fn freeze(m: &Models, python: &Path) -> Result<String, String> {
+    match uv_says(m, python, "freeze").await? {
+        (Ended::Exited(Some(0)), out) => Ok(out),
+        _ => Err("uv pip freeze failed".into()),
     }
+}
+
+/// The exact versions (`name==version`) of every package the environment of `python` has now, from `uv pip freeze`:
+/// an agent family's install may add packages but never move one that is there (the engine's own and those shipped
+/// families use, e.g. timm, einops, kornia, ftfy). An error when they cannot be read, when the engine's own packages
+/// are not among them, or when one is installed from a file or URL or as an editable (`-e`) one (its version cannot be
+/// held). huggingface_hub is held only when it already meets OVS's own requirement ([`HF_HUB`]), which otherwise
+/// upgrades it.
+async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
+    let out = freeze(m, python).await?;
     let hub_min = HF_HUB.split(">=").nth(1).unwrap_or("0");
     let mut pins = Vec::new();
     let mut engine_found = false;
@@ -768,16 +915,28 @@ async fn engine_pins(m: &Models, python: &Path) -> Result<Vec<String>, String> {
     Ok(pins)
 }
 
-/// A `--constraint` file holding [`engine_pins`] of the environment of `python` (removed when dropped).
-struct Held {
-    path: std::path::PathBuf,
-    pins: Vec<String>,
+/// A list for one uv command, in the temporary folder (removed when dropped).
+struct TempList(std::path::PathBuf);
+
+impl TempList {
+    fn new(name: &str, text: &str) -> Result<TempList, JobError> {
+        let path = std::env::temp_dir().join(format!("{name}-{}.txt", crate::jobs::random_uuid()));
+        // Not flushed: a temporary list for one install.
+        std::fs::write(&path, text).map_err(JobError::failed)?;
+        Ok(TempList(path))
+    }
 }
 
-impl Drop for Held {
+impl Drop for TempList {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_file(&self.0);
     }
+}
+
+/// A `--constraint` file holding [`engine_pins`] of the environment of `python`.
+struct Held {
+    list: TempList,
+    pins: Vec<String>,
 }
 
 /// [`Held`] for an agent-made family's packages, which go into the shared engine environment: nothing they pull in may
@@ -788,13 +947,8 @@ async fn hold_engine(m: &Models, python: &Path) -> Result<Held, JobError> {
             "OVS could not hold the engine's own package versions while installing a family's packages ({why}), so nothing was installed."
         ))
     })?;
-    let path = std::env::temp_dir().join(format!(
-        "ovs-constraints-{}.txt",
-        crate::jobs::random_uuid()
-    ));
-    // Not flushed: a temporary list for one install.
-    std::fs::write(&path, pins.join("\n") + "\n").map_err(JobError::failed)?;
-    Ok(Held { path, pins })
+    let list = TempList::new("ovs-constraints", &(pins.join("\n") + "\n"))?;
+    Ok(Held { list, pins })
 }
 
 /// Whether `r` is an agent-made family's recipe (its packages share the engine environment).
@@ -939,47 +1093,20 @@ pub async fn install_with(
     {
         // huggingface_hub: the engine fetches model files with it.
         ctx.log(format!("Installing {}…", packages.join(", ")));
-        let mut args = vec![
-            "pip".to_string(),
-            "install".into(),
-            "--python".into(),
-            python.to_string_lossy().to_string(),
-        ];
-        // In its own environment an agent-made model's packages choose huggingface_hub's version (transformers 4 needs
-        // one below 1.0); OVS asks only for what its file fetching uses.
-        args.push(
-            if super::agent::own_env(&r) {
-                HF_HUB_AGENT
-            } else {
-                HF_HUB
-            }
-            .into(),
-        );
-        args.extend(packages.iter().cloned());
-        // An agent-made family shares the engine environment: what its packages pull in may not move a package that
-        // is there, each held at the version the environment has now.
-        let held = if agent_family(&r) {
-            let h = hold_engine(&m, &python).await?;
-            args.push("--constraint".into());
-            args.push(h.path.to_string_lossy().to_string());
-            Some(h)
+        if super::agent::own_env(&r) {
+            // In its own environment an agent-made model's packages choose huggingface_hub's version (transformers 4
+            // needs one below 1.0); OVS asks only for what its file fetching uses. They are the agent's choice, by
+            // name from PyPI; one that PyPI has only as source is built here (many models need such a one).
+            let mut args = pip_install(&python);
+            args.push(HF_HUB_AGENT.into());
+            args.extend(packages.iter().cloned());
+            let spec = SpawnSpec::new(m.paths.uv()).args(args);
+            run_step(&m, &ctx, spec, None, (0.35, 0.45)).await?;
         } else {
-            None
-        };
-        let ran = run_step(
-            &m,
-            &ctx,
-            SpawnSpec::new(m.paths.uv()).args(args),
-            None,
-            (0.35, 0.45),
-        )
-        .await;
-        match (ran, &held) {
-            (Ok(_), _) => {}
-            (Err(e), Some(h)) => return Err(held_failure(e, h)),
-            (Err(e), None) => return Err(e),
+            let mut all = vec![HF_HUB.to_string()];
+            all.extend(packages.iter().cloned());
+            install_packages(&m, &ctx, &r, &all, (0.35, 0.45)).await?;
         }
-        drop(held);
     }
     // pip is done: generations may start an engine again while the model files download.
     drop(hold);

@@ -371,6 +371,66 @@ async fn the_callback_runs_a_one_shot_model_inline_and_errors_reach_the_code() {
     assert_eq!(b.made(&job).await.len(), 1);
 }
 
+/// A waiting pipeline is timed by earlier runs of its own code; one that never ran has no estimate, and the GPU's
+/// "free in" is unknown with it. (It was the time of the last pipeline of any kind.)
+#[tokio::test]
+async fn a_waiting_pipeline_is_timed_by_its_own_code_or_not_at_all() {
+    let b = bench().await;
+    let ask = |marks: &str, inputs: Value| {
+        json!({"code": format!("{CODE}{marks}\n"), "models": ["fam-test", "depth-test"], "inputs": inputs,
+            "actor": agent()})
+    };
+    // Four pictures of 512 wide, once.
+    let known = json!({"prompt": "a cat on a mat", "width": 512, "n": 4});
+    let job = b.started(ask("#known", known.clone())).await;
+    b.made(&job).await;
+    let running = b
+        .started(ask("#ask:depth-test #hold", json!({"prompt": "x"})))
+        .await;
+    let mut waiting = vec![];
+    for (marks, inputs) in [
+        ("#known", known.clone()),
+        (
+            "#known",
+            json!({"prompt": "another picture altogether", "width": 768, "n": 4, "seed": 5}),
+        ),
+        (
+            "#known",
+            json!({"prompt": "a cat on a mat", "width": 512, "n": 40}),
+        ),
+        ("#new", known),
+    ] {
+        waiting.push(b.started(ask(marks, inputs)).await);
+    }
+    let s = b.core.get("/api/status").await.json();
+    let gpu = &s["lanes"]["gpu"];
+    let q = gpu["queued"].as_array().unwrap();
+    assert_eq!(q.len(), 4, "{s}");
+    let sec = |i: usize| q[i]["etaSec"].as_f64();
+    assert!(sec(0).is_some() && q[0]["guess"] == true, "{s}");
+    assert!(
+        (sec(1).unwrap() - 1.5 * sec(0).unwrap()).abs() < 1e-6,
+        "{s}"
+    );
+    for i in [2, 3] {
+        assert_eq!(sec(i), None, "{s}");
+        let why = q[i]["noEstimate"].as_str().unwrap();
+        assert!(why.contains("not finished a job like this one"), "{s}");
+    }
+    assert!(gpu["running"][0]["noEstimate"].is_string(), "{s}");
+    assert!(s["freeInSec"].is_null(), "{s}");
+    for j in waiting.iter().rev().chain([&running]) {
+        let id = j["id"].as_str().unwrap();
+        b.core
+            .post(&format!("/api/jobs/{id}/cancel"), json!({}))
+            .await;
+    }
+    assert_eq!(
+        b.end(running["id"].as_str().unwrap()).await["state"],
+        "cancelled"
+    );
+}
+
 #[tokio::test]
 async fn cancel_kills_a_stuck_pipeline_and_the_lane_frees() {
     let b = bench().await;

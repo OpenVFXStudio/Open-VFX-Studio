@@ -48,6 +48,7 @@ mod media_ffmpeg;
 mod media_library;
 mod models;
 mod on_disk;
+mod own_jobs;
 mod pipelines;
 mod presets_route;
 mod project_close;
