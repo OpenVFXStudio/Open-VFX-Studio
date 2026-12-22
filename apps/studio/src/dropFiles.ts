@@ -42,6 +42,11 @@ export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at
     let tracks = cur.tracks
     for (const op of ops) {
       if (op.op === 'addTrack') tracks = [...tracks, { id: op.id!, kind: op.kind, name: op.name ?? '', muted: false, items: [] }]
+      if (op.op === 'moveTrack') {
+        const moved = tracks.find((tr) => tr.id === op.track)!
+        tracks = tracks.filter((tr) => tr !== moved)
+        tracks.splice(op.index!, 0, moved)
+      }
       if (op.op === 'addItem') {
         const item = { ...op.item, id: `drop-${all.length}`, version: 1 } as Sequence['tracks'][number]['items'][number]
         tracks = tracks.map((tr) => (tr.id === op.track ? { ...tr, items: [...tr.items, item].sort((a, b) => a.start - b.start) } : tr))

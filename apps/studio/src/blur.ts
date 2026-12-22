@@ -1,6 +1,7 @@
 // Blur items (spec Open-VFX-Studio-dev specs/2026-12-12-hide-track-blur-area-design.md): where a new one goes and the ops
 // that place it. The agent's add_blur uses the same track rule (crates/ovs-tools/src/timeline.rs `blur_track`, `new_track`).
 import { itemEnd, newId, type BlurItem, type BlurRegion, type Op, type Project, type Track } from '@ovs/project'
+import { newTrackOps } from './timeline/trackEdits'
 
 /** A new blur's strength (project pixels). */
 export const DEFAULT_STRENGTH = 20
@@ -38,9 +39,7 @@ export function addBlurOps(
   let track = blurTrack(tracks, at.start, at.start + at.duration)
   if (!track) {
     track = newId('t')
-    ops.push({ op: 'addTrack', sequence, kind: 'video', name: trackName, id: track })
-    const at = tracks.reduce((n, t, i) => (t.kind === 'video' ? i + 1 : n), 0)
-    if (at < tracks.length) ops.push({ op: 'moveTrack', sequence, track, index: at })
+    ops.push(...newTrackOps(sequence, tracks, { kind: 'video', name: trackName, id: track }))
   }
   const id = newId('i')
   ops.push({ op: 'addItem', sequence, track, item: { id, type: 'blur', start: at.start, duration: at.duration, region, kind, strength: DEFAULT_STRENGTH } })

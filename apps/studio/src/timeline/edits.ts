@@ -3,6 +3,7 @@
 // to a sound track. Pure: no state, no DOM.
 import { drift, itemEnd, newId, withCopies, withLinked, type ClipItem, type Item, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
 import { canDropOn, splitOps } from './interactions'
+import { newTrackName, newTrackOps } from './trackEdits'
 
 export const itemsOf = (seq: Sequence): Item[] => seq.tracks.flatMap((t) => t.items)
 
@@ -99,11 +100,9 @@ export function acrossPlan(seq: Sequence, item: Item, start: number, to: number,
   const there = seq.tracks.find(free)
   if (there) return { ops: [{ op: 'moveItem', sequence: seq.id, item: item.id, start: at, track: there.id, expect: item.version }] }
   const id = newTrackId()
-  const n = seq.tracks.filter((t) => t.kind === kind).length + 1
-  const last = seq.tracks.reduce((m, t, i) => (t.kind === kind ? i : m), -1)
   return {
     ops: [
-      { op: 'addTrack', sequence: seq.id, kind, name: `${kind === 'video' ? 'V' : 'A'}${n}`, id, index: last + 1 },
+      ...newTrackOps(seq.id, seq.tracks, { kind, name: newTrackName(seq.tracks, kind), id }),
       { op: 'moveItem', sequence: seq.id, item: item.id, start: at, track: id, expect: item.version },
     ],
   }

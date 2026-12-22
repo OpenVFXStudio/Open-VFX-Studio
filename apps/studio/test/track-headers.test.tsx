@@ -8,6 +8,7 @@ import { Timeline } from '../src/timeline/Timeline'
 import { addTrackOps, freeGroupName, groupWithOps, moveTrackOps, newTrackName, TRACK_COLORS } from '../src/timeline/trackEdits'
 import { firstScroll } from '../src/timeline/useTimelineView'
 import { buildRows, rowsHeight, trackTag } from '../src/timeline/rows'
+import { refused } from './publicOps'
 import { ConfirmDialog } from '../src/ui/ConfirmDialog'
 import { useStudio } from '../src/store'
 
@@ -61,10 +62,12 @@ describe('track edits', () => {
     const tracks = [T('a', 'video', { name: 'V1' }), T('b', 'video', { name: 'V3', group: 'G' }), T('s', 'audio', { name: 'A1' })]
     expect(newTrackName(tracks, 'video')).toBe('V4')
     expect(newTrackName(tracks, 'caption')).toBe('CC')
-    expect(addTrackOps('q', tracks, 'video', 0)[0]).toMatchObject({ op: 'addTrack', kind: 'video', index: 1 })
-    expect(addTrackOps('q', tracks, 'video', 1)[0]).toMatchObject({ index: 2, patch: { group: 'G' } })
-    expect(addTrackOps('q', tracks, 'audio', 0)[0]).toMatchObject({ name: 'A2', index: 3 })
-    expect(addTrackOps('q', tracks, 'caption', 0)[0]).not.toHaveProperty('index')
+    expect(addTrackOps('q', tracks, 'video', 0)).toMatchObject([{ op: 'addTrack', kind: 'video' }, { op: 'moveTrack', index: 1 }])
+    expect(addTrackOps('q', tracks, 'video', 1)).toMatchObject([{ patch: { group: 'G' } }, { op: 'moveTrack', index: 2 }])
+    expect(addTrackOps('q', tracks, 'video')).toMatchObject([{ op: 'addTrack' }, { op: 'moveTrack', index: 2 }])
+    // The end of the file is where a new track comes anyway.
+    expect(addTrackOps('q', tracks, 'audio', 0)).toMatchObject([{ op: 'addTrack', name: 'A2' }])
+    expect(addTrackOps('q', tracks, 'caption', 0)).toMatchObject([{ op: 'addTrack', name: 'CC' }])
   })
   it('the colours offered all take light words', () => {
     for (const c of TRACK_COLORS) expect(lightInkOn(c.hex), c.id).toBe(true)
@@ -99,7 +102,12 @@ describe('track headers', () => {
     HTMLCanvasElement.prototype.getContext = (() => null) as never
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
       const u = String(url)
-      if (init?.method === 'POST' && u === '/api/ops') posts.push(JSON.parse(init.body ?? '{}').ops)
+      if (init?.method === 'POST' && u === '/api/ops') {
+        const ops = JSON.parse(init.body ?? '{}').ops as Op[]
+        const why = refused(ops)
+        if (why) return new Response(JSON.stringify({ error: { code: 'Invalid', message: why } }), { status: 400 })
+        posts.push(ops)
+      }
       const body = u === '/api/project' ? { dir: '/p', project: served.project, rev: 0 } : u.startsWith('/api/sequence/') ? { ...(served.sequence as object), rev: 0 } : { rev: posts.length, touched: {}, entries: [], runs: [], jobs: [], comments: [], agents: [] }
       return new Response(JSON.stringify(body), { status: 200 })
     })
