@@ -48,6 +48,9 @@ pub struct SpawnSpec {
     /// The core's own work, which must not outlive it: noted, so that the next core ends it should this one be ended by
     /// force ([`ovs_media::started`]). Never an agent, an installer or anything meant to go on.
     pub noted: bool,
+    /// The OVS home whose AI models it uses: [`spawn_with`] starts it only while they are there, hands it their place
+    /// (`HF_HOME`) and keeps them from being moved until it is gone ([`crate::models::folder`]).
+    pub models_home: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for SpawnSpec {
@@ -77,6 +80,7 @@ impl std::fmt::Debug for SpawnSpec {
             .field("path_env", &self.path_env)
             .field("stdin_piped", &self.stdin_piped)
             .field("noted", &self.noted)
+            .field("models_home", &self.models_home)
             .finish()
     }
 }
@@ -121,6 +125,11 @@ impl SpawnSpec {
 
     pub fn noted(mut self) -> Self {
         self.noted = true;
+        self
+    }
+
+    pub fn uses_models(mut self, home: &Path) -> Self {
+        self.models_home = Some(home.to_path_buf());
         self
     }
 
@@ -363,9 +372,45 @@ pub fn real_spawner() -> Arc<dyn Spawner> {
 
 /// Spawns on the blocking pool (lookup and process creation are blocking calls).
 pub async fn spawn_with(spawner: Arc<dyn Spawner>, spec: SpawnSpec) -> io::Result<Spawned> {
-    tokio::task::spawn_blocking(move || spawner.spawn(&spec))
-        .await
-        .map_err(io::Error::other)?
+    tokio::task::spawn_blocking(move || {
+        let Some(home) = spec.models_home.clone() else {
+            return spawner.spawn(&spec);
+        };
+        let (held, at) = crate::models::folder::use_in(&home).map_err(io::Error::other)?;
+        // A spec made before a move (an engine to start again later) goes to where they are now.
+        let mut spec = spec;
+        for (k, v) in &mut spec.env {
+            if k == "HF_HOME" {
+                *v = at.hf.clone().into_os_string();
+            }
+        }
+        let mut sp = spawner.spawn(&spec)?;
+        sp.child = Box::new(UsesModels {
+            child: sp.child,
+            _held: held,
+        });
+        Ok(sp)
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
+/// A child that keeps the models where they are while it lives.
+struct UsesModels {
+    child: Box<dyn ChildProc>,
+    _held: crate::models::folder::InUse,
+}
+
+impl ChildProc for UsesModels {
+    fn wait(&mut self) -> BoxFuture<'_, io::Result<Option<i32>>> {
+        self.child.wait()
+    }
+    fn start_kill(&mut self) -> io::Result<()> {
+        self.child.start_kill()
+    }
+    fn kill_tree(&mut self) -> BoxFuture<'_, io::Result<()>> {
+        self.child.kill_tree()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

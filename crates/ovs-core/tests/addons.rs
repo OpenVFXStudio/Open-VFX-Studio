@@ -581,6 +581,24 @@ async fn blocked_alone_keeps_the_verified_addons_and_addons_alone_keeps_the_bloc
     assert_eq!(m.blocked().len(), 1);
 }
 
+/// What an installed model was installed with is kept by its note, which cannot be read while the drive is away.
+#[tokio::test]
+async fn a_new_list_waits_while_the_drive_with_the_models_is_away() {
+    let tmp = Tmp::new("ovs-addons-");
+    let site = Arc::new(Site(Default::default()));
+    let m = models_with(&tmp, site.clone());
+    publish(&site, &["lcm"], &[], false, true);
+    refresh(&m).await.unwrap();
+    publish(&site, &["lcm", "pixel"], &[], false, true);
+    let home = &m.paths.home;
+    crate::model_folder::note(home, &home.join("gone"), "a1");
+    assert!(refresh(&m).await.unwrap_err().contains("not there"));
+    assert_eq!(m.verified_addons().len(), 1);
+    std::fs::remove_file(home.join("models-folder.json")).unwrap();
+    refresh(&m).await.unwrap();
+    assert_eq!(m.verified_addons().len(), 2);
+}
+
 #[test]
 fn verified_entries_must_be_pinned() {
     let tmp = Tmp::new("ovs-addons-");

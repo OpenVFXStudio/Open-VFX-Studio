@@ -278,6 +278,22 @@ pub fn begin_session(home: &Path) -> std::io::Result<Session> {
 }
 
 impl Session {
+    /// Whether another core runs on this home now. Blocking.
+    pub fn others_now(&self) -> bool {
+        let Ok(dir) = std::fs::read_dir(self.home.join("running")) else {
+            return false;
+        };
+        dir.flatten().map(|e| e.path()).any(|p| {
+            let name = p.to_string_lossy();
+            p != self.path
+                && (name.ends_with(STARTING) || name.ends_with(".json"))
+                && match File::options().read(true).write(true).open(&p) {
+                    Ok(f) => f.try_lock().is_err(),
+                    Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+                }
+        })
+    }
+
     pub fn home(&self) -> &Path {
         &self.home
     }

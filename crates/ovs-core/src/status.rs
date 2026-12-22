@@ -20,6 +20,12 @@ async fn status(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     v["usage"] = crate::usage::now().await;
     // Which model parts are loaded, and where (the engine, spec: model engine).
     v["engine"] = app.models.engines.status().await;
+    // Only when the models cannot be used now: their drive is not there, or they are being moved.
+    let home = app.home.clone();
+    let closed = tokio::task::spawn_blocking(move || crate::models::folder::use_in(&home).err());
+    if let Ok(Some(why)) = closed.await {
+        v["modelsFolder"] = json!({ "state": why.code(), "note": why.to_string() });
+    }
     Ok(Json(v))
 }
 

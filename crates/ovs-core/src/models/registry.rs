@@ -15,7 +15,7 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use super::Models;
+use super::{Models, folder};
 
 /// The maintainer's public key (its private half lives outside the repository).
 pub const REGISTRY_PUBLIC_KEY: [u8; 32] = [
@@ -206,6 +206,8 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
         }
         // Installed models keep the recipe they were installed with (its files and packages are what is on disk),
         // whether the new list changed their entry or dropped it. A new entry reaches them on a fresh install.
+        // Which are installed is not known while their drive is away: the list is fetched another time.
+        let _held = folder::use_in(&m.paths.home).map_err(|c| c.to_string())?;
         if let Ok(rd) = std::fs::read_dir(&target) {
             for old in rd.flatten() {
                 let id = old.file_name().to_string_lossy().to_string();

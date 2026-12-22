@@ -1253,7 +1253,7 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
                 m.paths.model_env(&r.id),
                 super::agent::next_env_of(&m.paths, &r.id, true),
             ] {
-                if super::inside(&m.paths.home.join("envs"), &env) {
+                if super::inside(&m.paths.envs(), &env) {
                     let _ = std::fs::remove_dir_all(&env);
                 }
             }
@@ -1270,7 +1270,7 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
 }
 
 /// Every Hugging Face repository `r` may have files in: its own, and for a family recipe each variant's.
-fn repos_of(m: &Models, r: &Recipe) -> Vec<String> {
+pub(crate) fn repos_of(m: &Models, r: &Recipe) -> Vec<String> {
     let family = r.family.as_deref().and_then(|id| m.family(id));
     repos_with(r, family.as_ref())
 }
@@ -1311,13 +1311,8 @@ fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
         if others.iter().any(|o| repos_of(m, o).contains(&repo)) {
             continue;
         }
-        let dir = m
-            .paths
-            .models()
-            .join("hf")
-            .join("hub")
-            .join(format!("models--{}", repo.replace('/', "--")));
-        if super::inside(&m.paths.models(), &dir) {
+        let dir = m.paths.repo_dir(&repo);
+        if super::inside(&m.paths.hf(), &dir) {
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
