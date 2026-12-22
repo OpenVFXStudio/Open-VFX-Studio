@@ -206,7 +206,7 @@ per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for 
   "call": { "fn": "rippleDelete", "items": ["b"] },  // the planner and its arguments, see below
   "expect": {
     "state": { "project": {…}, "sequences": [ … ] }, // after the plan's ops, applied as one batch (human, no locks)
-    "stopped": null | { "why": "locked" | "noRoom" | "collision", "track": "V2" },
+    "stopped": null | { "why": "locked" | "noRoom" | "collision" | "drifted", "track": "V2" },
     "created": ["i-1"]                               // detachAudio and duplicateItems only
   }
 }
@@ -219,9 +219,14 @@ lead to, item versions, markers and comments included: a plan names each item it
 
 - `rippleDelete { items }`, `detachAudio { items }`, `duplicateItems { items }`; ids that are not there are passed over
 - `closeGap { track, at }`: the empty place at frame `at` of that track; nothing when an item is there or none follows
-- `insertGap { at, length, tracks? }` (`tracks` absent: every unlocked track, and the markers and comments)
+- `insertGap { at, length, tracks? }` (`tracks` absent: every track that follows cuts, and the markers and comments)
 - `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
   file's order; `kind` absent: items of every kind change tracks)
+
+The three ripples (`rippleDelete`, `closeGap`, `insertGap` without `tracks`) leave locked tracks and those with `ripple` false
+as they are, but for a track the edit is made on. A clip on a `ripple: false` track that shares a `link` with one that goes,
+or is its Subject-on-top copy or original (over any number of such steps; the one that starts nearest counts, on a tie the
+first in the file), goes by the same frames when that place is free once all have gone; else it stays: `drifted`.
 
 `detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. New ids come from one counter per call,
 `<prefix>-<n>` from 1, with the prefixes `i` (item), `l` (link) and `t` (track), made in this order: `detachAudio`, for each

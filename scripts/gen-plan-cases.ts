@@ -22,6 +22,8 @@ const V = (id: string, items: Item[] = [], over: Partial<Track> = {}) => track(i
 const A = (id: string, items: Item[] = [], over: Partial<Track> = {}) => track(id, 'audio', items, over)
 const C = (id: string, items: Item[] = [], over: Partial<Track> = {}) => track(id, 'caption', items, over)
 const LOCKED = { locked: true } as const
+/** "Follow cuts" off. */
+const STAYS = { ripple: false } as const
 const sped = (c: Item, speed: Keyed): Item => withSpeed(c as ClipItem, speed, null)
 /** A picture and its detached sound, `off` frames later. */
 const pair = (n: string, start: number, end: number, off = 0) => ({
@@ -91,6 +93,49 @@ function insertGaps() {
   add('insert gap on named tracks: comments stay', tracks(), { fn: 'insertGap', at: 10, length: 7, tracks: ['V1', 'C1'] }, [], [9, 10, 14])
 }
 
+/** Tracks that do not follow cuts (`ripple` false). */
+function follows() {
+  const abc = [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 30)]
+  const song = (end = 100) => clip('song', 0, end, { asset: 'song' })
+  const cut = (...items: string[]): PlanCall => ({ fn: 'rippleDelete', items })
+  const close = (track: string, at: number): PlanCall => ({ fn: 'closeGap', track, at })
+  const open = (at: number, tracks?: string[]): PlanCall => ({ fn: 'insertGap', at, length: 7, ...(tracks ? { tracks } : {}) })
+
+  // Ripple delete.
+  add('follow cuts off: music over the cut holds nothing up and stays', [V('V1', abc), A('A1', [song(22), clip('next', 22, 60, { asset: 'song' })], STAYS)], cut('b'), [5, 15, 20, 40], [15, 25])
+  add('follow cuts on: the same music holds the cut up', [V('V1', abc), A('A1', [song(22), clip('next', 22, 60, { asset: 'song' })])], cut('b'), [5, 15, 20, 40], [15, 25])
+  add('follow cuts off: a title and a caption after the cut stay', [V('V1', abc), V('V2', [scene('s', 22, 28)], STAYS), C('C1', [cap('x', 0, 5), cap('y', 24, 30)], STAYS)], cut('b'))
+  add('follow cuts off on the track the cut is made on: it takes part', [V('V1', abc, STAYS), V('V2', [clip('t', 25, 28)]), A('A1', [song()], STAYS)], cut('b'), [25])
+  add('follow cuts off on one of two tracks cut: both take part', [V('V1', abc), A('A1', [clip('s', 10, 20), clip('u', 20, 24)], STAYS), A('A2', [clip('w', 21, 24)], STAYS)], cut('b', 's'))
+  add('follow cuts off and locked: it stays', [V('V1', abc), A('A1', [clip('s', 20, 30)], { ...STAYS, ...LOCKED })], cut('b'))
+  add('follow cuts off on every other track', [V('V1', abc), V('V2', [clip('t', 5, 15), clip('u', 20, 25)], STAYS), A('A1', [song()], STAYS)], cut('a', 'c'), [12, 35])
+
+  // Partners on a track that does not follow.
+  const p = [pair('1', 0, 10), pair('2', 10, 20), pair('3', 20, 30), pair('4', 30, 40)]
+  const [pv, pa] = [p.map((x) => x.v), p.map((x) => x.a)]
+  add('follow cuts off: a linked sound goes along where it is free, the rest of its track stays', [V('V1', abc.map((c, i) => (i === 2 ? p[2]!.v : c))), A('A1', [clip('w', 0, 5), p[2]!.a, clip('z', 40, 50)], STAYS)], cut('b'))
+  add('follow cuts off: a linked sound with no room stays and has drifted', [V('V1', [abc[0]!, abc[1]!, p[2]!.v, p[3]!.v]), A('A1', [clip('w', 0, 12), p[2]!.a, p[3]!.a], STAYS)], cut('b'))
+  add('follow cuts off: linked sounds one after the other go along together', [V('V1', [abc[0]!, abc[1]!, p[2]!.v, p[3]!.v]), A('A1', [p[2]!.a, p[3]!.a], STAYS)], cut('b'))
+  add('follow cuts off: the sound of a cut left in keeps what follows it from going along', [V('V1', pv), A('A1', pa, STAYS)], cut('v2'))
+  add('follow cuts off: a pair cut together closes on both', [V('V1', pv), A('A1', pa, STAYS)], cut('v2', 'a2'))
+  add('follow cuts off: a Subject-on-top copy goes along with its original', [V('V1', abc), V('V2', [clip('top', 20, 30, { linkedTo: 'c' })], STAYS)], cut('b'))
+  add('follow cuts off: an original goes along with its copy, and its sound with it', [V('V1', [clip('c', 20, 30, { audio: false, link: 'l1' })], STAYS), V('V2', [clip('b', 10, 20), clip('top', 20, 30, { linkedTo: 'c' })]), A('A1', [clip('s', 20, 30, { link: 'l1' })], STAYS)], cut('b'))
+  add('follow cuts off: of several partners the one that starts nearest leads', [V('V1', [clip('x', 0, 10, { link: 'l1' }), clip('b', 10, 20), clip('y', 20, 30, { link: 'l1' })]), A('A1', [clip('s', 2, 9, { link: 'l1' }), clip('t', 21, 30, { link: 'l1' })], STAYS)], cut('b'))
+  add('follow cuts off: partners over several gaps go by their own amounts', [V('V1', [abc[0]!, abc[1]!, p[2]!.v, clip('d', 30, 35), clip('v5', 35, 45, { link: 'l5' })]), A('A1', [p[2]!.a, clip('a5', 35, 45, { link: 'l5' })], STAYS)], cut('b', 'd'))
+  add('follow cuts off: a partner that would start before frame 0 stays', [V('V1', [abc[0]!, clip('v1', 10, 20, { link: 'l1' })]), A('A1', [clip('a1', 6, 16, { link: 'l1' })], STAYS)], cut('a'))
+  add('follow cuts off: a collision counts before a partner that drifts', [V('V1', [abc[0]!, abc[1]!, p[2]!.v]), V('V2', [clip('t', 8, 16), clip('u', 20, 25)]), A('A1', [clip('w', 0, 20), p[2]!.a], STAYS)], cut('b'))
+
+  // Closing and opening a gap.
+  const gap = () => [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), A('A1', [song(25), clip('next', 25, 60, { asset: 'song' })], STAYS), A('A2', [clip('s', 22, 26)])]
+  add('follow cuts off: close gap under music over it', gap(), close('V1', 12), [15, 20], [30])
+  add('follow cuts off: close gap on the track itself', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)], STAYS), V('V2', [clip('t', 20, 25)]), A('A1', [clip('s', 21, 25)], STAYS)], close('V1', 12), [22])
+  add('follow cuts off: close gap takes a linked sound along', [V('V1', [clip('a', 0, 10), p[2]!.v]), A('A1', [p[2]!.a], STAYS)], close('V1', 12))
+  add('follow cuts off: insert gap leaves it', gap(), open(20), [19, 20], [25])
+  add('follow cuts off: insert gap on named tracks takes those named', gap(), open(20, ['V1', 'A1']), [25])
+  add('follow cuts off: insert gap takes linked sounds along, but for one that has no room', [V('V1', [p[1]!.v, p[3]!.v]), A('A1', [p[1]!.a, p[3]!.a, clip('w', 45, 50)], STAYS)], open(5))
+  add('follow cuts off: insert gap on named tracks leaves partners elsewhere', [V('V1', [p[1]!.v]), A('A1', [p[1]!.a], STAYS)], open(5, ['V1']))
+}
+
 function detaches() {
   add('detach: on the first sound track', [V('V1', [clip('a', 5, 15, { volumeDb: { keys: [{ f: 100, v: -6 }, { f: 105, v: 0 }] }, color: { exposure: 1 } })]), A('A1'), A('A2')], { fn: 'detachAudio', items: ['a'] })
   add('detach: past a sound track that is taken there', [V('V1', [clip('a', 5, 15)]), A('A1', [clip('s', 14, 20)]), A('A2', [clip('t', 15, 20)])], { fn: 'detachAudio', items: ['a'] })
@@ -149,6 +194,7 @@ try {
   rippleDeletes()
   closeGaps()
   insertGaps()
+  follows()
   detaches()
   duplicates()
   moves()

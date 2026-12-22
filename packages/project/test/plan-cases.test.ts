@@ -12,7 +12,7 @@ describe('plan cases', () => {
   it('have unique names and cover every planner two languages share, with and without a stop', () => {
     expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length)
     expect([...new Set(cases.map((c) => c.call.fn))].sort()).toEqual(['closeGap', 'detachAudio', 'duplicateItems', 'insertGap', 'moveItems', 'rippleDelete'])
-    expect([...new Set(cases.map((c) => c.expect.stopped?.why ?? 'none'))].sort()).toEqual(['collision', 'locked', 'noRoom', 'none'])
+    expect([...new Set(cases.map((c) => c.expect.stopped?.why ?? 'none'))].sort()).toEqual(['collision', 'drifted', 'locked', 'noRoom', 'none'])
   })
   for (const { expect: want, ...input } of cases)
     it(input.name, () => {

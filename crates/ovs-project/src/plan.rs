@@ -9,6 +9,10 @@
 //!   passes them ([`with_linked`]).
 //! - Nothing is overwritten and nothing is deleted but what was named.
 //! - Markers and review comments (resolved ones too) follow a ripple by one rule, and no other plan.
+//! - A ripple takes the unlocked tracks along, but for those with `ripple` false ("Follow cuts" off): they neither move
+//!   nor hold it up. The tracks the edit is made on always take part. What belongs to something that goes (a linked
+//!   partner, a Subject-on-top copy or its original) goes along on such a track where there is room, else it stays and
+//!   has `Drifted`.
 //! - The first op on an item carries `expect`, the version the plan was made for.
 //!
 //! Both languages are pinned by `conformance/plan/plan-cases.json`: a change here is a change there.
@@ -30,6 +34,8 @@ pub enum Why {
     NoRoom,
     /// Another item is in the way.
     Collision,
+    /// A partner on a track that does not follow cuts had no room to go along and is out of step now.
+    Drifted,
 }
 
 /// The first reason a plan stopped, and where. `why` and `track` are what both languages say; the rest is for the words
@@ -58,6 +64,9 @@ pub struct Plan {
     pub created: Vec<String>,
     /// A ripple: the frames by which everything after its last gap moved (negative: earlier).
     pub shifted: i64,
+    /// A ripple: the items that had no room to go along with their partners (`Why::Drifted`), also when it stopped for
+    /// another reason first.
+    pub drifted: Vec<String>,
 }
 
 /// Makes the ids of new items ("i"), tracks ("t") and links ("l"): [`crate::new_id`], or a counter in the tests.
@@ -78,6 +87,8 @@ struct Cell {
     to: i64,
     /// An op names it already, so the next one carries no `expect`.
     named: bool,
+    /// The ripple is made on it: it does not lead its partners.
+    edited: bool,
 }
 
 struct Row {
@@ -85,6 +96,8 @@ struct Row {
     kind: TrackKind,
     locked: bool,
     muted: bool,
+    /// A ripple moves its items and is held up by them.
+    ripples: bool,
     /// Indices in [`Board::cells`], by start.
     cells: Vec<usize>,
 }
@@ -109,6 +122,7 @@ struct Board<'a> {
     /// The first reason, with the cell in the way.
     stopped: Option<(Stop, Option<usize>)>,
     shifted: i64,
+    drifted: Vec<String>,
 }
 
 impl<'a> Board<'a> {
@@ -125,12 +139,14 @@ impl<'a> Board<'a> {
                 len: it.end() - it.start(),
                 to: it.start(),
                 named: false,
+                edited: false,
             }));
             rows.push(Row {
                 id: t.id.clone(),
                 kind: t.kind,
                 locked: t.locked,
                 muted: t.muted,
+                ripples: !t.locked && t.ripple,
                 cells: (first..cells.len()).collect(),
             });
         }
@@ -156,6 +172,7 @@ impl<'a> Board<'a> {
             ops: Vec::new(),
             stopped: None,
             shifted: 0,
+            drifted: Vec::new(),
         }
     }
 
@@ -183,6 +200,7 @@ impl<'a> Board<'a> {
             ops: self.ops,
             created: Vec::new(),
             shifted: self.shifted,
+            drifted: self.drifted,
         }
     }
 
@@ -287,6 +305,7 @@ impl<'a> Board<'a> {
             kind,
             locked: false,
             muted: false,
+            ripples: true,
             cells: Vec::new(),
         });
         self.order.insert(at, self.rows.len() - 1);
@@ -328,6 +347,7 @@ impl<'a> Board<'a> {
             len,
             to: start,
             named: true,
+            edited: false,
         });
         let track = &self.rows[row].id;
         self.ops.push(
@@ -401,8 +421,86 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// Makes the ripple so far (`to`) real.
-    fn settle(&mut self) {
+    /// The items a ripple is made on: their tracks take part in it, whatever `ripple` says.
+    fn edit(&mut self, cells: &[usize]) {
+        for &c in cells {
+            self.cells[c].edited = true;
+            self.rows[self.cells[c].row].ripples = true;
+        }
+    }
+
+    /// On the tracks a ripple leaves alone, what belongs to an item that goes (of several to the one that starts
+    /// nearest) goes by the same frames, so the two stay in step. Where it would land on something that stays, it stays
+    /// itself.
+    fn take_partners(&mut self) {
+        let alone = |r: &&usize| !self.rows[**r].locked && !self.rows[**r].ripples;
+        let rows: Vec<usize> = self.order.iter().filter(alone).copied().collect();
+        if rows.is_empty() {
+            return;
+        }
+        let group_of = partners_of(self.seq);
+        let mut leads: HashMap<usize, Vec<usize>> = HashMap::new();
+        for &row in self.order.iter().filter(|&&r| self.rows[r].ripples) {
+            for &c in &self.rows[row].cells {
+                if let Some(&g) = group_of.get(&c).filter(|_| !self.cells[c].edited) {
+                    leads.entry(g).or_default().push(c);
+                }
+            }
+        }
+        for row in rows {
+            let mut amounts = IndexSet::from([0]);
+            let (mut back, mut on) = (Vec::new(), Vec::new());
+            for c in self.rows[row].cells.clone() {
+                let start = self.cells[c].start;
+                let far = |&&x: &&usize| (self.cells[x].start - start).abs();
+                let of = group_of.get(&c).and_then(|g| leads.get(g));
+                let Some(&lead) = of.and_then(|l| l.iter().min_by_key(far)) else {
+                    continue;
+                };
+                let by = self.cells[lead].to - self.cells[lead].start;
+                if by == 0 {
+                    continue;
+                }
+                self.cells[c].to += by;
+                amounts.insert(by);
+                if by < 0 {
+                    back.push(c);
+                } else {
+                    on.push(c);
+                }
+            }
+            on.reverse();
+            back.extend(on);
+            // From the one that goes first, so that what stays for it is known; again when one stayed that others were
+            // clear of.
+            let mut stayed = true;
+            while stayed {
+                stayed = false;
+                for &c in &back {
+                    let Cell { start, len, to, .. } = self.cells[c];
+                    let hit = |by: i64| {
+                        let clear =
+                            |x: usize| x == c || self.cells[x].to - self.cells[x].start != by;
+                        self.in_the_way(row, to - by, len, clear)
+                    };
+                    let by = amounts.iter().find_map(|&by| hit(by));
+                    if to == start || (to >= 0 && by.is_none()) {
+                        continue;
+                    }
+                    self.cells[c].to = start;
+                    stayed = true;
+                    self.drifted.push(self.cells[c].id.clone());
+                    self.stop(Why::Drifted, row, (to - start).abs(), by);
+                }
+            }
+        }
+    }
+
+    /// Makes the ripple so far (`to`) real. `alone`: it was made on some rows only, and the others keep still.
+    fn settle(&mut self, alone: bool) {
+        if !alone {
+            self.take_partners();
+        }
         let mut targets = IndexMap::new();
         for &row in &self.order {
             for &c in &self.rows[row].cells {
@@ -424,11 +522,12 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// Takes everything that starts at or after `from` on the unlocked rows along by `by` frames, and the markers and
-    /// comments from there on unless only some rows are named.
+    /// Takes everything that starts at or after `from` along by `by` frames on the rows that ripple, and the markers and
+    /// comments from there on; or on the unlocked ones of the rows named, and those stay.
     fn shift(&mut self, from: i64, by: i64, only: Option<&[usize]>) {
         for row in only.map_or_else(|| self.order.clone(), <[usize]>::to_vec) {
-            if self.rows[row].locked {
+            let r = &self.rows[row];
+            if r.locked || (only.is_none() && !r.ripples) {
                 continue;
             }
             for i in self.first_from(row, from)..self.rows[row].cells.len() {
@@ -445,7 +544,7 @@ impl<'a> Board<'a> {
     }
 
     /// Closes the gap from `start` to one of `ends` (one, unless what leaves the gap ends on different frames).
-    /// Everything from the end on moves left by one amount, at most as far as every unlocked row has room; of several
+    /// Everything from the end on moves left by one amount, at most as far as every row that ripples has room; of several
     /// ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted pair then
     /// moves together). Markers and comments in the frames that go (those right before the end) go to where they
     /// began. Close the last gap first.
@@ -463,7 +562,7 @@ impl<'a> Board<'a> {
         for end in ends {
             let (mut by, mut at) = (end - start, None);
             for &row in &self.order {
-                if self.rows[row].locked {
+                if !self.rows[row].ripples {
                     continue;
                 }
                 let i = self.first_from(row, end);
@@ -562,6 +661,36 @@ fn together(seq: &Sequence, ids: &[String], link: bool) -> Vec<String> {
         out.extend(copies.get(id).into_iter().flatten());
     }
     out.into_iter().map(str::to_string).collect()
+}
+
+/// Which items belong together, over any number of links and Subject-on-top copies: for each item that belongs to
+/// something (by its place among all of the sequence, as in [`Board::cells`]) the group it is in.
+fn partners_of(seq: &Sequence) -> HashMap<usize, usize> {
+    let items = || seq.tracks.iter().flat_map(|t| &t.items).enumerate();
+    let places: HashMap<&str, usize> = items().map(|(i, it)| (it.id(), i)).collect();
+    fn root(up: &HashMap<usize, usize>, mut i: usize) -> usize {
+        while let Some(&n) = up.get(&i).filter(|&&n| n != i) {
+            i = n;
+        }
+        i
+    }
+    let mut up: HashMap<usize, usize> = HashMap::new();
+    let mut links: HashMap<&str, usize> = HashMap::new();
+    let mut originals: HashMap<&str, usize> = HashMap::new();
+    for (i, clip) in items().filter_map(|(i, it)| Some((i, clip_of(it)?))) {
+        let linked = clip.link.as_deref().map(|l| *links.entry(l).or_insert(i));
+        // Copies whose original is gone still belong together.
+        let original = clip.linked_to.as_deref().map(|o| {
+            let place = places.get(o).copied();
+            *originals.entry(o).or_insert(place.unwrap_or(i))
+        });
+        for other in linked.into_iter().chain(original) {
+            let (a, b) = (root(&up, i), root(&up, other));
+            up.insert(a, b);
+            up.entry(b).or_insert(b);
+        }
+    }
+    up.keys().map(|&i| (i, root(&up, i))).collect()
 }
 
 fn clip_of(it: &Item) -> Option<&ClipItem> {
@@ -686,8 +815,8 @@ pub fn move_items(seq: &Sequence, ids: &[String], o: MoveBy, new_id: IdMaker) ->
 
 // Ripple ---------------------------------------------------------------------------------------------------------
 
-/// Deletes items (with their copies) and closes the gaps: everything at or after a gap's end moves left on every unlocked
-/// track by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a
+/// Deletes items (with their copies) and closes the gaps: everything at or after a gap's end moves left on every track
+/// that follows cuts by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a
 /// gap stays, and when the rest would run into it, that closes up as far as it can (`Collision`). Items that end on
 /// different frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is
 /// taken, the earliest on a tie. Markers and comments from the gap's end on move by the same amount, whatever is locked;
@@ -712,18 +841,19 @@ pub fn ripple_delete(seq: &Sequence, ids: &[String]) -> Plan {
             _ => gaps.push((start, end, vec![end])),
         }
     }
+    b.edit(&cells);
     for c in cells {
         b.remove(c);
     }
     for (start, _, ends) in gaps.iter().rev() {
         b.close(*start, ends);
     }
-    b.settle();
+    b.settle(false);
     b.plan()
 }
 
-/// Closes the empty place at frame `at` of a track (its id), as a ripple over every unlocked track, markers and comments
-/// too. No ops when an item is there or none follows.
+/// Closes the empty place at frame `at` of a track (its id), as a ripple over it and every track that follows cuts,
+/// markers and comments too. No ops when an item is there or none follows.
 pub fn close_gap(seq: &Sequence, track: &str, at: i64) -> Plan {
     let mut new_id = crate::new_id;
     let mut b = Board::new(seq, &mut new_id);
@@ -740,13 +870,14 @@ pub fn close_gap(seq: &Sequence, track: &str, at: i64) -> Plan {
     let Some(&next) = cells.get(i).filter(|_| start <= at) else {
         return b.plan();
     };
+    b.rows[row].ripples = true;
     b.close(start, &[b.cells[next].start]);
-    b.settle();
+    b.settle(false);
     b.plan()
 }
 
-/// Opens `length` empty frames at `at`: everything that starts there or later moves right on every unlocked track, and
-/// the markers and comments with it; or on `tracks` (ids) only, and those stay. An item spanning `at` stays whole
+/// Opens `length` empty frames at `at`: everything that starts there or later moves right on every track that follows
+/// cuts, and the markers and comments with it; or on `tracks` (ids) only, and those stay. An item spanning `at` stays whole
 /// where it is.
 pub fn insert_gap(seq: &Sequence, at: i64, length: i64, tracks: Option<&[String]>) -> Plan {
     let mut new_id = crate::new_id;
@@ -764,7 +895,7 @@ pub fn insert_gap(seq: &Sequence, at: i64, length: i64, tracks: Option<&[String]
         }
     }
     b.shift(at, length, rows.as_deref());
-    b.settle();
+    b.settle(rows.is_some());
     b.plan()
 }
 

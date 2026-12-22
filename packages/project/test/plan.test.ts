@@ -358,6 +358,64 @@ describe('closeGap, insertGap', () => {
   })
 })
 
+describe('a track that does not follow cuts (ripple: false)', () => {
+  const stays = { ripple: false } as const
+  const [p, q] = [pair('1', 10, 20), pair('2', 20, 30)]
+  const song = clip('song', 0, 25, { asset: 'song' })
+  const next = clip('next', 25, 60, { asset: 'song' })
+  const seq = marked(sequence(track('V1', 'video', [clip('a', 0, 10), p.v, q.v]), track('V2', 'video', [clip('t', 32, 35)]), track('M', 'audio', [song, next], stays)), 5, 20, 33)
+  const music = 'song 0-25, next 25-60'
+
+  it('ripple delete: the music neither moves nor holds it up', () => {
+    const plan = rippleDelete(seq, ['v1'])
+    expect(plan.stopped).toBeUndefined()
+    const after = applied(seq, plan)
+    expect(view(after)).toEqual({ V1: 'a 0-10, v2 10-20', V2: 't 22-25', M: music })
+    expect(marks(after)).toEqual([5, 10, 23])
+  })
+  it('a ripple trim of an end, in and out', () => {
+    const go = (d: number) => trimItems(seq, ['v1'], 'end', d, { ripple: true, ...src })
+    expect(go(-4).stopped).toBeUndefined()
+    expect(view(applied(seq, go(-4)))).toEqual({ V1: 'a 0-10, v1 10-16, v2 16-26', V2: 't 28-31', M: music })
+    expect(marks(applied(seq, go(-4)))).toEqual([5, 16, 29])
+    expect(view(applied(seq, go(4)))).toEqual({ V1: 'a 0-10, v1 10-24, v2 24-34', V2: 't 36-39', M: music })
+    expect(marks(applied(seq, go(4)))).toEqual([5, 24, 37])
+  })
+  it('a ripple trim of a start, in and out', () => {
+    const go = (d: number) => trimItems(seq, ['v1'], 'start', d, { ripple: true, ...src })
+    expect(go(4).stopped).toBeUndefined()
+    expect(view(applied(seq, go(4)))).toEqual({ V1: 'a 0-10, v1 10-16, v2 16-26', V2: 't 28-31', M: music })
+    expect(view(applied(seq, go(-4)))).toEqual({ V1: 'a 0-10, v1 10-24, v2 24-34', V2: 't 36-39', M: music })
+  })
+  it('a trim on such a track itself ripples it and the tracks that follow', () => {
+    const plan = trimItems(seq, ['song'], 'end', -3, { ripple: true, ...src })
+    expect(plan.stopped).toBeUndefined()
+    expect(view(applied(seq, plan))).toEqual({ V1: 'a 0-10, v1 10-20, v2 20-30', V2: 't 29-32', M: 'song 0-22, next 22-57' })
+  })
+  it('a ripple trim keeps the linked sounds there in step, and leaves the partner of the trimmed clip', () => {
+    const two = sequence(track('V1', 'video', [p.v, q.v]), track('A1', 'audio', [p.a, q.a], stays))
+    // Longer: there is room for the later sound. Shorter: the sound of the trimmed clip is in its way.
+    const out = trimItems(two, ['v1'], 'end', 5, { ripple: true, ...src })
+    expect(out.stopped).toBeUndefined()
+    expect(view(applied(two, out))).toEqual({ V1: 'v1 10-25, v2 25-35', A1: 'a1 10-20, a2 25-35' })
+    const inward = trimItems(two, ['v1'], 'end', -5, { ripple: true, ...src })
+    expect(inward.stopped).toEqual({ why: 'drifted', track: 'A1' })
+    expect(view(applied(two, inward))).toEqual({ V1: 'v1 10-15, v2 15-25', A1: 'a1 10-20, a2 20-30' })
+    expect(drift(applied(two, inward), 'a2')).toBe(5)
+    // Opened at its start: the clip keeps its place, so its sound does too.
+    expect(view(applied(two, trimItems(two, ['v1'], 'start', -5, { ripple: true, ...src })))).toEqual({ V1: 'v1 10-25, v2 25-35', A1: 'a1 10-20, a2 25-35' })
+  })
+  it('changing places with the neighbours: other clips there stay, a linked sound goes along as ever', () => {
+    const two = sequence(track('V1', 'video', [p.v, q.v]), track('A1', 'audio', [clip('w', 0, 5), p.a, q.a, clip('z', 30, 40)], stays))
+    const plan = reorderItem(two, 'v2', 8)
+    expect(plan.stopped).toBeUndefined()
+    expect(view(applied(two, plan))).toEqual({ V1: 'v2 10-20, v1 20-30', A1: 'w 0-5, a2 10-20, a1 20-30, z 30-40' })
+  })
+  it('a move is no ripple: it takes what is named, and only that', () => {
+    expect(view(applied(seq, moveItems(seq, ['next'], { delta: 5, trackDelta: 0 }))).M).toBe('song 0-25, next 30-65')
+  })
+})
+
 describe('markers follow a ripple', () => {
   const abc = track('V1', 'video', [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 30)])
   // Review comments go exactly where markers do, in every one of these.
