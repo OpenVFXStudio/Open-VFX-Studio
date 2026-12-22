@@ -38,13 +38,14 @@ pub use colour::{
 };
 pub use encoders::{
     Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, pick_h264, proxy_encoder_args,
+    software_h264,
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use hdr::Hdr;
 pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
-pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, proxy_ext};
+pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, processor_share, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
 pub use sound_place::{KEEP_PLACE, sound_starts_late};

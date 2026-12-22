@@ -66,6 +66,15 @@ pub fn fate(kind: &str) -> Option<Fate> {
     })
 }
 
+/// Work a model does (a generation, a pipeline, a mask): it has the graphics card and most of its memory, often for long.
+/// A render does not count: it needs the processor as well, which a proxy made there would take from it.
+pub fn holds_the_card(kind: &str) -> bool {
+    matches!(
+        kind,
+        "generate" | "pipeline" | "vfx-mask" | "vfx-remove" | "control-make" | "control-reference"
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Piece {

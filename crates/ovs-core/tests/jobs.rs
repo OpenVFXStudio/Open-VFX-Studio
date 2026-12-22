@@ -89,6 +89,95 @@ async fn i6_keeps_only_the_newest_200_finished_jobs_queued_and_running_ones_are_
     g.open();
 }
 
+fn failing(kind: &str) -> JobSpec {
+    JobSpec::new(kind, kind, true, |_| async {
+        Err(JobError::failed("out of memory"))
+    })
+}
+
+async fn all_ended(q: &Jobs) {
+    until("the queue is empty", || {
+        !q.list().iter().any(|j| j.state.is_live())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn small_media_jobs_do_not_push_out_the_others_and_a_failure_stays_with_its_project() {
+    let q = Jobs::new(None);
+    q.project_is(Some(std::path::Path::new("one")));
+    let failed = q.add(failing("pipeline"));
+    let made = q.add(quick("generate", "a fox", true));
+    let small = q.add(failing("proxy"));
+    for i in 0..230 {
+        q.add(quick("thumbs", &i.to_string(), false));
+    }
+    all_ended(&q).await;
+    assert_eq!(
+        q.get(&failed.id).unwrap().error.as_deref(),
+        Some("out of memory")
+    );
+    assert_eq!(state(&q, &made), Some(JobState::Done));
+    assert_eq!(state(&q, &small), None);
+    // As many of the others push out one that worked, not one that failed.
+    for i in 0..200 {
+        q.add(quick("render", &i.to_string(), true));
+    }
+    all_ended(&q).await;
+    assert_eq!(state(&q, &made), None);
+    assert_eq!(state(&q, &failed), Some(JobState::Failed));
+    // With its project it goes, like any other.
+    q.project_is(Some(std::path::Path::new("one")));
+    assert_eq!(state(&q, &failed), Some(JobState::Failed));
+    q.project_is(None);
+    assert_eq!(state(&q, &failed), None);
+}
+
+/// While a model's job has the graphics card, proxies are made beside it on the processor, one at a time; behind any
+/// other job they wait their turn and use the card.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proxy_does_not_wait_for_a_models_job() {
+    let q = Jobs::new(None);
+    let on: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+    let proxy = |label: &str, gate: &Gate| {
+        let (on, gate, name) = (on.clone(), gate.clone(), label.to_string());
+        let spec = JobSpec::new("proxy", label, true, move |ctx| async move {
+            on.lock().unwrap().push((name, ctx.off_the_card()));
+            gate.wait().await;
+            Ok(Value::Null)
+        });
+        q.add(spec.beside_a_model())
+    };
+    let (long, free, film) = (Gate::new(), Gate::new(), Gate::new());
+    let pipeline = q.add(gated("pipeline", "long", true, &long));
+    let one = proxy("one", &free);
+    let two = proxy("two", &free);
+    let after = q.add(quick("generate", "after", true));
+    until("the first proxy runs", || on.lock().unwrap().len() == 1).await;
+    assert_eq!(state(&q, &pipeline), Some(JobState::Running));
+    assert_eq!(state(&q, &two), Some(JobState::Queued), "one at a time");
+    free.open();
+    until("both are made", || state(&q, &two) == Some(JobState::Done)).await;
+    assert_eq!(state(&q, &one), Some(JobState::Done));
+    assert_eq!(state(&q, &pipeline), Some(JobState::Running));
+    assert_eq!(state(&q, &after), Some(JobState::Queued));
+    assert_eq!(
+        q.guess_sec("proxy", None),
+        None,
+        "the card's time is not known from it"
+    );
+    long.open();
+    all_ended(&q).await;
+    let render = q.add(gated("render", "film", true, &film));
+    let three = proxy("three", &free);
+    assert_eq!(state(&q, &three), Some(JobState::Queued));
+    film.open();
+    all_ended(&q).await;
+    assert_eq!(state(&q, &render), Some(JobState::Done));
+    let on: Vec<bool> = on.lock().unwrap().iter().map(|x| x.1).collect();
+    assert_eq!(on, [true, true, false]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn never_overlaps_two_gpu_jobs_and_runs_them_fifo() {
     let q = Jobs::new(None);

@@ -113,7 +113,8 @@ pub fn left_of(j: &Job, takes: Option<f64>, now: i64) -> (Option<f64>, bool) {
 
 /// One lane: `running[{id,kind,label,progress,etaSec,guess,noEstimate?}]`,
 /// `queued[{id,kind,label,startsInSec,etaSec,guess,noEstimate?}]`, and when its last job is expected to end (`None` when any part is unknown). Queued jobs take the first slot to free
-/// up, in queue order.
+/// up, in queue order; proxies do not wait for a model's job ([`crate::jobs::JobSpec::beside_a_model`]) but for the one
+/// that runs beside it.
 pub fn lane_status(
     concurrency: usize,
     jobs: &[Job],
@@ -121,11 +122,18 @@ pub fn lane_status(
     now: i64,
 ) -> (Value, Option<f64>) {
     let mut slots: Vec<Option<f64>> = Vec::new();
+    let model = jobs
+        .iter()
+        .any(|j| j.state == JobState::Running && crate::work::holds_the_card(&j.kind));
+    let mut beside = Some(0.0);
     let mut running = Vec::new();
     for j in jobs.iter().filter(|j| j.state == JobState::Running) {
         let takes = guess(j);
         let (left, guessed) = left_of(j, takes, now);
-        slots.push(left);
+        match model && j.kind == "proxy" {
+            true => beside = left,
+            false => slots.push(left),
+        }
         let mut v = json!({ "id": j.id, "kind": j.kind, "label": j.label, "progress": j.progress,
             "etaSec": left, "guess": guessed && left.is_some() });
         if left.is_none() {
@@ -143,9 +151,13 @@ pub fn lane_status(
     let mut queued = Vec::new();
     for j in jobs.iter().filter(|j| j.state == JobState::Queued) {
         let i = earliest(&slots);
-        let starts = slots[i];
+        let slot = match model && j.kind == "proxy" {
+            true => &mut beside,
+            false => &mut slots[i],
+        };
+        let starts = *slot;
         let takes = guess(j);
-        slots[i] = match (starts, takes) {
+        *slot = match (starts, takes) {
             (Some(s), Some(t)) => Some(s + t),
             _ => None,
         };

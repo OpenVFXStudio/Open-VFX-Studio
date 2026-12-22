@@ -272,6 +272,23 @@ async fn makes_a_540p_cfr_proxy_from_a_korean_space_path() {
     assert!(!fracs.lock().unwrap().is_empty());
 }
 
+/// While a model holds the graphics card a proxy is made on the processor: the same picture, rate and sound.
+#[tokio::test]
+async fn a_proxy_made_on_the_processor_is_like_the_others() {
+    require_ffmpeg!();
+    let fx = fixtures().await;
+    let ext = ovs_media::proxy_ext(false, true).await;
+    let dest = out_dir("processor").join(format!("p.{ext}"));
+    let mut opts = ProxyOpts::new(30.0);
+    opts.processor = Some(2);
+    make_proxy(&fx.korean_clip(), &dest, opts).await.unwrap();
+    let p = probe(&dest).await.unwrap();
+    assert_eq!(
+        (p.height, p.fps, p.has_audio),
+        (Some(540), Some(30.0), true)
+    );
+}
+
 /// A phone clip stores its picture on its side with a rotation flag; the proxy must stand upright like the source
 /// plays (ffmpeg does not rotate frames that stay on the GPU, so such a clip takes the CPU path).
 #[tokio::test]

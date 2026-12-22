@@ -260,7 +260,7 @@ fn wanted(svc: &Weak<ProjectService>, dir: &Path, of: &Source) -> Option<(f64, u
     ))
 }
 
-/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy, its height, its
+/// The proxy job of a video asset (GPU lane; on the processor while a model holds the card), at [`proxy_height`]; the asset then records the proxy, its height, its
 /// frame rate and its colours ([`crate::proxy_colour`]). The project's size or rate may change while it waits or works: it makes what the project wants then, and
 /// a job `again` that finds it made already has nothing to do.
 pub(crate) fn queue_proxy_job(
@@ -286,7 +286,9 @@ pub(crate) fn queue_proxy_job(
             format!("Proxy: {name}"),
             true,
             move |ctx| async move {
-                let proxy = of.made("proxies", ovs_media::proxy_ext(alpha).await);
+                let processor = ctx.off_the_card().then(ovs_media::processor_share);
+                let ext = ovs_media::proxy_ext(alpha, processor.is_some()).await;
+                let proxy = of.made("proxies", ext);
                 let (mut fps, mut height) = (fps, height);
                 match wanted(&svc2, &dir, &of) {
                     Some((_, _, true)) if again => return Ok(json!(proxy)),
@@ -295,7 +297,7 @@ pub(crate) fn queue_proxy_job(
                 }
                 loop {
                     let mut opts = ProxyOpts::new(fps);
-                    opts.height = Some(height);
+                    (opts.height, opts.processor) = (Some(height), processor);
                     opts.cancel = Some(ctx.cancel_token());
                     let c = ctx.clone();
                     opts.on_progress = Some(Box::new(move |f| c.progress(f)));
@@ -322,7 +324,8 @@ pub(crate) fn queue_proxy_job(
                 }
             },
         )
-        .about(name),
+        .about(name)
+        .beside_a_model(),
     )
 }
 

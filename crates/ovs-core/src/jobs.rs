@@ -179,6 +179,8 @@ pub struct JobSpec {
     /// Its progress is that of one step of it at a time, not of the whole job (see [`JobSpec::bar_of_a_step`]).
     pub step_bar: bool,
     pub subject: Option<String>,
+    /// See [`JobSpec::beside_a_model`].
+    pub beside: bool,
 }
 
 impl JobSpec {
@@ -197,6 +199,7 @@ impl JobSpec {
             like: None,
             step_bar: false,
             subject: None,
+            beside: false,
         }
     }
 
@@ -217,6 +220,13 @@ impl JobSpec {
     /// Its bar starts again with each step (a pipeline's models), so it says nothing of the time the job has left.
     pub fn bar_of_a_step(mut self) -> Self {
         self.step_bar = true;
+        self
+    }
+
+    /// It can do without the graphics card: while a model's job ([`crate::work::holds_the_card`]) has its lane, it does
+    /// not wait for it but runs beside it, one at a time, and [`JobCtx::off_the_card`] tells it to leave the card alone.
+    pub fn beside_a_model(mut self) -> Self {
+        self.beside = true;
         self
     }
 
@@ -266,11 +276,17 @@ pub struct JobCtx {
     id: String,
     cancel: CancellationToken,
     jobs: Jobs,
+    off_card: bool,
 }
 
 impl JobCtx {
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// A model holds the graphics card and its memory: this job works on the processor.
+    pub fn off_the_card(&self) -> bool {
+        self.off_card
     }
 
     pub fn cancel_token(&self) -> CancellationToken {
@@ -369,6 +385,7 @@ struct Entry {
     /// The agent that started it ([`starter`]).
     starter: Option<String>,
     step_bar: bool,
+    beside: bool,
     /// When its progress first passed 5%, and what it was then: its pace is counted from there.
     pace: Option<(i64, f64)>,
     /// The project that was open when it was asked for: its record is kept there.
@@ -378,6 +395,8 @@ struct Entry {
 struct LaneState {
     max: usize,
     running: usize,
+    /// A job runs beside the lane's own ([`JobSpec::beside_a_model`]).
+    beside: bool,
 }
 
 struct Inner {
@@ -440,6 +459,7 @@ impl Jobs {
                     LaneState {
                         max: l.concurrency.max(1),
                         running: 0,
+                        beside: false,
                     },
                 )
             })
@@ -659,6 +679,7 @@ impl Jobs {
                 cancel: CancellationToken::new(),
                 starter: starter(),
                 step_bar: spec.step_bar,
+                beside: spec.beside,
                 pace: None,
                 project,
             },
@@ -829,7 +850,8 @@ impl Jobs {
         self.lock().entries.get(id).map(|e| e.job.clone())
     }
 
-    fn finish(&self, g: &mut Inner, id: &str, state: JobState) {
+    /// `timed`: how long it took says how long the next one takes.
+    fn finish(&self, g: &mut Inner, id: &str, state: JobState, timed: bool) {
         if let Some(e) = g.entries.get_mut(id) {
             e.job.state = state;
             e.job.ended_at = Some(now_ms());
@@ -838,7 +860,7 @@ impl Jobs {
                 e.job.progress = 1.0;
             }
             let snap = e.job.clone();
-            if state == JobState::Done {
+            if state == JobState::Done && timed {
                 self.record_time(&snap);
             }
             if let Some(p) = &e.project {
@@ -884,12 +906,21 @@ impl Jobs {
             if e.job.state != JobState::Queued {
                 continue;
             }
-            let lane = e.lane.clone();
+            let (lane, can) = (e.lane.clone(), e.beside);
+            let model = can
+                && g.entries.values().any(|o| {
+                    o.lane == lane
+                        && o.job.state == JobState::Running
+                        && crate::work::holds_the_card(&o.job.kind)
+                });
             let Some(ls) = g.lanes.get_mut(&lane) else {
                 continue;
             };
-            if ls.running >= ls.max {
-                continue;
+            let off_card = ls.running >= ls.max;
+            match off_card {
+                false => ls.running += 1,
+                true if model && !ls.beside => ls.beside = true,
+                true => continue,
             }
             let e = g.entries.get_mut(&id).expect("listed");
             let Some(run) = e.run.take() else {
@@ -902,6 +933,7 @@ impl Jobs {
                 id: id.clone(),
                 cancel: e.cancel.clone(),
                 jobs: self.clone(),
+                off_card,
             };
             self.emit(snap);
             let jobs = self.clone();
@@ -958,9 +990,12 @@ impl Jobs {
                 JobState::Failed
             }
         };
-        self.finish(&mut g, &ctx.id, state);
+        self.finish(&mut g, &ctx.id, state, !ctx.off_card);
         if let Some(ls) = g.lanes.get_mut(lane) {
-            ls.running = ls.running.saturating_sub(1);
+            match ctx.off_card {
+                true => ls.beside = false,
+                false => ls.running = ls.running.saturating_sub(1),
+            }
         }
         self.pump(&mut g);
         drop(g);
