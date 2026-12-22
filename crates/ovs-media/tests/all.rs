@@ -4,6 +4,8 @@
 
 mod loudness;
 mod media;
+#[cfg(windows)]
+mod removal;
 mod reverse;
 mod smoke;
 mod stall;

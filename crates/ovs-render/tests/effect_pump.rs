@@ -978,17 +978,21 @@ async fn a_setting_change_renders_only_that_clip() {
     close(rig).await;
 }
 
-/// Waits (up to five seconds: a killed ffmpeg may hold its file a moment on Windows) until the cache folder holds
-/// nothing.
+/// Waits until the cache folder holds nothing: a killed ffmpeg holds its file until it is gone, on a busy GPU for more
+/// than twenty seconds. After two minutes, what is left, and whether something still holds it.
 async fn cache_empties(p: &Proj) -> Vec<String> {
-    // As long as a temp file's own removal keeps trying (ovs-media atomic.rs), and a little more.
-    for _ in 0..450 {
+    for _ in 0..2400 {
         if cache_entries(p).is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    cache_entries(p)
+    let dir = effects_dir(&p.dir);
+    let state = |n: String| match std::fs::remove_file(dir.join(&n)) {
+        Ok(()) => format!("{n}: left behind, nothing holds it"),
+        Err(e) => format!("{n}: {e}"),
+    };
+    cache_entries(p).into_iter().map(state).collect()
 }
 
 /// A span cancelled while it is drawn ends `Cancelled` and leaves no file (no span, no temp file, no work folder).
