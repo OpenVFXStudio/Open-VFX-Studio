@@ -1907,6 +1907,112 @@ impl ToolSession {
         }
     }
 
+    /// `set_chroma_key`: a clip's key, only what the call names changed; what a new one lacks is what the app gives it.
+    async fn set_chroma_key<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (_, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        let ovs_project::Item::Clip(clip) = &item else {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip; a chroma key is for clips of video or images."
+            )));
+        };
+        let chroma = if a.get("remove") == Some(&Value::Bool(true)) {
+            Value::Null
+        } else {
+            // packages/project/src/chroma.ts CHROMA_DEFAULTS.
+            let mut v = match &clip.chroma {
+                Some(k) => json!(k),
+                None if a.contains_key("color") => {
+                    json!({"range": 0.4, "edge": 0.2, "spill": 0.5})
+                }
+                None => {
+                    return Ok(fail(format!(
+                        "Invalid: {id} has no chroma key yet: give color, the colour to take out (look at it with get_frame)."
+                    )));
+                }
+            };
+            for k in ["color", "range", "edge", "spill"] {
+                if let Some(x) = a.get(k) {
+                    v[k] = x.clone();
+                }
+            }
+            v
+        };
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"chroma": chroma}, "expect": version});
+        self.apply(c, a, vec![op]).await
+    }
+
+    /// `set_shape_masks`: all the drawn masks of a clip, scene or adjustment clip. Keys come in timeline seconds and are
+    /// kept in the item's own frames, as `set_keys` does it.
+    async fn set_shape_masks<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (fps, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        let tm = match &item {
+            ovs_project::Item::Clip(clip) => clip.speed_map().and_then(|m| m.try_prepare().ok()),
+            ovs_project::Item::Scene(_) | ovs_project::Item::Adjustment(_) => None,
+            _ => {
+                return Ok(fail(format!(
+                    "Invalid: {id} is not a clip, a scene or an adjustment clip; only those have drawn masks."
+                )));
+            }
+        };
+        let key_of = |cut: i64| match &tm {
+            Some(t) => t.key_frame_at(cut as f64),
+            None => ovs_project::item_key_frame(&item, cut),
+        };
+        let mut shapes = vec![];
+        for (n, s) in a
+            .get("shapes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let mut s = s.as_object().cloned().unwrap_or_default();
+            s.entry("id")
+                .or_insert_with(|| json!(format!("m{}", n + 1)));
+            if s.get("invert") == Some(&Value::Bool(false)) {
+                s.remove("invert");
+            }
+            for k in ["x", "y", "w", "h", "rotation", "feather"] {
+                if let Some(Value::Array(list)) = s.get(k) {
+                    match parse_keys(list, fps, item.start(), "picture frame", "", |cut| {
+                        Some(key_of(cut))
+                    }) {
+                        Ok(keys) => s.insert(k.into(), json!({ "keys": keys })),
+                        Err(e) => return Ok(fail(format!("shape {}, {k}: {e}", n + 1))),
+                    };
+                }
+            }
+            shapes.push(Value::Object(s));
+        }
+        let shapes = if shapes.is_empty() {
+            Value::Null
+        } else {
+            Value::Array(shapes)
+        };
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"shapes": shapes}, "expect": version});
+        self.apply(c, a, vec![op]).await
+    }
+
     /// `set_keys`: one property of a clip or scene over time. Timeline seconds become the item's own key frames
     /// (`ovs_project::item_key_frame`, the one mapping), so keys follow the picture through trims and splits.
     async fn set_keys<C: Core>(
@@ -2882,6 +2988,8 @@ impl ToolSession {
                 .await
             }
             "set_keys" => self.set_keys(c, a).await,
+            "set_chroma_key" => self.set_chroma_key(c, a).await,
+            "set_shape_masks" => self.set_shape_masks(c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
             // Effect pages (stage 3). The effect routes refuse keys they do not know: no runId (a page is a file, not

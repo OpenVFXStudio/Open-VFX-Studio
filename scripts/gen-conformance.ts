@@ -1493,7 +1493,7 @@ function adjustments() {
   const F = 'adjustment'
   const withTrack = build(twoClips(), [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Adjustment', id: 't-j', index: 1 }])
   const put = (item: unknown, track = 't-j'): Op => ({ op: 'addItem', sequence: SEQ, track, item }) as Op
-  const flash = { id: 'fx1', effect: 'flash', on: true, settings: { at: 4, length: 6, strength: 0.8 }, channels: { flash: { color: '#ffffff', amount: { keys: [{ f: 4, v: 0.8 }, { f: 10, v: 0 }] } } } }
+  const flash = { id: 'fx1', effect: 'flash', on: true, settings: { at: 4, length: 6, strength: 0.8 }, channels: { wash: [{ f: 4, v: 0.8 }, { f: 10, v: 0 }] } }
   const color = { exposure: { keys: [{ f: 5, v: 0 }, { f: 25, v: 1, ease: 'inOut' }, { f: 55, v: -0.5 }] }, contrast: 0.2 }
   const add = ops(F, 'an adjustment clip with a colour and a look goes on a video track', withTrack, [put(adjustment('j1', 10, 60, { color, effects: [flash] }))])
   ops(F, 'undo of adding an adjustment clip deletes it', after(add), inverseOf(add))
@@ -1512,6 +1512,37 @@ function adjustments() {
   ops(F, 'undo of the colour', after(set), inverseOf(set))
   ops(F, 'setItem takes the looks off', one, [{ op: 'setItem', sequence: SEQ, item: 'j1', patch: { effects: [] } }])
   ops(F, 'setItem of volumeDb on an adjustment clip is Invalid', one, [{ op: 'setItem', sequence: SEQ, item: 'j1', patch: { volumeDb: -3 } }], { want: 'Invalid' })
+}
+
+/** Cutting out (pro editor, stage 5): a clip's chroma key, and drawn masks. */
+function cutting() {
+  const F = 'cutting'
+  const withTrack = build(twoClips(), [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Adjustment', id: 't-j', index: 1 }, { op: 'addItem', sequence: SEQ, track: 't-j', item: adjustment('j1', 10, 60) } as Op])
+  const set = (item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: SEQ, item, patch }) as Op
+  const chroma = { color: '#00ff00', range: 0.4, edge: 0.2, spill: 0.5 }
+  const c1 = withTrack.sequences.find((q) => q.id === SEQ)!.tracks.flatMap((t) => t.items).find((i) => i.type === 'clip')!.id
+  const key = ops(F, 'a chroma key on a clip', withTrack, [set(c1, { chroma })])
+  ops(F, 'undo of the chroma key', after(key), inverseOf(key))
+  const none = ops(F, 'null takes the chroma key off', after(key), [set(c1, { chroma: null })])
+  ops(F, 'undo of taking it off', after(none), inverseOf(none))
+  ops(F, 'a chroma key without all its numbers is Invalid', withTrack, [set(c1, { chroma: { color: '#00ff00', range: 0.4 } })], { want: 'Invalid' })
+  ops(F, 'a chroma key with a colour by name is Invalid', withTrack, [set(c1, { chroma: { ...chroma, color: 'green' } })], { want: 'Invalid' })
+  ops(F, 'a chroma key over 1 is Invalid', withTrack, [set(c1, { chroma: { ...chroma, spill: 1.5 } })], { want: 'Invalid' })
+  ops(F, 'a chroma key on an adjustment clip is Invalid', withTrack, [set('j1', { chroma })], { want: 'Invalid' })
+  const box = { id: 's1', kind: 'rect', x: 0, y: 10, w: 400, h: 300 }
+  const pen = { id: 's2', kind: 'pen', x: { keys: [{ f: 0, v: 0 }, { f: 20, v: 100, ease: 'bezier', out: { x: 0.3, v: 10 } }] }, y: 0, w: 200, h: 200, rotation: 15, feather: 12, invert: true, points: [{ x: -0.5, y: -0.5 }, { x: 0.5, y: -0.5, out: { x: 0.1, y: 0.1 } }, { x: 0, y: 0.5, in: { x: 0.2, y: 0 } }] }
+  const two = ops(F, 'two drawn masks on a clip', withTrack, [set(c1, { shapes: [box, pen] })])
+  ops(F, 'undo of the drawn masks', after(two), inverseOf(two))
+  ops(F, 'an empty list takes the drawn masks off', after(two), [set(c1, { shapes: [] })])
+  ops(F, 'null takes the drawn masks off', after(two), [set(c1, { shapes: null })])
+  ops(F, 'a drawn mask on an adjustment clip', withTrack, [set('j1', { shapes: [{ ...box, kind: 'ellipse' }] })])
+  ops(F, 'splitting a clip with keyed masks', after(two), [{ op: 'splitItem', sequence: SEQ, item: c1, at: 15, rightId: 'c1b' }])
+  ops(F, 'two masks with one id are Invalid', withTrack, [set(c1, { shapes: [box, box] })], { want: 'Invalid' })
+  ops(F, 'a rectangle with points is Invalid', withTrack, [set(c1, { shapes: [{ ...box, points: pen.points }] })], { want: 'Invalid' })
+  ops(F, 'a pen shape without points is Invalid', withTrack, [set(c1, { shapes: [{ ...box, kind: 'pen' }] })], { want: 'Invalid' })
+  ops(F, 'a pen shape with two points is Invalid', withTrack, [set(c1, { shapes: [{ ...pen, points: pen.points.slice(0, 2) }] })], { want: 'Invalid' })
+  ops(F, 'a mask with a negative side is Invalid', withTrack, [set(c1, { shapes: [{ ...box, w: -1 }] })], { want: 'Invalid' })
+  ops(F, 'nine masks are Invalid', withTrack, [set(c1, { shapes: Array.from({ length: 9 }, (_, i) => ({ ...box, id: `s${i}` })) })], { want: 'Invalid' })
 }
 
 function assertEq(got: unknown, want: unknown) {
@@ -1746,11 +1777,27 @@ function keyScenarios(): KeyScenario[] {
     sequences: [mk([T('v', 'video', [{
       id: 'j', type: 'adjustment', start: 100, version: 1, duration: 40, in: -10,
       color: { exposure: { keys: [{ f: -5, v: 0, ease: 'inOut' }, { f: 20, v: 1 }] }, saturation: -0.5 },
-      effects: [{ id: 'fx', effect: 'pushIn', on: true, settings: { at: 0, length: 20, strength: 1 }, channels: { scale: { keys: [{ f: 0, v: 1, ease: 'out' }, { f: 20, v: 1.2 }] } } }],
+      effects: [{ id: 'fx', effect: 'pushIn', on: true, settings: { at: 0, length: 20, strength: 1 }, channels: { scale: [{ f: 0, v: 1, ease: 'out' }, { f: 20, v: 1.2 }] } }],
     } as unknown as Item])])],
     range: { start: 105, end: 300 },
     pick: (l) => l[0]!,
     frames: [105, 106, 110, 117.5, 120, 130, 139],
+  })
+  out.push({
+    name: 'a clip with a chroma key and drawn masks, one of them moving',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 100, 40, {
+      in: 30,
+      out: 70,
+      chroma: { color: '#12c43a', range: 0.35, edge: 0.1, spill: 0.6 },
+      shapes: [
+        { id: 'a', kind: 'ellipse', x: 0, y: -20.5, w: 640, h: 360, invert: true },
+        { id: 'b', kind: 'pen', x: { keys: [{ f: 30, v: 0 }, { f: 50, v: 300, ease: 'inOut' }, { f: 60, v: 0 }] }, y: 0, w: { keys: [{ f: 30, v: 100, ease: 'bezier', out: { x: 0.2, v: 0 } }, { f: 60, v: 200 }] }, h: 100, rotation: { keys: [{ f: 30, v: -45 }, { f: 60, v: 45 }] }, feather: 8, points: [{ x: -0.5, y: 0.5 }, { x: 0, y: -0.5, in: { x: -0.2, y: 0 }, out: { x: 0.2, y: 0 } }, { x: 0.5, y: 0.5 }] },
+      ],
+    })])])],
+    range: { start: 0, end: 300 },
+    pick: (l) => l[0]!,
+    frames: [100, 107, 110.5, 120, 126, 139],
   })
   out.push({
     name: 'a clip with bezier keys on its transform, colour and volume',
@@ -2044,6 +2091,7 @@ function main() {
     trackFields()
     blurs()
     adjustments()
+    cutting()
     history()
     trackHistory()
     resolves()

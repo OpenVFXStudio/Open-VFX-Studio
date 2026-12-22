@@ -3,8 +3,8 @@
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
-import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
-import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { layerPagePropsAt, layerShapesAt, layerValuesAt, type FrameValues, type PageProps, type ShapeAt } from '@ovs/project/values'
+import { itemEnd, type Blend, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { isKeyed } from '@ovs/project/keys'
 import { isReverse, keyTime, rate, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
@@ -28,9 +28,13 @@ type Common = Look & {
   picture: Picture | null
   /** Normalized (0..1) on-screen box, null = whole frame. */
   bounds: Bounds | null
+  /** Its drawn masks at the frame asked for. */
+  shapes?: ShapeAt[]
+  /** A clip's chroma key. */
+  chroma?: Chroma
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
-type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
+type Masked = { mask?: LayerMask; chroma?: Chroma; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
 /** The clip has a colour block that changes the picture or a flash that is on: the preview draws it through the grade
  *  shader (GradedMedia). */
 type Graded = { graded?: boolean }
@@ -354,7 +358,8 @@ export const speedKey = (request: string, version = ''): string => `${request}\n
  *  reversed masked clip goes by bitmaps: its masked proxy runs forward (the core makes it from the source as it is),
  *  so the studio's own element, seeked frame by frame, has the picture. */
 function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, proxy: string | null): EffectSource {
-  if (l.type === 'image') return { kind: 'bitmap' }
+  // A keyed clip: its picture is cut out here, on its way to the host.
+  if (l.type === 'image' || l.chroma) return { kind: 'bitmap' }
   let path: string | null | undefined
   if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
   else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
@@ -459,7 +464,7 @@ function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number):
 }
 
 /** What every placed layer carries at `frame`: its values there, and its flip and blend. */
-function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values'> & Look {
+function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values' | 'shapes'> & Look {
   const t = l.transform
   return {
     itemId: l.itemId,
@@ -467,6 +472,7 @@ function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' 
     start: l.start,
     end: l.end,
     values: layerValuesAt(l, frame),
+    ...(l.shapes ? { shapes: layerShapesAt(l, frame) } : {}),
     ...(t.flipX ? { flipX: true } : {}),
     ...(t.flipY ? { flipY: true } : {}),
     ...(t.blend && t.blend !== 'normal' ? { blend: t.blend } : {}),
@@ -565,6 +571,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
+  if (l.chroma) extra.chroma = l.chroma
   if (s.hasAudio && !heard(all, l)) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
   // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start

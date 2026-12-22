@@ -620,6 +620,184 @@ impl Schema for ClipEffect {
 
 // --- Items ---------------------------------------------------------------------------------------------
 
+/// A clip's chroma key: the colour taken out, how far from it still counts, how soft the edge is and how much of the
+/// colour's cast is taken off what stays (the last three 0..=1). TS `ChromaSchema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Chroma {
+    pub color: String,
+    #[serde(serialize_with = "num::ser")]
+    pub range: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub edge: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub spill: f64,
+}
+
+impl Schema for Chroma {
+    fn check(&self, is: &mut Issues, path: &str) {
+        is.check(
+            is_hex_color(&self.color),
+            &join(path, "color"),
+            "a colour is #rrggbb",
+        );
+        for (k, v) in [
+            ("range", self.range),
+            ("edge", self.edge),
+            ("spill", self.spill),
+        ] {
+            Keyed::Num(v).check(is, &join(path, k), Some(0.0), Some(1.0));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Vec2 {
+    #[serde(serialize_with = "num::ser")]
+    pub x: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub y: f64,
+}
+
+/// A pen shape's point in shares of the shape's box from its middle, with its curve handles as offsets from it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ShapePoint {
+    #[serde(serialize_with = "num::ser")]
+    pub x: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub y: f64,
+    #[serde(
+        rename = "in",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub r#in: Option<Vec2>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub out: Option<Vec2>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShapeKind {
+    Rect,
+    Ellipse,
+    Pen,
+}
+
+/// The most drawn masks one item has.
+pub const SHAPES_MAX: usize = 8;
+
+/// A drawn mask: what lies in it is kept (`invert`: taken away). In project pixels from the middle of the frame, as the
+/// item lies before its own transform, which carries its shapes with it; each number can have keys. TS `ShapeSchema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shape {
+    pub id: String,
+    pub kind: ShapeKind,
+    pub x: Keyed,
+    pub y: Keyed,
+    pub w: Keyed,
+    pub h: Keyed,
+    /// Degrees, clockwise.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub rotation: Option<Keyed>,
+    /// How soft the edge is, in project pixels.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub feather: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "is_false",
+        deserialize_with = "only_true"
+    )]
+    pub invert: bool,
+    /// A pen shape's outline, closed; no other kind has one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub points: Option<Vec<ShapePoint>>,
+}
+
+impl Shape {
+    /// True when any of its numbers has keys.
+    pub fn is_keyed(&self) -> bool {
+        [&self.x, &self.y, &self.w, &self.h]
+            .into_iter()
+            .chain(&self.rotation)
+            .chain(&self.feather)
+            .any(Keyed::is_keyed)
+    }
+}
+
+impl Schema for Shape {
+    fn check(&self, is: &mut Issues, path: &str) {
+        is.id(&self.id, &join(path, "id"));
+        self.x.check(is, &join(path, "x"), None, None);
+        self.y.check(is, &join(path, "y"), None, None);
+        self.w.check(is, &join(path, "w"), Some(0.0), None);
+        self.h.check(is, &join(path, "h"), Some(0.0), None);
+        if let Some(k) = &self.rotation {
+            k.check(is, &join(path, "rotation"), None, None);
+        }
+        if let Some(k) = &self.feather {
+            k.check(is, &join(path, "feather"), Some(0.0), Some(1000.0));
+        }
+        let p = join(path, "points");
+        is.check(
+            (self.kind == ShapeKind::Pen) == self.points.is_some(),
+            &p,
+            "a pen shape has points, no other has",
+        );
+        if let Some(points) = &self.points {
+            is.check(
+                points.len() >= 3,
+                &p,
+                "Array must contain at least 3 element(s)",
+            );
+            is.check(
+                points.len() <= 200,
+                &p,
+                "Array must contain at most 200 element(s)",
+            );
+        }
+    }
+}
+
+/// The drawn masks of an item, at least one, their ids unique.
+fn check_shapes(is: &mut Issues, shapes: &Option<Vec<Shape>>, path: &str) {
+    let Some(ss) = shapes else { return };
+    let p = join(path, "shapes");
+    is.check(
+        !ss.is_empty(),
+        &p,
+        "Array must contain at least 1 element(s)",
+    );
+    is.check(
+        ss.len() <= SHAPES_MAX,
+        &p,
+        &format!("Array must contain at most {SHAPES_MAX} element(s)"),
+    );
+    for (i, s) in ss.iter().enumerate() {
+        s.check(is, &join(&p, &i.to_string()));
+    }
+    let mut ids: Vec<&str> = ss.iter().map(|s| s.id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    is.check(ids.len() == ss.len(), &p, "shape ids must be unique");
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipItem {
@@ -657,6 +835,19 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub mask: Option<Mask>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub chroma: Option<Chroma>,
+    /// Drawn masks (at least one).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub shapes: Option<Vec<Shape>>,
     /// `Some(false)`: the clip's sound is left out (absent = on).
     #[serde(
         default,
@@ -752,6 +943,13 @@ pub struct SceneItem {
     pub duration: i64,
     pub props: Map<String, Value>,
     pub transform: Transform,
+    /// Drawn masks (at least one).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub shapes: Option<Vec<Shape>>,
 }
 
 fn is_zero(v: &i64) -> bool {
@@ -919,6 +1117,13 @@ pub struct AdjustmentItem {
         deserialize_with = "present"
     )]
     pub effects: Option<Vec<PresetEffect>>,
+    /// Drawn masks (at least one): where its colour applies.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub shapes: Option<Vec<Shape>>,
 }
 
 impl AdjustmentItem {
@@ -1073,6 +1278,10 @@ impl Schema for Item {
                         "Number must be less than or equal to 20",
                     );
                 }
+                if let Some(k) = &c.chroma {
+                    k.check(is, &join(path, "chroma"));
+                }
+                check_shapes(is, &c.shapes, path);
                 is.check(
                     c.link.as_deref() != Some(""),
                     &join(path, "link"),
@@ -1142,6 +1351,7 @@ impl Schema for Item {
                 is.min(s.r#in, 0, &join(path, "in"));
                 is.min(s.duration, 1, &join(path, "duration"));
                 s.transform.check(is, &join(path, "transform"));
+                check_shapes(is, &s.shapes, path);
             }
             Item::Caption(c) => is.min(c.duration, 1, &join(path, "duration")),
             Item::Sequence(s) => is.check(
@@ -1164,6 +1374,7 @@ impl Schema for Item {
                     ids.dedup();
                     is.check(ids.len() == es.len(), &p, "effect ids must be unique");
                 }
+                check_shapes(is, &a.shapes, path);
             }
             Item::Blur(b) => {
                 is.min(b.duration, 1, &join(path, "duration"));
@@ -1693,9 +1904,14 @@ pub struct CreateProjectOpts {
 /// when it has an adjustment clip.
 pub const SCHEMA_VERSIONS: [i64; 3] = [1, 2, 3];
 
-/// What a project of version 2 cannot hold: an adjustment clip. The TS `usesMotion`.
+/// What a project of version 2 cannot hold: an adjustment clip, a chroma key, drawn masks. The TS `usesMotion`.
 fn uses_motion(it: &Item) -> bool {
-    matches!(it, Item::Adjustment(_))
+    match it {
+        Item::Adjustment(_) => true,
+        Item::Clip(c) => c.chroma.is_some() || c.shapes.is_some(),
+        Item::Scene(s) => s.shapes.is_some(),
+        _ => false,
+    }
 }
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.

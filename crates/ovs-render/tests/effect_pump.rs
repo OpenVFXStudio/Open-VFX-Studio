@@ -193,6 +193,8 @@ fn clip(id: &str, start: i64, asset: &str, (a, b): (i64, i64)) -> ClipItem {
         color: None,
         effects: None,
         mask: None,
+        chroma: None,
+        shapes: None,
         audio: None,
         linked_to: None,
         link: None,

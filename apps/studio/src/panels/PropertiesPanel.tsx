@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BLEND_MODES, DEFAULT_TRANSFORM, itemEnd, type AdjustmentItem, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
+import { KeySection } from '../cut/KeySection'
+import { ShapesSection } from '../cut/ShapesSection'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { EffectsList } from './EffectsList'
@@ -30,7 +32,7 @@ const GRADE: Spec = { min: -1, max: 1, step: 0.01 }
 /** Where a heading's fold is kept: only the user's own choices, by section. */
 const FOLDS_KEY = 'ovs.properties.folded'
 /** Sections that start folded: used now and then, they would push Effects and Colour a long scroll down. */
-const FOLDED_FIRST: Record<string, boolean> = { crop: true, flip: true, blend: true }
+const FOLDED_FIRST: Record<string, boolean> = { crop: true, flip: true, blend: true, chroma: true, shapes: true }
 type Folds = Record<string, boolean>
 
 function readFolds(): Folds {
@@ -174,6 +176,16 @@ export function PropertiesPanel() {
         <section aria-label={m.effects.title}>
           <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
         </section>
+      )}
+      {picture && item.type === 'clip' && (
+        <Section title={m.cut.key} {...fold('chroma')}>
+          <KeySection />
+        </Section>
+      )}
+      {(picture || adjusts) && (
+        <Section title={m.cut.shapes} {...fold('shapes')}>
+          <ShapesSection />
+        </Section>
       )}
       {speed && item.type === 'clip' && (
         <Section title={m.properties.speedSection} {...fold('speed')}>

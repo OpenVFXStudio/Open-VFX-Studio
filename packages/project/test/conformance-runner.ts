@@ -5,7 +5,7 @@ import { applyOps, History, type Actor, type ClipItem, type Item, type Op, type 
 import { valueAt, type Keyed } from '../src/keys.js'
 import { resolveTimeline, type Layer } from '../src/resolve.js'
 import { isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedLength, timelineOfKey, withSpeed, type SpeedMap } from '../src/timemap.js'
-import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '../src/values.js'
+import { layerPagePropsAt, layerShapesAt, layerValuesAt, type FrameValues, type PageProps } from '../src/values.js'
 
 export type WireState = { project: Project; sequences: Sequence[] }
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
@@ -97,11 +97,12 @@ export function runWithSpeedCase(c: Omit<WithSpeedCase, 'expect'>): WithSpeedCas
 }
 
 /** `pages`: a layer with page effects (stage 3) also expects each page's props at each frame (`layerPagePropsAt`). */
-export type ValuesCase = { name: string; layer: Layer; frames: number[]; expect: { values: FrameValues[]; pages?: PageProps[][] } }
+export type ValuesCase = { name: string; layer: Layer; frames: number[]; expect: { values: FrameValues[]; pages?: PageProps[][]; /** x, y, w, h, rotation, feather, inverted (1) of each drawn mask. */ shapes?: number[][][] } }
 
 /** conformance/keys/values.json: a resolved layer's plain numbers at each frame (exact f64; frames may be fractional). */
 export function runValuesCase(c: Omit<ValuesCase, 'expect'>): ValuesCase['expect'] {
   const values = c.frames.map((f) => layerValuesAt(structuredClone(c.layer), f))
+  if (c.layer.shapes) return { values, shapes: c.frames.map((f) => layerShapesAt(structuredClone(c.layer), f).map((s) => [s.x, s.y, s.w, s.h, s.rotation, s.feather, s.invert ? 1 : 0])) }
   if (c.layer.pages === undefined) return { values }
   return { values, pages: c.frames.map((f) => layerPagePropsAt(structuredClone(c.layer), f)) }
 }

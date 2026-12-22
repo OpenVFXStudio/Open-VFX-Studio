@@ -815,7 +815,7 @@ async fn key_base(
     else {
         unreachable!("file_source checked it")
     };
-    let clip = json!({
+    let mut clip = json!({
         "file": file,
         "picture": picture_file,
         "inSec": in_sec,
@@ -831,8 +831,12 @@ async fn key_base(
         })),
         "from": l.start - req.clip_start,
         "to": l.end - req.clip_start,
-    })
-    .to_string();
+    });
+    // Only when there is one, so every other clip keeps its spans.
+    if let Some(c) = &l.chroma {
+        clip["chroma"] = json!(c);
+    }
+    let clip = clip.to_string();
     let mut pages = vec![];
     for p in &l.pages {
         let hash = match hashes.get(&p.effect) {
@@ -882,6 +886,7 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
     // intermediate may not be made yet (a frame preview never makes it; a render makes it after this check).
     let (pw, ph, alpha) = probe_picture(&picture_file).await?;
     let transparent = l.mask.is_some()
+        || l.chroma.is_some()
         || alpha
         || leaves_margins((pw, ph), req.w, req.h)
         || chain.iter().any(|(_, h)| h.alpha);

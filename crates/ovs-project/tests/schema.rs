@@ -222,8 +222,8 @@ fn schema_constraints_match_zod() {
     assert!(parse_json::<Item>(bad("duration", json!(0))).is_err());
     assert!(parse_json::<Item>(bad("id", json!("a/b"))).is_err());
     assert!(parse_json::<Item>(bad("type", json!("banana"))).is_err());
-    // This OVS reads schema 1 and 2 (see schema_version), nothing else.
-    for (v, ok) in [(1, true), (2, true), (0, false), (3, false)] {
+    // This OVS reads schema 1 to 3 (see schema_version), nothing else.
+    for (v, ok) in [(1, true), (2, true), (3, true), (0, false), (4, false)] {
         let mut p = ts_project();
         p["schema"] = json!(v);
         assert_eq!(parse_json::<Project>(p).is_ok(), ok, "schema {v}");

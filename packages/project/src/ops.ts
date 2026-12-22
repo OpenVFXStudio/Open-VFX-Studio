@@ -29,6 +29,8 @@ import {
   type Transform,
   type Color,
   type ClipEffect,
+  type Chroma,
+  type Shape,
 } from './schema.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
@@ -52,6 +54,10 @@ export type ItemPatch = Partial<{
   style: string
   /** A clip's mask; null removes it. */
   mask: Mask | null
+  /** A clip's chroma key, whole; null removes it. */
+  chroma: Chroma | null
+  /** The drawn masks of a clip, a scene or an adjustment clip, all of them; null (or none) removes them. */
+  shapes: Shape[] | null
   /** A clip's source, set together with `in` and `out`. */
   asset: string
   in: number
@@ -878,12 +884,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...SPEED_GROUP],
-        scene: ['transform', 'props', 'in'],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...SPEED_GROUP],
+        scene: ['transform', 'props', 'in', 'shapes'],
         caption: ['text', 'style'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
-        adjustment: ['color', 'effects'],
+        adjustment: ['color', 'effects', 'shapes'],
       }
       // A new source comes with its range (the old in/out mean nothing in another file).
       const sourceKeys = ['asset', 'in', 'out'].filter((k) => k in op.patch).length
@@ -901,7 +907,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
             need(isObj(v), 'color patch must be an object or null', item.id)
             next.color = { ...(item as ClipItem | AdjustmentItem).color, ...v }
           }
-        } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        } else if (k === 'shapes' && Array.isArray(v) && v.length === 0) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'shapes' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v

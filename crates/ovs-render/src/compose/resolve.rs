@@ -3,8 +3,9 @@
 use std::sync::{Arc, OnceLock};
 
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
-    PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
+    AssetKind, BlurKind, BlurRegion, Chroma, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed,
+    PageEffect, PresetEffect, Shape, SpeedMap, State, TimeMap, TrackKind, Transform,
+    item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -113,6 +114,12 @@ pub struct Layer {
     /// A clip's page effects that are on, in order (video and image layers); absent when none are. Stage 3.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<PageEffect>,
+    /// A clip's chroma key (video layers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chroma: Option<Chroma>,
+    /// Drawn masks (video and adjustment layers): what of the layer is kept, before its transform.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<Shape>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -361,6 +368,8 @@ impl Walker<'_> {
                     color: None,
                     effects: vec![],
                     pages: vec![],
+                    chroma: None,
+                    shapes: vec![],
                 };
                 match item {
                     Item::Clip(c) => {
@@ -429,6 +438,8 @@ impl Walker<'_> {
                             );
                             video.mask = mask;
                             video.color = c.color.clone();
+                            video.chroma = c.chroma.clone();
+                            video.shapes = c.shapes.clone().unwrap_or_default();
                             let on = || c.effects.iter().flatten().filter(|e| e.on());
                             video.effects =
                                 on().filter_map(ClipEffect::as_preset).cloned().collect();
@@ -458,15 +469,14 @@ impl Walker<'_> {
                             in_sec: (sc.r#in + cut) as f64 / self.fps,
                             duration_frames: Some(sc.r#in + sc.duration),
                         };
-                        self.out.push(Raw {
-                            layer: mk(
-                                LayerKind::Video,
-                                source,
-                                sc.transform.clone(),
-                                Keyed::Num(0.0),
-                            ),
-                            key,
-                        });
+                        let mut layer = mk(
+                            LayerKind::Video,
+                            source,
+                            sc.transform.clone(),
+                            Keyed::Num(0.0),
+                        );
+                        layer.shapes = sc.shapes.clone().unwrap_or_default();
+                        self.out.push(Raw { layer, key });
                     }
                     Item::Caption(c) => {
                         let source = LayerSource::Text {
@@ -498,6 +508,7 @@ impl Walker<'_> {
                         layer.color = a.color.clone();
                         layer.effects =
                             (a.effects.iter().flatten().filter(|e| e.on).cloned()).collect();
+                        layer.shapes = a.shapes.clone().unwrap_or_default();
                         self.out.push(Raw { layer, key });
                     }
                     Item::Sequence(n) => {

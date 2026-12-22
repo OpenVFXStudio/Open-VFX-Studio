@@ -192,10 +192,11 @@ describe('schema version', () => {
   }
   const KEYS = { keys: [{ f: 0, v: 0 }, { f: 10, v: 1 }] }
 
-  it('reads schema 1 and 2, and refuses any other', () => {
+  it('reads schema 1 to 3, and refuses any other', () => {
     const { project } = createProject('Demo')
     expect(ProjectSchema.safeParse({ ...project, schema: 2 }).success).toBe(true)
-    expect(ProjectSchema.safeParse({ ...project, schema: 3 }).success).toBe(false)
+    expect(ProjectSchema.safeParse({ ...project, schema: 3 }).success).toBe(true)
+    expect(ProjectSchema.safeParse({ ...project, schema: 4 }).success).toBe(false)
     expect(ProjectSchema.safeParse({ ...project, schema: 0 }).success).toBe(false)
   })
 

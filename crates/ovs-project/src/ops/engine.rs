@@ -1531,6 +1531,8 @@ impl Ctx<'_> {
                 "color",
                 "effects",
                 "mask",
+                "chroma",
+                "shapes",
                 "asset",
                 "in",
                 "out",
@@ -1542,11 +1544,11 @@ impl Ctx<'_> {
                 "speedCut",
                 "duration",
             ],
-            Item::Scene(_) => &["transform", "props", "in"],
+            Item::Scene(_) => &["transform", "props", "in", "shapes"],
             Item::Caption(_) => &["text", "style"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
-            Item::Adjustment(_) => &["color", "effects"],
+            Item::Adjustment(_) => &["color", "effects", "shapes"],
         };
         // A new source comes with its range (the old in/out mean nothing in another file).
         let source_keys = ["asset", "in", "out"]
@@ -1593,8 +1595,12 @@ impl Ctx<'_> {
                     c.extend(cp.iter().map(|(k, v)| (k.clone(), v.clone())));
                     next.insert("color".into(), Value::Object(c));
                 }
+            } else if k == "shapes" && v.as_array().is_some_and(Vec::is_empty) {
+                next.remove(k);
             } else if v.is_null()
                 && (k == "mask"
+                    || k == "chroma"
+                    || k == "shapes"
                     || k == "linkedTo"
                     || k == "link"
                     || (k == "in" && matches!(item, Item::Scene(_)))

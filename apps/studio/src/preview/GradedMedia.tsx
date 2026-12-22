@@ -7,7 +7,9 @@
 // A lost context gets a fresh canvas and context; no WebGL at all: the plain element shows again. Each context is
 // given back when its clip leaves the screen.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { Chroma } from '@ovs/project'
 import type { FrameValues } from '@ovs/project/values'
+import { cutOut } from '../cut/keyer'
 import gradeFrag from './grade.frag?raw'
 
 /** A quad over the canvas; vUv (0,0) is the picture's top left, as grade.frag expects. */
@@ -62,8 +64,9 @@ export function gradeUniforms(v: FrameValues): GradeUniforms {
 type Media = HTMLVideoElement | HTMLImageElement
 
 type Grader = {
-  /** Draws `media` graded with `u`; `upload` takes its current picture first (a new frame), else the last one. */
-  draw(media: Media, u: GradeUniforms, upload: boolean): void
+  /** Draws `media` graded with `u`; `upload` takes its current picture first (a new frame), its key's colour taken out
+   *  when it has a `chroma`, else the last one. */
+  draw(media: Media, u: GradeUniforms, upload: boolean, chroma?: Chroma): void
   /** Frees the GL objects and the context itself. */
   dispose(): void
 }
@@ -134,7 +137,7 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
   g.uniform1i(loc.uImage, 0)
   let hasPicture = false
   return {
-    draw(media, u, upload) {
+    draw(media, u, upload, chroma) {
       if (upload || !hasPicture) {
         const video = media instanceof HTMLVideoElement
         const w = video ? media.videoWidth : media.naturalWidth
@@ -142,7 +145,7 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
         if ((video ? media.readyState >= 2 : media.complete) && w > 0 && h > 0) {
           if (canvas.width !== w) canvas.width = w
           if (canvas.height !== h) canvas.height = h
-          g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, media)
+          g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, (chroma && cutOut(media, chroma)) || media)
           hasPicture = true
         }
       }
@@ -174,13 +177,14 @@ const CANVAS: CSSProperties = { position: 'absolute', left: 0, top: 0, width: '1
 
 /**
  * The box of a layer's media element (`<video>` or `<img>`, its only child element), which draws it graded with
- * `values` while `enabled`. The box is always there, so turning grading on or off keeps the same media element (no
+ * `values` while `enabled`, and with its `chroma` key's colour taken out when it has one. The box is always there, so turning grading on or off keeps the same media element (no
  * reload). `source` names the media (its URL): a new one gets a fresh canvas. A lost context gets a fresh canvas and
  * context too; only when one cannot be built does the plain element show.
  */
 export function GradedMedia({
   values,
   enabled = true,
+  chroma,
   source,
   id,
   style,
@@ -188,6 +192,7 @@ export function GradedMedia({
 }: {
   values: FrameValues
   enabled?: boolean
+  chroma?: Chroma
   source?: string
   /** The item, for tests. */
   id?: string
@@ -201,7 +206,10 @@ export function GradedMedia({
   // Bumped when a context is lost: a new canvas, a new context.
   const [gen, setGen] = useState(0)
   const [failed, setFailed] = useState(false)
-  const on = enabled && !failed
+  const on = (enabled || !!chroma) && !failed
+  const cut = useRef(chroma)
+  cut.current = chroma
+  const cutKey = chroma ? JSON.stringify(chroma) : ''
   // Off (most clips): no uniforms or key are worked out per frame.
   const u = on ? gradeUniforms(values) : null
   const latest = useRef(u)
@@ -222,7 +230,7 @@ export function GradedMedia({
     media.style.opacity = '0'
     let live = true
     const frame = () => {
-      if (live && latest.current) g.draw(media, latest.current, true)
+      if (live && latest.current) g.draw(media, latest.current, true, cut.current)
     }
     const v = media instanceof HTMLVideoElement ? media : null
     let frameCb = 0
@@ -254,6 +262,11 @@ export function GradedMedia({
     const cur = grader.current
     if (cur && latest.current) cur.g.draw(cur.media, latest.current, false)
   }, [key])
+  // Another key: the picture is cut out again.
+  useEffect(() => {
+    const cur = grader.current
+    if (cur && latest.current) cur.g.draw(cur.media, latest.current, true, cut.current)
+  }, [cutKey])
 
   return (
     <div ref={wrap} style={{ position: 'relative', width: '100%', height: '100%', ...style }}>

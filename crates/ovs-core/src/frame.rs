@@ -137,6 +137,13 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
         tokio::fs::write(&script, g.filter.as_bytes())
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;
+        // The pictures of the drawn masks, gone again once the frame is made.
+        let masks = g.masks.clone();
+        let _masks =
+            tokio::task::spawn_blocking(move || ovs_render::compose::shapes::write_all(&masks))
+                .await
+                .map_err(|e| ApiError::internal(e.to_string()))?
+                .map_err(|e| ApiError::internal(e.to_string()))?;
         let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
             .into_iter()
             .map(OsString::from)

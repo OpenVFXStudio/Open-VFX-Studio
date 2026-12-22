@@ -27,6 +27,11 @@ use ovs_project::{Blend, Keyed};
 /// and height scale 1, colour 0, effects off, no page effect). A keyed volume alone changes only the sound. Such a
 /// layer is built by today's code, unchanged, and pays nothing.
 pub fn is_legacy(l: &Layer) -> bool {
+    l.shapes.is_empty() && is_plain(l)
+}
+
+/// [`is_legacy`] whatever its drawn masks: an adjustment clip that is plain changes nothing.
+pub(crate) fn is_plain(l: &Layer) -> bool {
     let t = &l.transform;
     let keyed = [&t.x, &t.y, &t.scale, &t.rotation, &t.opacity]
         .iter()
@@ -396,7 +401,8 @@ pub fn commands(
 /// The filters after the source's fps/setpts/format and mask, up to the scale to the drawn size, with the values `v`
 /// of the layer's first frame in the chunk, and where to overlay the result. `frame` is the output size, `scene`
 /// leaves out colour and washes, and `moving` names the filters that take per-frame commands: crop boxes among them
-/// are named, and an animated scale evaluates per frame.
+/// are named, and an animated scale evaluates per frame. The number between them says how many of the filters come before
+/// a layer's drawn masks: those up to the fit box, which the masks are drawn on.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn layer_filters(
     l: &Layer,
@@ -407,7 +413,7 @@ pub(crate) fn layer_filters(
     kx: f64,
     scene: bool,
     moving: &HashSet<String>,
-) -> (Vec<String>, Placement) {
+) -> (Vec<String>, usize, Placement) {
     let t = &l.transform;
     let mut f: Vec<String> = vec![];
     if t.flip_x == Some(true) {
@@ -449,6 +455,7 @@ pub(crate) fn layer_filters(
     f.push(format!(
         "scale=w={fws}:h={fhs}:force_original_aspect_ratio=decrease,pad=w={fws}:h={fhs}:x=(ow-iw)/2:y=(oh-ih)/2:color=black@0,setsar=1"
     ));
+    let fitted = f.len();
     let p = place(v, frame, u.rotates, (fw, fh), kx, u.ss);
     if u.opacity {
         f.push(format!(
@@ -474,5 +481,5 @@ pub(crate) fn layer_filters(
         js_num(p.out_w),
         js_num(p.out_h)
     ));
-    (f, p)
+    (f, fitted, p)
 }

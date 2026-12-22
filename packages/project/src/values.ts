@@ -4,7 +4,7 @@
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
-import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect } from './schema.js'
+import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect, type Shape } from './schema.js'
 import { clipSpeedMap, keyTime } from './timemap.js'
 
 export type Wash = { color: string; amount: number }
@@ -99,6 +99,31 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' |
     if (e.effect === 'flash' && ch.wash && ch.wash.length > 0) out.washes.push({ color: e.settings.color ?? '#ffffff', amount: valueAt({ keys: ch.wash }, k) })
   }
   return out
+}
+
+/** A drawn mask at one frame. */
+export type ShapeAt = { id: string; kind: Shape['kind']; x: number; y: number; w: number; h: number; rotation: number; feather: number; invert: boolean; points?: Shape['points'] }
+
+/** The layer's drawn masks at timeline `frame`, their keys read as `layerValuesAt` reads the others. The Rust
+ *  `shapes_at`. */
+export function layerShapesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'shapes'>, frame: number): ShapeAt[] {
+  return layer.shapes ? shapesAt(layer.shapes, layerKeyTime(layer, frame)) : []
+}
+
+/** Drawn masks at key time `k`. */
+export function shapesAt(shapes: readonly Shape[], k: number): ShapeAt[] {
+  return shapes.map((s) => ({
+    id: s.id,
+    kind: s.kind,
+    x: valueAt(s.x, k),
+    y: valueAt(s.y, k),
+    w: Math.max(0, valueAt(s.w, k)),
+    h: Math.max(0, valueAt(s.h, k)),
+    rotation: valueAt(s.rotation ?? 0, k),
+    feather: Math.max(0, valueAt(s.feather ?? 0, k)),
+    invert: s.invert === true,
+    ...(s.points ? { points: s.points } : {}),
+  }))
 }
 
 /** A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
