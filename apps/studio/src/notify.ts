@@ -19,7 +19,7 @@ export function mutedLine(s: NotifyState, m: Messages, lang: string, now = new D
   const until = s.settings.mute?.until
   if (until == null) return m.notify.muted
   const d = new Date(until)
-  const day = d.toDateString() === now.toDateString() ? {} : { weekday: 'short' as const }
+  const day = d.toDateString() === now.toDateString() ? {} : { weekday: lang === 'ko' ? ('long' as const) : ('short' as const) }
   return m.notify.mutedUntil(d.toLocaleString(lang, { ...day, hour: 'numeric', minute: '2-digit' }))
 }
 

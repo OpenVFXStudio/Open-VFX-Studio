@@ -80,7 +80,7 @@
 }
 
 .notify-kinds .settings-hint {
-  margin-left: 24px;
+  margin-left: 28px;
 }
 .notify-sound {
   margin-top: 12px;
@@ -107,6 +107,7 @@
 .notify-muted {
   flex: 0 1 auto;
   min-width: 0;
+  margin-right: 6px;
   overflow: hidden;
   color: var(--ink-3);
   font-size: var(--fs-small);
