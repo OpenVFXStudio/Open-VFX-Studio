@@ -211,7 +211,7 @@ export const workJa: Pick<Messages, Part> = {
       get_style_sources: 'スタイルに使うプロジェクトの内容を集める',
     },
     subagent: 'サブエージェント',
-    earlierSteps: (n) => `以前のステップ ${n}件`,
+    earlierSteps: (n) => `以前のステップ${n}件`,
     subagentsWorking: (n) => `サブエージェント${n}件が作業中`,
     theAgentLower: 'エージェント',
     agent: 'エージェント',

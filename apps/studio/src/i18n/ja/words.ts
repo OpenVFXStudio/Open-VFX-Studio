@@ -90,7 +90,7 @@ export const wordsJa: typeof wordsEn = {
   shift: '時間をずらす…',
   shiftTitle: '字幕の時間をずらす',
   shiftBy: 'ずらす量 (秒)',
-  shiftHint: '遅らせる: 0.5  早める: -0.5',
+  shiftHint: '遅らせる: 0.5、早める: -0.5',
   shiftWhich: '対象の行',
   shiftScope: { chosen: '選択した行', later: 'この行以降すべて', all: '表示中の行すべて' },
   shiftGo: 'ずらす',
