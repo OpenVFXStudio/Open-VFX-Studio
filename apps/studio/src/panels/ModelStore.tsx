@@ -899,7 +899,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
                   {m.modelStore.verifiedOnly}
                 </label>
-                <Choice label={m.modelStore.sort} value={sort} options={SORTS.map((id) => ({ id, name: m.modelStore.sortBy[id] }))} held={false} onChange={setSort} />
+                <Choice<Sort> label={m.modelStore.sort} value={sort} options={SORTS.map((id) => ({ id, name: m.modelStore.sortBy[id] }))} held={false} onChange={setSort} />
               </div>
               {section.source !== 'hf' && <ListNote list={data?.list} />}
               {section.source === 'hf' && <HfExplainer connected={connected} onConnect={connectAgent} />}
