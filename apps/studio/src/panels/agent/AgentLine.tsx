@@ -77,7 +77,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
           {said}
         </span>
         <span data-testid="chat-billing" className="agent-line-pays">
-          {!lacksNow && pays(settings, m)}
+          {!lacksNow && !status.problem && pays(settings, m)}
         </span>
         <svg className="agent-line-more" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4 6l4 4 4-4" />
