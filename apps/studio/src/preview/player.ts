@@ -29,7 +29,7 @@ type Common = Look & {
   bounds: Bounds | null
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
-type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is off (\`audio: false\`): its video plays muted. */ silent?: boolean }
+type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
 /** The clip has a colour block that changes the picture or a flash that is on: the preview draws it through the grade
  *  shader (GradedMedia). */
 type Graded = { graded?: boolean }
@@ -266,18 +266,25 @@ export function onMadeMedia(listener: () => void): () => void {
   return () => madeListeners.delete(listener)
 }
 
-/** Item id → the clip it is a linked copy of, and whether its sound is off, per sequence object. */
-const links = new WeakMap<Sequence, Map<string, { linkedTo?: string; silent: boolean }>>()
-function clipInfo(seq: Sequence | undefined, itemId: string): { linkedTo?: string; silent: boolean } | undefined {
+/** Item id → the clip it is a linked copy of, per sequence object. */
+const links = new WeakMap<Sequence, Map<string, string>>()
+function linkedTo(seq: Sequence | undefined, itemId: string): string | undefined {
   if (!seq) return undefined
   let m = links.get(seq)
   if (!m) {
     m = new Map()
     for (const t of seq.tracks)
-      for (const i of t.items) if (i.type === 'clip' && (i.linkedTo || i.audio === false)) m.set(i.id, { linkedTo: i.linkedTo, silent: i.audio === false })
+      for (const i of t.items) if (i.type === 'clip' && i.linkedTo) m.set(i.id, i.linkedTo)
     links.set(seq, m)
   }
   return m.get(itemId)
+}
+
+/** Whether a video's sound is heard: the resolver puts its audio layer right above it (`z`), and leaves it out when the
+ *  clip's sound is off or its track, or one it is nested in, is silenced by a solo. */
+const heard = (all: Layer[], l: Layer): boolean => {
+  const next = all[l.z + 1]
+  return next?.kind === 'audio' && next.itemId === l.itemId
 }
 
 /** Clip id → the clip and the id of the sequence it is on, per sequence object. */
@@ -503,9 +510,10 @@ type FileSource = Extract<Layer['source'], { file: string }>
 
 /**
  * The player layer of an asset's resolved layer at `frame`, or null: an audio layer whose <video> carries its sound
- * (`videoItems`), a masked clip outside its mask's range. `src` has a project and a current sequence.
+ * (`videoItems`), a masked clip outside its mask's range. `src` has a project and a current sequence; `all` are the
+ * resolved layers `l` is one of.
  */
-function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, videoItems: ReadonlySet<string>): PlayerLayer | null {
+function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, all: Layer[], videoItems: ReadonlySet<string>): PlayerLayer | null {
   const project = src.project!
   const { sequences } = src
   const currentSequence = src.currentSequence!
@@ -552,9 +560,9 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, vi
   // Outside its mask's range a masked clip keeps nothing (as in the render).
   if (l.mask && s.assetKind !== 'image' && (sourceSec < l.mask.fromSec || sourceSec >= l.mask.toSec)) return null
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
-  const info = clipInfo(sequences.get(currentSequence), l.itemId)
-  if (info?.linkedTo) extra.linkedTo = info.linkedTo
-  if (info?.silent) extra.silent = true
+  const original = linkedTo(sequences.get(currentSequence), l.itemId)
+  if (original) extra.linkedTo = original
+  if (s.hasAudio && !heard(all, l)) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
   // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start
   // inside the clip), and the key time there (as `layerValuesAt` reads keys).
@@ -594,7 +602,7 @@ export function effectStandby(frame: number, src: LayerSource = useStudio.getSta
     const s = l.source
     if (!('file' in s) || l.kind !== 'video' || !l.pages || (l.start <= frame && frame < l.end)) continue
     const at = frame < l.start ? l.start : l.end - 1
-    const a = assetLayer(l, s, at, src, new Set())
+    const a = assetLayer(l, s, at, src, all, new Set())
     if (a) out.push({ l: a, gap: Math.abs(at - frame) })
   }
   return out
@@ -637,7 +645,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
   for (const l of active) {
     const s = l.source
     if ('file' in s) {
-      const a = assetLayer(l, s, frame, src, videoItems)
+      const a = assetLayer(l, s, frame, src, all, videoItems)
       if (a) out.push(a)
       continue
     }
