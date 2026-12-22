@@ -399,6 +399,7 @@ export const ko: Messages = {
     qualities: { standard: '보통', high: '높음 · 파일이 커요', small: '작은 파일' },
     saveTo: '저장 위치',
     choose: '선택…',
+    solo: (tracks: string[]) => (tracks.length ? `이 트랙만 듣기가 켜져 있어서, 영상에는 ${tracks.join(', ')} 소리만 들어가요.` : '이 트랙만 듣기가 켜진 트랙이 음소거라서, 영상에 소리가 없어요.'),
     render: '렌더',
     cancel: '취소',
   },

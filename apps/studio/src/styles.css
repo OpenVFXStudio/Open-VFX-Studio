@@ -3895,6 +3895,11 @@ button.primary:disabled {
 .dialog.render-dialog {
   width: min(540px, calc(100vw - 32px));
 }
+.render-dialog .render-solo {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
 .dialog.new-project h2 {
   /* With the body's 4 px and the first label's 8 px: 20 px to the first label. */
   margin: 0 0 8px;

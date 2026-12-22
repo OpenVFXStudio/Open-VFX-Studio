@@ -91,6 +91,16 @@ describe('markers on the ruler', () => {
     expect(sent[2]).toEqual([{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { at: 176 } }])
   })
 
+  it('with Snapping off a drag catches nothing', () => {
+    open([mark('a', 60)])
+    useStudio.setState({ snapping: false })
+    down(btn(/Marker/), 60)
+    move(176)
+    up(176)
+    useStudio.setState({ snapping: true })
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { at: 176 } }]])
+  })
+
   it('Escape gives the drag up', () => {
     open([mark('a', 60)])
     down(btn(/Marker/), 60)

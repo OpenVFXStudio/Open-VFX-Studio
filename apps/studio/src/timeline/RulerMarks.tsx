@@ -24,7 +24,7 @@ const SCROLL_PX = 24
 type Dragging = { id: string; at: number }
 type Drag = { id: string; pointer: number; x0: number; from: number; x: number; free: boolean; points: number[]; active: boolean; done(at: number): void; click?(): void }
 
-/** Drags along the ruler, one at a time: snapped (not with Alt), scrolling at the sides, given up with Escape. */
+/** Drags along the ruler, one at a time: snapped (not with Alt, nor with Snapping off), scrolling at the sides, given up with Escape. */
 function useRulerDrag(tv: TimelineView, box: React.RefObject<HTMLElement>) {
   const [now, setNow] = useState<Dragging | null>(null)
   const drag = useRef<Drag | null>(null)
@@ -34,7 +34,7 @@ function useRulerDrag(tv: TimelineView, box: React.RefObject<HTMLElement>) {
   const place = (d: Drag): number => {
     const { view } = latest.current
     const at = Math.max(0, Math.round(frameAt(view, d.x) - d.from))
-    const caught = d.free ? null : snap(d.points, [at], SNAP_PX * view.framesPerPx)
+    const caught = d.free || !useStudio.getState().snapping ? null : snap(d.points, [at], SNAP_PX * view.framesPerPx)
     return caught ? Math.round(caught.at) : at
   }
   const show = useCallback(() => {
@@ -254,7 +254,7 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
               aria-haspopup="dialog"
               aria-expanded={isOpen}
               title={name}
-              style={{ transform: `translateX(${Math.round(x)}px)`, ...(color ? { '--mark': color } : {}) } as React.CSSProperties}
+              style={{ transform: `translateX(${Math.round(x)}px)`, ...(color ? { '--mark-color': color } : {}) } as React.CSSProperties}
               onFocus={() => setCurrent(marker.id)}
               onPointerDown={(e) => {
                 const at = marker.at
@@ -392,7 +392,7 @@ function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }:
         {[{ id: null, hex: null }, ...TRACK_COLORS].map((c) => {
           const name = c.id ? tl.colors[c.id] : tl.markColorNone
           return (
-            <label key={c.id ?? 'none'} title={name} className={draft.color === c.hex ? 'mark-color on' : 'mark-color'} style={c.hex ? ({ '--mark': c.hex } as React.CSSProperties) : undefined}>
+            <label key={c.id ?? 'none'} title={name} className={draft.color === c.hex ? 'mark-color on' : 'mark-color'} style={c.hex ? ({ '--mark-color': c.hex } as React.CSSProperties) : undefined}>
               <input type="radio" name="mark-color" aria-label={name} checked={draft.color === c.hex} onChange={() => change({ color: c.hex })} />
             </label>
           )

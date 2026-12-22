@@ -410,6 +410,7 @@ export const en = {
     qualities: { standard: 'Standard', high: 'High · bigger file', small: 'Small file' },
     saveTo: 'Save to',
     choose: 'Choose…',
+    solo: (tracks: string[]) => (tracks.length ? `Solo is on: only the sound of ${tracks.join(', ')} will be in the video.` : 'Solo is on, and that track is muted: the video will have no sound.'),
     render: 'Render',
     cancel: 'Cancel',
   },
