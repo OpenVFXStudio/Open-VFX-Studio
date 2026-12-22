@@ -4433,7 +4433,7 @@
   },
   {
     "name": "list_models",
-    "description": "The generator models OVS can run on this PC (local, free), a line each: what it makes, whether it is installed, whether it fits this GPU, and whether notes from its makers' documents are saved (notes: \"yes\" or \"none yet\"). inspect_model({model}) gives everything about one. Detectors that make control maps (pose, depth) are listed apart under controlDetectors: use make_control_map for them, not generate. For something none of them makes (music, sound effects, voice, ...), make a model work with write_model, or use a file the user has.",
+    "description": "The generator models OVS can run on this PC (local, free), a line each: what it makes, whether it is installed, whether it fits this GPU, and whether notes from its makers' documents are saved (notes: \"yes\" or \"none yet\"). inspect_model({model}) gives everything about one. Detectors that make control maps (pose, depth) are listed apart under controlDetectors: use make_control_map for them, not generate. storage says which folder the model files are in and what is free there; with installed: true each line also has takesGb, once OVS has measured it. For something none of them makes (music, sound effects, voice, ...), make a model work with write_model, or use a file the user has.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5337,7 +5337,7 @@
   },
   {
     "name": "get_status",
-    "description": "What OVS is busy with and for how long: whether the user pressed Stop (then do not edit; wait for the user), which agents are editing, each job lane's running and queued jobs with seconds left (etaSec; guess: true when it comes from earlier jobs that did the same work: the same model or pipeline code, about the same size; where noEstimate stands instead, nothing was measured yet: say so, do not make up a time), running chains, and when the GPU is expected to be free (null: unknown), and which model parts are loaded in GPU memory and in RAM, and style (the style this project uses: {id, name, version}, or null; read it with list_styles before making anything). Read it before long work.",
+    "description": "What OVS is busy with and for how long: whether the user pressed Stop (then do not edit; wait for the user), which agents are editing, each job lane's running and queued jobs with seconds left (etaSec; guess: true when it comes from earlier jobs that did the same work: the same model or pipeline code, about the same size; where noEstimate stands instead, nothing was measured yet: say so, do not make up a time), running chains, and when the GPU is expected to be free (null: unknown), and which model parts are loaded in GPU memory and in RAM, and modelsFolder (only while no model can run or install: its state and what to do), and style (the style this project uses: {id, name, version}, or null; read it with list_styles before making anything). Read it before long work.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

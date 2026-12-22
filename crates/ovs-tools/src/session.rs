@@ -3266,7 +3266,14 @@ impl ToolSession {
             }
             "list_models" => {
                 let r = c.request("GET", "/api/models", None).await?;
-                Ok(text(crate::models::list(&r, a, CHOOSING)))
+                // What each takes, when asked for the ones that are here.
+                let sizes = if a.get("installed").and_then(Value::as_bool) == Some(true) {
+                    let s = c.request("GET", "/api/models/storage", None).await;
+                    s.unwrap_or_default()
+                } else {
+                    Value::Null
+                };
+                Ok(text(crate::models::list(&r, a, CHOOSING, &sizes)))
             }
             "find_models" => {
                 let mut q = Vec::new();
