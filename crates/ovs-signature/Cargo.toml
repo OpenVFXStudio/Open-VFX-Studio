@@ -1,0 +1,21 @@
+[package]
+name = "ovs-signature"
+version.workspace = true
+edition.workspace = true
+autotests = false
+license.workspace = true
+publish.workspace = true
+
+# The one crate that may call Windows directly, so it does not take the workspace's `unsafe_code = "forbid"`: here
+# unsafe is denied everywhere except the module `windows`, which allows it for itself. tests/one_unsafe_crate.rs keeps
+# it that way.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
