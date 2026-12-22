@@ -121,8 +121,9 @@ export function drawCaption(root: HTMLElement, text: string, look: Look, frame: 
   else fit(words)
 }
 
-/** Text that wraps is as wide as it may be, not as its longest line: the box is drawn around the lines. */
-function fit(words: HTMLElement): void {
+/** Text that wraps is as wide as it may be, not as its longest line: the box is drawn around the lines. `around`: the room
+ *  a line has beside its first and last word, in project pixels. */
+function fit(words: HTMLElement, around = 0): void {
   const range = words.ownerDocument.createRange()
   range.selectNodeContents(words)
   if (typeof range.getClientRects !== 'function') return // no layout (tests)
@@ -132,7 +133,7 @@ function fit(words: HTMLElement): void {
   const rects = [...range.getClientRects()].filter((r) => r.width > 0)
   if (rects.length === 0 || !(scale > 0)) return
   const longest = Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left))
-  words.style.width = `${Math.ceil(longest / scale) + 1}px`
+  words.style.width = `${Math.ceil(longest / scale + around) + 1}px`
 }
 
 /**

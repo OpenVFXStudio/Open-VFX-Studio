@@ -78,6 +78,56 @@ describe('a caption with a look', () => {
     expect(outlined.spans[4]!.style.color).toBe('rgb(255, 225, 74)')
   })
 
+  // Every word 100 wide, one after the other on one row: what jsdom has no layout for.
+  const placed = (words: string[], look: Parameters<typeof drawCaption>[2], at: number) => {
+    const root = new JSDOM('<!doctype html><body><div id="r"></div></body>').window.document.getElementById('r')!
+    const page = root.ownerDocument.defaultView!
+    page.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+      const x = 100 * [...this.parentElement!.querySelectorAll('span')].indexOf(this as HTMLSpanElement)
+      return [new page.DOMRect(x, 0, 100, 60)] as unknown as DOMRectList
+    }
+    drawCaption(root, words.join(''), { size: 100, outline: 0, ...look }, frame, { words, at })
+    const flow = root.querySelector('span')!.parentElement!
+    return { flow, box: flow.previousElementSibling as HTMLElement | null, margins: [...flow.querySelectorAll('span')].map((s) => parseFloat(s.style.marginLeft) || 0) }
+  }
+
+  it('the box stays off the next letter where words touch, and lies under every letter', () => {
+    const reach = (words: string[], at: number) => {
+      const { flow, box, margins } = placed(words, { spoken: 'box' }, at)
+      expect(Number(box!.style.zIndex)).toBeLessThan(Number(flow.style.zIndex))
+      // How far it goes to the side, and the room there is to the neighbour's letters.
+      return { out: 100 * at - parseFloat(box!.style.left), room: margins[at]! + (margins[at - 1] ?? margins[at + 1])! }
+    }
+    for (const at of [0, 1, 2]) {
+      const { out, room } = reach(['今日は', 'とても', 'いい'], at)
+      expect(out).toBeGreaterThan(0)
+      expect(out).toBeLessThan(room)
+    }
+    expect(reach(['오늘은', ' 정말', ' good'], 1)).toEqual({ out: 13, room: 0 })
+  })
+
+  it('the bigger word has room, the same whichever word is said, so the line does not move', () => {
+    for (const words of [['我们', '今天', '去'], ['One', ' bigger', ' word']])
+      for (const spoken of ['size', 'box'] as const) {
+        const states = [-1, 0, 1, 2].map((at) => placed(words, { spoken }, at).margins)
+        expect(new Set(states.map(String)).size).toBe(1)
+        // As much at both ends of a row as between: it stays in the middle.
+        expect(new Set(states[0]).size).toBe(1)
+        if (spoken === 'size') expect(states[0]![0]).toBeGreaterThan(0)
+      }
+    expect(placed(['我们', '今天'], { spoken: 'color' }, 0).margins).toEqual([0, 0])
+  })
+
+  it('a row ends between two words of Japanese or Chinese, never before a comma, and in Korean at spaces only', () => {
+    const ends = (words: string[]) => {
+      const { flow } = placed(words, { spoken: 'color' }, 0)
+      expect(flow.textContent).toBe(words.join(''))
+      return [...flow.querySelectorAll('wbr')].map((b) => b.nextElementSibling!.textContent)
+    }
+    expect(ends(['今日は', 'いい', '天気', '、', '海まで'])).toEqual(['いい', '天気'])
+    expect(ends(['바닷가', '까지', ' 걸어', ' good'])).toEqual([])
+  })
+
   it('without a look: the plain letters of older projects on their own lines, and wrapped when they are wider than the picture', () => {
     const root = new JSDOM('<!doctype html><body><div id="r"></div></body>').window.document.getElementById('r')!
     const wide = (px: number) => Object.defineProperty(root.ownerDocument.defaultView!.HTMLElement.prototype, 'offsetWidth', { value: px, configurable: true })
