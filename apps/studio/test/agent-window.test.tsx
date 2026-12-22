@@ -168,7 +168,7 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(screen.getByTestId('chat-state').textContent).toBe(chip)
     const card = screen.getByRole('region', { name: title })
     expect(screen.queryByTestId('chat-error')).toBeNull()
-    fireEvent.click(within(card).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(card).getByRole('button', { name: kind === 'tooOld' ? 'Update' : 'Install' }))
     expect(open).toHaveBeenCalledWith('https://example.test/install', '_blank', 'noopener,noreferrer')
   })
 

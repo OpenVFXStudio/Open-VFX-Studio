@@ -151,7 +151,10 @@ fn agents_at_work() {
     // One that left without ending its run is not at work.
     assert!(agent_pieces(None, Owner::External, &two, &[]).is_empty());
     // A run the agent in OVS forgot to end is not an outside agent's, though one of the same name is connected.
-    let own = [Editing { side: Some(ovs_project::RunSide::InApp), ..two[0].clone() }];
+    let own = [Editing {
+        side: Some(ovs_project::RunSide::InApp),
+        ..two[0].clone()
+    }];
     assert!(agent_pieces(None, Owner::None, &own, &on).is_empty());
     // The in-app agent's runs are its own, and one it forgot to end is nobody's.
     assert_eq!(

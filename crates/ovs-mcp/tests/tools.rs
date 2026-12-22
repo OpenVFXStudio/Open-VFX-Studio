@@ -1227,11 +1227,7 @@ async fn while_the_agent_in_ovs_works_outside_edits_are_refused_with_what_to_do(
     assert_eq!(st, 200, "{v}");
     let r = s.tool("begin_run", json!({ "description": "trim" })).await;
     assert!(r.is_error);
-    assert!(
-        r.text.contains("\"Hand over\""),
-        "{}",
-        r.text
-    );
+    assert!(r.text.contains("\"Hand over\""), "{}", r.text);
     assert!(
         !s.tool("get_timeline", json!({})).await.is_error,
         "reading still works"
