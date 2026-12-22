@@ -2,6 +2,7 @@
 //! lock-aware edit ops (`packages/project/src/ops.ts`), history and undo (`history.ts`), the project folder store
 //! (`store.ts`) and OTIO export (`otio.ts`).
 pub mod bins;
+pub mod caption_look;
 pub mod cut_range;
 pub mod cuts;
 pub mod effect_page;
@@ -21,6 +22,7 @@ pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
 pub use cuts::{CutAlign, CutSettings, Transition};
+pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,

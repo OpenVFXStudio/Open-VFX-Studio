@@ -74,3 +74,9 @@
 
 `add_marker(atSec, label, kind?, color?)` marks a beat or a chapter, `set_marker` changes the fields you give, `delete_marker`
 takes it away. They follow a ripple by themselves: do not move them after one.
+
+## The media library
+
+- `move_to_folder(assets[], folder?)`: folders of the media library, inside the project (nothing moves on the disk); a new name makes the folder, no `folder` takes the files out. `edit_folder(folder, name? | remove?)` renames or removes one. Put what you import or make for one part of a long video in a folder of its own.
+- `remove_media(assets[])`: takes files out of the project, never off the disk; refused when the video uses one. Only when the user asks.
+- `relink_media(asset, path, apply?, others?)`: a missing file's new place. Call it without `apply` first: it says how the file differs and which other missing ones it found with it. Tell the user when the length differs.

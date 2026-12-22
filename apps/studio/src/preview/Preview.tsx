@@ -13,6 +13,9 @@ import { usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { AdjustmentLayer } from './Adjustment'
+import { CaptionLayer } from '../words/CaptionLayer'
+import { useDraft, withDraft } from '../words/draft'
+import { TextOnPicture } from '../words/TextOnPicture'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { channelGain } from '@ovs/project/levels'
@@ -490,6 +493,8 @@ export function Preview() {
   const playhead = useStudio((s) => s.playhead)
   const sceneVersions = useStudio((s) => s.sceneVersions)
   const hasProject = !!project
+  // What is being typed into a text of the picture (words/).
+  const draft = useDraft((s) => s.on)
   const [mt, setMt] = useState<string | null>(null)
   const [rate, setRate] = useState(0)
   const [stageW, setStageW] = useState(0)
@@ -782,7 +787,8 @@ export function Preview() {
           {/* Every layer in an element of its own (Placed), so one can go into a transition and back. */}
           <CutStage groups={cuts.groups} stageW={stageW} stageH={(stageW * H) / W}>
           {mt &&
-            played.map(({ l, parked, key }) => {
+            played.map(({ l: kept, parked, key }) => {
+              const l = withDraft(kept, draft)
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
               const layer = () => { switch (l.type) {
                 case 'video':
@@ -795,8 +801,9 @@ export function Preview() {
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
+                  if (l.look) return <CaptionLayer id={l.itemId} text={l.text} look={l.look} z={l.z} W={W} H={H} stageW={stageW} at={l.values} />
                   return (
-                    <div className="caption-layer" data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
+                    <div className="caption-layer" data-caption={l.itemId} data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
                       {l.text}
                     </div>
                   )
@@ -810,7 +817,7 @@ export function Preview() {
           {mt &&
             scenes.map(({ l, hidden, key }) => (
               <Placed key={key} at={cuts.sideOf.get(l)}>
-                <SceneFrame layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+                <SceneFrame layer={withDraft(l, draft)} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
               </Placed>
             ))}
           {mt &&
@@ -829,6 +836,7 @@ export function Preview() {
           <Overlay />
           <FoundBox />
           {!editing && <BlurEditor />}
+          <TextOnPicture onOpen={() => setRate(0)} />
           <SubjectPicker />
           <ControlEditor />
         </div>

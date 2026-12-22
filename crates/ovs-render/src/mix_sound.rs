@@ -123,6 +123,7 @@ pub async fn measure_mix(
                 speed_files: HashMap::new(),
                 speed_sounds: sounds.clone(),
                 effect_files: HashMap::new(),
+                caption_files: Default::default(),
                 ducking: req.ducking.clone(),
                 lut_files: Default::default(),
                 untagged_hd: Default::default(),

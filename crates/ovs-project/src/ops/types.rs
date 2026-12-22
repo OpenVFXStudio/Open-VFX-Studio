@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::cuts::Transition;
+use crate::caption_look::CaptionLook;
 use crate::keys::Keyed;
 use crate::schema::{
     Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, Item, LookPin,
@@ -98,7 +99,7 @@ fn some_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 /// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`/`color`/`effects` and the speed fields, scene
-/// `transform`/`props`, caption `text`/`style`, blur `region`/`kind`/`strength`.
+/// `transform`/`props`, caption `text`/`style`/`look`, blur `region`/`kind`/`strength`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemPatch {
@@ -123,6 +124,13 @@ pub struct ItemPatch {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// Replaces a caption's or a caption track's look; `Some(None)` (JSON null) removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub look: Option<Option<CaptionLook>>,
     /// A blur item's rectangle, kind and strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<BlurRegion>,
@@ -235,6 +243,13 @@ pub struct TrackPatch {
         deserialize_with = "some_or_null"
     )]
     pub duck: Option<Option<crate::sound::Duck>>,
+    /// Replaces a caption's or a caption track's look; `Some(None)` (JSON null) removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub look: Option<Option<CaptionLook>>,
 }
 
 /// `setMarker` patch: at least one field; a null colour (`Some(None)`) removes it.

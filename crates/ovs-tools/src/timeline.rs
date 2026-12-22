@@ -11,6 +11,8 @@ use serde_json::{Map, Value, json};
 use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json_result};
 use crate::{ClientError, Core, CoreError};
 
+#[path = "captions.rs"]
+mod captions;
 /// Here and not in lib.rs: it plans as the tools below do.
 #[path = "words.rs"]
 mod words;

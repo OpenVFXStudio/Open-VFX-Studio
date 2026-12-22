@@ -15,6 +15,7 @@ import {
   type AdjustmentItem,
   type BlurItem,
   type BlurRegion,
+  type CaptionLook,
   type ClipItem,
   type Comment,
   type Item,
@@ -54,6 +55,8 @@ export type ItemPatch = Partial<{
   props: Record<string, unknown>
   text: string
   style: string
+  /** Replaces a caption's own look; null removes it. */
+  look: CaptionLook | null
   /** A clip's mask; null removes it. */
   mask: Mask | null
   /** A clip's source, set together with `in` and `out`. */
@@ -101,6 +104,8 @@ export type TrackPatch = Partial<{
   pan: number | null
   /** It steps back while other tracks speak: the whole of it, or null for not. */
   duck: Duck | null
+  /** Replaces a caption track's look; null removes it. */
+  look: CaptionLook | null
 }>
 
 /** `setMarker` patch: at least one field; a null colour removes it. */
@@ -454,6 +459,9 @@ function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch
         back[k] = t[k]
         next[k] = v
         break
+      case 'look':
+        need(t.kind === 'caption', `look cannot be set on a ${t.kind} track`)
+      // falls through
       case 'height':
       case 'color':
       case 'group':
@@ -952,7 +960,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const allowed: Record<Item['type'], readonly string[]> = {
         clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
         scene: ['transform', 'props', 'in', ...EDGE_FIELDS],
-        caption: ['text', 'style'],
+        caption: ['text', 'style', 'look'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
         adjustment: ['color', 'effects'],
@@ -983,7 +991,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           if (sound === undefined) delete next.sound
           else next.sound = sound
         } else if (k === 'beats' && (v === null || v === false)) delete next.beats
-        else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'look' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v

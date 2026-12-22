@@ -277,12 +277,50 @@ export const SceneItemSchema = z.object({
   ...edges,
 })
 
+/** A colour a person picked. */
+const lookColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
+
+/**
+ * How captions are drawn: on a caption track for all its lines, on a line for itself, the line's fields over the
+ * track's (`lookOf`). Lengths are project pixels. A caption with no look at all is drawn as it always was (the render's
+ * plain text); `{}` is a look with every field at its default (packages/scene/src/caption.ts holds the defaults and the
+ * one drawing the preview and the render share).
+ */
+export const CaptionLookSchema = z.object({
+  /** A font family of this computer. */
+  font: z.string().min(1).max(80).regex(/^[^"'\\;{}<>]*$/, 'a font is the name of a font family').optional(),
+  size: int.min(8).max(400).optional(),
+  weight: int.min(100).max(900).optional(),
+  color: lookColor.optional(),
+  /** The outline's width; 0 = none. */
+  outline: int.min(0).max(40).optional(),
+  outlineColor: lookColor.optional(),
+  /** The box behind the words, and how solid it is in percent; 0 = none. */
+  background: lookColor.optional(),
+  backgroundOpacity: int.min(0).max(100).optional(),
+  shadow: z.boolean().optional(),
+  place: z.enum(['top', 'middle', 'bottom']).optional(),
+  /** Moved from its place, right and down. */
+  dx: int.min(-8000).max(8000).optional(),
+  dy: int.min(-8000).max(8000).optional(),
+  /** The widest a line gets before it wraps, in percent of the picture. */
+  width: int.min(10).max(100).optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+})
+export type CaptionLook = z.infer<typeof CaptionLookSchema>
+
+/** The look a line is drawn with: its own over its track's; undefined when neither has one. */
+export function lookOf(track: { look?: CaptionLook | undefined }, item: { look?: CaptionLook | undefined }): CaptionLook | undefined {
+  return track.look || item.look ? { ...track.look, ...item.look } : undefined
+}
+
 export const CaptionItemSchema = z.object({
   ...itemBase,
   type: z.literal('caption'),
   duration: int.min(1),
   text: z.string(),
   style: z.string().default('default'),
+  look: CaptionLookSchema.optional(),
 })
 
 export const SequenceItemSchema = z
@@ -369,6 +407,8 @@ export const TrackSchema = z.object({
   pan: z.number().min(-1).max(1).optional(),
   /** It steps back while other tracks speak (sound.ts). Absent: it does not. */
   duck: DuckSchema.optional(),
+  /** A caption track's look, for all its lines. */
+  look: CaptionLookSchema.optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
@@ -526,11 +566,12 @@ function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
   if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
+  if (it.type === 'caption' && it.look !== undefined) return true
   // A curve with handles, wherever the item keeps its keys.
   return JSON.stringify(it).includes('"ease":"bezier"')
 }
 /** The same for a whole sequence. The Rust `pro_sequence`. */
-const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.items.some(proItem))
+const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.look !== undefined || t.items.some(proItem))
 
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
 export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {

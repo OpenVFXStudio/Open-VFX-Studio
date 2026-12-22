@@ -60,7 +60,7 @@ export function CaptionsPanel() {
     const s = sequenceNow()
     if (!s) return
     const id = newId('t')
-    void useStudio.getState().applyLocal(newTrackOps(s.id, s.tracks, { kind: 'caption', name: newTrackName(s.tracks, 'caption'), id }))
+    void useStudio.getState().applyLocal(newTrackOps(s.id, s.tracks, { kind: 'caption', name: newTrackName(s.tracks, 'caption'), id, patch: { look: {} } }))
     show(id)
   }
   const pickTrack = (e: MouseEvent<HTMLElement>) =>

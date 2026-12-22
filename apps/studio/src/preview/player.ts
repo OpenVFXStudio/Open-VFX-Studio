@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
 import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
-import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type CaptionLook, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed } from '@ovs/project/keys'
 import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
@@ -99,7 +99,7 @@ export type PlayerLayer =
    *  heard without it ('own': from this layer's file, 'video': from its <video>). */
   | (Common & AssetRef & Rated & Mixed & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: SpeedSound; meanwhile?: 'own' | 'video' })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
-  | (Common & { type: 'caption'; text: string; style: string })
+  | (Common & { type: 'caption'; text: string; style: string; look?: CaptionLook })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
   | (Common & { type: 'blur'; bounds: Bounds; effect: 'blur' | 'pixelate'; /** Project pixels. */ strength: number })
   /** An adjustment clip: `values` change everything beneath it (adjust.ts). */
@@ -764,7 +764,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
     } else if ('beneath' in s) {
       out.push({ ...base, type: 'adjustment', picture: null, bounds: null })
     } else {
-      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style })
+      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style, ...(s.look ? { look: s.look } : {}) })
     }
   }
   return withAdjustments(out, W, H)

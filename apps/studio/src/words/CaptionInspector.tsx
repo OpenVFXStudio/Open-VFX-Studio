@@ -1,0 +1,167 @@
+// The inspector's part for captions: the words of the line chosen and how they look, set for the whole track or only for
+// the lines chosen. It takes no props and shows nothing when no caption is chosen.
+import { useEffect, useRef, useState } from 'react'
+import { CaptionLookSchema, lookOf, type CaptionLook } from '@ovs/project'
+import { drawCaption, shownLook, type ShownLook } from '@ovs/scene/caption'
+import { useT } from '../i18n'
+import { ColourField } from '../panels/ColourField'
+import { agentBusy, useStudio } from '../store'
+import { edit, lineNow } from './edit'
+import { Choice, FontRow, NumberRow, Row } from './rows'
+import { setText } from './lines'
+import { chosenCaptions, lookPlan, PRESETS, presetLook, withPreset, type PresetId } from './look'
+import '../styles/words.css'
+
+type Num = 'size' | 'weight' | 'outline' | 'backgroundOpacity' | 'dx' | 'dy' | 'width'
+type Scope = 'track' | 'lines'
+/** Kept while the window is open: someone styling line after line stays on "This line". */
+let lastScope: Scope = 'track'
+
+/** Whether a caption is what is chosen: when the inspector shows this part. */
+export const captionChosen = (s: ReturnType<typeof useStudio.getState>): boolean => {
+  const seq = s.currentSequence ? s.sequences.get(s.currentSequence) : undefined
+  return !!seq && chosenCaptions(seq, s.selection.slice(0, 1)).length > 0
+}
+
+export function CaptionInspector() {
+  const w = useT().words
+  const project = useStudio((s) => s.project)
+  const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
+  const selection = useStudio((s) => s.selection)
+  const busy = useStudio(agentBusy)
+  const [scope, setScope] = useState<Scope>(lastScope)
+  const chosen = seq ? chosenCaptions(seq, selection) : []
+  const one = chosen[0]
+  if (!project || !one) return null
+  const frame = { width: project.width, height: project.height }
+  const held = busy || chosen.some((c) => c.track.locked)
+  const l = w.look
+  const look = scope === 'track' ? (one.track.look ?? {}) : (lookOf(one.track, one.item) ?? {})
+  const shown = shownLook(look, frame)
+  const own = chosen.some((c) => c.item.look)
+
+  const change = (next: (now: CaptionLook) => CaptionLook | null, where = scope) =>
+    edit((s) => lookPlan(s, chosenCaptions(s, useStudio.getState().selection), where, next), 'captionLook')
+  const set = (patch: CaptionLook) => void change((now) => ({ ...now, ...patch }))
+  const number = (key: Num, min: number, max: number, unit?: string) => (
+    <NumberRow key={key} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
+  )
+  const choice = <K extends 'place' | 'align'>(key: K, options: readonly ShownLook[K][]) => (
+    <Row label={l[key]}>
+      <Choice label={l[key]} value={shown[key]} options={options.map((o) => ({ id: o, name: (l[`${key}s`] as Record<string, string>)[o]! }))} held={held} onChange={(o) => set({ [key]: o })} />
+    </Row>
+  )
+  return (
+    <div className="props-panel words-look">
+      {chosen.length === 1 && <Words key={one.item.id} id={one.item.id} text={one.item.text} held={held} />}
+      <section aria-label={l.title}>
+        <Choice
+          label={l.appliesTo}
+          value={scope}
+          options={[{ id: 'track', name: l.track }, { id: 'lines', name: l.lines(chosen.length) }]}
+          held={false}
+          onChange={(v) => setScope((lastScope = v))}
+        />
+        {held && !busy && <p className="words-note">{l.locked}</p>}
+        <div className="words-presets">
+          {PRESETS.map((p) => (
+            <Preset key={p.id} id={p.id} name={l.presets[p.id]} held={held} onPick={() => void change((now) => withPreset(now, p.id, frame))} />
+          ))}
+        </div>
+      </section>
+      <section aria-label={l.words}>
+        <h3>{l.words}</h3>
+        <FontRow label={l.font} value={shown.font} held={held} onChange={(font) => set({ font })} />
+        {number('size', 8, 400, 'px')}
+        {number('weight', 100, 900)}
+        <Row label={l.color}>
+          <ColourField label={l.color} value={shown.color} disabled={held} onCommit={(color) => set({ color })} />
+        </Row>
+        {number('outline', 0, 40, 'px')}
+        <Row label={l.outlineColor}>
+          <ColourField label={l.outlineColor} value={shown.outlineColor} disabled={held || shown.outline === 0} onCommit={(outlineColor) => set({ outlineColor })} />
+        </Row>
+        <Row label={l.shadow}>
+          <input type="checkbox" aria-label={l.shadow} checked={shown.shadow} disabled={held} onChange={(e) => set({ shadow: e.target.checked })} />
+        </Row>
+      </section>
+      <section aria-label={l.box}>
+        <h3>{l.box}</h3>
+        <Row label={l.background}>
+          <input
+            type="checkbox"
+            aria-label={l.background}
+            checked={shown.background !== '' && shown.backgroundOpacity > 0}
+            disabled={held}
+            onChange={(e) => set(e.target.checked ? { background: shown.background || '#000000', backgroundOpacity: shown.backgroundOpacity || 70 } : { backgroundOpacity: 0 })}
+          />
+        </Row>
+        {shown.background !== '' && shown.backgroundOpacity > 0 && (
+          <>
+            <Row label={l.boxColor}>
+              <ColourField label={l.boxColor} value={shown.background} disabled={held} onCommit={(background) => set({ background })} />
+            </Row>
+            {number('backgroundOpacity', 0, 100, '%')}
+          </>
+        )}
+      </section>
+      <section aria-label={l.position}>
+        <h3>{l.position}</h3>
+        {choice('place', ['top', 'middle', 'bottom'])}
+        {choice('align', ['left', 'center', 'right'])}
+        {number('dx', -frame.width, frame.width, 'px')}
+        {number('dy', -frame.height, frame.height, 'px')}
+        {number('width', 10, 100, '%')}
+      </section>
+      {scope === 'lines' && own && one.track.look !== undefined && (
+        <button type="button" disabled={held} onClick={() => void change(() => null, 'lines')}>
+          {l.asTrack}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The words of the line, kept when the focus leaves them; Escape puts back what was there. */
+function Words({ id, text, held }: { id: string; text: string; held: boolean }) {
+  const w = useT().words
+  const [draft, setDraft] = useState<string | null>(null)
+  const save = () => {
+    if (draft !== null && draft !== text)
+      edit((s) => {
+        const l = lineNow(s, id)
+        return l ? setText(s, l, draft) : null
+      })
+    setDraft(null)
+  }
+  return (
+    <textarea
+      className="words-look-text"
+      aria-label={w.text}
+      rows={2}
+      value={draft ?? text}
+      disabled={held}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || draft === null) return
+        e.stopPropagation()
+        setDraft(null)
+      }}
+    />
+  )
+}
+
+/** The look's name, drawn in it. */
+function Preset({ id, name, held, onPick }: { id: PresetId; name: string; held: boolean; onPick(): void }) {
+  const band = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    // As on a small picture of its own, in its middle.
+    if (band.current) drawCaption(band.current, name, { ...presetLook(id, { width: 420, height: 420 }), place: 'middle', width: 100 }, { width: 96, height: 44 })
+  }, [id, name])
+  return (
+    <button type="button" className="words-preset" aria-label={name} title={name} disabled={held} onClick={onPick}>
+      <span ref={band} />
+    </button>
+  )
+}

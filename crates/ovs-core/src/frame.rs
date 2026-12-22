@@ -122,6 +122,20 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         use ovs_render::compose::grade::{lut_files, luts_of};
         lut_files(luts_of(&layers), &o.project_dir).await?
     };
+    let caption_files = ovs_render::draw_captions(
+        &layers,
+        &o.project_dir,
+        ovs_render::CaptionSizes {
+            width: project.width as u32,
+            height: project.height as u32,
+            out_width: width as u32,
+            out_height: height as u32,
+        },
+        &o.scene_runtime,
+        &cancel,
+    )
+    .await?;
+
     let g = build_graph(
         &layers,
         &GraphOptions {
@@ -143,6 +157,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             untagged_hd: ovs_render::compose::matrix::untagged_hd(&layers).await,
             ducking: Default::default(),
             lut_files,
+            caption_files,
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;

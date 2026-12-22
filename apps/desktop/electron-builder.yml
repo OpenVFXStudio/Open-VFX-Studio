@@ -37,6 +37,9 @@ extraResources:
     to: effect-runtime.js
   - from: ../../packages/scene/dist/effect-host.js
     to: effect-host.js
+  # The render's caption page (captions with a look). The core finds it next to scene-runtime.js.
+  - from: ../../packages/scene/dist/caption-runtime.js
+    to: caption-runtime.js
   # The checked scene libraries (three, lottie-web, d3, animejs, motion), with their licence notices.
   - from: ../../packages/scene/dist/scene-libs
     to: scene-libs

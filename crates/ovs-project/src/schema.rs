@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::cuts::Transition;
+use crate::caption_look::CaptionLook;
 use crate::error::SchemaError;
 use crate::grade::{CURVE_POINTS_MAX, CurvePoint, WHEEL_KEYS, is_lut_path};
 use crate::ids::{ID_MESSAGE, new_id, validate_id};
@@ -1018,7 +1019,7 @@ pub(crate) fn is_hex_color(c: &str) -> bool {
 }
 
 /// `z.number().int().optional()`.
-fn present_int<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+pub(crate) fn present_int<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
     num::de_int(d).map(Some)
 }
 
@@ -1039,6 +1040,13 @@ pub struct CaptionItem {
     pub text: String,
     #[serde(default = "default_style")]
     pub style: String,
+    /// Its own look, over its track's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub look: Option<CaptionLook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1373,7 +1381,12 @@ impl Schema for Item {
                 is.min(s.duration, 1, &join(path, "duration"));
                 s.transform.check(is, &join(path, "transform"));
             }
-            Item::Caption(c) => is.min(c.duration, 1, &join(path, "duration")),
+            Item::Caption(c) => {
+                is.min(c.duration, 1, &join(path, "duration"));
+                if let Some(l) = &c.look {
+                    l.check(is, &join(path, "look"));
+                }
+            }
             Item::Sequence(s) => is.check(
                 s.out > s.r#in,
                 &join(path, "out"),
@@ -1512,6 +1525,13 @@ pub struct Track {
         deserialize_with = "present"
     )]
     pub duck: Option<crate::sound::Duck>,
+    /// A caption track's look, for all its lines.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub look: Option<CaptionLook>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
 }
@@ -1536,6 +1556,7 @@ impl Track {
             volume_db: self.volume_db,
             pan: self.pan,
             duck: self.duck.clone(),
+            look: self.look.clone(),
             items,
         }
     }
@@ -1590,6 +1611,9 @@ impl Schema for Track {
                     is.id(id, &join(&path, &format!("under.{i}")));
                 }
             }
+        }
+        if let Some(l) = &self.look {
+            l.check(is, &join(path, "look"));
         }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
@@ -2038,13 +2062,17 @@ fn pro_item(it: &Item) -> bool {
         || it.transition().is_some()
         || it.fades() != (None, None)
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(Color::has_grade))
+        || matches!(it, Item::Caption(c) if c.look.is_some())
         // A curve with handles, wherever the item keeps its keys.
         || serde_json::to_string(it).is_ok_and(|s| s.contains(r#""ease":"bezier""#))
 }
 
 /// The same for a whole sequence. The TS `proSequence`.
 fn pro_sequence(s: &Sequence) -> bool {
-    s.uses_sound() || s.tracks.iter().flat_map(|t| &t.items).any(pro_item)
+    s.uses_sound()
+        || s.tracks
+            .iter()
+            .any(|t| t.look.is_some() || t.items.iter().any(pro_item))
 }
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
@@ -2109,6 +2137,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items: vec![],
     };
     let sequence = Sequence {

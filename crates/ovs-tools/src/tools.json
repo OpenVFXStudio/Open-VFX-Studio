@@ -421,13 +421,19 @@
   },
   {
     "name": "add_scene",
-    "description": "Adds a scene (a TSX file under scenes/, see write_scene) to a video track. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Adds a scene to a video track: src, a scene of the project (see write_scene), or example, one of OVS's own (get_scene_example), which is copied into the project first. For plain titles and texts use a text template (text-*.html: text, headline, name and role, chapter, hook, place and time, quote) with example and props; the user then edits its fields in the studio. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
         "src": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "A scene file of the project, e.g. scenes/intro.html"
+        },
+        "example": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Instead of src: an example's name, e.g. text-headline.html; props go over its own"
         },
         "track": {
           "type": "string",
@@ -462,7 +468,6 @@
         }
       },
       "required": [
-        "src",
         "track",
         "startSec",
         "durationSec"
@@ -501,7 +506,7 @@
   },
   {
     "name": "get_scene_example",
-    "description": "OVS's example scenes, each tested to render: titles, lower thirds, end cards, kinetic text, captions, counters, charts (d3), logo draw-on, 3D (three.js), Lottie, transitions, a folder scene and React scenes. Without name: the list (name, kind html|react|folder, title, what it shows, durationSec, props). With name: its source (files). Start from the closest one: write_scene its files (a folder's files under scenes/<name>/), change it, add_scene, then get_frame.",
+    "description": "OVS's example scenes, each tested to render: text templates (text-*.html, whose fields say each prop: use them as they are with add_scene's example), titles, lower thirds, end cards, kinetic text, captions, counters, charts (d3), logo draw-on, 3D (three.js), Lottie, transitions, a folder scene and React scenes. Without name: the list (name, kind html|react|folder, title, what it shows, durationSec, props). With name: its source (files). Start from the closest one: write_scene its files (a folder's files under scenes/<name>/), change it, add_scene, then get_frame.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -576,6 +581,246 @@
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_captions",
+    "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A caption line there is (get_timeline)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "startSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "endSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "look": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "font": {
+                        "type": "string",
+                        "description": "A font family of this computer (default Malgun Gothic)"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 400,
+                        "description": "Project pixels (default: 5.2 % of the shorter side)"
+                      },
+                      "weight": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 900
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "outline": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 40,
+                        "description": "Pixels; 0 = none"
+                      },
+                      "outlineColor": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "background": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$",
+                        "description": "A box behind the words"
+                      },
+                      "backgroundOpacity": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Percent; 0 = no box"
+                      },
+                      "shadow": {
+                        "type": "boolean"
+                      },
+                      "place": {
+                        "type": "string",
+                        "enum": [
+                          "top",
+                          "middle",
+                          "bottom"
+                        ]
+                      },
+                      "dx": {
+                        "type": "integer",
+                        "minimum": -8000,
+                        "maximum": 8000,
+                        "description": "Pixels to the right of its place"
+                      },
+                      "dy": {
+                        "type": "integer",
+                        "minimum": -8000,
+                        "maximum": 8000,
+                        "description": "Pixels down from its place"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 100,
+                        "description": "Percent of the picture a line may take before it wraps"
+                      },
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "This line only"
+              },
+              "delete": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "look": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "font": {
+                  "type": "string",
+                  "description": "A font family of this computer (default Malgun Gothic)"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 8,
+                  "maximum": 400,
+                  "description": "Project pixels (default: 5.2 % of the shorter side)"
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 900
+                },
+                "color": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                "outline": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 40,
+                  "description": "Pixels; 0 = none"
+                },
+                "outlineColor": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                "background": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$",
+                  "description": "A box behind the words"
+                },
+                "backgroundOpacity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Percent; 0 = no box"
+                },
+                "shadow": {
+                  "type": "boolean"
+                },
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "top",
+                    "middle",
+                    "bottom"
+                  ]
+                },
+                "dx": {
+                  "type": "integer",
+                  "minimum": -8000,
+                  "maximum": 8000,
+                  "description": "Pixels to the right of its place"
+                },
+                "dy": {
+                  "type": "integer",
+                  "minimum": -8000,
+                  "maximum": 8000,
+                  "description": "Pixels down from its place"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100,
+                  "description": "Percent of the picture a line may take before it wraps"
+                },
+                "align": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "center",
+                    "right"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Every line of the track"
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Caption track tag (C1), name or id: where new lines and look go"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "additionalProperties": false
     },
     "execution": {
       "taskSupport": "forbidden"

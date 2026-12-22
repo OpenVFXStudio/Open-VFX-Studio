@@ -28,6 +28,7 @@ fn opts() -> GraphOptions {
         untagged_hd: Default::default(),
         ducking: Default::default(),
         lut_files: Default::default(),
+        caption_files: Default::default(),
     }
 }
 
@@ -192,6 +193,7 @@ fn escapes_caption_text_and_the_font_path() {
         LayerSource::Text {
             text: "a:b 'c'".into(),
             style: "default".into(),
+            look: None,
         },
     );
     let mut o = opts();

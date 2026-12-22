@@ -452,6 +452,15 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "volumeDb" => back.volume_db = Some(track.volume_db),
             "pan" => back.pan = Some(track.pan),
             "duck" => back.duck = Some(track.duck.clone()),
+            "look" => {
+                need!(
+                    track.kind == TrackKind::Caption,
+                    None,
+                    "look cannot be set on a {} track",
+                    track.kind.as_str()
+                );
+                back.look = Some(track.look.clone());
+            }
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
         let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
@@ -460,7 +469,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
         let absent = match k.as_str() {
             "locked" | "solo" => v == &Value::Bool(false),
             "ripple" => v == &Value::Bool(true),
-            "height" | "color" | "group" | "duck" => v.is_null(),
+            "height" | "color" | "group" | "duck" | "look" => v.is_null(),
             "volumeDb" | "pan" => v.is_null() || v.as_f64() == Some(0.0),
             _ => false,
         };
@@ -1180,6 +1189,7 @@ impl Ctx<'_> {
             volume_db: t.volume_db.map(Some),
             pan: t.pan.map(Some),
             duck: t.duck.clone().map(Some),
+            look: t.look.clone().map(Some),
             ..Default::default()
         };
         let inv = Op::AddTrack {
@@ -1662,7 +1672,7 @@ impl Ctx<'_> {
                 "fadeIn",
                 "fadeOut",
             ],
-            Item::Caption(_) => &["text", "style"],
+            Item::Caption(_) => &["text", "style", "look"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
             Item::Adjustment(_) => &["color", "effects"],
@@ -1743,6 +1753,7 @@ impl Ctx<'_> {
                 next.remove("beats");
             } else if v.is_null()
                 && (k == "mask"
+                    || k == "look"
                     || k == "linkedTo"
                     || k == "link"
                     || EDGE_FIELDS.contains(&k.as_str())

@@ -13,6 +13,7 @@ use super::matrix;
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::transition;
 use super::values::{FrameValues, values_at};
+use crate::captions::{CaptionFile, caption_key};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
 use crate::speed_media::frame_pts;
@@ -88,6 +89,10 @@ pub struct GraphOptions {
     /// ([`super::grade::lut_files`]).
     #[serde(default)]
     pub lut_files: HashMap<String, String>,
+    /// The captions with a look, drawn, by [`caption_key`] (`crate::captions`). A caption without a look is written
+    /// here as text, as it always was.
+    #[serde(default)]
+    pub caption_files: HashMap<String, CaptionFile>,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
@@ -160,6 +165,8 @@ pub enum GraphError {
     MissingEffectFile { item: String },
     #[error("no LUT file for {item} ({lut})")]
     MissingLut { item: String, lut: String },
+    #[error("no drawn caption for {item}")]
+    MissingCaptionFile { item: String },
 }
 
 /// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
@@ -847,9 +854,29 @@ pub fn build_graph_on(
             if !want_v {
                 continue;
             }
-            let LayerSource::Text { text, .. } = &l.source else {
+            let LayerSource::Text { text, look, .. } = &l.source else {
                 continue;
             };
+            if let Some(look) = look {
+                let drawn = o.caption_files.get(&caption_key(text, look));
+                let drawn = drawn.ok_or_else(|| GraphError::MissingCaptionFile {
+                    item: l.item_id.clone(),
+                })?;
+                // Nothing but spaces: nothing to see.
+                let Some(file) = &drawn.file else { continue };
+                let idx = inputs.len();
+                inputs.push(vec!["-i".into(), file.clone()]);
+                // One picture, held for as long as the caption shows.
+                parts.push(format!("[{idx}:v]format=rgba[l{idx}]"));
+                parts.push(format!(
+                    "[v{vi}][l{idx}]overlay=x={}:y={}:eof_action=repeat:{enable}[v{}]",
+                    drawn.x,
+                    drawn.y,
+                    vi + 1
+                ));
+                vi += 1;
+                continue;
+            }
             let k = h / o.project_height.unwrap_or(h);
             parts.push(format!(
                 "[v{vi}]drawtext=fontfile={font}:text={}:expansion=none:fontsize={}:fontcolor=white:borderw={}:bordercolor=black:x='(w-text_w)/2':y='h-h*0.12-text_h':{enable}[v{}]",

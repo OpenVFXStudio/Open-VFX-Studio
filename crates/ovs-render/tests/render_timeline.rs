@@ -222,6 +222,7 @@ fn build(o: BuildOpts) -> Built {
         duration: 60,
         text: "안녕 (1)".into(),
         style: "default".into(),
+        look: None,
     }));
     let seq_id = sequence.id.clone();
     Built {
@@ -726,6 +727,7 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items: vec![Item::Scene(SceneItem {
             id: "s1".into(),
             start: 0,
@@ -797,6 +799,7 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     });
     scene
@@ -1231,6 +1234,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             duration: 45,
             text: text.into(),
             style: "default".into(),
+            look: None,
         }));
     }
     let seq_id = sequence.id.clone();
@@ -1259,6 +1263,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -1514,6 +1519,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             volume_db: None,
             pan: None,
             duck: None,
+            look: None,
             items: vec![top],
         },
     );
@@ -1543,6 +1549,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -1653,6 +1660,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             volume_db: None,
             pan: None,
             duck: None,
+            look: None,
             items: vec![Item::Blur(ovs_project::BlurItem {
                 id: "b".into(),
                 start: 15,
@@ -1695,6 +1703,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -1821,6 +1830,7 @@ fn video_track(id: &str, items: Vec<Item>) -> Track {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     }
 }
@@ -1854,6 +1864,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -2469,6 +2480,7 @@ pub(crate) fn audio_track(id: &str, items: Vec<Item>) -> Track {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     }
 }
@@ -2532,6 +2544,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -4291,6 +4304,7 @@ async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
             let g = build_graph(
                 &layers,
                 &GraphOptions {
+                    caption_files: Default::default(),
                     fps: f64::from(fps),
                     width: 320.0,
                     height: 180.0,
@@ -4432,6 +4446,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             duration,
             text: "가".into(),
             style: "default".into(),
+            look: None,
         })
     };
     let mut captions = video_track("cap", vec![caption("k1", 30, 60), caption("k2", 100, 20)]);

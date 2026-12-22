@@ -12,12 +12,15 @@ export function addLinePlan(seq: Sequence, track: string | null, frame: number, 
   if (!to) {
     const id = newId('t')
     const name = newTrackName(seq.tracks, 'caption')
-    ops.push(...newTrackOps(seq.id, seq.tracks, { kind: 'caption', name, id }))
-    to = { id, kind: 'caption', name, muted: false, items: [] }
+    ops.push(...newTrackOps(seq.id, seq.tracks, { kind: 'caption', name, id, patch: { look: {} } }))
+    to = { id, kind: 'caption', name, muted: false, look: {}, items: [] }
   }
   if (to.locked) return { locked: to.id }
   const place = placeFor(to, frame, fps)
   if (!place) return 'full'
+  // The first line of a track has a look, so it is drawn alike in the preview and the render; lines from before looks
+  // were there keep the plain text they always had.
+  if (!to.items.length && !to.look) ops.push({ op: 'setTrack', sequence: seq.id, track: to.id, patch: { look: {} } })
   const item: Omit<CaptionItem, 'version'> = { id: newId('i'), type: 'caption', ...place, text: '', style: 'default' }
   ops.push({ op: 'addItem', sequence: seq.id, track: to.id, item })
   return { ops, id: item.id, start: place.start }

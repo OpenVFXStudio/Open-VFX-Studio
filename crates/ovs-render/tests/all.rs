@@ -5,6 +5,7 @@
 mod common;
 
 mod adjust_parity;
+mod captions;
 mod color_parity;
 mod combos;
 mod conformance_graph;

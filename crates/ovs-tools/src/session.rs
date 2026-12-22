@@ -1595,6 +1595,8 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
             .and_then(|()| strict_keys(schema, args, &[])),
         "set_master" | "set_sound" | "set_ducking" | "mark_beats" | "measure_loudness"
         | "set_loudness" => strict_keys(schema, args, &[]),
+        "set_captions" => crate::schema::strict_items(schema, args, "lines")
+            .and_then(|()| strict_keys(schema, args, &[])),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -2762,17 +2764,41 @@ impl ToolSession {
                 self.apply_with(c, a, vec![op], track.extra()).await
             }
             "add_scene" => {
+                let (src, card) = match arg_str(a, "example") {
+                    Some(name) => {
+                        let n = percent_encoding::utf8_percent_encode(
+                            &name,
+                            percent_encoding::NON_ALPHANUMERIC,
+                        );
+                        let path = format!("/api/scene-examples/{n}/use");
+                        match c.request("POST", &path, Some(&json!({}))).await {
+                            Ok(v) => (v["src"].as_str().unwrap_or_default().to_string(), v),
+                            Err(ClientError::Core(e)) if e.status == 404 => {
+                                return Ok(fail(e.message));
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    None => match arg_str(a, "src") {
+                        Some(s) => (scene_path(&s), Value::Null),
+                        None => return Ok(fail("Invalid: give src or example.".to_string())),
+                    },
+                };
                 let p = self.project(c).await?;
                 let fps = fps_of(&p);
                 let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
                 let duration = frames(arg_num(a, "durationSec").unwrap_or(0.0), fps).max(1);
-                let props = a.get("props").cloned().unwrap_or_else(|| json!({}));
+                // An example starts from its own props; those given go over them.
+                let mut props = card["props"].as_object().cloned().unwrap_or_default();
+                if let Some(given) = a.get("props").and_then(Value::as_object) {
+                    props.extend(given.clone());
+                }
                 let track = match self.track_of(c, &seq_or(&p), &arg(a, "track")).await? {
                     Ok(t) => t,
                     Err(e) => return Ok(e),
                 };
                 let mut op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track.id, "item": {
-                    "type": "scene", "start": start, "src": scene_path(&arg_str(a, "src").unwrap_or_default()), "duration": duration, "props": props,
+                    "type": "scene", "start": start, "src": src, "duration": duration, "props": props,
                     "transform": transform(),
                 }});
                 // Where in the scene the item starts (absent: its beginning).
@@ -3001,6 +3027,7 @@ impl ToolSession {
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,
             "cut_range" => self.cut_range(c, a).await,
+            "set_captions" => self.set_captions(c, a).await,
             "close_gap" => self.close_gap(c, a).await,
             "insert_gap" => self.insert_gap(c, a).await,
             "move_items" => self.move_items(c, a).await,

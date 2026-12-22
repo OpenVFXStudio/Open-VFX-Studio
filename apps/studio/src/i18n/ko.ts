@@ -405,7 +405,7 @@ export const ko: Messages = {
 
   words: wordsKo,
 
-  tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
+  tabs: { media: '미디어', generate: '생성', captions: '텍스트', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
   actions: {
     label: { new: '새 프로젝트', open: '프로젝트 열기', import: '미디어 가져오기', render: '영상 렌더' },
@@ -1583,6 +1583,7 @@ export const ko: Messages = {
       add_scene: '장면 넣기',
       write_scene: '장면 만들기',
       add_caption: '자막 넣기',
+      set_captions: '자막 바꾸기',
       move_item: '클립 이동',
       trim_item: '클립 길이 조정',
       split_item: '클립 자르기',
@@ -1600,6 +1601,8 @@ export const ko: Messages = {
       set_volume: '볼륨 변경',
       level_audio: '소리 크기 맞추기',
       set_master: '전체 볼륨 변경',
+      set_loudness: '내보낼 소리 크기 정하기',
+      measure_loudness: '영상 소리 크기 재기',
       set_sound: '클립 소리 변경',
       set_ducking: '말할 때 음악 줄이기',
       mark_beats: '음악 박자 표시',

@@ -142,6 +142,7 @@ fn track(id: &str, items: Vec<Item>) -> Track {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     }
 }

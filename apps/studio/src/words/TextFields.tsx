@@ -1,0 +1,126 @@
+// The inspector's part for a scene with fields: its words, colours, font, size, place and timing as controls. It takes no
+// props and shows nothing for a scene without any.
+import { useEffect, useState } from 'react'
+import { useT } from '../i18n'
+import { ColourField } from '../panels/ColourField'
+import { agentBusy, useStudio } from '../store'
+import { setDraft } from './draft'
+import { named, PLACES, type Field } from './fields'
+import { Choice, FontRow, NumberRow, Row } from './rows'
+import { sceneIn, setSceneProps, useSceneCard } from './sceneText'
+import '../styles/words.css'
+
+export { forgetHeaders } from './sceneText'
+
+const chosenScene = (s: ReturnType<typeof useStudio.getState>) => sceneIn(s.currentSequence ? s.sequences.get(s.currentSequence) : undefined, s.selection[0])
+/** Whether a scene is what is chosen: when the inspector shows this part. */
+export const sceneChosen = (s: ReturnType<typeof useStudio.getState>): boolean => chosenScene(s) !== null
+
+export function TextFields() {
+  const m = useT().words.texts
+  const lang = useStudio((s) => s.lang)
+  const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
+  const id = useStudio((s) => s.selection[0])
+  const busy = useStudio(agentBusy)
+  const on = sceneIn(seq, id)
+  const card = useSceneCard(on?.item.src)
+  // What was typed for another item is not shown over this one.
+  useEffect(() => () => setDraft(null), [id])
+  if (!on || !card?.fields?.length) return null
+  const { item } = on
+  const held = busy || on.track.locked === true
+  const value = (f: Field): unknown => item.props[f.name] ?? card.props[f.name]
+  const set = (f: Field, v: unknown) => {
+    setDraft(null)
+    setSceneProps(item.id, { [f.name]: v })
+  }
+  const live = (f: Field, v: unknown) => setDraft({ item: item.id, props: { [f.name]: v } })
+  const control = (f: Field) => {
+    const label = named(f, lang)
+    const v = value(f)
+    const text = typeof v === 'string' ? v : ''
+    switch (f.kind) {
+      case 'text':
+        return <TextRow key={`${item.id} ${f.name}`} label={label} value={text} lines={f.lines ?? 1} held={held} onLive={(t) => live(f, t)} onChange={(t) => set(f, t)} onLeave={() => setDraft(null)} />
+      case 'number':
+        return <NumberRow key={f.name} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} onLive={(n) => live(f, n)} onChange={(n) => set(f, n)} />
+      case 'font':
+        return <FontRow key={f.name} label={label} value={text} held={held} onChange={(t) => set(f, t)} />
+      case 'color':
+        return (
+          <Row key={f.name} label={label}>
+            <ColourField label={label} value={text || '#ffffff'} disabled={held} onCommit={(c) => set(f, c)} />
+          </Row>
+        )
+      case 'toggle':
+        return (
+          <Row key={f.name} label={label}>
+            <input type="checkbox" aria-label={label} checked={v === true} disabled={held} onChange={(e) => set(f, e.target.checked)} />
+          </Row>
+        )
+      case 'choice':
+        return (
+          <Row key={f.name} label={label}>
+            <Choice label={label} value={text} options={f.options.map((o) => ({ id: o.value, name: named(o, lang) }))} held={held} onChange={(o) => set(f, o)} />
+          </Row>
+        )
+      case 'place':
+        return (
+          <Row key={f.name} label={label}>
+            <span role="radiogroup" aria-label={label} className="words-place">
+              {PLACES.map((p) => (
+                <input key={p} type="radio" name={`place-${item.id}-${f.name}`} aria-label={m.places[p]} title={m.places[p]} checked={v === p} disabled={held} onChange={() => set(f, p)} />
+              ))}
+            </span>
+          </Row>
+        )
+    }
+  }
+  const words = card.fields.filter((f) => f.kind === 'text')
+  const rest = card.fields.filter((f) => f.kind !== 'text')
+  return (
+    <section className="words-fields" aria-label={m.fields}>
+      <h3>{(lang === 'ko' && card.ko?.title) || card.title}</h3>
+      {words.map(control)}
+      {rest.map(control)}
+    </section>
+  )
+}
+
+/** Words over the whole width; kept when the focus leaves them (or Enter, in one line). Escape puts back what was there. */
+function TextRow({ label, value, lines, held, onLive, onChange, onLeave }: { label: string; value: string; lines: number; held: boolean; onLive(v: string): void; onChange(v: string): void; onLeave(): void }) {
+  const [draft, setText] = useState<string | null>(null)
+  const save = () => {
+    if (draft !== null && draft !== value) onChange(draft)
+    else onLeave()
+    setText(null)
+  }
+  return (
+    <label className="words-field-text">
+      <span className="prop-label">{label}</span>
+      <textarea
+        aria-label={label}
+        rows={lines}
+        value={draft ?? value}
+        disabled={held}
+        onChange={(e) => {
+          const v = lines > 1 ? e.target.value : e.target.value.replace(/\n/g, ' ')
+          setText(v)
+          onLive(v)
+        }}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Enter' && (lines === 1 || e.ctrlKey)) {
+            e.preventDefault()
+            save()
+          } else if (e.key === 'Escape' && draft !== null) {
+            e.stopPropagation()
+            setText(null)
+            onLeave()
+          }
+        }}
+      />
+    </label>
+  )
+}
