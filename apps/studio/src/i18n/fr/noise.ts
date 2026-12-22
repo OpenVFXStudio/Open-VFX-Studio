@@ -7,7 +7,7 @@ export const noiseFr: Partly<typeof noiseEn> = {
   remove: 'Retirer le bruit',
   removeHint: 'Garde les voix et retire le reste : circulation, vent, clavier, foule.',
   notCleaned: 'Une partie de ce clip n’est pas encore nettoyée : vous y entendez le son d’origine.',
-  exportNotCleaned: 'Un clip n’est pas encore nettoyé en entier. Cliquez sur « Retirer le bruit » dans son onglet Son, ou réinitialisez ses outils contre le bruit.',
+  exportNotCleaned: 'Un clip n’est pas encore nettoyé en entier. Cliquez sur « Retirer le bruit » dans l’onglet Son, ou réinitialisez ses outils contre le bruit.',
   keep: 'Voix à garder',
   everyVoice: 'Toutes les voix',
   mainVoice: 'Voix principale',

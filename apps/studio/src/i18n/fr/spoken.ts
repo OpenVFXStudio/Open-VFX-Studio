@@ -7,11 +7,11 @@ const f = formatsOf('fr')
 
 export const spokenFr: Partly<typeof spokenEn> = {
   title: 'Mot prononcé',
-  shows: 'Mise en avant',
+  shows: 'Mise en valeur',
   ways: { none: 'Aucune', color: 'Couleur', box: 'Fond', size: 'Taille' },
   color: 'Couleur',
   reveal: 'Mot par mot',
-  presets: { lit: 'Coloré', wordBox: 'Mot sur fond', pop: 'Zoom' },
+  presets: { lit: 'Mot coloré', wordBox: 'Mot sur fond', pop: 'Mot agrandi' },
   missing: (lines) => `${f.num(lines)} ${f.count(lines, { one: 'ligne', other: 'lignes' })} sans minutage des mots.`,
   even: 'Répartir les mots',
   evenHint: 'Selon la longueur de chaque mot',

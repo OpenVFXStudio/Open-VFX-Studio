@@ -31,6 +31,6 @@ export const needsFr: Partly<typeof needsEn> = {
   request: (name, id, job, tool, project) =>
     `Pour « ${tool} » dans le projet « ${project} », il me faut un modèle pour la tâche « ${job} ». La bibliothèque de modèles propose ${name} (${id}) : installez celui-ci, ou un autre de la collection d’OVS s’il tourne mieux sur ce PC. Dites-moi d’abord sa taille et sa licence.`,
   requestFind: (kind, job, tool, project, pc) =>
-    `Pour « ${tool} » dans le projet « ${project} », il me faut ${inside(kind)} La tâche s’appelle « ${job} ». Cherchez d’abord dans la collection de modèles d’OVS (find_models). Si aucun n’y tourne sur ce PC (${pc}), trouvez-en un ailleurs, dites-moi ce que c’est, sa taille et sa licence, puis faites-le fonctionner avec write_model. Ce qu’il reçoit et ce qu’il doit renvoyer est décrit dans get_guide("models"), "A model for one of OVS's tools".`,
+    `Pour « ${tool} » dans le projet « ${project} », il me faut ${inside(kind)} La tâche s’appelle « ${job} ». Cherchez d’abord dans la collection de modèles d’OVS (find_models). Si aucun ne tourne sur ce PC (${pc}), trouvez-en un ailleurs, dites-moi lequel, avec sa taille et sa licence, puis faites-le fonctionner avec write_model. Ce qu’il reçoit et ce qu’il doit renvoyer est décrit dans get_guide("models"), "A model for one of OVS's tools".`,
   noGpu: 'aucune carte graphique utilisable par OVS',
 }
