@@ -1,7 +1,7 @@
 // The question before closing as a system dialog, for when the studio's page does not answer (closing.ts). The same
 // words as the studio's own (apps/studio/src/i18n/alerts.ts, `closing`): a line for each piece of work.
 import { loses, type CloseWhy, type Piece } from './closing.js'
-import type { Lang } from './language.js'
+import { wordsBy, type Lang } from './words/index.js'
 
 const EN = {
   ask: { close: 'Still working. Close anyway?', update: 'Still working. Update anyway?' },
@@ -24,11 +24,14 @@ const KO: typeof EN = {
   more: (n) => `외 ${n}개`,
 }
 
+export type CloseWords = typeof EN
+const wordsOf = wordsBy('closing', EN, KO)
+
 /** The lines of the question: what closing loses first, at most three, then how many more. The page shows the same. */
 const MOST = 3
 
 export function closeQuestion(why: CloseWhy, pieces: Piece[], lang: Lang): { message: string; detail: string; buttons: [string, string, string] } {
-  const w = lang === 'ko' ? KO : EN
+  const w = wordsOf(lang)
   const lines = [...pieces]
     .sort((a, b) => Number(loses(b.fate)) - Number(loses(a.fate)))
     .slice(0, MOST)

@@ -1,7 +1,7 @@
 // The decisions behind notifications (spec: closing and notifications): the settings and the mute, what a job counts as,
 // whether one may be shown now, its words, and the taskbar's progress. Pure (no electron import). notifier.ts follows
 // the work, alerts.ts puts it on the screen.
-import type { Lang } from './language.js'
+import { wordsBy, type Lang } from './words/index.js'
 
 /** The page asks for the settings as it loads (NotifyState), changes them, and is told when they change. */
 export const NOTIFY_GET_CHANNEL = 'ovs:notify-get'
@@ -206,7 +206,8 @@ const KO: typeof EN = {
   why: '이유는 OVS에서 볼 수 있어요.',
   showInFolder: '폴더에서 보기',
 }
-const wordsOf = (lang: Lang) => (lang === 'ko' ? KO : EN)
+export type NoteWords = typeof EN
+const wordsOf = wordsBy('notes', EN, KO)
 export const showInFolder = (lang: Lang): string => wordsOf(lang).showInFolder
 
 /** Why, only where it can be said plainly: the error's own text may hold a path or a prompt. */

@@ -3,14 +3,16 @@
 // changes every run, so its own storage forgets). Pure here (no electron import) so it is testable.
 // The studio's dictionaries are apps/studio/src/i18n; the shell keeps only the few strings it shows itself.
 
+import { firstOf } from '../../studio/src/i18n/tags.js'
+import { isLang, LANGS, wordsBy, type Lang } from './words/index.js'
+
+export type { Lang } from './words/index.js'
+
 export const LANGUAGE_CHANNEL = 'ovs:language'
 export const LANGUAGE_PREF_CHANNEL = 'ovs:language-pref'
 /** main → the recorder page: the studio's new language choice, so the recording bar follows it at once. */
 export const RECORDER_LANGUAGE_CHANNEL = 'ovs:rec-language'
 
-export type Lang = 'en' | 'ko'
-const LANGS: readonly Lang[] = ['en', 'ko']
-const isLang = (v: unknown): v is Lang => LANGS.includes(v as Lang)
 const isPref = (v: unknown): v is Lang | 'system' => v === 'system' || isLang(v)
 
 /** What the page sent, if it is a language the shell has; anything else is ignored. */
@@ -27,7 +29,7 @@ export function parseSavedLanguage(text: string | null): { lang: Lang | null; pr
 }
 
 /** The shell's language: the one the studio last reported, else the OS locale's when the shell has it, else English. */
-export const shellLang = (saved: Lang | null, osLocale: string): Lang => saved ?? (osLocale.toLowerCase().startsWith('ko') ? 'ko' : 'en')
+export const shellLang = (saved: Lang | null, osLocale: string): Lang => saved ?? firstOf([osLocale], LANGS)
 
 const EN = {
   newProject: 'New project: choose an empty folder',
@@ -90,4 +92,4 @@ const KO: typeof EN = {
 }
 
 export type ShellText = typeof EN
-export const shellText = (lang: unknown): ShellText => (lang === 'ko' ? KO : EN)
+export const shellText = wordsBy('dialogs', EN, KO)
