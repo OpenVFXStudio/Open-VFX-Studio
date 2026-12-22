@@ -310,8 +310,12 @@ export function startRecorder(deps: RecorderDeps): Recorder {
     const ended = (v as { endedEarly?: unknown } | null)?.endedEarly
     const endedEarly: Record<string, boolean> = {}
     if (ended && typeof ended === 'object') for (const [k, x] of Object.entries(ended)) endedEarly[k] = x === true
-    await f.finish(endedEarly)
-    if (files === f) files = null
+    try {
+      await f.finish(endedEarly)
+    } finally {
+      // Also when it failed (a full disk): the next recording opens its own files.
+      if (files === f) files = null
+    }
   })
 
   // ── The bar: shown, hidden, sized; the phase for close and quit ──────────────────────────────────────────────────
