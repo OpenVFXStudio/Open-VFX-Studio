@@ -2,6 +2,8 @@
 // one click (size shown first), fill its form, generate; the result lands in Media. Settings › Models removes one.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { en } from '../src/i18n/en'
+import { technicalOf } from '../src/errors'
 import { GeneratePanel } from '../src/panels/GeneratePanel'
 import { useStudio, type Job } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -251,7 +253,7 @@ describe('Generate tab, add-ons', () => {
     expect(foot().queryByText('Check licence')).toBeNull()
   })
 
-  it("says the core's refusal in the user's language, falling back to its message", async () => {
+  it("says the core's refusal in the user's language, one it has no words for in general ones", async () => {
     await choose()
     typePrompt()
     generateReply = { status: 400, body: { error: { code: 'AddonRefused', message: 'core words', whyCode: 'addonOtherBase' } } }
@@ -260,7 +262,7 @@ describe('Generate tab, add-ons', () => {
     useStudio.setState({ toast: null })
     generateReply = { status: 400, body: { error: { code: 'AddonRefused', message: 'core words', whyCode: 'addonNew' } } }
     fireEvent.click(generateBtn())
-    await waitFor(() => expect(useStudio.getState().toast).toBe('core words'))
+    await waitFor(() => expect(useStudio.getState().toast).toBe(en.errors.general))
   })
 
   it('keeps each model rows to itself and never sends rows of another model', async () => {
@@ -327,12 +329,13 @@ describe('Generate tab, add-ons', () => {
     expect(generateBtn().disabled).toBe(false)
   })
 
-  it("other errors keep the core's message", async () => {
+  it('other errors are said in general words, the core’s behind Details', async () => {
     await choose()
     typePrompt()
     generateReply = { status: 409, body: { error: { code: 'NeedsGpu', message: 'No GPU free' } } }
     fireEvent.click(generateBtn())
-    await waitFor(() => expect(useStudio.getState().toast).toBe('No GPU free'))
+    await waitFor(() => expect(useStudio.getState().toast).toBe(en.errors.general))
+    expect(technicalOf(en.errors.general)).toBe('NeedsGpu: No GPU free')
   })
 
   it('says a refusal in Korean', async () => {

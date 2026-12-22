@@ -9,6 +9,7 @@
 // dialogs, else a path typed in place.
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { useT, type Messages } from '../i18n'
+import { plainError } from '../errors'
 import { useStudio } from '../store'
 import {
   askExportPath,
@@ -40,6 +41,7 @@ import { usePreview } from './AddonStore'
 import { EmptyState } from './EmptyState'
 import { actorName } from './HistoryPanel'
 import { Markdown } from './Markdown'
+import { Reason } from '../ui/Reason'
 
 /** A path typed in place, outside the desktop app (which uses its system dialogs). Escape or Cancel leaves it. */
 function PathField({ label, ok, onPath, onCancel }: { label: string; ok: string; onPath: (path: string) => Promise<boolean>; onCancel: () => void }) {
@@ -160,7 +162,7 @@ function StyleView({ x, pin, projectOpen }: { x: StyleEntry; pin: StylePin | nul
     let live = true
     getStyle(x.id, version === x.version ? undefined : version)
       .then((style) => live && setGot({ key, style }))
-      .catch((e: unknown) => live && setGot({ key, error: e instanceof Error ? e.message : String(e) }))
+      .catch((e: unknown) => live && setGot({ key, error: plainError(e, t) }))
     return () => {
       live = false
     }
@@ -198,7 +200,7 @@ function StyleView({ x, pin, projectOpen }: { x: StyleEntry; pin: StylePin | nul
         </div>
       )}
       {now?.error ? (
-        <p className="error-text">{m.readFailed(now.error)}</p>
+        <p className="error-text"><Reason said={m.readFailed(now.error)} /></p>
       ) : now?.style ? (
         <div className="style-view-body loaded">
           <div role="document" aria-label={m.document} tabIndex={0} className="style-doc scroll-area">
@@ -309,7 +311,7 @@ function StyleRow({ x, pin, open, onToggle, projectOpen }: { x: StyleEntry; pin:
           )}
           {error && (
             <span id={`style-rename-${x.id}`} className="error-text look-row-error" role="alert">
-              {error}
+              <Reason said={error} />
             </span>
           )}
           {editing && (

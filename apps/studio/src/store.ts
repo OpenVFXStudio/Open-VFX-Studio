@@ -12,6 +12,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { applyOps, withIds, type Actor, type Clipboard, type Comment, type Op, type OpState, type Project, type Sequence } from '@ovs/project'
 import { api as realApi, ApiError, type Api } from './api'
+import { plainError, plainRefusal, type Refused } from './errors'
 import type { ReleaseNotes, UpdateState } from './desktop'
 import type { LookEntry } from './looks'
 import type { TechniqueEntry } from './techniques'
@@ -24,7 +25,7 @@ import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
-export const TOAST_CONFLICT = en.store.conflict
+export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
 /** Window event carrying an `account` core event to Settings > Accounts and the model store. */
 export const ACCOUNT_EVENT = 'ovs:account'
 /** Window event: the user's looks changed (a `looks` core event); the Generate tab and Settings read them again. */
@@ -558,6 +559,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       if (id) pending = pending.filter((p) => p.id !== id)
     }
 
+    /** The toast of an edit that was refused, by the core or because it no longer applies here. */
+    const editRefused = (r: Refused) => {
+      const m = MESSAGES[get().lang]
+      return { toast: m.store.editFailed(plainRefusal(r, m)), toastAbout: null }
+    }
+
     /**
      * Display state = pending re-applied onto confirmed. A batch whose reply rev is <= confirmedRev is already in
      * confirmed and is dropped first (no replay, no toast). Of the rest, one that no longer applies is dropped; that
@@ -568,13 +575,13 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       pending = pending.filter((p) => p.rev === null || p.rev > confirmedRev)
       let cur: OpState = confirmed
       const kept: Pending[] = []
-      let conflict = false
+      let refused: Refused | null = null
       for (const p of pending) {
         const r = applyOps(cur, p.ops, HUMAN, new Map())
         if (r.ok) {
           cur = r.state
           kept.push(p)
-        } else if (!p.maybeIn) conflict = true
+        } else if (!p.maybeIn) refused = r.error
       }
       pending = kept
       const cs = get().currentSequence
@@ -582,7 +589,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         project: cur.project,
         sequences: cur.sequences,
         currentSequence: cs && cur.sequences.has(cs) ? cs : cur.project.mainSequence,
-        ...(conflict && !quiet ? { toast: MESSAGES[get().lang].store.conflict } : {}),
+        ...(refused && !quiet ? editRefused(refused) : {}),
       })
     }
 
@@ -833,10 +840,13 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           }
           if (e instanceof ApiError && e.status === 409) {
             rebase()
-            set({ toast: MESSAGES[get().lang].store.conflict })
+            set(editRefused(e.error))
             return
           }
-          set({ toast: MESSAGES[get().lang].store.editFailed(e instanceof Error ? e.message : String(e)) })
+          // Taken back at once: when nothing answers, reading the project again fails too.
+          rebase()
+          const m = MESSAGES[get().lang]
+          set({ toast: m.store.editFailed(plainError(e, m)), toastAbout: null })
           await track(resync())
         }
       },

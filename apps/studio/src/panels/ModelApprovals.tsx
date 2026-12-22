@@ -2,13 +2,13 @@
 // outside OVS's checked set for the project's scenes (spec: 2026-12-08-motion-graphics-2-design.md). Agents cannot
 // install those themselves: the request waits here, a card in the notices at the top, for the user's
 // yes or no. Approving also allows a model's own code, so the notice says when it has some.
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError, storeRefusal } from '../errors'
 import { useT } from '../i18n'
 import { useStudio, type ModelApproval } from '../store'
 import { actorName } from './HistoryPanel'
 import { LicenceBadge } from '../ui/LicenceBadge'
 import { AddonPreview } from './AddonStore'
-import { storeRefusal } from './ModelStore'
 import { Leave } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 
@@ -28,7 +28,7 @@ export function ModelApprovals() {
       if (approve) useStudio.getState().setTab('jobs')
     } catch (e) {
       // A model refused on the yes (changed, installed meanwhile, no longer runs here): said in the user's language.
-      s.showToast(storeRefusal(e, m, !!a.version) ?? (e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e)))
+      s.showToast(storeRefusal(e, m, !!a.version) ?? plainError(e, m))
     }
   }
 

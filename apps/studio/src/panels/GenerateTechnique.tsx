@@ -3,7 +3,8 @@
 // description, the version and this project's pin with Update, the form built from its declared inputs, Uses (its
 // models and add-ons, with Install for what is missing), Show code (the version in use, said to run on this PC), Run.
 import { useEffect, useMemo, useState } from 'react'
-import { useT } from '../i18n'
+import { t as words, useT } from '../i18n'
+import { plainError } from '../errors'
 import { useStudio, type Job } from '../store'
 import { inUse, installMissing, isTechnique, newest, pictureRoute, readCode, runTechnique, techniqueLabel, updateTechnique, type DeletedTechnique, type Missing, type Technique, type TechniqueEntry } from '../techniques'
 import { usePreview } from './AddonStore'
@@ -12,6 +13,7 @@ import { Field, JobLine, type ModelInfo } from './GeneratePanel'
 import { labelOf, LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { Grow } from '../ui/Grow'
 import { Skeleton } from '../ui/Skeleton'
+import { Reason } from '../ui/Reason'
 
 const LIVE = ['queued', 'running']
 
@@ -109,7 +111,7 @@ function CodeView({ x }: { x: Technique }) {
     let live = true
     readCode(x.id, x.version)
       .then((code) => live && setGot({ key, code }))
-      .catch((e: unknown) => live && setGot({ key, error: e instanceof Error ? e.message : String(e) }))
+      .catch((e: unknown) => live && setGot({ key, error: plainError(e, words()) }))
     return () => {
       live = false
     }
@@ -123,7 +125,7 @@ function CodeView({ x }: { x: Technique }) {
       <Grow open={open}>
         <p className="gen-hint">{m.codeNote}</p>
         {now?.error ? (
-          <p className="error-text">{m.codeFailed(now.error)}</p>
+          <p className="error-text"><Reason said={m.codeFailed(now.error)} /></p>
         ) : now?.code !== undefined ? (
           <pre className="code-view scroll-area loaded" aria-label={m.codeOf(x.name, x.version)} tabIndex={0}>
             {now.code}

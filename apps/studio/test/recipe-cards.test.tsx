@@ -4,6 +4,7 @@
 // card view in the Media side with Copy as JSON.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { en } from '../src/i18n/en'
 import { MediaPanel } from '../src/panels/MediaPanel'
 import { GeneratePanel } from '../src/panels/GeneratePanel'
 import { MakeAgainDialog } from '../src/panels/MakeAgainDialog'
@@ -325,7 +326,7 @@ describe('a variant that is not installed', () => {
     renderBoth()
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Install fp8' }))
-    await waitFor(() => expect(useStudio.getState().toast).toBe('Couldn’t install fp8: Z-Image Turbo fp8 is installed already.'))
+    await waitFor(() => expect(useStudio.getState().toast).toBe(`Couldn’t install fp8. ${en.modelStore.refused.AlreadyInstalled}`))
     await waitFor(() => expect(opened).toHaveBeenCalled())
   })
 

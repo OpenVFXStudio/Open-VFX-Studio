@@ -3,6 +3,7 @@
 // and the effects (Subject on top, Replace background, Remove object). The same core actions the agent's tools use.
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
+import { plainError, plainRefusal } from '../errors'
 import { useT } from '../i18n'
 import { displayName } from '../media'
 import { agentBusy, HUMAN, useStudio, type FrameBox } from '../store'
@@ -57,8 +58,8 @@ export function VfxPanel() {
       await fn()
       if (started) s.showToast(m.vfx.started)
     } catch (e) {
-      if (e instanceof ApiError && e.error.code === 'NeedsModel' && e.error.item) setNeeds({ id: e.error.item, message: e.error.message })
-      else s.showToast(e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
+      if (e instanceof ApiError && e.error.code === 'NeedsModel' && e.error.item) setNeeds({ id: e.error.item, message: plainRefusal(e.error, m) })
+      else s.showToast(plainError(e, m))
     } finally {
       setBusy(false)
     }

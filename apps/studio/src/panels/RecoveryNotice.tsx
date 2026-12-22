@@ -2,7 +2,8 @@
 // the welcome screen and in a project; nothing when a crash left nothing. Edits themselves are never lost (they are
 // saved as they happen), so this is only about renders, agent runs, recordings that never finished and the crash report.
 import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError, Said } from '../errors'
 import { canReveal, reveal } from '../desktop'
 import { t, useT } from '../i18n'
 import { HUMAN, useStudio } from '../store'
@@ -55,7 +56,7 @@ export function RecoveryNotice() {
       await fn()
       setR((v) => (v ? drop(v) : v))
     } catch (e) {
-      useStudio.getState().showToast(e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
+      useStudio.getState().showToast(plainError(e, t()))
     } finally {
       if (row) setWorking((w) => w.filter((x) => x !== row))
     }
@@ -143,7 +144,7 @@ export function RecoveryNotice() {
                     void act(async () => {
                       const u = await api.post<{ conflicts?: string[] }>('/api/undo', { runId: x.id, actor: HUMAN })
                       // Nothing is undone when some of its changes were edited since: the History tab lets the user choose.
-                      if (u?.conflicts?.length) throw new Error(t().recovery.undoConflict)
+                      if (u?.conflicts?.length) throw new Said(t().recovery.undoConflict)
                       await api.post(`/api/runs/${encodeURIComponent(x.id)}/end`)
                     }, withoutRun(x.id))
                   }

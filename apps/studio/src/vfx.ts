@@ -1,7 +1,9 @@
 // VFX actions the studio takes (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md). Positions are
 // 0..1 of the output frame; the core maps them onto the clip's picture.
 import type { FrameValues } from '@ovs/project/values'
-import { api, ApiError } from './api'
+import { api } from './api'
+import { plainError } from './errors'
+import { t } from './i18n'
 import { HUMAN, useStudio, type FrameBox, type PickTarget } from './store'
 
 export type { PickPoint, PickTarget } from './store'
@@ -11,7 +13,7 @@ export type { PickPoint, PickTarget } from './store'
 type Place = Pick<FrameValues, 'x' | 'y' | 'scale' | 'rotation'> &
   Partial<Pick<FrameValues, 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'>> & { flipX?: boolean; flipY?: boolean }
 
-const fail = (e: unknown) => useStudio.getState().showToast(e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
+const fail = (e: unknown) => useStudio.getState().showToast(plainError(e, t()))
 
 const timelineSec = () => {
   const s = useStudio.getState()

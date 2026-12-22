@@ -4,6 +4,7 @@
 // them. Nothing in a style runs: the studio shows its document as text.
 import { useEffect } from 'react'
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { hasPickers, pick } from './desktop'
 import { t } from './i18n'
 import { openSettings } from './panels/SettingsDialog'
@@ -145,7 +146,7 @@ function watchStyles(): () => void {
 }
 
 const toast = (s: string) => useStudio.getState().showToast(s)
-const why = (e: unknown) => (e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
+const why = (e: unknown) => plainError(e, t())
 
 /** Renames a style (all its versions). Null when done; else why not, in words. */
 export async function renameStyle(id: string, name: string): Promise<string | null> {

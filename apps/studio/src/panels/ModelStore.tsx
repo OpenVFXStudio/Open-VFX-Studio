@@ -8,8 +8,9 @@
 // the best version for this PC and the other versions, each with its verdict.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
+import { plainError, storeRefusal } from '../errors'
 import type { AgentSettings } from '../chat'
-import { useT, type Messages } from '../i18n'
+import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
@@ -313,16 +314,7 @@ const GROUPS = [
   { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music'] },
 ] as const
 
-const toast = (e: unknown) => useStudio.getState().showToast(e instanceof ApiError ? e.error.message : String(e))
-
-/** The core's refusal of a model install or removal in the user's language (its own words are English), or null for
- *  one it has no words for. `versionAsked`: an install that named a version (`Invalid` then means it is not offered). */
-export function storeRefusal(e: unknown, m: Messages, versionAsked = false): string | null {
-  const code = e instanceof ApiError ? e.error.code : ''
-  if (code === 'Invalid' && versionAsked) return m.modelStore.refused.version
-  if (code === 'UnsupportedHere' || code === 'AlreadyInstalled' || code === 'Busy' || code === 'RepoMoved') return m.modelStore.refused[code]
-  return null
-}
+const toast = (e: unknown) => useStudio.getState().showToast(plainError(e, words()))
 
 /** The one line under the status: why it is what it is. */
 export function mainReason(c: StoreCard, m: Messages): string {

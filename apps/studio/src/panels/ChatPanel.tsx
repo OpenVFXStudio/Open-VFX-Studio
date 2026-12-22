@@ -2,7 +2,8 @@
 // steps it takes and the questions it asks; sign-in; and a message box. Comments on the preview go along with your
 // next message.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
 import { agentName, billingLine, isSubagent, stepsBySubagent, keyProvider, OFFERED, OUTSIDE_KEY, PICKER, pickerChoice, type AgentSettings, type PickerChoice, type AuthMethod, type ChatEntry } from '../chat'
 import { t, useT, type Messages } from '../i18n'
 import { HUMAN, useStudio } from '../store'
@@ -10,6 +11,7 @@ import { relativeWhen } from './ConversationList'
 import { openComments } from './EditsPanel'
 import { Markdown } from './Markdown'
 import { Skeleton } from '../ui/Skeleton'
+import { Reason } from '../ui/Reason'
 
 /** The adapters' sign-in methods, named by what the person does (unknown ones keep the adapter's name). */
 const METHOD_KEY: Record<string, keyof Messages['chat']['method']> = {
@@ -34,7 +36,7 @@ export function toolTitle(title: string, m: Messages): string {
 }
 const lookup = (table: Record<string, string>, key: string) => (Object.hasOwn(table, key) ? table[key]! : key)
 
-const toastError = (e: unknown) => useStudio.getState().showToast(e instanceof ApiError ? e.error.message : String(e))
+const toastError = (e: unknown) => useStudio.getState().showToast(plainError(e, t()))
 
 /** The keychain account for the agent the chat runs (by its name), else for the configured one. */
 function providerFor(agentName: string | null, settings: AgentSettings | null): 'anthropic' | 'openai' | null {
@@ -268,7 +270,7 @@ export function ConnectDesktop() {
       const r = await api.post<{ state: ConnectState }>('/api/connect/claude', { actor: HUMAN })
       setSt(r.state)
     } catch (e) {
-      setError(e instanceof ApiError ? e.error.message : String(e))
+      setError(plainError(e, t()))
     } finally {
       setBusy(false)
     }
@@ -280,7 +282,7 @@ export function ConnectDesktop() {
       </p>
       {error && (
         <p className="error-text">
-          {error} {m.chat.connectFallback} <code>ovs connect claude --yes</code>
+          <Reason said={error} /> {m.chat.connectFallback} <code>ovs connect claude --yes</code>
         </p>
       )}
       <div className="actions">

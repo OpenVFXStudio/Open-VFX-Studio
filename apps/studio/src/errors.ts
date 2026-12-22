@@ -1,0 +1,80 @@
+// What went wrong, in plain words (DESIGN.md §0, §7). Everything that shows a failure to the person goes through here:
+// the core's text ("400 Invalid: op 0 …") is for the log, and behind Details where the sentence alone does not say what
+// happened. `test/errors.test.tsx` fails when another file shows an error's own message.
+import { ApiError } from './api'
+import type { Messages } from './i18n'
+
+/** A refusal with the core's code, whatever brought it (an op batch, a request, the recorder). */
+export type Refused = { code: string; message: string }
+
+/** An error whose message is already a sentence for the person. */
+export class Said extends Error {}
+
+const fileName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+
+/** The sentence for a refusal, or null when only the general one fits. */
+function known({ code, message }: Refused, m: Messages): string | null {
+  const w = m.errors
+  // What the disk said, whatever the code: the numbers are Windows' (112 full, 5 and 32 not allowed or in use).
+  if (/os error (112|39|28)\b|No space left|ENOSPC/i.test(message)) return w.diskFull
+  if (/os error (5|13|32|33)\b|EACCES|EPERM|EBUSY/.test(message)) return w.noAccess
+  if (code === 'Locked') {
+    const track = /track (.+) \([^()]*\) is locked/.exec(message)
+    if (track) return m.timeline.trackLocked(track[1]!)
+    return /is locked by agent /.test(message) ? w.agentHolds : w.heldElsewhere
+  }
+  if (code === 'NotFound') {
+    const dir = /^no project at (.+)$/.exec(message)
+    return dir ? w.noProjectThere(fileName(dir[1]!)) : w.gone
+  }
+  if (code === 'Invalid') {
+    const gone = /^no such file: (.+)$/m.exec(message)
+    if (gone) return w.fileGone(fileName(gone[1]!))
+    const unread = /^cannot read media (.+?): /m.exec(message)
+    if (unread) return w.fileUnreadable(fileName(unread[1]!))
+    return null
+  }
+  if (code === 'NeedsModel') {
+    const model = /^This needs (.+?) \(([\d.]+) GB download\)/.exec(message)
+    if (model) return w.needsModel(model[1]!, model[2]!)
+  }
+  return Object.hasOwn(w.code, code) ? w.code[code as keyof typeof w.code] : null
+}
+
+/** The technical text behind the last general sentences, newest first: what Details shows. */
+let behind: { said: string; text: string }[] = []
+
+/** The technical text behind `shown` (a toast, a line in a dialog), or null when it says enough by itself. */
+export const technicalOf = (shown: string): string | null => behind.find((b) => shown.includes(b.said))?.text ?? null
+
+function general(said: string, text: string): string {
+  behind = [{ said, text }, ...behind.filter((b) => b.said !== said)]
+  return said
+}
+
+/** A refusal said plainly; its technical text goes to the log. */
+export function plainRefusal(r: Refused, m: Messages): string {
+  const text = `${r.code}: ${r.message}`
+  console.error('OVS refused:', text)
+  return known(r, m) ?? general(r.code === 'Invalid' ? m.errors.invalid : m.errors.general, text)
+}
+
+/** Any failure said plainly: what happened and what to do. The technical text goes to the log. */
+export function plainError(e: unknown, m: Messages): string {
+  if (e instanceof Said) return e.message
+  if (e instanceof ApiError) return plainRefusal(e.error, m)
+  const text = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+  console.error('OVS failed:', text)
+  // `fetch` throws a TypeError when nothing answers.
+  if (e instanceof TypeError && /fetch|network/i.test(e.message)) return m.errors.unreachable
+  return general(m.errors.general, text)
+}
+
+/** The core's refusal of a model install or removal in the user's language, or null for
+ *  one it has no words for. `versionAsked`: an install that named a version (`Invalid` then means it is not offered). */
+export function storeRefusal(e: unknown, m: Messages, versionAsked = false): string | null {
+  const code = e instanceof ApiError ? e.error.code : ''
+  if (code === 'Invalid' && versionAsked) return m.modelStore.refused.version
+  if (code === 'UnsupportedHere' || code === 'AlreadyInstalled' || code === 'Busy' || code === 'RepoMoved') return m.modelStore.refused[code]
+  return null
+}

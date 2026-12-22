@@ -4,6 +4,7 @@
 // `POST /api/recipes/again`; results land in Media like any generation, and nothing on the timeline changes.
 import type { Asset } from '@ovs/project'
 import { api, ApiError } from './api'
+import { plainError, storeRefusal } from './errors'
 import { addJob, setGuides } from './controls'
 import { t, type Messages } from './i18n'
 import { HUMAN, madeBy, useStudio, type AgainAsk, type Guide, type GuideKind, type Job, type LoraRow } from './store'
@@ -249,9 +250,9 @@ function watch(ids: string[], notExact: boolean, also?: string): void {
   checkBatches()
 }
 
-/** A Make-again refusal in the user's language (the core's own words for one it has no words for). */
+/** A Make-again refusal in the user's language. */
 export function againRefusal(e: unknown, m: Messages = t()): string {
-  if (!(e instanceof ApiError)) return m.recipe.failed(e instanceof Error ? e.message : String(e))
+  if (!(e instanceof ApiError)) return m.recipe.failed(plainError(e, m))
   const f = e.error as { whyCode?: string; modelName?: string; addon?: string; asset?: string }
   const r = m.recipe.refusal
   switch (f.whyCode) {
@@ -271,7 +272,7 @@ export function againRefusal(e: unknown, m: Messages = t()): string {
     case 'cardInvalid':
       return r.cardInvalid
   }
-  return m.recipe.failed(e.error.message)
+  return m.recipe.failed(plainError(e, m))
 }
 
 const assetLabel = (id: string | undefined): string => {
@@ -358,7 +359,7 @@ export async function installVariant(ask: AgainAsk): Promise<void> {
     addJob(await api.post<Job>('/api/models/hf/install', { repo: ask.install.repo, version: ask.install.variant, actor: HUMAN }))
     useStudio.getState().showToast(t().recipe.variant.installing(ask.install.variant))
   } catch (e) {
-    useStudio.getState().showToast(t().recipe.variant.installFailed(ask.install.variant, e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e)))
+    useStudio.getState().showToast(t().recipe.variant.installFailed(ask.install.variant, storeRefusal(e, t(), true) ?? plainError(e, t())))
     openModelIn(ask.modelName || ask.model)
   }
 }

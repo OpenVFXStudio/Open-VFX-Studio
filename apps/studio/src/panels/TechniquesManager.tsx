@@ -4,12 +4,14 @@
 // Cancel leaves it) and Delete (only the user deletes techniques; it asks first). Results made with a technique keep
 // their recipes.
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../i18n'
+import { t as words, useT } from '../i18n'
+import { plainError } from '../errors'
 import { deleteTechnique, isTechnique, readCode, renameTechnique, useTechniques, type Technique } from '../techniques'
 import { useModels } from './GeneratePanel'
 import { TechniquePicture } from './GenerateTechnique'
 import { Grow } from '../ui/Grow'
 import { Skeleton } from '../ui/Skeleton'
+import { Reason } from '../ui/Reason'
 
 /** The code of one version at a time, the newest first. */
 function VersionsCode({ x }: { x: Technique }) {
@@ -20,7 +22,7 @@ function VersionsCode({ x }: { x: Technique }) {
     let live = true
     readCode(x.id, version)
       .then((code) => live && setGot({ version, code }))
-      .catch((e: unknown) => live && setGot({ version, error: e instanceof Error ? e.message : String(e) }))
+      .catch((e: unknown) => live && setGot({ version, error: plainError(e, words()) }))
     return () => {
       live = false
     }
@@ -40,7 +42,7 @@ function VersionsCode({ x }: { x: Technique }) {
         </div>
       )}
       {now?.error ? (
-        <p className="error-text">{m.codeFailed(now.error)}</p>
+        <p className="error-text"><Reason said={m.codeFailed(now.error)} /></p>
       ) : now?.code !== undefined ? (
         <pre className="code-view scroll-area loaded" aria-label={m.codeOf(x.name, version)} tabIndex={0}>
           {now.code}
@@ -119,7 +121,7 @@ function TechniqueRow({ x, models }: { x: Technique; models: string }) {
           )}
           {error && (
             <span id={`tech-rename-${x.id}`} className="error-text look-row-error" role="alert">
-              {error}
+              <Reason said={error} />
             </span>
           )}
           <span className="settings-hint">{m.versionModels(x.version, models)}</span>

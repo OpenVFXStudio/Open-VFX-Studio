@@ -3,6 +3,7 @@
 // recorder is connected, and starts it through the shell's bridge so the user's own Record does not ask. An agent's
 // ask is answered through the same bridge.
 import { useStudio, HUMAN } from './store'
+import { plainRefusal, Said } from './errors'
 import { studioRecorder, type CoreReply } from './desktop'
 import { readKept, writeKept } from './kept'
 import { t } from './i18n'
@@ -66,11 +67,11 @@ export function keepChoices(c: RecordChoices): void {
 /** Nothing would be recorded. */
 export const nothingChosen = (c: RecordChoices): boolean => c.screen === 'none' && !c.systemSound && !c.webcam && !c.mic
 
-/** A refusal in the user's language where the recording bar has the words; otherwise the core's message as sent. */
+/** A refusal in the user's language: the recording bar's words where it has them. */
 function refusal(code: string, message: string): Error {
   const r = t().recording
   const words: Record<string, string> = { RecordingBusy: r.busy, NoProject: r.noProject, NothingToRecord: r.nothingToRecord }
-  return new Error(words[code] ?? (message || code))
+  return new Said(words[code] ?? plainRefusal({ code, message }, t()))
 }
 
 function failed(reply: CoreReply): Error {

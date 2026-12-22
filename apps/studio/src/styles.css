@@ -8081,6 +8081,20 @@ html[data-view='recorder'] #root {
 .toast-action {
   flex: none;
 }
+/* Details: what the core said, to read or to copy. */
+.technical {
+  display: block;
+  margin-top: var(--sp-2);
+  max-height: 160px;
+  overflow: auto;
+  color: var(--ink-2);
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: text;
+  user-select: text;
+}
 
 /* The Model library's end while Hugging Face has more: scrolled into view it loads the next page; a quiet button too. */
 .store-more {

@@ -1,6 +1,7 @@
 // Project actions shared by the project bar, the welcome screen and the Media tab: new/open/close project, import
 // media, render. In the desktop app they open the system picker; in a browser they show the typed-path prompt.
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { baseName, hasPickers, pick, type PickRequest } from './desktop'
 import { t } from './i18n'
 import { jobLine } from './panels/JobsPanel'
@@ -62,7 +63,7 @@ export async function createProject(p: NewProject): Promise<boolean> {
     await showOpened()
     return true
   } catch (err) {
-    useStudio.getState().showToast(err instanceof ApiError ? err.error.message : String(err))
+    useStudio.getState().showToast(plainError(err, t()))
     return false
   }
 }
@@ -82,7 +83,7 @@ export async function perform(kind: PathAction, paths: string[]): Promise<boolea
     else st.setTab(kind === 'import' ? 'media' : 'jobs')
     return true
   } catch (err) {
-    st.showToast(err instanceof ApiError ? err.error.message : String(err))
+    st.showToast(plainError(err, t()))
     return false
   }
 }
@@ -94,7 +95,7 @@ const LIVE = ['queued', 'running']
 /** Why the core would not close the project, in the user's language (the jobs it waits for named as Jobs names them). */
 function closeRefusal(err: unknown): string {
   const m = t()
-  if (!(err instanceof ApiError)) return String(err)
+  if (!(err instanceof ApiError)) return plainError(err, m)
   const code = err.error.code
   if (code === 'AgentWorking') return m.menu.closeAgentWorking
   if (code === 'RecordingRunning') return m.menu.closeRecording
@@ -105,7 +106,7 @@ function closeRefusal(err: unknown): string {
       .map((j) => jobLine(j, m))
     if (names.length) return m.menu.closeJobsRunning(names.slice(0, 3).join(', '), Math.max(0, names.length - 3))
   }
-  return err.error.message
+  return plainError(err, m)
 }
 
 /** File › Close project (Ctrl+W): back to the welcome screen. A recording that is recording goes on (it is saved into

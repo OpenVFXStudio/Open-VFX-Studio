@@ -623,8 +623,8 @@ export const en = {
     startsAfter: 'Starts after the clip',
     moveToPlayhead: 'Move to playhead',
     unit: { px: 'px', percent: '%', perSecond: '/s', seconds: 's' },
-    addFailed: (why: string) => `Could not add the effect: ${why}`,
-    changeFailed: (why: string) => `Could not change the effect: ${why}`,
+    addFailed: (why: string) => `Could not add the effect. ${why}`,
+    changeFailed: (why: string) => `Could not change the effect. ${why}`,
     /** The groups of the Add effect menu (stage 3): presets and built-in effect pages, kept effects, the project's. */
     builtIn: 'Built in',
     kept: 'Kept',
@@ -642,12 +642,12 @@ export const en = {
     more: (name: string) => `More for ${name}`,
     keep: 'Keep for every project',
     keptDone: (name: string) => `Kept for every project: ${name}`,
-    keepFailed: (why: string) => `Could not keep the effect: ${why}`,
+    keepFailed: (why: string) => `Could not keep the effect. ${why}`,
     /** A kept effect's right-click menu in Add effect, and the question before it goes. */
     removeKept: 'Remove from kept effects…',
     removeKeptAsk: (name: string) => `Remove "${name}" from kept effects? Projects that use it keep their own copy.`,
     removeKeptOk: 'Remove',
-    removeKeptFailed: (why: string) => `Could not remove the kept effect: ${why}`,
+    removeKeptFailed: (why: string) => `Could not remove the kept effect. ${why}`,
   },
 
   vfx: {
@@ -973,7 +973,7 @@ export const en = {
     doneMany: (n: number) => `${n} made — in Media`,
     doneManyApprox: (n: number) => `${n} made — in Media. They may differ slightly.`,
     mixed: (done: number, failed: number) => `${done} made, ${failed} failed — the new ${done === 1 ? 'one is' : 'ones are'} in Media`,
-    failed: (error: string) => `Couldn't make it again: ${error}`,
+    failed: (error: string) => `Couldn't make it again. ${error}`,
     copied: 'Recipe copied.',
     /** The core's refusals of a Make again, by `whyCode`. */
     refusal: {
@@ -993,7 +993,7 @@ export const en = {
       install: (variant: string) => `Install ${variant}`,
       notExact: 'Use what’s here (not exact)',
       installing: (variant: string) => `Installing ${variant}. Make it again when it’s done.`,
-      installFailed: (variant: string, why: string) => `Couldn’t install ${variant}: ${why}`,
+      installFailed: (variant: string, why: string) => `Couldn’t install ${variant}. ${why}`,
     },
     card: {
       title: 'Recipe',
@@ -1093,7 +1093,7 @@ export const en = {
     saveRefusal: {
       guideMissing: 'A guide picture of this recipe is no longer in the project, so the look can’t keep it.',
     },
-    saveFailed: (why: string) => `Couldn’t save the look: ${why}`,
+    saveFailed: (why: string) => `Couldn’t save the look. ${why}`,
     cancel: 'Cancel',
     /** The recipe card's row. */
     cardLook: 'Look',
@@ -1166,7 +1166,7 @@ export const en = {
     codeOf: (name: string, version: number) => `Code of ${name}, version ${version}`,
     codeNote: 'This code runs on this PC inside OVS’s engine. It isn’t sandboxed: the kit refuses models and add-ons it doesn’t list, and nothing downloads.',
     codeLoading: 'Reading the code…',
-    codeFailed: (why: string) => `Couldn’t read the code: ${why}`,
+    codeFailed: (why: string) => `Couldn’t read the code. ${why}`,
     run: 'Run',
     whyMissing: 'Install the models it uses first.',
     refusal: {
@@ -1216,7 +1216,7 @@ export const en = {
     exists: (name: string, version: number) => `There is already a technique named ${name}. Save this as its version ${version + 1}? Version ${version} is kept.`,
     saveVersion: (version: number) => `Save as version ${version}`,
     saved: (name: string) => `Saved the technique ${name}. Run it from Generate › Technique.`,
-    saveFailed: (why: string) => `Couldn’t save the technique: ${why}`,
+    saveFailed: (why: string) => `Couldn’t save the technique. ${why}`,
     cancel: 'Cancel',
     /** Settings › Models. */
     manager: 'Techniques',
@@ -1256,7 +1256,7 @@ export const en = {
     deleteMenu: 'Delete…',
     styleOf: (name: string) => `The style ${name}`,
     loadingStyle: 'Reading the style',
-    readFailed: (why: string) => `Couldn’t read the style: ${why}`,
+    readFailed: (why: string) => `Couldn’t read the style. ${why}`,
     version: 'Version',
     noChange: 'No note',
     document: 'Document',
@@ -1284,7 +1284,7 @@ export const en = {
     exportPath: 'Full path to save the .ovsstyle file at',
     exported: (name: string, version: number, path: string) => `Exported ${name} (version ${version}) to ${path}.`,
     exportExists: (path: string) => `There is a file at ${path} already. Choose another name.`,
-    exportFailed: (why: string) => `Couldn’t export the style: ${why}`,
+    exportFailed: (why: string) => `Couldn’t export the style. ${why}`,
     import: 'Import…',
     /** Adds a style from here: the same as File › Save as style… */
     saveProject: 'Save this project as a style…',
@@ -1293,8 +1293,8 @@ export const en = {
     importExists: (name: string, next: string) => `There is already a style named ${name}. Import this one as ${next}?`,
     importAs: (next: string) => `Import as ${next}`,
     imported: (name: string) => `Imported the style ${name}.`,
-    importFailed: (why: string) => `Couldn’t import the style: ${why}`,
-    useFailed: (why: string) => `Couldn’t change the style this project uses: ${why}`,
+    importFailed: (why: string) => `Couldn’t import the style. ${why}`,
+    useFailed: (why: string) => `Couldn’t change the style this project uses. ${why}`,
     /** The toast when an agent changed the styles (its Open shows the style). */
     toastOpen: 'Open',
     agentChanged: {
@@ -1723,7 +1723,7 @@ export const en = {
     placeholder: 'What should change here?',
     add: 'Add comment',
     cancel: 'Cancel',
-    failed: (why: string) => `Comment failed: ${why}`,
+    failed: (why: string) => `The comment was not added. ${why}`,
   },
 
   timeline: {
@@ -1831,12 +1831,10 @@ export const en = {
     speedReversed: (speed: string) => `${speed} reversed`,
     /** A selected clip's speed for screen readers: its name, then its speed. */
     speedOf: (name: string, speed: string) => `${name}: ${speed}`,
-    lockFailed: (why: string) => `Could not lock the item: ${why}`,
-    lockLost: 'Lost the lock on this item.',
     nothingToUndo: 'Nothing to undo.',
     nothingToRedo: 'Nothing to redo.',
     notUndone: (what: string, n: number) => `Not undone: ${what} ${n === 1 ? 'was' : 'were'} changed since.`,
-    undoFailed: (why: string) => `Undo failed: ${why}`,
+    undoFailed: (why: string) => `Nothing was undone. ${why}`,
     count: {
       item: (n: number) => s(n, 'item', 'items'),
       track: (n: number) => s(n, 'track', 'tracks'),
@@ -1957,8 +1955,48 @@ export const en = {
     close: 'Close',
   },
   store: {
-    conflict: 'Someone else changed this; your edit was not applied.',
-    editFailed: (why: string) => `Edit failed: ${why}`,
+    editFailed: (why: string) => `Your edit was not applied. ${why}`,
+  },
+  /** What went wrong, in plain words (errors.ts): what happened, then what to do. */
+  errors: {
+    general: 'Something went wrong in OVS. Try again.',
+    invalid: 'OVS cannot do it this way. Nothing changed.',
+    /** The button in a toast that shows the technical text. */
+    details: 'Details',
+    unreachable: 'OVS is not answering. Wait a moment and try again; if it keeps happening, close OVS and open it again.',
+    agentHolds: 'An agent is changing this right now. Try again when it is done.',
+    heldElsewhere: 'This is being changed in another window right now. Try again in a moment.',
+    gone: 'This is not there any more: it was removed or moved meanwhile.',
+    noProjectThere: (folder: string) => `There is no OVS project in this folder: ${folder}`,
+    fileGone: (file: string) => `The file is not there any more: ${file}. It may have been moved, renamed or deleted.`,
+    fileUnreadable: (file: string) => `OVS cannot open this file: ${file}. It may be damaged, or a kind OVS does not read.`,
+    needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} GB download).`,
+    diskFull: 'The disk is full. Free some space, then try again.',
+    noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
+    /** By the core's code. */
+    code: {
+      StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
+      Overlap: 'Something is already in that place. Choose a free one.',
+      NoProject: 'No project is open. Open one first.',
+      ProjectChanged: 'Another project was opened meanwhile, so nothing was done.',
+      AgentWorking: 'The agent is working. Wait until it is done or stop it, then try again.',
+      ExternalInControl: 'The Claude Code desktop app is editing this project. Switch to the agent in OVS first.',
+      NotInControl: 'The Claude Code desktop app is editing this project. Switch to the agent in OVS first.',
+      NoAgent: 'No agent is connected.',
+      AgentNotInstalled: 'The agent is not installed yet. Install it in Settings › Agent.',
+      Busy: 'OVS is still busy with this. Try again when it is done.',
+      RecordingBusy: 'A recording is already running.',
+      NothingRecorded: 'Nothing was recorded.',
+      Exists: 'There is already one with this name. Choose another name.',
+      MissingTool: 'A part OVS needs is not ready yet: OVS downloads it when it starts. The Jobs tab shows how far it is.',
+      NeedsModel: 'This needs a model that is not installed. Install it in the model library.',
+      ModelNotInstalled: 'This needs a model that is not installed. Install it in the model library.',
+      HubUnreachable: 'Could not reach Hugging Face. Check the internet connection and try again.',
+      HubUnavailable: 'Could not reach Hugging Face. Check the internet connection and try again.',
+      OutsideClip: 'That point is not on the clip’s picture. Pick a point on the clip.',
+      UnknownAsset: 'That file is not in this project any more.',
+      Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
+    },
   },
 }
 

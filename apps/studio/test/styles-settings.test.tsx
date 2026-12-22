@@ -233,7 +233,9 @@ describe('Settings › Styles', () => {
     const { list } = await open()
     fireEvent.click(within(row(list, 'Noir')).getByRole('button', { name: 'Noir', expanded: false }))
     const said = await within(row(list, 'Noir')).findByText(/Couldn’t read the style/)
-    expect(said.textContent).toBe('Couldn’t read the style: noir')
+    expect(said.textContent).toBe(`Couldn’t read the style. ${en.errors.general} Details`)
+    fireEvent.click(within(said).getByRole('button', { name: 'Details' }))
+    expect(said.textContent).toContain('noir')
   })
 
   it('Rename edits the name in place; a taken name is said; Delete asks first', async () => {

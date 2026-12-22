@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Item, Op, PageEffect, PresetEffect } from '@ovs/project'
+import { en } from '../src/i18n/en'
+import { technicalOf } from '../src/errors'
 import { resetEffectCatalog } from '../src/effectCatalog'
 import { resetSettingRooms, SPEED_LIMITS, STRENGTH_LIMITS } from '../src/panels/EffectsList'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
@@ -304,7 +306,8 @@ describe('Effects list', () => {
     reply = { status: 400, body: { error: { code: 'Invalid', message: 'shake: length must be at most 4 hours (432000 frames at 30 fps), not 450000 frames.' } } }
     fireEvent.change(field('e1-length'), { target: { value: '15000' } })
     fireEvent.keyDown(field('e1-length'), { key: 'Enter' })
-    await waitFor(() => expect(useStudio.getState().toast).toBe('Could not change the effect: shake: length must be at most 4 hours (432000 frames at 30 fps), not 450000 frames.'))
+    await waitFor(() => expect(useStudio.getState().toast).toBe(`Could not change the effect. ${en.errors.invalid}`))
+    expect(technicalOf(useStudio.getState().toast!)).toContain('at most 4 hours')
     expect(applied).toEqual([])
     // The field goes back to what is stored.
     expect(field('e1-length').value).toBe('0.50')
@@ -493,7 +496,7 @@ describe('Page effects in the list', () => {
     const menu = await openAdd()
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: { code: 'Invalid', message: 'builtin:glitch: the page is not there' } }), { status: 400 }))
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Glitch' }))
-    await waitFor(() => expect(useStudio.getState().toast).toBe('Could not add the effect: builtin:glitch: the page is not there'))
+    await waitFor(() => expect(useStudio.getState().toast).toBe(`Could not add the effect. ${en.errors.invalid}`))
     expect(applied).toEqual([])
   })
 

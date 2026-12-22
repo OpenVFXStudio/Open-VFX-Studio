@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import type { Asset } from '@ovs/project'
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { t } from './i18n'
 import { assetName } from './media'
 import { HUMAN, useStudio, type ControlEdit, type Guide, type GuideKind, type Job } from './store'
@@ -143,8 +144,8 @@ export const removePerson = (pose: Pose, person: number): Pose => ({ ...copy(pos
 export function addJob(j: Job): void {
   useStudio.setState((s) => ({ jobs: s.jobs.some((x) => x.id === j.id) ? s.jobs : [...s.jobs, j] }))
 }
-export const failText = (e: unknown) => (e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
-/** An edit of a map that another edit is still changing (409 Busy), in the user's language; else the core's words. */
+export const failText = (e: unknown) => plainError(e, t())
+/** An edit of a map that another edit is still changing (409 Busy), or any other failure, in the user's language. */
 export const editFailText = (e: unknown) => (e instanceof ApiError && e.error.code === 'Busy' ? t().control.busy : failText(e))
 
 /** Changes one guide of a model. */

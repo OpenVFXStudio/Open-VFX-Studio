@@ -1,7 +1,7 @@
 // Hand-edit logic for the timeline: pure op builders, drag locking and undo/redo. No DOM here.
 import { endTrimUpper, itemEnd, startTrimLower, type Actor, type Item, type Op, type Track } from '@ovs/project'
 import type { Api } from '../api'
-import { ApiError } from '../api'
+import { plainError } from '../errors'
 import type { HistoryEntry } from '../store'
 import { HISTORY_URL, HUMAN } from '../store'
 import { t, type Messages } from '../i18n'
@@ -97,7 +97,7 @@ export class DragSession {
       await this.api.post('/api/locks', { item: this.itemId, actor: this.actor })
     } catch (e) {
       this.ended = true
-      this.onFail(e instanceof ApiError ? e.error.message : t().timeline.lockFailed(e instanceof Error ? e.message : String(e)))
+      this.onFail(plainError(e, t()))
       return false
     }
     this.held = true
@@ -107,7 +107,7 @@ export class DragSession {
     }
     this.timer = setInterval(() => {
       this.api.post('/api/locks', { item: this.itemId, actor: this.actor }).catch((e) => {
-        this.onFail(e instanceof ApiError ? e.error.message : t().timeline.lockLost)
+        this.onFail(plainError(e, t()))
       })
     }, LOCK_RENEW_MS)
     return true
@@ -192,7 +192,7 @@ async function pick(api: Api, toast: (m: string) => void, parity: 0 | 1, none: s
     const r = await api.post<{ undone: number; conflicts: string[] }>('/api/undo', { entryId: e.id, actor: HUMAN })
     if (r.conflicts.length > 0) toast(t().timeline.notUndone(conflictSummary(r.conflicts), r.conflicts.length))
   } catch (err) {
-    toast(t().timeline.undoFailed(err instanceof Error ? err.message : String(err)))
+    toast(t().timeline.undoFailed(plainError(err, t())))
   }
 }
 

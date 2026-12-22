@@ -5,6 +5,7 @@
 // moves the pin, Save as technique… keeps a pipeline card, Settings › Models renames and deletes them.
 import { useEffect } from 'react'
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { addJob } from './controls'
 import { t, type Messages } from './i18n'
 import { HUMAN, madeBy, TECHNIQUES_EVENT, useStudio, type Job, type ToastAbout } from './store'
@@ -198,7 +199,7 @@ export async function installMissing(x: Missing): Promise<void> {
   }
 }
 
-/** A refusal of a technique's run, Update or Make again, in the user's language (else the core's words). */
+/** A refusal of a technique's run, Update or Make again, in the user's language. */
 export function techniqueRefusal(e: unknown, x: { name: string; inputs?: ModelInput[] }, m: Messages = t()): string {
   if (!(e instanceof ApiError)) return addonRefusal(e, m)
   const f = e.error as { code: string; whyCode?: string; version?: number; input?: string; missing?: unknown; model?: string; modelName?: string }
@@ -331,13 +332,13 @@ export async function saveTechnique(
     void loadTechniques()
     return { saved: { name: isObj(r) && typeof r.name === 'string' ? r.name : name } }
   } catch (e) {
-    if (!(e instanceof ApiError)) return { error: m.techniques.saveFailed(e instanceof Error ? e.message : String(e)) }
+    if (!(e instanceof ApiError)) return { error: m.techniques.saveFailed(plainError(e, m)) }
     const f = e.error as { code: string; whyCode?: string; name?: string; version?: number; description?: string }
     if (f.code === 'TechniqueExists')
       return { exists: { name: f.name ?? name, version: typeof f.version === 'number' ? f.version : 1, ...(typeof f.description === 'string' ? { description: f.description } : {}) } }
     if (f.code === 'CardInvalid') return { error: m.techniques.refusal.cardInvalid }
     if (f.code === 'NoRecipe' && f.whyCode && Object.hasOwn(m.recipe.why, f.whyCode)) return { error: m.recipe.why[f.whyCode as keyof Messages['recipe']['why']] }
-    return { error: m.techniques.saveFailed(e.error.message) }
+    return { error: m.techniques.saveFailed(plainError(e, m)) }
   }
 }
 
@@ -350,7 +351,7 @@ export async function deleteTechnique(x: Technique): Promise<void> {
     useStudio.setState((s) => (s.techniqueForm.chosen === x.id ? { techniqueForm: { ...s.techniqueForm, chosen: null } } : {}))
     toast(m.deleted(x.name))
   } catch (e) {
-    toast(e instanceof ApiError ? e.error.message : String(e))
+    toast(plainError(e, t()))
   }
   await loadTechniques()
 }
@@ -364,7 +365,7 @@ export async function renameTechnique(x: Technique, name: string): Promise<strin
     return null
   } catch (e) {
     if (e instanceof ApiError && e.error.code === 'TechniqueExists') return m.renameExists((e.error as { name?: string }).name ?? name)
-    return e instanceof ApiError ? e.error.message : String(e)
+    return plainError(e, t())
   }
 }
 

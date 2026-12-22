@@ -5,6 +5,7 @@
 // hidden card with Remove only.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, getToken } from '../api'
+import { plainError } from '../errors'
 import { useT, type Messages } from '../i18n'
 import { HUMAN, useStudio, type Job } from '../store'
 import { hasPickers, pick } from '../desktop'
@@ -60,12 +61,12 @@ export const fitsFamily = (a: InstalledAddon, f: Family | undefined) =>
 const KINDS: ('all' | AddonKind)[] = ['all', 'lora', 'controlnet', 'ipadapter']
 const LICENCES = ['unknown', 'apache-2.0', 'mit', 'creativeml-openrail-m', 'openrail++', 'cc-by-4.0', 'cc-by-nc-4.0']
 
-/** A core refusal in the user's language, else the core's own words. */
+/** A core refusal in the user's language. */
 export function addonRefusal(e: unknown, m: Messages): string {
-  if (!(e instanceof ApiError)) return String(e)
+  if (!(e instanceof ApiError)) return plainError(e, m)
   const say = (k: string) => (Object.hasOwn(m.addons.refusal, k) ? m.addons.refusal[k] : undefined)
   const why = (e.error as { whyCode?: string }).whyCode
-  return (e.error.code === 'AddonRefused' && why ? say(why) : undefined) ?? say(e.error.code) ?? e.error.message
+  return (e.error.code === 'AddonRefused' && why ? say(why) : undefined) ?? say(e.error.code) ?? plainError(e, m)
 }
 
 /** Pictures being fetched at most this many at a time (a search shows many cards, as in the store's inspections). */
@@ -476,7 +477,7 @@ export function AddonStore({ onModels, start }: { onModels: () => void; /** Open
       const [file] = await pick({ kind: 'addonFile', lang })
       if (file) setAdding({ picked: file })
     } catch (e) {
-      toast(String(e))
+      toast(plainError(e, m))
     }
   }
 

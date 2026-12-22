@@ -6,6 +6,7 @@ import { useMemo } from 'react'
 import { isKeyed, isReverse, itemEnd, roomAfter, withSpeed, type ClipItem, type Keyed, type Op, type Sequence } from '@ovs/project'
 import { speedKeyFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { useT } from '../i18n'
+import { plainRefusal } from '../errors'
 import { useStudio } from '../store'
 import { KeyedRow } from './KeyedRow'
 
@@ -51,7 +52,7 @@ export function SpeedRows({ sequence, item, playhead, onItem, held }: { sequence
     try {
       ops = speedOps(seq, clip, next(clip.speed ?? 1))
     } catch (e) {
-      st.showToast(m.store.editFailed(e instanceof Error ? e.message : String(e)))
+      st.showToast(m.store.editFailed(plainRefusal({ code: 'Invalid', message: e instanceof Error ? e.message : String(e) }, m)))
       return
     }
     if (ops.length > 0) void st.applyLocal(ops)

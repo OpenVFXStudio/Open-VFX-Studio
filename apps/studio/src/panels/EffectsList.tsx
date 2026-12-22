@@ -19,7 +19,8 @@ import { isPageEffect, newId, PRESET_EFFECTS, type ClipEffect, type ClipItem, ty
 import { itemTimelineFrame } from '@ovs/project/resolve'
 import { clipSpeedMap, isReverse } from '@ovs/project/timemap'
 import type { EffectHeader, SettingSpec } from '@ovs/scene/effect-protocol'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
 import { cardTitle, refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
 import { useT } from '../i18n'
 import { assetName } from '../media'
@@ -142,7 +143,7 @@ export function EffectsList(p: EffectsListProps) {
   const write = (base: ClipItem, effects: ClipEffect[]) =>
     void useStudio.getState().applyLocal([{ op: 'setItem', sequence: p.sequence, item: base.id, patch: { effects }, expect: base.version } as Op])
   const toast = (msg: string) => useStudio.getState().showToast(msg)
-  const why = (e: unknown) => (e instanceof ApiError ? e.error.message : e instanceof Error ? e.message : String(e))
+  const why = (e: unknown) => plainError(e, t)
   type Answer = { settings: Settings; channels: Channels }
   const ask = (body: { effect: Kind; settings: Settings } | { effect: Kind; at: number }) =>
     api.post<Answer>('/api/presets/channels', { ...body, fps: p.fps })

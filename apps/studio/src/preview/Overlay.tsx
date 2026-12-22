@@ -1,7 +1,8 @@
 // Draw-and-comment overlay on top of the preview. Tools: Select (pick an item), Box, Pen, Comment (click).
 // Geometry is normalized to the preview frame (0..1) so a comment survives any preview size.
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
 import { t, useT } from '../i18n'
 import { HUMAN, useStudio } from '../store'
 import { layersAt, type Bounds, type PlayerLayer } from './player'
@@ -197,7 +198,7 @@ export function Overlay() {
       cancel()
       await useStudio.getState().refreshSide()
     } catch (e) {
-      useStudio.getState().showToast(t().overlay.failed(e instanceof ApiError ? e.error.message : String(e)))
+      useStudio.getState().showToast(t().overlay.failed(plainError(e, t())))
     } finally {
       setBusy(false)
     }

@@ -1,6 +1,7 @@
 // The agent's conversations (spec: 2026-12-08-agent-conversations-design.md): start a new one, open or delete one. A
 // switch while the agent works asks first (the core answers 409 AgentWorking), then goes on with force.
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { t } from './i18n'
 import { useStudio } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
@@ -18,11 +19,11 @@ async function switching(send: (force: boolean) => Promise<unknown>): Promise<bo
         await send(true)
         return true
       } catch (again) {
-        useStudio.getState().showToast(again instanceof ApiError ? again.error.message : String(again))
+        useStudio.getState().showToast(plainError(again, m))
         return false
       }
     }
-    useStudio.getState().showToast(e instanceof ApiError ? e.error.message : String(e))
+    useStudio.getState().showToast(plainError(e, t()))
     return false
   }
 }

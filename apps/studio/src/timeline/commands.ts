@@ -4,6 +4,7 @@
 // window) are listed here too, without a `run`.
 import { useEffect } from 'react'
 import { api } from '../api'
+import { plainError } from '../errors'
 import { closeProject, startAction } from '../actions'
 import { inDesktopApp, studioRecorder } from '../desktop'
 import { t, type Messages } from '../i18n'
@@ -45,8 +46,8 @@ export interface Command {
 }
 
 const toast = (m: string) => useStudio.getState().showToast(m)
-const undo = () => void undoLast(api, toast).catch((e) => toast(String(e)))
-const redo = () => void redoLast(api, toast).catch((e) => toast(String(e)))
+const undo = () => void undoLast(api, toast).catch((e) => toast(plainError(e, t())))
+const redo = () => void redoLast(api, toast).catch((e) => toast(plainError(e, t())))
 const open = (s: StudioState) => s.project !== null
 const chosen = (s: StudioState) => act.canEdit(s) && s.selection.length > 0
 const shows = (s: StudioState) => s.project !== null && s.currentSequence !== null

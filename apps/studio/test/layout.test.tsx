@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
-import { useStudio } from '../src/store'
+import { TOAST_CONFLICT, useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
 afterEach(cleanup)
@@ -100,9 +100,9 @@ describe('studio layout', () => {
   })
 
   it('shows the conflict toast', () => {
-    useStudio.getState().showToast('Someone else changed this; your edit was not applied.')
+    useStudio.getState().showToast(TOAST_CONFLICT)
     render(<Layout />)
-    expect(screen.getByTestId('toast').textContent).toBe('Someone else changed this; your edit was not applied.')
+    expect(screen.getByTestId('toast').textContent).toBe(TOAST_CONFLICT)
     useStudio.getState().dismissToast()
   })
 })

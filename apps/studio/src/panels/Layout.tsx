@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSPrope
 //   History / Jobs) over properties-panel (the Properties section, its own card), timeline-panel (under the preview only).
 //   With no project open: the welcome screen instead.
 import { perform, startAction } from '../actions'
+import { technicalOf } from '../errors'
 import { useT } from '../i18n'
 import { readKept, writeKept } from '../kept'
 import { useStudio, type SideTab } from '../store'
@@ -327,7 +328,7 @@ function TimelineSplit() {
   )
 }
 
-/** The toast: a click puts it away; one about a style an agent changed has Open (Settings › Styles at it); one about a
+/** The toast: a click puts it away; one that only says something went wrong has Details (the technical text); one about a style an agent changed has Open (Settings › Styles at it); one about a
  *  recording waiting for its project has Open (that project). */
 export function Toast() {
   const toast = useStudio((s) => s.toast)
@@ -335,11 +336,38 @@ export function Toast() {
   const project = useStudio((s) => s.toastAbout?.open)
   const dismiss = useStudio((s) => s.dismissToast)
   const m = useT()
+  const technical = toast ? technicalOf(toast) : null
+  // The toast whose Details are open (another one starts closed).
+  const [opened, setOpened] = useState<string | null>(null)
+  const details = technical !== null && opened === toast
+  useEffect(() => {
+    if (!toast) setOpened(null)
+  }, [toast])
   return (
     <Leave>
       {toast && (
-        <div role="alert" data-testid="toast" className={style || project ? 'toast with-action' : 'toast'} onClick={dismiss}>
-          <span>{toast}</span>
+        <div role="alert" data-testid="toast" className={style || project || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
+          <span>
+            {toast}
+            {details && (
+              // Its text can be chosen and copied, so a click here does not put the toast away.
+              <code className="technical" onClick={(e) => e.stopPropagation()}>
+                {technical}
+              </code>
+            )}
+          </span>
+          {technical !== null && !details && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={(e) => {
+                e.stopPropagation()
+                setOpened(toast)
+              }}
+            >
+              {m.errors.details}
+            </button>
+          )}
           {style && (
             <button type="button" className="toast-action" onClick={() => openStyle(style.id)}>
               {m.styles.toastOpen}

@@ -3,7 +3,8 @@
 // the agent's note, Allow / Don't allow. Only the user answers, through the desktop shell (it holds the recorder's
 // key); whichever answer comes first counts, and the core's `recording` event then takes the strip away.
 import { useState } from 'react'
-import { useT } from '../i18n'
+import { t as words, useT } from '../i18n'
+import { plainError } from '../errors'
 import { answerAsk } from '../recording'
 import { studioRecorder } from '../desktop'
 import { what } from '../recorder/RecorderBar'
@@ -23,7 +24,7 @@ export function RecordingAsk() {
     try {
       await answerAsk(v.id, allow)
     } catch (e) {
-      useStudio.getState().showToast(e instanceof Error ? e.message : String(e))
+      useStudio.getState().showToast(plainError(e, words()))
     } finally {
       setAnswering(null)
     }

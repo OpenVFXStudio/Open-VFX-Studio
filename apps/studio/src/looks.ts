@@ -6,6 +6,7 @@
 import { useEffect } from 'react'
 import type { Asset } from '@ovs/project'
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { addJob, GUIDE_KINDS, setGuides } from './controls'
 import { t, type Messages } from './i18n'
 import { HUMAN, LOOKS_EVENT, madeBy, useStudio, type Guide, type GuideKind, type Job, type LoraRow, type ToastAbout } from './store'
@@ -262,7 +263,7 @@ export async function detachLook(look: Look, installed: InstalledAddon[]): Promi
   if (left.length) toast(m.looks.refMissing(left))
 }
 
-/** A refusal of a generation with a look, or of its Update, in the user's language (else the core's words). */
+/** A refusal of a generation with a look, or of its Update, in the user's language. */
 export function lookRefusal(e: unknown, look: string, m: Messages = t()): string {
   if (!(e instanceof ApiError)) return addonRefusal(e, m)
   const f = e.error as { code: string; whyCode?: string; model?: string; modelName?: string }
@@ -382,12 +383,12 @@ export async function saveLook(asset: string, name: string, overwrite = false): 
     const got = readEntry(l)[0]
     return { saved: got && isLook(got) ? got : ({ id: '', name, version: 1 } as Look) }
   } catch (e) {
-    if (!(e instanceof ApiError)) return { error: m.looks.saveFailed(e instanceof Error ? e.message : String(e)) }
+    if (!(e instanceof ApiError)) return { error: m.looks.saveFailed(plainError(e, m)) }
     const f = e.error as { code: string; whyCode?: string; name?: string; version?: number }
     if (f.code === 'LookExists') return { exists: { name: f.name ?? name, version: typeof f.version === 'number' ? f.version : 1 } }
     if (f.code === 'GuideMissing') return { error: m.looks.saveRefusal.guideMissing }
     if (f.code === 'NoRecipe' && f.whyCode && Object.hasOwn(m.recipe.why, f.whyCode)) return { error: m.recipe.why[f.whyCode as keyof Messages['recipe']['why']] }
-    return { error: m.looks.saveFailed(e.error.message) }
+    return { error: m.looks.saveFailed(plainError(e, m)) }
   }
 }
 
@@ -400,7 +401,7 @@ export async function deleteLook(look: Look): Promise<void> {
     useStudio.setState((s) => (s.generateForm.look === look.id ? { generateForm: { ...s.generateForm, look: null } } : {}))
     toast(m.deleted(look.name))
   } catch (e) {
-    toast(e instanceof ApiError ? e.error.message : String(e))
+    toast(plainError(e, t()))
   }
   await loadLooks()
 }
@@ -414,6 +415,6 @@ export async function renameLook(look: Look, name: string): Promise<string | nul
     return null
   } catch (e) {
     if (e instanceof ApiError && e.error.code === 'LookExists') return m.renameExists((e.error as { name?: string }).name ?? name)
-    return e instanceof ApiError ? e.error.message : String(e)
+    return plainError(e, t())
   }
 }

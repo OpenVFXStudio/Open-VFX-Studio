@@ -4,13 +4,15 @@
 // timeline. The last choices are kept. Previews stop when the dialog closes. Without a project it asks for one first.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusBack } from '../ui/Leave'
+import { plainError } from '../errors'
 import { startAction } from '../actions'
 import { studioRecorder, type CaptureSource } from '../desktop'
-import { useT, type Messages } from '../i18n'
+import { t as words, useT, type Messages } from '../i18n'
 import { keepChoices, loadChoices, nothingChosen, startRecording, type RecordChoices } from '../recording'
 import { analyserMeter } from '../recorder/capture'
 import { deviceList, type MediaDevice } from '../recorder/client'
 import { useStudio } from '../store'
+import { Reason } from '../ui/Reason'
 
 type Device = { id: string; name: string }
 
@@ -144,7 +146,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
       keepChoices(await startRecording(chosen))
       onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(plainError(e, words()))
       setBusy(false)
     }
   }
@@ -258,7 +260,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
 
               {error ? (
                 <p className="record-error" role="alert">
-                  {error}
+                  <Reason said={error} />
                 </p>
               ) : null}
             </div>

@@ -3,11 +3,13 @@
 // (TechniquesManager). Choices apply at once (DESIGN.md (Open-VFX-Studio-dev) §5).
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
+import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { Skeleton } from '../ui/Skeleton'
 import { Choices } from './SettingsDialog'
 import { LooksManager } from './LooksManager'
 import { TechniquesManager } from './TechniquesManager'
+import { Reason } from '../ui/Reason'
 
 type Quality = 'best' | 'balanced' | 'fastest'
 type Prefs = { modelQuality: Quality; engineIdleMinutes: number; engineRamShare: number; showAdultAddons: boolean }
@@ -30,7 +32,7 @@ export function ModelSettings() {
     try {
       setEngine(await api.get<Engine>('/api/models/engine'))
     } catch (e) {
-      setNote(e instanceof ApiError ? e.error.message : String(e))
+      setNote(plainError(e, t))
       setEngine((x) => x ?? { running: false, parts: [] })
     }
   }, [])
@@ -65,7 +67,7 @@ export function ModelSettings() {
     try {
       await api.post('/api/models/engine/free')
     } catch (e) {
-      if (!(e instanceof ApiError && e.error.code === 'Busy')) setNote(e instanceof ApiError ? e.error.message : String(e))
+      if (!(e instanceof ApiError && e.error.code === 'Busy')) setNote(plainError(e, t))
     }
     await refresh()
   }
@@ -165,7 +167,7 @@ export function ModelSettings() {
           </button>
         </div>
         {isBusy && <p className="settings-hint">{engine?.refreshing ? m.refreshing : m.busy}</p>}
-        {note && <p className="settings-hint">{note}</p>}
+        {note && <p className="settings-hint"><Reason said={note} /></p>}
       </fieldset>
       <LooksManager />
       <TechniquesManager />

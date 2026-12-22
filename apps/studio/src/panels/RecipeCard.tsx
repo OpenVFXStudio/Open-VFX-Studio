@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Asset } from '@ovs/project'
 import { assetUrl, getMediaToken } from '../api'
+import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { cardOf, changeThePrompt, formOf, makeAgain, type RecipeCard } from '../recipes'
@@ -99,7 +100,7 @@ export function RecipeCardView({ asset }: { asset: Asset }) {
     void navigator.clipboard
       ?.writeText(JSON.stringify(card, null, 2))
       .then(() => useStudio.getState().showToast(t.recipe.copied))
-      .catch((e: unknown) => useStudio.getState().showToast(String(e)))
+      .catch((e: unknown) => useStudio.getState().showToast(plainError(e, t)))
   }
 
   return (

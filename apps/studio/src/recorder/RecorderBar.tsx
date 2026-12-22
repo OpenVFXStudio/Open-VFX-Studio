@@ -2,8 +2,9 @@
 // the note, time left, Allow / Don't allow), the 3-2-1 countdown, recording (red dot, timer, mic level, Pause/Resume,
 // Stop, who started it), saving, and failed (the message, Close). Dark glass in both themes: it floats over whatever is
 // being recorded, like the comment box over the picture (DESIGN.md §1, §8). The shell keeps it out of the recording.
-import { useEffect, useReducer, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useReducer, useSyncExternalStore } from 'react'
 import { useT, type Messages } from '../i18n'
+import { plainRefusal } from '../errors'
 import { actorName } from '../panels/HistoryPanel'
 import type { RecordingView, SourceKind } from './bridge'
 import { ASK_TIMEOUT_MS, type BarError, type RecorderClient } from './client'
@@ -40,8 +41,9 @@ export function what(v: RecordingView, r: Messages['recording']): string[] {
 const kindWord = (k: SourceKind, r: Messages['recording']): string =>
   k === 'screen' ? r.screen : k === 'systemSound' ? r.computerSound : k === 'webcam' ? r.webcam : r.mic
 
-/** A failure in the user's language; a message from the core as it sent it (DESIGN.md §7). */
-function failText(e: BarError, r: Messages['recording']): string {
+/** A failure in the user's language (DESIGN.md §7). */
+function failText(e: BarError, m: Messages): string {
+  const r = m.recording
   const device = e.device ?? 'camera'
   switch (e.code) {
     case 'NoPermission':
@@ -75,8 +77,8 @@ function failText(e: BarError, r: Messages['recording']): string {
     case 'DiskFull':
       return r.diskFull
     default:
-      // A file error from the shell (EPERM, ENOENT, …); anything else is the core's message, shown as sent.
-      return /^E[A-Z]+$/.test(e.code) ? r.writeFailed : e.message || e.code
+      // A file error from the shell (EPERM, ENOENT, …).
+      return /^E[A-Z]+$/.test(e.code) ? r.writeFailed : plainRefusal(e, m)
   }
 }
 
@@ -86,6 +88,8 @@ export function RecorderBar({ client, now = Date.now }: { client: BarClient; now
   const r = m.recording
   const [, tick] = useReducer((x: number) => x + 1, 0)
   const mode = state.mode
+  // Worked out once per failure (it is written to the log).
+  const failed = useMemo(() => (state.mode === 'failed' ? failText(state.error, m) : null), [state, m])
   // The timer and mic level move while recording; the time left while asking.
   useEffect(() => {
     if (mode !== 'recording' && mode !== 'asking') return
@@ -197,7 +201,7 @@ export function RecorderBar({ client, now = Date.now }: { client: BarClient; now
       <span className="rec-dot rec-dot-error" aria-hidden="true" />
       <span className="rec-main">
         <span className="rec-error" role="alert">
-          {failText(state.error, r)}
+          {failed}
         </span>
       </span>
       <span className="rec-actions">

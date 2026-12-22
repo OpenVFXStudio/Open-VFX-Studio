@@ -2,9 +2,10 @@
 // opens a dialog; "Undo the rest" re-sends with force:true (applies only the non-conflicting part).
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
 import type { Actor } from '@ovs/project'
-import { useT, type Messages } from '../i18n'
+import { t as words, useT, type Messages } from '../i18n'
 import { agentBusy, HUMAN, useStudio, type HistoryEntry, type HistoryRun } from '../store'
 import { editNamed } from '../timeline/editNames'
 import { EmptyState } from './EmptyState'
@@ -145,7 +146,7 @@ export function HistoryPanel() {
       await useStudio.getState().refreshSide()
     } catch (e) {
       setDialog(null)
-      useStudio.getState().showToast(e instanceof ApiError ? e.error.message : String(e))
+      useStudio.getState().showToast(plainError(e, words()))
     }
   }
 

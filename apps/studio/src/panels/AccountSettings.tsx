@@ -4,6 +4,7 @@
 // refused download gives (`Refusal`), with the step that fixes it.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
+import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { ACCOUNT_EVENT, useStudio } from '../store'
 // Hugging Face's logo, unmodified, from their brand assets (https://huggingface.co/brand):
@@ -12,6 +13,7 @@ import { ACCOUNT_EVENT, useStudio } from '../store'
 import hfLogo from '../hf-logo.svg'
 import { openSettings } from './SettingsDialog'
 import { Skeleton, Sweep } from '../ui/Skeleton'
+import { Reason } from '../ui/Reason'
 
 type Account = { connected: boolean; name: string | null; gatedRead: boolean | null; via: 'token' | 'signIn' | null; expired: boolean; invalid: boolean }
 /** `signIn` only when a sign-in ended; without it the account changed some other way (a token, a disconnect, a check). */
@@ -42,9 +44,9 @@ export function AccountSettings() {
   const stamp = useRef(0)
 
   const words = useCallback((e: unknown): string => {
-    if (!(e instanceof ApiError)) return String(e)
-    return Object.hasOwn(m.errors, e.error.code) ? m.errors[e.error.code as keyof typeof m.errors] : e.error.message
-  }, [m])
+    const code = e instanceof ApiError ? e.error.code : ''
+    return Object.hasOwn(m.errors, code) ? m.errors[code as keyof typeof m.errors] : plainError(e, t)
+  }, [m, t])
 
   /** Reads the account again; `stop` ends the waiting whatever it finds (cancelled, or the sign-in timed out). */
   const sync = useCallback(
@@ -267,7 +269,7 @@ export function AccountSettings() {
         )}
         {error && (
           <p className="account-error" role="alert">
-            {error}
+            <Reason said={error} />
           </p>
         )}
       </div>

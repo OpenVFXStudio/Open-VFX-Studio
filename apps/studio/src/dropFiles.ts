@@ -3,7 +3,8 @@
 // (webUtils.getPathForFile); a browser has none, so a drop there does nothing.
 import { useEffect } from 'react'
 import { itemEnd, type Asset, type Op, type Sequence } from '@ovs/project'
-import { api, ApiError } from './api'
+import { api } from './api'
+import { plainError } from './errors'
 import { t } from './i18n'
 import { addToTimelineOps } from './media'
 import { HUMAN, useStudio } from './store'
@@ -74,7 +75,7 @@ export async function importDropped(paths: string[], place?: { at: number; track
       if (ops.length) await now.applyLocal(ops)
     } else now.setTab('media')
   } catch (err) {
-    useStudio.getState().showToast(err instanceof ApiError ? err.error.message : String(err))
+    useStudio.getState().showToast(plainError(err, t()))
   }
 }
 

@@ -143,11 +143,11 @@ describe('RecorderBar', () => {
     expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy()
   })
 
-  it('failed after a core restart, and a core message shown as sent', () => {
+  it('failed after a core restart, and nothing recorded', () => {
     render(<RecorderBar client={client({ mode: 'failed', error: { code: 'CoreRestarted', message: 'x' } })} now={now} />)
     expect(bar().textContent).toContain('OVS restarted during the recording. What was recorded is kept; OVS offers it when the project opens.')
     cleanup()
-    render(<RecorderBar client={client({ mode: 'failed', error: { code: 'NothingRecorded', message: 'Nothing was recorded.' } })} now={now} />)
+    render(<RecorderBar client={client({ mode: 'failed', error: { code: 'NothingRecorded', message: 'x' } })} now={now} />)
     expect(bar().textContent).toContain('Nothing was recorded.')
   })
 

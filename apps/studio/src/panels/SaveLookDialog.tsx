@@ -7,6 +7,7 @@ import { useT } from '../i18n'
 import { saveLook } from '../looks'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
+import { Reason } from '../ui/Reason'
 
 export function SaveLookDialog() {
   const ask = useStudio((s) => s.saveLook)
@@ -92,7 +93,7 @@ export function SaveLookDialog() {
               <p className="muted save-look-hint">{m.saveHint}</p>
               {error && (
                 <p className="error-text" role="alert">
-                  {error}
+                  <Reason said={error} />
                 </p>
               )}
               <div className="confirm-actions">

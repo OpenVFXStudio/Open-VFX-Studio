@@ -2,8 +2,9 @@
 // Sections on the left; a short fixed set of choices is a radio list (DESIGN.md (Open-VFX-Studio-dev) §5). New preferences go here,
 // in a section, and nowhere else.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError } from '../api'
-import { LANGUAGES, useT, type LangPref } from '../i18n'
+import { api } from '../api'
+import { plainError } from '../errors'
+import { t as words, LANGUAGES, useT, type LangPref } from '../i18n'
 import { resolveLang, systemLanguages } from '../i18n/prefs'
 import { useStudio } from '../store'
 import { updatesBridge } from '../desktop'
@@ -15,6 +16,7 @@ import { useCanRecord } from '../recording'
 import { Sweep } from '../ui/Skeleton'
 import { useFocusBack } from '../ui/Leave'
 import { EmptyState } from './EmptyState'
+import { Reason } from '../ui/Reason'
 
 /** After Restart core: how long the core gets to go down, how often it is asked again, and when the studio stops asking. */
 const RESTART_GRACE_MS = 600
@@ -100,7 +102,7 @@ function Developer() {
       await api.put('/api/settings', { developerMode: on })
       await useStudio.getState().loadDeveloper()
     } catch (e) {
-      setNote(e instanceof ApiError ? e.error.message : String(e))
+      setNote(plainError(e, words()))
     }
   }
   const restart = async () => {
@@ -109,7 +111,7 @@ function Developer() {
       setNote(m.restarting)
       setRestarting(true)
     } catch (e) {
-      setNote(e instanceof ApiError ? e.error.message : String(e))
+      setNote(plainError(e, words()))
     }
   }
   return (
@@ -139,7 +141,7 @@ function Developer() {
           <p className="settings-hint">{m.devToolsHint}</p>
         </div>
       )}
-      {note && <p className="settings-hint">{note}</p>}
+      {note && <p className="settings-hint"><Reason said={note} /></p>}
     </fieldset>
   )
 }

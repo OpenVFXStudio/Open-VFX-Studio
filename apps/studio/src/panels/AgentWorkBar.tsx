@@ -2,8 +2,9 @@
 // edit again (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-chains-design.md). Not a dialog: playback, comments and
 // the side panels keep working.
 import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
-import { useT } from '../i18n'
+import { api } from '../api'
+import { plainError } from '../errors'
+import { t as words, useT } from '../i18n'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
 
@@ -23,7 +24,7 @@ export function AgentWorkBar() {
     try {
       await api.post(path, {})
     } catch (e) {
-      useStudio.getState().showToast(e instanceof ApiError ? e.error.message : String(e))
+      useStudio.getState().showToast(plainError(e, words()))
     }
   }
   if (work.stopped && work.editing.length === 0)

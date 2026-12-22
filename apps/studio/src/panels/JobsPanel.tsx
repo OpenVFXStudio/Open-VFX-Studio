@@ -1,7 +1,8 @@
 // GPU / background work queue with progress, ETA and cancel.
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
 import { canReveal, reveal } from '../desktop'
-import { useT, type Messages } from '../i18n'
+import { t as words, useT, type Messages } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
@@ -54,7 +55,7 @@ export function JobsPanel() {
     try {
       await api.post(`/api/jobs/${encodeURIComponent(id)}/cancel`)
     } catch (e) {
-      useStudio.getState().showToast(e instanceof ApiError ? e.error.message : String(e))
+      useStudio.getState().showToast(plainError(e, words()))
     }
   }
   if (jobs.length === 0)

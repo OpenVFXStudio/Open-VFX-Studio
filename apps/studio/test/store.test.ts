@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyOps, createProject, withIds, type Actor, type Op, type OpState, type Project, type Sequence } from '@ovs/project'
 import { ApiError, type Api } from '../src/api'
+import { en } from '../src/i18n/en'
 import { createStudioStore, TOAST_CONFLICT, type OpsEvent } from '../src/store'
 
 const agent: Actor = { kind: 'agent', name: 'claude' }
@@ -38,6 +39,8 @@ class FakeServer {
   /** An agent is at work: the server refuses the user's ops (AgentWorking). */
   agentWorking = false
   posts = 0
+  /** Nothing answers (the core stopped). */
+  gone = false
   /** The open project's folder. */
   dir = '/p'
   /** No project is open (File › Close project). */
@@ -50,6 +53,7 @@ class FakeServer {
   api(): Api {
     return {
       get: async (path: string) => {
+        if (this.gone) throw new TypeError('Failed to fetch')
         if (path === '/api/project') {
           this.projectGets++
           if (this.holdGets) await new Promise<void>((r) => this.gets.push(r))
@@ -68,6 +72,7 @@ class FakeServer {
       post: async (_path: string, body?: unknown) => {
         const b = body as { actor: Actor; clientBatchId?: string; ops: Op[] }
         this.posts++
+        if (this.gone) throw new TypeError('Failed to fetch')
         if (this.agentWorking) throw new ApiError(409, { code: 'AgentWorking', message: 'Claude is editing (Cut). Wait, or press Stop.' })
         const reject = this.rejectNext > 0 && this.rejectNext--
         const out = reject ? null : this.commit(b.ops, b.actor, b.clientBatchId)
@@ -149,8 +154,29 @@ describe('studio store (R29: confirmed + pending)', () => {
     await store.getState().applyLocal([clip('c1', 0)])
     expect(shown(store)).toEqual(srv.state.sequences.get(SEQ))
     expect(itemIds(store)).not.toContain('c1')
-    expect(store.getState().toast).toBe('Someone else changed this; your edit was not applied.')
-    expect(TOAST_CONFLICT).toBe('Someone else changed this; your edit was not applied.')
+    expect(store.getState().toast).toBe(TOAST_CONFLICT)
+    expect(TOAST_CONFLICT).toBe('Your edit was not applied. This was changed meanwhile. You see the latest now: try again.')
+  })
+
+  it('an edit the core never got is taken back, and the toast says OVS is not answering', async () => {
+    fresh()
+    const srv = new FakeServer()
+    const store = srv.client()
+    await store.getState().load()
+    srv.gone = true
+    await store.getState().applyLocal([clip('c1', 0)]).catch(() => undefined)
+    expect(itemIds(store)).not.toContain('c1')
+    expect(store.getState().toast).toBe(en.store.editFailed(en.errors.unreachable))
+  })
+
+  it('an edit on a track that is locked says which track, not that something changed meanwhile', async () => {
+    fresh()
+    const srv = new FakeServer()
+    const store = srv.client()
+    await store.getState().load()
+    srv.commit([{ op: 'setTrack', sequence: SEQ, track: TRACK, patch: { locked: true } }], agent)
+    await store.getState().applyLocal([clip('c1', 0)])
+    expect(store.getState().toast).toBe(en.store.editFailed(en.timeline.trackLocked(seq.tracks[0]!.name)))
   })
 
   it('applies two WS ops events in order and matches the server', async () => {
