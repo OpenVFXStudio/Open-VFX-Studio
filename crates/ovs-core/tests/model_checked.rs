@@ -142,7 +142,7 @@ async fn ovs(hub: &Arc<Hub>, over: Value) -> Setup {
             "id": id, "name": format!("Name of {id}"), "kind": "captions", "capabilities": ["speech-to-text"], "license": "MIT",
             "commercial": true, "reviewed": true, "vramGb": 6, "diskGb": 2,
             "platforms": {"windows-nvidia": "works", "linux-nvidia": "works"},
-            "python": {"packages": ["transformers==5.0"], "torch": true}, "remoteCode": true,
+            "python": {"packages": ["transformers==5.0"], "torch": true}, "remoteCode": true, "repo": "acme/made", "revision": REV,
             "files": [{"repo": "acme/made", "revision": REV}],
             "inputs": [{"id": "audio", "type": "asset", "label": "Audio", "required": true, "accepts": ["audio", "video"]}],
             "output": "captions"
@@ -179,13 +179,13 @@ async fn install(s: &Setup, id: &str) -> Value {
 
 /// The error of a run of `made`; `None`: it ran.
 async fn run(s: &Setup) -> Option<Value> {
-    let ask = json!({"model": "made", "inputs": {"audio": {"asset": "av"}}, "actor": human()});
+    let ask = json!({"model": "made", "inputs": {"audio": "av"}, "actor": human()});
     let r = s.core.api("POST", "/api/generate", Some(ask)).await;
     if r.status != 200 {
         return Some(r.json()["error"].clone());
     }
     let j = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
-    (j["state"] != "done").then(|| j["error"].clone())
+    (j["state"] != "done").then(|| json!({"code": j["errorCode"], "message": j["error"]}))
 }
 
 fn ran(s: &Setup) -> usize {
@@ -212,7 +212,8 @@ async fn button(s: &Setup, what: &str, body: Value) {
 /// The folder of `made`'s files in the models' folder `at`.
 fn made(at: &Path) -> PathBuf {
     let rel = format!("hf/hub/models--acme--made/snapshots/{REV}");
-    at.join(rel)
+    // `mklink` takes no `/`.
+    at.join(rel).components().collect()
 }
 
 /// Another OVS installed `made`, moved its models to `<dir>/given` and is not seen again.
@@ -300,11 +301,12 @@ async fn only_what_was_checked_is_known() {
     install(&b, "made").await;
     assert!(b.models.installed("made"));
     assert!(hub.fetched().is_empty());
+    drop(b);
     // The recipe's own SHA-256 is believed before Hugging Face's.
     let c = ovs(&hub, json!({"files": [{"repo": "acme/made", "revision": REV, "sha256": {"lama.pt": sha(b"another one")}}]})).await;
     button(&c, "use", json!({ "folder": to })).await;
     let done = install(&c, "made").await;
-    assert_eq!(done["error"]["code"], "ModelDownloadDiffers", "{done}");
+    assert_eq!(done["errorCode"], "ModelDownloadDiffers", "{done}");
     assert!(!c.models.installed("made"));
 }
 
@@ -318,7 +320,7 @@ async fn without_the_internet_it_stays_unchecked_and_whole() {
     let was = held(&to);
     hub.down.store(true, Ordering::SeqCst);
     let done = install(&b, "made").await;
-    assert_eq!(done["error"]["code"], "ModelCheckOffline", "{done}");
+    assert_eq!(done["errorCode"], "ModelCheckOffline", "{done}");
     assert!(b.models.unchecked("made") && !b.models.installed("made"));
     assert!(held(&to) == was, "nothing is changed");
     // Not even an environment was made for it.
@@ -344,7 +346,7 @@ async fn what_a_download_brings_is_compared_too() {
     let b = ovs(&hub, json!({})).await;
     button(&b, "use", json!({ "folder": to })).await;
     let done = install(&b, "made").await;
-    assert_eq!(done["error"]["code"], "ModelDownloadDiffers", "{done}");
+    assert_eq!(done["errorCode"], "ModelDownloadDiffers", "{done}");
     assert!(!b.models.installed("made"));
     assert!(!made(&to).join("model.safetensors").exists());
     assert!(
@@ -548,7 +550,7 @@ async fn what_is_there_needs_no_space() {
     let f = std::fs::File::options()
         .write(true)
         .open(made(&to).join("model.safetensors"));
-    f.unwrap().set_len(1 << 30).unwrap();
+    f.unwrap().set_len(1_000_000_000).unwrap();
     let b = ovs(&hub, json!({})).await;
     button(&b, "use", json!({ "folder": to })).await;
     let disk = card(&b, "made").await["verdict"]["reasons"]["disk"].clone();

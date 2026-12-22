@@ -1227,7 +1227,7 @@ async fn in_a_folder_an_addon_and_a_family_are_known_by_their_bytes() {
         let r = b.generate("z-image-turbo", style.clone()).await;
         assert_eq!(r.status, 200, "{}", r.text());
         let j = crate::models::job_done(&b.core, r.json()["id"].as_str().unwrap()).await;
-        j["error"].clone()
+        json!({"code": j["errorCode"], "message": j["error"]})
     };
     let at = to.join("addons/style/files");
     // Other bytes; another file beside it; the blocked file under a record that names another SHA-256.
@@ -1251,6 +1251,6 @@ async fn in_a_folder_an_addon_and_a_family_are_known_by_their_bytes() {
     std::fs::write(snapshot(to.join("hf/hub")).join("config.json"), b"[]").unwrap();
     let r = b.generate("z-image-turbo", json!([])).await;
     let j = crate::models::job_done(&b.core, r.json()["id"].as_str().unwrap()).await;
-    assert_eq!(j["error"]["code"], "ModelNotChecked", "{j}");
+    assert_eq!(j["errorCode"], "ModelNotChecked", "{j}");
     assert_eq!(b.runs().len(), 2);
 }
