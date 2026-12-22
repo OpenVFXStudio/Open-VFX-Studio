@@ -45,7 +45,7 @@ pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
         &["-c:v", "rawvideo", "-pix_fmt", "rgb24", "-f", "rawvideo"],
     )
     .await?;
-    Ok(raw.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect())
+    Ok(raw.as_chunks::<3>().0.to_vec())
 }
 
 /// The frame as ffmpeg writes it with these output options.
