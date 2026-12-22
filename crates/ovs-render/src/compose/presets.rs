@@ -1,4 +1,5 @@
 //! Export presets and loudness arguments. Port of `packages/render/src/compose/presets.ts`.
+use super::formats::Format;
 use crate::js::js_num;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -14,6 +15,10 @@ pub struct Preset {
     pub height: u32,
     pub audio_args: &'static [&'static str],
     pub quality: Quality,
+    /// What it is saved as.
+    pub format: Format,
+    /// The background stays transparent (formats that take it).
+    pub alpha: bool,
 }
 
 /// The encoder's constant quality (spec 2026-12-12-render-dialog): Standard 19, High 15 (bigger file), Small 25.
@@ -71,6 +76,7 @@ pub fn sized(
 ) -> Preset {
     let mut p = *base;
     p.quality = quality;
+    let short = short.or((p.format == Format::Gif).then_some(super::formats::GIF_SHORT));
     if let Some(s) = short {
         let (pw, ph) = (
             f64::from(project_width.max(1)),
@@ -84,15 +90,26 @@ pub fn sized(
     p
 }
 
+/// `base` saved as `format`, its background transparent when `alpha` and the format takes it.
+pub fn saved_as(base: &Preset, format: Format, alpha: bool) -> Preset {
+    Preset {
+        format,
+        alpha: alpha && format.takes_alpha(),
+        ..*base
+    }
+}
+
 const AUDIO_ARGS: &[&str] = &["-c:a", "aac", "-b:a", "320k", "-ar", "48000"];
 
-pub const PRESETS: [Preset; 3] = [
+pub const PRESETS: [Preset; 4] = [
     Preset {
         id: "youtube",
         width: 1920,
         height: 1080,
         audio_args: AUDIO_ARGS,
         quality: Quality::Standard,
+        format: Format::H264,
+        alpha: false,
     },
     Preset {
         id: "shorts",
@@ -100,6 +117,18 @@ pub const PRESETS: [Preset; 3] = [
         height: 1920,
         audio_args: AUDIO_ARGS,
         quality: Quality::Standard,
+        format: Format::H264,
+        alpha: false,
+    },
+    // Instagram's feed shows at most 4:5 without cutting it.
+    Preset {
+        id: "instagram",
+        width: 1080,
+        height: 1350,
+        audio_args: AUDIO_ARGS,
+        quality: Quality::Standard,
+        format: Format::H264,
+        alpha: false,
     },
     Preset {
         id: "preview",
@@ -107,10 +136,12 @@ pub const PRESETS: [Preset; 3] = [
         height: 540,
         audio_args: AUDIO_ARGS,
         quality: Quality::Standard,
+        format: Format::H264,
+        alpha: false,
     },
 ];
 
-/// Looks a preset up by id (`youtube`, `shorts`, `preview`).
+/// Looks a preset up by id (`youtube`, `shorts`, `instagram`, `preview`).
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
 }
@@ -147,9 +178,17 @@ pub struct LoudnessMeasured {
 
 /// Single-pass loudnorm, or two-pass (linear) when measurements from a first pass are given.
 pub fn loudness_args(measured: Option<&LoudnessMeasured>) -> String {
-    let base = "loudnorm=I=-14:TP=-1:LRA=11";
+    loudness_args_at(ovs_project::sound::LOUDNESS_FIRST, measured)
+}
+
+/// [`loudness_args`] for a loudness of `lufs` (within what loudnorm takes).
+pub fn loudness_args_at(lufs: f64, measured: Option<&LoudnessMeasured>) -> String {
+    let base = format!(
+        "loudnorm=I={}:TP=-1:LRA=11",
+        js_num(lufs.clamp(-70.0, -5.0))
+    );
     match measured {
-        None => base.to_string(),
+        None => base,
         Some(m) => format!(
             "{base}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=true",
             js_num(m.i),

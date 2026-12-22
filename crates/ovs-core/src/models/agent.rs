@@ -272,13 +272,13 @@ pub fn save_next(
         std::fs::remove_dir_all(&next)?;
     }
     std::fs::create_dir_all(&next)?;
-    std::fs::write(
-        next.join("recipe.json"),
+    ovs_disk::write_whole(
+        &next.join("recipe.json"),
         serde_json::to_vec_pretty(r).map_err(io::Error::other)?,
     )?;
-    std::fs::write(next.join("adapter.py"), adapter)?;
-    std::fs::write(
-        next.join("example.json"),
+    ovs_disk::write_whole(&next.join("adapter.py"), adapter)?;
+    ovs_disk::write_whole(
+        &next.join("example.json"),
         serde_json::to_vec_pretty(example).map_err(io::Error::other)?,
     )?;
     Ok(next)
@@ -292,7 +292,7 @@ fn mark_works_on(version: &Path, platform: &str) -> io::Result<()> {
         recipe["platforms"] = json!({});
     }
     recipe["platforms"][platform] = json!("works");
-    std::fs::write(&path, serde_json::to_vec_pretty(&recipe)?)
+    ovs_disk::write_whole(&path, serde_json::to_vec_pretty(&recipe)?)
 }
 
 /// The version being made worked: it becomes `working/` (the old working version goes).
@@ -309,13 +309,14 @@ pub fn promote(paths: &Paths, id: &str) -> io::Result<()> {
         std::fs::remove_dir_all(&working)?;
     }
     let _ = std::fs::remove_file(next.join("last-error.txt"));
-    std::fs::rename(&next, &working)?;
+    ovs_disk::publish(&next, &working)?;
     // The new version's environment (installed beside the working one) becomes the model's.
     let (env, env_next) = (paths.model_env(id), next_env_of(paths, id, true));
     if env_next.is_dir() {
         if env.exists() {
             std::fs::remove_dir_all(&env)?;
         }
+        // Not flushed: an environment (gigabytes of packages) can be installed again.
         std::fs::rename(&env_next, &env)?;
     }
     Ok(())
@@ -500,9 +501,8 @@ pub fn write_allowed(paths: &Paths, id: &str, d: &Download) -> io::Result<()> {
 
 /// [`write_allowed`] for the model or family kept in folder `dir`.
 pub(crate) fn write_allowed_in(dir: &Path, d: &Download) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    std::fs::write(
-        dir.join("allowed.json"),
+    ovs_disk::write_whole(
+        &dir.join("allowed.json"),
         serde_json::to_vec_pretty(d).map_err(io::Error::other)?,
     )
 }
@@ -869,6 +869,7 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
                 Err(err) => {
                     let e = err.message().unwrap_or_default().to_string();
                     let next = folder(&m.paths, &id).join("next");
+                    // Not flushed: a note for the agent's next try, which the job's log has too.
                     let _ = std::fs::write(next.join("last-error.txt"), &e);
                     let log = jobs.get(ctx.id()).map(|j| j.log).unwrap_or_default();
                     let tail: Vec<String> = log.iter().rev().take(40).rev().cloned().collect();

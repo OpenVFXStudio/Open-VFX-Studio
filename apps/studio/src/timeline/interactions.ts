@@ -3,7 +3,7 @@ import { endTrimUpper, itemEnd, startTrimLower, type Actor, type Item, type Op, 
 import type { Api } from '../api'
 import { plainError } from '../errors'
 import type { HistoryEntry } from '../store'
-import { HISTORY_URL, HUMAN } from '../store'
+import { HISTORY_URL, HUMAN, useStudio } from '../store'
 import { t, type Messages } from '../i18n'
 import type { Zone } from './hitTest'
 
@@ -51,6 +51,7 @@ export function canDropOn(item: Item, kind: Track['kind']): boolean {
     case 'scene':
     case 'sequence':
     case 'blur':
+    case 'adjustment':
       return kind === 'video'
     case 'caption':
       return kind === 'caption'
@@ -185,6 +186,7 @@ export function nextStep(entries: readonly HistoryEntry[], parity: 0 | 1): Histo
 }
 
 async function pick(api: Api, toast: (m: string) => void, parity: 0 | 1, none: string): Promise<void> {
+  await useStudio.getState().sendHeld()
   const { entries } = await api.get<{ entries: HistoryEntry[] }>(HISTORY_URL)
   const e = nextStep(entries, parity)
   if (!e) return toast(none)

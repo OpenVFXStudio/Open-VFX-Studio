@@ -199,13 +199,6 @@ pub fn upsert_mcp(text: &str, l: &McpLaunch) -> Result<String, String> {
     Ok(out)
 }
 
-/// Writes `text` to `path` through a temporary file moved into place (never half-written).
-fn write_whole(path: &Path, text: &str) -> io::Result<()> {
-    let tmp = path.with_extension("json.ovs-tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 /// Runs the CLI: its exit code. Tests pass their own.
 pub type Exec<'a> = dyn FnMut(&Path, &[String]) -> io::Result<i32> + 'a;
 
@@ -236,7 +229,7 @@ pub fn connect(s: &ClaudeSetup, cli: Option<&Path>, exec: &mut Exec) -> Result<S
                 Err(e) => return Err(format!("~/.claude.json: {e}")),
             };
             let new = upsert_mcp(&text, &s.launch)?;
-            write_whole(&path, &new).map_err(|e| format!("~/.claude.json: {e}"))?;
+            ovs_disk::write_whole(&path, &new).map_err(|e| format!("~/.claude.json: {e}"))?;
             how.push_str("added to Claude Code's user config (~/.claude.json)");
         }
     }
@@ -265,8 +258,7 @@ fn install_skills(s: &ClaudeSetup) -> Result<Vec<String>, String> {
         if p.is_file() {
             let _ = std::fs::copy(&p, p.with_file_name("SKILL.md.bak"));
         }
-        std::fs::create_dir_all(p.parent().unwrap_or(&s.home)).map_err(|e| e.to_string())?;
-        std::fs::write(&p, text).map_err(|e| e.to_string())?;
+        ovs_disk::write_whole(&p, text).map_err(|e| e.to_string())?;
         installed.push(name.clone());
     }
     Ok(installed)
@@ -312,7 +304,7 @@ pub fn refresh_codex_guide(home: &Path, guide: &str) -> bool {
         return false;
     }
     let _ = std::fs::copy(&p, p.with_file_name("ovs-AGENTS.md.bak"));
-    match std::fs::write(&p, guide) {
+    match ovs_disk::write_whole(&p, guide) {
         Ok(()) => true,
         Err(e) => {
             eprintln!("ovs core: could not bring Codex's ovs-AGENTS.md up to date: {e}");

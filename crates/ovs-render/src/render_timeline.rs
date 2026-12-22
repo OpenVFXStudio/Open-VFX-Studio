@@ -23,11 +23,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_code};
 use crate::compose::graph::{
-    GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, effect_use, input_args,
+    GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph_on, effect_use, input_args,
 };
-use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
+use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args_at};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+#[path = "mix_sound.rs"]
+pub mod mix_sound;
+use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
     draw_size, effect_span, effect_span_key, effect_uses, effects_dir, span_req,
@@ -41,7 +45,7 @@ use crate::scene::{
 use crate::speed_media::{
     MediaHold, ReverseRun, reversed_cached, reversed_file_run, reversed_path,
 };
-use crate::speed_sound::{SoundReq, speed_sound_cached, speed_sound_path, speed_sound_run};
+use crate::tone::{ClipSoundReq, clip_sound_cached, clip_sound_files, clip_sound_run};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -108,17 +112,23 @@ pub struct RenderOutput {
     pub effect_pages_opened: u32,
 }
 
+/// `whole`: the stamp of the piece's file as it was made (its size and time), all of it on the disk. A piece without
+/// one was kept by an OVS that did not flush its files, so a power cut may have left it cut short or empty.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Entry {
     index: u32,
     hash: String,
     done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    whole: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct AudioEntry {
     hash: String,
     done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    whole: Option<String>,
 }
 
 /// `manifest.json` (TS `Manifest`).
@@ -143,12 +153,14 @@ impl Manifest {
             index: i,
             hash,
             done: false,
+            whole: None,
         });
         list.sort_by_key(|c| c.index);
     }
-    fn finish(list: &mut [Entry], i: u32) {
+    /// Entry `i` is made, its file having this stamp.
+    fn finish(list: &mut [Entry], i: u32, whole: Option<String>) {
         if let Some(e) = list.iter_mut().find(|c| c.index == i) {
-            e.done = true;
+            (e.done, e.whole) = (true, whole);
         }
     }
 }
@@ -498,6 +510,8 @@ fn scene_jobs(layers: &[Layer], fps: f64) -> Vec<SceneJob> {
             continue;
         }
         let frames = js_round(in_sec * fps) as i64 + (l.end - l.start);
+        // A scene that stands still past its end (a transition) has no more frames than it has.
+        let frames = l.hold.map_or(frames, |h| frames.clamp(1, h.to));
         match scenes.iter_mut().find(|s| s.item_id == l.item_id) {
             Some(prev) if prev.frames >= frames => {}
             Some(prev) => {
@@ -620,23 +634,23 @@ pub(crate) struct ReverseJob {
 }
 
 /// The reversed intermediates of reversed clip `c` read from `src` (its alpha kept when `alpha`): its shown range
-/// `in..out`, and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
+/// `in..out` (more of it with a transition: [`ovs_project::cuts::picture_reach`]), and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
 /// The render makes them ([`speed_jobs`]); pruning ([`speed_media_in_use`]) and effect spans (`effects::uses`) name
 /// them by the same paths.
 pub(crate) fn clip_reverses(
-    c: &ovs_project::ClipItem,
+    (from, to): (i64, i64),
     src: &str,
     alpha: bool,
     mask: Option<(&str, crate::compose::resolve::MaskWindow)>,
 ) -> (ReverseJob, Option<ReverseJob>) {
     let clip = ReverseJob {
         src: src.to_string(),
-        range: (c.r#in, c.out),
-        end: c.out,
+        range: (from, to),
+        end: to,
         alpha,
     };
     let mask = mask.and_then(|(file, w)| {
-        w.within((c.r#in, c.out)).map(|(a, b)| ReverseJob {
+        w.within((from, to)).map(|(a, b)| ReverseJob {
             src: file.to_string(),
             range: (a - w.from, b - w.from),
             end: b,
@@ -698,7 +712,7 @@ fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, Rend
                 .get(asset_id)
                 .is_some_and(|a| a.alpha == Some(true));
             let (clip, mask) = clip_reverses(
-                c,
+                ovs_project::cuts::picture_reach(state, c),
                 file,
                 alpha,
                 l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
@@ -755,57 +769,54 @@ async fn speed_files(
     Ok(out)
 }
 
-/// One speed sound a render makes ([`GraphOptions::speed_sounds`]): the clip's sound through its whole map.
+/// One sound a render makes ([`GraphOptions::speed_sounds`]): the clip's sound through its whole map, with its tone.
 struct SoundJob {
     item: String,
-    /// The clip's `speedCut`, where its sound starts in its map.
-    cut: i64,
-    req: SoundReq,
+    req: ClipSoundReq,
 }
 
-/// Speed sounds to make: for each clip with speed that has a sound layer in some chunk (every speed, constant, ramp or
+/// Whether a layer reads the sound made for its clip, not its source's.
+fn own_sound(l: &Layer) -> bool {
+    l.speed.is_some() || l.tone.is_some()
+}
+
+/// Clip sounds to make: for each clip with speed or a tone that has a sound layer in some chunk (every speed, constant, ramp or
 /// reverse), from its source over its whole length, at the graph's sample rate (no resample in the mix). A layer whose source has no sound
 /// needs none (the graph skips it). One whose clip cannot be found, or that has no media file, is refused by name.
 fn sound_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SoundJob>, RenderError> {
     let mut layers: Vec<&Layer> = chunks
         .iter()
         .flat_map(|c| &c.audio)
-        .filter(|l| l.speed.is_some())
+        .filter(|l| own_sound(l))
         .collect();
     layers.sort_by(|a, b| a.item_id.cmp(&b.item_id));
     layers.dedup_by(|a, b| a.item_id == b.item_id);
     let mut jobs = vec![];
     for l in layers {
+        let what = if l.speed.is_some() { "speed" } else { "a tone" };
         let LayerSource::File {
             file, has_audio, ..
         } = &l.source
         else {
             return Err(RenderError::BadRequest(format!(
-                "the clip {} with speed has no media file to take its sound from",
+                "the clip {} with {what} has no media file to take its sound from",
                 l.item_id
             )));
         };
         if !has_audio {
             continue;
         }
-        let Some((c, map)) = find_clip(state, &l.item_id).and_then(|c| Some((c, c.speed_map()?)))
+        let Some(req) = find_clip(state, &l.item_id)
+            .and_then(|c| ClipSoundReq::of(state, c, PathBuf::from(file)))
         else {
             return Err(RenderError::BadRequest(format!(
-                "the clip {} with speed is not in the project",
+                "the clip {} with {what} is not in the project",
                 l.item_id
             )));
         };
         jobs.push(SoundJob {
             item: l.item_id.clone(),
-            cut: map.cut,
-            req: SoundReq {
-                src: PathBuf::from(file),
-                map,
-                len: c.len(),
-                fps: state.project.fps,
-                sample_rate: crate::compose::graph::SAMPLE_RATE,
-                range: (c.r#in, c.out),
-            },
+            req,
         });
     }
     Ok(jobs)
@@ -826,7 +837,7 @@ async fn speed_sounds(
         let p = prog.clone();
         // Dropping the future on cancel kills its ffmpeg and removes its work folder.
         let file = tokio::select! {
-            f = speed_sound_run(&job.req, project_dir, Some(Box::new(move |f| p.speed(first + j, f)))) => f?,
+            f = clip_sound_run(&job.req, project_dir, Some(Box::new(move |f| p.speed(first + j, f)))) => f?,
             () = cancel.cancelled() => return Err(RenderError::Cancelled),
         };
         prog.speed(first + j, 1.0);
@@ -834,7 +845,7 @@ async fn speed_sounds(
             job.item.clone(),
             SpeedSound {
                 file: path_string(file),
-                cut: job.cut,
+                cut: job.req.cut(),
             },
         );
     }
@@ -1019,6 +1030,31 @@ async fn effect_files(
     Ok((files, rig))
 }
 
+/// The stamp of a piece's file.
+async fn stamp_of(file: &Path) -> Result<Option<String>, RenderError> {
+    let f = file.to_path_buf();
+    blocking(move || crate::scene::file_stamp(&f)).await
+}
+
+/// An error unless the finished video has all its pictures and its sound: ffmpeg skips a piece it cannot read and still
+/// calls the join a success. (Sound is rounded to its codec's frames.)
+async fn all_there(file: &Path, frames: i64, fps: f64) -> Result<(), RenderError> {
+    let has = ovs_media::frame_count(file).await?;
+    let sec = frames as f64 / fps;
+    let short = if has != frames.max(0) as u64 {
+        format!("{has} of its {frames} frames")
+    } else {
+        match ovs_media::sound_seconds(file).await? {
+            Some(s) if s < sec - 0.2 => format!("{s:.1} of its {sec:.1} seconds of sound"),
+            _ => return Ok(()),
+        }
+    };
+    Err(RenderError::Ffmpeg(format!(
+        "the finished video had only {short}, so it was not kept. A part kept from an earlier render was damaged; \
+         they are all made again when you render again"
+    )))
+}
+
 /// What a chunk's hash takes from a speed cache file it reads: its size. The file is named by a hash of all it is made
 /// from, and every cache hit moves its time (least recently used pruning), so its time would make every chunk new.
 fn cached_size(p: &Path) -> Option<u64> {
@@ -1040,10 +1076,6 @@ async fn save_manifest(file: &Path, m: &Manifest) -> Result<(), RenderError> {
     let text = serde_json::to_string_pretty(m).map_err(std::io::Error::other)?;
     tokio::fs::write(file, text).await?;
     Ok(())
-}
-
-async fn exists(p: &Path) -> bool {
-    tokio::fs::try_exists(p).await.unwrap_or(false)
 }
 
 /// Runs ffmpeg writing `dest` through a temp file (removed on failure or cancellation).
@@ -1131,17 +1163,38 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             errors: pre.errors,
         });
     }
-    let encoders = ovs_media::detect_encoders().await?;
-    let enc = ovs_media::pick_h264(&encoders).to_string();
-    if enc.is_empty() {
+    // Its encoder on this PC, where the format has several.
+    let enc = match preset.format {
+        Format::H264 => ovs_media::pick_h264(&ovs_media::detect_encoders().await?).to_string(),
+        Format::H265 => ovs_media::detect_hevc().await?,
+        _ => String::new(),
+    };
+    if enc.is_empty() && matches!(preset.format, Format::H264 | Format::H265) {
         return Err(ovs_media::MediaError::NoEncoder.into());
     }
+    let code = if preset.format.has_picture() {
+        video_code(&preset, &enc).map_err(|e| RenderError::Ffmpeg(e.to_string()))?
+    } else {
+        VideoCode {
+            args: vec![],
+            filter: None,
+            slower: 0,
+        }
+    };
     let ffmpeg = blocking(ovs_media::ffmpeg_path).await??;
-    let plan = {
+    let mut plan = {
         let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
         let cs = chunk_sec.unwrap_or(60.0);
         blocking(move || plan(&s, &q, &d, cs, part)).await??
     };
+    // Sound only: no scene, reversed clip, effect or picture is made. No sound: none of its parts.
+    if !preset.format.has_picture() {
+        plan.scenes.clear();
+        plan.chunks.iter_mut().for_each(|c| c.video.clear());
+    }
+    if !preset.format.has_sound() {
+        plan.chunks.iter_mut().for_each(|c| c.audio.clear());
+    }
     let chunk_count = plan.chunks.len() as u32;
     let luts = crate::compose::grade::luts_of(plan.chunks.iter().flat_map(|c| &c.video));
     let lut_files = crate::compose::grade::lut_files(luts, &project_dir).await?;
@@ -1163,8 +1216,10 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let reverses = speed_cached.len();
     let sounds = sound_jobs(&plan.chunks, &state)?;
     for s in &sounds {
-        speed_held.hold(&speed_sound_path(&s.req, &project_dir)?);
-        speed_cached.push(speed_sound_cached(&s.req, &project_dir).await?);
+        for f in clip_sound_files(&s.req, &project_dir)? {
+            speed_held.hold(&f);
+        }
+        speed_cached.push(clip_sound_cached(&s.req, &project_dir).await?);
     }
     let n = chunk_count as f64;
     // The spans of clips with page effects, and which of them the effect cache holds already (no work). Their pages
@@ -1241,7 +1296,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             .iter()
             .map(|s| SoundWork {
                 frames: s.req.len.max(0) as u64,
-                ramp: matches!(s.req.map.speed, ovs_project::Keyed::Keys { .. }),
+                ramp: (s.req.map.as_ref())
+                    .is_some_and(|m| matches!(m.speed, ovs_project::Keyed::Keys { .. })),
             })
             .collect(),
         effect_frames: effect_jobs
@@ -1254,7 +1310,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             .chunks
             .iter()
             .map(|c| ChunkWork {
-                frames: (c.range.end - c.range.start).max(0) as u64,
+                frames: (c.range.end - c.range.start).max(0) as u64 * code.slower,
                 scene_frames: scene_layer_frames(&c.video, c.range),
             })
             .collect(),
@@ -1359,6 +1415,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let speed_files = speed_files(&speed, fps, &project_dir, &cancel, &prog).await?;
     let speed_sounds = speed_sounds(&sounds, reverses, &project_dir, &cancel, &prog).await?;
     prog.emit(1.0, RenderStage::Speed);
+    // Where the ducked tracks step back (nothing to read without one).
+    let ducking = ducking(&state, &seq_id, &project_dir).await?;
 
     // 1c. Effects (before the chunks, which place them). Dropping the rig (error, cancel) kills its browser.
     let (chunk_effects, rig) = if effect_jobs.is_empty() {
@@ -1383,6 +1441,18 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         r.close().await;
     }
 
+    let done = |out_file, resumed| RenderOutput {
+        out_file,
+        chunks: chunk_count,
+        resumed,
+        scenes_drawn,
+        scenes_cached,
+        browser_launched,
+        effects_drawn: effects_cached.iter().filter(|c| !**c).count() as u32,
+        effects_cached: effects_cached.iter().filter(|c| **c).count() as u32,
+        effect_pages_opened,
+    };
+
     // I7: one work dir per (output, sequence, preset, and the part when it is one); content is covered by the
     // per-chunk/slice hashes.
     let abs_out = resolve_abs(&out_file);
@@ -1392,18 +1462,25 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     if part != whole {
         made.push(&part_s);
     }
+    // Another format's chunks are other files. (H.264 keeps the folder it always had.)
+    if preset.format != Format::H264 {
+        made.push(preset.format.id());
+    }
+    if preset.alpha {
+        made.push("alpha");
+    }
     let dir = project_dir.join("cache").join("render").join(hash(&made));
     tokio::fs::create_dir_all(&dir).await?;
     let manifest_file = dir.join("manifest.json");
     let mut manifest = read_manifest(&manifest_file).await;
-    let chunk_name = |i: u32| format!("chunk-{:04}.mp4", i + 1);
+    let chunk_name = |i: u32| format!("chunk-{:04}.{}", i + 1, preset.format.chunk_ext());
     let graph = |layers: &[Layer],
                  range: Range,
                  w: f64,
                  h: f64,
                  only: Only,
                  effect_files: &HashMap<String, EffectFile>| {
-        build_graph(
+        build_graph_on(
             layers,
             &GraphOptions {
                 fps,
@@ -1422,19 +1499,20 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 speed_sounds: speed_sounds.clone(),
                 effect_files: effect_files.clone(),
                 untagged_hd: untagged_hd.clone(),
+                ducking: ducking.clone(),
                 lut_files: lut_files.clone(),
             },
+            preset.alpha,
         )
     };
     let size = format!("{}x{}@{}", preset.width, preset.height, js_num(fps));
-    let video_args = preset
-        .video_args(&enc)
-        .map_err(|e| RenderError::Ffmpeg(e.to_string()))?;
+    let video_args = &code.args;
 
     // 2. Video chunks.
     let mut resumed = 0;
     prog.emit(0.0, RenderStage::Video);
-    for (i, c) in plan.chunks.iter().enumerate() {
+    let drawn = plan.chunks.iter().filter(|_| preset.format.has_picture());
+    for (i, c) in drawn.enumerate() {
         let i = i as u32;
         check(&cancel)?;
         // Each scene's file and its stamp: a scene drawn again under the same cache key (a file it loads changed on
@@ -1508,9 +1586,27 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         }
         let h = hash(&parts);
         let file = dir.join(chunk_name(i));
-        if Manifest::find(&manifest.chunks, i).is_some_and(|p| p.done && p.hash == h)
-            && exists(&file).await
-        {
+        let frames = c.range.end - c.range.start;
+        // Kept from an earlier render, and whole: as it was made, else (another file, or one from an OVS that did not
+        // flush it) with all its frames, counted once.
+        let kept = match Manifest::find(&manifest.chunks, i).filter(|p| p.done && p.hash == h) {
+            Some(p) => {
+                let now = stamp_of(&file).await?;
+                let known = now.is_some() && p.whole == now;
+                let whole = known
+                    || (now.is_some()
+                        && ovs_media::frame_count(&file)
+                            .await
+                            .is_ok_and(|n| n == frames as u64));
+                if whole && !known {
+                    Manifest::finish(&mut manifest.chunks, i, now);
+                    save_manifest(&manifest_file, &manifest).await?;
+                }
+                whole
+            }
+            None => false,
+        };
+        if kept {
             resumed += 1;
             prog.skip_chunk(i as usize);
             prog.chunk(i as usize, 1.0, (i + 1) as f64 / n);
@@ -1528,12 +1624,18 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &chunk_effects[i as usize],
         )?;
         let script = dir.join(format!("filter-{}.txt", i + 1));
-        tokio::fs::write(&script, &g.filter).await?;
-        let frames = c.range.end - c.range.start;
+        let (filter, video_out) = match &code.filter {
+            Some(f) => (
+                format!("{};{}{f}[coded]", g.filter, g.video_out),
+                "[coded]".to_string(),
+            ),
+            None => (g.filter, g.video_out),
+        };
+        tokio::fs::write(&script, &filter).await?;
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
         args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);
-        args.extend([os("-map"), os(&g.video_out), os("-an")]);
+        args.extend([os("-map"), os(&video_out), os("-an")]);
         args.extend(video_args.iter().map(os));
         args.extend([os("-frames:v"), os(frames.to_string())]);
         let p = prog.clone();
@@ -1547,13 +1649,31 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             ..Default::default()
         };
         ffmpeg_to(&ffmpeg, &file, args, opts).await?;
-        Manifest::finish(&mut manifest.chunks, i);
+        let whole = stamp_of(&file).await?;
+        Manifest::finish(&mut manifest.chunks, i, whole);
         save_manifest(&manifest_file, &manifest).await?;
         prog.chunk(i as usize, 1.0, (i + 1) as f64 / n);
     }
 
+    if preset.format == Format::Gif {
+        let out_file = gif(
+            &preset,
+            &ffmpeg,
+            &dir,
+            &out_file,
+            chunk_count,
+            plan.total,
+            fps,
+            &cancel,
+            &prog,
+        )
+        .await?;
+        return Ok(done(out_file, resumed));
+    }
+
     // 3. Audio (R22): per-slice PCM WAV -> lossless join -> two-pass loudnorm once over the joined WAV.
-    let audio_file = dir.join("audio.m4a");
+    let (audio_name, audio_args) = audio_code(&preset);
+    let audio_file = dir.join(audio_name);
     let joined = dir.join("audio-joined.wav");
     let slice_name = |i: u32| format!("audio-{:04}.wav", i + 1);
     let sr = sample_rate.to_string();
@@ -1566,11 +1686,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         // A slice with a sound of a clip with speed: how it is made ("speed-sound-1", so slices made before speed had
         // its sound are not reused) and the speed sounds it reads, as the chunks do their reversed intermediates. Only
         // then, so a slice without speed keeps its hash (and an earlier render's file).
-        let slice_hash = if c.audio.iter().any(|l| l.speed.is_some()) {
+        let mut slice_hash = if c.audio.iter().any(own_sound) {
             let sounds_used: Vec<(String, Option<u64>)> = c
                 .audio
                 .iter()
-                .filter(|l| l.speed.is_some())
+                .filter(|l| own_sound(l))
                 .filter_map(|l| speed_sounds.get(&l.item_id))
                 .map(|s| (s.file.clone(), cached_size(Path::new(&s.file))))
                 .collect();
@@ -1579,9 +1699,18 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         } else {
             c.audio_hash.clone()
         };
+        // Likewise a slice with a track that steps back under speech: where it does in this slice.
+        if c.audio.iter().any(|l| !l.ducks.is_empty()) {
+            let points = serde_json::to_string(&ducking_in(&c.audio, &ducking)).unwrap_or_default();
+            slice_hash = hash(&[&slice_hash, "duck-1", &points]);
+        }
         let file = dir.join(slice_name(i));
-        let fresh = Manifest::find(&slices, i).is_some_and(|p| p.done && p.hash == slice_hash)
-            && exists(&file).await;
+        // Only as it was made (`whole`): zeros in sound are silence, which no count shows. So a slice from before
+        // slices were flushed is made again, and with it any from before a layer kept its time ("in-time-1" above).
+        let now = stamp_of(&file).await?;
+        let fresh = now.is_some()
+            && Manifest::find(&slices, i)
+                .is_some_and(|p| p.done && p.hash == slice_hash && p.whole == now);
         if !fresh {
             Manifest::begin(&mut slices, i, slice_hash.clone());
             manifest.audio_slices = Some(slices.clone());
@@ -1605,7 +1734,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 ..Default::default()
             };
             ffmpeg_to(&ffmpeg, &file, args, opts).await?;
-            Manifest::finish(&mut slices, i);
+            let whole = stamp_of(&file).await?;
+            Manifest::finish(&mut slices, i, whole);
             manifest.audio_slices = Some(slices.clone());
             save_manifest(&manifest_file, &manifest).await?;
         }
@@ -1613,17 +1743,32 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         prog.emit((i + 1) as f64 / n * 0.5, RenderStage::Audio);
     }
     manifest.audio_slices = Some(slices);
-    let audio_hash = hash(&[&slice_hashes.join(","), &loudness_args(None), &sr]);
-    let audio_fresh = manifest
-        .audio
-        .as_ref()
-        .is_some_and(|a| a.done && a.hash == audio_hash)
-        && exists(&audio_file).await;
+    // The project's loudness, or the mix as it is.
+    let lufs = state.project.settings.export_loudness();
+    let norm = |m: Option<&LoudnessMeasured>| lufs.map(|l| loudness_args_at(l, m));
+    let first_pass = norm(None).unwrap_or_else(|| "as-mixed".into());
+    let audio_hash = match preset.format {
+        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &first_pass, &sr]),
+        // (Its encoder arguments: a sound-only file has a quality of its own.)
+        _ => hash(&[
+            &slice_hashes.join(","),
+            &first_pass,
+            &sr,
+            &audio_args.join(" "),
+        ]),
+    };
+    let now = stamp_of(&audio_file).await?;
+    let audio_fresh = now.is_some()
+        && manifest
+            .audio
+            .as_ref()
+            .is_some_and(|a| a.done && a.hash == audio_hash && a.whole == now);
     if !audio_fresh {
         check(&cancel)?;
         manifest.audio = Some(AudioEntry {
             hash: audio_hash,
             done: false,
+            whole: None,
         });
         save_manifest(&manifest_file, &manifest).await?;
         let wav_list = dir.join("audio-slices.txt");
@@ -1650,33 +1795,36 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         ffmpeg_to(&ffmpeg, &joined, args, opts).await?;
 
         let duration_sec = plan.total as f64 / fps;
-        let p = prog.clone();
-        let pass1 = run(
-            &ffmpeg,
-            &[
-                os("-hide_banner"),
-                os("-i"),
-                joined.clone().into_os_string(),
-                os("-af"),
-                os(format!("{}:print_format=json", loudness_args(None))),
-                os("-f"),
-                os("null"),
-                os("-"),
-            ],
-            RunOpts {
-                on_progress: Some(Box::new(move |f: f64| {
-                    p.emit(0.5 + f * 0.25, RenderStage::Audio)
-                })),
-                duration_sec: Some(duration_sec),
-                cancel: Some(cancel.clone()),
-                ..Default::default()
-            },
-        )
-        .await?;
-        let measured = parse_loudness(&pass1.stderr);
-        let af = match &measured {
-            Some(m) => format!("{},aresample={sr}", loudness_args(Some(m))),
-            None => format!("aresample={sr}"),
+        let mut measured = None;
+        if lufs.is_some() {
+            let p = prog.clone();
+            let pass1 = run(
+                &ffmpeg,
+                &[
+                    os("-hide_banner"),
+                    os("-i"),
+                    joined.clone().into_os_string(),
+                    os("-af"),
+                    os(format!("{first_pass}:print_format=json")),
+                    os("-f"),
+                    os("null"),
+                    os("-"),
+                ],
+                RunOpts {
+                    on_progress: Some(Box::new(move |f: f64| {
+                        p.emit(0.5 + f * 0.25, RenderStage::Audio)
+                    })),
+                    duration_sec: Some(duration_sec),
+                    cancel: Some(cancel.clone()),
+                    ..Default::default()
+                },
+            )
+            .await?;
+            measured = parse_loudness(&pass1.stderr);
+        }
+        let af = match (&measured, norm(measured.as_ref())) {
+            (Some(_), Some(args)) => format!("{args},aresample={sr}"),
+            _ => format!("aresample={sr}"),
         };
         let mut args = vec![
             os("-y"),
@@ -1686,7 +1834,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             os("-af"),
             os(af),
         ];
-        args.extend(preset.audio_args.iter().map(os));
+        args.extend(audio_args.iter().map(os));
         let p = prog.clone();
         let opts = RunOpts {
             on_progress: Some(Box::new(move |f: f64| {
@@ -1697,8 +1845,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             ..Default::default()
         };
         ffmpeg_to(&ffmpeg, &audio_file, args, opts).await?;
+        let whole = stamp_of(&audio_file).await?;
         if let Some(a) = manifest.audio.as_mut() {
-            a.done = true;
+            (a.done, a.whole) = (true, whole);
         }
         save_manifest(&manifest_file, &manifest).await?;
     }
@@ -1707,16 +1856,37 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     // 4. Concat demuxer (-c copy) + mux the audio.
     check(&cancel)?;
     prog.emit(0.0, RenderStage::Mux);
+    if let Some(parent) = abs_out.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let final_out = unique_out_file(&out_file).await;
+    if !preset.format.has_picture() {
+        // The sound is the file: nothing to join it to.
+        let mut args = vec![
+            os("-y"),
+            os("-hide_banner"),
+            os("-i"),
+            audio_file.into_os_string(),
+        ];
+        args.extend(["-map", "0:a:0", "-c", "copy"].map(os));
+        args.extend(match preset.format {
+            Format::Wav => ["-rf64", "auto"].map(os),
+            _ => ["-movflags", "+faststart"].map(os),
+        });
+        let opts = RunOpts {
+            cancel: Some(cancel.clone()),
+            ..Default::default()
+        };
+        ffmpeg_to(&ffmpeg, &final_out, args, opts).await?;
+        prog.emit(1.0, RenderStage::Mux);
+        return Ok(done(final_out, resumed));
+    }
     let list = dir.join("chunks.txt");
     let text: String = (0..chunk_count)
         .map(|i| format!("file '{}'\n", chunk_name(i)))
         .collect();
     tokio::fs::write(&list, text).await?;
-    if let Some(parent) = abs_out.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let final_out = unique_out_file(&out_file).await;
-    let args = vec![
+    let mut args = vec![
         os("-y"),
         os("-hide_banner"),
         os("-f"),
@@ -1736,23 +1906,80 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         os("-movflags"),
         os("+faststart"),
     ];
+    if preset.format == Format::H265 {
+        args.extend(["-tag:v", "hvc1"].map(os));
+    }
     let opts = RunOpts {
         cancel: Some(cancel.clone()),
         ..Default::default()
     };
-    ffmpeg_to(&ffmpeg, &final_out, args, opts).await?;
-    prog.emit(1.0, RenderStage::Mux);
-    Ok(RenderOutput {
-        out_file: final_out,
-        chunks: chunk_count,
-        resumed,
-        scenes_drawn,
-        scenes_cached,
-        browser_launched,
-        effects_drawn: effects_cached.iter().filter(|c| !**c).count() as u32,
-        effects_cached: effects_cached.iter().filter(|c| **c).count() as u32,
-        effect_pages_opened,
+    with_temp_output(&final_out, |tmp| async move {
+        let mut a = args;
+        a.push(tmp.clone().into_os_string());
+        let r = run(&ffmpeg, &a, opts).await?;
+        in_time(&r.stderr, &a)?;
+        let there = all_there(&tmp, plan.total, fps).await;
+        if there.is_err() {
+            // Some piece is not what the manifest says: none of them is trusted again.
+            let _ = tokio::fs::remove_file(&manifest_file).await;
+        }
+        there
     })
+    .await?;
+    prog.emit(1.0, RenderStage::Mux);
+    Ok(done(final_out, resumed))
+}
+
+/// Joins a GIF's lossless chunks and writes it: one palette chosen over all of it, then the picture drawn with that.
+/// Its progress takes the place of the sound's, which it has none of.
+#[allow(clippy::too_many_arguments)]
+async fn gif(
+    preset: &Preset,
+    ffmpeg: &Path,
+    dir: &Path,
+    out_file: &Path,
+    chunks: u32,
+    frames: i64,
+    fps: f64,
+    cancel: &CancellationToken,
+    prog: &Prog,
+) -> Result<PathBuf, RenderError> {
+    check(cancel)?;
+    let list = dir.join("chunks.txt");
+    let text: String = (1..=chunks)
+        .map(|i| format!("file 'chunk-{i:04}.{}'\n", preset.format.chunk_ext()))
+        .collect();
+    tokio::fs::write(&list, text).await?;
+    let (choose, draw) = gif_filters(preset, fps);
+    let palette = dir.join("palette.png");
+    let run = |from: f64| {
+        let p = prog.clone();
+        RunOpts {
+            on_progress: Some(Box::new(move |f: f64| {
+                p.emit(from + f.min(1.0) * 0.5, RenderStage::Audio)
+            })),
+            duration_sec: Some(frames as f64 / fps),
+            cancel: Some(cancel.clone()),
+            ..Default::default()
+        }
+    };
+    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-f", "concat", "-safe", "0", "-i"]
+        .map(os)
+        .to_vec();
+    args.push(list.into_os_string());
+    let mut first = args.clone();
+    first.extend([os("-vf"), os(choose), os("-frames:v"), os("1")]);
+    first.extend(["-update", "1"].map(os));
+    ffmpeg_to(ffmpeg, &palette, first, run(0.0)).await?;
+    if let Some(parent) = resolve_abs(out_file).parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let out = unique_out_file(out_file).await;
+    args.extend([os("-i"), palette.into_os_string()]);
+    args.extend([os("-lavfi"), os(draw), os("-loop"), os("0")]);
+    ffmpeg_to(ffmpeg, &out, args, run(0.5)).await?;
+    prog.emit(1.0, RenderStage::Mux);
+    Ok(out)
 }
 
 /// Every speed file (reversed intermediates and sound WAVs under `<project>/cache/speed`) that a clip with speed on
@@ -1776,24 +2003,16 @@ pub async fn speed_media_in_use(
             _ => None,
         });
     for c in clips {
-        let Some(map) = c.speed_map() else { continue };
         let Some(a) = state.project.assets.get(&c.asset) else {
             continue;
         };
         let src = crate::compose::resolve::join_path(&dir_str, &a.path);
-        if a.has_audio {
-            let req = SoundReq {
-                src: PathBuf::from(&src),
-                map: map.clone(),
-                len: c.len(),
-                fps,
-                sample_rate: crate::compose::graph::SAMPLE_RATE,
-                range: (c.r#in, c.out),
-            };
-            if let Ok(p) = crate::speed_sound::speed_sound_path(&req, project_dir) {
-                used.insert(p);
-            }
+        if a.has_audio
+            && let Some(req) = ClipSoundReq::of(state, c, PathBuf::from(&src))
+        {
+            used.extend(clip_sound_files(&req, project_dir).unwrap_or_default());
         }
+        let Some(map) = c.speed_map() else { continue };
         if !map.try_prepare().is_ok_and(|tm| tm.reverse()) || c.out <= c.r#in {
             continue;
         }
@@ -1817,7 +2036,7 @@ pub async fn speed_media_in_use(
                 )
             });
         let (clip, mask) = clip_reverses(
-            c,
+            ovs_project::cuts::picture_reach(state, c),
             &src,
             a.alpha == Some(true),
             mask.as_ref().map(|(f, w)| (f.as_str(), *w)),
@@ -1984,7 +2203,7 @@ mod tests {
         let ts = r#"{"chunks":[{"index":1,"hash":"b","done":true},{"index":0,"hash":"a","done":false}],"audioSlices":[{"index":0,"hash":"s","done":true}],"audio":{"hash":"h","done":true}}"#;
         let mut m: Manifest = serde_json::from_str(ts).unwrap();
         Manifest::begin(&mut m.chunks, 0, "a2".into());
-        Manifest::finish(&mut m.chunks, 0);
+        Manifest::finish(&mut m.chunks, 0, None);
         let v: Value = serde_json::to_value(&m).unwrap();
         assert_eq!(
             v,

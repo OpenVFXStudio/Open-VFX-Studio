@@ -16,9 +16,22 @@ pub enum Ease {
     In,
     Out,
     InOut,
+    Bezier,
 }
 
+/// A handle of a `bezier` segment: `x` is the share (0..1) of the segment it reaches over from its key, `v` how far
+/// above its key's value its end lies, in the value's own unit.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Handle {
+    #[serde(serialize_with = "num::ser")]
+    pub x: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub v: f64,
+}
+
+/// `out` shapes the segment that starts at this key (read when its `ease` is `bezier`), `in` the one that ends here
+/// (read when the key before has `bezier`). An absent handle is [`FLAT_HANDLE`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Key {
     #[serde(deserialize_with = "num::de_int")]
     pub f: i64,
@@ -26,7 +39,16 @@ pub struct Key {
     pub v: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ease: Option<Ease>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#in: Option<Handle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<Handle>,
 }
+
+pub const FLAT_HANDLE: Handle = Handle {
+    x: 1.0 / 3.0,
+    v: 0.0,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -41,11 +63,49 @@ impl From<f64> for Keyed {
     }
 }
 
-/// The eased fraction for `t` in 0..1.
+/// How often the curve's place is halved: 2^-40 of a segment. Part of the contract with TypeScript.
+const HALVINGS: usize = 40;
+
+/// A `bezier` segment's value at the share `t` (0..1) of its time (`curveValue` in keys.ts, operation for operation).
+fn curve_value(k0: &Key, k1: &Key, t: f64) -> f64 {
+    if t == 0.0 {
+        return k0.v;
+    }
+    let o = k0.out.unwrap_or(FLAT_HANDLE);
+    let i = k1.r#in.unwrap_or(FLAT_HANDLE);
+    let x1 = o.x;
+    let x2 = 1.0 - i.x;
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..HALVINGS {
+        let s = (lo + hi) / 2.0;
+        let u = 1.0 - s;
+        if 3.0 * u * u * s * x1 + 3.0 * u * s * s * x2 + s * s * s < t {
+            lo = s;
+        } else {
+            hi = s;
+        }
+    }
+    let s = (lo + hi) / 2.0;
+    let u = 1.0 - s;
+    k0.v + (k1.v - k0.v) * (3.0 * u * s * s + s * s * s)
+        + 3.0 * u * u * s * o.v
+        + 3.0 * u * s * s * i.v
+}
+
+/// The curves an agent picks by name that write handles: how far the `out` and the `in` handle reach, and the `in`
+/// handle's height as a share of the segment's change. `NAMED_CURVES` in keys.ts.
+pub const NAMED_CURVES: [(&str, f64, f64, f64); 3] = [
+    ("smooth", 0.42, 0.42, 0.0),
+    ("snappy", 0.1, 0.9, 0.0),
+    ("overshoot", 0.3, 0.6, 0.5),
+];
+
+/// The eased fraction for `t` in 0..1. A `bezier` segment is not a fraction of its change ([`keys_at`] works it out
+/// from its handles); it counts as linear here.
 pub fn ease_at(e: Ease, t: f64) -> f64 {
     let u = 1.0 - t;
     match e {
-        Ease::Linear => t,
+        Ease::Linear | Ease::Bezier => t,
         Ease::Hold => 0.0,
         Ease::In => t * t * t,
         Ease::Out => 1.0 - u * u * u,
@@ -76,6 +136,9 @@ pub fn keys_at(keys: &[Key], f: f64) -> f64 {
     }
     let (k0, k1) = (&keys[i], &keys[i + 1]);
     let t = (f - k0.f as f64) / (k1.f as f64 - k0.f as f64);
+    if k0.ease == Some(Ease::Bezier) {
+        return curve_value(k0, k1, t);
+    }
     k0.v + (k1.v - k0.v) * ease_at(k0.ease.unwrap_or(Ease::Linear), t)
 }
 
@@ -86,6 +149,7 @@ pub fn item_key_frame(item: &Item, cut: i64) -> i64 {
     match item {
         Item::Clip(c) => clip_key_frame(c, cut),
         Item::Scene(s) => s.r#in + cut,
+        Item::Adjustment(a) => a.r#in.unwrap_or(0) + cut,
         _ => cut,
     }
 }
@@ -130,7 +194,23 @@ pub fn item_uses_keys(item: &Item) -> bool {
                     .is_some_and(|e| e.iter().any(crate::schema::ClipEffect::on))
         }
         Item::Scene(s) => transform_keyed(&s.transform),
+        Item::Adjustment(a) => a.color.is_some() || a.effects.iter().flatten().any(|e| e.on),
         _ => false,
+    }
+}
+
+impl Handle {
+    pub(crate) fn check(&self, is: &mut Issues, path: &str) {
+        is.check(
+            self.x >= 0.0,
+            &format!("{path}.x"),
+            "Number must be greater than or equal to 0",
+        );
+        is.check(
+            self.x <= 1.0,
+            &format!("{path}.x"),
+            "Number must be less than or equal to 1",
+        );
     }
 }
 
@@ -192,6 +272,11 @@ impl Keyed {
                 );
                 for (i, k) in keys.iter().enumerate() {
                     bounds(is, k.v, &format!("{kp}.{i}.v"));
+                    for (side, h) in [("in", k.r#in), ("out", k.out)] {
+                        if let Some(h) = h {
+                            h.check(is, &format!("{kp}.{i}.{side}"));
+                        }
+                    }
                     if i > 0 {
                         is.check(
                             k.f > keys[i - 1].f,
@@ -222,6 +307,19 @@ mod tests {
         assert_eq!(
             issues(&Keyed::from(3.0), Some(0.0), Some(2.0)),
             ["transform.x: Number must be less than or equal to 2"]
+        );
+        assert_eq!(
+            issues(
+                &k(
+                    r#"{"keys":[{"f":0,"v":1,"ease":"bezier","out":{"x":1.5,"v":9}},{"f":2,"v":1,"in":{"x":-0.5,"v":0}}]}"#
+                ),
+                None,
+                None
+            ),
+            [
+                "transform.x.keys.0.out.x: Number must be less than or equal to 1",
+                "transform.x.keys.1.in.x: Number must be greater than or equal to 0"
+            ]
         );
         assert_eq!(
             issues(&k(r#"{"keys":[]}"#), None, None),

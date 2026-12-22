@@ -1,6 +1,8 @@
 //! Render core: timeline resolve, FFmpeg filter-graph builder, export presets and preflight checks
 //! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
+pub mod beats;
 pub mod compose;
+pub mod duck;
 pub mod effects;
 pub mod js;
 pub mod preflight;
@@ -9,12 +11,16 @@ pub mod render_work;
 pub mod scene;
 pub mod speed_media;
 pub mod speed_sound;
+pub mod tone;
 
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
-pub use compose::graph::{Graph, GraphError, GraphOptions, Only, build_graph, escape_filter_text};
+pub use compose::formats::{Format, GIF_SHORT};
+pub use compose::graph::{
+    Graph, GraphError, GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
+};
 pub use compose::presets::{
-    LoudnessMeasured, PRESETS, Preset, PresetError, Quality, loudness_args, preset, sized,
+    LoudnessMeasured, PRESETS, Preset, PresetError, Quality, loudness_args, preset, saved_as, sized,
 };
 pub use compose::resolve::{
     Layer, LayerKind, LayerSource, Range, ResolveError, join_path, resolve_timeline,
@@ -24,6 +30,7 @@ pub use js::{js_num, js_round};
 pub use preflight::{
     PreflightError, PreflightResult, PreflightWarning, preflight, preflight_part, sequence_length,
 };
+pub use render_timeline::mix_sound;
 pub use render_timeline::{
     Progress, RenderOutput, RenderStage, TimelineRenderReq, chunk_ranges, parse_loudness,
     part_file, part_of, part_times, render_timeline, speed_media_in_use, unique_out_file,

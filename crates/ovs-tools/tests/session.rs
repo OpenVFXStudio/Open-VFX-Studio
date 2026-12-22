@@ -188,6 +188,15 @@ impl Core for FakeCore {
                 "items": [{"name": "Inked", "licence": "cc-by-nc-4.0", "label": {"use": "nonCommercial", "credit": true}, "why": "nc"}],
                 "credits": ["Inked — cc-by-nc-4.0"]
             }),
+            "/api/jobs" => json!({"jobs": [
+                {"id": "p1", "kind": "proxy", "state": "running", "label": "x"},
+                {"id": "r2", "kind": "render", "state": "queued", "label": "b.mp4", "progress": 0},
+                {"id": "r1", "kind": "render", "state": "running", "label": "a.mp4", "progress": 0.5, "etaSec": 9},
+                {"id": "r0", "kind": "render", "state": "done", "label": "old.mp4"}
+            ]}),
+            "/api/jobs/r2" => json!({"id": "r2", "kind": "render", "state": "queued"}),
+            "/api/jobs/p1" => json!({"id": "p1", "kind": "proxy", "state": "running"}),
+            "/api/recovery" => json!({"renders": []}),
             "/api/status" => json!({"freeInSec": 0}),
             "/api/comments" => json!({"comments": [], "stopped": {"by": "user", "at": 1}}),
             "/api/models" => json!({"gpu": {}, "models": [
@@ -595,8 +604,6 @@ async fn pending_edits_say_when_the_user_pressed_stop() {
     assert!(text.starts_with("The user pressed Stop in OVS."), "{text}");
 }
 
-/// An agent-made model that loads its decoder in half precision carries the store's note to the agent, in
-/// list_models and find_models alike; one without a note gets none.
 /// A real agent asked for a picture on a new OVS took the first model list_models showed (Z-Image Turbo, not even
 /// installed) without reading the guide (2026-12-14). OVS has no default model: list_models itself says how to choose,
 /// so an agent sees it at the moment it picks.
@@ -618,11 +625,16 @@ async fn list_models_says_how_to_choose_a_model() {
     }
 }
 
+/// An agent-made model that loads its decoder in half precision carries the store's note to the agent in find_models,
+/// and a caution in list_models' line (inspect_model has the note); one without a note gets none.
 #[tokio::test]
 async fn model_tools_pass_on_a_models_note() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
-    for tool in ["list_models", "find_models"] {
+    for (tool, field, says) in [
+        ("list_models", "caution", json!(true)),
+        ("find_models", "note", json!("Load the decoder in float32.")),
+    ] {
         let r = s.call(&core, tool, Map::new()).await;
         assert_ne!(r.is_error, Some(true), "{tool}: {r:?}");
         let text: String = r
@@ -640,12 +652,8 @@ async fn model_tools_pass_on_a_models_note() {
                 .unwrap_or_else(|| panic!("{tool}: {id} in {v}"))
                 .clone()
         };
-        assert_eq!(
-            model("hissy")["note"],
-            "Load the decoder in float32.",
-            "{tool}: {v}"
-        );
-        assert!(model("clean").get("note").is_none(), "{tool}: {v}");
+        assert_eq!(model("hissy")[field], says, "{tool}: {v}");
+        assert!(model("clean").get(field).is_none(), "{tool}: {v}");
     }
 }
 
@@ -1062,6 +1070,61 @@ async fn render_tool_renders_a_part() {
             plain.clone(),
         ]
     );
+}
+
+#[tokio::test]
+async fn render_passes_on_the_format_and_export_queue_reads_and_changes_the_queue() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let a = json!({"preset": "youtube", "outFile": "a.mov", "format": "prores", "alpha": true});
+    s.call(&core, "render", args(a.clone())).await;
+    let sent = core.sent();
+    let body = sent.iter().find(|(_, p, _)| p == "/api/render").unwrap();
+    assert_eq!(body.2, Some(a));
+    // An unknown format never gets as far as the core.
+    let bad = json!({"preset": "youtube", "outFile": "a", "format": "avi"});
+    assert_eq!(
+        s.call(&core, "render", args(bad)).await.is_error,
+        Some(true)
+    );
+
+    let r = format!(
+        "{:?}",
+        s.call(&core, "export_queue", args(json!({}))).await.content
+    );
+    let at = |t: &str| r.find(t).unwrap_or_else(|| panic!("no {t}: {r}"));
+    assert!(at("a.mp4") < at("b.mp4"), "the running one first: {r}");
+    assert!(
+        !r.contains("p1") && !r.contains("old.mp4") && !r.contains("interrupted"),
+        "{r}"
+    );
+
+    let mv = json!({"job": "r2", "action": "move", "to": 0});
+    assert_ne!(
+        s.call(&core, "export_queue", args(mv)).await.is_error,
+        Some(true)
+    );
+    let posted = |path: &str| {
+        core.sent()
+            .into_iter()
+            .find(|(m, p, _)| m == "POST" && p == path)
+    };
+    assert_eq!(
+        posted("/api/jobs/r2/move").unwrap().2,
+        Some(json!({"to": 0}))
+    );
+    // Only renders, and both arguments or none.
+    for bad in [
+        json!({"job": "p1", "action": "cancel"}),
+        json!({"job": "r2"}),
+        json!({"job": "r2", "action": "move"}),
+    ] {
+        assert_eq!(
+            s.call(&core, "export_queue", args(bad)).await.is_error,
+            Some(true)
+        );
+    }
+    assert!(posted("/api/jobs/p1/cancel").is_none());
 }
 
 #[tokio::test]
@@ -1725,10 +1788,10 @@ async fn make_again_answers_the_job_and_lists_the_jobs_of_more() {
     assert_eq!(v["id"], "g1", "{v}");
     assert_eq!(v["jobs"], json!(["g1", "g2", "g3"]), "{v}");
     assert_eq!(v["notExact"], json!({"transformer": "q8"}), "{v}");
-    // The hint names a real id to wait on (not `{"id", ...}`).
+    // The hint names the real ids to wait on, in one call.
     let next = v["next"].as_str().unwrap();
     assert!(
-        next.contains(r#"get_job({"id": "g1", "waitSec": 60})"#),
+        next.contains(r#"get_job({"ids": ["g1","g2","g3"], "waitSec": 120})"#),
         "{next}"
     );
 }
@@ -2508,9 +2571,10 @@ async fn run_pipeline_sends_the_code_and_answers_the_job() {
     );
     assert_eq!(body["actor"], json!({"kind": "agent", "name": "Claude"}));
     assert_eq!(body["runId"], "r9");
-    // No approval: nothing but the run (and the control claim) is sent.
+    // No approval: nothing but the run (and the control claim) is sent, after a look at its models' notes.
     assert!(
         core.sent().iter().all(|(_, p, _)| p == "/api/pipelines/run"
+            || p == "/api/models"
             || p == "/api/control/claim"
             || p == "/api/runs"),
         "{:?}",
@@ -3337,6 +3401,37 @@ async fn add_blur_goes_on_the_first_free_video_track_above_the_pictures() {
 }
 
 #[tokio::test]
+async fn add_adjustment_goes_where_a_blur_goes_and_carries_its_colour() {
+    let core = timeline();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "add_adjustment",
+            args(json!({"startSec": 1, "durationSec": 2, "color": {"exposure": 0.5}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        core.ops_bodies()[0]["ops"],
+        json!([{"op": "addItem", "sequence": "s1", "track": "tv2", "item": {
+            "type": "adjustment", "start": 30, "duration": 60, "color": {"exposure": 0.5}}}])
+    );
+    s.call(
+        &core,
+        "add_adjustment",
+        args(json!({"startSec": 0, "durationSec": 1})),
+    )
+    .await;
+    let ops = &core.ops_bodies()[1]["ops"];
+    assert_eq!(ops[0]["name"], "Adjustment");
+    assert_eq!(
+        ops.as_array().unwrap().last().unwrap()["item"],
+        json!({"type": "adjustment", "start": 0, "duration": 30})
+    );
+}
+
+#[tokio::test]
 async fn set_blur_sends_only_what_it_changes_with_the_seen_version() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
@@ -3394,6 +3489,32 @@ async fn set_keys_turns_seconds_into_source_frames() {
         patch_of(&core),
         json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"transform": {"scale":
             {"keys": [{"f": 90, "v": 1.0}, {"f": 120, "v": 1.5, "ease": "out"}]}}}})
+    );
+}
+
+#[tokio::test]
+async fn set_keys_takes_named_curves_and_handles() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.x", "keys": [
+                {"atSec": 1, "value": 0, "ease": "overshoot"},
+                {"atSec": 2, "value": 100, "ease": "bezier", "out": {"x": 0.5, "value": 20}},
+                {"atSec": 3, "value": 100, "in": {"x": 0.25, "value": -5}, "ease": "smooth"}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"]["transform"]["x"]["keys"],
+        json!([
+            {"f": 60, "v": 0.0, "ease": "bezier", "out": {"x": 0.3, "v": 0.0}},
+            {"f": 90, "v": 100.0, "ease": "bezier", "in": {"x": 0.6, "v": 50.0}, "out": {"x": 0.5, "v": 20.0}},
+            {"f": 120, "v": 100.0, "in": {"x": 0.25, "v": -5.0}}
+        ])
     );
 }
 

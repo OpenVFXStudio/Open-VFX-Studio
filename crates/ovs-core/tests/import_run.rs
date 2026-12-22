@@ -58,3 +58,42 @@ async fn the_user_imports_while_an_agent_works() {
         .await;
     assert_eq!(imp.status, 200, "{}", imp.text());
 }
+
+/// A file in the project's folder may have been written a moment ago (a sound a script made, a recording): it is on the
+/// disk before the project names it. One elsewhere is the user's own and is not touched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_in_the_project_is_flushed_before_the_project_names_it() {
+    ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    let (inside, outside) = (dir.join("내 소리.wav"), core.tmp.path().join("else.wav"));
+    for f in [&inside, &outside] {
+        std::fs::copy(fixtures().join("tone-3s.wav"), f).unwrap();
+    }
+    let w = ovs_disk::watch::Watch::below(core.tmp.path());
+    w.fail_flushes(|p| p.extension().is_some_and(|e| e == "wav"));
+    let imp = core
+        .post(
+            "/api/import",
+            json!({ "paths": [inside], "actor": human() }),
+        )
+        .await;
+    assert_eq!(imp.status, 500, "{}", imp.text());
+    assert!(imp.text().contains("내 소리.wav"), "{}", imp.text());
+    let imp = core
+        .post(
+            "/api/import",
+            json!({ "paths": [outside], "actor": human() }),
+        )
+        .await;
+    assert_eq!(imp.status, 200, "{}", imp.text());
+    let p = core.get("/api/project").await.json();
+    let names: Vec<&str> = p["project"]["assets"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|a| a["path"].as_str())
+        .filter(|p| p.ends_with(".wav"))
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+}

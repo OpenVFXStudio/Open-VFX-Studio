@@ -81,6 +81,9 @@ pub struct Job {
     /// How much work it is (frames for masks), so its time can be guessed from an earlier job of its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
+    /// A queued job's place among those of its kind, once somebody changed their order ([`Jobs::move_queued`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<usize>,
 }
 
 /// How a job's run ends badly. `Cancelled` (or any error after a cancel) ends the job `cancelled` with no error.
@@ -388,6 +391,7 @@ impl Jobs {
                 .iter()
                 .map(|(k, (s, z))| (k.clone(), serde_json::json!({ "sec": s, "size": z })))
                 .collect();
+            // Not flushed: guesses at how long a job takes; without them the first job of a kind shows none.
             let _ = std::fs::write(file, Value::Object(out).to_string());
         }
     }
@@ -449,6 +453,7 @@ impl Jobs {
             ended_at: None,
             log: Vec::new(),
             size: spec.size,
+            place: None,
         };
         let snapshot = job.clone();
         let mut g = self.lock();
@@ -500,6 +505,37 @@ impl Jobs {
         }
     }
 
+    /// Puts queued job `id` at place `to` (0 first) among the queued jobs of its kind; jobs of other kinds keep their
+    /// places in the lane. The ids in their new order; `None` when it is not waiting (any more).
+    pub fn move_queued(&self, id: &str, to: usize) -> Option<Vec<String>> {
+        let mut g = self.lock();
+        let (kind, lane) = {
+            let e = g.entries.get(id)?;
+            (e.job.kind.clone(), e.lane.clone())
+        };
+        let waits = |g: &Inner, i: &String| {
+            let e = &g.entries[i];
+            e.job.state == JobState::Queued && e.job.kind == kind && e.lane == lane
+        };
+        let slots: Vec<usize> = (0..g.order.len())
+            .filter(|&k| waits(&g, &g.order[k]))
+            .collect();
+        let mut ids: Vec<String> = slots.iter().map(|&k| g.order[k].clone()).collect();
+        let from = ids.iter().position(|i| i == id)?;
+        let moved = ids.remove(from);
+        ids.insert(to.min(ids.len()), moved);
+        for (n, (&slot, i)) in slots.iter().zip(&ids).enumerate() {
+            g.order[slot] = i.clone();
+            if let Some(e) = g.entries.get_mut(i)
+                && e.job.place != Some(n)
+            {
+                e.job.place = Some(n);
+                self.emit(e.job.clone());
+            }
+        }
+        Some(ids)
+    }
+
     /// The lanes and how many jobs each runs at once, in order.
     pub fn lanes(&self) -> Vec<(String, usize)> {
         self.lock()
@@ -525,6 +561,17 @@ impl Jobs {
         for id in ids {
             self.cancel(&id);
         }
+    }
+
+    /// Waits until none of `ids` is live any more, `most` at the longest.
+    pub async fn ended(&self, ids: &[String], most: std::time::Duration) {
+        let live = |id: &String| self.get(id).is_some_and(|j| j.state.is_live());
+        let all = async {
+            while ids.iter().any(live) {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        };
+        let _ = tokio::time::timeout(most, all).await;
     }
 
     pub fn list(&self) -> Vec<Job> {

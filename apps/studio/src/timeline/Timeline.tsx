@@ -1,16 +1,20 @@
 // The timeline: a column of track headers (TrackHeaders.tsx) beside a canvas (draw.ts) of the same rows (rows.ts).
 // The pointer on it is usePointer.ts, its commands and keys commands.ts; this file holds them together, and what drops do.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { useCommandKeys } from './commands'
+import { chosenCuts, cutName, heldOf, jointAt, putCut, type Joint } from './cuts'
 import { DARK_PALETTE, draw, paletteFrom, speedTag } from './draw'
 import { drifts, selectIds } from './edits'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hitTest'
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
 import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
+import { markedBeats, useBeats, useMarkedBeats } from '../sound/beats'
+import { useDucking } from '../sound/ducking'
+import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
@@ -26,7 +30,7 @@ import { useTimelinePointer } from './usePointer'
 import { useRows } from './useRows'
 import { useKeyboardFocus } from './useKeyboardFocus'
 import { useTimelineView } from './useTimelineView'
-import { timelineView } from './viewHandle'
+import { timelineView, useShownView } from './viewHandle'
 
 const nameOf = (assetId: string): string => {
   const a = useStudio.getState().project?.assets[assetId]
@@ -60,8 +64,11 @@ export function Timeline() {
 
   const { blurKind, speedRamp } = m.timeline
   const drift = useMemo(() => (sequence ? drifts(sequence) : undefined), [sequence])
-  const latest = useRef({ view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, drift })
-  latest.current = { view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, drift }
+  const chosen = useStudio((s) => s.cuts)
+  /** The cut a transition from the library is held over: the item before it. */
+  const over = useRef<string | null>(null)
+  const latest = useRef({ view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, drift, chosen })
+  latest.current = { view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, drift, chosen }
 
   // Paint (coalesced to one per animation frame). A drag asks for a picture itself (usePointer.ts): it does not go
   // through React.
@@ -76,20 +83,27 @@ export function Timeline() {
     const el = canvas.current
     const ctx = el?.getContext('2d')
     if (!el || !ctx) return
-    const { view, tracks, rows, size, drift, ...o } = latest.current
+    const { view, tracks, rows, size, drift, chosen, ...o } = latest.current
+    const { hover, ...shown } = pointer.shown()
     const [w, h] = [Math.round(size.w * size.dpr), Math.round(size.h * size.dpr)]
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), ...o, ...pointer.shown() })
+    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
   }
   useEffect(() => {
     schedule()
     return () => cancelAnimationFrame(raf.current)
-  }, [view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, images, changed, schedule])
+  }, [view, tracks, rows, size, fps, selection, chosen, palette, blurKind, speedRamp, images, changed, schedule])
 
   // The times on the ruler make way for the markers over it.
   useEffect(() => useMarks.subscribe((s, was) => void (s.covered !== was.covered && schedule())), [schedule])
+
+  // Where the music steps back is worked out by the core after an edit.
+  useEffect(() => useDucking.subscribe(schedule), [schedule])
+  // So are the beats of the marked clips.
+  useMarkedBeats(sequence)
+  useEffect(() => useBeats.subscribe(schedule), [schedule])
 
   // Names are measured in the font they are drawn in: once it has loaded, they are measured again.
   useEffect(() => {
@@ -112,6 +126,9 @@ export function Timeline() {
     }
   }, [tv])
   useCommandKeys()
+  // The keyframe graph under the timeline shares its time axis.
+  useLayoutEffect(() => useShownView.setState({ tv: { view, size, setView: tv.setView, rows } }), [view, size, tv.setView, rows])
+  useLayoutEffect(() => () => useShownView.setState({ tv: null }), [])
 
   // The menus: a clip's, or an empty place's. By a right-click, or Shift+F10 / the menu key on the selection.
   const [menu, setMenu] = useState<MenuOn | null>(null)
@@ -126,6 +143,12 @@ export function Timeline() {
     const { x, y } = local(e)
     if (y < RULER_H) return
     const at: MenuAt = { x: e.clientX, y: e.clientY, back: wrap.current }
+    const joint = jointAt(view, rows, tracks, x, y)
+    if (joint) {
+      const st = useStudio.getState()
+      if (joint.on && !st.cuts.includes(joint.from.id)) st.setCuts([joint.from.id])
+      return setMenu({ cut: joint.from.id, at })
+    }
     const hit = hitTest(view, rows, tracks, x, y)
     if (hit) {
       choose(hit.item.id)
@@ -136,6 +159,14 @@ export function Timeline() {
   }
   const menuFromKeys = (): boolean => {
     const st = useStudio.getState()
+    const cut = chosenCuts(st)[0]
+    const cutRow = cut ? rowOfTrack(rows, tracks.indexOf(cut.track)) : null
+    if (cut && cutRow && canvas.current) {
+      const r = canvas.current.getBoundingClientRect()
+      const at = { x: r.left + Math.min(Math.max(xOf(view, cut.at), 0), size.w - 12), y: r.top + Math.min(Math.max(rowY(view, cutRow) + cutRow.height / 2, RULER_H), size.h), back: wrap.current }
+      setMenu({ cut: cut.from.id, at })
+      return true
+    }
     const ti = tracks.findIndex((t) => t.items.some((i) => i.id === st.selection[0]))
     const item = tracks[ti]?.items.find((i) => i.id === st.selection[0])
     const row = ti >= 0 ? rowOfTrack(rows, ti) : null
@@ -154,8 +185,27 @@ export function Timeline() {
   // Media dragged from the Media tab, or files from the system's file manager, land at the pointer: that frame, that
   // track (or the nearest one that fits).
   const [dropping, setDropping] = useState(false)
+  /** The cut a transition would land on: the nearest one of that track, from half a clip away. */
+  const cutFor = (e: React.DragEvent): Joint | null => {
+    const { x, y } = local(e)
+    const joint = jointAt(view, rows, tracks, x, y, 90)
+    return joint && !joint.track.locked ? joint : null
+  }
+  const holdOver = (id: string | null) => {
+    if (over.current === id) return
+    over.current = id
+    schedule()
+  }
   const onDrop = (e: React.DragEvent) => {
     setDropping(false)
+    const choice = takeCutDrag(e.dataTransfer)
+    if (choice) {
+      e.preventDefault()
+      holdOver(null)
+      const joint = cutFor(e)
+      if (!agentBusy(useStudio.getState())) putCut(choice, joint ? [joint] : [])
+      return
+    }
     const files = hasFiles(e.dataTransfer)
     if (files) e.preventDefault()
     const id = files ? '' : e.dataTransfer.getData(ASSET_DRAG_TYPE)
@@ -202,12 +252,22 @@ export function Timeline() {
         {...(speedNote ? { 'aria-describedby': 'timeline-speed-note' } : {})}
         onKeyDown={onKeyDown}
         onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(CUT_DRAG_TYPE)) {
+            e.preventDefault()
+            const joint = cutFor(e)
+            e.dataTransfer.dropEffect = joint ? 'copy' : 'none'
+            return holdOver(joint?.from.id ?? null)
+          }
           if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) && !hasFiles(e.dataTransfer)) return
           e.preventDefault()
           e.dataTransfer.dropEffect = 'copy'
           setDropping(true)
         }}
-        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          setDropping(false)
+          holdOver(null)
+        }}
         onDrop={onDrop}
       >
         <div className="tl-left">

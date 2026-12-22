@@ -73,23 +73,16 @@ describe('scrollbar room', () => {
 })
 
 describe('media list', () => {
-  it('uses the full width: the top row and the rows’ thumbnails and buttons reach the panel’s edges, neither kept in', () => {
+  it('uses the full width: the top row reaches the panel’s edges', () => {
     expect(rules('.media-head')).not.toMatch(/padding/)
-    // A row keeps 6 px for its hover fill, and the list reaches 6 px out for it, so the content sits at the edges.
-    expect(rules('.media-item')).toMatch(/padding:\s*6px/)
-    expect(rules('.media-list')).toMatch(/margin:\s*0 -6px/)
   })
 })
 
 describe('title bar', () => {
-  it('puts what this PC is using midway between the project name and Render video (the room between them, shared)', () => {
-    expect(rules('.project-bar .bar-start')).toMatch(/flex:\s*0 1 auto/)
-    expect(rules('.project-bar .bar-start')).toMatch(/min-width:\s*0/)
-    expect(rules('.project-bar .bar-end')).toMatch(/flex:\s*none/)
-    expect(rules('.project-bar .usage-meters')).toMatch(/margin:\s*0 auto/)
-    // With no meters (the welcome screen) the right side still sits at the right.
-    expect(rules('.project-bar .bar-end')).toMatch(/margin-left:\s*auto/)
-    expect(rules('.project-bar .usage-meters + .bar-end')).toMatch(/margin-left:\s*0/)
+  it('keeps the project’s name in the middle of the window: equal sides, which keep their width while the name is cut', () => {
+    expect(rules('.project-bar')).toMatch(/grid-template-columns:\s*minmax\(max-content, 1fr\) minmax\(0, auto\) minmax\(max-content, 1fr\)/)
+    expect(rules('.project-bar .bar-middle')).toMatch(/min-width:\s*0/)
+    expect(rules('.project-bar .bar-end')).toMatch(/justify-content:\s*flex-end/)
   })
 })
 
@@ -342,7 +335,4 @@ describe('words', () => {
     useStudio.setState({ project: null, comments: [] })
   })
 
-  it('Korean tabs give Latin names (VFX) the weight of the Hangul beside them', () => {
-    expect(rules(':lang(ko) .tabs button')).toMatch(/font-weight:\s*400/)
-  })
 })

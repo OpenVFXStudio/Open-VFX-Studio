@@ -15,6 +15,14 @@ pub const TAG: &str = "setparams=range=tv:colorspace=bt709:color_primaries=bt709
 /// Converts whatever comes to the picture the output is made of. Named, or ffmpeg makes YUV out of RGB in BT.601.
 pub const TO_YUV: &str = "format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv";
 
+/// [`TO_YUV`] for a picture with a transparent ground.
+const TO_YUVA: &str = "format=pix_fmts=yuva420p:color_spaces=bt709:color_ranges=tv";
+
+/// What the picture so far is kept in, `clear` with its transparency.
+pub fn to_yuv(clear: bool) -> &'static str {
+    if clear { TO_YUVA } else { TO_YUV }
+}
+
 /// Turns a YUV source without a colour tag into RGB as BT.709 (ffmpeg takes every untagged one for BT.601). The scaler
 /// itself, straight before the `format=rgba` it serves: a `setparams` here marks nothing, as ffmpeg puts its own
 /// conversion ahead of the whole chain when the input is read from a start time.

@@ -8,10 +8,12 @@ import { useStudio, type StudioState } from '../store'
 import { ContextMenu, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { applyPlan, canEdit, gapPlan, markerAt, paste, sequenceShown } from './act'
 import { command, shortcutOf, type CommandId } from './commands'
+import { addAdjustment } from '../adjustment'
+import { CutMenu } from './CutMenu'
 import { itemLabel } from './draw'
 
 /** What a menu was opened on: a clip, or an empty place of a track (null: beside the tracks) at a frame. */
-export type MenuOn = { at: MenuAt } & ({ item: string } | { track: string | null; frame: number })
+export type MenuOn = { at: MenuAt } & ({ item: string } | { cut: string } | { track: string | null; frame: number })
 
 const entry = (id: CommandId, s: StudioState, m: Messages, more: Partial<MenuItem> = {}): MenuItem => {
   const c = command(id)
@@ -25,6 +27,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
   const s = useStudio()
   const seq = sequenceShown(s)
   if (!seq) return null
+  if ('cut' in on) return <CutMenu from={on.cut} at={on.at} onClose={onClose} />
   if ('item' in on) {
     const track = seq.tracks.find((t) => t.items.some((i) => i.id === on.item))
     const item = track?.items.find((i) => i.id === on.item)
@@ -40,6 +43,8 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
       entry('cut', s, m, { separatorBefore: true }),
       entry('copy', s, m),
       entry('duplicate', s, m),
+      ...(item.type === 'clip' || item.type === 'scene' ? [entry('adjustment', s, m)] : []),
+      ...(command('copyKeys').enabled(s) || command('pasteKeys').enabled(s) ? [entry('copyKeys', s, m, { separatorBefore: true }), entry('pasteKeys', s, m)] : []),
       entry('delete', s, m, { separatorBefore: true }),
       entry('deleteClose', s, m),
       // Only what this kind of thing can do.
@@ -50,7 +55,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
             ...(command('resync').enabled(s) ? [entry('resync', s, m)] : []),
           ]
         : []),
-      ...(item.type === 'clip' || item.type === 'scene'
+      ...(item.type === 'clip' || item.type === 'scene' || item.type === 'adjustment'
         ? [
             ...(item.type === 'clip' ? [{ id: 'speed', label: m.timeline.speed, separatorBefore: true, run: () => showProperties('speed') }] : []),
             { id: 'properties', label: m.timeline.properties, separatorBefore: item.type !== 'clip', run: () => showProperties() },
@@ -65,8 +70,9 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
   const keys = shortcutOf('selectAll')
   const items: MenuItem[] = [
     { id: 'paste', label: m.timeline.pasteHere, disabled: !free || !s.clipboard, run: () => paste(Math.max(0, Math.round(on.frame)), on.track) },
-    { id: 'closeGap', label: m.timeline.closeGap, disabled: !gap || (!gap.ops.length && !gap.stopped), run: () => gap && applyPlan(seq, gap, 'gap', 'closeGap') },
+    { id: 'closeGap', label: m.timeline.closeGap, disabled: !gap || (!gap.ops.length && !gap.stopped), run: () => gap && applyPlan(seq, gap, 'gap', 'closeGap', (x) => gapPlan(x, on.track!, Math.round(on.frame))) },
     { id: 'marker', label: m.timeline.markHere, disabled: !free, separatorBefore: true, run: () => markerAt(on.frame) },
+    { id: 'adjustment', label: m.timeline.adjustmentHere, disabled: !free, run: () => addAdjustment(on.frame) },
     entry('selectAll', s, m, { separatorBefore: true, ...(keys ? { shortcut: keys } : {}) }),
   ]
   return <ContextMenu at={on.at} label={m.timeline.placeMenu} items={items} onClose={onClose} />

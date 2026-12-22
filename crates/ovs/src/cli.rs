@@ -144,12 +144,24 @@ pub enum Cmd {
     },
     /// render the sequence and wait for it to finish
     Render {
-        /// render preset
+        /// youtube, shorts (Reels, TikTok), instagram or preview
         #[arg(long, default_value = "youtube")]
         preset: String,
         /// output file (relative to the project) [default: out.mp4, or out-part-<from>-<to>.mp4 for a part]
         #[arg(short = 'o', long = "out")]
         out: Option<String>,
+        /// h264 (.mp4), h265 (.mp4), prores (.mov), gif, wav or m4a (sound only); the file gets its ending
+        #[arg(long)]
+        format: Option<String>,
+        /// the short side in pixels, in the project's shape [default: the preset's size]
+        #[arg(long)]
+        size: Option<u32>,
+        /// standard, high or small
+        #[arg(long)]
+        quality: Option<String>,
+        /// keep the background transparent (prores and gif)
+        #[arg(long)]
+        alpha: bool,
         /// sequence id
         #[arg(long)]
         sequence: Option<String>,
@@ -749,6 +761,10 @@ pub async fn run(cli: Cli) -> R<()> {
         Cmd::Render {
             preset,
             out,
+            format,
+            size,
+            quality,
+            alpha,
             sequence,
             start,
             end,
@@ -759,6 +775,18 @@ pub async fn run(cli: Cli) -> R<()> {
             let mut body = json!({"preset": preset, "outFile": out});
             if let Some(s) = sequence.filter(|s| !s.is_empty()) {
                 body["sequence"] = Value::String(s);
+            }
+            if let Some(f) = format {
+                body["format"] = json!(f);
+            }
+            if let Some(s) = size {
+                body["size"] = json!(s);
+            }
+            if let Some(q) = quality {
+                body["quality"] = json!(q);
+            }
+            if alpha {
+                body["alpha"] = json!(true);
             }
             if start.is_some() || end.is_some() {
                 let p = c.request("GET", "/api/project", None).await?;

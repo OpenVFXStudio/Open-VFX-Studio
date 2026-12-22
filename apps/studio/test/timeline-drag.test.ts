@@ -62,6 +62,18 @@ describe('moving', () => {
   })
 })
 
+describe('a ripple over captions', () => {
+  const cap = (id: string, start: number, len: number) => ({ id, type: 'caption' as const, version: 1, start, duration: len, text: id, style: 'default' })
+  const s = seqOf([track('v1', 'video', [clip('p', 0), clip('q', 100)]), track('c1', 'caption', [cap('j', 40, 40), cap('k', 80, 10), cap('m', 90, 60)] as never)])
+  it('shows them cut shorter where the rest will be, and the one that goes with no length', () => {
+    const d = hold(s, 'p', { mode: 'trim', edge: 'end' })
+    const r = planDragTo(s, d, to(s, d, { frames: -40, ripple: true }))
+    expect(r.stopped).toBeUndefined()
+    const shown = Object.fromEntries(r.ghosts.map((g) => [g.item.id, [g.start, g.end]]))
+    expect(shown).toEqual({ p: [0, 60], q: [60, 160], j: [40, 60], k: [80, 80], m: [60, 110] })
+  })
+})
+
 describe('the magnet', () => {
   it('a clip in a run changes places with the others, its sound with it', () => {
     const s = S()

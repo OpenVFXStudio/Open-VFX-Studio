@@ -175,6 +175,9 @@ const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
 /// rule ([`speed_mirrored`]), these are the TS `LINKED_FIELDS`.
 const LOOK_FIELDS: [&str; 3] = ["transform", "color", "effects"];
 
+/// What a clip or scene carries about its edges ([`crate::cuts`]).
+const EDGE_FIELDS: [&str; 3] = ["transition", "fadeIn", "fadeOut"];
+
 /// A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
 /// Other items, and clips without speed, come back as they are. TS `inStep`: runs before validation, so it takes raw
 /// input, and a map the schema will refuse leaves `in`/`out` for the schema check to name.
@@ -232,7 +235,7 @@ fn speed_cut_of(cut: i64) -> Option<i64> {
 
 /// The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `right_id`. TS
 /// `splitPieces`.
-fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
+fn split_pieces(seq: &Sequence, item: &Item, at: i64, right_id: &str) -> (Item, Item) {
     let end = item.end();
     let mut left = item.clone();
     let mut right = item.clone();
@@ -265,16 +268,52 @@ fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
             l.duration = at - l.start;
             (r.start, r.duration) = (at, end - at);
         }
+        (Item::Adjustment(l), Item::Adjustment(r)) => {
+            l.duration = at - l.start;
+            (r.start, r.duration) = (at, end - at);
+            r.set_in(l.r#in.unwrap_or(0) + (at - l.start));
+        }
         _ => unreachable!("left and right are clones of one item"),
+    }
+    // Each fade, and the transition, stays with the piece whose edge it is on.
+    match (&mut left, &mut right) {
+        (Item::Clip(l), Item::Clip(r)) => {
+            (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+        }
+        (Item::Scene(l), Item::Scene(r)) => {
+            (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+        }
+        _ => {}
     }
     // Both halves of a linked pair split at one frame make two pairs.
     if let Item::Clip(c) = &mut right
         && let Some(link) = &c.link
     {
-        c.link = Some(format!("{link}@{at}"));
+        c.link = Some(right_link(seq, link, at));
     }
     right.set_id(right_id.to_string());
     (left, right)
+}
+
+/// `<link>@<at>`, or with `#2`, `#3`, ... after it: the first that no clip has that starts elsewhere. One that does start
+/// at `at` is the partner's right piece, cut just before; one elsewhere is of an earlier cut at the same frame, moved
+/// since. TS `rightLink`.
+fn right_link(seq: &Sequence, link: &str, at: i64) -> String {
+    let items = seq.tracks.iter().flat_map(|t| &t.items);
+    let taken: HashSet<&str> = items
+        .filter_map(|i| match i {
+            Item::Clip(c) if c.start != at => c.link.as_deref(),
+            _ => None,
+        })
+        .collect();
+    let first = format!("{link}@{at}");
+    let mut out = first.clone();
+    let mut n = 1;
+    while taken.contains(out.as_str()) {
+        n += 1;
+        out = format!("{first}#{n}");
+    }
+    out
 }
 
 /// A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
@@ -410,6 +449,9 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "height" => back.height = Some(track.height),
             "color" => back.color = Some(track.color.clone()),
             "group" => back.group = Some(track.group.clone()),
+            "volumeDb" => back.volume_db = Some(track.volume_db),
+            "pan" => back.pan = Some(track.pan),
+            "duck" => back.duck = Some(track.duck.clone()),
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
         let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
@@ -418,7 +460,8 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
         let absent = match k.as_str() {
             "locked" | "solo" => v == &Value::Bool(false),
             "ripple" => v == &Value::Bool(true),
-            "height" | "color" | "group" => v.is_null(),
+            "height" | "color" | "group" | "duck" => v.is_null(),
+            "volumeDb" | "pan" => v.is_null() || v.as_f64() == Some(0.0),
             _ => false,
         };
         if absent {
@@ -452,7 +495,7 @@ fn check_kind(item: &Item, kind: TrackKind, track_id: &str) -> R<()> {
         Item::Clip(_) => matches!(kind, TrackKind::Video | TrackKind::Audio),
         Item::Scene(_) | Item::Sequence(_) => kind == TrackKind::Video,
         Item::Caption(_) => kind == TrackKind::Caption,
-        Item::Blur(_) => kind == TrackKind::Video,
+        Item::Blur(_) | Item::Adjustment(_) => kind == TrackKind::Video,
     };
     need!(
         ok,
@@ -492,6 +535,11 @@ enum Undo {
         at: usize,
         old: Track,
     },
+    MasterSet {
+        seq: String,
+        old: Option<f64>,
+    },
+    SettingsSet(crate::Settings),
     TrackMoved {
         seq: String,
         from: usize,
@@ -552,6 +600,9 @@ enum Undo {
     /// `old: None` = the project had no style pin.
     StylePinReplaced {
         old: Option<StylePin>,
+    },
+    BinsReplaced {
+        old: Vec<crate::bins::Bin>,
     },
     SequenceInserted {
         id: String,
@@ -635,6 +686,8 @@ impl Ctx<'_> {
                     let items = std::mem::take(&mut t.items);
                     *t = Track { items, ..old };
                 }
+                Undo::MasterSet { seq, old } => st.sequences[&seq].master_db = old,
+                Undo::SettingsSet(old) => st.project.settings = old,
                 Undo::TrackMoved { seq, from, to } => {
                     let tracks = &mut st.sequences[&seq].tracks;
                     let t = tracks.remove(to);
@@ -696,6 +749,7 @@ impl Ctx<'_> {
                     }
                 },
                 Undo::StylePinReplaced { old } => st.project.style_pin = old,
+                Undo::BinsReplaced { old } => st.project.bins = old,
                 Undo::SequenceInserted { id } => {
                     st.sequences.shift_remove(&id);
                 }
@@ -993,6 +1047,8 @@ impl Ctx<'_> {
             "removeTrack" => self.remove_track(o),
             "setTrack" => self.set_track(o),
             "moveTrack" => self.move_track(o),
+            "setMaster" => self.set_master(o),
+            "setLoudness" => self.set_loudness(o),
             "addItem" => self.add_item(o),
             "restoreItems" => self.restore_items(o),
             "moveItem" => self.move_item(o),
@@ -1023,6 +1079,7 @@ impl Ctx<'_> {
             "removeTechniquePin" => self.remove_technique_pin(o),
             "setStylePin" => self.set_style_pin(o),
             "removeStylePin" => self.remove_style_pin(),
+            "editBins" => self.edit_bins(o),
             "addSequence" => self.add_sequence(o),
             "removeSequence" => self.remove_sequence(o),
             _ => Err(invalid(format!("unknown op {}", js(o.get("op"))), None)),
@@ -1120,6 +1177,9 @@ impl Ctx<'_> {
             height: t.height.map(Some),
             color: t.color.clone().map(Some),
             group: t.group.clone().map(Some),
+            volume_db: t.volume_db.map(Some),
+            pan: t.pan.map(Some),
+            duck: t.duck.clone().map(Some),
             ..Default::default()
         };
         let inv = Op::AddTrack {
@@ -1190,6 +1250,58 @@ impl Ctx<'_> {
             track: id,
             patch: Box::new(back),
         }])
+    }
+
+    /// Sets the sequence's master fader (0 and null: absent); the inverse sets the old one back.
+    fn set_master(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let (min, max) = crate::sound::FADER_DB;
+        let db = match o.get("volumeDb") {
+            Some(Value::Null) => None,
+            Some(v) if v.as_f64().is_some_and(|v| (min..=max).contains(&v)) => v.as_f64(),
+            _ => {
+                return Err(invalid(
+                    format!("volumeDb must be a number of decibels from {min} to {max}, or null"),
+                    None,
+                ));
+            }
+        };
+        let s = &mut self.st.sequences[&seq];
+        let old = std::mem::replace(&mut s.master_db, db.filter(|v| *v != 0.0));
+        self.journal.push(Undo::MasterSet {
+            seq: seq.clone(),
+            old,
+        });
+        self.mark_dirty(&seq);
+        Ok(vec![Op::SetMaster {
+            sequence: seq,
+            volume_db: old,
+        }])
+    }
+
+    /// Sets the loudness of the export; null: the mix's own.
+    fn set_loudness(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let (min, max) = crate::sound::LOUDNESS;
+        let lufs = match o.get("lufs") {
+            Some(Value::Null) => None,
+            Some(v) if v.as_f64().is_some_and(|v| (min..=max).contains(&v)) => v.as_f64(),
+            _ => {
+                return Err(invalid(
+                    format!("lufs must be a number from {min} to {max}, or null"),
+                    None,
+                ));
+            }
+        };
+        let now = crate::Settings {
+            loudness_lufs: lufs.unwrap_or(crate::sound::LOUDNESS_FIRST),
+            as_mixed: lufs.is_none().then_some(true),
+        };
+        let old = std::mem::replace(&mut self.st.project.settings, now);
+        let inverse = Op::SetLoudness {
+            lufs: old.export_loudness(),
+        };
+        self.journal.push(Undo::SettingsSet(old));
+        Ok(vec![inverse])
     }
 
     fn add_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
@@ -1398,6 +1510,10 @@ impl Ctx<'_> {
                 }
                 Item::Caption(c) => (c.start, c.duration) = (to, end - to),
                 Item::Blur(c) => (c.start, c.duration) = (to, end - to),
+                Item::Adjustment(c) => {
+                    c.set_in(c.r#in.unwrap_or(0) + (to - c.start));
+                    (c.start, c.duration) = (to, end - to);
+                }
             }
         } else {
             need!(to > item.start(), Some(&id), "trim would leave {id} empty");
@@ -1408,6 +1524,7 @@ impl Ctx<'_> {
                 Item::Scene(c) => c.duration = to - c.start,
                 Item::Caption(c) => c.duration = to - c.start,
                 Item::Blur(c) => c.duration = to - c.start,
+                Item::Adjustment(c) => c.duration = to - c.start,
             }
         }
         self.replace(&seq, ti, item, next, ti)?;
@@ -1475,7 +1592,7 @@ impl Ctx<'_> {
                 ));
             }
         }
-        let (left, mut right) = split_pieces(&item, at, &right_id);
+        let (left, mut right) = split_pieces(self.seq(&seq), &item, at, &right_id);
         right.set_version(1);
         self.replace(&seq, ti, item, left, ti)?;
         let r = validated(in_step_item(right), &right_id)?;
@@ -1493,7 +1610,7 @@ impl Ctx<'_> {
                 continue;
             }
             let cid = format!("{right_id}-{}", c.id);
-            let (cl, cr) = split_pieces(&Item::Clip(c.clone()), at, &cid);
+            let (cl, cr) = split_pieces(self.seq(&seq), &Item::Clip(c.clone()), at, &cid);
             self.replace(&seq, cti, Item::Clip(c), cl, cti)?;
             let mut cr = in_step_item(cr);
             if let Item::Clip(k) = &mut cr {
@@ -1527,15 +1644,28 @@ impl Ctx<'_> {
                 "audio",
                 "linkedTo",
                 "link",
+                "sound",
+                "beats",
                 "speed",
                 "speedFrom",
                 "speedCut",
                 "duration",
+                "transition",
+                "fadeIn",
+                "fadeOut",
             ],
-            Item::Scene(_) => &["transform", "props", "in"],
+            Item::Scene(_) => &[
+                "transform",
+                "props",
+                "in",
+                "transition",
+                "fadeIn",
+                "fadeOut",
+            ],
             Item::Caption(_) => &["text", "style"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
+            Item::Adjustment(_) => &["color", "effects"],
         };
         // A new source comes with its range (the old in/out mean nothing in another file).
         let source_keys = ["asset", "in", "out"]
@@ -1589,10 +1719,33 @@ impl Ctx<'_> {
                         next.insert("color".into(), Value::Object(c));
                     }
                 }
+            } else if k == "sound" {
+                // Merged like a colour block; a 0 or null takes a setting off, and no block is left empty.
+                need!(
+                    v.is_null() || v.is_object(),
+                    Some(&id),
+                    "sound patch must be an object or null"
+                );
+                let mut s = next.remove("sound").unwrap_or_default();
+                let mut s = std::mem::take(&mut s)
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                match v.as_object() {
+                    Some(p) => s.extend(p.iter().map(|(k, v)| (k.clone(), v.clone()))),
+                    None => s.clear(),
+                }
+                s.retain(|_, v| !v.is_null() && v.as_f64() != Some(0.0));
+                if !s.is_empty() {
+                    next.insert("sound".into(), Value::Object(s));
+                }
+            } else if k == "beats" && (v.is_null() || v == &Value::Bool(false)) {
+                next.remove("beats");
             } else if v.is_null()
                 && (k == "mask"
                     || k == "linkedTo"
                     || k == "link"
+                    || EDGE_FIELDS.contains(&k.as_str())
                     || (k == "in" && matches!(item, Item::Scene(_)))
                     || SPEED_GROUP.contains(&k.as_str()))
             {
@@ -1661,6 +1814,19 @@ impl Ctx<'_> {
         let mut next = next;
         next.insert("version".into(), Value::from(item.version() + 1));
         let parsed = item_from(next, &id)?;
+        if let Some(t) = parsed
+            .transition()
+            .filter(|_| patch.contains_key("transition"))
+        {
+            need!(t.to != id, Some(&id), "a transition leads to another item");
+            let issue = t
+                .settings
+                .as_ref()
+                .and_then(|s| crate::cuts::cut_settings_issue(&t.kind, s));
+            if let Some(issue) = issue {
+                return Err(invalid(format!("transition: {issue}"), Some(&id)));
+            }
+        }
         let had_speed = matches!(&item, Item::Clip(c) if c.speed.is_some());
         let changed = self.replace(&seq, ti, item, parsed, ti)?;
         // Subject on top: a copy follows its original's look, and its timing on a speed edit (not on a trim, a split
@@ -2179,6 +2345,19 @@ impl Ctx<'_> {
             style: old.id,
             version: old.version,
         }])
+    }
+
+    fn edit_bins(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let edit: crate::bins::BinEdit = parse_json(Value::Object(o.clone()))
+            .map_err(|e| invalid(format!("editBins: {e}"), None))?;
+        let (next, back) = crate::bins::edit_bins(&self.st.project.bins, &edit)
+            .map_err(|id| not_found(format!("folder {id} not found"), None))?;
+        if back == Default::default() {
+            return Ok(vec![]);
+        }
+        let old = std::mem::replace(&mut self.st.project.bins, next);
+        self.journal.push(Undo::BinsReplaced { old });
+        Ok(vec![Op::EditBins(back)])
     }
 
     fn add_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {

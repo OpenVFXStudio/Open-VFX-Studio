@@ -1,31 +1,24 @@
-// The clip the Colour tab works on: one place that looks it up, so it can be swapped for the inspector's own lookup.
-import { itemEnd, type Asset, type ClipItem, type Op, type Sequence } from '@ovs/project'
+// The clip the Colour tab works on: a clip with a picture, or an adjustment clip.
+import { itemEnd, type AdjustmentItem, type Asset, type ClipItem, type Op, type Sequence } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { agentBusy, useStudio, type StudioState } from '../store'
+import { inspectedOf } from '../workspace/inspected'
 import type { ColorPatch } from './edit'
 
-export type ColourClip = { sequence: Sequence; item: ClipItem; asset: Asset }
+export type Gradable = ClipItem | AdjustmentItem
+export type ColourClip = { sequence: Sequence; item: Gradable }
 
 const pictured = (a: Asset | undefined): a is Asset => a !== undefined && a.kind !== 'audio'
-/** Whether a clip has a picture to grade. */
+/** Whether a clip has a picture to grade; an adjustment clip has the one beneath it. */
 export const hasPicture =
   (s: StudioState) =>
-  (c: ClipItem): boolean =>
-    pictured(s.project?.assets[c.asset])
+  (c: Gradable): boolean =>
+    c.type === 'adjustment' || pictured(s.project?.assets[c.asset])
 
 /** The selected clip, when it has a picture to grade. */
 export function colourClip(s: StudioState): ColourClip | null {
-  const sequence = s.currentSequence ? s.sequences.get(s.currentSequence) : undefined
-  const id = s.selection[0]
-  if (!sequence || id === undefined) return null
-  for (const t of sequence.tracks) {
-    if (t.kind !== 'video') continue
-    const item = t.items.find((i) => i.id === id)
-    if (item?.type !== 'clip') continue
-    const asset = s.project?.assets[item.asset]
-    return pictured(asset) ? { sequence, item, asset } : null
-  }
-  return null
+  const is = inspectedOf(s)
+  return is?.looks && (is.item.type === 'clip' || is.item.type === 'adjustment') ? { sequence: is.sequence, item: is.item } : null
 }
 
 export type ColourTools = ColourClip & {
@@ -47,17 +40,15 @@ export type ColourTools = ColourClip & {
 export function useColourClip(): ColourTools | null {
   const sequence = useStudio((s) => colourClip(s)?.sequence)
   const item = useStudio((s) => colourClip(s)?.item)
-  const asset = useStudio((s) => colourClip(s)?.asset)
   const playhead = useStudio((s) => s.playhead)
   const busy = useStudio(agentBusy)
-  if (!sequence || !item || !asset) return null
+  if (!sequence || !item) return null
   const locked = sequence.tracks.some((t) => t.locked && t.items.some((i) => i.id === item.id))
   const ends = [itemKeyFrame(item, 0), itemKeyFrame(item, itemEnd(item) - item.start - 1)]
   const timelineOf = (f: number) => itemTimelineFrame(item, f)
   return {
     sequence,
     item,
-    asset,
     playhead,
     keyFrame: itemKeyFrame(item, playhead - item.start),
     range: { from: Math.min(...ends), to: Math.max(...ends) },

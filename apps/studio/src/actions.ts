@@ -8,6 +8,8 @@ import { jobLine } from './panels/JobsPanel'
 import { askLicences, hasLicenceNews } from './panels/LicenceCheckDialog'
 import { HUMAN, useStudio, type LicenceNotes, type PathAction } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
+import { showAllMedia } from './workspace/find'
+import { openLibrary } from './workspace/state'
 
 /**
  * On the welcome screen, the agent may be in the middle of a task: opening a project now would let its remaining
@@ -80,7 +82,11 @@ export async function perform(kind: PathAction, paths: string[]): Promise<boolea
     else if (kind === 'import') await api.post('/api/import', { paths, actor: HUMAN })
     else await api.post('/api/render', { outFile: first })
     if (kind === 'open' || kind === 'new') await showOpened()
-    else st.setTab(kind === 'import' ? 'media' : 'jobs')
+    else {
+      // What was just brought in is in sight, whatever was searched for before.
+      if (kind === 'import') showAllMedia()
+      openLibrary(kind === 'import' ? 'media' : 'jobs')
+    }
     return true
   } catch (err) {
     st.showToast(plainError(err, t()))

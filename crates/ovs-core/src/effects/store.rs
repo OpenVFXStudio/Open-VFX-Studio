@@ -168,11 +168,14 @@ fn retired(root: &Path) -> Vec<String> {
 
 fn retire(root: &Path, id: &str) -> std::io::Result<()> {
     use std::io::Write;
+    let file = root.join(RETIRED);
+    // Flushed: below.
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(root.join(RETIRED))?;
-    writeln!(f, "{id}")
+        .open(&file)?;
+    writeln!(f, "{id}")?;
+    ovs_disk::sync(&f, &file)
 }
 
 /// Keeps effect `src` (its header's `title`; `from` its project path). The same bytes kept already (a file as a
@@ -218,8 +221,8 @@ pub fn keep(home: &Path, src: &Entry, title: &str, from: &str) -> ApiResult<Kept
             single: src.single,
         };
         let json = serde_json::to_vec_pretty(&k).map_err(internal)?;
-        std::fs::write(partial.join(RECORD), json).map_err(internal)?;
-        std::fs::rename(&partial, root.join(&id)).map_err(internal)?;
+        ovs_disk::write_whole(&partial.join(RECORD), json).map_err(internal)?;
+        ovs_disk::publish(&partial, &root.join(&id)).map_err(internal)?;
         Ok(k)
     })();
     if made.is_err() {
@@ -245,6 +248,7 @@ pub fn remove(home: &Path, id: &str) -> ApiResult<()> {
     let trash_root = root.join(PARTIAL);
     std::fs::create_dir_all(&trash_root).map_err(internal)?;
     let trash = trash_root.join(format!(".removing-{}", crate::jobs::random_uuid()));
+    // Not flushed: it is being removed.
     std::fs::rename(&dir, &trash).map_err(|e| {
         ApiError::new(
             StatusCode::CONFLICT,

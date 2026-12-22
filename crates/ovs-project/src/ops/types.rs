@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::cuts::Transition;
 use crate::keys::Keyed;
 use crate::schema::{
     Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, Item, LookPin,
@@ -159,11 +160,31 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub duration: Option<Option<i64>>,
+    /// The transition on the cut at a clip's or scene's end, replaced as a whole; null removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub transition: Option<Option<Transition>>,
+    /// A clip's or scene's fades, in frames; null removes one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub fade_in: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub fade_out: Option<Option<i64>>,
 }
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
 /// one field; false (`locked`, `solo`), true (`ripple`) and null (`Some(None)`) are stored as absent.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
@@ -193,6 +214,27 @@ pub struct TrackPatch {
         deserialize_with = "some_or_null"
     )]
     pub group: Option<Option<String>>,
+    /// Its strip in the mixer: decibels, and -1 (left) to 1 (right); 0 is stored as absent.
+    #[serde(
+        default,
+        rename = "volumeDb",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub volume_db: Option<Option<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub pan: Option<Option<f64>>,
+    /// It steps back while other tracks speak: the whole of it, or null for not.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub duck: Option<Option<crate::sound::Duck>>,
 }
 
 /// `setMarker` patch: at least one field; a null colour (`Some(None)`) removes it.
@@ -352,6 +394,15 @@ pub enum Op {
         track: String,
         patch: Box<TrackPatch>,
     },
+    /// Sets the sequence's master fader, in decibels; 0 and null are stored as absent.
+    SetMaster {
+        sequence: String,
+        volume_db: Option<f64>,
+    },
+    /// The loudness of the export in LUFS; null leaves the mix as loud as it is.
+    SetLoudness {
+        lufs: Option<f64>,
+    },
     /// Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end).
     MoveTrack {
         sequence: String,
@@ -464,6 +515,8 @@ pub enum Op {
     },
     /// Drops the style pin; with none set it is a no-op.
     RemoveStylePin,
+    /// Makes, renames and removes the media library's folders and moves files between them (`crate::bins`).
+    EditBins(crate::bins::BinEdit),
     AddSequence {
         sequence: Sequence,
         #[serde(default, skip_serializing_if = "Option::is_none")]

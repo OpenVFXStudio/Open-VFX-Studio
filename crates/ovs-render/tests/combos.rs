@@ -1,0 +1,503 @@
+//! The parts of the editor together, two by two, in the one order they apply in (ARCHITECTURE.md, "The order things apply
+//! in", in Open-VFX-Studio-dev): a clip's own look before its transition, what lies above after it; and on every one of
+//! them a chunk border leaves no trace.
+use ovs_project::cuts::cut_progress;
+use ovs_project::{AssetKind, Item, Keyed, Mask, State};
+use ovs_render::compose::graph::{Only, SpeedSound, build_graph_on};
+use ovs_render::{GraphOptions, resolve_timeline};
+use serde_json::{Value, json};
+
+use crate::cuts::{
+    BLUE, Dir, Film, H, RED, W, asset, clip, counting, film, film_of, flat, hears, into, level,
+    loud, loud_of, made, mix, near, options, project, tone,
+};
+
+fn read<T: serde::de::DeserializeOwned>(v: Value) -> T {
+    serde_json::from_value(v).unwrap()
+}
+
+/// Twice as bright, cut off at white: what one stop of exposure does.
+fn brighter(c: [f64; 3]) -> [f64; 3] {
+    c.map(|v| (v * 2.0).min(255.0))
+}
+
+/// A track of its own above the first one.
+fn above(state: &mut State, seq: &str, id: &str, items: Vec<Item>) {
+    let q = state.sequences.get_mut(seq).unwrap();
+    let mut t = q.tracks[0].clone();
+    (t.id, t.items) = (id.into(), items);
+    let at = q
+        .tracks
+        .iter()
+        .rposition(|t| t.kind == ovs_project::TrackKind::Video);
+    q.tracks.insert(at.unwrap() + 1, t);
+}
+
+fn adjustment(id: &str, start: i64, duration: i64, more: Value) -> Item {
+    let mut v = json!({ "type": "adjustment", "id": id, "start": start, "version": 1, "duration": duration });
+    v.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    read(v)
+}
+
+/// A move that stands still: the whole picture at `scale`.
+fn sized(scale: f64) -> Value {
+    json!({ "effects": [{ "id": "z", "effect": "zoomPunch", "on": true,
+        "settings": { "at": 0, "length": 1, "strength": 1 }, "channels": { "scale": [{ "f": 0, "v": scale }] } }] })
+}
+
+/// Red for 20 frames, then blue for 20, `kind` on the cut for 12 (frames 14..26).
+async fn pair(dir: &Dir, kind: &str, settings: Value) -> (State, String) {
+    let red = flat(dir, "red.png", "0xc82828").await;
+    let blue = flat(dir, "blue.png", "0x283cc8").await;
+    let mut a = clip("a", 0, "r", (0, 20));
+    a.transition = Some(into("b", kind, 12, &settings));
+    project(
+        vec![
+            asset("r", &red, AssetKind::Image, 300),
+            asset("b", &blue, AssetKind::Image, 300),
+        ],
+        vec![Item::Clip(a), Item::Clip(clip("b", 20, "b", (0, 20)))],
+        vec![],
+    )
+}
+
+fn first_clip<'a>(state: &'a mut State, seq: &str, n: usize) -> &'a mut ovs_project::ClipItem {
+    match &mut state.sequences.get_mut(seq).unwrap().tracks[0].items[n] {
+        Item::Clip(c) => c,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// How far through the transition of [`pair`] frame `n` is.
+fn through(n: usize) -> f64 {
+    match n {
+        0..14 => 0.0,
+        14..26 => cut_progress(14, 26, n as f64),
+        _ => 1.0,
+    }
+}
+
+/// One render of frames `0..end` and the same in two parts, cut at each of `at`.
+async fn no_trace(
+    dir: &Dir,
+    state: &State,
+    seq: &str,
+    o: &dyn Fn(i64, i64) -> GraphOptions,
+    end: i64,
+    at: &[i64],
+) -> Film {
+    let whole = film_of(dir, state, seq, &o(0, end)).await;
+    for at in at {
+        let mut parts = film_of(dir, state, seq, &o(0, *at)).await.0;
+        parts.extend(film_of(dir, state, seq, &o(*at, end)).await.0);
+        let differs = whole.0.iter().zip(&parts).position(|(a, b)| a != b);
+        let frame = differs.map(|i| i / (W * H * 3));
+        assert!(differs.is_none(), "cut at {at}: frame {frame:?} differs");
+    }
+    whole
+}
+
+/// A clip's grade is its own: it is in the picture that goes into the transition.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_graded_clip_crosses_over_as_it_looks() {
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
+    first_clip(&mut state, &seq, 0).color = Some(read(json!({ "exposure": 1 })));
+    let video = |a, b| options(a, b, Only::Video);
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[17, 20]).await;
+    for n in 0..40 {
+        let want = mix(brighter(RED), BLUE, through(n));
+        let got = film.at(n, 100, 90);
+        assert!(near(got, want, 7.0), "frame {n}: {got:?}, not {want:?}");
+    }
+}
+
+/// A LUT that comes in slowly has filters of its own in the chain (its commands and those behind it wait for its two
+/// copies): the fade behind it and the transition after it stay in step.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lut_coming_in_keeps_step_with_a_fade_and_a_transition() {
+    use ovs_render::compose::grade::{lut_files, luts_of};
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
+    let mut cube = "LUT_3D_SIZE 2\n".to_string();
+    for i in 0..8 {
+        let at = |bit: i32| 1 - (i >> bit & 1);
+        cube += &format!("{} {} {}\n", at(0), at(1), at(2));
+    }
+    std::fs::create_dir_all(dir.0.join("luts")).unwrap();
+    std::fs::write(dir.0.join("luts/negative.cube"), cube).unwrap();
+    let a = first_clip(&mut state, &seq, 0);
+    a.fade_in = Some(8);
+    a.color = Some(read(json!({ "lut": "luts/negative.cube",
+        "lutStrength": { "keys": [{ "f": 0, "v": 0 }, { "f": 20, "v": 1 }] } })));
+    let layers = resolve_timeline(&state, &seq, options(0, 40, Only::Video).range, "").unwrap();
+    let files = lut_files(luts_of(&layers), &dir.0).await.unwrap();
+    let video = |a, b| GraphOptions {
+        lut_files: files.clone(),
+        ..options(a, b, Only::Video)
+    };
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[5, 11, 17]).await;
+    let negative = RED.map(|v| 255.0 - v);
+    for n in 0..40 {
+        let own = mix(RED, negative, (n as f64 / 20.0).min(1.0));
+        let faded = own.map(|v| v * (n as f64 / 8.0).min(1.0));
+        let (got, want) = (film.at(n, 100, 90), mix(faded, BLUE, through(n)));
+        assert!(near(got, want, 7.0), "frame {n}: {got:?}, not {want:?}");
+    }
+}
+
+/// An adjustment clip changes what the transition made, not its two sides (one stop of exposure cuts off at white, so
+/// the two differ), also when it begins or ends inside the transition.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adjustment_clip_changes_the_transition_beneath_it() {
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
+    let bright = json!({ "color": { "exposure": 1 } });
+    above(
+        &mut state,
+        &seq,
+        "adj",
+        vec![adjustment("j", 17, 6, bright)],
+    );
+    let video = |a, b| options(a, b, Only::Video);
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[16, 19, 23]).await;
+    for n in 0..40 {
+        let mixed = mix(RED, BLUE, through(n));
+        let want = if (17..23).contains(&n) {
+            brighter(mixed)
+        } else {
+            mixed
+        };
+        let got = film.at(n, 100, 90);
+        assert!(near(got, want, 7.0), "frame {n}: {got:?}, not {want:?}");
+    }
+}
+
+/// An adjustment clip that makes the picture smaller takes a push along whole: its edge runs inside the smaller picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adjustment_clip_moves_a_push_as_one_picture() {
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "push", json!({ "direction": "left" })).await;
+    above(
+        &mut state,
+        &seq,
+        "adj",
+        vec![adjustment("j", 0, 40, sized(0.5))],
+    );
+    let video = |a, b| options(a, b, Only::Video);
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[18]).await;
+    for n in 0..40 {
+        // The blue one comes in from the right; the picture is 80..240 wide.
+        let edge = 80.0 + 160.0 * (1.0 - film_shift(n));
+        for x in [90usize, 120, 160, 200, 230] {
+            if (x as f64 - edge).abs() < 5.0 {
+                continue;
+            }
+            let want = if (x as f64) < edge { RED } else { BLUE };
+            let got = film.at(n, x, 90);
+            assert!(near(got, want, 8.0), "frame {n} at {x}: {got:?}");
+        }
+        assert!(near(film.at(n, 40, 90), [0.0; 3], 3.0), "outside, {n}");
+        assert!(near(film.at(n, 160, 20), [0.0; 3], 3.0), "over it, {n}");
+    }
+}
+/// How far a push of [`pair`] has moved on frame `n`.
+fn film_shift(n: usize) -> f64 {
+    use ovs_project::cuts::{CutLook, cut_look};
+    match cut_look("push", None, through(n)) {
+        CutLook::Strip { shift, .. } => shift,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A clip at twice its speed plays by its map; its fade, laid on the timeline, goes by the timeline.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sped_up_clip_fades_by_the_timeline() {
+    let dir = Dir::new();
+    let long = counting(&dir, "long.mkv", 40).await;
+    let mut a = clip("a", 0, "v", (0, 40));
+    a.speed = Some(Keyed::Num(2.0));
+    (a.speed_from, a.speed_cut, a.duration) = (Some(0), Some(0), Some(20));
+    (a.fade_in, a.fade_out) = (Some(8), Some(5));
+    let (state, seq) = project(
+        vec![asset("v", &long, AssetKind::Video, 40)],
+        vec![Item::Clip(a)],
+        vec![],
+    );
+    let video = |a, b| options(a, b, Only::Video);
+    let film = no_trace(&dir, &state, &seq, &video, 20, &[4, 11, 17]).await;
+    for n in 0..20i64 {
+        let fade = (n as f64 / 8.0).min((19 - n) as f64 / 5.0).min(1.0);
+        let (got, want) = (film.grey(n), level(2 * n) * fade);
+        assert!((got - want).abs() <= 2.6, "frame {n}: {got}, not {want}");
+    }
+}
+
+/// A clip cut out by a mask, graded, in a transition: the grade is on the subject alone, and what lies below shows
+/// around it all through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_masked_and_graded_clip_crosses_over_what_is_below_it() {
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
+    let graph = format!(
+        "color=c=black:s={W}x{H},format=gray,drawbox=x=0:y=0:w=160:h=180:color=white:t=fill"
+    );
+    let half = made(&dir, "half.png", &graph, &["-frames:v", "1"]).await;
+    let green = flat(&dir, "green.png", "0x20a020").await;
+    for (id, file) in [("m", &half), ("g", &green)] {
+        let a = asset(id, file, AssetKind::Image, 300);
+        state.project.assets.insert(id.into(), a);
+    }
+    {
+        let a = first_clip(&mut state, &seq, 0);
+        a.mask = Some(Mask {
+            asset: "m".into(),
+            invert: false,
+            feather: 0.0,
+            grow: 0.0,
+        });
+        a.color = Some(read(json!({ "exposure": 1 })));
+    }
+    let q = state.sequences.get_mut(&seq).unwrap();
+    let mut below = q.tracks[0].clone();
+    below.id = "below".into();
+    below.items = vec![Item::Clip(clip("under", 0, "g", (0, 40)))];
+    q.tracks.insert(0, below);
+    let video = |a, b| options(a, b, Only::Video);
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[15, 22]).await;
+    let green = [32.0, 160.0, 32.0];
+    for n in 0..40 {
+        let m = through(n);
+        let (inside, outside) = (mix(brighter(RED), BLUE, m), mix(green, BLUE, m));
+        let (a, b) = (film.at(n, 60, 90), film.at(n, 260, 90));
+        assert!(near(a, inside, 7.0), "subject, {n}: {a:?}, not {inside:?}");
+        assert!(near(b, outside, 7.0), "around, {n}: {b:?}, not {outside:?}");
+    }
+}
+
+/// Everything at once, cut everywhere: speed, keys, grade, fade, transition, blend, an adjustment clip that moves and a
+/// hidden area above.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
+    let dir = Dir::new();
+    let long = counting(&dir, "long.mkv", 40).await;
+    for kind in ["dissolve", "push", "wipe", "whip", "zoom"] {
+        let (mut state, seq) = pair(&dir, kind, json!(null)).await;
+        state
+            .project
+            .assets
+            .insert("v".into(), asset("v", &long, AssetKind::Video, 40));
+        {
+            let a = first_clip(&mut state, &seq, 0);
+            a.asset = "v".into();
+            a.speed = Some(Keyed::Num(1.5));
+            (a.r#in, a.out) = (0, 30);
+            (a.speed_from, a.speed_cut, a.duration) = (Some(0), Some(0), Some(20));
+            a.fade_in = Some(6);
+            a.color = Some(read(
+                json!({ "exposure": { "keys": [{ "f": 0, "v": 0 }, { "f": 25, "v": 1 }] }, "saturation": 0.3 }),
+            ));
+            a.transform.scale =
+                read(json!({ "keys": [{ "f": 0, "v": 0.6 }, { "f": 25, "v": 1 }] }));
+        }
+        let b = first_clip(&mut state, &seq, 1);
+        b.fade_out = Some(9);
+        b.transform.blend = Some(ovs_project::Blend::Screen);
+        let shake = json!({ "color": { "contrast": 0.3 }, "effects": [{ "id": "s", "effect": "shake", "on": true,
+            "settings": { "at": 0, "length": 20, "strength": 1 },
+            "channels": { "x": [{ "f": 0, "v": -8 }, { "f": 20, "v": 9 }], "scale": [{ "f": 0, "v": 1 }, { "f": 20, "v": 1.2 }] } }] });
+        above(
+            &mut state,
+            &seq,
+            "adj",
+            vec![adjustment("j", 11, 20, shake)],
+        );
+        let hidden = read(
+            json!({ "type": "blur", "id": "h", "start": 9, "version": 1, "duration": 12,
+            "region": { "x": 40, "y": 30, "w": 80, "h": 60 }, "kind": "blur", "strength": 8 }),
+        );
+        above(&mut state, &seq, "hide", vec![hidden]);
+        let video = |a, b| options(a, b, Only::Video);
+        no_trace(&dir, &state, &seq, &video, 40, &[3, 12, 15, 20, 24, 28, 35]).await;
+    }
+}
+
+/// On a transparent ground a transition's soft edges and an adjustment clip above keep the picture's own transparency.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adjustment_clip_leaves_transparency_as_it_is() {
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
+    for n in 0..2 {
+        first_clip(&mut state, &seq, n).transform.opacity = Keyed::Num(0.5);
+    }
+    let bright = json!({ "color": { "exposure": 1 } });
+    above(
+        &mut state,
+        &seq,
+        "adj",
+        vec![adjustment("j", 0, 40, bright)],
+    );
+    let o = options(0, 40, Only::Video);
+    let layers = resolve_timeline(&state, &seq, o.range, "").unwrap();
+    let g = build_graph_on(&layers, &o, true).unwrap();
+    let out = dir.0.join("clear.raw");
+    let mut args = ovs_render::compose::graph::input_args(&g.inputs);
+    args.extend(
+        [
+            "-filter_complex",
+            &g.filter,
+            "-map",
+            &g.video_out,
+            "-frames:v",
+            "40",
+        ]
+        .map(Into::into),
+    );
+    args.extend(["-f", "rawvideo", "-pix_fmt", "rgba", "-y"].map(Into::into));
+    args.push(out.clone().into_os_string());
+    let ffmpeg = ovs_media::ffmpeg_path().unwrap();
+    let r = ovs_media::run(&ffmpeg, &args, Default::default()).await;
+    assert!(r.is_ok(), "{r:?}\n{}", g.filter);
+    let b = std::fs::read(out).unwrap();
+    for n in 0..40 {
+        let i = (n * W * H + 90 * W + 100) * 4;
+        let want = brighter(mix(RED, BLUE, through(n)));
+        let got = [b[i], b[i + 1], b[i + 2]];
+        assert!(near(got, want, 8.0), "frame {n}: {got:?}, not {want:?}");
+        assert!(b[i + 3].abs_diff(128) <= 3, "frame {n}: {}", b[i + 3]);
+    }
+}
+
+/// Two music clips that cross over while a voice speaks: the track's step back and the crossfade are one gain, a step
+/// back times a share, and a chunk border inside both leaves no step.
+#[tokio::test(flavor = "multi_thread")]
+async fn music_steps_back_through_its_own_crossfade() {
+    let dir = Dir::new();
+    let music = tone(&dir, "music.wav", 0.5).await;
+    let silent = tone(&dir, "silent.wav", 0.0).await;
+    let voice = tone(&dir, "voice.wav", 0.5).await;
+    let mut a = clip("a", 0, "m", (0, 60));
+    a.transition = Some(into("z", "dissolve", 30, &json!(null)));
+    let z = clip("z", 60, "z", (30, 60));
+    let (mut state, seq) = project(
+        vec![
+            asset("m", &music, AssetKind::Audio, 120),
+            asset("z", &silent, AssetKind::Audio, 120),
+            asset("s", &voice, AssetKind::Audio, 120),
+        ],
+        vec![],
+        vec![Item::Clip(a), Item::Clip(z)],
+    );
+    let q = state.sequences.get_mut(&seq).unwrap();
+    let mut speech = q.tracks[1].clone();
+    speech.id = "speech".into();
+    speech.items = vec![Item::Clip(clip("v", 45, "s", (0, 45)))];
+    q.tracks[1].duck = Some(read(json!({ "by": 12, "fade": 0.5 })));
+    q.tracks.push(speech);
+    let found = ovs_render::duck::ducking(&state, &seq, &dir.0)
+        .await
+        .unwrap();
+    // Heard without the voice.
+    state.sequences.get_mut(&seq).unwrap().tracks[2]
+        .items
+        .clear();
+    let sound = |a, b| {
+        let mut o = options(a, b, Only::Audio);
+        o.ducking = found.clone();
+        o
+    };
+    let whole = loud_of(&dir, &state, &seq, &sound(0, 90)).await;
+    let down = 10f64.powf(-12.0 / 20.0);
+    // The transition is 1.5 s to 2.5 s; the voice from 1.5 s, so the music is all the way down at 1.45 s.
+    let points = [
+        (0.8, 0.5),
+        (1.47, 0.5 * down),
+        (2.0, 0.375 * down),
+        (2.25, 0.5 * 0.4375 * down),
+        (2.6, 0.0),
+    ];
+    hears(&whole, &points, 0.012);
+    let mut parts = loud_of(&dir, &state, &seq, &sound(0, 52)).await;
+    let cut = parts.len();
+    parts.extend(loud_of(&dir, &state, &seq, &sound(52, 90)).await);
+    for (i, (a, b)) in whole.iter().zip(&parts).enumerate() {
+        assert!((a - b).abs() < 0.004, "at {i} (cut at {cut}): {a} {b}");
+    }
+}
+
+/// A clip with a tone crosses over as one without: its made sound reaches past the cut.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_with_a_tone_plays_on_into_its_crossfade() {
+    let dir = Dir::new();
+    let music = tone(&dir, "music.wav", 0.25).await;
+    let silent = tone(&dir, "silent.wav", 0.0).await;
+    let mut a = clip("a", 0, "m", (10, 70));
+    a.transition = Some(into("z", "dissolve", 30, &json!(null)));
+    let z = clip("z", 60, "z", (30, 60));
+    let (mut state, seq) = project(
+        vec![
+            asset("m", &music, AssetKind::Audio, 120),
+            asset("z", &silent, AssetKind::Audio, 120),
+        ],
+        vec![],
+        vec![Item::Clip(a), Item::Clip(z)],
+    );
+    let plain = loud(&dir, &state, &seq, 0, 90).await;
+    let a = {
+        let Item::Clip(c) = &mut state.sequences.get_mut(&seq).unwrap().tracks[1].items[0] else {
+            panic!()
+        };
+        // Six up in the middle: about twice as loud at 1 kHz.
+        c.sound = Some(read(json!({ "mid": 6 })));
+        c.clone()
+    };
+    let req = ovs_render::tone::ClipSoundReq::of(&state, &a, music.into()).unwrap();
+    assert_eq!((req.range, req.len, req.cut()), ((10, 85), 75, 10));
+    let file = ovs_render::tone::clip_sound_run(&req, &dir.0, None)
+        .await
+        .unwrap();
+    let mut o = options(0, 90, Only::Audio);
+    let made = SpeedSound {
+        file: file.to_string_lossy().into_owned(),
+        cut: req.cut(),
+    };
+    o.speed_sounds.insert("a".into(), made);
+    let toned = loud_of(&dir, &state, &seq, &o).await;
+    let up = toned[100] / plain[100];
+    assert!((1.7..2.1).contains(&up), "{up}");
+    for sec in [1.4, 1.75, 2.0, 2.25] {
+        let i = (sec * 100.0) as usize;
+        let (got, want) = (toned[i], plain[i] * up);
+        assert!((got - want).abs() < 0.02, "at {sec}: {got}, not {want}");
+    }
+    assert!(toned[265] < 0.002);
+}
+
+/// A picture without anything new is asked of ffmpeg exactly as before the pro editor, but for the colour it goes out in.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_new_is_asked_for_a_project_that_uses_none_of_it() {
+    let dir = Dir::new();
+    let long = counting(&dir, "long.mkv", 40).await;
+    let (state, seq) = project(
+        vec![asset("v", &long, AssetKind::Video, 40)],
+        vec![Item::Clip(clip("a", 0, "v", (0, 40)))],
+        vec![],
+    );
+    let o = options(0, 40, Only::Video);
+    let layers = resolve_timeline(&state, &seq, o.range, "").unwrap();
+    let filter = build_graph_on(&layers, &o, false).unwrap().filter;
+    for new in [
+        "alphamerge",
+        "maskedmerge",
+        "sendcmd",
+        "split",
+        "gbrp",
+        "rgba@",
+    ] {
+        assert!(!filter.contains(new), "{new}: {filter}");
+    }
+    let film = film(&dir, &state, &seq, 0, 40).await;
+    assert!((film.grey(7) - level(7)).abs() <= 2.0);
+}

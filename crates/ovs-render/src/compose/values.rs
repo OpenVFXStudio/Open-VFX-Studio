@@ -5,6 +5,7 @@
 //! doubles) and both are pinned by `conformance/keys/values.json`. Spec: stage 1 in Open-VFX-Studio-dev
 //! (2026-12-17-effects-keyframes-speed-design). Numbers serialise with the JS number writer, so the JSON equals the
 //! TypeScript one.
+use ovs_project::cuts::ramp_opacity;
 use ovs_project::effect_page::page_props_at;
 use ovs_project::grade::{GradeValues, grade_at};
 use ovs_project::{
@@ -101,13 +102,26 @@ pub const NEUTRAL: FrameValues = FrameValues {
 /// (`key_time(frame - start)`, its table built once per layer).
 pub fn values_at(layer: &Layer, frame: f64) -> FrameValues {
     let k = layer_key_time(layer, frame);
-    values_of(
+    let mut out = values_of(
         &layer.transform,
         layer.color.as_ref(),
         &layer.volume_db,
         &layer.effects,
         k,
-    )
+    );
+    // A fade, and a zoom transition about the middle of the frame (scaling itself goes about the anchor).
+    if !layer.ramps.is_empty() {
+        out.opacity *= ramp_opacity(&layer.ramps, frame);
+    }
+    if let Some(cut) = &layer.cut {
+        let k = cut.scale(frame);
+        if k != 1.0 {
+            out.x = out.x * k + out.anchor_x * (k - 1.0);
+            out.y = out.y * k + out.anchor_y * (k - 1.0);
+            out.scale *= k;
+        }
+    }
+    out
 }
 
 /// The key time the layer reads its keys at on timeline `frame`: `key_from + (frame - start)`, or for a layer with

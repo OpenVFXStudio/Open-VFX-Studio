@@ -6,10 +6,14 @@ import { useCallback, useEffect, useRef } from 'react'
 import { itemEnd, snap, snapPoints, type Item, type Sequence, type Track } from '@ovs/project'
 import { api } from '../api'
 import { t } from '../i18n'
+import { dragKeys, keysAt, keyUnder, type KeysInHand } from '../graph/onClip'
+import { applyKeys, keyedItem, linesNow, pickKeys } from '../graph/state'
 import { agentBusy, HUMAN, useStudio } from '../store'
-import { applyPlan, cutAt, note } from './act'
+import { applyPlan, cutAt, heldBy, note } from './act'
+import { useBeats, withBeats } from '../sound/beats'
 import { commandFor } from './commands'
 import { pastEnds, planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
+import { cutDrag, cutHit, type CutPress } from './cuts'
 import type { DrawOptions } from './draw'
 import { editIds, selectIds } from './edits'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, visibleRange, xOf, type Hit } from './hitTest'
@@ -46,8 +50,11 @@ type Press = At & {
 } & (
     | { kind: 'scrub' }
     | { kind: 'pan'; startFrame: number; scrollY: number }
+    | { kind: 'keys'; hand: KeysInHand }
     /** `frame`, `row`: where it began, in the timeline's own measures. */
     | { kind: 'box'; frame: number; row: number; keep: readonly string[]; before: readonly string[] }
+    /** A transition's end or place, or a fade's handle (cuts.ts). */
+    | { kind: 'cut'; press: CutPress; frame: number; locks: DragSession[] }
     | { kind: 'edit'; hit: Hit; mode: DragOf['mode']; edge?: 'start' | 'end'; frame: number; reduce: boolean; locked: boolean; locks: DragSession[]; points: { seq: Sequence; at: number[] } | null }
   )
 type Edit = Extract<Press, { kind: 'edit' }>
@@ -59,7 +66,7 @@ export interface TimelinePointer {
   onPointerCancel(): void
   onPointerLeave(): void
   /** What the drag, the box and the blade look like now. */
-  shown(): Pick<DrawOptions, 'drag' | 'box' | 'blade'>
+  shown(): Pick<DrawOptions, 'drag' | 'box' | 'blade' | 'keys'> & { hover?: string | null }
 }
 
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
@@ -104,7 +111,10 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     // A drag takes everything chosen along; an edge and what a clip shows are the held clip's (and its partner's) alone.
     const alone = d.mode !== 'move' || st.selection.every((id) => own.includes(id))
     const ids = editIds(seq, alone ? [me.item.id] : st.selection, st.linking)
-    if (d.points?.seq !== seq) d.points = { seq, at: snapPoints(seq, { exclude: new Set(ids), playhead: st.playhead, range: st.range }) }
+    if (d.points?.seq !== seq) {
+      const exclude = new Set(ids)
+      d.points = { seq, at: withBeats(seq, snapPoints(seq, { exclude, playhead: st.playhead, range: st.range }), exclude) }
+    }
     const { view } = tv
     const pointer = frameAt(view, d.x)
     const y = d.y - RULER_H + view.scrollY
@@ -126,6 +136,20 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     )
   }
 
+  /** The key diamond of a chosen clip under the pointer (Select tool; nothing on a locked track or a closed group). */
+  const diamond = (h: Hit | null, p: At): KeysInHand | null => {
+    const { tv, rows } = latest.current
+    const st = useStudio.getState()
+    if (!h || h.folded || h.track.locked || st.tool !== 'select' || !st.selection.includes(h.item.id)) return null
+    const row = rows.find((r) => r.kind === 'track' && r.track === h.trackIndex)
+    return row ? keyUnder(tv.view, h.item, rowY(tv.view, row) + row.height - 2 / tv.size.dpr, p.x, p.y) : null
+  }
+  const keysDragged = (p: Extract<Press, { kind: 'keys' }>) => {
+    const st = useStudio.getState()
+    const found = keyedItem(st, p.hand.item)
+    return found && { found, ...dragKeys(found, p.hand, latest.current.tv.view, p.x0, p.x, st.snapping && !p.alt ? st.playhead : null) }
+  }
+
   /** The frame the blade would cut at (it catches what an edge catches), and the clip under it. */
   const blade = (p: At, alt: boolean): { frame: number; hit: Hit | null } => {
     const { sequence: seq, tv, rows, tracks } = latest.current
@@ -134,8 +158,8 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const at = Math.max(0, Math.round(frameAt(tv.view, p.x)))
     const near = within(alt)
     if (!seq || !near) return { frame: at, hit }
-    const key = [seq, hit?.item.id, st.playhead, st.range]
-    if (!points.current || points.current.key.some((k, i) => k !== key[i])) points.current = { key, at: snapPoints(seq, { exclude: new Set(hit ? [hit.item.id] : []), playhead: st.playhead, range: st.range }) }
+    const key = [seq, hit?.item.id, st.playhead, st.range, useBeats.getState().found]
+    if (!points.current || points.current.key.some((k, i) => k !== key[i])) points.current = { key, at: withBeats(seq, snapPoints(seq, { exclude: new Set(hit ? [hit.item.id] : []), playhead: st.playhead, range: st.range })) }
     return { frame: Math.round(snap(points.current.at, [at], near)?.at ?? at), hit }
   }
 
@@ -167,6 +191,17 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     return selection.some((x) => !own.includes(x))
   }
 
+  /** The transition or the fade handle under the pointer; only the Select tool takes them. */
+  const cutUnder = (p: At): CutPress | null => {
+    const { sequence: seq, tv, rows } = latest.current
+    if (!seq || useStudio.getState().tool !== 'select') return null
+    return cutHit(tv.view, rows, seq, p.x, p.y)
+  }
+  const dragged = (p: Extract<Press, { kind: 'cut' }>) => {
+    const { sequence: seq, tv, fps } = latest.current
+    return seq ? cutDrag(seq, p.press, frameAt(tv.view, p.x) - p.frame, fps, useStudio.getState().linking) : null
+  }
+
   const cursor = () => {
     const el = o.tv.canvas.current
     if (!el) return
@@ -177,17 +212,31 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const set = (c: string) => el.style.cursor !== c && (el.style.cursor = c)
     if (p?.kind === 'pan') return set('grabbing')
     if (p?.kind === 'edit' && p.active) return set(p.mode === 'move' ? 'grabbing' : 'ew-resize')
+    if (p?.kind === 'keys') return set('ew-resize')
+    if (p?.kind === 'cut') return set(p.press.on === 'cut' && p.press.part === 'body' ? 'grabbing' : 'ew-resize')
     if (p || !at || at.y < RULER_H) return set('default')
+    const cut = cutUnder(at)
+    if (cut) return set(tracks[cut.track]?.locked ? 'default' : cut.on === 'cut' && cut.part === 'body' ? 'pointer' : 'ew-resize')
     if (st.tool === 'blade') return set('crosshair')
     const h = hitTest(tv.view, rows, tracks, at.x, at.y)
     if (!h || h.folded || h.track.locked) return set('default')
+    if (diamond(h, at)) return set('pointer')
     set(st.tool === 'select' && (h.zone === 'body' || several(h.item.id)) ? 'grab' : 'ew-resize')
+  }
+
+  /** The clip under the pointer, whose fade handles show. */
+  const hoveredClip = (): string | null => {
+    const at = hover.current
+    const { tv, rows, tracks } = latest.current
+    if (!at || at.y < RULER_H || useStudio.getState().tool !== 'select' || agentBusy(useStudio.getState())) return null
+    const h = hitTest(tv.view, rows, tracks, at.x, at.y)
+    return h && !h.folded && !h.track.locked ? h.item.id : null
   }
 
   const stop = useCallback((): boolean => {
     const p = press.current
     press.current = null
-    if (p?.kind === 'edit') for (const l of p.locks) l.end()
+    if (p?.kind === 'edit' || p?.kind === 'cut') for (const l of p.locks) l.end()
     latest.current.schedule()
     return p !== null
   }, [])
@@ -232,6 +281,15 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
         return
       }
       p.active = true
+      if (p.kind === 'cut') {
+        const id = p.press.on === 'cut' ? p.press.cut.from.id : p.press.item.id
+        const lock = new DragSession(api, id, HUMAN, (m) => {
+          useStudio.getState().showToast(m)
+          if (press.current === p) cancel()
+        })
+        p.locks.push(lock)
+        void lock.start()
+      }
       if (p.kind === 'edit') hold(p)
       if (p.kind !== 'pan') requestAnimationFrame(scroll)
       cursor()
@@ -251,7 +309,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
   /** While something is dragged beside a side of the timeline, it scrolls that way. */
   const scroll = () => {
     const p = press.current
-    if (!p?.active || p.kind === 'pan') return
+    if (!p?.active || p.kind === 'pan' || p.kind === 'keys') return
     const { tv, rows, tracks } = latest.current
     const { w, h } = tv.size
     const s = p.sides
@@ -262,7 +320,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const dy = down && rows.length ? (s.bottom || p.y > h ? past(p.y - h + SCROLL_PX) : 0) - (s.top || p.y < RULER_H ? past(RULER_H + SCROLL_PX - p.y) : 0) : 0
     if (dx || dy) {
       // Clips may go on past the end; the playhead and a box find nothing there.
-      const last = p.kind === 'edit' ? Infinity : contentEnd(tracks) - (w / 2) * tv.view.framesPerPx
+      const last = p.kind === 'edit' || p.kind === 'cut' ? Infinity : contentEnd(tracks) - (w / 2) * tv.view.framesPerPx
       tv.setView((v) => ({ ...v, startFrame: dx > 0 ? Math.max(v.startFrame, Math.min(last, v.startFrame + dx * v.framesPerPx)) : v.startFrame + dx * v.framesPerPx, scrollY: v.scrollY + dy }))
       if (p.kind !== 'edit') follow(p)
     }
@@ -303,6 +361,17 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       scrub(p.x)
       return begin({ ...base, kind: 'scrub' })
     }
+    const cut = e.button === 0 ? cutUnder(p) : null
+    if (cut && !(cut.on === 'fade' && several(cut.item.id))) {
+      if (cut.on === 'cut') {
+        const id = cut.cut.from.id
+        const was = st.cuts.includes(id)
+        if (e.shiftKey || e.ctrlKey || e.metaKey) return st.setCuts(was ? st.cuts.filter((c) => c !== id) : [...st.cuts, id])
+        if (!was) st.setCuts([id])
+      } else if (!st.selection.includes(cut.item.id)) st.setSelection(seq ? selectIds(seq, [cut.item.id], st.linking) : [cut.item.id])
+      if (agentBusy(st) || tracks[cut.track]?.locked) return
+      return begin({ ...base, kind: 'cut', press: cut, frame: frameAt(view, p.x), locks: [] })
+    }
     const hit = hitTest(view, rows, tracks, p.x, p.y)
     const more = e.shiftKey || e.ctrlKey || e.metaKey
     if (e.button === 0 && st.tool === 'blade') {
@@ -317,10 +386,12 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     if (!hit) {
       const keep = more ? st.selection : []
       if (e.button === 0) begin({ ...base, kind: 'box', frame: frameAt(view, p.x), row: p.y - RULER_H + view.scrollY, keep, before: st.selection })
-      if (!more && st.selection.length) st.setSelection([])
+      if (!more && (st.selection.length || st.cuts.length)) st.setSelection([])
       return
     }
     const id = hit.item.id
+    const keys = e.button === 0 && !more && !agentBusy(st) ? diamond(hit, p) : null
+    if (keys) return begin({ ...base, kind: 'keys', hand: keys })
     const own = seq ? selectIds(seq, [id], st.linking) : [id]
     const was = st.selection.includes(id)
     if (more && e.button === 0) st.setSelection(was ? st.selection.filter((s) => !own.includes(s)) : [...own, ...st.selection.filter((s) => !own.includes(s))])
@@ -337,7 +408,9 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
 
   const onPointerMove = (e: React.PointerEvent) => {
     const at = local(e)
+    const over = hoveredClip()
     hover.current = { ...at, shift: e.shiftKey, alt: e.altKey }
+    if (hoveredClip() !== over) latest.current.schedule()
     const p = press.current
     if (!p) {
       cursor()
@@ -353,6 +426,22 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const p = press.current
     if (!p || p.pointer !== e.pointerId) return
     Object.assign(p, local(e), { alt: e.altKey })
+    if (p.kind === 'keys') {
+      const d = keysDragged(p)
+      // A click goes to the keys and picks them in the graph; a drag moves them.
+      if (p.active && d) applyKeys(d.found, d.plan)
+      else if (d) {
+        pickKeys(p.hand.item, keysAt(linesNow(d.found), p.hand.t))
+        useStudio.getState().setPlayhead(p.hand.t)
+      }
+    }
+    if (p.kind === 'cut') {
+      const { sequence: seq } = latest.current
+      const done = p.active ? dragged(p) : null
+      if (seq && done) applyPlan(seq, done, 'gap', p.press.on === 'fade' ? 'fade' : 'transition')
+      // A click on one of several chosen transitions leaves that one.
+      else if (!p.active && p.press.on === 'cut' && useStudio.getState().cuts.length > 1) useStudio.getState().setCuts([p.press.cut.from.id])
+    }
     if (p.kind === 'edit') {
       const { sequence: seq } = latest.current
       if (!p.active) {
@@ -364,7 +453,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
         // the clip beside it stopped).
         const st = useStudio.getState()
         const plain = p.mode === 'trim' && !ripples(st) && done?.stopped?.why === 'collision'
-        if (seq && done) applyPlan(seq, plain ? { ...done, stopped: undefined } : done, 'gap')
+        if (seq && done) applyPlan(seq, plain ? { ...done, stopped: undefined } : done, 'gap', undefined, done.again)
       }
     }
     stop()
@@ -382,13 +471,22 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const { tv, fps } = latest.current
     if (!p) {
       const at = hover.current
-      if (st.tool !== 'blade' || !at || at.y < RULER_H || agentBusy(st)) return {}
+      if (st.tool !== 'blade') return { hover: hoveredClip() }
+      if (!at || at.y < RULER_H || agentBusy(st)) return {}
       const { frame, hit } = blade(at, at.alt)
       if (at.shift) return { blade: { frame, track: null } }
       return hit && !hit.folded && !hit.track.locked && frame > hit.item.start && frame < itemEnd(hit.item) ? { blade: { frame, track: hit.trackIndex } } : {}
     }
     if (!p.active) return {}
+    if (p.kind === 'cut') {
+      const d = dragged(p)
+      return d ? { hover: p.press.on === 'fade' ? p.press.item.id : null, drag: { mode: 'slip', ghosts: [], shown: d.shown, caught: null, tag: { text: d.text, x: p.x, y: p.y }, newTrack: '' } } : {}
+    }
     if (p.kind === 'box') return { box: { x0: xOf(tv.view, p.frame), y0: p.row - tv.view.scrollY + RULER_H, x1: p.x, y1: p.y } }
+    if (p.kind === 'keys') {
+      const d = keysDragged(p)
+      return d ? { keys: { item: p.hand.item, times: d.times, tag: { text: signedTime(d.by, fps), x: p.x, y: p.y } } } : {}
+    }
     if (p.kind !== 'edit') return {}
     const d = plan(p)
     if (!d) return {}
@@ -399,8 +497,8 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       if (d.limit) return m.footageEnds[d.limit.footage]
       if (p.mode !== 'trim') return by
       // What follows a ripple cannot close up: the gap that stays has its reason beside it.
-      const held = ripples(st) && d.stopped?.why === 'collision' ? latest.current.tracks.findIndex((x) => x.id === d.stopped!.track) : -1
-      if (held >= 0) return `${by} · ${m.inTheWay(trackCalled(latest.current.tracks, held))}`
+      const held = ripples(st) && d.stopped?.why === 'collision' ? heldBy(latest.current.tracks, d.stopped) : []
+      if (held.length) return `${by} · ${m.inTheWay(held)}`
       return `${by} · ${shortTime((mine?.end ?? itemEnd(p.hit.item)) - (mine?.start ?? p.hit.item.start), fps)}`
     }
     return { drag: { mode: p.mode, ghosts: d.ghosts, ...(d.shown ? { shown: d.shown } : {}), caught: d.caught, ...(d.limit ? { limit: d.limit } : {}), tag: { text: words(), x: p.x, y: p.y }, newTrack: t().timeline.newTrack } }
@@ -435,7 +533,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     window.addEventListener('keyup', key, true)
     const off = useStudio.subscribe((s, prev) => {
       // An agent began to work: what is in hand goes back.
-      if (press.current?.kind === 'edit' && agentBusy(s) && !agentBusy(prev)) calls.current.cancel()
+      if (press.current && ['edit', 'keys', 'cut'].includes(press.current.kind) && agentBusy(s) && !agentBusy(prev)) calls.current.cancel()
       if (s.tool !== prev.tool || s.snapping !== prev.snapping) {
         calls.current.cursor()
         latest.current.schedule()

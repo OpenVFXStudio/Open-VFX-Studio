@@ -398,6 +398,20 @@ describe('draw', () => {
     expect(log.some((l) => l.k === 'fillRect' && l.a[0] === 156 && l.a[2] === 4)).toBe(true)
   })
 
+  it('a clip that a drag takes away is not drawn, neither where it is nor where it would be', () => {
+    const c = clip('c1', 10, 90)
+    const boxes = (drag: boolean) => {
+      const { ctx, log } = recCtx()
+      const ghost = { item: c, track: 't1', start: 10, end: 10, base: 10, held: false }
+      drawT(ctx, view(), [track('t1', [c])], { width: 400, height: 200, fps: 30, dpr: 1, ...(drag ? { drag: { mode: 'trim' as const, ghosts: [ghost], caught: null, tag: { text: '', x: 0, y: 0 }, newTrack: '' } } : {}) })
+      return log.length
+    }
+    const { ctx, log } = recCtx()
+    drawT(ctx, view(), [track('t1', [])], { width: 400, height: 200, fps: 30, dpr: 1 })
+    expect(boxes(false)).toBeGreaterThan(log.length)
+    expect(boxes(true)).toBe(log.length)
+  })
+
   it('the tag beside the pointer writes words in the text font, times in the time font', () => {
     const font = (text: string) => {
       const { ctx } = spyCtx()

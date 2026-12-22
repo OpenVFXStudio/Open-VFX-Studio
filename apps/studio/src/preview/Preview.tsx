@@ -6,18 +6,30 @@ import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { useGraded } from '../colour/live'
-import { Overlay, ReviewTools } from './Overlay'
+import { Overlay } from './Overlay'
+import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
+import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
 import { usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
+import { AdjustmentLayer } from './Adjustment'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { resumeAudio, setGain } from './gain'
+import { channelGain } from '@ovs/project/levels'
+import { useFollowDucking } from '../sound/ducking'
+import { useLiveSound } from '../sound/live'
+import { useChannels } from './channels'
+import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
+import { cutGroups, CutStage, Placed } from './CutStage'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
+import { command, tooltip, type CommandId } from '../timeline/commands'
+import { useOrbBeside } from '../workspace/orbRoom'
+import { useWorkspace } from '../workspace/state'
+import '../styles/viewer.css'
 
 const MAX_RATE = 8
 
@@ -80,7 +92,7 @@ type SpeedMedia = { path: string | null; state: 'none' | 'making' | 'ready' | 'u
  * request). `unavailable` (no H.264 encoder, a picture with transparency, a failed job, a refused request): the
  * preview does without it. `retry`: the file did not load (pruned since): forget it and ask again.
  */
-function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
+export function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
   const key = request ? speedKey(request, version) : ''
   const known = (): SpeedMedia => {
     if (!key) return { path: null, state: 'none' }
@@ -149,8 +161,15 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     onElement(layer.itemId, el)
     return () => onElement(layer.itemId, null)
   }, [onElement, layer.itemId, layer.type])
-  const previewVolume = usePreviewPrefs((s) => s.volume)
-  const previewMuted = usePreviewPrefs((s) => s.muted)
+  // Rendered again when they change: an element that no audio context carries is told here (soundGraph.ts).
+  usePreviewPrefs((s) => s.volume)
+  usePreviewPrefs((s) => s.muted)
+  // A sound the core has made is stereo, as the render reads it; a file of one channel is a little quieter there than a browser plays it.
+  const spread = channelGain(useChannels(layer.type === 'audio' && layer.speedSound && !layer.meanwhile ? null : layer.assetId))
+  useEffect(() => {
+    const el = ref.current
+    return () => void (el && dropSound(el))
+  }, [])
   useEffect(() => {
     const el = ref.current
     if (!el || layer.type !== 'video' || parked) return
@@ -161,13 +180,10 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   }, [layer.itemId, layer.type, clock.base, clock.sign, parked])
   // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp or a
   // reversed clip plays muted too: its sound is its speed WAV.
-  const quiet = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
-  // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the preview (the
-  // transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
-  const setSound = (el: HTMLMediaElement, off: boolean) => {
-    el.muted = off
-    setGain(el, off ? 0 : layer.volume * previewVolume)
-  }
+  const quiet = layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav || !!layer.made)
+  // The clip's own volume and what the mixer does to it, as in the render.
+  const setSound = (el: HTMLMediaElement, off: boolean, playing = false) =>
+    off ? silence(el) : playSound(el, { gain: layer.volume * spread, mix: layer.mix ?? IDENTITY, track: layer.track }, playing, playing && !el.paused)
   // When a loop starts again, the waiting element plays at once, before the render that shows it (transport.ts).
   const started = useRef(false)
   const hand = useRef<Hand>({ item: '', parked: false, start: () => undefined, stop: () => undefined })
@@ -178,10 +194,9 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
       const el = ref.current
       if (!el || started.current || stepped || r * layer.rate > MEDIA_RATE_MAX) return
       started.current = true
-      setSound(el, quiet)
+      setSound(el, quiet, true)
       el.preservesPitch = true
       el.playbackRate = Math.max(MEDIA_RATE_MIN, r * layer.rate)
-      resumeAudio()
       void Promise.resolve(el.play?.()).catch(() => undefined)
     },
     stop: () => {
@@ -206,12 +221,12 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     // frame), kept to where the transport's clock is.
     const step = mediaStep(
       { currentTime: el.currentTime, paused: el.paused, nudge: nudge.current },
-      { at, play, past: rate > 0 ? framesPast(frame) : 0, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped },
+      { at, play, past: rate > 0 ? framesPast(frame) : 0, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && (!!layer.speed?.wav || !!layer.made), stepped },
     )
     nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
     // Above 16x the picture steps without sound.
-    setSound(el, quiet || parked || step.scrub)
+    setSound(el, quiet || parked || step.scrub, playing)
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to the picture shown of its original while playing, within half a frame:
     // both show the same source time (a copy has its original's time map), each through its own clock.
@@ -223,10 +238,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     // Speed changes the tempo, never the pitch.
     el.preservesPitch = true
     el.playbackRate = step.playbackRate
-    if (step.run === 'play') {
-      resumeAudio()
-      void Promise.resolve(el.play?.()).catch(() => undefined)
-    }
+    if (step.run === 'play') void Promise.resolve(el.play?.()).catch(() => undefined)
     else if (step.run === 'pause') el.pause?.()
   })
   if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" onError={onError} />
@@ -377,13 +389,18 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   )
 }
 
-/** A sound layer: the clip's own file, or its speed WAV once the core has made it (nothing until then). */
+/** A sound layer: the clip's own file, or the sound the core has made for it: a ramp's or a reversed clip's (nothing
+ *  until then), a clip's with its tone (without the tone until then). */
 function AudioLayer({ layer, mt, frame, fps, rate, parked }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; frame: number; fps: number; rate: number; parked?: boolean }) {
   const sound = useSpeedMedia(speedRequest(layer), layer.speedSound?.version)
-  const wav = sound.path
-  if (layer.speedSound && !wav) return null
+  const wav = layer.meanwhile ? null : sound.path
+  if (layer.speedSound && !wav && layer.meanwhile !== 'own') return null
   return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} parked={parked} onError={wav ? sound.retry : undefined} />
 }
+
+/** A caption under an adjustment clip that moves the picture: moved with it, about the frame's middle. */
+const captionMove = (v: PlayerLayer['values'], W: number, H: number): CSSProperties =>
+  v.x === 0 && v.y === 0 && v.scale === 1 ? {} : { left: 0, right: 0, bottom: 0, height: '100%', boxSizing: 'border-box', padding: '0 10%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', paddingBottom: `${(8 * H) / W}%`, transform: `translate(${(v.x / W) * 100}%, ${(v.y / H) * 100}%) scale(${v.scale})` }
 
 /**
  * A blur item: a box over the picture at its place in the stack whose backdrop is blurred (CSS blur, its strength as
@@ -466,18 +483,25 @@ export function Preview() {
   const editing = useStudio((s) => s.controlEdit !== null)
   // Select subject takes the picture's clicks: the review tools step aside while it is open.
   const picking = useStudio((s) => s.vfxPick !== null)
-  const sequences = useStudio((s) => s.sequences)
+  const asEdited = useLiveSound(useStudio((s) => s.sequences))
+  const before = useViewer((v) => v.before)
+  const sequences = before ? plainLooks(asEdited) : asEdited
   const currentSequence = useStudio((s) => s.currentSequence)
   const playhead = useStudio((s) => s.playhead)
   const sceneVersions = useStudio((s) => s.sceneVersions)
+  const hasProject = !!project
   const [mt, setMt] = useState<string | null>(null)
   const [rate, setRate] = useState(0)
   const [stageW, setStageW] = useState(0)
   const stage = useRef<HTMLDivElement>(null)
+  const area = useRef<HTMLDivElement>(null)
+  const { safe, zoom, pan, full } = useViewer()
+  const inspectorOpen = useWorkspace((s) => s.inspectorOpen)
+  useFullScreenEnds()
+  const bar = useOrbBeside<HTMLDivElement>(`${full} ${hasProject}`)
   const pos = useRef(playhead)
   const m = useT()
 
-  const hasProject = !!project
   useEffect(() => {
     if (hasProject) void getMediaToken().then(setMt).catch(() => undefined)
   }, [hasProject])
@@ -491,10 +515,77 @@ export function Preview() {
     return () => ro.disconnect()
   }, [hasProject])
 
+  const W0 = project?.width ?? 1
+  const H0 = project?.height ?? 1
+  /** To a zoom, about a point given from the viewer's middle (left out: the middle itself). */
+  const goToZoom = useCallback(
+    (to: number | ((from: number) => number), at: Pan = { x: 0, y: 0 }) => {
+      const box = area.current
+      if (!box) return
+      const v = useViewer.getState()
+      const room = { w: box.clientWidth, h: box.clientHeight }
+      const dpr = window.devicePixelRatio || 1
+      const from = v.zoom ?? (fitZoom(room, W0, H0) || 1) * dpr
+      const next = zoomTo({ zoom: from, pan: v.pan }, typeof to === 'number' ? to : to(from), at, room, W0 / dpr, H0 / dpr)
+      useViewer.setState(next)
+    },
+    [W0, H0],
+  )
+  // Ctrl+wheel zooms the picture where the pointer is, a plain wheel moves it once it is larger than the viewer, and so
+  // does the middle button. Needs a non-passive listener.
+  useEffect(() => {
+    const box = area.current
+    if (!box) return
+    const move = (x: number, y: number) => {
+      const { zoom, pan } = useViewer.getState()
+      const dpr = window.devicePixelRatio || 1
+      if (zoom !== null) useViewer.setState({ pan: clampPan({ x: pan.x + x, y: pan.y + y }, zoom, { w: box.clientWidth, h: box.clientHeight }, W0 / dpr, H0 / dpr) })
+    }
+    const onWheel = (e: WheelEvent) => {
+      const zoomed = useViewer.getState().zoom !== null
+      if (!e.ctrlKey && (!zoomed || (e.target as Element | null)?.closest?.('.comment-form'))) return
+      e.preventDefault()
+      if (!e.ctrlKey) return e.shiftKey ? move(-e.deltaY, 0) : move(-e.deltaX, -e.deltaY)
+      const r = box.getBoundingClientRect()
+      goToZoom((z) => z * Math.exp(-e.deltaY * 0.002), { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 })
+    }
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 1 || useViewer.getState().zoom === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      box.setPointerCapture?.(e.pointerId)
+      let last = e
+      const onMove = (n: PointerEvent) => {
+        move(n.clientX - last.clientX, n.clientY - last.clientY)
+        last = n
+      }
+      const end = () => {
+        box.removeEventListener('pointermove', onMove)
+        box.removeEventListener('pointerup', end)
+        box.removeEventListener('pointercancel', end)
+      }
+      box.addEventListener('pointermove', onMove)
+      box.addEventListener('pointerup', end)
+      box.addEventListener('pointercancel', end)
+    }
+    box.addEventListener('wheel', onWheel, { passive: false })
+    box.addEventListener('pointerdown', onDown, true)
+    // A smaller viewer: the picture's edge comes back with it.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => move(0, 0))
+    ro?.observe(box)
+    return () => {
+      box.removeEventListener('wheel', onWheel)
+      box.removeEventListener('pointerdown', onDown, true)
+      ro?.disconnect()
+    }
+  }, [hasProject, W0, H0, goToZoom])
+
   // Made media (a masked or reversed proxy that became ready) changes where an effect frame reads its picture.
   const made = useSyncExternalStore(onMadeMedia, madeMedia)
   // `made` is read through the maps layersAt looks in.
-  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence }), [playhead, project, sequences, currentSequence, made])
+  const ducking = useFollowDucking()
+  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence, ducking }), [playhead, project, sequences, currentSequence, made, ducking])
+  const cuts = useMemo(() => cutGroups(layers, playhead), [layers, playhead])
   // Effect frames (clips with page effects) on screen and on standby, within the context budget, in one list in a
   // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
   const onScreenFx = useMemo(() => layers.filter((l): l is EffectLayer => (l.type === 'video' || l.type === 'image') && !!l.pages), [layers])
@@ -537,8 +628,8 @@ export function Preview() {
   const span = useMemo(() => playSpan(range, end), [range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
   const parked = useMemo(
-    () => (near ? layersAt(span.from, { project, sequences, currentSequence }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
-    [near, span.from, project, sequences, currentSequence, made],
+    () => (near ? layersAt(span.from, { project, sequences, currentSequence, ducking }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
+    [near, span.from, project, sequences, currentSequence, made, ducking],
   )
   /** The items that have one waiting. */
   const waiting = useRef<readonly string[]>([])
@@ -684,56 +775,76 @@ export function Preview() {
   if (!project) return <p className="muted">{m.preview.noProject}</p>
   const { width: W, height: H } = project
   return (
-    <div className="preview-root" data-testid="preview" tabIndex={0} onKeyDown={onKey}>
-      <div className="preview-area">
-        <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, width: `min(100cqw, calc(100cqh * ${W / H}))` }}>
+    <div className={full ? 'preview-root full' : 'preview-root'} data-testid="preview" tabIndex={0} onKeyDown={onKey}>
+      <ViewerHead tools={!editing && !picking} inspector={inspectorOpen} onZoom={goToZoom} />
+      <div ref={area} className="preview-area">
+        <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, ...(zoom === null ? { width: `min(100cqw, calc(100cqh * ${W / H}))` } : { width: (W * zoom) / (window.devicePixelRatio || 1), translate: `${pan.x}px ${pan.y}px` }) }}>
+          {/* Every layer in an element of its own (Placed), so one can go into a transition and back. */}
+          <CutStage groups={cuts.groups} stageW={stageW} stageH={(stageW * H) / W}>
           {mt &&
             played.map(({ l, parked, key }) => {
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
-              switch (l.type) {
+              const layer = () => { switch (l.type) {
                 case 'video':
-                  return <VideoLayer key={key} layer={l} mt={mt} W={W} H={H} fps={fps} {...at} effect={parked ? undefined : slotOf(l.itemId)} />
+                  return <VideoLayer layer={l} mt={mt} W={W} H={H} fps={fps} {...at} effect={parked ? undefined : slotOf(l.itemId)} />
                 case 'audio':
                   // Its own key: a ramp's or a reversed clip's WAV plays beside its video, under the same item id.
-                  return <AudioLayer key={key} layer={l} mt={mt} fps={fps} {...at} />
+                  return <AudioLayer layer={l} mt={mt} fps={fps} {...at} />
                 case 'image':
-                  return <ImageLayer key={key} layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
+                  return <ImageLayer layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
                   return (
-                    <div key={key} className="caption-layer" data-style={l.style} style={{ zIndex: l.z }}>
+                    <div className="caption-layer" data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
                       {l.text}
                     </div>
                   )
                 case 'blur':
-                  return <BlurLayer key={key} layer={l} W={W} stageW={stageW} />
-              }
+                  return <BlurLayer layer={l} W={W} stageW={stageW} />
+                case 'adjustment':
+                  return <AdjustmentLayer layer={l} />
+              } }
+              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(l)}>{layer()}</Placed>
             })}
           {mt &&
             scenes.map(({ l, hidden, key }) => (
-              <SceneFrame key={key} layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+              <Placed key={key} at={cuts.sideOf.get(l)}>
+                <SceneFrame layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+              </Placed>
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
-              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
+              <Placed key={l.itemId} at={cuts.sideOf.get(l)}>
+                <EffectFrame layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
+              </Placed>
             ))}
+          </CutStage>
           {/* The effect frames' badges, one list so several clips' badges never cover each other. */}
           <div ref={setBadges} className="effect-badges" />
           {overBudget.map((l) => (
             <Badge key={`budget:${l.itemId}`} text={m.preview.effectsOverBudget} z={l.z} into={badges} />
           ))}
+          {safe && <SafeAreas />}
           <Overlay />
           <FoundBox />
           {!editing && <BlurEditor />}
           <SubjectPicker />
           <ControlEditor />
         </div>
+        <BeforeBadge />
       </div>
-      <div className="transport">
+      <div ref={bar} className="transport">
+        <div className="transport-time">
+          <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}{rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}</span>
+          <span className="timecode-total">/ {m.preview.timecode(end, fps).split(' (')[0]}</span>
+          <LockHint />
+        </div>
         <div role="group" aria-label={m.preview.playback} className="transport-group">
+          <Go id="rangeIn" d="M9 5H6v14h3M11 12h8" extra />
+          <Go id="prevCut" d="M6 6v12M18 6l-8 6 8 6z" />
           <button className="icon" aria-label={m.preview.previousFrame} title={m.preview.previousFrame} onClick={() => step(-1)}>
-            <Icon d="M7 6v12M18 6l-8 6 8 6z" />
+            <Icon d="M15 6l-7 6 7 6" />
           </button>
           <button
             data-testid="btn-play"
@@ -745,18 +856,28 @@ export function Preview() {
             <Icon d={rate === 0 ? 'M8 5.5v13l11-6.5z' : 'M8 5h3v14H8zM13 5h3v14h-3z'} filled />
           </button>
           <button className="icon" aria-label={m.preview.nextFrame} title={m.preview.nextFrame} onClick={() => step(1)}>
-            <Icon d="M17 6v12M6 6l8 6-8 6z" />
+            <Icon d="M9 6l7 6-7 6" />
           </button>
+          <Go id="nextCut" d="M18 6v12M6 6l8 6-8 6z" />
+          <Go id="rangeOut" d="M15 5h3v14h-3M5 12h8" extra />
           <button className="icon loop" aria-label={range ? m.preview.loopRange : m.preview.loopAll} title={range ? m.preview.loopRange : m.preview.loopAll} aria-pressed={loop} onClick={toggleLoop}>
             <Icon d="M17 2.5l3.5 3.5L17 9.5M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5M7 21.5L3.5 18 7 14.5M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5" />
           </button>
         </div>
-        <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}{rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}</span>
-        <LockHint />
-        {!editing && !picking && <ReviewTools />}
         <PreviewVolume />
       </div>
     </div>
+  )
+}
+
+/** A command of the timeline in the transport (`extra`: the first to go when there is little room). */
+function Go({ id, d, extra = false }: { id: CommandId; d: string; extra?: boolean }) {
+  const m = useT()
+  const enabled = useStudio((s) => command(id).enabled(s))
+  return (
+    <button className={extra ? 'icon extra' : 'icon cut'} aria-label={command(id).title(m)} title={tooltip(id, m)} disabled={!enabled} onClick={() => command(id).run?.()}>
+      <Icon d={d} />
+    </button>
   )
 }
 

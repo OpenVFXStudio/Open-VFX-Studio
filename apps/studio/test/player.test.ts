@@ -394,7 +394,7 @@ describe('speed in the preview (clip speed, stage 2)', () => {
     expect(q.pathname).toBe('/api/speed/sound')
     expect(Object.fromEntries(q.searchParams)).toEqual({
       sequence: s.currentSequence, item: 'clipB', speed: JSON.stringify(clip.speed), from: String(clip.speedFrom), cut: '0',
-      duration: String(clip.duration), in: String(clip.in), out: String(clip.out),
+      duration: String(clip.duration), in: String(clip.in), out: String(clip.out), tone: 'null',
     })
   })
 

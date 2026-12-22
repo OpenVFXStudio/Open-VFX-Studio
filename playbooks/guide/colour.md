@@ -2,7 +2,8 @@
 # Colour
 
 Use this when the user wants a clip lighter, warmer, richer or in a certain look, when two shots of one scene do not
-match, or when they give you a LUT. The grade is on **clips of video and images** only (not scenes, captions or sound).
+match, or when they give you a LUT. The grade is on **clips of video and images** and on **adjustment clips** (one grade for
+all that lies beneath, `add_adjustment`), not on scenes, captions or sound.
 Work in the loop: **read** (`read_scopes`, `get_frame`), **change** (`set_grade`), **read again** at the same moment.
 
 ## The order of work

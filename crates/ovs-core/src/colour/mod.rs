@@ -123,6 +123,7 @@ async fn picture(
     c.start = 0;
     c.transform = DEFAULT_TRANSFORM;
     (c.effects, c.mask, c.linked_to, c.link) = (None, None, None, None);
+    (c.transition, c.fade_in, c.fade_out) = (None, None, None);
     let mut project = s.project.clone();
     // The frame is the picture's own shape, so no bars beside it count as black.
     if let Some(a) = project.assets.get(&c.asset)

@@ -176,6 +176,27 @@ describe('track headers', () => {
     expect(document.activeElement).toBe(header('Track V1: Interview'))
   })
 
+  it('a name typed while an agent starts to work is not dropped without a word; one left alone takes nothing back', async () => {
+    await setTracks([T('v1', 'video', { name: 'Main' })])
+    render(<Timeline />)
+    const open = () => (fireEvent.keyDown(screen.getByRole('group', { name: /^Track V1/ }), { key: 'F2' }), screen.getByRole('textbox', { name: 'Track name' }) as HTMLInputElement)
+    let field = open()
+    // Renamed by an agent while the field is open.
+    act(() => {
+      const s = useStudio.getState()
+      const seq = s.sequences.get(seqId)!
+      useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks: [{ ...seq.tracks[0]!, name: 'Agent name' }] }]]) })
+    })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(posts).toEqual([])
+    field = open()
+    field.value = 'Interview'
+    act(() => useStudio.setState({ agentWork: { editing: [{ actor: 'x', runId: 'r', description: '', sinceSec: 0 }], stopped: null } }))
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(posts).toEqual([])
+    expect(useStudio.getState().toast).toBe('Your edit was not applied. The agent is working. Wait until it is done or stop it, then try again.')
+  })
+
   it('dragging the lower edge sets the height, one edit at the end; a double click gives it back', async () => {
     await setTracks([T('v1', 'video')])
     render(<Timeline />)

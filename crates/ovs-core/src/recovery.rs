@@ -1,8 +1,11 @@
 //! What a crash left behind, for the studio's "closed unexpectedly" notice and for agents (MCP `get_recovery`):
-//! - `GET /api/recovery` -> `{ crashes, renders, runs, recordings }`: unseen crash reports (crash.rs), renders a crash
+//! - `GET /api/recovery` -> `{ crashes, renders, runs, recordings, restored }`: unseen crash reports (crash.rs), renders a crash
 //!   interrupted (render_journal.rs), agent runs a crash interrupted, each with the steps it got done, and the open
 //!   project's recordings that never finished (`[{id, dir, startedAt, sources, bytes}]`, newest first; not the live
 //!   one, nor one being saved, nor one a recorder may still be writing: `RecorderHub::may_be_capturing`);
+//!   `restored`: the project files found damaged as the open project was opened and put back from its history
+//!   (`[{file, kept, to}]`: `kept` the damaged file, `to` `lastSave` or `lastOpened`), until
+//!   `POST /api/recovery/restored/seen`;
 //! - `POST /api/crashes/{id}/seen`, `POST /api/recovery/renders/{id}/resume` and `.../dismiss`;
 //! - `POST /api/recovery/recordings/{id}/place {sequence?}` (remux what was saved, import it and put it on the
 //!   sequence asked for, else the one it was started for, else the main sequence, as saving does: the result) and `.../delete` (removes that folder). `id` is the folder's name; anything that is not
@@ -28,6 +31,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/recovery", get(recovery))
         .route("/api/crashes/{id}/seen", post(seen))
+        .route("/api/recovery/restored/seen", post(seen_restored))
         .route("/api/recovery/renders/{id}/resume", post(resume))
         .route("/api/recovery/renders/{id}/dismiss", post(dismiss))
         .route("/api/recovery/recordings/{id}/place", post(place))
@@ -102,7 +106,13 @@ async fn recovery(State(app): State<AppState>) -> J {
         "renders": renders,
         "runs": app.svc.interrupted_runs(),
         "recordings": interrupted_recordings(&app).await?,
+        "restored": app.svc.restored(),
     })))
+}
+
+async fn seen_restored(State(app): State<AppState>) -> J {
+    app.svc.seen_restored();
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn seen(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {

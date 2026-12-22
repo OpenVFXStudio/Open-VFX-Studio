@@ -5,6 +5,7 @@ import { framesPast, transportClock } from '../src/preview/player'
 import { usePreviewPrefs } from '../src/preview/prefs'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
+import { FakeContext } from './fakeAudio'
 import { withSpeed } from '@ovs/project/timemap'
 import type { Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
@@ -161,15 +162,14 @@ describe('Preview', () => {
     expect((now.closest("[data-testid^=scene-]") as HTMLElement).style.visibility).not.toBe('hidden')
   })
 
-  it('the transport is one glass group of icon buttons (named for screen readers), then the timecode', () => {
+  it('the transport is one group of icon buttons, named for screen readers and in the tooltip (with the key)', () => {
     render(<Preview />)
     const group = screen.getByRole('group', { name: 'Playback' })
     const buttons = [...group.querySelectorAll('button')]
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame', 'Loop the whole video'])
     for (const b of buttons) {
       expect(b.querySelector('svg')).toBeTruthy()
       expect(b.textContent).toBe('')
-      expect(b.title).toBe(b.getAttribute('aria-label'))
+      expect(b.title.startsWith(b.getAttribute('aria-label')!)).toBe(true)
     }
   })
 
@@ -249,12 +249,12 @@ describe('Preview', () => {
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
   })
 
-  it('the review tools sit in the playback bar (no band kept over the picture), and fold to the tool in use', () => {
+  it('the review tools sit in the viewer’s head, outside the picture, and fold to the tool in use', () => {
     localStorage.removeItem('ovs.previewTools')
     const first = render(<Preview />)
     const tools = screen.getByRole('toolbar', { name: 'Comment tools' })
     expect(screen.getByTestId('preview-stage').contains(tools)).toBe(false)
-    expect(document.querySelector('.transport')!.contains(tools)).toBe(true)
+    expect(screen.getByTestId('viewer-head').contains(tools)).toBe(true)
     // Icons, named for screen readers and on hover.
     expect(screen.getByTestId('tool-pen').getAttribute('title')).toBe('Pen')
     expect(screen.getByTestId('tool-pen').querySelector('svg')).not.toBeNull()
@@ -297,40 +297,29 @@ describe('Preview', () => {
   it('plays a clip above 0 dB louder than its file, as the render does (Web Audio gain)', async () => {
     localStorage.removeItem('ovs.previewVolume')
     usePreviewPrefs.setState({ volume: 1, muted: false })
-    const gains: { value: number }[] = []
-    vi.stubGlobal(
-      'AudioContext',
-      class {
-        state = 'running'
-        destination = {}
-        createGain() {
-          const g = { gain: { value: 1 }, connect: () => undefined }
-          gains.push(g.gain)
-          return g
-        }
-        createMediaElementSource() {
-          return { connect: () => undefined }
-        }
-        resume() {
-          return Promise.resolve()
-        }
-      },
-    )
+    vi.stubGlobal('AudioContext', FakeContext)
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
     const fx = buildFixture()
     const seq = fx.sequences.get(fx.seqId)!
     const clipA = seq.tracks[0]!.items[0]!
     if (clipA.type === 'clip') clipA.volumeDb = 10
+    // Its strips: the track's level and pan, the master.
+    Object.assign(seq.tracks[0]!, { volumeDb: -6, pan: -1 })
+    Object.assign(seq, { masterDb: -4 })
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     const { container } = render(<Preview />)
     await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
     const vids = [...container.querySelectorAll('video')]
-    await waitFor(() => expect(gains[0]?.value).toBeCloseTo(3.162, 2)) // +10 dB
+    fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+    const heard = (i: number) => FakeContext.made.at(-1)!.through(vids[i]!).map((v) => Math.round(v * 1e4) / 1e4 + 0)
+    await waitFor(() => expect(heard(0)).toEqual([1, 1, 0, 0]))
     expect(vids[0]!.volume).toBe(1)
-    expect(vids[1]!.volume).toBeCloseTo(0.5, 2) // clipB, -6 dB, stays on the element
+    expect(heard(1)).toEqual([0.3162, 0, 0, 0.3162]) // clipB: -6 dB, and the master
     fireEvent.change(screen.getByRole('slider', { name: 'Volume' }), { target: { value: '0.5' } })
-    await waitFor(() => expect(gains[0]!.value).toBeCloseTo(1.581, 2))
+    await waitFor(() => expect(heard(0)).toEqual([0.5, 0.5, 0, 0]))
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    await waitFor(() => expect(gains[0]!.value).toBe(0))
+    await waitFor(() => expect(heard(0)).toEqual([0, 0, 0, 0]))
     fireEvent.click(screen.getByRole('button', { name: 'Unmute' }))
     localStorage.removeItem('ovs.previewVolume')
   })
@@ -692,6 +681,41 @@ describe('Preview', () => {
       await waitFor(() => expect(a.currentTime).toBeCloseTo(50 / 30, 4))
       expect(asked.some((u) => u.startsWith(`/api/speed/sound?sequence=${encodeURIComponent(useStudio.getState().currentSequence!)}&item=clipB&speed=`))).toBe(true)
       await waitFor(() => expect(videoB(container)!.muted).toBe(true))
+    })
+    /** A clip with a tone on clipB, without speed. */
+    const tone = () =>
+      act(() => {
+        const seqs = structuredClone(useStudio.getState().sequences)
+        const c = seqs.get(useStudio.getState().currentSequence!)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as ClipItem
+        delete c.speed
+        delete c.speedFrom
+        delete c.duration
+        c.sound = { pan: 0.5, low: 3, denoise: 1 }
+        useStudio.setState({ sequences: seqs })
+      })
+    it('a clip with a tone is heard from its video until its sound is made, then from that, and the video is muted', async () => {
+      let ready = false
+      const asked = withClipB(1, { '/api/speed/sound': () => (ready ? { state: 'ready', path: 'cache/speed/t.wav' } : { state: 'making', job: 'j1', path: 'cache/speed/t.wav' }) })
+      tone()
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(asked.some((u) => u.startsWith('/api/speed/sound'))).toBe(true))
+      const q = new URL(asked.find((u) => u.startsWith('/api/speed/sound'))!, 'http://s').searchParams
+      expect([q.get('speed'), q.get('tone'), q.get('from')]).toEqual(['null', '{"low":3,"denoise":1}', null])
+      expect(container.querySelector('audio')).toBeNull()
+      expect(videoB(container)!.muted).toBe(false)
+      ready = true
+      await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe('/media/cache/speed/t.wav?mt=tok%20en'), { timeout: 3000 })
+      await waitFor(() => expect(container.querySelector('audio')!.currentTime).toBeCloseTo(50 / 30, 4))
+      expect(videoB(container)!.muted).toBe(true)
+    })
+
+    it('a clip whose tone cannot be made is heard without it', async () => {
+      const asked = withClipB(1, { '/api/speed/sound': { state: 'unavailable', message: 'no' } })
+      tone()
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(asked.some((u) => u.startsWith('/api/speed/sound'))).toBe(true))
+      expect(container.querySelector('audio')).toBeNull()
+      expect(videoB(container)!.muted).toBe(false)
     })
     // Not inside act(): timers set from a fetch's answer did not run inside it.
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))

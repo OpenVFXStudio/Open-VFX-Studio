@@ -2,8 +2,12 @@
 //! Output formats match the TypeScript `@ovs/media` package exactly (the studio and core read them).
 
 mod atomic;
+mod beats;
 mod bin;
+mod channels;
 mod encoders;
+mod encoders_hevc;
+pub mod fft;
 pub mod grid;
 mod hwdecode;
 pub mod js;
@@ -13,22 +17,27 @@ mod probe;
 mod proxy;
 mod remux;
 mod reverse;
+mod sound_profile;
 mod stall;
 mod thumbs;
 mod waveform;
 
 pub use atomic::{TempDir, remove_dir_soon, with_temp_output};
+pub use beats::{Beats, find_beats};
 pub use bin::{
     KEEP_FILTERS, ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool,
     rebuilt_filters, resolve_tool, run,
 };
+pub use channels::channels;
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
+pub use encoders_hevc::{HEVC_CANDIDATES, KVAZAAR_PARAMS, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read};
-pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
-pub use probe::{MediaKind, Probe, frame_count, probe};
+pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
+pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
+pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 
 /// An ffmpeg numbered-file pattern (`frames/%05d.png`) under `dir`: a `%` in the folder's own name is written `%%`,

@@ -424,8 +424,8 @@ pub(crate) async fn add_family_packages(
     drop(held);
     have.extend(missing);
     marker["packages"] = json!(have);
-    std::fs::write(
-        m.paths.marker(&r.id),
+    ovs_disk::write_whole(
+        &m.paths.marker(&r.id),
         serde_json::to_vec_pretty(&marker).unwrap_or_default(),
     )
     .map_err(JobError::failed)?;
@@ -498,8 +498,8 @@ pub(crate) async fn add_peft(m: &Models, ctx: &JobCtx, r: &Recipe) -> Result<boo
     drop(hold);
     have.push(PEFT.into());
     marker["packages"] = json!(have);
-    std::fs::write(
-        m.paths.marker(&r.id),
+    ovs_disk::write_whole(
+        &m.paths.marker(&r.id),
         serde_json::to_vec_pretty(&marker).unwrap_or_default(),
     )
     .map_err(JobError::failed)?;
@@ -687,6 +687,7 @@ async fn ensure_env_at(
             }
         }
         run_step(m, ctx, SpawnSpec::new(&uv).args(args), None, (0.08, 0.35)).await?;
+        // Not flushed: read back wrong, PyTorch is only installed again.
         std::fs::write(
             &torch_marker,
             format!(
@@ -791,6 +792,7 @@ async fn hold_engine(m: &Models, python: &Path) -> Result<Held, JobError> {
         "ovs-constraints-{}.txt",
         crate::jobs::random_uuid()
     ));
+    // Not flushed: a temporary list for one install.
     std::fs::write(&path, pins.join("\n") + "\n").map_err(JobError::failed)?;
     Ok(Held { path, pins })
 }
@@ -1026,7 +1028,7 @@ pub async fn install_with(
         }
         body["variants"] = json!(variants);
     }
-    std::fs::write(
+    ovs_disk::write_whole(
         &marker,
         serde_json::to_vec_pretty(&body).unwrap_or_default(),
     )

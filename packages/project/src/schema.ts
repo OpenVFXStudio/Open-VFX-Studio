@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { CURVE_POINTS_MAX, isLutPath } from './grade.js'
+import { BAND_DB, DUCK_BY, DUCK_FADE, FADER_DB } from './sound.js'
+import { CURVE_POINTS_MAX, hasGrade, isLutPath } from './grade.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -12,10 +13,14 @@ export const IdSchema = z.string().regex(ID_PATTERN, 'ids must be 1-64 character
 const frame = int.min(0)
 
 /** One key of a keyframed number: strictly increasing integer frames, an optional ease into the next key. */
+const HandleSchema = z.object({ x: z.number().min(0).max(1), v: z.number() })
 export const KeySchema = z.object({
   f: int,
   v: z.number(),
-  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut']).optional(),
+  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut', 'bezier']).optional(),
+  /** The handles of a `bezier` segment (keys.ts): `in` for the one that ends here, `out` for the one that starts here. */
+  in: HandleSchema.optional(),
+  out: HandleSchema.optional(),
 })
 
 const increasing = (ks: { f: number }[]) => ks.every((k, i) => i === 0 || k.f > (ks[i - 1] as { f: number }).f)
@@ -175,6 +180,34 @@ export function isPageEffect(e: ClipEffect): e is PageEffect {
 
 const itemBase = { id: IdSchema, start: frame, version: int.min(1) }
 
+// ---- transitions and fades (cuts.ts) ----
+/** The transitions OVS draws itself; any other kind is a transition page's path. */
+export const TRANSITION_KINDS = ['dissolve', 'dip', 'push', 'wipe', 'zoom', 'whip'] as const
+export type TransitionKind = (typeof TRANSITION_KINDS)[number]
+
+/** The longest transition or fade, in frames. */
+export const CUT_LENGTH_MAX = 100000
+const cutLength = int.min(1).max(CUT_LENGTH_MAX)
+
+/** The transition on the cut at an item's end. It plays while item `to` starts exactly there on the same track; otherwise
+ *  it waits. `align`: absent = centred on the cut, `start` = starts at it, `end` = ends at it. `sound: false`: the sound
+ *  cuts hard (absent = it crossfades). A setting left out has its kind's default. */
+export const TransitionSchema = z.object({
+  to: IdSchema,
+  kind: z.string().refine((k) => (TRANSITION_KINDS as readonly string[]).includes(k) || isEffectPath(k), {
+    message: `a transition is one of ${TRANSITION_KINDS.join(', ')}, or a transition page's path (effects/<name>.html)`,
+  }),
+  length: cutLength,
+  align: z.enum(['start', 'end']).optional(),
+  sound: z.literal(false).optional(),
+  settings: z.record(settingName, z.union([z.number(), z.string(), z.boolean()])).optional(),
+})
+export type Transition = z.infer<typeof TransitionSchema>
+
+/** What a clip or a scene may carry about its edges: `fadeIn` and `fadeOut` in frames (picture and sound). */
+const edges = { transition: TransitionSchema.optional(), fadeIn: cutLength.optional(), fadeOut: cutLength.optional() }
+// ---- end of transitions and fades ----
+
 /** A clip's mask (VFX spec): a mask asset (white = keep) and how it is applied. */
 export const MaskSchema = z.object({
   asset: z.string(),
@@ -183,6 +216,11 @@ export const MaskSchema = z.object({
   grow: z.number().min(-20).max(20),
 })
 export type Mask = z.infer<typeof MaskSchema>
+
+const band = z.number().min(BAND_DB.min).max(BAND_DB.max).optional()
+const amount = z.number().min(0).max(1).optional()
+/** A clip's own sound: pan, three bands in decibels, and how much of each voice tool (0..1). */
+export const ClipSoundSchema = z.object({ pan: z.number().min(-1).max(1).optional(), low: band, mid: band, high: band, even: amount, clarity: amount, denoise: amount })
 
 export const ClipItemSchema = z
   .object({
@@ -201,6 +239,10 @@ export const ClipItemSchema = z
     mask: MaskSchema.optional(),
     /** false: the clip's sound is left out (absent = on). */
     audio: z.boolean().optional(),
+    /** The clip's own sound settings (sound.ts). */
+    sound: ClipSoundSchema.optional(),
+    /** The beats of its music are marked on it, for other clips to catch on (absent: they are not). */
+    beats: z.literal(true).optional(),
     /** The item this one was made as a copy of (Subject on top). */
     linkedTo: z.string().optional(),
     /** The same id on clips that belong together (a picture and its detached sound). */
@@ -212,6 +254,7 @@ export const ClipItemSchema = z
     speedFrom: frame.max(FRAME_LIMIT).optional(),
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).max(DURATION_MAX).optional(),
+    ...edges,
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
   .superRefine((c, ctx) => {
@@ -231,6 +274,7 @@ export const SceneItemSchema = z.object({
   duration: int.min(1),
   props: z.record(z.unknown()),
   transform: TransformSchema,
+  ...edges,
 })
 
 export const CaptionItemSchema = z.object({
@@ -266,12 +310,28 @@ export const BlurItemSchema = z.object({
   strength: z.number().min(1).max(100),
 })
 
-export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema])
+/** An adjustment clip: its colour and its built-in effects change the picture beneath it, all of it, for its time range
+ *  (video tracks only). It has no picture of its own. */
+export const AdjustmentItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('adjustment'),
+  duration: int.min(1),
+  /** The key time of its first frame (absent = 0): its keys keep their place when its start is trimmed or it is split. */
+  in: int.optional(),
+  color: ColorSchema.optional(),
+  effects: z
+    .array(PresetEffectSchema)
+    .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
+    .optional(),
+})
+
+export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema, AdjustmentItemSchema])
 export type ClipItem = z.infer<typeof ClipItemSchema>
 export type SceneItem = z.infer<typeof SceneItemSchema>
 export type CaptionItem = z.infer<typeof CaptionItemSchema>
 export type SequenceItem = z.infer<typeof SequenceItemSchema>
 export type BlurItem = z.infer<typeof BlurItemSchema>
+export type AdjustmentItem = z.infer<typeof AdjustmentItemSchema>
 export type Item = z.infer<typeof ItemSchema>
 
 /** A colour a person gave a track or a marker. */
@@ -280,6 +340,14 @@ const labelColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
 export const TRACK_HEIGHT = { min: 24, max: 200 } as const
 
 /** `locked` and `solo` are written only when true, `ripple` only when false, `height`, `color` and `group` only when set. */
+const faderDb = z.number().min(FADER_DB.min).max(FADER_DB.max)
+
+export const DuckSchema = z.object({
+  by: z.number().min(DUCK_BY.min).max(DUCK_BY.max),
+  fade: z.number().min(DUCK_FADE.min).max(DUCK_FADE.max),
+  under: z.array(IdSchema).min(1).optional(),
+})
+
 export const TrackSchema = z.object({
   id: IdSchema,
   kind: z.enum(['video', 'audio', 'caption']),
@@ -296,6 +364,11 @@ export const TrackSchema = z.object({
   color: labelColor.optional(),
   /** The name of the group it is folded in. */
   group: z.string().min(1).max(60).optional(),
+  /** Its strip in the mixer (sound.ts): decibels, and -1 (left) to 1 (right). Absent at 0. */
+  volumeDb: faderDb.optional(),
+  pan: z.number().min(-1).max(1).optional(),
+  /** It steps back while other tracks speak (sound.ts). Absent: it does not. */
+  duck: DuckSchema.optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
@@ -336,6 +409,8 @@ export const SequenceSchema = z.object({
   tracks: z.array(TrackSchema),
   markers: z.array(MarkerSchema),
   comments: z.array(CommentSchema),
+  /** The master fader of its mixer, in decibels. Absent at 0. */
+  masterDb: faderDb.optional(),
 })
 export type Sequence = z.infer<typeof SequenceSchema>
 
@@ -393,13 +468,21 @@ export const StylePinSchema = z.object({
 })
 export type StylePin = z.infer<typeof StylePinSchema>
 
+/** The longest name of a media folder. */
+export const BIN_NAME_MAX = 60
+/** A folder of the media library (bins.ts). A file is in one at most. An id the project has no file for is kept: undoing
+ *  its removal brings it back here. */
+export const BinSchema = z.object({ id: IdSchema, name: z.string().min(1).max(BIN_NAME_MAX), assets: z.array(IdSchema) })
+export type Bin = z.infer<typeof BinSchema>
+
 /** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
  *  scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when
- *  it does, so an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
-export const SCHEMA_VERSIONS = [1, 2] as const
+ *  it does; 3 when it uses anything of the pro editor (`proSequence`), from which on OVS reads 3. An older OVS refuses
+ *  what it cannot read instead of dropping those fields on its next save. */
+export const SCHEMA_VERSIONS = [1, 2, 3] as const
 
 export const ProjectSchema = z.object({
-  schema: z.union([z.literal(1), z.literal(2)]),
+  schema: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   id: IdSchema,
   name: z.string(),
   fps: z.number().positive(),
@@ -409,13 +492,16 @@ export const ProjectSchema = z.object({
   mainSequence: IdSchema,
   sequenceIds: z.array(IdSchema),
   assets: z.record(AssetSchema),
-  settings: z.object({ loudnessLufs: z.number() }),
+  /** How loud the export is (LUFS; sound.ts `exportLoudness`); with `asMixed` as loud as the mix is. */
+  settings: z.object({ loudnessLufs: z.number(), asMixed: z.literal(true).optional() }),
   /** Look id -> pin. Absent on projects made before looks were pinned; written only when non-empty. */
   lookPins: z.record(LookPinSchema).optional(),
   /** Technique id -> pin. Written only when non-empty. */
   techniquePins: z.record(TechniquePinSchema).optional(),
   /** The style this project pins. Written only when set. */
   stylePin: StylePinSchema.optional(),
+  /** The media library's folders. Written only when there are any. */
+  bins: z.array(BinSchema).min(1).optional(),
 })
   // An explicit empty map is dropped, so it is written back as absent (as the Rust side does).
   .transform((p): typeof p => {
@@ -429,8 +515,27 @@ export const ProjectSchema = z.object({
   })
 export type Project = z.infer<typeof ProjectSchema>
 
+/** Whether a sequence uses the sound tools: a level, a pan or the ducking of a track, the master, a clip's own sound settings. */
+function usesSound(s: Sequence): boolean {
+  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.duck !== undefined || t.items.some((i) => i.type === 'clip' && (i.sound !== undefined || i.beats !== undefined)))
+}
+
+/** Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The
+ *  Rust `pro_item`. */
+function proItem(it: Item): boolean {
+  if (it.type === 'adjustment') return true
+  if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
+  if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
+  // A curve with handles, wherever the item keeps its keys.
+  return JSON.stringify(it).includes('"ease":"bezier"')
+}
+/** The same for a whole sequence. The Rust `pro_sequence`. */
+const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.items.some(proItem))
+
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
-export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
+export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
+  sequences = [...sequences]
+  if ([...sequences].some(proSequence)) return 3
   const usesTransform = (t: Transform) =>
     [t.x, t.y, t.scale, t.rotation, t.opacity].some((v) => typeof v !== 'number') ||
     (['scaleX', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'anchorX', 'anchorY', 'flipX', 'flipY', 'blend'] as const).some((k) => t[k] !== undefined)
@@ -455,6 +560,7 @@ export function itemEnd(item: Item): number {
     case 'scene':
     case 'caption':
     case 'blur':
+    case 'adjustment':
       return item.start + item.duration
   }
 }

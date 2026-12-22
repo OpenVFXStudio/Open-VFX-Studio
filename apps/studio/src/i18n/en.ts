@@ -2,6 +2,9 @@
 // the same shape (`Messages`); the type check and test/i18n.test.tsx fail when one is missing a string.
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
+import { wordsEn } from './words'
+import { cutsEn } from './cuts'
+
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
 
@@ -31,7 +34,9 @@ export const en = {
     file: 'File',
     edit: 'Edit',
     clip: 'Clip',
+    view: 'View',
     help: 'Help',
+    export: 'Export…',
     newProject: 'New project…',
     openProject: 'Open project…',
     recent: 'Recent',
@@ -57,7 +62,7 @@ export const en = {
     openProject: 'Open project',
     closeProject: 'Close project',
     importMedia: 'Import media',
-    renderVideo: 'Render video',
+    renderVideo: 'Export',
     record: 'Record',
     settings: 'Settings',
     agent: 'Open or close the agent',
@@ -68,6 +73,8 @@ export const en = {
     frameStep: 'Previous / next frame',
     tenFrames: 'Back / forward 10 frames',
     zoom: 'Zoom the timeline',
+    search: 'Search shortcuts',
+    noneFound: 'Nothing matches.',
     zoomKeys: (mod: string) => `${mod}scroll`,
     close: 'Close',
     /** The list's groups. */
@@ -95,6 +102,7 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
     unlink: 'Unlink',
@@ -109,9 +117,23 @@ export const en = {
     rangeIn: 'Set in point',
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
-    fit: 'Fit to window',
-    zoomIn: 'Zoom in',
-    zoomOut: 'Zoom out',
+    mixer: 'Mixer',
+    graph: 'Keyframe graph',
+    adjustment: 'Add an adjustment clip above',
+    copyKeys: 'Copy keyframes',
+    pasteKeys: 'Paste keyframes',
+    fit: 'Show the whole timeline',
+    zoomIn: 'Zoom in on the timeline',
+    zoomOut: 'Zoom out of the timeline',
+    library: 'Library',
+    inspector: 'Inspector',
+    history: 'History',
+    jobs: 'Jobs',
+    resetLayout: 'Reset layout',
+    safeAreas: 'Safe areas',
+    before: 'Before and after',
+    fullScreen: 'Full screen',
+    fitViewer: 'Fit the picture to the viewer',
   },
 
   settings: {
@@ -350,9 +372,56 @@ export const en = {
     cancel: 'Cancel',
   },
 
-  bar: { renderVideo: 'Render video' },
+  bar: { renderVideo: 'Export' },
 
-  tabs: { media: 'Media', generate: 'Generate', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
+  /** The library's Sound. */
+  soundFiles: {
+    empty: 'No sound files yet. Import music, voices or effects.',
+    search: 'Search sounds',
+    play: (name: string) => `Play ${name}`,
+    stop: (name: string) => `Stop ${name}`,
+  },
+
+  /** How the picture is looked at (preview/viewer.ts). */
+  viewer: {
+    zoom: 'Zoom',
+    zoomHint: 'Zoom of the picture (Ctrl+wheel); move it with the wheel or the middle button',
+    fit: 'Fit',
+    before: 'Without effects and colour',
+  },
+
+  /** The editor's screen (workspace/): the library, the inspector, the panels of the timeline. */
+  workspace: {
+    library: 'Library',
+    inspector: 'Inspector',
+    shutLibrary: 'Hide the library',
+    back: 'Back',
+    resizeLibrary: 'Resize the library',
+    resizeInspector: 'Resize the inspector',
+    resizeUnder: 'Resize the panel under the tracks',
+    saved: 'Saved',
+    saving: 'Saving…',
+    tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
+    moreSelected: (n: number) => `${n} more selected`,
+    nothingToSet: 'There is nothing to change here for this item.',
+    project: 'Project',
+    projectName: 'Name',
+    frameSize: 'Size',
+    frameRate: 'Frame rate',
+    fps: (n: number) => `${n} fps`,
+    length: 'Length',
+    contents: 'Timeline',
+    contentsOf: (tracks: number, items: number) => `${tracks} ${tracks === 1 ? 'track' : 'tracks'}, ${items} ${items === 1 ? 'clip' : 'clips'}`,
+    files: 'Files',
+    folder: 'Folder',
+    selectHint: 'Select a clip on the timeline to change it here.',
+  },
+
+  /** Captions, cutting by the words, caption looks, text templates (words.ts). */
+  words: wordsEn,
+
+  tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
   actions: {
     label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Render video' },
@@ -406,9 +475,10 @@ export const en = {
     range: 'Range',
     whole: 'Whole video',
     selected: 'Selected range',
+    rangeGone: 'The selected range is not in the video any more. Choose the whole video, or close this and select a range again.',
     size: 'Size',
     project: 'Project',
-    short: { 720: '720p', 1440: '1440p', 2160: '4K' } as Record<720 | 1440 | 2160, string>,
+    short: { 360: '360p', 480: '480p', 720: '720p', 1440: '1440p', 2160: '4K' } as Record<360 | 480 | 720 | 1440 | 2160, string>,
     quality: 'Quality',
     qualities: { standard: 'Standard', high: 'High · bigger file', small: 'Small file' },
     saveTo: 'Save to',
@@ -416,6 +486,34 @@ export const en = {
     solo: (tracks: string[]) => (tracks.length ? `Solo is on: only the sound of ${tracks.join(', ')} will be in the video.` : 'Solo is on, and that track is muted: the video will have no sound.'),
     render: 'Render',
     cancel: 'Cancel',
+    format: 'Format',
+    formats: { h264: 'MP4', h265: 'MP4 (H.265)', prores: 'MOV (ProRes)', gif: 'GIF', wav: 'WAV sound', m4a: 'M4A sound' },
+    formatNote: {
+      h264: 'Plays everywhere.',
+      h265: 'A smaller file than MP4 at the same quality. Older devices and some sites cannot play it.',
+      prores: 'A very large file, for more work in another editor.',
+      gif: 'Plays by itself, without sound. Best for a few seconds.',
+      wav: 'Only the sound, uncompressed.',
+      m4a: 'Only the sound, in a small file.',
+    },
+    place: 'For',
+    places: { project: 'Same as the project', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram post' },
+    placeSize: (w: number, h: number, shape: string) => `${w}×${h}, ${shape}.`,
+    bars: { sides: 'The project is narrower, so there are bars left and right.', top: 'The project is wider, so there are bars above and below.' },
+    alpha: 'Transparent background',
+    sizeAbout: (size: string) => `About ${size}.`,
+    sizeMost: (size: string) => `Up to ${size}.`,
+    addToQueue: 'Add to queue',
+  },
+
+  exportQueue: {
+    title: 'Queue',
+    waiting: 'Waiting',
+    up: (name: string) => `Move ${name} up`,
+    down: (name: string) => `Move ${name} down`,
+    upShort: 'Move up',
+    downShort: 'Move down',
+    cancel: (name: string) => `Cancel ${name}`,
   },
 
   generate: {
@@ -560,6 +658,35 @@ export const en = {
   },
 
   /** The Properties section: its own card under the side panel's tabs. */
+  /** The keyframe graph under the timeline (graph/GraphPanel.tsx). */
+  graph: {
+    title: 'Keyframe graph',
+    plot: 'Keyframe curves. Double-click to add a keyframe, drag to move, Delete to remove.',
+    empty: 'Select a clip or scene to see its keyframes.',
+    noKeys: 'No keyframes yet. Choose a value to animate and it gets its first keyframe at the playhead.',
+    values: 'Values with keyframes',
+    add: 'Animate a value',
+    /** A row of the list: alone, or together with the others (Ctrl-click). */
+    show: (name: string) => `Show ${name}`,
+    curves: 'Curve',
+    curve: { linear: 'Linear', hold: 'Hold', in: 'Slow start', out: 'Slow end', inOut: 'Slow start and end', smooth: 'Smooth', snappy: 'Snappy', overshoot: 'Overshoot' },
+    previous: 'Previous keyframe',
+    next: 'Next keyframe',
+    addHere: 'Add a keyframe at the playhead',
+    removeHere: 'Remove the keyframe at the playhead',
+    value: 'Value',
+    speed: 'Speed',
+    fit: 'Fit the curves',
+    close: 'Close the keyframe graph',
+    menu: 'Keyframe actions',
+    delete: 'Delete keyframes',
+    selectAll: 'Select all keyframes',
+    locked: 'This track is locked. Unlock it to change its keyframes.',
+    pasteNothing: 'The selected clip has none of the values these keyframes are for.',
+    /** History: an edit of keys. */
+    edited: 'Edit keyframes',
+  },
+
   properties: {
     title: 'Properties',
     resize: 'Resize the Properties section',
@@ -618,6 +745,7 @@ export const en = {
     level: (wheel: string) => `${wheel} level`,
     rgb: (r: string, g: string, b: string) => `Red ${r}, green ${g}, blue ${b}`,
     discHelp: 'Drag toward a colour (Shift: finer). Arrow keys nudge. Double-click takes the colour out.',
+    wheels: 'Wheels',
     curves: 'Curves',
     all: 'All',
     curveOf: { All: 'All channels curve', R: 'Red curve', G: 'Green curve', B: 'Blue curve' },
@@ -694,6 +822,13 @@ export const en = {
     /** The last item of Add effect: opens the agent with a draft naming the clip, for the user to finish. */
     describe: 'Describe a new effect…',
     describeDraft: (clip: string) => `Make a new effect for the clip "${clip}": `,
+    /** The library's Effects. */
+    describeAny: 'Make a new effect: ',
+    search: 'Search effects',
+    addOne: (name: string) => `Add effect: ${name}`,
+    addsTo: (clips: number) => (clips === 1 ? 'A click adds it to the selected clip.' : `A click adds it to the ${clips} selected clips.`),
+    selectFirst: 'Select a video or image clip first.',
+    about: { shake: 'The picture shakes, then settles', zoomPunch: 'A quick zoom in and back', pushIn: 'A slow zoom over the clip', flash: 'A flash of light' },
     /** Under a page effect whose file is not in the project, or whose header cannot be read. */
     pageMissing: 'Effect page not found',
     pageError: 'Effect page has an error',
@@ -738,7 +873,7 @@ export const en = {
     maskN: (n: number) => `Mask ${n}`,
     removeN: (n: number) => `Remove ${n}`,
     flicker: 'Object removal works frame by frame. Busy backgrounds may flicker.',
-    effects: 'Effects',
+    effects: 'Subject and background',
     subjectOnTop: 'Subject on top',
     subjectOnTopHint: 'Put titles or scenes on the new "Behind subject" track: they show behind the subject.',
     background: 'Background',
@@ -907,7 +1042,7 @@ export const en = {
     decoderHalf: 'It loads its decoder in half precision, which adds noise (hiss in audio, banding in pictures). Ask your agent to load it in float32.',
     olderRules: 'Made with older model rules. Updating OVS does not change a model your agent wrote, so it misses these:',
     updateWithAgent: 'Update with the agent',
-    updateRulesText: (name: string) => `Update the model ${name} for OVS's current model rules (its rulesBehind in list_models), then try it again`,
+    updateRulesText: (name: string) => `Update the model ${name} for OVS's current model rules (its rulesBehind in inspect_model), then try it again`,
     empty: 'No models match.',
     close: 'Close',
     inspecting: 'Checking how it runs here…',
@@ -990,12 +1125,66 @@ export const en = {
     import: 'Import media…',
     /** The list's count, across from Import and Record. */
     count: (n: number) => (n === 1 ? '1 item' : `${n} items`),
+    countOf: (n: number, all: number) => `${n} of ${all}`,
     add: 'Add to timeline',
+    addAtEnd: 'Add after the last clip',
+    /** The tile's tooltip. */
+    howToAdd: 'Double-click: add at the playhead',
+    search: 'Search media',
+    /** The kinds to show, as a group. */
+    show: 'Show',
+    all: 'All',
+    made: 'Made with AI',
+    noneFound: 'Nothing matches.',
+    showAll: 'Show all',
     missing: 'File missing',
     kind: { video: 'Video', audio: 'Audio', image: 'Image' },
     /** A control map (plan 2d) by its kind. */
     controlMap: (kind: string) => `Control map (${({ softedge: 'soft edges', normal: 'normals', edges: 'edges' } as Record<string, string>)[kind] ?? kind})`,
     record: 'Record…',
+    /** The list (MediaList.tsx): what it shows, in which order, folders, and what is done with the files. */
+    shows: { all: 'All files', unused: 'Unused', missing: 'Missing' },
+    sort: 'Order',
+    sorts: { added: 'Import order', name: 'Name', kind: 'Kind', length: 'Length' },
+    sortAgain: 'Choose the same one again to turn it round.',
+    up: 'ascending',
+    down: 'descending',
+    chosen: (n: number) => `${n} selected`,
+    newFolder: 'New folder',
+    newFolderName: 'New folder',
+    folderName: 'Folder name',
+    folderOf: (name: string, n: number) => `${name}: ${n === 1 ? '1 file' : `${n} files`}`,
+    folderRemoved: 'Without the folder its files stay in the project.',
+    rename: 'Rename',
+    removeFolder: 'Remove folder',
+    moveTo: 'Move to folder…',
+    noFolder: 'No folder',
+    remove: (n: number) => (n === 1 ? 'Remove from project' : `Remove ${n} from project`),
+    removed: (n: number) => (n === 1 ? 'Removed from the project. The file stays on the disk.' : `${n} files removed from the project. They stay on the disk.`),
+    notUsed: 'No clip or scene uses these.',
+    someMissing: (n: number) => (n === 1 ? '1 file is missing.' : `${n} files are missing.`),
+    showThem: 'Show',
+    noneFits: 'Nothing found.',
+    allUsed: 'Every file is used.',
+    noneMissing: 'No file is missing.',
+    find: 'Find…',
+    findFile: 'Find file…',
+    replace: 'Replace file…',
+    findTitle: 'Find a missing file',
+    replaceTitle: 'Replace a file',
+    whereIs: (name: string) => `Where is ${name} now? The whole path`,
+    next: 'Next',
+    use: 'Use this file',
+    notTheSame: 'This file is not the same:',
+    differs: {
+      length: (was: string, now: string) => `Its length is ${now}, not ${was}.`,
+      short: (n: number) => (n === 1 ? '1 clip goes past its end: check it on the timeline.' : `${n} clips go past its end: check them on the timeline.`),
+      size: (was: string, now: string) => `Its size is ${now}, not ${was}.`,
+      sound: 'It has sound; the old one had none.',
+      noSound: 'It has no sound; the old one had.',
+    },
+    othersToo: (n: number) => (n === 1 ? 'Another missing file was found with it: use it too' : `${n} other missing files were found with it: use them too`),
+    found: (n: number) => (n === 1 ? 'File in place.' : `${n} files in place.`),
   },
 
   /** What this PC is using now: the title bar's meters (the details on hover). */
@@ -1409,9 +1598,16 @@ export const en = {
     region: 'Recovery',
     crashed: 'OVS closed unexpectedly. Your edits are saved.',
     unfinished: 'Some work stopped last time. Your edits are saved.',
+    restored: 'A damaged project file was put back.',
+    restoredLastSave: (file: string) => `${file} was damaged, as a power cut can do. It is back with every edit in the history.`,
+    restoredLastOpened: (file: string) => `${file} was damaged, as a power cut can do. It is back as it was when you last opened the project; later edits are lost.`,
+    showDamaged: 'Show the damaged file',
     showReport: 'Show crash report',
     dismiss: 'Dismiss',
     renderStopped: (file: string, percent: number) => `Render to ${file} stopped at ${percent}%. Resuming reuses the finished parts.`,
+    renderNotStarted: (file: string) => `Render to ${file} had not started.`,
+    queueLeft: (n: number) => `${n} renders were not finished.`,
+    resumeAll: 'Resume all',
     resume: 'Resume render',
     forget: 'Forget it',
     runInterrupted: (description: string, steps: number) => `The agent's run “${description}” was interrupted after ${s(steps, 'step', 'steps')}.`,
@@ -1469,6 +1665,10 @@ export const en = {
       get_frame: 'Look at a frame',
       list_assets: 'List media',
       import_media: 'Import media',
+      move_to_folder: 'Move files to a folder',
+      edit_folder: 'Change a media folder',
+      remove_media: 'Remove files from the project',
+      relink_media: 'Find a missing file',
       get_pending_edits: 'Read your comments',
       get_recovery: 'Check for unfinished work',
       resolve_pending_edit: 'Mark a comment done',
@@ -1485,12 +1685,20 @@ export const en = {
       delete_item: 'Delete a clip',
       move_items: 'Move clips together',
       ripple_delete: 'Delete clips and close the gap',
+      cut_range: 'Cut time out of the video',
       close_gap: 'Close a gap',
       insert_gap: 'Make room on the timeline',
       duplicate_items: 'Duplicate clips',
       detach_audio: 'Detach sound',
+      set_transition: 'Put a transition on a cut',
+      remove_transition: 'Remove a transition',
+      set_fade: 'Fade in or out',
       set_volume: 'Change volume',
       level_audio: 'Even out the sound',
+      set_master: 'Change the master level',
+      set_sound: 'Change how clips sound',
+      set_ducking: 'Make music quieter under speech',
+      mark_beats: 'Mark the beats of the music',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
@@ -1508,6 +1716,7 @@ export const en = {
       keep_effect: 'Keep an effect',
       set_track: 'Change a track',
       add_blur: 'Blur an area',
+      add_adjustment: 'Add an adjustment clip',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -1518,6 +1727,7 @@ export const en = {
       apply_ops: 'Apply edits',
       render: 'Render the video',
       get_job: 'Check a job',
+      export_queue: 'Look after the render queue',
       export_otio: 'Export for another editor',
       list_models: 'Look at the models',
       find_models: 'Look for models',
@@ -1674,12 +1884,15 @@ export const en = {
       setComment: 'Edit comment',
       setItem: 'Change clip',
       setTrack: 'Change track',
+      setMaster: 'Change master level',
+      setLoudness: 'Change export loudness',
       setLookPin: 'Pin look version',
       removeLookPin: 'Unpin look',
       setTechniquePin: 'Pin technique version',
       removeTechniquePin: 'Unpin technique',
       setStylePin: 'Use style',
       removeStylePin: 'Stop using style',
+      editBins: 'Change media folders',
       splitItem: 'Split',
       trimItem: 'Trim',
     },
@@ -1791,6 +2004,63 @@ export const en = {
     failed: (why: string) => `The comment was not added. ${why}`,
   },
 
+  /** The mixer, the meters and the Sound tab (sound/). */
+  sound: {
+    mixer: 'Mixer',
+    meters: 'Level',
+    master: 'Master',
+    volume: 'Volume',
+    volumeIn: 'Volume in dB',
+    pan: 'Left / right',
+    middle: 'Middle',
+    toLeft: (n: number) => `Left ${n}`,
+    toRight: (n: number) => `Right ${n}`,
+    over: 'Too loud: the peaks are cut off. Turn a track down.',
+    nothing: 'Nothing here has sound yet.',
+    tone: 'Tone',
+    voice: 'Voice',
+    field: { low: 'Bass', mid: 'Middle', high: 'Treble', even: 'Even out', clarity: 'Clarity', denoise: 'Remove noise' },
+    reset: 'Reset',
+    making: 'Making the sound. Until it is ready you hear the clip without these settings.',
+    notMade: 'This sound could not be made. You hear the clip without these settings.',
+    sameOnTrack: 'Use for the whole track',
+    sameOnTrackHint: 'Gives every clip on this track the same tone and voice settings',
+    /** The beats of a music clip. */
+    beats: 'Beat',
+    beatsOn: 'Mark the beats',
+    beatsHint: 'For music: marks each beat on the clip, so cuts and other clips snap to it.',
+    findingBeats: 'Finding the beats…',
+    beatsFound: (bpm: number, n: number) => `${bpm} beats a minute, ${n} on this clip.`,
+    noBeats: 'No steady beat was found in this sound.',
+    /** Ducking: a track gets quieter while another one speaks. */
+    duck: 'Under speech',
+    duckOn: 'Quieter under speech',
+    duckHint: 'For music: this track gets quieter by itself while someone speaks on another track, and comes back after.',
+    duckAlone: 'There is no other track with sound yet.',
+    duckBy: 'How much',
+    duckFade: 'How long',
+    seconds: 's',
+    duckUnder: 'Quieter while these speak',
+    duckTrack: (name: string) => `Make track ${name} quieter under speech`,
+    unduckTrack: (name: string) => `Keep track ${name} at its level under speech`,
+    /** How loud the whole video is, and how loud the export is made. */
+    loud: {
+      title: 'Loudness',
+      none: 'Not measured',
+      measure: 'Measure',
+      again: 'Again',
+      measureHint: 'Listens to the whole video as it is mixed now',
+      measuring: 'Measuring…',
+      failed: 'Did not work',
+      silent: 'Silent',
+      old: 'The video was changed after this',
+      target: 'Export made for',
+      targets: { youtube: 'YouTube', podcast: 'Podcast', tv: 'TV', asMixed: 'As mixed' },
+      asMixedHint: 'The export is as loud as the mix is',
+    },
+  },
+
+  cuts: cutsEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',
@@ -1807,13 +2077,22 @@ export const en = {
     trackLocked: (name: string) => `Track ${name} is locked. Unlock it to change what is on it.`,
     /** An edit that left what a locked track holds, and did the rest. */
     leftLocked: (name: string) => `Track ${name} is locked, so what is on it stayed as it was.`,
-    /** Closing a gap stopped at a clip of another track. */
-    gapHeld: (name: string) => `The gap could not close all the way: a clip on track ${name} is in the way. With Follow cuts off, that track stays as it is.`,
+    /** Closing a gap stopped at clips of other tracks, and those could stay out of it. */
+    gapHeld: (names: string[]) =>
+      names.length === 1
+        ? `The gap could not close all the way: a clip on track ${names[0]} is in the way. With Follow cuts off, that track stays as it is.`
+        : `The gap could not close all the way: clips on ${names.length} tracks are in the way. With Follow cuts off, those tracks stay as they are.`,
+    /** Its button. */
+    leaveOut: 'Turn it off and close the gap',
+    /** The button came too late. */
+    changedSince: 'The timeline has changed since then. Make the edit again.',
+    /** Closing a gap stopped at the sound or the picture of the very clip that was cut. */
+    gapHeldLinked: (name: string) => `The gap could not close all the way: a clip linked to this one is in the way on track ${name}. Change both together.`,
+    gapHeldBy: (name: string) => `The gap could not close all the way: a clip on track ${name} is in the way.`,
     /** A ripple left the linked clip of one it moved, on a track that does not follow cuts. */
     linkedStayed: (name: string) => `A linked clip on track ${name} stayed where it was: there was no room for it to follow.`,
     /** A track's switch: whether what is on it moves along when a cut or a trim on another track closes or makes room. */
     followCuts: 'Follow cuts',
-    followOff: 'Turn off Follow cuts',
     groupFollowAgain: (name: string) => `Not every track in ${name} follows cuts: let them all follow again`,
     followAgain: (name: string) => `Track ${name} does not follow cuts: let it follow again`,
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
@@ -1830,8 +2109,8 @@ export const en = {
     zoom: 'Zoom',
     /** The place of a track that a drop would make. */
     newTrack: 'New track',
-    /** Beside the pointer: a clip of another track keeps what follows from closing up. */
-    inTheWay: (name: string) => `${name} is in the way`,
+    /** Beside the pointer: clips of other tracks keep what follows from closing up. */
+    inTheWay: (names: string[]) => (names.length === 1 ? `${names[0]} is in the way` : `${names.length} tracks are in the way`),
     /** The same, when a trim or slip has no more of the clip's source. */
     footageEnds: { start: "Start of the clip's footage", end: "End of the clip's footage" },
     clipMenu: (name: string) => `Actions for ${name}`,
@@ -1897,7 +2176,10 @@ export const en = {
     muteTrack: (name: string) => `Mute track ${name}`,
     unmuteTrack: (name: string) => `Unmute track ${name}`,
     /** A blur item's label on the timeline. */
-    blurKind: { blur: 'Blur', pixelate: 'Pixelate' } as Record<'blur' | 'pixelate', string>,
+    adjustmentHere: 'Add an adjustment clip here',
+    /** The name of a track made for an adjustment clip. */
+    adjustmentTrack: 'Adjustment',
+    blurKind: { blur: 'Blur', pixelate: 'Pixelate', adjustment: 'Adjustment' } as Record<'blur' | 'pixelate' | 'adjustment', string>,
     /** A clip's speed label: a ramp (keys) reads this; ◂ marks a reversed one, spoken as `speedReversed`. */
     speedRamp: 'Ramp',
     speedReversed: (speed: string) => `${speed} reversed`,
@@ -2069,6 +2351,8 @@ export const en = {
       HubUnavailable: 'Could not reach Hugging Face. Check the internet connection and try again.',
       OutsideClip: 'That point is not on the clip’s picture. Pick a point on the clip.',
       UnknownAsset: 'That file is not in this project any more.',
+      InUse: 'The video still uses it, so nothing was removed. Take it off the timeline first.',
+      OtherKind: 'That file is of another kind. Choose a video for a video, a sound for a sound.',
       Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
     },
   },

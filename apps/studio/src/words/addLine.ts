@@ -1,0 +1,24 @@
+// A new caption line: on the track chosen, else the first caption track that takes edits, else a new one.
+import { newId, type CaptionItem, type Op, type Sequence, type Track } from '@ovs/project'
+import { newTrackName, newTrackOps } from '../timeline/trackEdits'
+import { placeFor } from './lines'
+
+/** Why there is no line: the track is locked, or there is no room at the frame. */
+export type NoLine = { locked: string } | 'full'
+
+export function addLinePlan(seq: Sequence, track: string | null, frame: number, fps: number): { ops: Op[]; id: string; start: number } | NoLine {
+  const ops: Op[] = []
+  let to: Track | undefined = seq.tracks.find((t) => t.id === track) ?? seq.tracks.find((t) => t.kind === 'caption' && !t.locked)
+  if (!to) {
+    const id = newId('t')
+    const name = newTrackName(seq.tracks, 'caption')
+    ops.push(...newTrackOps(seq.id, seq.tracks, { kind: 'caption', name, id }))
+    to = { id, kind: 'caption', name, muted: false, items: [] }
+  }
+  if (to.locked) return { locked: to.id }
+  const place = placeFor(to, frame, fps)
+  if (!place) return 'full'
+  const item: Omit<CaptionItem, 'version'> = { id: newId('i'), type: 'caption', ...place, text: '', style: 'default' }
+  ops.push({ op: 'addItem', sequence: seq.id, track: to.id, item })
+  return { ops, id: item.id, start: place.start }
+}

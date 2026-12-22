@@ -191,7 +191,7 @@ fn ensure_package_json(dir: &Path) -> std::io::Result<()> {
     if p.is_file() {
         return Ok(());
     }
-    std::fs::write(p, "{\n  \"private\": true\n}\n")
+    ovs_disk::write_whole(&p, "{\n  \"private\": true\n}\n")
 }
 
 async fn npm_install(

@@ -2,9 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ClipItem, Color, Item, Op } from '@ovs/project'
-import { ColourMore, ColourTop } from '../src/colour/ColourSection'
+import { ColourCurves } from '../src/colour/Curves'
+import { ColourLut } from '../src/colour/LutSection'
+import { Scopes } from '../src/colour/Scopes'
+import { ColourWheels } from '../src/colour/Wheels'
 import { addPoint, clearPatch, gradeCopy, isPlain, movePoint, pasteOps, puckOf, replaceColour, storedCurve, STRAIGHT, valuesOf, wheelPatch } from '../src/colour/edit'
-import { useCopiedGrade } from '../src/colour/GradeBar'
+import { GradeBar, useCopiedGrade } from '../src/colour/GradeBar'
 import { endDraft, showBefore, useColourLive } from '../src/colour/live'
 import { forgetLuts } from '../src/colour/lut'
 import { chromaOf, drawScope, SCOPE_H, SCOPE_W, vectorPoint, type Pixels } from '../src/colour/scope'
@@ -22,6 +25,20 @@ if (!('PointerEvent' in globalThis)) {
   }
   ;(globalThis as { PointerEvent?: unknown }).PointerEvent = PointerEventShim
 }
+
+const ColourTop = () => (
+  <>
+    <Scopes />
+    <GradeBar />
+  </>
+)
+const ColourMore = () => (
+  <>
+    <ColourWheels />
+    <ColourCurves />
+    <ColourLut />
+  </>
+)
 
 let applied: Op[][] = []
 const realApply = useStudio.getState().applyLocal

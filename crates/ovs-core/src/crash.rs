@@ -77,7 +77,7 @@ fn report_file(home: &Path, id: &str) -> PathBuf {
 pub fn write_report(home: &Path, r: &CrashReport) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(crashes_dir(home))?;
     let file = report_file(home, &r.id);
-    std::fs::write(&file, serde_json::to_vec_pretty(r)?)?;
+    ovs_disk::write_whole(&file, serde_json::to_vec_pretty(r)?)?;
     let all = list_reports(home);
     for old in all.iter().skip(MAX_REPORTS) {
         let _ = std::fs::remove_file(report_file(home, &old.id));
@@ -121,7 +121,7 @@ pub fn mark_seen(home: &Path, id: &str) -> bool {
     r.seen = true;
     serde_json::to_vec_pretty(&r)
         .ok()
-        .is_some_and(|b| std::fs::write(&file, b).is_ok())
+        .is_some_and(|b| ovs_disk::write_whole(&file, b).is_ok())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -248,6 +248,7 @@ pub fn begin_session(home: &Path) -> std::io::Result<Session> {
         .truncate(true)
         .open(&starting)?;
     file.lock()?;
+    // Not flushed: it only says this core runs; whatever is left of it means the core died.
     if let Err(e) = std::fs::rename(&starting, &path) {
         let _ = file.unlock();
         drop(file);

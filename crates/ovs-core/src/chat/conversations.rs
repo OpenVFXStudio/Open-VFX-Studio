@@ -103,15 +103,6 @@ pub fn title_of(entries: &[ChatEntry]) -> String {
     cut
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 fn modified_iso(path: &Path) -> String {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -147,7 +138,7 @@ fn meta_of(id: &str, kept: &Kept, at: String) -> ConversationMeta {
 
 fn write_index(home: &Path, scope: &Scope, idx: &Index) -> std::io::Result<()> {
     let text = serde_json::to_string(idx).map_err(std::io::Error::other)?;
-    write_atomic(&folder(home, scope).join(INDEX), &text)
+    ovs_disk::write_whole(&folder(home, scope).join(INDEX), &text)
 }
 
 /// The old layout: one `<home>/chats/<project id>.json` per project. Copied into the folder as its first conversation;
@@ -180,7 +171,7 @@ fn migrate(home: &Path, scope: &Scope) {
         Ok(t) => t,
         Err(_) => return,
     };
-    if write_atomic(&file(home, scope, &id), &text).is_err() {
+    if ovs_disk::write_whole(&file(home, scope, &id), &text).is_err() {
         return;
     }
     idx.conversations.retain(|c| c.id != id);
@@ -269,7 +260,7 @@ pub fn save(
         return Ok(None);
     }
     let text = serde_json::to_string(kept).map_err(std::io::Error::other)?;
-    write_atomic(&file(home, scope, id), &text)?;
+    ovs_disk::write_whole(&file(home, scope, id), &text)?;
     let mut idx = read_index(home, scope);
     let now = ovs_project::history::now_iso();
     match idx.conversations.iter_mut().find(|c| c.id == id) {

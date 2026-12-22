@@ -2,6 +2,7 @@
 // its page effects get (stage 3).
 // Pure. The Rust `values_at` (ovs-render compose/values.rs) repeats this operation for operation and both are
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
+import { cutScale, rampOpacity } from './cuts.js'
 import { gradeAt, type GradeValues } from './grade.js'
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
@@ -66,7 +67,7 @@ function layerKeyTime(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed'>, frame: 
 
 /** The layer's values at timeline `frame` (may be fractional, for audio): keys are read at `keyFrom + (frame - start)`,
  *  or for a layer with speed at the key time its map gives there (`keyTime(speed, frame - start)`). */
-export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'transform' | 'color' | 'volumeDb' | 'effects'>, frame: number): FrameValues {
+export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'transform' | 'color' | 'volumeDb' | 'effects' | 'cut' | 'ramps'>, frame: number): FrameValues {
   const k = layerKeyTime(layer, frame)
   const t = layer.transform
   const c = layer.color
@@ -102,6 +103,16 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' |
     if (ch.y && ch.y.length > 0) out.y = out.y + valueAt({ keys: ch.y }, k)
     if (ch.scale && ch.scale.length > 0) out.scale = out.scale * valueAt({ keys: ch.scale }, k)
     if (e.effect === 'flash' && ch.wash && ch.wash.length > 0) out.washes.push({ color: e.settings.color ?? '#ffffff', amount: valueAt({ keys: ch.wash }, k) })
+  }
+  // A fade, and a zoom transition about the middle of the frame (scaling itself goes about the anchor).
+  if (layer.ramps) out.opacity = out.opacity * rampOpacity(layer.ramps, frame)
+  if (layer.cut) {
+    const k = cutScale(layer.cut, frame)
+    if (k !== 1) {
+      out.x = out.x * k + out.anchorX * (k - 1)
+      out.y = out.y * k + out.anchorY * (k - 1)
+      out.scale = out.scale * k
+    }
   }
   return out
 }

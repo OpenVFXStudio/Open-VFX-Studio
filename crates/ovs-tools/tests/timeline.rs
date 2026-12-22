@@ -10,7 +10,7 @@ type Hook = Box<dyn FnOnce(&mut State) + Send>;
 type Sent = (String, Option<Value>);
 
 #[derive(Clone)]
-struct World {
+pub(crate) struct World {
     state: Arc<Mutex<State>>,
     /// The ops of each edit an agent made.
     edits: Arc<Mutex<Vec<Value>>>,
@@ -26,7 +26,7 @@ fn user(state: &mut State, ops: Value) {
 }
 
 impl World {
-    fn new(tracks: Value) -> World {
+    pub(crate) fn new(tracks: Value) -> World {
         let asset = |id: &str, kind: &str, sound: bool| {
             json!({"id": id, "path": format!("media/{id}.mp4"), "kind": kind, "durationFrames": 3000, "srcFps": 30,
                 "width": 1920, "height": 1080, "hasAudio": sound, "vfr": false, "proxy": null, "meta": {}})
@@ -50,7 +50,7 @@ impl World {
         }
     }
 
-    fn user(&self, ops: Value) {
+    pub(crate) fn user(&self, ops: Value) {
         user(&mut self.state.lock().unwrap(), ops);
     }
 
@@ -58,8 +58,12 @@ impl World {
         self.edits.lock().unwrap().clone()
     }
 
-    fn seq(&self) -> Value {
+    pub(crate) fn seq(&self) -> Value {
         serde_json::to_value(&self.state.lock().unwrap().sequences["s1"]).unwrap()
+    }
+
+    pub(crate) fn settings(&self) -> Value {
+        json!(self.state.lock().unwrap().project.settings)
     }
 
     /// `track: item@start+len …` of every track, in the file's order.
@@ -109,6 +113,17 @@ impl Core for World {
                 let tracks = st.sequences["s1"].tracks.iter();
                 let item = tracks.flat_map(|t| &t.items).find(|i| i.id() == id);
                 item.map(|i| json!({"item": i})).ok_or_else(not_found)
+            }
+            ("GET", "/api/audio/beats") => Ok(if path.ends_with("item=s") {
+                json!({"bpm": 120, "frames": [15, 30]})
+            } else {
+                json!({"bpm": 0, "frames": []})
+            }),
+            ("POST", "/api/audio/mix") => {
+                Ok(json!({"state": "making", "job": "j1", "target": -14}))
+            }
+            ("GET", "/api/audio/mix") => {
+                Ok(json!({"state": "ready", "lufs": -20.5, "truePeak": -3, "target": -14}))
             }
             ("POST", "/api/audio/loudness") => {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
@@ -160,7 +175,7 @@ impl Core for World {
     fn set_control_owner(&self, _: Option<String>) {}
 }
 
-fn clip(id: &str, start: i64, end: i64, more: Value) -> Value {
+pub(crate) fn clip(id: &str, start: i64, end: i64, more: Value) -> Value {
     let mut c = json!({"id": id, "type": "clip", "version": 1, "asset": "v", "start": start, "in": 0, "out": end - start,
         "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}});
     for (k, v) in more.as_object().unwrap() {
@@ -174,7 +189,7 @@ fn cap(id: &str, start: i64, end: i64) -> Value {
         "style": "default"})
 }
 
-fn track(id: &str, kind: &str, name: &str, items: Value, more: Value) -> Value {
+pub(crate) fn track(id: &str, kind: &str, name: &str, items: Value, more: Value) -> Value {
     let mut t = json!({"id": id, "kind": kind, "name": name, "muted": false, "items": items});
     for (k, v) in more.as_object().unwrap() {
         t[k] = v.clone();
@@ -184,7 +199,7 @@ fn track(id: &str, kind: &str, name: &str, items: Value, more: Value) -> Value {
 
 /// 30 fps. Picture (V1): a 0-30, b 30-60, c 60-90, b's sound s on Voice (A1); Titles (V2): t 60-75; Music (A2), locked:
 /// x 0-120; Captions (C1): k 60-90.
-fn cut() -> World {
+pub(crate) fn cut() -> World {
     let none = || json!({});
     World::new(json!([
         track(
@@ -244,14 +259,14 @@ fn text_of(r: &CallToolResult) -> String {
         .join("\n")
 }
 
-async fn ok(s: &ToolSession, w: &World, tool: &str, a: Value) -> Value {
+pub(crate) async fn ok(s: &ToolSession, w: &World, tool: &str, a: Value) -> Value {
     let r = s.call(w, tool, args(a)).await;
     let text = text_of(&r);
     assert_ne!(r.is_error, Some(true), "{tool}: {text}");
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{tool}: {e}: {text}"))
 }
 
-async fn refused(s: &ToolSession, w: &World, tool: &str, a: Value) -> String {
+pub(crate) async fn refused(s: &ToolSession, w: &World, tool: &str, a: Value) -> String {
     let before = w.edits().len();
     let r = s.call(w, tool, args(a)).await;
     assert_eq!(r.is_error, Some(true), "{tool}: {}", text_of(&r));
@@ -259,7 +274,7 @@ async fn refused(s: &ToolSession, w: &World, tool: &str, a: Value) -> String {
     text_of(&r)
 }
 
-fn agent() -> ToolSession {
+pub(crate) fn agent() -> ToolSession {
     ToolSession::new("external")
 }
 
@@ -804,6 +819,175 @@ async fn ripple_delete_says_what_is_in_the_way_and_how_much_stays_open() {
     assert_eq!(
         w.picture(),
         ["V1: a@0+30 c@75+30", "Titles: t@0+75 u@75+10"]
+    );
+}
+
+#[tokio::test]
+async fn a_ripple_names_all_that_holds_it_up_and_what_belongs_to_the_cut_apart() {
+    let none = || json!({});
+    let sound = |id: &str, start: i64, end: i64, more: Value| {
+        let mut c = clip(id, start, end, more);
+        c["asset"] = json!("snd");
+        c
+    };
+    let w = World::new(json!([
+        track(
+            "t1",
+            "video",
+            "V1",
+            json!([
+                clip("a", 0, 30, none()),
+                clip("b", 30, 90, json!({"link": "l1"})),
+                clip("c", 90, 120, none())
+            ]),
+            none()
+        ),
+        track(
+            "t2",
+            "audio",
+            "Voice",
+            json!([
+                sound("s", 30, 90, json!({"link": "l1"})),
+                sound("n", 90, 120, none())
+            ]),
+            none()
+        ),
+        track(
+            "t3",
+            "audio",
+            "Rain",
+            json!([sound("r", 0, 75, none()), sound("q", 90, 100, none())]),
+            none()
+        ),
+        track(
+            "t4",
+            "audio",
+            "Music",
+            json!([sound("m", 0, 60, none()), sound("o", 90, 100, none())]),
+            none()
+        ),
+    ]));
+    let r = ok(
+        &agent(),
+        &w,
+        "ripple_delete",
+        json!({"items": ["b"], "linked": false}),
+    )
+    .await;
+    assert_eq!(r["closedSec"], 0.0);
+    has(
+        &r["stopped"],
+        &[
+            "2 s of a gap stayed open",
+            "r on Rain (A2) runs on until 2.5 s, m on Music (A3) runs on until 2 s, s on Voice (A1) runs on until 3 s",
+            "Linked to what you cut, so cut the same out of it: s on Voice (A1)",
+            "ripple: false (Rain (A2), Music (A3))",
+        ],
+    );
+}
+
+/// The sound of b begins before its picture (a J cut): both stay together, and the black that is left is told.
+#[tokio::test]
+async fn a_ripple_keeps_a_j_cut_together_and_says_what_stays_open() {
+    let world = || {
+        World::new(json!([
+            track(
+                "t1",
+                "video",
+                "V1",
+                json!([
+                    clip("a", 0, 60, json!({"link": "la"})),
+                    clip("b", 60, 120, json!({"link": "lb"}))
+                ]),
+                json!({})
+            ),
+            track(
+                "t2",
+                "audio",
+                "Voice",
+                json!([
+                    clip("as", 0, 45, json!({"link": "la"})),
+                    clip("bs", 45, 120, json!({"link": "lb"}))
+                ]),
+                json!({})
+            ),
+        ]))
+    };
+    let w = world();
+    let r = ok(&agent(), &w, "ripple_delete", json!({"items": ["a"]})).await;
+    assert_eq!(w.picture(), ["V1: b@15+60", "Voice: bs@0+75"]);
+    has(
+        &r["stopped"],
+        &[
+            "0.5 s of a gap stayed open: bs on Voice (A1), which moves with what follows, is at the start of the video already",
+            "then close_gap",
+        ],
+    );
+    let w = world();
+    let a = json!({"atSec": 2, "durationSec": 1});
+    let r = ok(&agent(), &w, "insert_gap", a).await;
+    assert_eq!(
+        w.picture(),
+        ["V1: a@0+60 b@90+60", "Voice: as@0+45 bs@75+75"]
+    );
+    assert!(r.get("stopped").is_none(), "{r}");
+}
+
+#[tokio::test]
+async fn a_ripple_cuts_captions_and_says_which() {
+    let none = || json!({});
+    let world = || {
+        World::new(json!([
+            track(
+                "t1",
+                "video",
+                "V1",
+                json!([clip("a", 0, 30, none()), clip("c", 90, 120, none())]),
+                none()
+            ),
+            track(
+                "t2",
+                "video",
+                "V2",
+                json!([clip("b", 30, 90, none())]),
+                none()
+            ),
+            track(
+                "t3",
+                "caption",
+                "Captions",
+                json!([
+                    cap("j", 10, 45),
+                    cap("k", 45, 70),
+                    cap("l", 70, 100),
+                    cap("m", 100, 110)
+                ]),
+                none()
+            ),
+        ]))
+    };
+    let w = world();
+    let r = ok(&agent(), &w, "ripple_delete", json!({"items": ["b"]})).await;
+    assert_eq!(r["deleted"], json!(["b"]));
+    assert_eq!(
+        r["captions"],
+        json!({"shortened": ["l", "j"], "removed": ["k"]})
+    );
+    assert!(r.get("stopped").is_none(), "{r}");
+    assert_eq!(w.picture()[2], "Captions: j@10+20 l@30+10 m@40+10");
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+    let w = world();
+    ok(&agent(), &w, "delete_item", json!({"item": "b"})).await;
+    let r = ok(
+        &agent(),
+        &w,
+        "close_gap",
+        json!({"track": "V1", "atSec": 2}),
+    )
+    .await;
+    assert_eq!(
+        r["captions"],
+        json!({"shortened": ["l", "j"], "removed": ["k"]})
     );
 }
 
@@ -1354,4 +1538,65 @@ async fn markers_take_a_colour_change_and_go() {
     assert_eq!(get(&id), None);
     let t = refused(&s, &w, "delete_marker", json!({"marker": id})).await;
     assert!(t.starts_with("NotFound"), "{t}");
+}
+
+// Cutting by the words -------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn cut_range_takes_time_out_of_every_track_that_follows_cuts() {
+    let (w, s) = (cut(), agent());
+    let ranges = json!([{"startSec": 0.5, "endSec": 1.5}]);
+    let r = ok(&s, &w, "cut_range", json!({"ranges": ranges})).await;
+    assert_eq!(r["shorter"], json!(["a", "b", "s"]));
+    assert_eq!((&r["deleted"], &r["created"]), (&json!([]), &json!([])));
+    assert_eq!(r["closedSec"], 1.0);
+    assert!(r.get("stopped").is_none(), "{r}");
+    has(&r["note"], &["Music (A2)", "locked"]);
+    assert_eq!(
+        w.picture(),
+        [
+            "Picture: a@0+15 b@15+15 c@30+30",
+            "Voice: s@15+15",
+            "Captions: k@30+30",
+            "Titles: t@30+15",
+            "Music: x@0+50 y@50+70"
+        ]
+    );
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+}
+
+#[tokio::test]
+async fn cut_range_on_named_tracks_leaves_the_others_and_says_so() {
+    let (w, s) = (cut(), agent());
+    let ranges = json!([{"startSec": 0.2, "endSec": 0.4}, {"startSec": 2, "endSec": 3}]);
+    let a = json!({"ranges": ranges, "tracks": ["Picture", "A1"]});
+    let r = ok(&s, &w, "cut_range", a).await;
+    assert_eq!(r["deleted"], json!(["c"]));
+    assert_eq!(r["created"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_eq!(r["closedSec"], 1.2);
+    has(
+        &r["note"],
+        &["still running there", "Titles (V2)", "Captions (C1)"],
+    );
+    let p = w.picture();
+    assert!(p[0].starts_with("Picture: a@0+6 "), "{p:?}");
+    assert_eq!(p[1], "Voice: s@24+30");
+    assert_eq!(p[2], "Captions: k@60+30");
+}
+
+#[tokio::test]
+async fn cut_range_says_why_it_cut_nothing() {
+    let (w, s) = (cut(), agent());
+    let none = json!({"ranges": [{"startSec": 1, "endSec": 1}]});
+    assert!(refused(&s, &w, "cut_range", none).await.contains("endSec"));
+    let locked = json!({"ranges": [{"startSec": 0, "endSec": 1}], "tracks": ["Music"]});
+    let said = refused(&s, &w, "cut_range", locked).await;
+    assert!(said.contains("Music (A2) is locked"), "{said}");
+    let misspelt = json!({"ranges": [{"startSec": 0, "endSec": 1, "end": 2}]});
+    assert!(
+        refused(&s, &w, "cut_range", misspelt)
+            .await
+            .contains("'end'")
+    );
+    assert_eq!(w.edits().len(), 0);
 }

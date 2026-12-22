@@ -3,7 +3,8 @@
 //!
 //! - **Declared models** must be installed (409 `ModelNotInstalled`). A family runs in the engine with the pick a
 //!   run gets; any other is a one-shot model (a detector, a runner model), which the engine asks the core for: the
-//!   core runs it inline in the same job, in its own process, offline ([`one_shot`]); no new lane slot is taken.
+//!   core runs it inline in the same job, in its own process, offline ([`one_shot`]); no new lane slot is taken. One
+//!   whose recipe says `keepLoaded` keeps its process for the run's next calls ([`super::kept`]).
 //! - **Declared add-ons** must be installed (409 `AddonMissing`) and fit a declared family model (400
 //!   `AddonDoesNotFit`); the engine gets each one's record and the kit adds how the code uses it.
 //! - **Inputs**: `{"asset": id}` anywhere becomes that asset's absolute path; an id that is not an asset of this
@@ -33,6 +34,7 @@ use crate::models::recipe_card::{
     AgainMode, Approximate, CARD_VERSION, CardEngine, CardFrom, CardPipeline, PipelineAddon,
     PipelineStep, RecipeCard, addon_sha, variants_of,
 };
+use crate::pipelines::kept::Keeper;
 use crate::service::ProjectService;
 
 /// The longest code a pipeline may have, in bytes (UTF-8).
@@ -621,12 +623,21 @@ async fn run_in(
     .await
 }
 
-/// The callback: each ask runs a one-shot model in this job.
+/// The callback: each ask runs a one-shot model in this job, or ends the one kept loaded.
 fn asker(m: Arc<Models>, ctx: JobCtx, declared: Vec<Recipe>, out: PathBuf) -> AnswerAsk {
     let declared = Arc::new(declared);
+    let keeper = Arc::new(tokio::sync::Mutex::new(Keeper::default()));
     Box::new(move |ask| {
         let (m, ctx, declared, out) = (m.clone(), ctx.clone(), declared.clone(), out.clone());
-        Box::pin(async move { one_shot(&m, &ctx, &declared, &out, ask).await })
+        let keeper = keeper.clone();
+        Box::pin(async move {
+            let mut keeper = keeper.lock().await;
+            if ask.get("release") == Some(&Value::Bool(true)) {
+                keeper.end(&ctx).await;
+                return Ok(json!({}));
+            }
+            one_shot(&m, &ctx, &declared, &out, &mut keeper, ask).await
+        })
     })
 }
 
@@ -640,6 +651,7 @@ async fn one_shot(
     ctx: &JobCtx,
     declared: &[Recipe],
     out: &Path,
+    keeper: &mut Keeper,
     ask: Map<String, Value>,
 ) -> Result<Value, JobError> {
     let model = ask.get("model").and_then(Value::as_str).unwrap_or_default();
@@ -691,7 +703,14 @@ async fn one_shot(
             .map(|f| (f.repo.clone(), json!(f.revision)))
             .collect(),
     );
-    let spec = engine_spec_with(m, &python_for(m, r), "generate").env("HF_HUB_OFFLINE", "1");
+    let python = python_for(m, r);
+    if r.kept_loaded() {
+        let spec = engine_spec_with(m, &python, "keep").env("HF_HUB_OFFLINE", "1");
+        return keeper.run(m, ctx, r, spec, &job, &dest).await;
+    }
+    // This model needs the GPU: another one kept loaded goes first.
+    keeper.end(ctx).await;
+    let spec = engine_spec_with(m, &python, "generate").env("HF_HUB_OFFLINE", "1");
     // The bar stays where the pipeline is: the engine reports the run's progress, the model only its own.
     let at = ctx.progress_now();
     run_step(m, ctx, spec, Some(job.to_string()), (at, at))

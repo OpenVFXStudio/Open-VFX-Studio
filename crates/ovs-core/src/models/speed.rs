@@ -1,6 +1,6 @@
 //! How fast each model ran last on this PC: seconds per denoiser step and the size it made, from the engine's timing of
 //! a real generation (trials run at a tiny size and are never recorded). Kept in `<models>/speed.json` and shown with
-//! the model in `list_models` (spec 2026-12-19-model-speed-design.md in ovs-dev).
+//! the model in `inspect_model` (spec 2026-12-19-model-speed-design.md in ovs-dev).
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -83,18 +83,8 @@ pub fn record(
         },
     );
     if let Ok(text) = serde_json::to_string_pretty(&all) {
-        let _ = write_whole(&file(models), &text);
+        let _ = ovs_disk::write_whole(&file(models), text);
     }
-}
-
-/// Writes beside `path` and renames over it, so a crash mid-write leaves the old file, never half of a new one.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
 }
 
 /// `model`'s last recorded speed.

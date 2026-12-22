@@ -3,7 +3,9 @@ use std::collections::HashMap;
 
 use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
 use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
-use ovs_render::compose::presets::{LoudnessMeasured, PRESETS, loudness_args, preset};
+use ovs_render::compose::presets::{
+    LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
+};
 use ovs_render::compose::resolve::{Layer, LayerKind, LayerSource, Range};
 
 fn opts() -> GraphOptions {
@@ -24,6 +26,7 @@ fn opts() -> GraphOptions {
         speed_sounds: Default::default(),
         effect_files: Default::default(),
         untagged_hd: Default::default(),
+        ducking: Default::default(),
         lut_files: Default::default(),
     }
 }
@@ -45,6 +48,12 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         color: None,
         effects: vec![],
         pages: vec![],
+        mix: vec![],
+        cut: None,
+        hold: None,
+        ramps: vec![],
+        tone: None,
+        ducks: vec![],
     }
 }
 
@@ -262,7 +271,9 @@ fn has_the_documented_presets() {
     assert_eq!((s.width, s.height), (1080, 1920));
     let p = preset("preview").unwrap();
     assert_eq!((p.width, p.height), (960, 540));
-    assert_eq!(PRESETS.len(), 3);
+    let i = preset("instagram").unwrap();
+    assert_eq!((i.width, i.height), (1080, 1350));
+    assert_eq!(PRESETS.len(), 4);
     assert!(
         y.video_args("h264_nvenc")
             .unwrap()
@@ -290,6 +301,10 @@ fn has_the_documented_presets() {
 #[test]
 fn builds_loudnorm() {
     assert_eq!(loudness_args(None), "loudnorm=I=-14:TP=-1:LRA=11");
+    assert_eq!(
+        loudness_args_at(-23.5, None),
+        "loudnorm=I=-23.5:TP=-1:LRA=11"
+    );
     let m = LoudnessMeasured {
         i: -20.0,
         tp: -3.0,
@@ -530,6 +545,50 @@ fn a_blur_region_is_clipped_to_the_frame_and_one_wholly_outside_does_nothing() {
     );
 }
 
+// --- adjustment clips (pro editor, stage 5) --------------------------------------------------------------------
+
+fn adjustment(color: serde_json::Value) -> Layer {
+    let mut l = layer(
+        LayerKind::Adjustment,
+        LayerSource::Beneath { beneath: true },
+    );
+    (l.start, l.end, l.z) = (15, 45, 1);
+    l.key_from = Some(0);
+    l.color = serde_json::from_value(color).unwrap();
+    l
+}
+
+#[test]
+fn an_adjustment_puts_the_picture_so_far_through_its_colour_and_back() {
+    let base = layer(LayerKind::Video, vsrc("a.mp4", None));
+    let a = adjustment(serde_json::json!({"exposure": 1.0}));
+    let mut b = blur(0.0, 0.0, 50.0, 50.0, BlurKind::Blur, 10.0);
+    b.z = 2;
+    let g = build_graph(&[base, a, b], &opts()).unwrap();
+    let f = &g.filter;
+    // The picture so far goes on by itself and, changed, over itself in the clip's frames only.
+    assert!(f.contains("[v1]split[v2][b1000001];"), "{f}");
+    assert!(f.contains("[b1000001]format=rgba,"), "{f}");
+    assert!(f.contains("[v2][l1000001]overlay="), "{f}");
+    assert!(f.contains("enable='between(n,15,44)'[v3]"), "{f}");
+    assert!(!f.contains("drawbox"), "{f}");
+    // What lies above it takes the adjusted picture.
+    assert!(f.contains("[v3]split[bm3][bs3];"), "{f}");
+    assert_eq!(g.inputs.len(), 1);
+}
+
+#[test]
+fn an_adjustment_that_changes_nothing_or_is_in_a_sound_graph_adds_nothing() {
+    let base = || layer(LayerKind::Video, vsrc("a.mp4", None));
+    let alone = build_graph(&[base()], &opts()).unwrap().filter;
+    let none = adjustment(serde_json::json!({"exposure": 0.0}));
+    assert_eq!(build_graph(&[base(), none], &opts()).unwrap().filter, alone);
+    let mut o = opts();
+    o.only = Some(Only::Audio);
+    let a = adjustment(serde_json::json!({"exposure": 1.0}));
+    assert!(!build_graph(&[a], &o).unwrap().filter.contains("split"));
+}
+
 #[test]
 fn an_audio_only_graph_skips_blur_layers() {
     let b = blur(0.0, 0.0, 100.0, 100.0, BlurKind::Blur, 10.0);
@@ -571,6 +630,7 @@ fn flash(amount: f64) -> PresetEffect {
                 f: 0,
                 v: amount,
                 ease: None,
+                ..Default::default()
             }]),
             ..Default::default()
         },
@@ -609,11 +669,13 @@ fn a_legacy_layer_builds_todays_text() {
                 f: 0,
                 v: 0.0,
                 ease: None,
+                ..Default::default()
             },
             Key {
                 f: 9,
                 v: 5.0,
                 ease: None,
+                ..Default::default()
             },
         ],
     };
@@ -944,11 +1006,13 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
                 f: 0,
                 v: -6.0,
                 ease: None,
+                ..Default::default()
             },
             Key {
                 f: 30,
                 v: 0.0,
                 ease: None,
+                ..Default::default()
             },
         ],
     };
@@ -961,6 +1025,7 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
             f: 0,
             v: 0.0,
             ease: None,
+            ..Default::default()
         }],
     });
     assert!(!chain::is_legacy(&l));
@@ -972,7 +1037,12 @@ use ovs_project::Ease;
 use ovs_render::compose::values::FrameValues;
 
 fn key(f: i64, v: f64, ease: Option<Ease>) -> Key {
-    Key { f, v, ease }
+    Key {
+        f,
+        v,
+        ease,
+        ..Default::default()
+    }
 }
 
 fn keys(k: Vec<Key>) -> Keyed {

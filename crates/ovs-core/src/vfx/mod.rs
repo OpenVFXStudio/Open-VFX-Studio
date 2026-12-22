@@ -644,6 +644,9 @@ pub(crate) async fn encode_mask(
     let name = if image { "mask.png" } else { "mask.mkv" };
     if image {
         std::fs::copy(frames_dir.join("00001.png"), out.join(name)).map_err(JobError::failed)?;
+        crate::import::on_disk(&out.join(name))
+            .await
+            .map_err(JobError::failed)?;
     } else {
         ffmpeg(
             &[

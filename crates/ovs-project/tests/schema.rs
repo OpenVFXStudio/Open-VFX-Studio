@@ -222,8 +222,8 @@ fn schema_constraints_match_zod() {
     assert!(parse_json::<Item>(bad("duration", json!(0))).is_err());
     assert!(parse_json::<Item>(bad("id", json!("a/b"))).is_err());
     assert!(parse_json::<Item>(bad("type", json!("banana"))).is_err());
-    // This OVS reads schema 1 and 2 (see schema_version), nothing else.
-    for (v, ok) in [(1, true), (2, true), (0, false), (3, false)] {
+    // This OVS reads schema 1, 2 and 3 (see schema_version), nothing else.
+    for (v, ok) in [(1, true), (2, true), (3, true), (0, false), (4, false)] {
         let mut p = ts_project();
         p["schema"] = json!(v);
         assert_eq!(parse_json::<Project>(p).is_ok(), ok, "schema {v}");
@@ -519,6 +519,22 @@ fn schema_version_is_2_only_once_a_stage_1_field_is_used() {
     ];
     for it in uses {
         assert_eq!(schema_version([&seq_with(it.clone())]), 2, "{it}");
+    }
+}
+
+#[test]
+fn what_is_new_of_the_pro_editor_makes_schema_3() {
+    for c in [
+        json!({"color": {"liftR": 0}}),
+        json!({"color": {"curve": [[0, 0], [1, 1]]}}),
+        json!({"color": {"lut": "luts/a.cube"}}),
+        json!({"fadeIn": 5}),
+        json!({"transition": {"to": "x", "kind": "dissolve", "length": 10}}),
+        json!({"sound": {"pan": 0.5}}),
+        json!({"beats": true}),
+    ] {
+        let it = clip_with(c.clone(), json!({}));
+        assert_eq!(schema_version([&seq_with(it)]), 3, "{c}");
     }
 }
 

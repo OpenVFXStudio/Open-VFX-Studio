@@ -128,6 +128,7 @@ pub fn export(home: &Path, id: &str, version: Option<u32>, dest: &Path) -> ApiRe
     // `create_new`: a file made there meanwhile is never written over either.
     let mut f = match std::fs::OpenOptions::new()
         .write(true)
+        // Flushed: below, before its name is told.
         .create_new(true)
         .open(dest)
     {

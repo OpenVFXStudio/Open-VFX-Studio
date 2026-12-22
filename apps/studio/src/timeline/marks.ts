@@ -3,6 +3,7 @@
 import { create } from 'zustand'
 import { newId, type Marker, type MarkerPatch, type Sequence } from '@ovs/project'
 import { agentBusy, useStudio, type TimelineRange } from '../store'
+import { whenLetGo } from './held'
 import { contentEnd, xOf, type View } from './hitTest'
 
 /** From where to where (pixels) something lies over the ruler. */
@@ -34,6 +35,15 @@ export function saveMarker(sequence: string, marker: Marker, to: { at?: number; 
   if (to.label !== undefined && to.label.trim() !== marker.label) patch.label = to.label.trim()
   if (to.color !== undefined && to.color !== (marker.color ?? null)) patch.color = to.color
   if (Object.keys(patch).length) void useStudio.getState().applyLocal([{ op: 'setMarker', sequence, marker: marker.id, patch }])
+}
+/** Puts a marker at `at` with a key: all that it does while it is held is one edit. */
+export function nudgeMarker(sequence: string, marker: string, at: number): void {
+  const s = useStudio.getState()
+  s.holdLocal(`marker ${marker}`, (all) => {
+    const was = all.get(sequence)?.markers.find((k) => k.id === marker)
+    return was && was.at !== at ? [{ op: 'setMarker', sequence, marker, patch: { at } }] : []
+  })
+  whenLetGo(() => void useStudio.getState().sendHeld())
 }
 export function removeMarker(sequence: string, marker: string): void {
   void useStudio.getState().applyLocal([{ op: 'removeMarker', sequence, marker }])

@@ -2,6 +2,7 @@
 // rows in sight are mounted; they take their places from the same rows as the canvas and scroll with it.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Op, Track } from '@ovs/project'
+import { switchDuck } from '../sound/ducking'
 import { useT, type Messages } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
@@ -12,7 +13,7 @@ import { CAPTIONS_GROUP, clampTrackHeight, groupId, nameIsTag, ROW_SIZES, soundO
 import { addTrackOps, freeGroupName, groupWithOps, moveTrackOps, setTracks, TRACK_COLORS } from './trackEdits'
 
 /** Line icons on a 24 px grid. */
-const ICON = {
+export const SWITCH_ICON = {
   eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   speaker: 'M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6',
   solo: 'M5 14v-2a7 7 0 0 1 14 0v2M4.5 14H8v5H4.5zM16 14h3.5v5H16z',
@@ -22,6 +23,7 @@ const ICON = {
   follow: 'M4 6v12M20 12H9M13 8l-4 4 4 4',
   fold: 'M9 6l6 6-6 6',
 } as const
+const ICON = SWITCH_ICON
 
 function Icon({ d, off }: { d: string; off?: boolean }) {
   return (
@@ -61,7 +63,7 @@ const EXTRA_PX = 80
 
 type Menu = { at: MenuAt; of: 'track' | 'color'; track: string } | { at: MenuAt; of: 'group'; group: string }
 
-const apply = (ops: Op[]): void => {
+export const apply = (ops: Op[]): void => {
   if (ops.length) void useStudio.getState().applyLocal(ops)
 }
 
@@ -132,6 +134,7 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
       { id: 'color', label: tl.color, disabled: held, run: () => setMenu((was) => was ?? { at: menuFrom.current!, of: 'color', track: t.id }) },
       ...(t.kind === 'video' ? [op('solo', t.solo ? tl.soloOff : tl.soloOn, () => setTracks(seq, [t.id], { solo: !t.solo }))] : []),
       op('follow', tl.followCuts, () => setTracks(seq, [t.id], { ripple: t.ripple === false }), { checked: t.ripple !== false, toggles: true }),
+      ...(t.kind !== 'caption' ? [op('duck', m.sound.duckOn, () => switchDuck(useStudio.getState(), { id: seq, tracks: [...tracks] }, t), { checked: !!t.duck, toggles: true })] : []),
       op('up', tl.moveUp, () => up, { separatorBefore: true, disabled: held || !up.length }),
       op('down', tl.moveDown, () => down, { disabled: held || !down.length }),
       ...(canGroup ? [op('group-up', tl.groupUp, group(-1), { disabled: held || !up.length }), op('group-down', tl.groupDown, group(1), { disabled: held || !down.length })] : []),
@@ -371,7 +374,7 @@ const TrackHeader = memo(function TrackHeader(
   )
 })
 
-function Switch({ icon, on, struck, className, label, disabled, onClick }: { icon: string; on: boolean; struck?: boolean; className: string; label: string; disabled: boolean; onClick(): void }) {
+export function Switch({ icon, on, struck, className, label, disabled, onClick }: { icon: string; on: boolean; struck?: boolean; className: string; label: string; disabled: boolean; onClick(): void }) {
   return (
     <button type="button" className={`track-switch ${className}`} aria-label={label} title={label} aria-pressed={on} disabled={disabled} onClick={onClick} onDoubleClick={(e) => e.stopPropagation()}>
       <Icon d={icon} {...(struck ? { off: true } : {})} />
@@ -432,9 +435,11 @@ function HeightEdge({ row, own, title, onDrag, onDone }: { row: TrackRow; own: b
   )
 }
 
-/** A name being changed in its place: Enter or leaving it keeps the new one, Escape gives it up. */
+/** A name being changed in its place: Enter or leaving it keeps the new one, Escape gives it up. One left as it was is no
+ *  new one: an agent may have renamed it meanwhile. */
 function NameField({ value, label, onDone }: { value: string; label: string; onDone(name: string | null): void }) {
   const ref = useRef<HTMLInputElement>(null)
+  const was = useRef(value)
   const done = useRef(false)
   useEffect(() => {
     ref.current?.focus({ preventScroll: true })
@@ -444,7 +449,7 @@ function NameField({ value, label, onDone }: { value: string; label: string; onD
     if (done.current) return
     done.current = true
     const header = ref.current?.closest<HTMLElement>('.track-header')
-    onDone(name)
+    onDone(name === was.current ? null : name)
     if (back) header?.focus({ preventScroll: true })
   }
   return (

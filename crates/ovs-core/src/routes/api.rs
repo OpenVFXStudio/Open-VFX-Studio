@@ -43,6 +43,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/jobs", get(jobs_list))
         .route("/api/jobs/{id}", get(jobs_get))
         .route("/api/jobs/{id}/cancel", post(jobs_cancel))
+        .route("/api/jobs/{id}/move", post(jobs_move))
         .route("/api/render", post(render))
         .route("/api/render/licences", get(render_licences))
 }
@@ -405,7 +406,7 @@ async fn scenes(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(ApiError::invalid("scene path must be inside scenes/"));
     }
     let to = abs.clone();
-    tokio::task::spawn_blocking(move || super::write_whole(&to, source.as_bytes()))
+    tokio::task::spawn_blocking(move || ovs_disk::write_whole(&to, source))
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?
         .map_err(|e| ApiError::internal(e.to_string()))?;
@@ -443,7 +444,22 @@ async fn jobs_cancel(State(app): State<AppState>, UrlPath(id): UrlPath<String>) 
         return Err(job_404(&id));
     }
     app.svc.jobs().cancel(&id);
+    let (svc, i) = (app.svc.clone(), id.clone());
+    let _ = tokio::task::spawn_blocking(move || svc.cancelled(&i)).await;
     Ok(Json(json!(app.svc.jobs().get(&id))))
+}
+
+/// `{to}`: a queued export goes to that place (0: next) among the exports waiting. 409 `NotQueued` for one that runs
+/// or has ended, and for other jobs.
+async fn jobs_move(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Body(b): Body) -> J {
+    let to = Fields::of(&b)?.opt_num("to", Some(0))?.ok_or_else(|| {
+        ApiError::invalid("to: the place among the exports waiting, 0 for the next")
+    })?;
+    let svc = app.svc.clone();
+    let job = tokio::task::spawn_blocking(move || svc.move_render(&id, to as usize))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(json!(job)))
 }
 
 async fn render(State(app): State<AppState>, Body(b): Body) -> J {
@@ -482,6 +498,7 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         }
     };
     let name_part = f.opt_bool("namePart")?.unwrap_or(false);
+    let (format, alpha) = export_format(&f)?;
     let seq = main_sequence(&app, seq)?;
     Ok(Json(json!(app.svc.render(
         &seq,
@@ -492,8 +509,28 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
             quality,
             range,
             name_part,
+            format,
+            alpha,
         }
     )?)))
+}
+
+/// `format` (default `h264`) and `alpha` of a render.
+fn export_format(f: &Fields) -> ApiResult<(ovs_render::Format, bool)> {
+    let format = match f.opt_str("format")? {
+        None => ovs_render::Format::default(),
+        Some(s) => ovs_render::Format::parse(&s).ok_or_else(|| {
+            let ids = ovs_render::Format::ALL.map(|f| f.id());
+            ApiError::invalid(format!("format: one of {}", ids.join(", ")))
+        })?,
+    };
+    let alpha = f.opt_bool("alpha")?.unwrap_or(false);
+    if alpha && !format.takes_alpha() {
+        return Err(ApiError::invalid(
+            "alpha: only a prores or gif file can have a transparent background",
+        ));
+    }
+    Ok((format, alpha))
 }
 
 static CONN_SEQ: AtomicU64 = AtomicU64::new(1);

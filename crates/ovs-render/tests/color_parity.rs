@@ -19,15 +19,15 @@ use std::process::Command;
 use std::sync::Arc;
 
 /// The chart's size, and its two halves: `testsrc2` on the left, grey and colour ramps on the right.
-const W: usize = 256;
-const H: usize = 256;
-const HALF: usize = W / 2;
+pub(crate) const W: usize = 256;
+pub(crate) const H: usize = 256;
+pub(crate) const HALF: usize = W / 2;
 
 /// Pass marks per channel, in 8-bit levels: the mean absolute difference and its 99th percentile.
-const MEAN_MAX: f64 = 2.5;
-const P99_MAX: u8 = 8;
+pub(crate) const MEAN_MAX: f64 = 2.5;
+pub(crate) const P99_MAX: u8 = 8;
 
-fn repo_root() -> PathBuf {
+pub(crate) fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -35,7 +35,7 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn prerequisites() {
+pub(crate) fn prerequisites() {
     let runtime = repo_root().join("packages/scene/dist/scene-runtime.js");
     assert!(
         runtime.is_file(),
@@ -63,9 +63,9 @@ fn prerequisites() {
 }
 
 /// A value set: a name for the output and the values one frame of a clip carries.
-struct Set {
-    name: &'static str,
-    v: FrameValues,
+pub(crate) struct Set {
+    pub(crate) name: &'static str,
+    pub(crate) v: FrameValues,
 }
 
 fn set(name: &'static str, f: impl FnOnce(&mut FrameValues)) -> Set {
@@ -86,7 +86,7 @@ fn graded(name: &'static str, f: impl FnOnce(&mut GradeValues)) -> Set {
 const LUT: &str = "luts/차가운 필름.cube";
 
 /// A LUT of 17 points a side that mixes the channels and bends them: nothing a wheel or curve could do.
-fn lut() -> Cube {
+pub(crate) fn lut() -> Cube {
     let n = 17;
     let mut text = format!("TITLE \"test\"\nLUT_3D_SIZE {n}\n");
     for b in 0..n {
@@ -106,7 +106,7 @@ fn lut() -> Cube {
 }
 
 /// Every control alone at its ends, two mixes, a red flash, and nothing (what capture alone costs).
-fn sets() -> Vec<Set> {
+pub(crate) fn sets() -> Vec<Set> {
     vec![
         set("identity", |_| {}),
         set("exposure -3", |v| v.exposure = -3.0),
@@ -230,13 +230,13 @@ fn ramps() -> Vec<u8> {
     px
 }
 
-fn ffmpeg() -> Command {
+pub(crate) fn ffmpeg() -> Command {
     let mut c = Command::new(ovs_media::ffmpeg_path().unwrap());
     c.args(["-hide_banner", "-v", "error", "-y"]);
     c
 }
 
-fn run(mut c: Command) -> Vec<u8> {
+pub(crate) fn run(mut c: Command) -> Vec<u8> {
     let out = c.output().unwrap();
     assert!(
         out.status.success(),
@@ -247,7 +247,7 @@ fn run(mut c: Command) -> Vec<u8> {
 }
 
 /// The chart as PNG: a `testsrc2` frame beside the ramps.
-fn make_chart(dir: &Path) -> PathBuf {
+pub(crate) fn make_chart(dir: &Path) -> PathBuf {
     let raw = dir.join("ramps.rgb");
     std::fs::write(&raw, ramps()).unwrap();
     let png = dir.join("chart.png");
@@ -284,7 +284,7 @@ fn render_filters(v: &FrameValues, lut: &str) -> Vec<String> {
 }
 
 /// The chart through the render's filters (in RGBA, as the chain runs them), as raw rgb24.
-fn ffmpeg_graded(chart: &Path, v: &FrameValues, lut: &str) -> (Vec<u8>, String) {
+pub(crate) fn ffmpeg_graded(chart: &Path, v: &FrameValues, lut: &str) -> (Vec<u8>, String) {
     let mut chain = vec!["format=rgba".to_string()];
     chain.extend(render_filters(v, lut));
     chain.push("format=rgb24".into());
@@ -446,7 +446,7 @@ window.__ovs = {{
 }
 
 /// Per channel (R, G, B): the mean absolute difference and its 99th percentile.
-fn compare(a: &[u8], b: &[u8]) -> [(f64, u8); 3] {
+pub(crate) fn compare(a: &[u8], b: &[u8]) -> [(f64, u8); 3] {
     [0, 1, 2].map(|c| {
         let mut d: Vec<u8> = a
             .iter()
@@ -462,7 +462,7 @@ fn compare(a: &[u8], b: &[u8]) -> [(f64, u8); 3] {
     })
 }
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);

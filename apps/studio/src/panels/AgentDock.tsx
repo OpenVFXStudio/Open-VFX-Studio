@@ -12,29 +12,17 @@ import { newConversation } from '../conversations'
 import { ChatPanel } from './ChatPanel'
 import { ConversationList } from './ConversationList'
 import { Leave } from '../ui/Leave'
+import { ORB, useOrb } from '../workspace/orbRoom'
 
 /** Where the dock sits: its distance from the window's right and bottom edges. */
 export type DockPos = { right: number; bottom: number }
 const EDGE = 8
-const ORB = 56
 const GAP = 12
 const KEY = 'ovs.agentDock'
 const SIZE_KEY = 'ovs.agentWindow'
 const ORB_SIZE = { w: ORB, h: ORB }
 const MIN_W = 320
 const MIN_H = 360
-/** The side panel's column at the window's right edge (styles.css .grid: 380 px plus the 8 px around the panels). */
-const SIDE_COLUMN = 388
-/** The orb counts as over the end of the side panel's tab body while its top is this close to the window's bottom. */
-const LOW = 200
-
-/** How high the orb's top stands over the window's bottom when it sits over the end of the side panel, else 0: the
- *  tab body leaves that much room after its last row (styles.css --orb-top), so nothing ends under the orb. */
-export function orbTop(p: DockPos): number {
-  const top = p.bottom + ORB
-  return p.right < SIDE_COLUMN && top <= LOW ? top : 0
-}
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi))
 
 export type WinSize = { w: number; h: number }
@@ -90,19 +78,9 @@ export function AgentDock() {
   const size = () => (open ? { w: winSize.w, h: winSize.h + GAP + ORB } : ORB_SIZE)
   const resize = useRef<{ grip: Grip; x: number; y: number; from: WinSize; to?: WinSize } | null>(null)
   const shown = clampDock(pos, size(), view())
-  // Where the orb's top stands, for the side panel's scroll area (DESIGN.md §4: nothing ends under the orb).
-  const top = orbTop(shown)
-  useLayoutEffect(() => {
-    const root = document.documentElement
-    if (top) root.style.setProperty('--orb-top', `${top}px`)
-    else root.style.removeProperty('--orb-top')
-  }, [top])
-  useEffect(
-    () => () => {
-      document.documentElement.style.removeProperty('--orb-top')
-    },
-    [],
-  )
+  // Where the orb is, for the panels it floats over (workspace/orbRoom.ts: nothing ends under it).
+  useLayoutEffect(() => useOrb.setState({ at: { right: shown.right, bottom: shown.bottom } }), [shown.right, shown.bottom])
+  useEffect(() => () => useOrb.setState({ at: null }), [])
   const drag = useRef<{ x: number; y: number; from: DockPos; to?: DockPos; moved: boolean } | null>(null)
   // Smooth moves: while held, the dock glides toward the pointer by transform only (no re-render of the chat, no
   // re-layout); its place (right/bottom) changes once, on the drop, and the glide settles from there.

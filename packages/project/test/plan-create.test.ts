@@ -1,6 +1,6 @@
 // The plans that make or tie things: copy, paste, duplicate, reorder, detach sound, link.
 import { describe, expect, it } from 'vitest'
-import { copyItems, detachAudio, drift, duplicateItems, linkItems, moveItems, pasteItems, reorderItem, unlinkItems, withSpeed, type ClipItem, type Item } from '../src/index.js'
+import { copyItems, detachAudio, drift, duplicateItems, linkItems, moveItems, pasteItems, reorderItem, trackHeard, unlinkItems, withSpeed, type ClipItem, type Item } from '../src/index.js'
 import { applied, cap, clip, find, hasSound, idMaker, scene, sequence, track, view } from './plan-kit.js'
 
 const sped = (c: Item, speed: Parameters<typeof withSpeed>[1]): Item => withSpeed(c as ClipItem, speed, null)
@@ -91,6 +91,20 @@ describe('detachAudio', () => {
     const seq = sequence(track('V1', 'video', [clip('a', 0, 10)]), track('A1', 'audio', [], { locked: true }), track('A2', 'audio', [], { muted: true }))
     const after = applied(seq, detachAudio(seq, ['a'], hasSound, { newId: idMaker() }))
     expect(after.tracks.map((t) => `${t.id} ${t.name}`)).toEqual(['V1 V1', 'A1 A1', 'A2 A2', 't-3 A3'])
+  })
+  it('is heard as the picture was: with a solo on it goes on a track that is on solo as the picture is, or a new one', () => {
+    const solo = { solo: true }
+    const at = (v: object, a1: object, a2: object) => {
+      const seq = sequence(track('V1', 'video', [clip('a', 0, 10)], v), track('A1', 'audio', [], a1), track('A2', 'audio', [], a2))
+      const after = applied(seq, detachAudio(seq, ['a'], hasSound, { newId: idMaker() }))
+      const to = after.tracks.find((t) => t.items.some((i) => i.id === 'i-2'))!
+      expect(trackHeard(after.tracks, to)).toBe(trackHeard(seq.tracks, seq.tracks[0]!))
+      return to.name
+    }
+    expect(at(solo, {}, solo)).toBe('A2')
+    expect(at(solo, {}, {})).toBe('A3')
+    expect(at({}, solo, {})).toBe('A2')
+    expect(at({}, {}, {})).toBe('A1')
   })
   it('passes over what has no sound of its own to give', () => {
     const seq = sequence(track('V1', 'video', [clip('a', 0, 10, { asset: 'silent' }), clip('b', 10, 20, { audio: false }), scene('s', 20, 30)]), track('A1', 'audio', [clip('x', 0, 10)]))

@@ -15,9 +15,15 @@ conformance/
   keys/values.json a layer per frame -> layerValuesAt, layerPagePropsAt (keyframes stage 1, effect pages stage 3;
                                                          TS values.ts, Rust compose/values.rs)
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
+  keys/cuts.json   transitions, fades -> cutLook, rampOpacity, rampGain, sequenceCuts, heldFrames, layerValuesAt
+                                                         (TS cuts.ts, Rust cuts.rs)
   plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
+  sound/levels.json how loud each source is on each side at a frame -> layerLevels (mixer; TS levels.ts; the Rust side
+                                                         renders the project and measures it, ovs-render tests/sound.rs)
   effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;
                                                          TS packages/scene/src/effect-header.ts, Rust effect_page.rs)
+  adjust/filters.json an adjustment clip's SVG filter -> adjustFilter (written by apps/studio/test/adjust.test.ts;
+                                                         crates/ovs-render/tests/adjust_parity.rs draws it beside the render)
   effects/picture.json where a clip's picture lies in its effect frame -> pictureRect / picture_rect (ovs_picture;
                                                          TS effect-protocol.ts, Rust effects/pump.rs; ffmpeg checked)
 ```
@@ -207,7 +213,8 @@ per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for 
   "call": { "fn": "rippleDelete", "items": ["b"] },  // the planner and its arguments, see below
   "expect": {
     "state": { "project": {…}, "sequences": [ … ] }, // after the plan's ops, applied as one batch (human, no locks)
-    "stopped": null | { "why": "locked" | "noRoom" | "collision" | "drifted", "track": "V2" },
+    "stopped": null | { "why": "locked" | "noRoom" | "collision" | "drifted", "track": "V2",
+                        "held": { "tracks": ["V2", "A1"], "linked": [] } },  // a ripple that was held up only
     "created": ["i-1"]                               // detachAudio and duplicateItems only
   }
 }
@@ -229,7 +236,28 @@ as they are, but for a track the edit is made on. A clip on a `ripple: false` tr
 or is its Subject-on-top copy or original (over any number of such steps; the one that starts nearest counts, on a tie the
 first in the file), goes by the same frames when that place is free once all have gone; else it stays: `drifted`.
 
-`detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. New ids come from one counter per call,
+On the tracks that ripple, what belongs together (a `link`, a Subject-on-top copy and its original) goes or stays together, also
+where its items begin on different frames (a sound that starts before its picture: a J cut). In a group without an item the
+ripple is made on, the items on one track decide for the others, each for those that start nearest to it: a track the ripple is
+made on before others, then a video track, then the first of the group in the file. A sound that starts in the gap or before it
+with a picture that starts after it goes along, as far as what is before it on its track lets it; that room counts like any
+other. Where `insertGap` would put an item that goes, or stays, with its partner on one that does not, it goes by its own
+start: `drifted`. Of the ends of a gap (those of the deleted items), one that parts no such group and closes something is
+taken, of these the one that closes most, then the earliest. When fewer frames close than were deleted on a video track with
+items after them, that is a `collision` too, also without a `held`.
+
+When a gap closes, captions on the tracks that ripple never hold it up: the frames that close are cut out of them (both ends
+go where a marker there goes) by one `trimItem` of the end before the move, and one that is left with fewer than 6 frames is deleted. The items the
+ripple is made on are not cut. `held` lists, in the file's order, every other track with less room than was to close:
+`linked` where the item in the way shares a `link` with one the ripple is made on, or is its Subject-on-top copy or original,
+and `tracks` for the rest.
+
+`cut-cases.json` (`scripts/gen-cut-cases.ts`, from `packages/project/src/cut-range.ts`; replayed by `packages/project/test/cut-range.test.ts` and
+`crates/ovs-project/tests/conformance_cut.rs`) holds `cutRanges`: `ranges` in frames and maybe `tracks` in, the state and
+`stopped` out. The second halves of what is cut in two are `i-1`, `i-2`…, the last range first, each by track.
+
+`detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. The sound goes on a track that is on solo when the
+picture's is, and on one that is not when it is not; a new track gets `solo` too. New ids come from one counter per call,
 `<prefix>-<n>` from 1, with the prefixes `i` (item), `l` (link) and `t` (track), made in this order: `detachAudio`, for each
 clip in the sequence's order, link, item, then the track when it needs one; `duplicateItems` all items in the sequence's
 order, then the links in the order they are first met, then tracks; `moveItems` tracks only. Tracks are made for video,

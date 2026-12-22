@@ -2,6 +2,11 @@
 //! `packages/project/src/resolve.ts`.
 use std::sync::{Arc, OnceLock};
 
+use ovs_project::cuts::{
+    CutSide, Footage, LayerCut, Part, Ramp, footage, footage_frame, picture_parts, picture_ramps,
+    sequence_edges, sound_part,
+};
+use ovs_project::sound::{DuckRef, MixStep, Tone};
 use ovs_project::{
     AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
     PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
@@ -17,6 +22,8 @@ pub enum LayerKind {
     Caption,
     /// A blur item: blurs or pixelates a rectangle of what is beneath it.
     Blur,
+    /// An adjustment clip: its colour and effects on everything beneath it.
+    Adjustment,
 }
 
 /// Frames `[start, end)` on the root timeline.
@@ -57,6 +64,10 @@ pub enum LayerSource {
         effect: BlurKind,
         #[serde(serialize_with = "js_f64")]
         strength: f64,
+    },
+    /// An adjustment clip's picture: everything beneath it, whole (`true`).
+    Beneath {
+        beneath: bool,
     },
 }
 
@@ -107,6 +118,27 @@ pub struct Layer {
     /// A clip's page effects that are on, in order (video and image layers); absent when none are. Stage 3.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<PageEffect>,
+    /// The strips a sound passes on its way out, from its own track to the root sequence's master, those that change
+    /// it (sound layers only; absent when none does).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mix: Vec<MixStep>,
+    /// One side of a transition (video layers, [`ovs_project::cuts`]): drawn on its own frame-sized picture and mixed
+    /// with the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<LayerCut>,
+    /// The frames there are of the footage, on a layer that asks for others: the nearest one stands still.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Footage>,
+    /// Fades, and on an audio layer a transition's crossfade: on top of its opacity or its volume.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ramps: Vec<Ramp>,
+    /// A clip's tone: its bands and voice tools that change something (sound layers only). The sound is then read from
+    /// the file made with it (`crate::tone`), as a clip with speed is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    /// The ducked tracks it passes on its way out (sound layers only; absent when none is).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ducks: Vec<DuckRef>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -248,6 +280,87 @@ struct Raw {
     key: Vec<usize>,
 }
 
+/// A stretch of an item (frames of its sequence) that is drawn or heard by itself ([`ovs_project::cuts`]).
+struct Span {
+    start: i64,
+    end: i64,
+    only: Part,
+    cut: Option<LayerCut>,
+    ramps: Vec<Ramp>,
+}
+
+/// The stretches of an item with a transition or a fade; the whole item (`None`) of any other.
+fn spans(
+    project: &ovs_project::Project,
+    item: &Item,
+    edges: Option<&ovs_project::cuts::Edges>,
+    shift: i64,
+    prefix: &[usize],
+) -> Vec<Option<Span>> {
+    let Some(e) = edges else {
+        return vec![None];
+    };
+    let placed = |mut r: Ramp| {
+        r.start += shift;
+        r.end += shift;
+        r
+    };
+    let fades: Vec<Ramp> = picture_ramps(item, e).into_iter().map(placed).collect();
+    let mut out: Vec<Option<Span>> = vec![];
+    for p in picture_parts(item, e) {
+        let cut = p.cut.map(|(c, side)| {
+            let own = item.id() == c.from.id() || item.id() == c.to.id();
+            layer_cut(
+                &c,
+                side,
+                shift,
+                prefix,
+                if own { c.from.id() } else { item.id() },
+            )
+        });
+        let over = |r: &&Ramp| r.start < p.end + shift && r.end > p.start + shift;
+        out.push(Some(Span {
+            start: p.start,
+            end: p.end,
+            only: Part::Picture,
+            cut,
+            ramps: fades.iter().filter(over).copied().collect(),
+        }));
+    }
+    if matches!(item, Item::Clip(_)) {
+        let (start, end, ramps) = sound_part(project, item, e);
+        out.push(Some(Span {
+            start,
+            end,
+            only: Part::Sound,
+            cut: None,
+            ramps: ramps.into_iter().map(placed).collect(),
+        }));
+    }
+    out
+}
+
+/// A transition's side as its layer carries it. Its `id` tells the pairs of one frame apart: where the sequence is nested,
+/// and the item before the cut (a Subject on top copy is a side by itself).
+fn layer_cut(
+    cut: &ovs_project::cuts::Cut,
+    side: CutSide,
+    shift: i64,
+    prefix: &[usize],
+    id: &str,
+) -> LayerCut {
+    let mut path: Vec<String> = prefix.iter().map(usize::to_string).collect();
+    path.push(id.to_string());
+    LayerCut {
+        id: path.join("/"),
+        side,
+        kind: cut.transition.kind.clone(),
+        start: cut.start + shift,
+        end: cut.end + shift,
+        settings: cut.transition.settings.clone(),
+    }
+}
+
 /// Where a (nested) sequence sits in the ones above it.
 struct At<'a> {
     depth: usize,
@@ -257,6 +370,10 @@ struct At<'a> {
     prefix: &'a [usize],
     /// The tracks above it are heard: a sequence item on a silent track is silent as a whole.
     heard: bool,
+    /// The strips a sound passes above it, from the first to the last.
+    mix: &'a [MixStep],
+    /// The ducked tracks above it, likewise.
+    ducks: &'a [DuckRef],
 }
 
 struct Walker<'a> {
@@ -279,6 +396,8 @@ impl Walker<'_> {
             stack,
             prefix,
             heard,
+            mix: outer,
+            ducks: outer_ducks,
         } = at;
         if stack.iter().any(|s| s == seq_id) {
             let mut chain = stack.to_vec();
@@ -296,23 +415,48 @@ impl Walker<'_> {
         let Some(seq) = self.state.sequences.get(seq_id) else {
             return Err(ResolveError(format!("sequence {seq_id} not found")));
         };
+        let edges = sequence_edges(seq);
         for (ti, track) in seq.tracks.iter().enumerate() {
             if track.muted {
                 continue;
             }
             // Solo is about sound only: pictures stay.
             let heard = heard && seq.heard(track);
-            for (ii, item) in track.items.iter().enumerate() {
+            let mix: Vec<MixStep> = MixStep::new(track.volume_db, track.pan)
+                .into_iter()
+                .chain(MixStep::new(seq.master_db, None))
+                .chain(outer.iter().copied())
+                .collect();
+            let ducks: Vec<DuckRef> = (track.duck.iter())
+                .map(|_| DuckRef {
+                    sequence: seq_id.to_string(),
+                    track: track.id.clone(),
+                    shift,
+                })
+                .chain(outer_ducks.iter().cloned())
+                .collect();
+            let whole = track.items.iter().enumerate().flat_map(|(ii, item)| {
+                let e = edges.get(item.id());
+                spans(&self.state.project, item, e, shift, prefix)
+                    .into_iter()
+                    .map(move |span| (ii, item, span))
+            });
+            for (ii, item, span) in whole.collect::<Vec<_>>() {
                 let len = match item {
                     Item::Clip(c) => c.len(),
                     Item::Sequence(s) => s.out - s.r#in,
                     Item::Scene(s) => s.duration,
                     Item::Caption(c) => c.duration,
                     Item::Blur(b) => b.duration,
+                    Item::Adjustment(a) => a.duration,
                 };
                 let s = item.start() + shift;
-                let lo = s.max(win.0);
-                let hi = (s + len).min(win.1);
+                let (from, to) = match &span {
+                    Some(p) => (p.start + shift, p.end + shift),
+                    None => (s, s + len),
+                };
+                let lo = from.max(win.0);
+                let hi = to.min(win.1);
                 if hi <= lo {
                     continue;
                 }
@@ -336,8 +480,22 @@ impl Walker<'_> {
                 };
                 let key_from =
                     (speed.is_none() && item_uses_keys(item)).then(|| item_key_frame(item, cut));
+                let only = span.as_ref().map(|p| p.only);
+                // Footage it asks for and there is none of stands still at its nearest frame.
+                let hold = only
+                    .and_then(|what| footage(&self.state.project, item, what))
+                    .filter(|r| {
+                        [cut, cut + hi - lo - 1].iter().any(|t| {
+                            let f = footage_frame(item, *t);
+                            f < r.from || f >= r.to
+                        })
+                    });
                 let mut key = prefix.to_vec();
                 key.extend([ti, ii]);
+                let own = match item {
+                    Item::Clip(c) => c.sound,
+                    _ => None,
+                };
                 let mk = |kind, source, transform, volume_db| Layer {
                     kind,
                     z: 0,
@@ -354,6 +512,25 @@ impl Walker<'_> {
                     color: None,
                     effects: vec![],
                     pages: vec![],
+                    mix: match kind {
+                        // A clip's own pan is the first strip its sound passes.
+                        LayerKind::Audio => own
+                            .and_then(|s| MixStep::new(None, s.pan))
+                            .into_iter()
+                            .chain(mix.iter().copied())
+                            .collect(),
+                        _ => vec![],
+                    },
+                    tone: own
+                        .filter(|_| kind == LayerKind::Audio)
+                        .and_then(|s| s.tone.set()),
+                    ducks: match kind {
+                        LayerKind::Audio => ducks.clone(),
+                        _ => vec![],
+                    },
+                    cut: span.as_ref().and_then(|p| p.cut.clone()),
+                    hold,
+                    ramps: span.as_ref().map(|p| p.ramps.clone()).unwrap_or_default(),
                 };
                 match item {
                     Item::Clip(c) => {
@@ -402,7 +579,7 @@ impl Walker<'_> {
                         };
                         let sound = heard && c.audio != Some(false);
                         if track.kind == TrackKind::Audio || asset.kind == AssetKind::Audio {
-                            if sound {
+                            if sound && only != Some(Part::Picture) {
                                 self.out.push(Raw {
                                     layer: mk(
                                         LayerKind::Audio,
@@ -426,11 +603,17 @@ impl Walker<'_> {
                             video.effects =
                                 on().filter_map(ClipEffect::as_preset).cloned().collect();
                             video.pages = on().filter_map(ClipEffect::as_page).cloned().collect();
-                            self.out.push(Raw {
-                                layer: video,
-                                key: key.clone(),
-                            });
-                            if sound && asset.kind == AssetKind::Video && asset.has_audio {
+                            if only != Some(Part::Sound) {
+                                self.out.push(Raw {
+                                    layer: video,
+                                    key: key.clone(),
+                                });
+                            }
+                            if sound
+                                && only != Some(Part::Picture)
+                                && asset.kind == AssetKind::Video
+                                && asset.has_audio
+                            {
                                 self.out.push(Raw {
                                     layer: mk(
                                         LayerKind::Audio,
@@ -482,6 +665,17 @@ impl Walker<'_> {
                             key,
                         });
                     }
+                    // One that changes nothing is no layer at all.
+                    Item::Adjustment(_) if !item_uses_keys(item) => {}
+                    Item::Adjustment(a) => {
+                        let source = LayerSource::Beneath { beneath: true };
+                        let mut layer =
+                            mk(LayerKind::Adjustment, source, IDENTITY, Keyed::Num(0.0));
+                        layer.color = a.color.clone();
+                        layer.effects =
+                            (a.effects.iter().flatten().filter(|e| e.on).cloned()).collect();
+                        self.out.push(Raw { layer, key });
+                    }
                     Item::Sequence(n) => {
                         let mut next = stack.to_vec();
                         next.push(seq_id.to_string());
@@ -494,6 +688,8 @@ impl Walker<'_> {
                                 stack: &next,
                                 prefix: &key,
                                 heard,
+                                mix: &mix,
+                                ducks: &ducks,
                             },
                         )?;
                     }
@@ -523,6 +719,8 @@ pub fn resolve_timeline(
         stack: &[],
         prefix: &[],
         heard: true,
+        mix: &[],
+        ducks: &[],
     };
     w.walk(sequence_id, 0, (range.start, range.end), root)?;
     // Stable, like JS Array.prototype.sort: a clip's video and audio layers share a key and keep their order.

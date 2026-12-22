@@ -1,6 +1,6 @@
-// The title bar: logo, File / Help dropdowns, the project name and Render video.
+// The title bar: logo, File / Help dropdowns, the project name and Export.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProjectBar, Toast } from '../src/panels/Layout'
 import { ConfirmDialog } from '../src/ui/ConfirmDialog'
 import { Timeline } from '../src/timeline/Timeline'
@@ -53,14 +53,14 @@ const openMenu = (name: string) => fireEvent.click(screen.getByRole('menuitem', 
 const item = (name: RegExp | string) => screen.getByRole('menuitem', { name })
 
 describe('title bar', () => {
-  it('shows the logo, the menus, the project name with its folder as a tooltip, and Render video', () => {
+  it('shows the logo, the menus, the project name with its folder as a tooltip, and Export', () => {
     withProject()
     render(<ProjectBar />)
     const bar = screen.getByTestId('project-bar')
     expect(within(bar).getByText('Open VFX Studio')).toBeTruthy()
-    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'Help'])
+    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'View', 'Help'])
     expect(within(bar).getByTitle('C:/work/Fx').textContent).toBe('Fx')
-    expect(within(bar).getByRole('button', { name: 'Render video' })).toBeTruthy()
+    expect(within(bar).getByRole('button', { name: 'Export' })).toBeTruthy()
   })
 
   it('File opens a dropdown with the project actions and recent projects; Escape closes it', async () => {
@@ -70,8 +70,8 @@ describe('title bar', () => {
     const menu = screen.getByRole('menu')
     expect(within(menu).getByRole('menuitem', { name: /New project/ }).textContent).toContain('Ctrl+N')
     expect(await within(menu).findByRole('menuitem', { name: /Trailer/ })).toBeTruthy()
-    // Render video is the bar's own button: not repeated in the menu.
-    expect(within(menu).queryByRole('menuitem', { name: /Render/ })).toBeNull()
+    // Export… is here too, with its key: a menu holds everything one can do.
+    expect(within(menu).getByRole('menuitem', { name: /Export/ }).textContent).toContain('Ctrl+E')
     fireEvent.keyDown(menu, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
   })
@@ -87,7 +87,7 @@ describe('title bar', () => {
 
   it('without a project, only New, Open and recent projects are available', () => {
     render(<ProjectBar />)
-    expect(screen.queryByRole('button', { name: 'Render video' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull()
     openMenu('File')
     expect(item(/New project/).getAttribute('aria-disabled')).toBe('false')
     expect(item(/Import media/).getAttribute('aria-disabled')).toBe('true')
@@ -108,6 +108,21 @@ describe('title bar', () => {
     openMenu('File')
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Help' }))
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Keyboard shortcuts/ })).toBeTruthy()
+  })
+
+  it('an open menu keeps the entry the arrows reached while the project changes under it', () => {
+    const fx = withProject()
+    const id = [...fx.sequences.values()][0]!.tracks.flatMap((t) => t.items)[0]!.id
+    useStudio.setState({ selection: [id], clipboard: null, agentWork: { editing: [], stopped: null } })
+    render(<ProjectBar />)
+    openMenu('Edit')
+    const first = document.activeElement
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
+    const reached = document.activeElement
+    expect(reached).not.toBe(first)
+    act(() => useStudio.setState({ jobs: [] }))
+    act(() => useStudio.getState().showToast('x'))
+    expect(document.activeElement).toBe(reached)
   })
 
   it('Ctrl+I imports, Ctrl+E renders, from anywhere but a text field', async () => {
@@ -273,10 +288,26 @@ describe('File › Close project', () => {
   })
 })
 
-describe('no full screen of its own', () => {
+it('an open menu keeps the focus where the arrows put it while the project changes', () => {
+  withProject()
+  render(<ProjectBar />)
+  openMenu('File')
+  const menu = screen.getByRole('menu')
+  const first = document.activeElement
+  expect(menu.contains(first)).toBe(true)
+  fireEvent.keyDown(menu, { key: 'ArrowDown' })
+  const second = document.activeElement
+  expect(second).not.toBe(first)
+  // An agent works on, a job reports: the bar draws again.
+  act(() => useStudio.setState({ selection: ['clipB'] }))
+  act(() => useStudio.setState({ selection: [] }))
+  expect(document.activeElement).toBe(second)
+})
+
+describe('the window has no full screen of its own; the picture has (View, F)', () => {
   afterEach(() => void delete (document as any).fullscreenEnabled)
 
-  it('File has no Full screen item and the shortcuts list has no F11, even where the page could go full screen', () => {
+  it('File has no Full screen item, and F11 is nobody’s', () => {
     ;(document as any).fullscreenEnabled = true
     render(<ProjectBar />)
     openMenu('File')
@@ -286,7 +317,22 @@ describe('no full screen of its own', () => {
     openMenu('Help')
     fireEvent.click(item(/Keyboard shortcuts/))
     const d = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
-    expect(d.textContent).not.toContain('Full screen')
     expect(d.textContent).not.toContain('F11')
+  })
+
+  it('the list of shortcuts is searched by what a key does or by the key itself', () => {
+    withProject()
+    render(<ProjectBar />)
+    openMenu('Help')
+    fireEvent.click(item(/Keyboard shortcuts/))
+    const d = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    const box = within(d).getByRole('searchbox', { name: 'Search shortcuts' })
+    const rows = () => [...d.querySelectorAll('dt')].map((t) => t.textContent)
+    fireEvent.change(box, { target: { value: 'full screen' } })
+    expect(rows()).toEqual(['Full screen'])
+    fireEvent.change(box, { target: { value: 'ctrl z' } })
+    expect(rows()).toContain('Undo')
+    fireEvent.change(box, { target: { value: 'zzzz' } })
+    expect(within(d).getByText('Nothing matches.')).toBeTruthy()
   })
 })

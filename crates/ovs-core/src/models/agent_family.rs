@@ -418,10 +418,10 @@ pub fn save_next(
         rules: Some(super::family_rules::FAMILY_RULES),
         ..f.clone()
     };
-    std::fs::write(next.join("family.json"), pretty(&f)?)?;
-    std::fs::write(next.join("family.py"), family_py)?;
-    std::fs::write(next.join("recipe.json"), pretty(r)?)?;
-    std::fs::write(next.join("example.json"), pretty(example)?)?;
+    ovs_disk::write_whole(&next.join("family.json"), pretty(&f)?)?;
+    ovs_disk::write_whole(&next.join("family.py"), family_py)?;
+    ovs_disk::write_whole(&next.join("recipe.json"), pretty(r)?)?;
+    ovs_disk::write_whole(&next.join("example.json"), pretty(example)?)?;
     Ok(next)
 }
 
@@ -495,6 +495,7 @@ pub fn promote(paths: &Paths, id: &str, next: &std::path::Path) -> io::Result<()
         // Back to the family that goes with the kept recipe.
         let _ = std::fs::remove_dir_all(&dir);
         if old_fam.exists() {
+            // Not flushed: it was when it was kept.
             let _ = std::fs::rename(&old_fam, &dir);
         }
         let _ = std::fs::remove_dir_all(&new_rec);
@@ -509,10 +510,12 @@ pub fn promote(paths: &Paths, id: &str, next: &std::path::Path) -> io::Result<()
 fn swap_in(dir: &std::path::Path, new: &std::path::Path, old: &std::path::Path) -> io::Result<()> {
     let had = dir.exists();
     if had {
+        // Not flushed: what is moved aside was flushed when it was kept.
         std::fs::rename(dir, old)?;
     }
-    std::fs::rename(new, dir).inspect_err(|_| {
+    ovs_disk::publish(new, dir).inspect_err(|_| {
         if had {
+            // Not flushed: as above.
             let _ = std::fs::rename(old, dir);
         }
     })
@@ -809,6 +812,7 @@ fn start(
             };
             let (e, trial_ran) = why;
             let _ = std::fs::remove_dir_all(&f.dir);
+            // Not flushed: a note for the agent's next try, which the job's log has too.
             let _ = std::fs::write(next_dir(&m.paths, &id).join("last-error.txt"), &e);
             let log = jobs.get(ctx.id()).map(|j| j.log).unwrap_or_default();
             let tail: Vec<String> = log.iter().rev().take(40).rev().cloned().collect();

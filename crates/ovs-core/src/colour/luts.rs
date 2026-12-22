@@ -101,7 +101,7 @@ fn put(project: &Path, name: &str, bytes: &[u8]) -> ApiResult<String> {
                 }
             }
             Err(_) => {
-                crate::routes::write_whole(&abs, bytes)
+                ovs_disk::write_whole(&abs, bytes)
                     .map_err(|e| ApiError::internal(format!("cannot write luts/{file}: {e}")))?;
                 return Ok(format!("luts/{file}"));
             }

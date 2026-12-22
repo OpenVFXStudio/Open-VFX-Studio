@@ -38,8 +38,8 @@ function rippleDeletes() {
   add('ripple delete: a named item on a locked track stays', [V('V1', abc), A('A1', [clip('k', 10, 20)], LOCKED)], { fn: 'rippleDelete', items: ['b', 'k'] })
   add('ripple delete: only locked items named', [V('V1', abc, LOCKED), C('C1', [cap('y', 22, 24)])], { fn: 'rippleDelete', items: ['b'] })
   add('ripple delete stops at an item that spans the gap', [V('V1', abc), V('V2', [clip('t', 8, 16), clip('u', 20, 25)])], { fn: 'rippleDelete', items: ['b'] })
-  add('ripple delete stops at an item inside the gap', [V('V1', abc), C('C1', [cap('x', 12, 15), cap('y', 21, 24)])], { fn: 'rippleDelete', items: ['b'] })
-  add('ripple delete cannot close at all', [V('V1', abc), C('C1', [cap('x', 12, 20), cap('y', 20, 24)])], { fn: 'rippleDelete', items: ['b'] })
+  add('ripple delete stops at an item inside the gap', [V('V1', abc), V('V2', [clip('x', 12, 15), clip('y', 21, 24)])], { fn: 'rippleDelete', items: ['b'] })
+  add('ripple delete cannot close at all', [V('V1', abc), V('V2', [clip('x', 12, 20), clip('y', 20, 24)])], { fn: 'rippleDelete', items: ['b'] })
   add('ripple delete: a gap before the item stays', [V('V1', [clip('a', 5, 10), clip('b', 15, 20), clip('c', 26, 30)])], { fn: 'rippleDelete', items: ['b'] })
   add('ripple delete: neighbours leave one gap', [V('V1', [...abc, clip('d', 30, 40)]), V('V2', [clip('t', 32, 36)])], { fn: 'rippleDelete', items: ['c', 'b'] })
   add('ripple delete: apart, each gap closes', [V('V1', [...abc, clip('d', 30, 35), clip('e', 35, 40)]), C('C1', [cap('x', 21, 25), cap('y', 36, 39)])], { fn: 'rippleDelete', items: ['b', 'd'] })
@@ -52,7 +52,7 @@ function rippleDeletes() {
   add('ripple delete of nothing', [V('V1', abc)], { fn: 'rippleDelete', items: ['gone'] })
   add('ripple delete: markers after the gap follow, those inside go to its start', [V('V1', abc)], { fn: 'rippleDelete', items: ['b'] }, [0, 9, 10, 13, 19, 20, 25, 500])
   add('ripple delete: markers follow as far as the items do', [V('V1', abc), V('V2', [clip('t', 8, 16), clip('u', 20, 25)])], { fn: 'rippleDelete', items: ['b'] }, [12, 16, 18, 20, 25])
-  add('ripple delete: markers stay when nothing can close', [V('V1', abc), C('C1', [cap('x', 12, 20), cap('y', 20, 24)])], { fn: 'rippleDelete', items: ['b'] }, [12, 20, 25])
+  add('ripple delete: markers stay when nothing can close', [V('V1', abc), V('V2', [clip('x', 12, 20), clip('y', 20, 24)])], { fn: 'rippleDelete', items: ['b'] }, [12, 20, 25])
   add('ripple delete: markers over several gaps', [V('V1', [...abc, clip('d', 30, 35), clip('e', 35, 40)])], { fn: 'rippleDelete', items: ['b', 'd'] }, [5, 15, 25, 32, 35, 38])
   add('ripple delete: markers follow past a locked track and after the last item', [V('V1', abc), A('A1', [clip('k', 30, 40)], LOCKED)], { fn: 'rippleDelete', items: ['c'] }, [25, 30, 40])
   add('ripple delete: markers stay when only locked items are named', [V('V1', abc, LOCKED)], { fn: 'rippleDelete', items: ['b'] }, [15, 25])
@@ -73,7 +73,7 @@ function closeGaps() {
   add('close gap: no gap after the last item', tracks(), close('V1', 30), [40])
   add('close gap: neighbours have none between them', [V('V1', [clip('a', 0, 10), clip('b', 10, 20)])], close('V1', 10))
   add('close gap stops at an item on another track', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), V('V2', [clip('t', 5, 17), clip('u', 20, 25)])], close('V1', 12), [11, 18, 20], [18, 25])
-  add('close gap cannot close at all', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), C('C1', [cap('x', 5, 20), cap('y', 20, 24)])], close('V1', 12), [15, 25])
+  add('close gap cannot close at all', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), V('V2', [clip('x', 5, 20), clip('y', 20, 24)])], close('V1', 12), [15, 25])
   add('close gap of a locked track', tracks(), close('A1', 3))
   add('close gap of a track that is not there', tracks(), close('V9', 3))
 }
@@ -91,6 +91,63 @@ function insertGaps() {
   add('insert gap on named tracks: markers stay', tracks(), { fn: 'insertGap', at: 10, length: 7, tracks: ['V1', 'C1'] }, [9, 10, 14])
   add('insert gap: comments there or later follow', tracks(), { fn: 'insertGap', at: 10, length: 7 }, [10], [9, 10, 500])
   add('insert gap on named tracks: comments stay', tracks(), { fn: 'insertGap', at: 10, length: 7, tracks: ['V1', 'C1'] }, [], [9, 10, 14])
+}
+
+/** Captions never hold a ripple up: the frames that close are cut out of them. */
+function captions() {
+  const abc = [clip('a', 0, 40), clip('b', 40, 80), clip('c', 80, 120)]
+  const cut = (...items: string[]): PlanCall => ({ fn: 'rippleDelete', items })
+  add('captions: across the start, inside, across the end and after a cut', [V('V1', abc), C('C1', [cap('u', 5, 25), cap('v', 25, 50), cap('w', 50, 60), cap('x', 60, 80), cap('y', 80, 90), cap('z', 95, 110)])], cut('b'), [25, 50, 95], [60, 80])
+  add('captions: one across the whole cut, one that begins in it', [V('V1', abc), C('C1', [cap('x', 30, 100)]), C('C2', [cap('y', 60, 100), cap('z', 100, 110)])], cut('b'))
+  add('captions: one that begins or ends with the cut', [V('V1', abc), C('C1', [cap('x', 10, 40), cap('y', 40, 100)]), C('C2', [cap('v', 20, 80), cap('w', 80, 90)])], cut('b'))
+  add('captions: what would only flash goes, the shortest that stays, and a short one that is not cut', [V('V1', abc), C('C1', [cap('v', 30, 35), cap('w', 35, 60), cap('x', 75, 85), cap('y', 85, 88)]), C('C2', [cap('z', 34, 60)])], cut('b'))
+  add('captions: cut by several gaps', [V('V1', [...abc, clip('d', 120, 130), clip('e', 130, 160)]), C('C1', [cap('x', 20, 50), cap('y', 50, 140), cap('z', 140, 150)]), C('C2', [cap('w', 60, 126)])], cut('b', 'd'), [50, 125])
+  add('captions: they lose only what really closes', [V('V1', abc), V('V2', [clip('t', 35, 60), clip('u', 80, 90)]), C('C1', [cap('x', 30, 70), cap('y', 70, 110)])], cut('b'), [50, 70])
+  add('captions: a locked track and one that does not follow cuts stay whole', [V('V1', abc), C('C1', [cap('x', 30, 100)], LOCKED), C('C2', [cap('y', 30, 100)], STAYS), C('C3', [cap('z', 30, 100)])], cut('b'))
+  add('captions: a cut made on one takes the others', [V('V1', [clip('a', 0, 40), clip('c', 60, 120)]), C('C1', [cap('x', 10, 40), cap('y', 40, 60), cap('z', 60, 90)], STAYS), C('C2', [cap('w', 30, 70)])], cut('y'))
+  add('captions: a clip and a caption deleted together', [V('V1', abc), C('C1', [cap('x', 20, 42), cap('y', 42, 84), cap('z', 84, 100)])], cut('b', 'y'))
+  add('captions: a gap closed under them', [V('V1', [clip('a', 0, 40), clip('b', 80, 100)]), C('C1', [cap('x', 30, 50), cap('y', 50, 90), cap('z', 90, 100)])], { fn: 'closeGap', track: 'V1', at: 50 }, [50])
+  add('captions: a gap opened under one leaves it whole', [V('V1', abc), C('C1', [cap('x', 30, 50), cap('y', 50, 90)])], { fn: 'insertGap', at: 40, length: 9 })
+}
+
+/** Everything that holds a ripple up is named. */
+function helds() {
+  const abc = [clip('a', 0, 10), clip('b', 10, 20, { link: 'l1' }), clip('c', 20, 30)]
+  const cut = (...items: string[]): PlanCall => ({ fn: 'rippleDelete', items })
+  const over = (n: string, end: number) => [clip(`${n}1`, 0, end), clip(`${n}2`, 20, 30)]
+  add('held up by several tracks, the tightest first named', [V('V1', abc), V('V2', over('p', 13)), A('A1', over('q', 17)), A('A2', over('r', 10)), A('A3', over('s', 16), STAYS), A('A4', [clip('t', 0, 30)])], cut('b'), [15, 20])
+  add('held up by its own linked sound and by others', [V('V1', abc), A('A1', [clip('s', 10, 20, { link: 'l1' }), clip('t', 20, 30)]), A('A2', over('r', 14))], cut('b'))
+  add('held up by its own sound over a copy', [V('V1', [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 30)]), V('V2', [clip('top', 10, 20, { linkedTo: 'b', link: 'l1' })]), A('A1', [clip('s', 10, 18, { link: 'l1' }), clip('t', 20, 30)])], cut('b'))
+  add('held up at several gaps by different tracks', [V('V1', [...abc, clip('d', 30, 40), clip('e', 40, 50)]), A('A1', [clip('r', 5, 35), clip('q', 40, 45)]), A('A2', [clip('m', 0, 12), clip('n', 20, 30)])], cut('b', 'd'))
+  add('held up when a gap closes', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), A('A1', over('q', 17)), A('A2', over('r', 15))], { fn: 'closeGap', track: 'V1', at: 15 })
+}
+
+/** Clips whose sound begins before the picture (J cuts) or after it (L cuts): a ripple keeps them together. */
+function splitCuts() {
+  /** V1: a, b, c; A1: their sounds, that of b from `at` (its picture: 20). */
+  const talk = (at: number, more = true) => [
+    V('V1', [clip('a', 0, 20, { link: 'la' }), clip('b', 20, 40, { link: 'lb', in: 200 }), ...(more ? [clip('c', 40, 50, { link: 'lc' })] : [])]),
+    A('A1', [clip('as', 0, at, { link: 'la' }), clip('bs', at, 40, { link: 'lb', in: 180 + at }), ...(more ? [clip('cs', 40, 50, { link: 'lc' })] : [])]),
+  ]
+  const cut = (...items: string[]): PlanCall => ({ fn: 'rippleDelete', items })
+  const open = (at: number, length = 7, tracks?: string[]): PlanCall => ({ fn: 'insertGap', at, length, ...(tracks ? { tracks } : {}) })
+  add('J cut: the clip after a deleted pair keeps its sound, what stays open is told', talk(12), cut('a', 'as'), [5, 12, 15, 20, 45])
+  add('J cut: also when nothing follows', talk(12, false), cut('a', 'as'))
+  add('L cut: the clip after a deleted pair starts where that did', talk(25), cut('a', 'as'), [20, 25])
+  add('L cut: also when nothing follows', talk(25, false), cut('a', 'as'))
+  add('J cut: only the picture deleted, its sound holds the next pair back', talk(12), cut('a'))
+  add('J cut: only the sound deleted', talk(12), cut('as'))
+  add('L cut: only the sound deleted, its picture holds the next pair back', talk(25), cut('as'))
+  add('J cut: a sound that begins in the gap goes along where there is room', [V('V1', [clip('a', 10, 30), clip('b', 30, 50, { link: 'l' })]), A('A1', [clip('q', 0, 4), clip('bs', 26, 50, { link: 'l' })])], cut('a'), [26, 30])
+  add('J cut: close gap', [V('V1', [clip('a', 0, 10), clip('b', 30, 50, { link: 'l' })]), A('A1', [clip('q', 0, 12), clip('bs', 26, 50, { link: 'l' })])], { fn: 'closeGap', track: 'V1', at: 15 })
+  add('J cut: insert gap at the picture cut', talk(12), open(20), [12, 20])
+  add('L cut: insert gap at the picture cut', talk(25), open(20), [20, 25])
+  add('L cut: insert gap at the sound cut leaves both', talk(25), open(25))
+  add('J cut: insert gap on named tracks', talk(12), open(20, 7, ['V1', 'A1']))
+  add('J cut: insert gap on the track of the picture only', talk(12), open(20, 7, ['V1']))
+  add('J cut: insert gap where the sound would lie on another: it stays, out of step', [V('V1', [clip('b', 20, 40, { link: 'l' })]), A('A1', [clip('bs', 6, 10, { link: 'l' }), clip('q', 12, 19)])], open(20))
+  add('the original decides for its copy', [V('V1', [clip('a', 0, 10), clip('o', 10, 40)]), V('V2', [clip('top', 20, 30, { linkedTo: 'o' }), clip('t', 40, 45)])], open(20))
+  add('picture that stays open is told, also when the sound could close', [V('V1', [clip('a', 0, 10), clip('b', 10, 15), clip('c', 15, 25), clip('d', 25, 30)]), A('A1', [clip('s', 0, 25)])], cut('a', 'c', 's'))
 }
 
 /** Tracks that do not follow cuts (`ripple` false). */
@@ -142,8 +199,12 @@ function detaches() {
   add('detach: a new track when none is free, at the end', [V('V1', [clip('a', 5, 15)]), A('A1', [clip('s', 0, 6)]), C('C1')], { fn: 'detachAudio', items: ['a'] })
   add('detach: locked and muted sound tracks are passed over', [V('V1', [clip('a', 5, 15)]), A('A1', [], LOCKED), A('A2', [], { muted: true }), A('A3')], { fn: 'detachAudio', items: ['a'] })
   add('detach: a clip with speed cut into its map, and a reversed one', [V('V1', [{ ...sped(clip('a', 0, 40), 2), duration: 10, speedCut: 5, in: 110, out: 129 } as Item, sped(clip('b', 20, 40), -1)]), A('A1')], { fn: 'detachAudio', items: ['a', 'b'] })
+  add('detach: the sound settings and the marked beats go along', [V('V1', [clip('a', 5, 15, { sound: { pan: -0.5, low: 3, denoise: 0.4 }, beats: true })]), A('A1')], { fn: 'detachAudio', items: ['a'] })
   add('detach: two clips at one time go on two tracks', [V('V1', [clip('a', 0, 10)]), V('V2', [clip('b', 5, 12)])], { fn: 'detachAudio', items: ['b', 'a'] })
   add('detach: a linked clip gets a new link', [V('V1', [clip('a', 0, 10, { link: 'old' }), clip('b', 10, 20, { link: 'old' })]), A('A1')], { fn: 'detachAudio', items: ['a'] })
+  add('detach: a picture on solo gives its sound to a sound track on solo', [V('V1', [clip('a', 0, 10)], { solo: true }), A('A1'), A('A2', [], { solo: true })], { fn: 'detachAudio', items: ['a'] })
+  add('detach: with no such track free, a new one is put on solo', [V('V1', [clip('a', 0, 10)], { solo: true }), A('A1'), A('A2', [clip('s', 0, 5)], { solo: true })], { fn: 'detachAudio', items: ['a'] })
+  add('detach: a picture that a solo elsewhere silences gives a silent sound', [V('V1', [clip('a', 0, 10)]), A('A1', [], { solo: true }), A('A2')], { fn: 'detachAudio', items: ['a'] })
   add('detach passes over what has no sound to give', [V('V1', [clip('a', 0, 10, { asset: 'silent' }), clip('b', 10, 20, { audio: false }), scene('s', 20, 30), clip('p', 30, 40, { asset: 'still', in: 0 })]), A('A1', [clip('x', 0, 10)])], { fn: 'detachAudio', items: ['a', 'b', 's', 'p', 'x', 'gone'] })
   add('detach: a locked picture stays, the other is done', [V('V1', [clip('a', 0, 10)], LOCKED), V('V2', [clip('b', 0, 10)]), A('A1')], { fn: 'detachAudio', items: ['a', 'b'] })
 }
@@ -158,6 +219,11 @@ function duplicates() {
   add('duplicate: the next free track when something follows', [V('V1', [clip('a', 0, 10), clip('b', 10, 20)]), V('V2', [clip('t', 15, 18)]), V('V3', [], LOCKED), V('V4')], { fn: 'duplicateItems', items: ['a'] })
   add('duplicate: a new video track goes behind the captions', [V('V1', [clip('a', 0, 10), clip('b', 10, 20)]), A('A1'), C('C1')], { fn: 'duplicateItems', items: ['a'] })
   add('duplicate: from a locked track onto another', [V('V1', [sped(clip('a', 0, 10), 0.5)], LOCKED), V('V2')], { fn: 'duplicateItems', items: ['a'] })
+  const cross = (to: string, over: object = {}) => ({ transition: { to, kind: 'dissolve', length: 4, ...over } })
+  add('duplicate: a transition goes between the new clips', [V('V1', [clip('a', 0, 10, { ...cross('b'), fadeIn: 3 }), clip('b', 10, 20)])], { fn: 'duplicateItems', items: ['a', 'b'] })
+  add('duplicate: a clip without the one after its cut has no transition', [V('V1', [clip('a', 0, 10, cross('b')), clip('b', 10, 20)])], { fn: 'duplicateItems', items: ['a'] })
+  add('detach: fades and crossfades go with the sound', [V('V1', [clip('a', 0, 10, { ...cross('b', { align: 'end' }), fadeIn: 3 }), clip('b', 10, 20, cross('c', { sound: false })), clip('c', 20, 30, { fadeOut: 5 })])], { fn: 'detachAudio', items: ['a', 'b', 'c'] })
+  add('detach: one side of a transition alone has no crossfade', [V('V1', [clip('a', 0, 10, cross('b')), clip('b', 10, 20)])], { fn: 'detachAudio', items: ['a'] })
   add('duplicate of nothing', [V('V1', [clip('a', 0, 10)])], { fn: 'duplicateItems', items: ['gone'] })
 }
 
@@ -195,6 +261,9 @@ try {
   closeGaps()
   insertGaps()
   follows()
+  captions()
+  helds()
+  splitCuts()
   detaches()
   duplicates()
   moves()

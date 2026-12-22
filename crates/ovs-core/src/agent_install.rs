@@ -433,6 +433,7 @@ fn unpack(archive: &str, bytes: &[u8], dest: &Path) -> io::Result<()> {
             }
             let mut buf = Vec::with_capacity(f.size() as usize);
             f.read_to_end(&mut buf)?;
+            // Not flushed: a downloaded program, which can be installed again.
             std::fs::write(&out, buf)?;
         }
         Ok(())
@@ -506,6 +507,7 @@ pub(crate) async fn unpack_as(
             if dest.exists() {
                 std::fs::remove_dir_all(&dest)?;
             }
+            // Not flushed: as above.
             std::fs::rename(tmp.join(&inner), &dest)
         });
         let _ = std::fs::remove_dir_all(&tmp);

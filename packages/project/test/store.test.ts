@@ -73,6 +73,14 @@ describe('project store', () => {
     seq.tracks[0]!.items = []
     await saveProject(dir, { project: { ...project, schema: 2 }, sequences }, [seqId])
     expect(await readFile(file, 'utf8')).toBe(made)
+    // A folder in the media library is of the pro editor: 3.
+    await saveProject(dir, { project: { ...project, bins: [{ id: 'x', name: 'X', assets: [] }] }, sequences }, [])
+    expect(JSON.parse(await readFile(file, 'utf8')).schema).toBe(3)
+    // So is an export loudness of the project's own.
+    for (const settings of [{ loudnessLufs: -23 }, { loudnessLufs: -14, asMixed: true as const }]) {
+      await saveProject(dir, { project: { ...project, settings }, sequences }, [])
+      expect(JSON.parse(await readFile(file, 'utf8')).schema).toBe(3)
+    }
   })
 
   it('saves only dirty sequence files', async () => {

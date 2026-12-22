@@ -118,6 +118,10 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     )
     .await?;
 
+    let lut_files = {
+        use ovs_render::compose::grade::{lut_files, luts_of};
+        lut_files(luts_of(&layers), &o.project_dir).await?
+    };
     let g = build_graph(
         &layers,
         &GraphOptions {
@@ -137,12 +141,8 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             speed_sounds: Default::default(),
             effect_files,
             untagged_hd: ovs_render::compose::matrix::untagged_hd(&layers).await,
-            lut_files: ovs_render::compose::grade::lut_files(
-                ovs_render::compose::grade::luts_of(&layers),
-                &o.project_dir,
-            )
-            .await
-            .map_err(|e| ApiError::invalid(e.to_string()))?,
+            ducking: Default::default(),
+            lut_files,
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;
@@ -157,6 +157,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     let script = dir.join(format!("{id}.txt"));
     let out = dir.join(format!("{id}.png"));
     let result = async {
+        // Not flushed: scratch of one frame.
         tokio::fs::write(&script, g.filter.as_bytes())
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;

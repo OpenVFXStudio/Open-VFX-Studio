@@ -1,0 +1,204 @@
+//! The sound tools: the master level, and the sound settings of clips.
+use std::time::{Duration, Instant};
+
+use rmcp::model::CallToolResult;
+use serde_json::{Map, Value, json};
+
+use crate::session::{ToolSession, arg, arg_num, enc, fail, json_result};
+use crate::{ClientError, Core};
+
+/// The settings `set_sound` takes: those of `Clip.sound`.
+const SETTINGS: [&str; 7] = ["pan", "low", "mid", "high", "even", "clarity", "denoise"];
+
+impl ToolSession {
+    /// `set_master`: the level of everything a sequence plays.
+    pub(crate) async fn set_master<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let op = json!({"op": "setMaster", "sequence": seq, "volumeDb": arg(a, "volumeDb")});
+        self.apply(c, a, vec![op]).await
+    }
+
+    /// `measure_loudness`: the loudness of the whole video, waited for.
+    pub(crate) async fn measure_loudness<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let wait = arg_num(a, "waitSec").unwrap_or(120.0).clamp(0.0, 300.0);
+        let until = Instant::now() + Duration::from_secs_f64(wait);
+        let body = json!({ "sequence": seq });
+        let mut r = match c.request("POST", "/api/audio/mix", Some(&body)).await {
+            Ok(r) => r,
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                return Ok(fail(e.message));
+            }
+            Err(e) => return Err(e),
+        };
+        let path = format!("/api/audio/mix?sequence={}", enc(&seq));
+        while r["state"] == "making" && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            r = c.request("GET", &path, None).await?;
+        }
+        if r["state"] == "none" {
+            return Ok(fail(
+                "The sound was changed while it was being measured, or it could not be measured: call it again.",
+            ));
+        }
+        Ok(json_result(&r))
+    }
+
+    /// `set_loudness`: how loud the export is made.
+    pub(crate) async fn set_loudness<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let as_mixed = a.get("asMixed") == Some(&json!(true));
+        let lufs = match (a.get("lufs"), as_mixed) {
+            (Some(l), false) => l.clone(),
+            (None, true) => Value::Null,
+            _ => return Ok(fail("Invalid: give lufs, or asMixed: true.")),
+        };
+        self.apply(c, a, vec![json!({"op": "setLoudness", "lufs": lufs})])
+            .await
+    }
+
+    /// `mark_beats`: the beats of a clip's music, marked on it and told as timeline frames.
+    pub(crate) async fn mark_beats<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let id = arg(a, "item").as_str().unwrap_or_default().to_string();
+        let on = a.get("off") != Some(&json!(true));
+        let mut found = Map::new();
+        if on {
+            let path = format!("/api/audio/beats?sequence={}&item={}", enc(&seq), enc(&id));
+            let b = match c.request("GET", &path, None).await {
+                Ok(b) => b,
+                Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                    return Ok(fail(e.message));
+                }
+                Err(e) => return Err(e),
+            };
+            if b["frames"].as_array().is_none_or(|f| f.is_empty()) {
+                return Ok(fail(format!(
+                    "There is no steady beat in the sound of {id} (speech, ambience, or too short a piece of music)."
+                )));
+            }
+            found.insert("bpm".into(), b["bpm"].clone());
+            found.insert("beats".into(), b["frames"].clone());
+        }
+        let version = self.expected_version(c, &seq, &id).await?;
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"beats": on}, "expect": version});
+        self.apply_with(c, a, vec![op], found).await
+    }
+
+    /// `set_ducking`: a track gets quieter while others speak. What is not given stays as it is, or as it starts.
+    pub(crate) async fn set_ducking<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let track = match self.track_of(c, &seq, &arg(a, "track")).await? {
+            Ok(t) => t.id,
+            Err(e) => return Ok(e),
+        };
+        let duck = if a.get("off") == Some(&json!(true)) {
+            if ["by", "fade", "under"].iter().any(|k| a.contains_key(*k)) {
+                return Ok(fail("Invalid: off takes no by, fade or under."));
+            }
+            Value::Null
+        } else {
+            let sq = self.sequence(c, &seq).await?;
+            let mut duck = (sq["tracks"].as_array().into_iter().flatten())
+                .find(|t| t["id"] == track.as_str())
+                .and_then(|t| t.get("duck"))
+                .cloned()
+                .unwrap_or_else(|| json!({"by": 12, "fade": 0.5}));
+            for k in ["by", "fade"] {
+                if let Some(v) = a.get(k) {
+                    duck[k] = v.clone();
+                }
+            }
+            if let Some(names) = a.get("under") {
+                let mut ids = vec![];
+                for n in names.as_array().into_iter().flatten() {
+                    match self.track_of(c, &seq, n).await? {
+                        Ok(t) if t.id == track => {
+                            return Ok(fail("Invalid: a track cannot get quieter for itself."));
+                        }
+                        Ok(t) => ids.push(t.id),
+                        Err(e) => return Ok(e),
+                    }
+                }
+                duck["under"] = json!(ids);
+            }
+            duck
+        };
+        let op =
+            json!({"op": "setTrack", "sequence": seq, "track": track, "patch": {"duck": duck}});
+        self.apply(c, a, vec![op]).await
+    }
+
+    /// `set_sound`: pan, bands and voice tools of some clips, or of every clip of a track, as one edit.
+    pub(crate) async fn set_sound<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let sound: Map<String, Value> = SETTINGS
+            .iter()
+            .filter_map(|k| Some((k.to_string(), a.get(*k)?.clone())))
+            .collect();
+        if sound.is_empty() {
+            return Ok(fail(format!(
+                "Invalid: give what to set: {}.",
+                SETTINGS.join(", ")
+            )));
+        }
+        let seq = self.sequence_arg(c, a).await?;
+        let items: Vec<String> = match (a.get("items"), a.get("track")) {
+            (Some(i), None) => i
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
+            (None, Some(t)) => {
+                let track = match self.track_of(c, &seq, t).await? {
+                    Ok(t) => t,
+                    Err(e) => return Ok(e),
+                };
+                let sq = self.sequence(c, &seq).await?;
+                (sq["tracks"].as_array().into_iter().flatten())
+                    .filter(|t| t["id"] == track.id.as_str())
+                    .flat_map(|t| t["items"].as_array().into_iter().flatten())
+                    .filter(|i| i["type"] == "clip")
+                    .filter_map(|i| i["id"].as_str().map(String::from))
+                    .collect()
+            }
+            _ => {
+                return Ok(fail(
+                    "Invalid: give items (clip ids) or track, one of them.",
+                ));
+            }
+        };
+        if items.is_empty() {
+            return Ok(fail("NotFound: there is no clip to set the sound of."));
+        }
+        let mut ops = vec![];
+        for id in items {
+            let version = self.expected_version(c, &seq, &id).await?;
+            ops.push(json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"sound": sound}, "expect": version}));
+        }
+        self.apply(c, a, ops).await
+    }
+}

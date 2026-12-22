@@ -14,6 +14,7 @@ import { openAddonStore as openStore } from './panels/ModelStore'
 import type { ModelInfo } from './panels/GeneratePanel'
 import { isLook, joinStyle, loadLooks, openSaveLook } from './looks'
 import { changeInputs, openSaveTechnique } from './techniques'
+import { openLibrary } from './workspace/state'
 
 export type CardAddon = {
   id: string
@@ -460,14 +461,15 @@ export async function changeThePrompt(asset: string): Promise<void> {
       look,
     },
     generateFocus: s.generateFocus + 1,
-    tab: 'generate',
   }))
+  openLibrary('generate')
   if (unknown.length) useStudio.getState().showToast(unknown.map((id) => t().recipe.card.guideUnknown(id)).join(' '))
 }
 
 /** Show recipe: the Media tab shows the card in place of its list. */
 export function showRecipe(asset: string): void {
-  useStudio.setState({ tab: 'media', recipeView: asset })
+  useStudio.setState({ recipeView: asset })
+  openLibrary('media')
 }
 
 /** The context menu of an asset (a Media item, a timeline clip): the three actions and Show recipe, off with the reason

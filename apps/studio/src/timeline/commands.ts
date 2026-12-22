@@ -11,9 +11,14 @@ import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
 import { useStudio, type StudioState } from '../store'
+import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, toggleTimelinePanel, useWorkspace } from '../workspace/state'
+import { addAdjustment } from '../adjustment'
+import { canCopyKeys, canPasteKeys, copyKeysNow, pasteKeysNow } from '../graph/state'
+import { fitViewer, toggleBefore, toggleFullScreen, toggleSafeAreas, useViewer } from '../preview/viewer'
 import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
+import { putDefaultCut } from './cuts'
 import type { EditSwitch, Tool } from './tools'
 import { timelineView } from './viewHandle'
 
@@ -37,8 +42,10 @@ export interface Command {
   on?(s: StudioState): boolean
   /** `key`: which of its keys was pressed, for a command with several that do different things. */
   run?(key?: string): void
-  /** Works on the timeline: not while a dialog, a menu, the agent's window or a side panel has the keys. */
+  /** Works on the timeline: not while a dialog, a menu, the agent's window or a panel (`data-panel`) has the keys. */
   timeline?: true
+  /** Changes what the screen shows: from any panel, not while a dialog, a menu or the agent's window has the keys. */
+  screen?: true
   /** Holding the key repeats it. */
   repeats?: true
   /** The key is taken before anything else, even in a text field. */
@@ -50,6 +57,7 @@ const undo = () => void undoLast(api, toast).catch((e) => toast(plainError(e, t(
 const redo = () => void redoLast(api, toast).catch((e) => toast(plainError(e, t())))
 const open = (s: StudioState) => s.project !== null
 const chosen = (s: StudioState) => act.canEdit(s) && s.selection.length > 0
+const chosenOrCut = (s: StudioState) => chosen(s) || (act.canEdit(s) && s.cuts.length > 0)
 const shows = (s: StudioState) => s.project !== null && s.currentSequence !== null
 
 let sending = false
@@ -105,11 +113,12 @@ export const COMMANDS = [
   { id: 'copy', group: 'edit', timeline: true, title: (m) => m.commands.copy, keys: ['mod+c'], enabled: (s) => shows(s) && s.selection.length > 0, run: () => void act.copy() },
   { id: 'paste', group: 'edit', timeline: true, title: (m) => m.commands.paste, keys: ['mod+v'], enabled: (s) => act.canEdit(s) && s.clipboard !== null, run: () => act.paste() },
   { id: 'duplicate', group: 'edit', timeline: true, title: (m) => m.commands.duplicate, keys: ['mod+d'], enabled: chosen, run: act.duplicate },
-  { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: chosen, run: () => act.remove() },
-  { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: chosen, run: () => act.remove(true) },
+  { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: chosenOrCut, run: () => act.remove() },
+  { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: chosenOrCut, run: () => act.remove(true) },
   { id: 'selectAll', group: 'edit', timeline: true, title: (m) => m.commands.selectAll, keys: ['mod+a'], enabled: shows, run: act.selectAll },
 
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
+  { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },
@@ -126,6 +135,20 @@ export const COMMANDS = [
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
 
+  { id: 'library', group: 'view', screen: true, title: (m) => m.commands.library, keys: ['mod+1'], enabled: open, on: () => libraryShown(), run: toggleLibrary },
+  { id: 'inspector', group: 'view', screen: true, title: (m) => m.commands.inspector, keys: ['mod+2'], enabled: open, on: () => useWorkspace.getState().inspectorOpen, run: () => useWorkspace.getState().setInspectorOpen(!useWorkspace.getState().inspectorOpen) },
+  { id: 'safeAreas', group: 'view', title: (m) => m.commands.safeAreas, enabled: open, on: () => useViewer.getState().safe, run: toggleSafeAreas },
+  { id: 'before', group: 'view', screen: true, title: (m) => m.commands.before, keys: ['backslash'], enabled: open, on: () => useViewer.getState().before, run: toggleBefore },
+  { id: 'fullScreen', group: 'view', screen: true, title: (m) => m.commands.fullScreen, keys: ['f'], enabled: open, on: () => useViewer.getState().full, run: toggleFullScreen },
+  { id: 'fitViewer', group: 'view', title: (m) => m.commands.fitViewer, enabled: (s) => open(s) && useViewer.getState().zoom !== null, run: fitViewer },
+  { id: 'history', group: 'view', title: (m) => m.commands.history, enabled: open, run: () => openLibrary('history') },
+  { id: 'jobs', group: 'view', title: (m) => m.commands.jobs, enabled: open, run: () => openLibrary('jobs') },
+  { id: 'resetLayout', group: 'view', title: (m) => m.commands.resetLayout, enabled: open, run: resetWorkspace },
+  { id: 'mixer', group: 'view', timeline: true, title: (m) => m.commands.mixer, keys: ['shift+m'], enabled: shows, on: () => useWorkspace.getState().under === 'mixer', run: () => toggleTimelinePanel('mixer') },
+  { id: 'graph', group: 'view', timeline: true, title: (m) => m.commands.graph, keys: ['g'], enabled: shows, on: () => useWorkspace.getState().under === 'graph', run: () => toggleTimelinePanel('graph') },
+  { id: 'adjustment', group: 'clip', timeline: true, title: (m) => m.commands.adjustment, enabled: act.canEdit, run: () => addAdjustment() },
+  { id: 'copyKeys', group: 'clip', timeline: true, title: (m) => m.commands.copyKeys, keys: ['mod+alt+c'], enabled: canCopyKeys, run: () => void copyKeysNow() },
+  { id: 'pasteKeys', group: 'clip', timeline: true, title: (m) => m.commands.pasteKeys, keys: ['mod+alt+v'], enabled: canPasteKeys, run: pasteKeysNow },
   { id: 'fit', group: 'view', timeline: true, title: (m) => m.commands.fit, keys: ['shift+z'], enabled: shows, run: () => timelineView.current?.fit() },
   { id: 'zoomIn', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomIn, keys: ['mod+plus'], enabled: shows, run: () => timelineView.current?.zoomBy(1.5) },
   { id: 'zoomOut', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomOut, keys: ['mod+minus'], enabled: shows, run: () => timelineView.current?.zoomBy(1 / 1.5) },
@@ -139,7 +162,7 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')
@@ -174,8 +197,8 @@ export function shortcutList(m: Messages): { group: Group; rows: { id: string; t
 
 // The keyboard -----------------------------------------------------------------------------------------------------
 
-const PUNCT: Record<string, string> = { ',': 'comma', '<': 'comma', '.': 'period', '>': 'period', '+': 'plus', '=': 'plus', '-': 'minus', _: 'minus', '?': 'question', ' ': 'space' }
-const CODES: Record<string, string> = { Comma: 'comma', Period: 'period', Equal: 'plus', NumpadAdd: 'plus', Minus: 'minus', NumpadSubtract: 'minus' }
+const PUNCT: Record<string, string> = { ',': 'comma', '<': 'comma', '.': 'period', '>': 'period', '+': 'plus', '=': 'plus', '-': 'minus', _: 'minus', '?': 'question', '\\': 'backslash', '|': 'backslash', '₩': 'backslash', ' ': 'space' }
+const CODES: Record<string, string> = { Comma: 'comma', Period: 'period', Equal: 'plus', NumpadAdd: 'plus', Minus: 'minus', NumpadSubtract: 'minus', Backslash: 'backslash', IntlBackslash: 'backslash' }
 type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
 /** The key by its letter; by its place on the keyboard when the letter is not a Latin one (a Korean, Greek or Russian
@@ -210,11 +233,11 @@ function typesHere(target: EventTarget | null, key: string): boolean {
 }
 /** Escape means something in many places: it is the timeline's only on it, or where nothing has the focus. */
 const onTimeline = (target: EventTarget | null): boolean => !(target instanceof Element) || target === document.body || target.closest('.timeline-wrap, .tl-toolbar') !== null
-/** The timeline's keys belong to something else: a dialog, a menu, the agent's window, a list in the side panel. */
-const ownKeysHere = (target: EventTarget | null): boolean => {
-  const el = target instanceof Element ? target : null
-  return !!el?.closest('[role="menu"], [role="menubar"], .agent-window, .panel.side') || !!document.querySelector('[aria-modal="true"]')
-}
+const inside = (target: EventTarget | null, where: string): boolean => target instanceof Element && target.closest(where) !== null
+/** Something over the editor has the keys: a dialog, a menu, the agent's window. */
+const keysAbove = (target: EventTarget | null): boolean => inside(target, '[role="menu"], [role="menubar"], .agent-window') || document.querySelector('[aria-modal="true"]') !== null
+/** The timeline's keys belong to something else: also in every panel that is not the timeline or the viewer. */
+const ownKeysHere = (target: EventTarget | null): boolean => inside(target, '[data-panel]') || keysAbove(target)
 
 export function onCommandKey(e: KeyboardEvent): void {
   const c = commandFor(e)
@@ -231,6 +254,7 @@ export function onCommandKey(e: KeyboardEvent): void {
     // Words marked somewhere on the page are what Copy means.
     if ((c.id === 'copy' || c.id === 'cut') && !(getSelection()?.isCollapsed ?? true)) return
   }
+  if (c.screen && (s.project === null || keysAbove(e.target))) return
   // Taken even with no project open, so it never reaches anything else; not while a modal dialog has the window.
   if (c.id === 'closeProject') {
     e.preventDefault()

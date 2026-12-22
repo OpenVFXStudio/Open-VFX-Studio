@@ -62,20 +62,28 @@ fn encoder_name(line: &str) -> Option<&str> {
     rest.split_whitespace().next()
 }
 
-async fn detect() -> Result<Encoders> {
-    let ffmpeg = ffmpeg_path()?;
+/// The encoders ffmpeg lists.
+pub(crate) async fn listed_encoders(ffmpeg: &std::path::Path) -> Result<HashSet<String>> {
     let out = run(
-        &ffmpeg,
+        ffmpeg,
         &[os("-hide_banner"), os("-encoders")],
         RunOpts::default(),
     )
     .await?;
-    let listed: HashSet<&str> = out.stdout.lines().filter_map(encoder_name).collect();
+    Ok(out
+        .stdout
+        .lines()
+        .filter_map(encoder_name)
+        .map(String::from)
+        .collect())
+}
+
+async fn detect() -> Result<Encoders> {
+    let ffmpeg = ffmpeg_path()?;
+    let listed = listed_encoders(&ffmpeg).await?;
     let mut available = Vec::new();
-    for enc in H264_CANDIDATES {
-        if !listed.contains(enc) {
-            continue;
-        }
+    let software = crate::encoders_hevc::software_only();
+    for enc in crate::encoders_hevc::to_try(&H264_CANDIDATES, |c| listed.contains(c), software) {
         let probe_args = [
             "-hide_banner",
             "-f",

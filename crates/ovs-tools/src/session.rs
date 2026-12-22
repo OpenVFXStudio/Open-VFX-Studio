@@ -1,7 +1,7 @@
 //! One agent's tool calls (port of `packages/mcp/src/tools.ts`): times arrive as seconds (`*Sec`) and become
 //! frames at the project fps; edits carry the actor, the run and the versions this session last saw. Written against
 //! [`Core`], so the MCP server (over HTTP) and the core itself (a chain, in process) run the same tools.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::answers::{project_summary, short_job};
+use crate::models::{Unread, told};
 use crate::schema::validate;
 use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
 use crate::{ClientError, Core, CoreError};
@@ -53,6 +54,19 @@ fn recovery_next(v: &Value) -> String {
              put it on the timeline or delete it in OVS's recovery notice.",
             sources.join(", "),
             r["dir"].as_str().unwrap_or(""),
+        ));
+    }
+    for r in list("restored") {
+        out.push(format!(
+            "The project file {} was damaged (a power cut can do this) and was put back {}. The damaged file is kept as \
+             {}. Check the timeline (get_timeline) and tell the user.",
+            r["file"].as_str().unwrap_or(""),
+            if r["to"] == "lastSave" {
+                "from the project's history, with every edit in it"
+            } else {
+                "as it was when the project was last opened; later edits are lost"
+            },
+            r["kept"].as_str().unwrap_or(""),
         ));
     }
     if let Some(c) = list("crashes").first() {
@@ -462,25 +476,30 @@ fn job_answer(job: &Value, next: &str) -> Value {
     })
 }
 
-/// A Make again's answer for the agent: the first job as `{id, kind, state, next}` (so a `run_chain` step waits for
-/// it) and, when it started several ("more"), `jobs` with every id; `notExact` when parts ran on other versions.
-fn again_answer(v: &Value) -> Option<Value> {
-    let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
-    let first = jobs.first().cloned()?;
+/// `{jobs: [job]}` for the agent: the first as `{id, kind, state, next}` and, of several, `jobs` with every id. None when
+/// there is no job.
+fn several_jobs(v: &Value) -> Option<Value> {
+    let jobs = v["jobs"].as_array()?;
     let mut out = job_answer(
-        &first,
+        jobs.first()?,
         "its result is the new asset (a picture or video, undoable); look at it with get_frame or add_clip.",
     );
     if jobs.len() > 1 {
-        let ids: Vec<Value> = jobs.iter().map(|j| j["id"].clone()).collect();
-        out["jobs"] = json!(ids);
+        let ids: Value = jobs.iter().map(|j| j["id"].clone()).collect();
         out["next"] = json!(format!(
-            "{} jobs started (id is the first, jobs has every id): wait for each with get_job({{\"id\": {}, \"waitSec\": 60}}) \
-             and the same for the other ids; each result is a new asset.",
+            "{} jobs started (id is the first, jobs has every id): get_job({{\"ids\": {ids}, \"waitSec\": 120}}) answers with \
+             all of them together; each result is a new asset, undoable on its own.",
             jobs.len(),
-            first["id"]
         ));
+        out["jobs"] = ids;
     }
+    Some(out)
+}
+
+/// A Make again's answer for the agent: the first job as `{id, kind, state, next}` (so a `run_chain` step waits for
+/// it) and, when it started several ("more"), `jobs` with every id; `notExact` when parts ran on other versions.
+fn again_answer(v: &Value) -> Option<Value> {
+    let mut out = several_jobs(v)?;
     // A 3a card's is {part: variant}; a pipeline's or technique's result's {model: {part: variant}}.
     if let Some(n) = v.get("notExact").filter(|n| n.is_object()) {
         out["notExact"] = n.clone();
@@ -983,7 +1002,7 @@ fn generate_entry(guides: &Value, kind: &str, asset: &str, model: &str) -> Resul
                 )
             }
             None => format!(
-                "No installed ControlNet takes {kind} maps for {model}, and OVS has no verified one for it (a model that takes no ControlNet says so in list_models addons): look with find_addons (kind controlnet), or use another kind of guide."
+                "No installed ControlNet takes {kind} maps for {model}, and OVS has no verified one for it (a model that takes no ControlNet says so in inspect_model addons): look with find_addons (kind controlnet), or use another kind of guide."
             ),
         }),
     }
@@ -1136,13 +1155,48 @@ fn parse_keys(
         if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
             key["ease"] = e.clone();
         }
+        for side in ["in", "out"] {
+            if let Some(h) = k.get(side).filter(|h| !h.is_null()) {
+                let (Some(x), Some(v)) = (h["x"].as_f64(), h["value"].as_f64()) else {
+                    return Err(format!(
+                        "Invalid: {side} is a handle: {{x: 0 to 1, value}} (numbers)."
+                    ));
+                };
+                key[side] = json!({"x": x, "v": v});
+            }
+        }
         keys.push((f, at, key));
     }
     if keys.is_empty() {
         return Err("Invalid: give at least one key, or a plain number.".into());
     }
     keys.sort_by_key(|(f, _, _)| *f);
-    Ok(keys.into_iter().map(|(_, _, k)| k).collect())
+    let mut keys: Vec<Value> = keys.into_iter().map(|(_, _, k)| k).collect();
+    name_curves(&mut keys);
+    Ok(keys)
+}
+
+/// Turns the named curves (`smooth`, `snappy`, `overshoot`) of stored keys into the handles they stand for: the file
+/// knows only `bezier`. On the last key, which starts nothing, the name goes.
+fn name_curves(keys: &mut [Value]) {
+    for i in 0..keys.len() {
+        let Some(&(_, out, into, rise)) = keys[i]["ease"].as_str().and_then(|e| {
+            ovs_project::NAMED_CURVES
+                .iter()
+                .find(|(name, ..)| *name == e)
+        }) else {
+            continue;
+        };
+        if i + 1 == keys.len() {
+            keys[i].as_object_mut().map(|k| k.remove("ease"));
+            continue;
+        }
+        let v = |k: &Value| k["v"].as_f64().unwrap_or(0.0);
+        let rise = (v(&keys[i + 1]) - v(&keys[i])) * rise;
+        keys[i]["ease"] = json!("bezier");
+        keys[i]["out"] = json!({"x": out, "v": 0.0});
+        keys[i + 1]["in"] = json!({"x": into, "v": if rise == 0.0 { 0.0 } else { rise }});
+    }
 }
 
 pub(crate) fn frames(s: f64, fps: f64) -> i64 {
@@ -1421,7 +1475,8 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 36] = [
+pub const READ_TOOLS: [&str; 38] = [
+    "measure_loudness",
     "list_luts",
     "read_scopes",
     "list_looks",
@@ -1456,6 +1511,7 @@ pub const READ_TOOLS: [&str; 36] = [
     "get_recipe",
     "export_otio",
     "render",
+    "export_queue",
     "list_recording_sources",
     "get_recording",
 ];
@@ -1469,7 +1525,8 @@ struct FpsInfo {
 /// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
 /// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
 /// run agent code: one at a time, each looked at before the next (plan 3c, Decision 8).
-pub const NOT_IN_A_CHAIN: [&str; 12] = [
+pub const NOT_IN_A_CHAIN: [&str; 13] = [
+    "export_queue",
     "write_model",
     "write_family",
     "begin_run",
@@ -1501,6 +1558,8 @@ pub struct ToolSession {
     seen: Mutex<HashMap<String, Value>>,
     /// fps rarely changes: cached briefly so each item edit costs one lookup, not two.
     fps: Mutex<Option<FpsInfo>>,
+    /// Models whose notes this session was given (or that had none when it first used them).
+    pub(crate) read: Mutex<HashSet<String>>,
 }
 
 /// Schema check of a call's arguments: the tool error for an unknown tool or arguments that do not fit (as in the TS
@@ -1530,7 +1589,12 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
-        | "delete_marker" => strict_keys(schema, args, &[]),
+        | "delete_marker" | "export_queue" | "move_to_folder" | "edit_folder" | "remove_media"
+        | "relink_media" => strict_keys(schema, args, &[]),
+        "cut_range" => crate::schema::strict_items(schema, args, "ranges")
+            .and_then(|()| strict_keys(schema, args, &[])),
+        "set_master" | "set_sound" | "set_ducking" | "mark_beats" | "measure_loudness"
+        | "set_loudness" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -1583,6 +1647,7 @@ impl ToolSession {
             pinned: None,
             seen: Mutex::new(HashMap::new()),
             fps: Mutex::new(None),
+            read: Mutex::new(HashSet::new()),
         }
     }
 
@@ -1604,6 +1669,11 @@ impl ToolSession {
 
     pub fn actor(&self) -> Value {
         self.actor.lock().unwrap().clone()
+    }
+
+    /// Whether this is a chain's own session.
+    pub(crate) fn in_a_chain(&self) -> bool {
+        self.pinned.is_some()
     }
 
     pub fn side(&self) -> &'static str {
@@ -1648,6 +1718,28 @@ impl ToolSession {
     fn forget_project(&self) {
         *self.fps.lock().unwrap() = None;
         self.seen.lock().unwrap().clear();
+    }
+
+    /// A model was written: this session knows the notes it gave, or hears that it gave none.
+    fn wrote_model(&self, a: &Map<String, Value>, r: CallToolResult) -> CallToolResult {
+        let answer = r.content.first().and_then(|c| c.as_text());
+        let Some(mut answer) = answer
+            .filter(|_| r.is_error != Some(true))
+            .and_then(|t| serde_json::from_str::<Value>(&t.text).ok())
+        else {
+            return r;
+        };
+        let recipe = arg(a, "recipe");
+        let id = recipe["id"].as_str().unwrap_or_default();
+        if a.get("notes").is_some_and(|n| !n.is_null()) {
+            self.note_read(id);
+        } else {
+            answer["notes"] = json!(format!(
+                "None came with it. Unless {id} has some already, save what its makers' documents say (you have just read \
+                 them) with set_model_guide."
+            ));
+        }
+        json_result(&answer)
     }
 
     /// These versions are the last ones this session saw.
@@ -1703,7 +1795,7 @@ impl ToolSession {
 
     /// The run a call belongs to: the open run its `runId` names, else the only open run, else none. A tool error when
     /// the id is not an open run, or several are open and the call did not say which.
-    fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
+    pub(crate) fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
         if let Some(run) = &self.pinned {
             return Ok(Some(run.clone()));
         }
@@ -1909,9 +2001,16 @@ impl ToolSession {
             )));
         }
         let is_clip = matches!(item, ovs_project::Item::Clip(_));
-        if !is_clip && !matches!(item, ovs_project::Item::Scene(_)) {
+        // An adjustment clip has the colour's keys only.
+        let adjusts = matches!(item, ovs_project::Item::Adjustment(_));
+        if adjusts && !property.starts_with("color.") {
             return Ok(fail(format!(
-                "Invalid: {id} is not a clip or a scene; only those have keys."
+                "Invalid: {property} is not on an adjustment clip; {id} has color.* only (its looks take no keys)."
+            )));
+        }
+        if !is_clip && !adjusts && !matches!(item, ovs_project::Item::Scene(_)) {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip, a scene or an adjustment clip; only those have keys."
             )));
         }
         if !is_clip && page_key.is_some() {
@@ -1954,7 +2053,7 @@ impl ToolSession {
             Some((g, f)) => (g.to_string(), f.to_string()),
             None => (String::new(), property.clone()),
         };
-        if !is_clip && (group == "color" || property == "volumeDb") {
+        if !is_clip && !adjusts && (group == "color" || property == "volumeDb") {
             return Ok(fail(format!(
                 "Invalid: {property} is for clips; {id} is a scene (a scene has transform keys only)."
             )));
@@ -2132,17 +2231,33 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
-        let ovs_project::Item::Clip(clip) = &item else {
-            return Ok(fail(format!(
-                "Invalid: {id} is not a clip. Effects go on clips of video or images, not on scenes, captions, blurs or sequences."
-            )));
+        let effects = match &item {
+            ovs_project::Item::Clip(clip) => {
+                if name != "remove_effect"
+                    && let Some(refusal) = self.sound_only(c, &seq, &id, clip).await?
+                {
+                    return Ok(refusal);
+                }
+                serde_json::to_value(&clip.effects)
+            }
+            ovs_project::Item::Adjustment(adj) => {
+                let what = arg_str(a, "effect").unwrap_or_default();
+                if name == "add_effect"
+                    && serde_json::from_value::<PresetKind>(json!(what)).is_err()
+                {
+                    return Ok(fail(format!(
+                        "Invalid: {id} is an adjustment clip; it takes the built-in looks (shake, zoomPunch, pushIn, flash), not an effect page. Put a page on the clips themselves."
+                    )));
+                }
+                serde_json::to_value(&adj.effects)
+            }
+            _ => {
+                return Ok(fail(format!(
+                    "Invalid: {id} is not a clip. Effects go on clips of video or images, not on scenes, captions, blurs or sequences."
+                )));
+            }
         };
-        if name != "remove_effect"
-            && let Some(refusal) = self.sound_only(c, &seq, &id, clip).await?
-        {
-            return Ok(refusal);
-        }
-        let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
+        let mut list: Vec<Value> = effects
             .ok()
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default();
@@ -2545,11 +2660,14 @@ impl ToolSession {
             }
             "list_assets" => {
                 let p = self.project(c).await?;
-                let assets: Vec<Value> = p["assets"]
-                    .as_object()
-                    .map(|m| m.values().cloned().collect())
-                    .unwrap_or_default();
-                Ok(json_result(&Value::Array(assets)))
+                self.list_assets(c, a, &p).await
+            }
+            "move_to_folder" => self.move_to_folder(c, a).await,
+            "edit_folder" => self.edit_folder(c, a).await,
+            "remove_media" => self.media_request(c, a, "remove", &["assets"]).await,
+            "relink_media" => {
+                self.media_request(c, a, "relink", &["asset", "path", "apply", "others"])
+                    .await
             }
             "import_media" => {
                 let run = match self.pick_run(a) {
@@ -2872,15 +2990,25 @@ impl ToolSession {
                 ))
             }
             "set_track" => self.set_track(c, a).await,
+            // The sound part (sound.rs).
+            "set_master" => self.set_master(c, a).await,
+            "set_sound" => self.set_sound(c, a).await,
+            "set_ducking" => self.set_ducking(c, a).await,
+            "mark_beats" => self.mark_beats(c, a).await,
+            "measure_loudness" => self.measure_loudness(c, a).await,
+            "set_loudness" => self.set_loudness(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,
+            "cut_range" => self.cut_range(c, a).await,
             "close_gap" => self.close_gap(c, a).await,
             "insert_gap" => self.insert_gap(c, a).await,
             "move_items" => self.move_items(c, a).await,
             "duplicate_items" => self.duplicate_items(c, a).await,
             "detach_audio" => self.detach_audio(c, a).await,
-            "add_blur" => {
+            // Both lie over what is beneath them, so they find their track the same way.
+            "add_blur" | "add_adjustment" => {
+                let blur = name == "add_blur";
                 let p = self.project(c).await?;
                 let fps = fps_of(&p);
                 let seq_id = seq_or(&p);
@@ -2895,17 +3023,30 @@ impl ToolSession {
                     None => {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
-                            let (new, track) = new_track(&sq, "video", Some("Blur"));
+                            let called = if blur { "Blur" } else { "Adjustment" };
+                            let (new, track) = new_track(&sq, "video", Some(called));
                             ops.extend(new);
                             track
                         })
                     }
                 };
-                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": {
-                    "type": "blur", "start": start, "duration": duration, "region": arg(a, "region"),
-                    "kind": arg_str(a, "kind").unwrap_or_else(|| "blur".into()),
-                    "strength": a.get("strength").cloned().unwrap_or(json!(20)),
-                }}));
+                let item = if blur {
+                    json!({
+                        "type": "blur", "start": start, "duration": duration, "region": arg(a, "region"),
+                        "kind": arg_str(a, "kind").unwrap_or_else(|| "blur".into()),
+                        "strength": a.get("strength").cloned().unwrap_or(json!(20)),
+                    })
+                } else {
+                    let mut item =
+                        json!({"type": "adjustment", "start": start, "duration": duration});
+                    if let Some(color) = a.get("color").filter(|v| !v.is_null()) {
+                        item["color"] = color.clone();
+                    }
+                    item
+                };
+                ops.push(
+                    json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": item}),
+                );
                 self.apply_with(c, a, ops, track.extra()).await
             }
             "set_blur" => {
@@ -2954,57 +3095,7 @@ impl ToolSession {
             }
             "list_models" => {
                 let r = c.request("GET", "/api/models", None).await?;
-                let want = arg_str(a, "capability").filter(|s| !s.is_empty());
-                let keep = |m: &Value| match &want {
-                    None => true,
-                    Some(w) => m["kind"] == w.as_str() || m["capabilities"].as_array().is_some_and(|c| c.iter().any(|x| x == w.as_str())),
-                };
-                // The control detectors (stage 2d) make control maps, not media: generate refuses them, so they are
-                // listed apart, for make_control_map.
-                let detector = |m: &Value| m["controlDetector"] == true;
-                let detectors: Vec<Value> = r["models"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|m| keep(m) && detector(m))
-                    .map(|m| {
-                        json!({
-                            "id": m["id"], "name": m["name"], "kind": m["kind"], "installed": m["installed"],
-                            "diskGb": m["diskGb"], "license": m["license"], "commercial": m["commercial"],
-                        })
-                    })
-                    .collect();
-                let models: Vec<Value> = r["models"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|m| keep(m) && !detector(m))
-                    .map(|m| {
-                        let mut out = json!({
-                            "id": m["id"], "name": m["name"], "kind": m["kind"], "capabilities": m["capabilities"],
-                            "summary": m["summary"], "installed": m["installed"], "fit": m["fit"], "vramGb": m["vramGb"],
-                            "diskGb": m["diskGb"], "license": m["license"], "commercial": m["commercial"],
-                            "reviewed": m["reviewed"], "inputs": m["inputs"], "guide": m["guide"],
-                        });
-                        if let Some(n) = m.get("promptNotes").filter(|n| n.is_string()) {
-                            out["promptNotes"] = n.clone();
-                        }
-                        with_note(&mut out, m);
-                        // Which add-ons a family model takes (find_addons, list_addons and generate's addons).
-                        if let Some(x) = m.get("addons").filter(|x| x.is_object()) {
-                            out["addons"] = x.clone();
-                        }
-                        out
-                    })
-                    .collect();
-                let mut out = json!({ "gpu": r["gpu"], "choosing": CHOOSING, "models": models });
-                if !detectors.is_empty() {
-                    out["controlDetectors"] = json!(detectors);
-                    out["controlDetectorsNote"] = json!(
-                        "These make control maps (guides for a ControlNet), not media: use make_control_map, not generate."
-                    );
-                }
-                Ok(json_result(&out))
+                Ok(text(crate::models::list(&r, a, CHOOSING)))
             }
             "find_models" => {
                 let mut q = Vec::new();
@@ -3195,20 +3286,27 @@ impl ToolSession {
                 }
             }
             "write_model" => {
-                let body = json!({
+                let mut body = json!({
                     "recipe": arg(a, "recipe"), "adapter": arg(a, "adapter"), "example": arg(a, "example"), "actor": self.actor(),
                 });
-                install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)
+                if let Some(n) = a.get("notes") {
+                    body["notes"] = n.clone();
+                }
+                let r = install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)?;
+                Ok(self.wrote_model(a, r))
             }
-            // How to prompt a model, read from its documentation: every agent sees it in list_models (promptNotes).
+            // What a model's makers say about using it: every agent gets it before it first uses the model.
             "set_model_guide" => {
                 let id = arg_str(a, "model").unwrap_or_default();
-                let body = json!({ "notes": arg_str(a, "notes").unwrap_or_default() });
+                let body = json!({ "notes": arg(a, "notes") });
                 match c.request("PUT", &format!("/api/models/{}/guide", enc(&id)), Some(&body)).await {
-                    Ok(v) => Ok(json_result(&json!({
-                        "model": v["model"], "promptNotes": v["promptNotes"],
-                        "next": "Saved: list_models shows these notes with the model. Write prompts the way they say.",
-                    }))),
+                    Ok(v) => {
+                        self.note_read(&id);
+                        Ok(json_result(&json!({
+                            "model": v["model"], "notes": v["notes"],
+                            "next": "Saved (this is the whole of the notes now): every agent gets them before it first uses the model.",
+                        })))
+                    }
                     Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => Ok(fail(format!("{} (list_models has the ids)", e.message))),
                     Err(e) => Err(e),
                 }
@@ -3284,15 +3382,36 @@ impl ToolSession {
             // The inspection as the core gives it; a gated repository's refusal says where to go, as an install's does.
             "inspect_model" => {
                 let repo = arg_str(a, "repo").unwrap_or_default();
+                match (arg_str(a, "model").filter(|m| !m.is_empty()), repo.is_empty()) {
+                    (Some(id), true) => {
+                        return Ok(match self.whole_model(c, &id).await? {
+                            Some(m) => json_result(&m),
+                            None => fail(format!(
+                                "OVS has no model {id}: list_models has the ids. A Hugging Face model is looked at by its \
+                                 repo (\"org/name\")."
+                            )),
+                        });
+                    }
+                    (None, false) => {}
+                    _ => {
+                        return Ok(fail(
+                            "Give model (an id from list_models) or repo (a Hugging Face \"org/name\"), one of the two.",
+                        ));
+                    }
+                }
                 let path = format!("/api/models/hf/inspect?repo={}", enc(&repo));
                 install_answer(c.request("GET", &path, None).await)
             }
             "write_family" => {
-                let body = json!({
+                let mut body = json!({
                     "family": arg(a, "family"), "familyPy": arg(a, "familyPy"), "recipe": arg(a, "recipe"), "example": arg(a, "example"),
                     "actor": self.actor(),
                 });
-                install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)
+                if let Some(n) = a.get("notes") {
+                    body["notes"] = n.clone();
+                }
+                let r = install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)?;
+                Ok(self.wrote_model(a, r))
             }
             "get_scene_example" => {
                 let path = match a.get("name").and_then(Value::as_str) {
@@ -3340,9 +3459,28 @@ impl ToolSession {
                 if look.is_none() && a.get("withoutMissing") == Some(&Value::Bool(true)) {
                     return Ok(fail("withoutMissing is only for a generation with a look."));
                 }
+                let takes = arg_num(a, "takes").filter(|n| *n > 1.0);
+                if takes.is_some() && self.in_a_chain() {
+                    return Ok(fail(
+                        "A run_chain step waits for one job: leave takes out, or call generate with takes outside a chain.",
+                    ));
+                }
+                if takes.is_some() && look.is_some() {
+                    return Ok(fail(
+                        "takes is not for a look: make one picture, then more of it with make_again({mode: \"more\", count}).",
+                    ));
+                }
+                let uses: Vec<String> = self.generate_model(c, &Value::Object(a.clone())).await.into_iter().collect();
+                let no_notes = match self.unread(c, name, &uses).await {
+                    Unread::Notes(v) => return Ok(json_result(&v)),
+                    Unread::NoneYet(ids) => ids,
+                };
                 let mut body = json!({ "inputs": arg(a, "inputs"), "actor": self.actor() });
                 if let Some(m) = &model {
                     body["model"] = json!(m);
+                }
+                if let Some(n) = takes {
+                    body["takes"] = json!(n as u64);
                 }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
@@ -3357,8 +3495,12 @@ impl ToolSession {
                     }
                 }
                 match c.request("POST", "/api/generate", Some(&body)).await {
-                    Ok(job) if look.is_some() => Ok(json_result(&look_generate_answer(&job))),
-                    Ok(job) => Ok(json_result(&short_job(job))),
+                    Ok(job) if look.is_some() => Ok(json_result(&told(look_generate_answer(&job), &no_notes))),
+                    Ok(v) if takes.is_some() => Ok(match several_jobs(&v) {
+                        Some(out) => json_result(&told(out, &no_notes)),
+                        None => fail("OVS started no job: try again."),
+                    }),
+                    Ok(job) => Ok(json_result(&told(short_job(job), &no_notes))),
                     Err(ClientError::Core(e)) if look.is_some() && (e.code.starts_with("Look") || e.code == "ModelNotInstalled") => {
                         Ok(fail(look_refusal(&e)))
                     }
@@ -3366,6 +3508,10 @@ impl ToolSession {
                         "{} Call install_model with {} first.",
                         e.message,
                         arg(a, "model").as_str().unwrap_or("it")
+                    ))),
+                    Err(ClientError::Core(e)) if e.code == "Invalid" => Ok(fail(format!(
+                        "{}: {} (inspect_model gives the model's inputs)",
+                        e.code, e.message
                     ))),
                     Err(e) => Err(e),
                 }
@@ -3459,6 +3605,16 @@ impl ToolSession {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
                 };
+                let uses: Vec<String> = arg(a, "models")
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|m| m.as_str().map(str::to_string))
+                    .collect();
+                let no_notes = match self.unread(c, name, &uses).await {
+                    Unread::Notes(v) => return Ok(json_result(&v)),
+                    Unread::NoneYet(ids) => ids,
+                };
                 let mut body = json!({ "code": arg(a, "code"), "models": arg(a, "models"), "actor": self.actor() });
                 for k in ["name", "addons", "inputs"] {
                     if let Some(x) = a.get(k).filter(|x| !x.is_null()) {
@@ -3469,13 +3625,16 @@ impl ToolSession {
                     body["runId"] = json!(r);
                 }
                 match c.request("POST", "/api/pipelines/run", Some(&body)).await {
-                    Ok(job) => Ok(json_result(&job_answer(
-                        &job,
-                        "its result names the new assets (one per file the code saved, one undoable step): look at \
-                         them with get_frame or add_clip. If it failed, its error names the line of your code \
-                         (pipeline.py line N): fix it and call run_pipeline again. When the result is right, keep \
-                         it with save_technique({\"name\": \"...\", \"from\": {\"asset\": \"<the new asset>\"}}).",
-                    ))),
+                    Ok(job) => {
+                        let out = job_answer(
+                            &job,
+                            "its result names the new assets (one per file the code saved, one undoable step): look at \
+                             them with get_frame or add_clip. If it failed, its error names the line of your code \
+                             (pipeline.py line N): fix it and call run_pipeline again. When the result is right, keep \
+                             it with save_technique({\"name\": \"...\", \"from\": {\"asset\": \"<the new asset>\"}}).",
+                        );
+                        Ok(json_result(&told(out, &no_notes)))
+                    }
                     Err(ClientError::Core(e)) if e.code != "Stopped" && matches!(e.status, 400 | 404 | 409) => {
                         Ok(fail(pipeline_refusal(&e)))
                     }
@@ -3939,7 +4098,7 @@ impl ToolSession {
             "render" => {
                 let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality"] {
+                for k in ["size", "quality", "format", "alpha"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }
@@ -3968,17 +4127,24 @@ impl ToolSession {
                 }
                 Ok(json_result(&job))
             }
+            "export_queue" => self.export_queue(c, a).await,
             "get_status" => Ok(json_result(&c.request("GET", "/api/status", None).await?)),
             "run_chain" => {
+                let steps = arg(a, "steps");
+                let uses = self.chain_models(c, &steps).await;
+                let no_notes = match self.unread(c, name, &uses).await {
+                    Unread::Notes(v) => return Ok(json_result(&v)),
+                    Unread::NoneYet(ids) => ids,
+                };
                 let body = json!({
-                    "label": arg(a, "label"), "steps": arg(a, "steps"), "actor": self.actor(), "side": self.side,
+                    "label": arg(a, "label"), "steps": steps, "actor": self.actor(), "side": self.side,
                     "seen": self.seen(),
                 });
                 let mut r = c.request("POST", "/api/chains", Some(&body)).await?;
                 let wait = arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0);
                 let Some(id) = r["job"]["id"].as_str().filter(|_| wait > 0.0) else {
                     r["job"] = short_job(r["job"].take());
-                    return Ok(json_result(&r));
+                    return Ok(json_result(&told(r, &no_notes)));
                 };
                 let path = format!("/api/jobs/{}", enc(id));
                 let until = Instant::now() + Duration::from_secs_f64(wait);
@@ -3986,26 +4152,29 @@ impl ToolSession {
                     let j = c.request("GET", &path, None).await?;
                     let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
                     if done || Instant::now() >= until {
-                        return Ok(json_result(&json!({ "job": short_job(j), "runId": r["runId"] })));
+                        let out = json!({ "job": short_job(j), "runId": r["runId"] });
+                        return Ok(json_result(&told(out, &no_notes)));
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
             "get_job" => {
-                let id = arg_str(a, "id").unwrap_or_default();
-                let path = format!("/api/jobs/{}", enc(&id));
-                // waitSec: answer when the job ends (or the wait is up), not after every poll.
-                let wait = std::time::Duration::from_secs_f64(arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0));
-                let until = std::time::Instant::now() + wait;
-                loop {
-                    let j = c.request("GET", &path, None).await?;
-                    let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
-                    if done || std::time::Instant::now() >= until {
-                        let whole = arg_str(a, "log").as_deref() == Some("all");
-                        return Ok(json_result(&if whole { j } else { short_job(j) }));
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                }
+                let ids = a.get("ids").and_then(Value::as_array);
+                let ask: Vec<String> = match (ids, arg_str(a, "id")) {
+                    (Some(l), None) => l.iter().filter_map(|i| i.as_str().map(str::to_string)).collect(),
+                    (None, Some(id)) => vec![id],
+                    _ => return Ok(fail("Give id (one job) or ids (several jobs), one of the two.")),
+                };
+                // waitSec: answer when the jobs end (or the wait is up), not after every poll.
+                let wait = Duration::from_secs_f64(arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0));
+                let whole = arg_str(a, "log").as_deref() == Some("all");
+                let short = |j: Value| if whole { j } else { short_job(j) };
+                let mut jobs: Vec<Value> =
+                    crate::models::jobs(c, &ask, wait).await?.into_iter().map(short).collect();
+                Ok(json_result(&match ids {
+                    Some(_) => json!({ "jobs": jobs }),
+                    None => jobs.remove(0),
+                }))
             }
             "export_otio" => {
                 let mut body = json!({"path": arg(a, "path")});
@@ -4544,6 +4713,25 @@ mod tests {
              ask the user before you start it. OVS crashed (boom). A crash report was saved on this computer: \
              C:/home/crashes/x.json."
         );
+    }
+
+    #[test]
+    fn recovery_next_says_which_project_file_was_put_back_and_how_far() {
+        let v = json!({ "restored": [
+            { "file": "C:/p/sequences/q1.json", "kept": "C:/p/sequences/q1.json.damaged-1", "to": "lastSave" },
+            { "file": "C:/p/project.json", "kept": "k2", "to": "lastOpened" }
+        ] });
+        let said = recovery_next(&v);
+        assert!(
+            said.starts_with(
+                "The project file C:/p/sequences/q1.json was damaged (a power cut can do this) and was put back from \
+                 the project's history, with every edit in it. The damaged file is kept as \
+                 C:/p/sequences/q1.json.damaged-1. Check the timeline (get_timeline) and tell the user. "
+            ),
+            "{said}"
+        );
+        assert!(said.contains("project.json was damaged"), "{said}");
+        assert!(said.contains("later edits are lost"), "{said}");
     }
 
     #[test]

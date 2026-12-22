@@ -50,6 +50,18 @@ class JoinedWindows(unittest.TestCase):
         self.assertEqual("".join(w["text"] for w in got), " big red dog runs")
         self.check_order(got)
 
+    def test_a_word_said_twice_at_a_small_step_back_is_kept(self):
+        rows = words((" no", 5.0, 5.3), (" no", 5.3, 5.6), (" no", 5.28, 5.9), (" stop", 6.0, 6.4))
+        got = asr.transcribe(pipeline(rows), None)
+        self.assertEqual("".join(w["text"] for w in got), " no no no stop")
+        self.check_order(got)
+
+    def test_a_short_overlap_returned_twice_is_said_once(self):
+        rows = words((" boats", 20.1, 20.6), (" I", 29.0, 29.2), (" see", 29.3, 29.8), (" I", 28.95, 29.2), (" see", 29.3, 29.7), (" them", 29.8, 30.4))
+        got = asr.transcribe(pipeline(rows), None)
+        self.assertEqual("".join(w["text"] for w in got), " boats I see them")
+        self.check_order(got)
+
     def test_words_in_order_are_left_as_they_are(self):
         rows = words((" big", 0.5, 0.9), (" big", 0.9, 1.2), (" dog.", 1.4, 1.8))
         self.assertEqual(asr.transcribe(pipeline(rows), None), [{"start": w["start"], "end": w["end"], "text": w["text"]} for w in rows])

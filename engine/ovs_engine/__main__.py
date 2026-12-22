@@ -1,8 +1,8 @@
 """The OVS generator engine (Open-VFX-Studio-dev specs/2026-12-07-generator-design.md).
 
-`engine` is the long-lived engine for model families (engine.py has its protocol); the other commands below run one
-process per job. The core starts `python -m ovs_engine <command>` and writes the job as JSON on stdin; the engine
-answers with JSON lines on stdout:
+`engine` is the long-lived engine for model families (engine.py has its protocol), `keep` one adapter kept loaded for a
+pipeline; the other commands below run one process per job. The core starts `python -m ovs_engine <command>` and writes
+the job as JSON on stdin; the engine answers with JSON lines on stdout:
 
     {"progress": 0.4}            how far it is (0..1)
     {"message": "Loading…"}       a line for the job log
@@ -19,6 +19,9 @@ Commands:
               run the recipe's adapter, or its runner (ovs_engine/runners) for the repository. An agent-made model
               runs offline (Hugging Face) with only the files the user allowed; util.model_dir(repo) finds them. A
               runner gets `modelFiles` as its model's `files` (the pose recipe's second repository, its detector).
+    keep      the same jobs for one adapter whose recipe says `keepLoaded`, one JSON line each with its number as
+              "call"; its {"result"} or {"error"} carries that number. The adapter is loaded once and its generate called
+              per job; an error ends the process, as the end of stdin does (the next call gets a fresh one)
     smoke     {"runner", "repo", "revision", "remoteCode", "out"}   try a runner's model once on a tiny input
     serve     a picking session: JSON lines in, JSON lines out, the model kept loaded between clicks
               {"op": "load", "repo", "revision"?, "remoteCode"?}          → {"ready": true}
@@ -201,8 +204,12 @@ def generate(job: dict) -> dict:
         result = load(job["runner"]).generate(_model(job), job.get("inputs", {}), out, Report())
         say(message=f"Done in {time.time() - started:.0f} s")
         return _with_engine(result)
-    offline = bool(job.get("offline"))
-    if offline:
+    return _made(_adapter(job), job)
+
+
+def _adapter(job: dict):
+    """The recipe's adapter.py as a module, its environment set as the job says."""
+    if job.get("offline"):
         # Before anything imports huggingface_hub: it reads this once.
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["OVS_MODEL_FILES"] = json.dumps(job.get("modelFiles") or {})
@@ -212,13 +219,17 @@ def generate(job: dict) -> dict:
         raise RuntimeError(f"no adapter.py in {recipe_dir}")
     adapter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adapter)
+    return adapter
+
+
+def _made(adapter, job: dict) -> dict:
     out = Path(job["out"])
     out.mkdir(parents=True, exist_ok=True)
     started = time.time()
     try:
         result = adapter.generate(job.get("inputs", {}), out, Report())
     except Exception as e:
-        if offline and _blocked_download(e):
+        if job.get("offline") and _blocked_download(e):
             raise RuntimeError(
                 f"tried to download something the recipe does not list ({e}). Add its repository or files to the "
                 "recipe's files (the user is asked again), or load it with ovs_engine.util.model_dir(repo)."
@@ -288,7 +299,57 @@ def serve() -> int:
     return 0
 
 
+def _as_fresh() -> None:
+    """Between two calls of a kept adapter: the last call's garbage and cached GPU memory go, and the global random
+    generators are seeded anew, as a new process seeds them: a call that sets no seed does not go on from (or repeat) the
+    one before."""
+    import gc
+    import random
+
+    gc.collect()
+    random.seed()
+    numpy = sys.modules.get("numpy")
+    if numpy is not None:
+        numpy.random.seed()
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        torch.seed()  # every device
+        if torch.cuda.is_initialized():
+            torch.cuda.empty_cache()
+
+
+def keep(stdin=None) -> int:
+    """One adapter, loaded once: a job per line until stdin ends or a job fails."""
+    from ovs_engine.util import private_stdin
+
+    adapter = None
+    for line in stdin or private_stdin():
+        if not line.strip():
+            continue
+        job = json.loads(line)
+        try:
+            if adapter is None:
+                adapter = _adapter(job)
+            else:
+                _as_fresh()
+            say(result=_made(adapter, job), call=job.get("call"))
+        except Exception as e:  # noqa: BLE001 - what a failed call left behind is unknown: the process ends
+            traceback.print_exc(file=sys.stderr)
+            say(error=_words(e), call=job.get("call"))
+            return 1
+    return 0
+
+
+def _words(e: BaseException) -> str:
+    msg = str(e) or e.__class__.__name__
+    if "out of memory" in msg.lower():
+        msg = "The GPU ran out of memory. Close other GPU apps or pick a smaller size, then try again."
+    return msg
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[1] == "keep":
+        return keep()
     if len(argv) >= 2 and argv[1] == "serve":
         return serve()
     if len(argv) >= 2 and argv[1] == "engine":
@@ -297,7 +358,7 @@ def main(argv: list[str]) -> int:
         return engine.main()
     commands = {"fetch": fetch, "generate": generate, "smoke": smoke}
     if len(argv) < 2 or argv[1] not in commands:
-        say(error="usage: python -m ovs_engine fetch|generate|smoke < job.json, or serve|engine")
+        say(error="usage: python -m ovs_engine fetch|generate|smoke < job.json, or keep|serve|engine")
         return 2
     try:
         job = json.loads(sys.stdin.read() or "{}")
@@ -310,10 +371,7 @@ def main(argv: list[str]) -> int:
         return 1
     except Exception as e:  # noqa: BLE001 - every failure is reported to the core as one line
         traceback.print_exc(file=sys.stderr)
-        msg = str(e) or e.__class__.__name__
-        if "out of memory" in msg.lower():
-            msg = "The GPU ran out of memory. Close other GPU apps or pick a smaller size, then try again."
-        say(error=msg)
+        say(error=_words(e))
         return 1
 
 

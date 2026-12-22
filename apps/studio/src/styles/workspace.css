@@ -1,0 +1,555 @@
+/* The editor's screen (workspace/Work.tsx; DESIGN.md of Open-VFX-Studio-dev, §0 and §4): flat where you work, glass where
+ * it floats. Everything in .grid (and the right of the title bar) takes the flat set of values below, so the parts put into it need no
+ * look of their own: they use the tokens as before and come out flat. What floats (menus, dialogs, the chat, notices, the
+ * orb) and the welcome screen are outside it and keep the glass set. */
+.studio.editor {
+  --ws-ground: #0b0c0d;
+  --ws-panel: #17181a;
+  --ws-head: #1c1e20;
+  --ws-raised: #26292c;
+  --ws-line: #26292c;
+  --ws-surround: #050505;
+  --ws-chosen: #20332c;
+  --ws-chosen-ink: #35e0a1;
+}
+/* Twice the class: also over the see-through window the desktop app asks for (html[data-material] .studio). */
+.studio.studio.editor {
+  background: var(--ws-ground);
+}
+:root[data-theme='light'] .studio.editor {
+  --ws-ground: #d3d8da;
+  --ws-panel: #f5f6f6;
+  --ws-head: #fafbfb;
+  --ws-raised: #ffffff;
+  --ws-line: #dde1e3;
+  --ws-surround: #2a2c2e;
+  --ws-chosen: #d8efe5;
+  --ws-chosen-ink: #0b7a53;
+}
+/* No light drifts behind opaque panels. */
+.studio.editor::before {
+  display: none;
+}
+.studio.editor > .project-bar > .bar-middle,
+.studio.editor > .project-bar > .bar-end,
+.studio.editor > .grid {
+  --g1: #111213;
+  --g2: #1c1e20;
+  --g3: #26292c;
+  --g4: #34383b;
+  --ink: #e3e5e4;
+  --ink-2: #a4a9aa;
+  --ink-3: #868c8e;
+  --glass: transparent;
+  --glass-line: var(--ws-line);
+  --lg-fill: #1f2123;
+  --lg-fill-hi: #2a2d30;
+  --lg-rim: none;
+  --lg-blur: none;
+  --lg-spec: 0 0 0 0 transparent;
+  --lg-depth: 0 0 0 0 transparent;
+  --field-bg: #0f1011;
+  --field-line: #2d3033;
+  --btn-bg: #26292c;
+  --btn-bg-hi: #313539;
+  --btn-shadow: none;
+  --pri-bg: #35e0a1;
+  --pri-bg-hi: #57e8b2;
+  --pri-ink: #06281b;
+  --pri-shadow: none;
+  /* Small corners, 4 to 8 px: a panel, a card in it, a control. */
+  --r-panel: 4px;
+  --r-card: 6px;
+  --r-inner: 6px;
+  --r-small: 4px;
+  --r-pill: 6px;
+}
+:root[data-theme='light'] .studio.editor > .project-bar > .bar-middle,
+:root[data-theme='light'] .studio.editor > .project-bar > .bar-end,
+:root[data-theme='light'] .studio.editor > .grid {
+  --g1: #eceeef;
+  --g2: #ffffff;
+  --g3: #e6e9ea;
+  --g4: #ccd1d4;
+  --ink: #1f2224;
+  --ink-2: #565c60;
+  --ink-3: #6f7579;
+  --lg-fill: #ffffff;
+  --lg-fill-hi: #eceff0;
+  --field-bg: #ffffff;
+  --field-line: #ced3d6;
+  --btn-bg: #e7eaeb;
+  --btn-bg-hi: #dbdfe1;
+  --pri-bg: #12a673;
+  --pri-bg-hi: #0f9467;
+  --pri-ink: #ffffff;
+}
+/* The primary button is the one filled with the brand's colour. */
+.studio.editor .bar-end > button.primary::before,
+.studio.editor > .grid button.primary::before {
+  display: none;
+}
+.studio.editor .bar-end > button.primary,
+.studio.editor > .grid button.primary {
+  backdrop-filter: none;
+}
+.studio.editor > .grid .store-card,
+.studio.editor > .grid .comments-hint,
+.studio.editor > .grid .vfx-offer,
+.studio.editor > .grid .vfx-needs,
+.studio.editor > .grid .gen-model {
+  backdrop-filter: none;
+}
+
+/* Play is filled with the brand's colour here, as the primary button is. */
+.studio.editor > .grid .transport-group button.play {
+  color: var(--pri-ink);
+}
+.studio.editor > .grid .transport-group button.play svg {
+  filter: none;
+}
+
+/* Title bar ------------------------------------------------------------------------------------------------------ */
+.studio.editor > .project-bar {
+  background: var(--ws-head);
+  border-bottom-color: var(--ws-ground);
+}
+.studio.editor > .project-bar::after {
+  display: none;
+}
+.studio.editor > .project-bar .wordmark {
+  display: none;
+}
+.studio.editor > .project-bar .brand {
+  margin-right: 0;
+}
+.studio.editor > .project-bar .project-name {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+}
+.studio.editor .bar-end > button.primary {
+  min-height: 26px;
+  padding: 0 14px;
+}
+
+/* The grid ------------------------------------------------------------------------------------------------------- */
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 2px;
+  /* The viewer keeps 360 px: the panels beside it give way first, down to their least. */
+  grid-template-columns: 60px minmax(240px, var(--library-w)) minmax(360px, 1fr) minmax(280px, var(--inspector-w));
+  /* The timeline's share of the window; the viewer always keeps 220 px. */
+  grid-template-rows: minmax(0, 1fr) clamp(160px, calc(var(--tl-share, 0.4) * 100vh), calc(100% - 222px));
+  grid-template-areas: 'rail library preview inspector' 'timeline timeline timeline timeline';
+}
+.grid.no-library {
+  grid-template-columns: 60px minmax(360px, 1fr) minmax(280px, var(--inspector-w));
+  grid-template-areas: 'rail preview inspector' 'timeline timeline timeline';
+}
+.grid.no-inspector {
+  grid-template-columns: 60px minmax(240px, var(--library-w)) minmax(360px, 1fr);
+  grid-template-areas: 'rail library preview' 'timeline timeline timeline';
+}
+.grid.no-library.no-inspector {
+  grid-template-columns: 60px minmax(360px, 1fr);
+  grid-template-areas: 'rail preview' 'timeline timeline';
+}
+.grid > .panel {
+  min-width: 0;
+  min-height: 0;
+  background: var(--ws-panel);
+}
+.grid > .panel.preview {
+  grid-area: preview;
+}
+
+/* The lines between the panels: 2 px to see, 10 px to catch. */
+.split {
+  position: relative;
+  z-index: 5;
+  touch-action: none;
+  outline: none;
+}
+.split::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: var(--brand);
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+.split:hover::after,
+.split.dragging::after {
+  opacity: 0.55;
+}
+.split:focus-visible::after {
+  opacity: 1;
+}
+.split-left,
+.split-right {
+  width: 10px;
+  cursor: col-resize;
+}
+.split-below {
+  height: 10px;
+  cursor: row-resize;
+}
+.grid > .split-left {
+  grid-area: library;
+  justify-self: end;
+  margin-right: -6px;
+}
+.grid > .split-right {
+  grid-area: inspector;
+  justify-self: start;
+  margin-left: -6px;
+}
+.grid > .split-below {
+  grid-area: timeline;
+  align-self: start;
+  margin-top: -6px;
+}
+
+/* The rail ------------------------------------------------------------------------------------------------------- */
+.rail {
+  grid-area: rail;
+  container: rail / size;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+.rail [role='tablist'] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px;
+}
+.rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 50px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--r-card);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-tiny);
+  font-weight: 400;
+}
+.rail button:hover:not(:disabled) {
+  background: var(--lg-fill);
+  color: var(--ink);
+}
+.rail button[aria-selected='true'],
+.rail button[aria-selected='true']:hover:not(:disabled) {
+  background: var(--ws-chosen);
+  color: var(--ws-chosen-ink);
+}
+.rail button svg {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rail button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 13px;
+}
+/* A low window: the icons alone (their names are the tooltips), so every section keeps its button in sight. */
+@container rail (max-height: 420px) {
+  .rail button {
+    height: 36px;
+  }
+  .rail button span {
+    display: none;
+  }
+}
+
+/* The library ---------------------------------------------------------------------------------------------------- */
+.panel.library {
+  grid-area: library;
+}
+.panel.library.over {
+  grid-area: preview;
+  justify-self: start;
+  z-index: 6;
+  width: min(var(--library-w), 100%);
+  height: 100%;
+  border-radius: 0 var(--r-panel) var(--r-panel) 0;
+  box-shadow: 18px 0 40px -18px rgba(0, 0, 0, 0.6);
+  animation: ovs-fade var(--dur-fast) var(--ease-out);
+}
+.panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  background: var(--ws-head);
+}
+.panel-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-head button.icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--ink-2);
+}
+.panel-head button.icon:first-child {
+  margin-left: -6px;
+}
+.panel-head button.icon:hover:not(:disabled) {
+  background: var(--lg-fill-hi);
+  color: var(--ink);
+}
+/* The body gives the sides; Generate lines up with the other sections. */
+.tab-body .generate {
+  padding: 0;
+}
+/* A section that lays out and scrolls itself. */
+.tab-body.fills {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.tab-body.fills > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The inspector -------------------------------------------------------------------------------------------------- */
+.panel.inspector {
+  grid-area: inspector;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+.insp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--ws-head);
+}
+.insp-head .media-thumb {
+  flex: none;
+}
+.insp-swatch {
+  flex: none;
+  width: 4px;
+  height: 32px;
+  border-radius: var(--r-small);
+  background: var(--tl-clip);
+}
+.insp-swatch.kind-sound {
+  background: var(--tl-sound);
+}
+.insp-swatch.kind-scene {
+  background: var(--tl-scene);
+}
+.insp-swatch.kind-caption {
+  background: var(--tl-caption);
+}
+.insp-swatch.kind-sequence {
+  background: var(--tl-sequence);
+}
+.insp-swatch.kind-blur,
+.insp-swatch.kind-adjustment {
+  background: var(--tl-blur);
+}
+.insp-what {
+  flex: 1;
+  min-width: 0;
+}
+.insp-name,
+.insp-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+}
+.insp-name > span:first-child,
+.insp-meta > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insp-name {
+  font-weight: 600;
+}
+.insp-more {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--r-small);
+  background: var(--g3);
+  color: var(--ink-2);
+  font-size: var(--fs-tiny);
+  font-weight: 500;
+}
+.insp-meta {
+  justify-content: space-between;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.insp-tabs {
+  flex: none;
+  display: flex;
+  padding: 0 6px;
+  overflow-x: auto;
+  background: var(--ws-head);
+  border-bottom: 1px solid var(--ws-ground);
+  scrollbar-width: none;
+}
+.insp-tabs button {
+  position: relative;
+  flex: 1 0 auto;
+  min-height: 0;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-2);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.insp-tabs button:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+.insp-tabs button:active:not(:disabled) {
+  transform: none;
+}
+.insp-tabs button[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.insp-tabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 2px;
+  background: var(--brand);
+}
+/* The rows fit 280 px and more: label, slider, number, keys. */
+.inspector .props-panel {
+  --prop-label: 76px;
+  --prop-field: 76px;
+  --prop-unit: 18px;
+  --prop-keys: 50px;
+  gap: var(--sp-4);
+}
+.inspector [data-section='effects'] .props-section-head h3 {
+  padding-inline-start: 0;
+}
+.inspector .vfx-panel {
+  gap: var(--sp-4);
+  padding: 0;
+}
+.inspector .props-body > * + * {
+  margin-top: var(--sp-4);
+}
+.project-info dl {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.project-info dl > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ws-line);
+}
+.project-info dt {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.project-info dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.project-info > button {
+  align-self: flex-start;
+}
+
+/* The timeline --------------------------------------------------------------------------------------------------- */
+.panel.timeline {
+  flex-direction: row;
+}
+.tl-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.end-columns {
+  flex: none;
+  display: flex;
+  padding-bottom: var(--orb-room, 0);
+  border-left: 1px solid var(--tl-header-line);
+  background: var(--tl-header);
+}
+.tl-main > .timeline-wrap {
+  min-height: 90px;
+}
+.under-tracks {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--ws-ground);
+  background: var(--tl-header);
+}
+.under-tracks > .split {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+}
+.under-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.under-body > * {
+  flex: 1;
+  min-height: 0;
+}

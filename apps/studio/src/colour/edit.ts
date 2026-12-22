@@ -1,6 +1,6 @@
 // The Colour tab's arithmetic (pro editor, stage 4): a wheel's puck and its three numbers, copying a grade, resetting.
 // Pure; every change ends as one `setItem` with a `color` patch, where null takes a value away.
-import type { ClipItem, Color, Keyed, Op, Sequence } from '@ovs/project'
+import type { AdjustmentItem, ClipItem, Color, Keyed, Op, Sequence } from '@ovs/project'
 import { CHANNELS, CURVE_KEYS, WHEEL_KEYS, type CurvePoint, type Wheel, type WheelKey } from '@ovs/project/grade'
 import { isKeyed, valueAt } from '@ovs/project/keys'
 import { editKeyed } from '../keyed'
@@ -116,12 +116,12 @@ export function replaceColour(had: Color | undefined, to: Color): ColorPatch {
 }
 
 /** The ops that give clips `ids` of a sequence the colour `to`; locked tracks and clips without a picture are left. */
-export function pasteOps(seq: Sequence, ids: readonly string[], to: Color, hasPicture: (c: ClipItem) => boolean): Op[] {
+export function pasteOps(seq: Sequence, ids: readonly string[], to: Color, hasPicture: (c: ClipItem | AdjustmentItem) => boolean): Op[] {
   const out: Op[] = []
   for (const t of seq.tracks) {
     if (t.kind !== 'video' || t.locked) continue
     for (const i of t.items) {
-      if (i.type !== 'clip' || !ids.includes(i.id) || !hasPicture(i)) continue
+      if ((i.type !== 'clip' && i.type !== 'adjustment') || !ids.includes(i.id) || !hasPicture(i)) continue
       const color = replaceColour(i.color, to)
       if (Object.keys(color).length) out.push({ op: 'setItem', sequence: seq.id, item: i.id, patch: { color }, expect: i.version } as Op)
     }

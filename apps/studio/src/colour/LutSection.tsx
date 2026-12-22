@@ -60,7 +60,7 @@ export function ColourLut() {
     }
   }
   // An adjustment clip is previewed with an SVG filter, which has no LUT (lutFit.ts).
-  const onAdjustment = (c.item.type as string) === 'adjustment'
+  const onAdjustment = c.item.type === 'adjustment'
   const usable = cards.filter((k) => !k.error || k.path === path)
   const bad = failed ?? unread
   return (
