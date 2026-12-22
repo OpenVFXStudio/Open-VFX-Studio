@@ -67,7 +67,8 @@ small connection between OVS and a model. The model itself comes from the people
 - Every file is pinned to one version and checked by its SHA-256 when it is downloaded. The list is signed, and OVS refuses a changed one.
 - Updates are offered in the library. OVS never takes one by itself.
 
-The connections are [AGPL-3.0](LICENSE), like OVS. Each model keeps the licence of its makers, named above.
+The connections are [AGPL-3.0](LICENSE), like OVS. Where one follows its makers' code, their LICENSE lies beside it. Each model
+keeps the licence of its makers, named above.
 `,
   },
   ko: {
@@ -94,7 +95,8 @@ The connections are [AGPL-3.0](LICENSE), like OVS. Each model keeps the licence 
 - 파일마다 버전을 고정하고, 받을 때 SHA-256으로 확인해요. 목록에는 서명이 있어서, 누가 바꾼 목록은 OVS가 받지 않아요.
 - 업데이트는 라이브러리에서 알려만 줘요. OVS가 마음대로 바꾸지 않아요.
 
-연결 파일은 OVS와 같은 [AGPL-3.0](LICENSE)이에요. 모델은 저마다 만든 사람들의 라이선스를 따르고, 위 표에 적혀 있어요.
+연결 파일은 OVS와 같은 [AGPL-3.0](LICENSE)이에요. 만든 사람들의 코드를 따른 연결에는 그 LICENSE를 함께 넣어요.
+모델은 저마다 만든 사람들의 라이선스를 따르고, 위 표에 적혀 있어요.
 `,
   },
 }
