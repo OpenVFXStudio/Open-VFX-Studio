@@ -11,6 +11,7 @@ import { noiseFr, noiseJobsFr } from './fr/noise'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
+import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
 
@@ -2090,6 +2091,7 @@ export const fr: Messages = {
   projectSettings: projectFr,
   ...alertsFr,
   ...collectionFr,
+  ...storageFr,
   timeline: {
     tracks: 'Pistes',
     resize: 'Redimensionner la timeline',
