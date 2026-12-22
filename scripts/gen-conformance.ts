@@ -1352,6 +1352,12 @@ function trackFields() {
   const cut = ops(F, 'splitting both halves of a linked pair at one frame makes two pairs', pair, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r1' }, { op: 'splitItem', sequence: SEQ, item: 's1', at: 10, rightId: 'r2' }])
   ops(F, 'undo of splitting a linked pair', after(cut), inverseOf(cut))
   ops(F, 'a linked clip with speed splits its link too', build(pair, [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { speed: 2, speedFrom: 0, duration: 15 } }]), [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 10, rightId: 'r2' }])
+  // The left halves come to frame 10 again, once the right ones have moved on: their second cut there makes a pair of its own.
+  const both = (at: number, ...ids: string[]) => ['c1', 's1'].map((item, i): Op => ({ op: 'splitItem', sequence: SEQ, item, at, rightId: ids[i]! }))
+  const on = build(after(cut), ['r1', 'r2', 'c1', 's1'].map((item) => mv(item, item[0] === 'r' ? 100 : 5)))
+  const again = ops(F, 'a second cut at the frame of an earlier one makes a pair of its own', on, both(10, 'r3', 'r4'))
+  ops(F, 'undo of a second cut at one frame', after(again), inverseOf(again))
+  ops(F, 'a third one too', build(after(again), ['r3', 'r4', 'c1', 's1'].map((item) => mv(item, item[0] === 'r' ? 60 : 8))), both(10, 'r5', 'r6'))
   ops(F, 'link null removes the link', pair, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: null } }])
   ops(F, 'an empty link is Invalid', pair, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: '' } }], { want: 'Invalid' })
 
