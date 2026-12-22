@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain .mjs script
 import { addRecord, checkAll, checkEntry, JOBS, release, verifyList, writePages } from './collection.mjs'
 // @ts-expect-error plain .mjs script
@@ -48,6 +48,15 @@ const nvidia = (build: Record<string, unknown>) => ({ builds: { ...recipe().buil
 
 describe('checking an entry', () => {
   it('takes a whole one', () => expect(checkEntry(collection().dir)).toEqual([]))
+
+  it('takes a run of this morning where the day began before it did in London', () => {
+    vi.stubEnv('TZ', 'Asia/Seoul')
+    vi.useFakeTimers({ now: new Date('2026-12-22T23:40:00Z') })
+    const wrong = wrongWith(nvidia({ state: 'tried', tried: [{ ...ran, date: '2026-12-23' }] }))
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    expect(wrong).toBe('')
+  })
 
   it.each([
     ['a card it says nothing of', { builds: { nvidia: { state: 'not-tried' } } }, 'it says nothing of mac'],
