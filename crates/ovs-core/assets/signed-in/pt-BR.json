@@ -1,0 +1,8 @@
+{
+  "done": { "title": "Conectado ao Hugging Face", "line": "Volte ao Open VFX Studio. Você já pode fechar esta aba." },
+  "failed": { "title": "O login não foi concluído", "line": "Volte ao Open VFX Studio para ver o motivo e tentar de novo." },
+  "refused": { "title": "Este login não corresponde", "line": "Volte ao Open VFX Studio e entre de novo." },
+  "taken": { "title": "Este login já foi usado", "line": "Volte ao Open VFX Studio." },
+  "notFound": { "title": "Página não encontrada", "line": "Volte ao Open VFX Studio." },
+  "with": "Login feito com o Hugging Face"
+}
