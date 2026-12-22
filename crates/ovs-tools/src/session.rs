@@ -84,7 +84,7 @@ pub fn tool_list() -> Vec<Tool> {
 
 /// What `set_keys` can key: the transform's numbers, the colour block, the volume and a clip's speed (its schema's
 /// enum, in order).
-const KEYABLE: [&str; 20] = [
+const KEYABLE: [&str; 30] = [
     "transform.x",
     "transform.y",
     "transform.scale",
@@ -103,6 +103,16 @@ const KEYABLE: [&str; 20] = [
     "color.saturation",
     "color.temperature",
     "color.vibrance",
+    "color.liftR",
+    "color.liftG",
+    "color.liftB",
+    "color.gammaR",
+    "color.gammaG",
+    "color.gammaB",
+    "color.gainR",
+    "color.gainG",
+    "color.gainB",
+    "color.lutStrength",
     "volumeDb",
     "speed",
 ];
@@ -1411,7 +1421,9 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 34] = [
+pub const READ_TOOLS: [&str; 36] = [
+    "list_luts",
+    "read_scopes",
     "list_looks",
     "list_effects",
     "list_techniques",
@@ -1665,7 +1677,7 @@ impl ToolSession {
     }
 
     /// The version to send as `expect`: the last one this connection saw; read fresh only for never-seen items.
-    async fn expected_version<C: Core>(
+    pub(crate) async fn expected_version<C: Core>(
         &self,
         c: &C,
         seq: &str,
@@ -1844,7 +1856,7 @@ impl ToolSession {
 
     /// The item as the core has it, for the tools that need its timing: `(item, version to expect)`. The version is the
     /// last one this connection saw, as in [`Self::expected_version`].
-    async fn item_for_keys<C: Core>(
+    pub(crate) async fn item_for_keys<C: Core>(
         &self,
         c: &C,
         seq: &str,
@@ -2825,6 +2837,7 @@ impl ToolSession {
             }
             "set_keys" => self.set_keys(c, a).await,
             "set_speed" => self.set_speed(c, a).await,
+            n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
             // Effect pages (stage 3). The effect routes refuse keys they do not know: no runId (a page is a file, not
             // an edit of the timeline).

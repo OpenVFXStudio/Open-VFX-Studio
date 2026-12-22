@@ -21,7 +21,7 @@ The one exception is `speed`, which is the clip's own timing: its keys are in ti
 - Two keys on one picture frame are refused; keep them at least one frame apart.
 - Every property takes keys: `transform.x`, `y`, `scale`, `scaleX`, `scaleY`, `rotation`, `opacity`, `anchorX`,
   `anchorY`, `cropLeft`, `cropRight`, `cropTop`, `cropBottom`; on clips also `color.exposure`, `contrast`,
-  `saturation`, `temperature`, `vibrance`, `volumeDb` and `speed`. Scenes take the transform ones only.
+  `saturation`, `temperature`, `vibrance`, `liftR` … `gainB` (a wheel's channel) and `lutStrength`, `volumeDb` and `speed`. Scenes take the transform ones only.
 - A fade of sound is `volumeDb` keys (for example 0 dB at the start of the fade, -60 at its end). `level_audio` keeps a
   fade: it moves every key by the same dB.
 
@@ -69,7 +69,8 @@ field had.
 
 `color.exposure` is -3..3 stops; `contrast`, `saturation`, `temperature` (negative cooler, positive warmer) and
 `vibrance` are -1..1 with 0 neutral. A mild grade is a few tenths: `exposure 0.3`, `contrast 0.15`, `saturation 0.2`.
-Set them with `set_keys` (a plain number as `keys` is fine for a constant grade). The grade is on clips only.
+Set them with `set_grade`, which also takes wheels, curves and a LUT, and use `set_keys` when they change over time. The grade
+is on clips only; read `get_guide("colour")` for grading.
 
 ## Built-in looks: `add_effect`, `set_effect`, `remove_effect`
 

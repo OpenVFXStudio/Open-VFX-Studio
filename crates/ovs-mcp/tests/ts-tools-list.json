@@ -364,7 +364,7 @@
     },
     {
       "name": "get_guide",
-      "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+      "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), colour (grading: wheels, curves, LUTs, matching clips, reading the scopes), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -986,7 +986,7 @@
     },
     {
       "name": "set_keys",
-      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), color.liftR, liftG, liftB, gammaR … gainB (each -1..1, 0 is neutral; set_grade sets a whole wheel at once) and color.lutStrength (0..1), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1017,6 +1017,16 @@
                   "color.saturation",
                   "color.temperature",
                   "color.vibrance",
+                  "color.liftR",
+                  "color.liftG",
+                  "color.liftB",
+                  "color.gammaR",
+                  "color.gammaG",
+                  "color.gammaB",
+                  "color.gainR",
+                  "color.gainG",
+                  "color.gainB",
+                  "color.lutStrength",
                   "volumeDb",
                   "speed"
                 ]
@@ -1160,6 +1170,449 @@
         "required": [
           "item",
           "speed"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_grade",
+      "description": "Sets a clip's colour as plain values (video and image clips), all optional; only what you give changes, null takes a value away. In the order they work: exposure (-3..3 stops), contrast, saturation, temperature and vibrance (-1..1); the wheels lift (the dark end), gamma (the middle, the ends stay) and gain (the bright end), each -1..1 as one number for all channels or [red, green, blue]; then the curves, each channel's own (curveR, curveG, curveB) before the one for all (curve), as points [in, out] from 0 to 1 with rising in, smooth between them; last lut, a .cube file in the project's luts/ folder (add_lut puts it there), mixed in by lutStrength (0..1, 1 without it). A wheel of 0.05 to 0.15 is already plain to see. reset: true first takes away all colour the clip has. A number given here replaces any keys that value had; to change one over time use set_keys with color.<value>. Read get_guide(\"colour\") before grading, and check with read_scopes and get_frame. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "exposure": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -3,
+                "maximum": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stops."
+          },
+          "contrast": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 is neutral."
+          },
+          "saturation": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 is neutral, -1 grey."
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Negative cooler, positive warmer."
+          },
+          "vibrance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Saturation for the pale colours first."
+          },
+          "lift": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dark end: a number, or [red, green, blue]."
+          },
+          "gamma": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The middle: a number, or [red, green, blue]."
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bright end: a number, or [red, green, blue]."
+          },
+          "curve": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For all channels: [[0, 0], [0.25, 0.2], [0.75, 0.8], [1, 1]] is a mild S."
+          },
+          "curveR": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Red alone."
+          },
+          "curveG": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Green alone."
+          },
+          "curveB": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Blue alone."
+          },
+          "lut": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "luts/<name>.cube, as list_luts gives it."
+          },
+          "lutStrength": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much of the LUT shows."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "Take away all colour the clip has that is not given here."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "copy_grade",
+      "description": "Gives other clips the whole colour of one clip (its values, wheels, curves and LUT), in place of theirs, in one edit (one undo). Keys are not copied: a value that changes over time is copied as it is at atSec. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The clip whose colour to copy."
+          },
+          "to": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The clips to give it to."
+          },
+          "atSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Where on the timeline to read values that change over time (default: the middle of the clip)."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "match_grade",
+      "description": "Brings a clip's colour close to another clip's: compares one picture of each and sets the clip's lift, gamma and gain so that its darks, middle and highlights land where the other's do, channel by channel. Its exposure, contrast, curves and LUT stay and are counted in; wheels it had are replaced, their keys too. Best for two shots of one place with a different camera or light; two different scenes only come nearer. Both moments default to the middle of each clip: give atSec and toAtSec where the two show the same thing. Look at both with get_frame after, and at read_scopes. Answers as set_grade does, with wheels (what was set) and the moments compared.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The clip to change."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The clip to match."
+          },
+          "atSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The moment of the clip to compare, in timeline seconds."
+          },
+          "toAtSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The moment of the other clip, in timeline seconds."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "to"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "add_lut",
+      "description": "Copies .cube LUT files of this computer into the project's luts/ folder, so set_grade can name them; the same file twice is kept once. A 3D LUT of 2 to 65 points a side, as grading programs write them. Answers {luts: [{path, title?, size}]}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Full paths of .cube files."
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "list_luts",
+      "description": "The .cube LUTs in the project's luts/ folder: {luts: [{path, title?, size?, error?}]}; one with error cannot be used.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "read_scopes",
+      "description": "What the scopes show of the finished picture at a moment, in numbers (percent of the range): luma, red, green and blue as black, mid and white (the levels 1, 50 and 99 % of the pixels lie under), clipped (the share of pixels at an end), balance (the mean red, green and blue of the darkest, middle and lightest third: equal numbers are neutral) and saturation. Use it to judge exposure and a colour cast, and to compare shots, beside looking with get_frame.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "atSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Where on the timeline, in seconds."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          }
+        },
+        "required": [
+          "atSec"
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"

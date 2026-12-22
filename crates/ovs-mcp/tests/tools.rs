@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 103] = [
+const NAMES: [&str; 109] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -48,6 +48,12 @@ const NAMES: [&str; 103] = [
     "set_transform",
     "set_keys",
     "set_speed",
+    "set_grade",
+    "copy_grade",
+    "match_grade",
+    "add_lut",
+    "list_luts",
+    "read_scopes",
     "add_effect",
     "set_effect",
     "remove_effect",
@@ -176,7 +182,7 @@ async fn tool_list_is_the_ts_list_names_descriptions_and_schemas() {
     );
     // The rmcp client view (which drops `execution`) still sees the same tools.
     let s = setup("claude-test").await;
-    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 103);
+    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 109);
     s.close().await;
 }
 
@@ -461,6 +467,9 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "set_transform",
         "set_keys",
         "set_speed",
+        "set_grade",
+        "copy_grade",
+        "match_grade",
         "add_effect",
         "set_effect",
         "remove_effect",

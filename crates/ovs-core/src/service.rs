@@ -1040,6 +1040,32 @@ impl ProjectService {
         self.frame_rig.shut();
     }
 
+    /// One composited frame of `state` as pixels, about `width` wide (the colour tools read them).
+    pub(crate) async fn frame_rgb(
+        &self,
+        project_dir: &Path,
+        state: Arc<State>,
+        sequence_id: &str,
+        at: i64,
+        width: i64,
+    ) -> ApiResult<Vec<[u8; 3]>> {
+        if !state.sequences.contains_key(sequence_id) {
+            return Err(ApiError::not_found(format!(
+                "sequence {sequence_id} not found"
+            )));
+        }
+        crate::frame::render_frame_rgb(FrameReq {
+            project_dir: project_dir.to_path_buf(),
+            state,
+            sequence_id: sequence_id.to_string(),
+            at,
+            width: Some(width),
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        })
+        .await
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,
