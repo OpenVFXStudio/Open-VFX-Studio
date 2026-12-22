@@ -3090,15 +3090,13 @@ button.danger:hover:not(:disabled) {
   margin: 0;
   color: var(--tally);
 }
-.vfx-offer,
-.vfx-needs {
+.vfx-offer {
   display: flex;
   gap: 8px;
   align-items: center;
   padding: 8px 10px;
 }
-.vfx-offer span,
-.vfx-needs span {
+.vfx-offer span {
   flex: 1;
 }
 .vfx-found img {
@@ -4323,13 +4321,11 @@ input[type='range']:disabled {
 .welcome-recent li button,
 .comments-hint,
 .subagent,
-.vfx-offer,
-.vfx-needs {
+.vfx-offer {
   border-radius: var(--r-card);
   background: var(--raised);
 }
-.vfx-offer,
-.vfx-needs {
+.vfx-offer {
   box-shadow: inset 3px 0 0 var(--cue);
 }
 /* A notice's edge says what it is: red for a crash, amber for a question. */
@@ -5778,18 +5774,6 @@ html[data-view='recorder'] #root {
   margin-left: 6px;
   font-size: var(--fs-tiny);
   color: var(--cue-ink);
-}
-.gen-guide-needs {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 6px 8px;
-  background: var(--g2);
-  border-radius: var(--r-card);
-  box-shadow: inset 3px 0 0 var(--cue);
-}
-.gen-guide-needs span {
-  flex: 1;
 }
 .gen-foot {
   display: flex;

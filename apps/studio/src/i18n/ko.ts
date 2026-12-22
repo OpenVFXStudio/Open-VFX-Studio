@@ -5,6 +5,7 @@ import { cutsKo } from './cuts'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { ownKo } from './own'
+import { needsKo } from './needs'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -16,6 +17,7 @@ const roAfter = (n: number): string => ([0, 3, 6].includes(Math.abs(n) % 10) ? '
 export const ko: Messages = {
   app: { name: 'Open VFX Studio' },
   own: ownKo,
+  needs: needsKo,
 
   loading: {
     recent: '최근 프로젝트를 불러오는 중',

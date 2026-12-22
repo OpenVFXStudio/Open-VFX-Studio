@@ -6,7 +6,7 @@
 // each guide as an add-on use whose image is the map. One ControlNet guide and one reference at a time (2c's limit).
 import { memo, useEffect, useRef, useState } from 'react'
 import type { Asset } from '@ovs/project'
-import { api, ApiError, assetUrl, getMediaToken } from '../api'
+import { api, assetUrl, getMediaToken } from '../api'
 import { useT, type Messages } from '../i18n'
 import { HUMAN, useStudio, type Guide, type GuideKind, type Job } from '../store'
 import {
@@ -15,6 +15,8 @@ import {
 } from '../controls'
 import { hasPickers, pick } from '../desktop'
 import { assetName } from '../media'
+import { NeedsModelMark } from '../needs/NeedsModel'
+import { askedForModel, type Need } from '../needs/state'
 import { layersAt } from '../preview/player'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { LicenceBadge, type Label } from '../ui/LicenceBadge'
@@ -28,7 +30,6 @@ const DETECTOR_NAMES: Record<string, string> = { vitpose: 'ViTPose', dwpose: 'DW
 /** A model's guides (the same empty list when it has none, so a selector stays stable). */
 export const useGuides = (model: string | undefined): Guide[] => useStudio((s) => (model ? s.guides[model] : undefined) ?? NONE)
 
-const gb = (n: number) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10)
 let seq = 0
 const newKey = () => `g${Date.now().toString(36)}${(seq++).toString(36)}`
 
@@ -239,17 +240,18 @@ const GuideRow = memo(function GuideRow({
     lastJob.current = g.job
     if (seen.current && (!ended || inView(card.current))) revealTop(card.current)
     seen.current = true
-  }, [g.source, g.asset, g.map, g.job, g.needs])
+  }, [g.source, g.asset, g.map, g.job])
   const max = MAX[addonKindOf(g.kind)]
   const modelName = (id: string) => models.find((x) => x.id === id)?.name ?? DETECTOR_NAMES[id] ?? id
 
+  // The job a map's detector does; edges and soft edges are OVS's own.
+  const need: Need = { tool: name, job: g.kind === 'pose' ? (g.detector === 'dwpose' ? 'pose-whole-body' : 'pose') : 'depth' }
   const run = async (fn: () => Promise<void>) => {
     setWaiting(true)
     try {
       await fn()
     } catch (e) {
-      if (e instanceof ApiError && e.error.code === 'ModelNotInstalled' && e.error.item) patch({ needs: e.error.item })
-      else toast(e)
+      if (!askedForModel(e, need)) toast(e)
     } finally {
       setWaiting(false)
     }
@@ -277,7 +279,7 @@ const GuideRow = memo(function GuideRow({
       if (!from) return
       const j = await api.post<Job>('/api/controls/make', { from, kind: g.kind, ...(g.kind === 'pose' ? { detector: g.detector ?? POSE_DETECTORS[0] } : {}), actor: HUMAN })
       addJob(j)
-      patch({ job: j.id, needs: undefined })
+      patch({ job: j.id })
     })
   const useFrame = () =>
     run(async () => {
@@ -288,16 +290,10 @@ const GuideRow = memo(function GuideRow({
       addJob(j)
       patch({ job: j.id })
     })
-  const installModel = (id: string) =>
-    run(async () => {
-      addJob(await api.post<Job>(`/api/models/${encodeURIComponent(id)}/install`, { actor: HUMAN }))
-      patch({ needs: undefined })
-    })
   const sourceReady = g.source === 'frame' ? !!clip : !!g.asset
   const sources = reference ? (['frame', 'asset', 'file'] as const) : (['frame', 'asset', 'file', 'map'] as const)
   // A picture that already is a map (a pose skeleton, a depth or edges picture) from Media or a file: no detector.
   const fromPicture = !reference && (g.source === 'asset' || g.source === 'file')
-  const needs = g.needs ? models.find((x) => x.id === g.needs) : undefined
   // This guide's map is open in the control editor: what would replace it waits until the editor closes.
   const inEditor = useStudio((s) => s.controlEdit?.model === model.id && s.controlEdit.key === g.key)
   const origin = mapOrigin(map, assets)
@@ -401,6 +397,7 @@ const GuideRow = memo(function GuideRow({
           <button type="button" className="gen-guide-make" title={g.source === 'frame' && map ? m.useFrameHint : undefined} disabled={busy || !sourceReady || inEditor} onClick={() => void make()}>
             {g.source === 'frame' && map ? m.useFrame : m.make}
           </button>
+          {['pose', 'depth', 'normal'].includes(g.kind) && <NeedsModelMark need={need} />}
           {fromPicture && (
             <button type="button" title={m.useAsMapHint} disabled={busy || !g.asset || inEditor} onClick={() => patch({ map: g.asset })}>
               {m.useAsMap}
@@ -425,14 +422,6 @@ const GuideRow = memo(function GuideRow({
         <span className="error-text">
           {t.generate.failed} {job.error}
         </span>
-      )}
-      {g.needs && (
-        <div className="gen-guide-needs" role="alert">
-          <span>{m.needsModel(needs?.name ?? g.needs, needs?.diskGb ? gb(needs.diskGb) : null)}</span>
-          <button type="button" className="primary" onClick={() => void installModel(g.needs!)}>
-            {m.installModel}
-          </button>
-        </div>
       )}
       {map && mt && (
         <div className="gen-guide-map">

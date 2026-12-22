@@ -2,7 +2,6 @@
 // preview (the Select tool) and the VFX tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { en } from '../src/i18n/en'
 import { FoundBox, SubjectPicker } from '../src/preview/SubjectPicker'
 import { Overlay } from '../src/preview/Overlay'
 import { usePreviewPrefs } from '../src/preview/prefs'
@@ -10,6 +9,7 @@ import { clipPoint, cropStyle } from '../src/vfx'
 import { clipValuesAt, NEUTRAL } from '@ovs/project/values'
 import { VfxPanel } from '../src/panels/VfxPanel'
 import { MediaPanel } from '../src/panels/MediaPanel'
+import { useNeeds } from '../src/needs/state'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
@@ -340,18 +340,16 @@ describe('VFX tab', () => {
     expect(screen.getByText(/The mask covers only 0:02–0:08 of this clip/)).toBeTruthy()
   })
 
-  it('offers to install a model an action needs', async () => {
+  it('a tool without its model opens the card, and installs nothing', async () => {
     reply = (u) =>
       u === '/api/vfx/mask'
         ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs BiRefNet (0.5 GB download).', item: 'birefnet' } }), { status: 409 })
-        : u === '/api/models/birefnet/install'
-          ? ok({ id: 'j9', kind: 'install-model' })
-          : undefined
+        : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Cut out person' }))
-    expect(await screen.findByText(en.errors.needsModel('BiRefNet', '0.5'))).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
-    await waitFor(() => expect(calls.some((c) => c.url === '/api/models/birefnet/install')).toBe(true))
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Cut out person', job: 'matte', model: 'birefnet' }))
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+    expect(calls.some((c) => /install/.test(c.url))).toBe(false)
   })
 
   it('applies a mask a job could not apply', async () => {
@@ -411,13 +409,12 @@ describe('VFX tab', () => {
     await waitFor(() => expect(posts('/api/vfx/mask/set')).toMatchObject([{ item: 'clipB', feather: 12 }]))
   })
 
-  it('Select subject without SAM offers the install', async () => {
+  it('Select subject without a model opens the card', async () => {
     reply = (u) =>
       u === '/api/vfx/pick/start' ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs SAM 2.1 (0.9 GB download).', item: 'sam2-hiera-large' } }), { status: 409 }) : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Select subject' }))
-    expect(await screen.findByText(en.errors.needsModel('SAM 2.1', '0.9'))).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Install' })).toBeTruthy()
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Select subject', job: 'segment', model: 'sam2-hiera-large' }))
   })
 
   it('Remove object waits for something picked or found', () => {

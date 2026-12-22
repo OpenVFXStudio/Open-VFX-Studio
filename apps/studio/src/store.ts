@@ -100,8 +100,6 @@ export type Guide = {
   map?: string
   /** The job making the map (or grabbing the frame). */
   job?: string
-  /** A detector the core said is not installed: its recipe id. */
-  needs?: string
   strength: number | null
   start: number | null
   end: number | null

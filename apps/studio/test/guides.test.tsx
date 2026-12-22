@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { GeneratePanel } from '../src/panels/GeneratePanel'
 import { SHOW_MODEL_STORE } from '../src/panels/ModelStore'
+import { useNeeds } from '../src/needs/state'
 import { useStudio, type Job } from '../src/store'
 import { buildFixture } from './fixtures'
 
@@ -312,22 +313,13 @@ describe('Guides in the Generate tab', () => {
     await waitFor(() => expect(posts('/api/controls/make')[0]?.detector).toBe('dwpose'))
   })
 
-  it('a detector that is not installed: the guide offers to install it', async () => {
+  it('a detector that is not installed: the card opens for it, and installs nothing', async () => {
     replies['/api/controls/make'] = { status: 409, body: { error: { code: 'ModelNotInstalled', message: 'This needs ViTPose…', item: 'vitpose' } } }
     await open()
     add('pose')
     fireEvent.click(guide('Pose').getByRole('button', { name: 'Make map' }))
-    await waitFor(() => expect(guide('Pose').getByText(/ViTPose \(base\) is not installed \(0\.5 GB download\)/)).toBeTruthy())
-    fireEvent.click(guide('Pose').getByRole('button', { name: 'Install' }))
-    await waitFor(() => expect(posts('/api/models/vitpose/install')).toEqual([{ actor: { kind: 'human', name: 'user' } }]))
-  })
-
-  it('a detector the model list does not know is named without a size', async () => {
-    replies['/api/controls/make'] = { status: 409, body: { error: { code: 'ModelNotInstalled', message: 'This needs…', item: 'pose-xl' } } }
-    await open()
-    add('pose')
-    fireEvent.click(guide('Pose').getByRole('button', { name: 'Make map' }))
-    await waitFor(() => expect(guide('Pose').getByText('pose-xl is not installed.')).toBeTruthy())
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Pose', job: 'pose', model: 'vitpose' }))
+    expect(calls.some((c) => /install/.test(c.url))).toBe(false)
   })
 
   it('a guide row does not draw again on every frame of playback', async () => {

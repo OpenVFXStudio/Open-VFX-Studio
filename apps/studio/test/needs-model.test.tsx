@@ -1,0 +1,111 @@
+// "Needs model" (Open-VFX-Studio-dev specs/2026-12-23-0.2.0-additions-design.md §1): the mark beside a tool without a model
+// and the one card it opens. Nothing is installed or downloaded from here: the agent gets a written request.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { NeedsModelCard, NeedsModelMark } from '../src/needs/NeedsModel'
+import { forgetModels, openNeedsModel, type Need } from '../src/needs/state'
+import { useStudio } from '../src/store'
+import { buildFixture } from './fixtures'
+
+const SAM = {
+  id: 'sam2-hiera-large', name: 'SAM 2.1 (large)', summary: '', source: 'verified', kind: 'mask', capabilities: ['segment'], runner: 'sam-mask', repo: null, sizeGb: 0.9, vramGb: 4,
+  license: 'Apache-2.0', commercial: true, label: { use: 'commercial', credit: false }, downloads: null, remoteCode: false, verdict: { status: 'installable', reasons: {} },
+}
+let calls: { method: string; url: string }[] = []
+let models: unknown[] = []
+const agent = (talk: 'chat' | 'ownApp') => useStudio.setState({ agentSettings: { talk } as never, agents: [] })
+
+beforeEach(() => {
+  calls = []
+  models = [{ id: 'sam2-hiera-large', name: 'SAM', installed: false, capabilities: ['segment'] }]
+  forgetModels()
+  const fx = buildFixture()
+  useStudio.setState({ project: { ...fx.project, name: '바다 영상' }, sequences: fx.sequences, currentSequence: fx.seqId, lang: 'en', jobs: [], agentOpen: false, agentDraft: '' as never })
+  agent('ownApp')
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
+    calls.push({ method: init?.method ?? 'GET', url: String(url) })
+    const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+    if (String(url) === '/api/models') return ok({ gpu: { vendor: 'nvidia', name: 'RTX 5080', vramGb: 15.9 }, models })
+    if (String(url).startsWith('/api/models/store')) return ok({ cards: [SAM] })
+    if (String(url) === '/api/settings') return ok(useStudio.getState().agentSettings)
+    return ok({})
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const pick: Need = { tool: 'Select subject', job: 'segment' }
+const show = (need: Need) =>
+  render(
+    <>
+      <NeedsModelMark need={need} />
+      <NeedsModelCard />
+    </>,
+  )
+/** Nothing but reading was asked of the core. */
+const onlyRead = () => expect(calls.filter((c) => c.method !== 'GET')).toEqual([])
+
+describe('Needs model', () => {
+  it('the mark opens the card: name, size, licence, runs on this PC; Ask agent hands over the request and downloads nothing', async () => {
+    useStudio.setState({ agents: [{ name: 'claude-code', connected: true }] as never })
+    show(pick)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select subject: needs a model' }))
+    expect(await screen.findByText('SAM 2.1 (large)')).toBeTruthy()
+    for (const t of ['Select subject needs a model', '0.9 GB', 'Apache 2.0', 'Runs on this PC']) expect(screen.getByText(t)).toBeTruthy()
+    onlyRead()
+    fireEvent.click(screen.getByRole('button', { name: 'Ask agent' }))
+    const s = useStudio.getState()
+    expect(s.agentOpen).toBe(true)
+    // The job, the model, the tool and the project, by name; our own collection comes first.
+    for (const t of ['"segment"', 'collection', 'SAM 2.1 (large)', 'sam2-hiera-large', 'Select subject', '바다 영상']) expect(s.agentDraft).toContain(t)
+    onlyRead()
+    expect(calls.some((c) => /install/.test(c.url))).toBe(false)
+  })
+
+  it('without an agent the button says so', async () => {
+    show(pick)
+    act(() => openNeedsModel(pick))
+    expect(await screen.findByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ask agent' })).toBeNull()
+  })
+
+  it('no model known for the job: what kind it is; the request has the job, this PC and the contract, and no name', async () => {
+    const need = { tool: 'Follow object', job: 'track-points' }
+    show(need)
+    fireEvent.click(await screen.findByRole('button', { name: 'Follow object: needs a model' }))
+    expect(await screen.findByText('A model that follows points through a video.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect an agent' }))
+    const draft = String(useStudio.getState().agentDraft)
+    for (const t of ['track-points', 'collection', 'Follow object', '바다 영상', 'RTX 5080, 16 GB', 'write_model', "A model for one of OVS's tools"]) expect(draft).toContain(t)
+    expect(draft).not.toMatch(/SAM|AllTracker/)
+    onlyRead()
+  })
+
+  it("another tool's button is there only when the caller names one", async () => {
+    const run = vi.fn()
+    show(pick)
+    act(() => openNeedsModel(pick))
+    await screen.findByText('SAM 2.1 (large)')
+    expect(screen.queryByRole('button', { name: 'Follow area' })).toBeNull()
+    act(() => openNeedsModel({ tool: 'Follow object', job: 'track-points', other: { name: 'Follow area', run } }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Follow area' }))
+    expect(run).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByText('Follow object needs a model')).toBeNull())
+  })
+
+  it('no mark once an installed model does the job, also right after its install ends', async () => {
+    show(pick)
+    await screen.findByRole('button', { name: 'Select subject: needs a model' })
+    models = [{ id: 'other', name: 'Another', installed: true, capabilities: ['segment'] }]
+    act(() => useStudio.setState({ jobs: [{ id: 'j', kind: 'agent-model', state: 'done', label: '', progress: 1 }] as never }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Select subject: needs a model' })).toBeNull())
+  })
+
+  it('reads in Korean', async () => {
+    useStudio.setState({ lang: 'ko' })
+    show({ tool: '물체 따라가기', job: 'track-points' })
+    expect((await screen.findByRole('button', { name: '물체 따라가기: 모델 필요' })).textContent).toBe('모델 필요')
+  })
+})

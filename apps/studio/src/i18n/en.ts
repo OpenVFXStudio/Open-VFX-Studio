@@ -7,6 +7,7 @@ import { cutsEn } from './cuts'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { ownEn } from './own'
+import { needsEn } from './needs'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -16,6 +17,7 @@ const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many
 export const en = {
   app: { name: 'Open VFX Studio' },
   own: ownEn,
+  needs: needsEn,
 
   // What a skeleton waits for, said to screen readers only (DESIGN.md §9: skeletons, not "Loading…").
   loading: {

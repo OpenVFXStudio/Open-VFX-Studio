@@ -121,7 +121,7 @@ const EXPLAINER_KEY = 'ovs.hfExplainer'
 /** An agent can take a request where the user talks to one: in its own app, one that is connected; in the chat here, an
  *  agent that can start (a key saved when it runs on one, a command for another agent) and does not wait for a sign-in or
  *  stand stopped (it starts with the first message). Until the settings are read, only a connected one counts. */
-function useAgentConnected(): boolean {
+export function useAgentConnected(): boolean {
   useEffect(() => void useStudio.getState().loadAgentSettings().catch(() => undefined), [])
   return useStudio((s) => {
     const set = s.agentSettings
