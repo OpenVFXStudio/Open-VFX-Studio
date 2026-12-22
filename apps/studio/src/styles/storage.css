@@ -46,16 +46,20 @@
 .storage-move .settings-hint {
   margin: 6px 0 0;
 }
+/* One grid for all rows: the buttons' column is as wide as Remove is in the language. */
 .storage-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--sp-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .storage-rows li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 72px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--sp-3);
   min-height: 34px;
   border-top: 1px solid var(--line);
 }
@@ -69,6 +73,7 @@
 }
 .storage-size {
   color: var(--ink-2);
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 .storage-rows button {
