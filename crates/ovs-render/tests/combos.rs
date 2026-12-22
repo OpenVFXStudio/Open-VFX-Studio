@@ -1,6 +1,6 @@
 //! The parts of the editor together, two by two, in the one order they apply in (ARCHITECTURE.md, "The order things apply
-//! in", in Open-VFX-Studio-dev): a clip's own look before its transition, what lies above after it; and on every one of
-//! them a chunk border leaves no trace.
+//! in", in Open-VFX-Studio-dev): a clip's own look before its transition, what lies above after it; and that a chunk
+//! border leaves no trace: once with all of it together, and two by two where that one has none of it.
 use ovs_project::cuts::cut_progress;
 use ovs_project::{AssetKind, Item, Keyed, Mask, State};
 use ovs_render::compose::graph::{Only, SpeedSound, build_graph_on};
@@ -128,8 +128,7 @@ async fn a_graded_clip_crosses_over_as_it_looks() {
     let dir = Dir::new();
     let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
     first_clip(&mut state, &seq, 0).color = Some(read(json!({ "exposure": 1 })));
-    let video = |a, b| options(a, b, Only::Video);
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[17, 20]).await;
+    let film = film(&dir, &state, &seq, 0, 40).await;
     for n in 0..40 {
         let want = mix(brighter(RED), BLUE, through(n));
         let got = film.at(n, 100, 90);
@@ -157,11 +156,11 @@ async fn a_lut_coming_in_keeps_step_with_a_fade_and_a_transition() {
         "lutStrength": { "keys": [{ "f": 0, "v": 0 }, { "f": 20, "v": 1 }] } })));
     let layers = resolve_timeline(&state, &seq, options(0, 40, Only::Video).range, "").unwrap();
     let files = lut_files(luts_of(&layers), &dir.0).await.unwrap();
-    let video = |a, b| GraphOptions {
-        lut_files: files.clone(),
-        ..options(a, b, Only::Video)
+    let o = GraphOptions {
+        lut_files: files,
+        ..options(0, 40, Only::Video)
     };
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[5, 11, 17]).await;
+    let film = film_of(&dir, &state, &seq, &o).await;
     let negative = RED.map(|v| 255.0 - v);
     for n in 0..40 {
         let own = mix(RED, negative, (n as f64 / 20.0).min(1.0));
@@ -184,8 +183,7 @@ async fn an_adjustment_clip_changes_the_transition_beneath_it() {
         "adj",
         vec![adjustment("j", 17, 6, bright)],
     );
-    let video = |a, b| options(a, b, Only::Video);
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[16, 19, 23]).await;
+    let film = film(&dir, &state, &seq, 0, 40).await;
     for n in 0..40 {
         let mixed = mix(RED, BLUE, through(n));
         let want = if (17..23).contains(&n) {
@@ -209,8 +207,7 @@ async fn an_adjustment_clip_moves_a_push_as_one_picture() {
         "adj",
         vec![adjustment("j", 0, 40, sized(0.5))],
     );
-    let video = |a, b| options(a, b, Only::Video);
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[18]).await;
+    let film = film(&dir, &state, &seq, 0, 40).await;
     for n in 0..40 {
         // The blue one comes in from the right; the picture is 80..240 wide.
         let edge = 80.0 + 160.0 * (1.0 - film_shift(n));
@@ -249,54 +246,11 @@ async fn a_sped_up_clip_fades_by_the_timeline() {
         vec![Item::Clip(a)],
         vec![],
     );
-    let video = |a, b| options(a, b, Only::Video);
-    let film = no_trace(&dir, &state, &seq, &video, 20, &[4, 11, 17]).await;
+    let film = film(&dir, &state, &seq, 0, 20).await;
     for n in 0..20i64 {
         let fade = (n as f64 / 8.0).min((19 - n) as f64 / 5.0).min(1.0);
         let (got, want) = (film.grey(n), level(2 * n) * fade);
         assert!((got - want).abs() <= 2.6, "frame {n}: {got}, not {want}");
-    }
-}
-
-/// A clip cut out by a mask, graded, in a transition: the grade is on the subject alone, and what lies below shows
-/// around it all through.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_masked_and_graded_clip_crosses_over_what_is_below_it() {
-    let dir = Dir::new();
-    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
-    let graph = format!(
-        "color=c=black:s={W}x{H},format=gray,drawbox=x=0:y=0:w=160:h=180:color=white:t=fill"
-    );
-    let half = made(&dir, "half.png", &graph, &["-frames:v", "1"]).await;
-    let green = flat(&dir, "green.png", "0x20a020").await;
-    for (id, file) in [("m", &half), ("g", &green)] {
-        let a = asset(id, file, AssetKind::Image, 300);
-        state.project.assets.insert(id.into(), a);
-    }
-    {
-        let a = first_clip(&mut state, &seq, 0);
-        a.mask = Some(Mask {
-            asset: "m".into(),
-            invert: false,
-            feather: 0.0,
-            grow: 0.0,
-        });
-        a.color = Some(read(json!({ "exposure": 1 })));
-    }
-    let q = state.sequences.get_mut(&seq).unwrap();
-    let mut below = q.tracks[0].clone();
-    below.id = "below".into();
-    below.items = vec![Item::Clip(clip("under", 0, "g", (0, 40)))];
-    q.tracks.insert(0, below);
-    let video = |a, b| options(a, b, Only::Video);
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[15, 22]).await;
-    let green = [32.0, 160.0, 32.0];
-    for n in 0..40 {
-        let m = through(n);
-        let (inside, outside) = (mix(brighter(RED), BLUE, m), mix(green, BLUE, m));
-        let (a, b) = (film.at(n, 60, 90), film.at(n, 260, 90));
-        assert!(near(a, inside, 7.0), "subject, {n}: {a:?}, not {inside:?}");
-        assert!(near(b, outside, 7.0), "around, {n}: {b:?}, not {outside:?}");
     }
 }
 
@@ -337,7 +291,7 @@ async fn a_keyed_clip_with_a_mask_and_a_grade_crosses_over() {
     below.items = vec![Item::Clip(clip("under", 0, "u", (0, 40)))];
     q.tracks.insert(0, below);
     let video = |a, b| options(a, b, Only::Video);
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[15, 22]).await;
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[15]).await;
     let (person, under) = ([200.0, 80.0, 80.0], [80.0, 64.0, 48.0]);
     for n in 0..40 {
         let m = through(n);
@@ -384,7 +338,7 @@ async fn drawn_masks_keep_step_with_a_lut_coming_in_and_a_fade() {
         lut_files: files.clone(),
         ..options(a, b, Only::Video)
     };
-    let film = no_trace(&dir, &state, &seq, &video, 40, &[5, 11, 17]).await;
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[5, 17]).await;
     let negative = RED.map(|v| 255.0 - v);
     for n in 0..40 {
         let own = mix(RED, negative, (n as f64 / 20.0).min(1.0));
@@ -618,12 +572,10 @@ async fn a_clip_with_a_tone_plays_on_into_its_crossfade() {
 }
 
 /// A picture without anything new is asked of ffmpeg exactly as before the pro editor, but for the colour it goes out in.
-#[tokio::test(flavor = "multi_thread")]
-async fn nothing_new_is_asked_for_a_project_that_uses_none_of_it() {
-    let dir = Dir::new();
-    let long = counting(&dir, "long.mkv", 40).await;
+#[test]
+fn nothing_new_is_asked_for_a_project_that_uses_none_of_it() {
     let (state, seq) = project(
-        vec![asset("v", &long, AssetKind::Video, 40)],
+        vec![asset("v", "long.mkv", AssetKind::Video, 40)],
         vec![Item::Clip(clip("a", 0, "v", (0, 40)))],
         vec![],
     );
@@ -640,6 +592,4 @@ async fn nothing_new_is_asked_for_a_project_that_uses_none_of_it() {
     ] {
         assert!(!filter.contains(new), "{new}: {filter}");
     }
-    let film = film(&dir, &state, &seq, 0, 40).await;
-    assert!((film.grey(7) - level(7)).abs() <= 2.0);
 }

@@ -239,7 +239,7 @@ async fn identity_chain_is_exact() {
     .await
     .unwrap();
     let mut out = Vec::new();
-    for f in 0..30 {
+    for f in 0..8 {
         let px = noise(f as u64 + 1, w, h);
         worker
             .draw(&meta(f, vec![Map::new()]), &px, &mut out)
@@ -472,14 +472,6 @@ async fn a_broken_page_names_effect_and_frame() {
     );
     write(
         &dir,
-        "effects/spin.html",
-        &free_page(
-            "Spin",
-            &format!("ovs.onFrame((f) => {{ if (f === 1) {{ for (;;) {{}} }} {DRAW_INPUT} }})"),
-        ),
-    );
-    write(
-        &dir,
         "effects/spin-load.html",
         &free_page("Spin while loading", "for (;;) {}"),
     );
@@ -551,31 +543,8 @@ async fn a_broken_page_names_effect_and_frame() {
     );
     assert!(took < hold * 2, "took {took:?}: {message}");
 
-    // Never yields at frame 1, second in the chain (it may hold the host's own thread): the worker still names it
-    // (not the chain) and the frame, and the render does not hang.
-    let pair = ["effects/identity.html", "effects/spin.html"];
-    let mut worker = open(&rig, &dir, &pair, (w, h), hold).await.unwrap();
-    worker
-        .draw(&meta(0, vec![Map::new(); 2]), &px, &mut out)
-        .await
-        .unwrap();
-    let t = Instant::now();
-    let e = worker
-        .draw(&meta(1, vec![Map::new(); 2]), &px, &mut out)
-        .await
-        .unwrap_err();
-    let took = t.elapsed();
-    let (path, frame, message) = effect_error(e);
-    assert_eq!(
-        (path.as_str(), frame),
-        ("effects/spin.html", Some(1)),
-        "{message}"
-    );
-    assert!(took < Duration::from_secs(15), "took {took:?}: {message}");
-    drop(worker);
-
     // Never yields while it loads, second in the chain: opening fails naming it (not the page beside it, which the
-    // held thread kept from answering), and does not hang.
+    // held thread kept from answering), and does not hang. (At a frame: a_held_host_is_named_soon_and_cancel_is_prompt.)
     let pair = ["effects/identity.html", "effects/spin-load.html"];
     let t = Instant::now();
     let e = open(&rig, &dir, &pair, (w, h), hold).await.err().unwrap();

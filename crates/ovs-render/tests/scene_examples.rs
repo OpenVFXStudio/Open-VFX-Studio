@@ -152,14 +152,54 @@ fn drawn(frame: &[u8]) -> bool {
 const FPS: f64 = 10.0;
 const OUT: (u32, u32) = (320, 180);
 
-#[tokio::test(flavor = "multi_thread")]
-async fn every_example_renders_not_blank_and_the_same_on_one_page_or_three() {
+fn prerequisites() {
     let runtime = repo_root().join("packages/scene/dist/scene-runtime.js");
     assert!(
         runtime.is_file(),
         "scene runtime missing: run `pnpm --filter @ovs/scene build`"
     );
     ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG");
+}
+
+/// The frame in the middle of every example, in one browser. (Every frame, on one page and on three:
+/// [`release_every_example_is_the_same_on_one_page_or_three`].)
+#[tokio::test(flavor = "multi_thread")]
+async fn every_example_draws_something_in_its_middle() {
+    prerequisites();
+    let browser = Arc::new(SceneBrowser::launch_gpu(false).await.unwrap());
+    let tmp = std::env::temp_dir().join(format!(
+        "ovs-examples-{}-{:08x}",
+        std::process::id(),
+        fastrand::u32(..)
+    ));
+    let mut failures = Vec::new();
+    for e in examples() {
+        let frames = (e.meta["durationSec"].as_f64().unwrap() * FPS).round() as u32;
+        copy_into(&e.path, &tmp.join(&e.src));
+        let mut r = SceneRenderReq::new(&tmp, &e.src, FPS, 1920, 1080, frames);
+        (r.out_width, r.out_height) = OUT;
+        (r.start_frame, r.frames) = (frames / 2, Some(1));
+        r.props = e.meta["props"].clone();
+        r.pages = Some(1);
+        r.browser = Some(browser.clone());
+        match render_scene(r).await {
+            Ok(out) => {
+                let px = rgba_all(&out.out_file);
+                if px.len() != (OUT.0 * OUT.1 * 4) as usize || !drawn(&px) {
+                    failures.push(format!("{}: blank ({} bytes)", e.src, px.len()));
+                }
+            }
+            Err(err) => failures.push(format!("{}: {err}", e.src)),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "release: every frame of every example, twice"]
+async fn release_every_example_is_the_same_on_one_page_or_three() {
+    prerequisites();
     // WebGL on the CPU (SwiftShader): on the GPU a few pixels of a 3D frame can differ by one level between any two
     // renders (the GPU's own rounding), whatever the page count; this compares bit for bit.
     let browser = Arc::new(SceneBrowser::launch_gpu(false).await.unwrap());

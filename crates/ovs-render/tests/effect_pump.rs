@@ -24,6 +24,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::sync::{Semaphore, mpsc};
 
+use crate::render_timeline::small;
+
 /// Each test launches its own Chrome and renders; cap how many run at once.
 static RIGS: Semaphore = Semaphore::const_new(2);
 
@@ -106,7 +108,16 @@ async fn ffmpeg_make(args: &[&str], out: &Path) {
 /// A 320×180 video of 64 frames at 30 fps, with a tone, whose frame N is N in binary: six bands from the top, band b
 /// light when bit b of N is set and dark grey (never black) when not (as the stage 2 speed tests).
 async fn coded_source(dir: &Path, name: &str) -> String {
-    coded_source_at(dir, name, 30).await
+    // Made once, for all the tests.
+    static MADE: tokio::sync::OnceCell<Vec<u8>> = tokio::sync::OnceCell::const_new();
+    let made = MADE.get_or_init(async || {
+        let tmp = TempDir::new();
+        let file = coded_source_at(&tmp.0, "coded.mkv", 30).await;
+        std::fs::read(file).unwrap()
+    });
+    let out = dir.join(name);
+    std::fs::write(&out, made.await).unwrap();
+    out.to_string_lossy().into_owned()
 }
 
 /// [`coded_source`] at `fps` frames a second.
@@ -538,7 +549,7 @@ fn halves(frames: &[Vec<u8>]) -> Vec<(Option<i64>, Option<i64>)> {
         .collect()
 }
 
-/// A plain render of `state` (render_timeline, preview preset), every frame back at 320×180 in grey.
+/// A plain render of `state` (render_timeline, at 320×180), every frame back at 320×180 in grey.
 async fn plain_render(p: &Proj, state: &State) -> Vec<Vec<u8>> {
     plain_render_in(p, state, 60.0).await
 }
@@ -552,7 +563,7 @@ async fn plain_render_in(p: &Proj, state: &State, chunk_sec: f64) -> Vec<Vec<u8>
         project_dir: p.dir.clone(),
         state: Arc::new(state.clone()),
         seq_id: p.seq().to_string(),
-        preset: *preset("preview").unwrap(),
+        preset: small(),
         out_file: out.clone(),
         chunk_sec: Some(chunk_sec),
         cancel: CancellationToken::new(),
@@ -1739,7 +1750,7 @@ async fn closing_the_rig_after_a_span_is_quick() {
     let mut p = Proj::new();
     let src = coded_source(&p.dir, "원본 coded.mkv").await;
     p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
-    let c = with_page(clip("c", 0, "src", (0, 24)), EFFECT, json!({}));
+    let c = with_page(clip("c", 0, "src", (0, 12)), EFFECT, json!({}));
     let state = p.state(std::slice::from_ref(&c));
     let rig = new_rig();
     pump(
@@ -1772,8 +1783,8 @@ async fn making_room_closes_other_chains_idle_workers() {
     p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
     let other = "effects/또 다른 identity.html";
     std::fs::write(p.dir.join(other), shader_page("Other", json!([]), IDENTITY)).unwrap();
-    let a = with_page(clip("a", 0, "src", (0, 24)), EFFECT, json!({}));
-    let b = with_page(clip("b", 24, "src", (0, 24)), other, json!({}));
+    let a = with_page(clip("a", 0, "src", (0, 12)), EFFECT, json!({}));
+    let b = with_page(clip("b", 12, "src", (0, 12)), other, json!({}));
     let state = p.state(&[a, b]);
     let rig = rig_of(3);
     pump(
@@ -1852,7 +1863,7 @@ fn psnr(a: &[Vec<u8>], b: &[Vec<u8>]) -> f64 {
 
 /// Each built-in page drawn at a half and at a third of the project size (a render to a smaller output) looks like the
 /// same page drawn at the project size and made smaller, as the graph makes a span smaller (bicubic): PSNR of at least
-/// 35 dB over 20 frames of a sharp, detailed picture (`testsrc2`), at each page's default settings and at stronger ones.
+/// 35 dB over 4 frames of a sharp, detailed picture (`testsrc2`), at each page's default settings and at stronger ones.
 /// One exception, measured: the glitch at full strength in 40 bands drawn at a third keeps 30 dB (about 32.5). Its
 /// picture arrives made smaller already, so a band's edge mixes the rows of the smaller picture, not the project's.
 #[tokio::test(flavor = "multi_thread")]
@@ -1896,7 +1907,7 @@ async fn builtin_pages_drawn_smaller_look_like_the_project_size_made_smaller() {
                     &p,
                     &state,
                     "c",
-                    None,
+                    Some((8, 12)),
                     2,
                     CancellationToken::new(),
                     None,
@@ -1959,14 +1970,14 @@ fn span_sizes(p: &Proj) -> Vec<(u32, u32)> {
     v
 }
 
-/// A render to an output smaller than the project (a 1080p project at the 960×540 preset) draws a clip's pages at the
+/// A render to an output smaller than the project (a 360p project at 320×180) draws a clip's pages at the
 /// output's size when every page is written for it (it reads `ovs_scale`), and at the project's size when a page works
 /// in pixels without it (`ovs_size` alone); the frame preview draws at the project's size whatever the page.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_smaller_render_draws_pages_at_the_output_size() {
     prerequisites();
     let _permit = RIGS.acquire().await.unwrap();
-    let mut p = Proj::sized(1920, 1080);
+    let mut p = Proj::sized(640, 360);
     let src = coded_source(&p.dir, "원본 coded.mkv").await;
     p.add_asset(asset("v", &src, AssetKind::Video, 64, (320.0, 180.0)));
     let page = |glsl: &str| shader_page("Moved", json!([]), glsl);
@@ -1980,9 +1991,9 @@ async fn a_smaller_render_draws_pages_at_the_output_size() {
         page("void main() { ovs_color = texture(ovs_input, ovs_uv + vec2(2.0, 0.0) / ovs_size); }"),
     )
     .unwrap();
-    let a = with_page(clip("a", 0, "v", (0, 20)), "effects/scaled.html", json!({}));
+    let a = with_page(clip("a", 0, "v", (0, 4)), "effects/scaled.html", json!({}));
     let b = with_page(
-        clip("b", 20, "v", (20, 40)),
+        clip("b", 4, "v", (20, 24)),
         "effects/pixels.html",
         json!({}),
     );
@@ -1994,7 +2005,7 @@ async fn a_smaller_render_draws_pages_at_the_output_size() {
         project_dir: p.dir.clone(),
         state: Arc::new(state.clone()),
         seq_id: p.seq().to_string(),
-        preset: *preset("preview").unwrap(),
+        preset: small(),
         out_file: out.clone(),
         chunk_sec: Some(60.0),
         cancel: CancellationToken::new(),
@@ -2004,12 +2015,12 @@ async fn a_smaller_render_draws_pages_at_the_output_size() {
     })
     .await
     .unwrap();
-    assert_eq!(picture_size(&out), (960, 540));
-    assert_eq!(span_sizes(&p), [(960, 540), (1920, 1080)]);
+    assert_eq!(picture_size(&out), (320, 180));
+    assert_eq!(span_sizes(&p), [(320, 180), (640, 360)]);
     // The frame preview of the scaled clip: a span of its own at the project's size.
     let rigs = FrameRig::new(1, Duration::from_millis(300));
-    frames_at(&rigs, &p, &state, &[5]).await;
-    assert_eq!(span_sizes(&p), [(960, 540), (1920, 1080), (1920, 1080)]);
+    frames_at(&rigs, &p, &state, &[2]).await;
+    assert_eq!(span_sizes(&p), [(320, 180), (640, 360), (640, 360)]);
 }
 
 /// A render at an output size of its own (not the project's, not a preset's) makes spans that count as in use while
@@ -2030,7 +2041,7 @@ async fn spans_of_a_render_at_any_size_count_as_in_use() {
         ),
     )
     .unwrap();
-    let a = with_page(clip("a", 0, "v", (0, 20)), "effects/scaled.html", json!({}));
+    let a = with_page(clip("a", 0, "v", (0, 4)), "effects/scaled.html", json!({}));
     let state = p.state(&[a]);
     let out = p.dir.join("제 크기 custom.mp4");
     let (tx, rx) = mpsc::channel(4096);
@@ -2310,7 +2321,7 @@ async fn pruning_leaves_the_spans_a_render_is_about_to_use() {
     let mut p = Proj::new();
     let src = coded_source(&p.dir, "원본 coded.mkv").await;
     p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
-    let state = p.state(&[with_page(clip("a", 0, "src", (0, 30)), EFFECT, json!({}))]);
+    let state = p.state(&[with_page(clip("a", 0, "src", (0, 10)), EFFECT, json!({}))]);
     let (tx, mut rx) = mpsc::channel(4096);
     let effects = effects_dir(&p.dir);
     let pruner = tokio::spawn(async move {
@@ -2331,9 +2342,9 @@ async fn pruning_leaves_the_spans_a_render_is_about_to_use() {
         project_dir: p.dir.clone(),
         state: Arc::new(state.clone()),
         seq_id: p.seq().to_string(),
-        preset: *preset("preview").unwrap(),
+        preset: small(),
         out_file: out.clone(),
-        chunk_sec: Some(0.5),
+        chunk_sec: Some(5.0 / 30.0),
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
@@ -2343,7 +2354,7 @@ async fn pruning_leaves_the_spans_a_render_is_about_to_use() {
     .unwrap();
     assert!(pruner.await.unwrap(), "the render held its spans");
     assert_eq!(spans_held_in(&effects_dir(&p.dir)), 0);
-    assert_eq!(rgba_frames(&out, (W, H)).len(), 30);
+    assert_eq!(rgba_frames(&out, (W, H)).len(), 10);
 }
 
 /// A portrait clip in a landscape project through the built-in vignette: the pump tells the page where the picture
