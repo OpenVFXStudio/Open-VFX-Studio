@@ -64,6 +64,17 @@ describe('Needs model', () => {
     expect(calls.some((c) => /install/.test(c.url))).toBe(false)
   })
 
+  it('has the keyboard at once: Escape puts it away while it still reads, and the main button has it once it is ready', async () => {
+    show(pick)
+    act(() => openNeedsModel(pick))
+    const card = screen.getByRole('dialog')
+    expect(card.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    act(() => openNeedsModel(pick))
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Connect an agent'))
+  })
+
   it('without an agent the button says so', async () => {
     show(pick)
     act(() => openNeedsModel(pick))

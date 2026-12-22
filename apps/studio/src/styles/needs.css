@@ -19,6 +19,19 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+/* Up to four buttons in one row, none of them broken; on a narrow window they wrap whole. */
+.dialog.needs-card {
+  width: min(500px, calc(100vw - 32px));
+}
+.needs-card .confirm-actions {
+  flex-wrap: wrap;
+}
+.needs-card .confirm-actions button {
+  white-space: nowrap;
+}
+.needs-card:focus {
+  outline: none;
+}
 .needs-card h2 {
   margin: 0 0 8px;
 }
@@ -35,6 +48,6 @@
   gap: 4px 12px;
   margin-top: 4px;
 }
-.needs-library {
+.needs-card .confirm-actions .needs-library {
   margin-inline-end: auto;
 }

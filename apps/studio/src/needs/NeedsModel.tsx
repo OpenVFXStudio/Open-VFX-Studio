@@ -58,10 +58,12 @@ function Card({ need }: { need: Need }) {
   useHasModel(need.job)
   const [card, setCard] = useState<StoreCard | null | undefined>(null)
   const main = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   const back = useRef<Element | null>(null)
   useEffect(() => {
     back.current = document.activeElement
-    main.current?.focus()
+    // The main button takes the keyboard once it can be pressed.
+    dialog.current?.focus()
     let live = true
     api
       .get<{ cards?: StoreCard[] }>('/api/models/store?noHf=1')
@@ -71,6 +73,9 @@ function Card({ need }: { need: Need }) {
       live = false
     }
   }, [])
+  useEffect(() => {
+    if (card !== null && document.activeElement === dialog.current) main.current?.focus()
+  }, [card])
   const close = () => {
     closeNeedsModel()
     ;(back.current as HTMLElement | null)?.focus?.()
@@ -84,6 +89,8 @@ function Card({ need }: { need: Need }) {
   return (
     <div className="dialog-backdrop" onClick={close}>
       <div
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="needs-title"
