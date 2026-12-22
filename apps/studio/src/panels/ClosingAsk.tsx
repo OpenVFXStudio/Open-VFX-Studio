@@ -2,11 +2,11 @@
 // closing.ts) whichever way OVS is closed, and the strip while it waits for the work to end. The shell decides; this
 // shows what it says and sends the answer.
 import { useEffect, useRef, useState } from 'react'
-import { closingBridge, type CloseAnswer, type CloseFate, type ClosePiece, type CloseView } from '../desktop'
+import { closingBridge, type CloseAnswer, type ClosePiece, type CloseView } from '../desktop'
 import { useT, type Messages } from '../i18n'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
-import { fmtEta, jobLine } from './JobsPanel'
+import { jobLine } from './JobsPanel'
 import '../styles/alerts.css'
 
 const IDLE: CloseView = { kind: 'idle' }
@@ -28,15 +28,13 @@ export function ClosingAsk() {
   return <Leave>{view.kind === 'asking' && <Ask why={view.why} pieces={view.pieces} />}</Leave>
 }
 
+/** Closing throws away what this work has made so far (the shell's own: apps/desktop/src/closing.ts, loses). */
+const loses = (p: ClosePiece): boolean => p.fate === 'lost' || p.fate === 'startsOver' || p.fate === 'restNotMade'
+/** At most this many lines, what closing loses first; then how many more. */
+const MOST = 3
 const nameOf = (p: ClosePiece, m: Messages): string =>
-  p.kind === 'agent'
-    ? m.closing.agent(p.name ?? p.label)
-    : jobLine({ id: p.id, kind: p.kind, label: p.label, ...(p.name === null ? {} : { subject: p.name }), state: 'running', progress: p.progress, etaSec: p.etaSec, error: null, result: null, log: [] }, m)
-const howFar = (p: ClosePiece, m: Messages): string => {
-  if (p.waiting) return m.closing.waiting
-  if (p.kind === 'agent') return ''
-  return [`${Math.round(p.progress * 100)}%`, ...(p.etaSec === null ? [] : [fmtEta(p.etaSec, m)])].join(' · ')
-}
+  p.name ?? (p.kind === 'agent' ? p.label : jobLine({ id: p.id, kind: p.kind, label: p.label, state: 'running', progress: p.progress, etaSec: p.etaSec, error: null, result: null, log: [] }, m))
+const howFar = (p: ClosePiece, m: Messages): string => (p.waiting ? m.closing.waiting : p.kind === 'agent' ? m.closing.working : `${Math.round(p.progress * 100)}%`)
 
 function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] }) {
   const m = useT()
@@ -46,8 +44,7 @@ function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] })
   useFocusBack(box, () => keep.current)
   const done = pieces.length === 0
   const title = done ? c.done : c.ask[why]
-  // What closing does is said once under the pieces it does it to.
-  const fates = [...new Set(pieces.map((p) => p.fate))] as CloseFate[]
+  const shown = [...pieces].sort((a, b) => Number(loses(b)) - Number(loses(a))).slice(0, MOST)
   return (
     <div className="dialog-backdrop" onClick={() => answer('keep')}>
       <div
@@ -65,28 +62,21 @@ function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] })
       >
         <h2>{title}</h2>
         {!done && (
-          <div className="dialog-body scroll-area">
-            {fates.map((f) => (
-              <section key={f}>
-                <ul>
-                  {pieces
-                    .filter((p) => p.fate === f)
-                    .map((p) => (
-                      <li key={p.id}>
-                        <span className="closing-name" title={nameOf(p, m)}>
-                          {nameOf(p, m)}
-                        </span>
-                        <span className="closing-far">{howFar(p, m)}</span>
-                      </li>
-                    ))}
-                </ul>
-                <p>{c.fates[f]}</p>
-              </section>
+          <ul>
+            {shown.map((p) => (
+              <li key={p.id}>
+                <span className="closing-name" title={nameOf(p, m)}>
+                  {nameOf(p, m)}
+                </span>
+                {loses(p) && <span className="closing-lost">{c.lost[why]}</span>}
+                <span className="closing-far">{howFar(p, m)}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
+        {pieces.length > MOST && <p className="closing-more">{c.more(pieces.length - MOST)}</p>}
         <div className="confirm-actions">
-          <button type="button" onClick={() => answer('now')}>
+          <button type="button" className={pieces.some(loses) ? 'danger' : undefined} onClick={() => answer('now')}>
             {done ? c.go[why] : c.now[why]}
           </button>
           {!done && (

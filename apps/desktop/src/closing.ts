@@ -12,6 +12,8 @@ export const CLOSE_ANSWER_CHANNEL = 'ovs:close-answer'
 
 /** What a clean close does to a piece of work: crates/ovs-core/src/work.rs says it, the page puts it in words. */
 export type Fate = 'goesOn' | 'lost' | 'filesKept' | 'startsOver' | 'byItself' | 'agentStops' | 'agentOutside' | 'restNotMade'
+/** Whether the work so far is gone then (the others go on later, or keep what they made). */
+export const loses = (f: Fate): boolean => f === 'lost' || f === 'startsOver' || f === 'restNotMade'
 export type Piece = { id: string; kind: string; name: string | null; label: string; waiting: boolean; progress: number; etaSec: number | null; fate: Fate }
 export type Failed = { id: string; kind: string; name: string | null; label: string }
 /** `GET /api/work`. */

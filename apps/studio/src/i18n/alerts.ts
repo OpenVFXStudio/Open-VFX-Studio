@@ -1,11 +1,9 @@
 // The words of closing while work runs and of notifications (panels/ClosingAsk.tsx, NotificationSettings.tsx,
 // NotifyBell.tsx). The question's own are also in the shell, for when this page does not answer
 // (apps/desktop/src/closeWords.ts): change both.
-import type { CloseFate } from '../desktop'
-
 export const alertsEn = {
   closing: {
-    ask: { close: 'Work is still running. Close OVS?', update: 'Work is still running. Update OVS now?' },
+    ask: { close: 'Still working. Close anyway?', update: 'Still working. Update anyway?' },
     /** The same question once the work has ended while it was open. */
     done: 'The work is done.',
     keep: 'Keep working',
@@ -13,20 +11,12 @@ export const alertsEn = {
     now: { close: 'Close anyway', update: 'Update anyway' },
     /** The same once nothing runs any more, and in the strip after a failure. */
     go: { close: 'Close OVS', update: 'Update now' },
+    /** How far a piece is: its percent, or one of these. */
     waiting: 'waiting',
-    /** An agent at work, in the list. */
-    agent: (name: string) => `Agent: ${name}`,
-    /** What closing does to the pieces above it. Only what the core really does (crates/ovs-core/src/work.rs). */
-    fates: {
-      goesOn: 'Finished parts are kept. OVS offers to go on when you open the project again.',
-      lost: 'Stops, and nothing of it is kept. What is already finished stays.',
-      filesKept: 'Stops. Files that are already here are kept: install it again to go on.',
-      startsOver: 'Stops. Installing it again starts from the beginning.',
-      byItself: 'Stops. It starts again by itself when you open OVS.',
-      agentStops: 'Stops. The edits it has made stay.',
-      agentOutside: 'The edits it has made stay. Its own app keeps running and may open OVS again.',
-      restNotMade: 'Finished steps stay. The rest is not made.',
-    } as Record<CloseFate, string>,
+    working: 'working',
+    /** On the line of a piece whose work so far would be gone. */
+    lost: { close: 'Lost if you close', update: 'Lost if you update' },
+    more: (n: number) => `and ${n} more`,
     region: 'Closing when done',
     strip: { close: 'OVS closes when the work is done', update: 'OVS updates when the work is done' },
     keepOpen: 'Keep open',
@@ -64,24 +54,16 @@ export const alertsEn = {
 
 export const alertsKo: typeof alertsEn = {
   closing: {
-    ask: { close: '아직 진행 중인 작업이 있어요. OVS를 닫을까요?', update: '아직 진행 중인 작업이 있어요. 지금 업데이트할까요?' },
+    ask: { close: '작업 중이에요. 닫을까요?', update: '작업 중이에요. 업데이트할까요?' },
     done: '작업이 끝났어요.',
     keep: '계속 작업',
     whenDone: { close: '끝나면 닫기', update: '끝나면 업데이트' },
     now: { close: '그래도 닫기', update: '그래도 업데이트' },
     go: { close: 'OVS 닫기', update: '지금 업데이트' },
     waiting: '대기 중',
-    agent: (name) => `에이전트: ${name}`,
-    fates: {
-      goesOn: '끝난 부분은 남아요. 프로젝트를 다시 열면 이어서 할지 물어봐요.',
-      lost: '멈추고 남지 않아요. 이미 끝난 결과는 그대로 있어요.',
-      filesKept: '멈춰요. 이미 받은 파일은 남아서, 다시 설치하면 이어서 받아요.',
-      startsOver: '멈춰요. 다시 설치하면 처음부터 시작해요.',
-      byItself: '멈춰요. OVS를 다시 열면 저절로 다시 시작해요.',
-      agentStops: '멈춰요. 지금까지 편집한 내용은 남아요.',
-      agentOutside: '지금까지 편집한 내용은 남아요. 에이전트 앱은 계속 켜져 있어서 OVS를 다시 열 수도 있어요.',
-      restNotMade: '끝난 단계는 남아요. 나머지는 만들지 않아요.',
-    },
+    working: '작업 중',
+    lost: { close: '닫으면 사라져요', update: '업데이트하면 사라져요' },
+    more: (n) => `외 ${n}개`,
     region: '끝나면 닫기',
     strip: { close: '작업이 끝나면 OVS가 닫혀요', update: '작업이 끝나면 OVS를 업데이트해요' },
     keepOpen: '열어 두기',
