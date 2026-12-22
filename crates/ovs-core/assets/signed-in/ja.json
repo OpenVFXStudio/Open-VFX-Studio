@@ -1,0 +1,8 @@
+{
+  "done": { "title": "Hugging Face に接続しました", "line": "Open VFX Studio に戻ってください。このタブは閉じてかまいません。" },
+  "failed": { "title": "ログインが完了しませんでした", "line": "Open VFX Studio に戻って理由を確認し、もう一度お試しください。" },
+  "refused": { "title": "このログインは一致しません", "line": "Open VFX Studio に戻って、もう一度ログインしてください。" },
+  "taken": { "title": "このログインはすでに使われています", "line": "Open VFX Studio に戻ってください。" },
+  "notFound": { "title": "ページが見つかりません", "line": "Open VFX Studio に戻ってください。" },
+  "with": "Hugging Face でログイン"
+}
