@@ -1,5 +1,5 @@
-// What a licence label allows, in two small badges: the use (Commercial OK / Non-commercial / Check licence) and, when
-// the licence asks for it, Credit required. Shared by the render check, the model store and add-on lists (plan 2c,
+// What a licence limits, in small badges: Non-commercial or Check licence, and Credit required. One that allows
+// commercial use and asks nothing says nothing: it is most of them (DESIGN.md §0, "Few words"). Shared by the render check, the model store and add-on lists (plan 2c,
 // Decision 1).
 import { useT, type Messages } from '../i18n'
 
@@ -40,9 +40,10 @@ export type Label = { use: LicenceUse; credit: boolean }
 
 export function LicenceBadge({ label }: { label: Label }) {
   const m = useT().licence
+  if (label.use === 'commercial' && !label.credit) return null
   return (
     <span className="licence-badges">
-      <span className={`licence-badge use-${label.use}`}>{m[label.use]}</span>
+      {label.use !== 'commercial' && <span className={`licence-badge use-${label.use}`}>{m[label.use]}</span>}
       {label.credit && <span className="licence-badge credit">{m.credit}</span>}
     </span>
   )

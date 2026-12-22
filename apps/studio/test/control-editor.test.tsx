@@ -511,7 +511,7 @@ describe('the editor knows its map', () => {
     fireEvent.click(joint('Nose'))
     fireEvent.keyDown(joint('Nose'), { key: 'ArrowRight' })
     moveMap('generated/aj2/control.png', POSE())
-    expect(await bar().findByText('This map was changed meanwhile (an undo or the agent).')).toBeTruthy()
+    expect(await bar().findByText('This map was changed meanwhile.')).toBeTruthy()
     expect(reads()).toBe(2)
     fireEvent.click(bar().getByRole('button', { name: 'Load the new map' }))
     await waitFor(() => expect(reads()).toBe(3))

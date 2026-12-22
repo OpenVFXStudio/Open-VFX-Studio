@@ -141,7 +141,7 @@ describe('RenderDialog', () => {
     // An agent makes the video end before the range.
     act(() => at(180, { in: 200, out: 260 }))
     expect((screen.getByRole('radio', { name: 'Selected range' }) as HTMLInputElement).checked).toBe(true)
-    expect(screen.getByRole('alert').textContent).toMatch(/not in the video any more/)
+    expect(screen.getByRole('alert').textContent).toMatch(/no longer in the video/)
     expect(go().disabled).toBe(true)
     fireEvent.submit(go().closest('form')!)
     expect(calls.filter((c) => c.url === '/api/render')).toEqual([])

@@ -168,7 +168,6 @@ export function TechniquesManager() {
   return (
     <fieldset className="settings-field">
       <legend>{m.manager}</legend>
-      <p className="settings-hint">{m.managerHint}</p>
       {list === null && <Skeleton kind="rows" count={2} className="look-skel" label={t.loading.techniques} />}
       {list?.length === 0 && <p className="settings-hint">{m.managerNone}</p>}
       {!!list?.length && (

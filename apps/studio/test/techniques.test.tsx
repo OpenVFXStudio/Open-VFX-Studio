@@ -261,7 +261,7 @@ describe('the Model | Technique switch', () => {
     const form = await screen.findByRole('region', { name: 'Film grain' })
     expect(form.textContent).toContain('Adds film grain to a picture.')
     expect(form.textContent).toContain('Version 1')
-    expect(form.textContent).toContain('This project hasn’t run it yet: its first run uses version 1 and keeps it.')
+    expect(form.textContent).toContain('This project will keep version 1 from its first run.')
     // Uses: its models by name.
     expect(within(form).getByRole('list', { name: 'Uses' }).textContent).toContain('Z-Image Turbo')
     const run = within(form).getByRole('button', { name: 'Run' }) as HTMLButtonElement
@@ -287,7 +287,7 @@ describe('the Model | Technique switch', () => {
     await waitFor(() => expect(gets('/api/techniques/film-grain/code?version=1')).toHaveLength(1))
     const code = await within(form).findByLabelText('Code of Film grain, version 1')
     expect(code.textContent).toBe(CODE(1))
-    expect(form.textContent).toContain('This code runs on this PC inside OVS’s engine. It isn’t sandboxed')
+    expect(form.textContent).toContain('Runs on this PC, not in a sandbox')
     fireEvent.click(within(form).getByRole('button', { name: 'Hide code' }))
     expect(within(form).queryByLabelText('Code of Film grain, version 1')).toBeNull()
   })
@@ -297,7 +297,7 @@ describe('the Model | Technique switch', () => {
     await choose(/Depth relight/)
     const form = await screen.findByRole('region', { name: 'Depth relight' })
     expect(form.textContent).toContain('Update available: version 2. This project uses version 1.')
-    expect(form.textContent).toContain('A model it uses changed since this project started using this technique.')
+    expect(form.textContent).toContain('A model it uses has changed since.')
     expect(form.textContent).toContain('Version 1')
     // Version 1's form: Steps, not Light.
     expect(within(form).getByRole('spinbutton', { name: 'Steps' })).toBeTruthy()
@@ -379,7 +379,7 @@ describe('the Model | Technique switch', () => {
     render(<GeneratePanel />)
     await toTechniques()
     const form = await screen.findByRole('region', { name: 'Film grain' })
-    expect(form.textContent).toContain('This project used version 1, which is no longer kept: its next run uses version 3.')
+    expect(form.textContent).toContain('Version 1 is gone: the next run uses version 3.')
     expect(form.textContent).not.toContain('This project uses version 1')
   })
 
@@ -449,7 +449,7 @@ describe('a pipeline result’s recipe card', () => {
     expect(code.open).toBe(false)
     expect(code.querySelector('summary')!.textContent).toBe('Code')
     expect(code.querySelector('pre')!.textContent).toBe(CODE(1))
-    expect(code.textContent).toContain('isn’t sandboxed')
+    expect(code.textContent).toContain('not in a sandbox')
     // A pipeline's result is saved as a technique, not a look.
     expect(within(card).queryByRole('button', { name: 'Save as look…' })).toBeNull()
     expect(within(card).getByRole('button', { name: 'Save as technique…' })).toBeTruthy()
@@ -679,7 +679,7 @@ describe('Settings › Models › Techniques', () => {
     fireEvent.click(within(relight).getByRole('button', { name: 'Code of Depth relight' }))
     await waitFor(() => expect(gets('/api/techniques/depth-relight/code?version=2')).toHaveLength(1))
     expect((await within(relight).findByLabelText('Code of Depth relight, version 2')).textContent).toBe(CODE(2))
-    expect(relight.textContent).toContain('It isn’t sandboxed')
+    expect(relight.textContent).toContain('not in a sandbox')
     fireEvent.click(within(within(relight).getByRole('radiogroup', { name: 'Version' })).getByRole('radio', { name: '1' }))
     await waitFor(() => expect(gets('/api/techniques/depth-relight/code?version=1')).toHaveLength(1))
     expect((await within(relight).findByLabelText('Code of Depth relight, version 1')).textContent).toBe(CODE(1))

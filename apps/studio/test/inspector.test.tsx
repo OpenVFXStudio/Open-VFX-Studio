@@ -23,7 +23,7 @@ describe('the inspector', () => {
   it('stays in place whatever is selected: only what is in it changes', () => {
     render(<Layout />)
     const before = card()
-    expect(within(before).getByText('Select a clip on the timeline to change it here.')).toBeTruthy()
+    expect(within(before).getByText('Select a clip to change it here.')).toBeTruthy()
     act(() => useStudio.setState({ selection: ['clipB'] }))
     expect(card()).toBe(before)
     expect(within(card()).getByTestId('prop-x-field')).toBeTruthy()

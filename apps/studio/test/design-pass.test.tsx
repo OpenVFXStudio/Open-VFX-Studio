@@ -231,12 +231,6 @@ describe('settings', () => {
     expect(rules('.settings-field + .settings-field')).toMatch(/margin-top:\s*var\(--sp-5\)/)
   })
 
-  it('names the adult add-ons group apart from its checkbox', () => {
-    const dialog = openSettings('Models')
-    expect(within(dialog).getByText('Adult add-ons', { selector: 'legend' })).toBeTruthy()
-    expect(within(dialog).getByRole('checkbox', { name: 'Show adult add-ons' })).toBeTruthy()
-  })
-
   it('Updates outside the installed app: one card that says so, with the version when it is known', () => {
     const dialog = openSettings('Updates')
     const panel = within(dialog).getByRole('tabpanel')
@@ -268,9 +262,8 @@ describe('model library', () => {
     expect(rules('.dialog .store-switch > button:hover')).toMatch(/background:\s*var\(--btn-bg-hi\)/)
   })
 
-  it('keeps amber for the agent and green for done: Commercial OK, Installable, slow and code are neutral', () => {
-    expect(rules('.licence-badge.use-commercial')).not.toMatch(/--tally|--ok/)
-    for (const s of ['.store-status.is-installable', '.store-version-status.is-installable', '.store-code', '.store-status.is-slow', '.store-version-status.is-slow']) {
+  it('keeps amber for the agent and green for done: what could be installed or runs slowly is neutral', () => {
+    for (const s of ['.store-status.is-installable', '.store-version-status.is-installable', '.store-status.is-slow', '.store-version-status.is-slow']) {
       expect(rules(s), s).not.toMatch(/--tally|--ok\b/)
     }
     // Installed (ready) is done: green stays.

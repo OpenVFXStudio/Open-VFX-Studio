@@ -13,6 +13,7 @@ import { analyserMeter } from '../recorder/capture'
 import { deviceList, type MediaDevice } from '../recorder/client'
 import { useStudio } from '../store'
 import { Reason } from '../ui/Reason'
+import { Skeleton } from '../ui/Skeleton'
 
 type Device = { id: string; name: string }
 
@@ -195,22 +196,23 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
               <fieldset className="record-field">
                 <legend id="record-screen-label">{r.screen}</legend>
                 {sourcesFailed ? <p className="settings-hint">{r.noSources}</p> : null}
-                <div role="radiogroup" aria-labelledby="record-screen-label" className="record-sources scroll-area">
-                  {(sources ?? []).map((s) => (
-                    <label key={s.id} className={screen === s.id ? 'record-source checked' : 'record-source'} title={s.name}>
-                      <input type="radio" name="record-screen" value={s.id} checked={screen === s.id} onChange={() => set({ screen: s.id })} />
-                      {s.thumbnail ? <img src={s.thumbnail} alt="" /> : <span className="record-thumb-empty" aria-hidden="true" />}
-                      <span className="record-source-name">{s.name}</span>
-                    </label>
-                  ))}
-                  {sources ? (
+                {!sources && !sourcesFailed ? <Skeleton kind="tile" label={r.finding} className="record-sources" /> : null}
+                {sources ? (
+                  <div role="radiogroup" aria-labelledby="record-screen-label" className="record-sources scroll-area">
+                    {sources.map((s) => (
+                      <label key={s.id} className={screen === s.id ? 'record-source checked' : 'record-source'} title={s.name}>
+                        <input type="radio" name="record-screen" value={s.id} checked={screen === s.id} onChange={() => set({ screen: s.id })} />
+                        {s.thumbnail ? <img src={s.thumbnail} alt="" /> : <span className="record-thumb-empty" aria-hidden="true" />}
+                        <span className="record-source-name">{s.name}</span>
+                      </label>
+                    ))}
                     <label className={screen === 'none' ? 'record-source none checked' : 'record-source none'}>
                       <input type="radio" name="record-screen" value="none" checked={screen === 'none'} onChange={() => set({ screen: 'none' })} />
                       <span className="record-thumb-empty" aria-hidden="true" />
                       <span className="record-source-name">{r.none}</span>
                     </label>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
               </fieldset>
 
               <label className="settings-check">

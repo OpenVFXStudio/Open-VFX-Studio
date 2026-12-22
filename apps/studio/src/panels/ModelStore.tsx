@@ -1,10 +1,10 @@
 // The model store (spec: Open-VFX-Studio-dev specs/2026-12-07-model-store-design.md). A large dialog like Settings:
-// sources and capabilities on the left, search and filters on top, cards with the verdict for this PC (its main
-// reason, all reasons on "Why?") and the one action that verdict allows. A model whose download runs its own code
-// asks first.
+// sources and capabilities on the left, search and filters on top, cards that say in one line what a model does, its
+// size, whether it runs on this PC (and why not), the licence only where it limits something, and the one action that
+// verdict allows. Everything else is under Details. A model whose download runs its own code asks first.
 //
 // A Hugging Face card (stage 2b, spec "Bringing a Hugging Face model in") is judged again once it scrolls into view:
-// OVS reads the repository (no weights) and says how it connects (Ready to install, Needs the agent, Can't run here),
+// OVS reads the repository (no weights) and says how it connects (Runs on this PC, Needs the agent, Can't run here),
 // the best version for this PC and the other versions, each with its verdict.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
@@ -238,8 +238,7 @@ export function whyText(why: string | null | undefined, code: string | null | un
   return say ? say(params ?? {}) : (why ?? null)
 }
 
-/** At the top of the Hugging Face section: what the three labels mean, that Needs the agent needs an agent connected
- *  to OVS, and whether one is now. Put away with Got it (kept); How does this work? brings it back. */
+/** At the top of the Hugging Face section: what the labels mean, and whether an agent is connected. Put away with Got it (kept); How does this work? brings it back. */
 function HfExplainer({ connected, onConnect }: { connected: boolean; onConnect: () => void }) {
   const m = useT()
   const e = m.modelStore.explainer
@@ -259,7 +258,7 @@ function HfExplainer({ connected, onConnect }: { connected: boolean; onConnect: 
         </button>
       </p>
     )
-  const label = (k: Connect) => (
+  const label = (k: 'ready' | 'agent') => (
     <li>
       <strong className={`store-label is-${k}`}>{m.modelStore.connect[k]}</strong> {e[k]}
     </li>
@@ -270,9 +269,7 @@ function HfExplainer({ connected, onConnect }: { connected: boolean; onConnect: 
       <ul className="store-explainer-labels">
         {label('ready')}
         {label('agent')}
-        {label('cantRun')}
       </ul>
-      <p className="store-explainer-agent">{e.agentNeeded}</p>
       <div className="store-explainer-foot">
         <span className={`store-agent-state${connected ? ' is-on' : ''}`}>{connected ? e.connected : e.notConnected}</span>
         {!connected && (
@@ -316,7 +313,7 @@ const GROUPS = [
 
 const toast = (e: unknown) => useStudio.getState().showToast(plainError(e, words()))
 
-/** The one line under the status: why it is what it is. */
+/** Why the verdict is what it is: on the card when it cannot be installed, else under Details. */
 export function mainReason(c: StoreCard, m: Messages): string {
   const r = c.verdict.reasons
   const b = m.modelStore.because
@@ -341,6 +338,9 @@ export function mainReason(c: StoreCard, m: Messages): string {
       return b.noRunner
   }
 }
+
+/** A summary's first sentence: what the card says. The whole is under Details. */
+const firstSentence = (s: string) => s.split(/(?<=\.)\s/)[0]!
 
 function reasonLines(c: StoreCard, m: Messages): string[] {
   const r = c.verdict.reasons
@@ -394,8 +394,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = (lang === 'ko' && c.summaryKo) || c.summary
-  const [showWhy, setWhy] = useState(false)
-  const [showVersions, setShowVersions] = useState(false)
+  const [details, setDetails] = useState(false)
   const jobs = useStudio((s) => s.jobs)
   const job = installJob(jobs, c)
   const el = useRef<HTMLLIElement>(null)
@@ -427,32 +426,31 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
   // Waiting for the inspection of a repository the quick look could not place: no "Not supported yet" meanwhile, and
   // none for an image or video model whose inspection failed either (it says so, and offers to check again).
   const waiting = !!repo && !inspected && st === 'unsupportedModel'
+  const whyClass = `store-because store-why${i?.whyCode && Object.hasOwn(m.modelStore.whyCode, i.whyCode) ? '' : ' is-raw'}`
   const media = /image|video/.test(c.kind) || c.capabilities.some((x) => /image|video/.test(x)) || c.runner === OLD_RUNNER
   const unchecked = !!repo && !!inspected?.failed && st === 'unsupportedModel' && media
   const why = i ? whyText(i.why, i.whyCode, i.whyParams, m) : null
-  const badge = c.source === 'verified' ? m.modelStore.verifiedBadge : c.source === 'agent' ? m.modelStore.madeByAgent : m.modelStore.notVerified
   const label = i?.license !== undefined ? labelOf(i.license, i.commercial, i.label) : labelOf(c.license, c.commercial, c.label)
+  const size = best ? gb(best.sizeGb) : i ? 0 : c.sizeGb
+  const sizeText = size > 0 && <span className="store-size">{m.modelStore.size(size)}</span>
+  const blocked = !canInstall && st !== 'ready'
   const installable = (v: Version) => v.verdict.status === 'installable' || v.verdict.status === 'slow'
   return (
     <li ref={el} data-testid="store-card" className={`store-card is-${i ? `connect-${i.connect}` : st}`}>
       <div className="store-card-head">
         <span className="store-card-name">{c.name}</span>
-        <span className={c.source === 'verified' ? 'store-badge verified' : c.source === 'agent' ? 'store-badge agent' : 'store-badge'}>{badge}</span>
+        {c.source === 'verified' && <span className="store-badge verified">{m.modelStore.verifiedBadge}</span>}
+        {c.source === 'agent' && <span className="store-badge agent">{m.modelStore.madeByAgent}</span>}
       </div>
-      {summary && <p className="store-card-summary">{summary}</p>}
-      {c.repo && c.source === 'huggingface' && <p className="store-card-repo">{c.repo}</p>}
+      {/* A repository says who made it, which is all a Hugging Face model tells about itself. */}
+      {c.source === 'huggingface' && c.repo ? <p className="store-card-repo">{c.repo}</p> : summary && <p className="store-card-summary">{firstSentence(summary)}</p>}
       {i ? (
         <>
           <p className={`store-status is-connect-${i.connect}`}>
             <strong>{m.modelStore.connect[i.connect]}</strong>
+            {sizeText}
           </p>
-          {i.connect === 'ready' && best && (
-            <p className="store-because">
-              <span>{m.modelStore.bestVersion(best.label, gb(best.sizeGb))}</span> <span>{mainReason(shown, m)}</span>
-            </p>
-          )}
-          {i.connect === 'agent' && !connected && <p className="store-agent-first">{m.modelStore.connectAgentFirst}</p>}
-          {i.connect !== 'ready' && why && <p className={`store-because store-why${i.whyCode && Object.hasOwn(m.modelStore.whyCode, i.whyCode) ? '' : ' is-raw'}`}>{why}</p>}
+          {i.connect === 'cantRun' && why && <p className={whyClass}>{why}</p>}
         </>
       ) : unchecked ? (
         <p className="store-status is-waiting">{m.modelStore.inspectFailed}</p>
@@ -464,8 +462,9 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
         <>
           <p className={`store-status is-${unfinished ? 'unsupportedModel' : st}`}>
             <strong>{unfinished ? m.modelStore.notWorkingYet : m.modelStore.status[st]}</strong>
+            {sizeText}
           </p>
-          {!unfinished && <p className="store-because">{mainReason(c, m)}</p>}
+          {!unfinished && blocked && <p className="store-because">{mainReason(c, m)}</p>}
         </>
       )}
       {st === 'needsAccount' && (!i || i.connect === 'ready') && !refusal && !job && (
@@ -476,9 +475,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
         </p>
       )}
       {c.agentError && <p className="store-error">{m.modelStore.lastTry(c.agentError)}</p>}
-      <p className="store-licence">
-        <LicenceBadge label={label} />
-      </p>
+      <LicenceBadge label={label} />
       {c.smokeError && <p className="store-error">{m.modelStore.smokeFailed(c.smokeError)}</p>}
       {c.trialError && <p className="store-error">{m.modelStore.trialFailed(c.trialError)}</p>}
       {c.note && <p className="store-error">{m.modelStore.decoderHalf}</p>}
@@ -500,47 +497,49 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           <Refusal code={refusal.code} message={refusal.message} url={refusal.url} name={c.name} />
         </p>
       )}
-      <p className="store-meta">
-        {!i && c.sizeGb > 0 && <span>{m.modelStore.size(c.sizeGb)}</span>}
-        {c.downloads != null && <span>{m.modelStore.downloads(c.downloads)}</span>}
-        {c.likes != null && <span>{m.modelStore.likes(c.likes)}</span>}
-        {c.createdAt && <span>{m.modelStore.published(daysSince(c.createdAt))}</span>}
-        {!i && c.remoteCode && <span className="store-code">{m.modelStore.remoteCode}</span>}
-      </p>
-      <Grow open={!!i && i.versions.length > 0 && showVersions}>
-        <ul data-testid="store-versions" className="store-versions">
-          {(i?.versions ?? []).map((v) => (
-            <li key={v.id} className={v.id === i?.best ? 'is-best' : undefined}>
-              <span className="store-version-name">{v.label}</span>
-              <span className="store-version-size">{m.modelStore.size(gb(v.sizeGb))}</span>
-              <span className={`store-version-status is-${v.verdict.status}`}>{m.modelStore.status[v.verdict.status]}</span>
-              {installable(v) && v.id !== i?.best && !job && (
-                <button type="button" className="link" onClick={() => onInstall(c, v.id)}>
-                  {m.modelStore.install}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </Grow>
-      <Grow open={showWhy}>
-        <ul className="store-reasons">
-          {reasonLines(shown, m).map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
+      <Grow open={details}>
+        <div className="store-details">
+          {summary && firstSentence(summary) !== summary && <p>{summary}</p>}
+          {i?.connect === 'agent' && why && <p className={whyClass}>{why}</p>}
+          {!!i?.versions.length && (
+            <ul data-testid="store-versions" className="store-versions">
+              {i.versions.map((v) => (
+                <li key={v.id} className={v.id === i.best ? 'is-best' : undefined}>
+                  <span className="store-version-name">{v.label}</span>
+                  <span className="store-version-size">{m.modelStore.size(gb(v.sizeGb))}</span>
+                  <span className={`store-version-status is-${v.verdict.status}`}>{m.modelStore.status[v.verdict.status]}</span>
+                  {installable(v) && v.id !== i.best && !job && (
+                    <button type="button" className="link" onClick={() => onInstall(c, v.id)}>
+                      {m.modelStore.install}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {(!i || i.connect === 'ready') && (
+            <ul className="store-reasons">
+              {(st === 'slow' ? [mainReason(shown, m)] : []).concat(reasonLines(shown, m)).map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          )}
+          {c.repo && (
+            <p className="store-meta">
+              {c.createdAt && <span>{m.modelStore.published(daysSince(c.createdAt))}</span>}
+              {c.downloads != null && <span>{m.modelStore.downloads(c.downloads)}</span>}
+              {c.likes != null && <span>{m.modelStore.likes(c.likes)}</span>}
+              <a href={`https://huggingface.co/${c.repo}`} target="_blank" rel="noopener noreferrer">
+                {m.modelStore.page}
+              </a>
+            </p>
+          )}
+        </div>
       </Grow>
       <div className="store-actions">
-        {(!i || i.connect === 'ready') && (
-          <button type="button" className="link" aria-expanded={showWhy} onClick={() => setWhy(!showWhy)}>
-            {m.modelStore.why}
-          </button>
-        )}
-        {i && i.versions.length > 0 && (
-          <button type="button" className="link" aria-expanded={showVersions} onClick={() => setShowVersions(!showVersions)}>
-            {m.modelStore.versions(i.versions.length)}
-          </button>
-        )}
+        <button type="button" className="link" aria-expanded={details} onClick={() => setDetails(!details)}>
+          {m.modelStore.details}
+        </button>
         <span className="spacer" />
         {job ? (
           <span className="store-installing">{m.modelStore.installing(Math.round(job.progress * 100))}</span>
@@ -554,7 +553,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           </button>
         ) : i?.connect === 'cantRun' ? null : i && best ? (
           <button type="button" disabled={!canInstall} title={canInstall ? undefined : mainReason(shown, m)} onClick={() => onInstall(c, best.id)}>
-            {m.modelStore.installVersion(best.label, gb(best.sizeGb))}
+            {m.modelStore.install}
           </button>
         ) : waiting ? null : st === 'ready' || unfinished ? (
           <button type="button" onClick={() => onRemove(c)}>

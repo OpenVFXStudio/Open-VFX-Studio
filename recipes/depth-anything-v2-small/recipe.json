@@ -5,8 +5,8 @@
   "capabilities": [
     "depth"
   ],
-  "summary": "Makes a depth picture (near is bright) from an image or video, for a depth ControlNet or to find surface directions (normals). Free for commercial use.",
-  "summaryKo": "그림이나 영상에서 깊이 그림을 만들어요(가까울수록 밝아요). 깊이 ControlNet이나 표면 방향(노멀)을 만들 때 써요. 상업적으로 써도 돼요.",
+  "summary": "Makes a depth picture from an image or video. Near is bright. For a depth ControlNet, or to find surface directions (normals).",
+  "summaryKo": "그림이나 영상에서 깊이 그림을 만들어요. 가까울수록 밝아요. 깊이 ControlNet이나 표면 방향(노멀)을 만들 때 써요.",
   "guide": "Input: an image or a video. Output: a grey picture where near things are bright and far things dark (relative depth, not metres). Only the small model is free for commercial use; the Base, Large and Giant versions are non-commercial and are not used. Source: https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf",
   "license": "Apache-2.0",
   "commercial": true,

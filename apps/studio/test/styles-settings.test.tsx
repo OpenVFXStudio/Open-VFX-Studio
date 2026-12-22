@@ -426,7 +426,7 @@ describe('Settings › Styles', () => {
     pin = null
     mount()
     act(() => openSettings('styles'))
-    expect(await screen.findByText('No styles yet. Ask the agent to save a project as a style.')).toBeTruthy()
+    expect(await screen.findByText('No styles yet. Ask the agent to save a project as one.')).toBeTruthy()
   })
 })
 

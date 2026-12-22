@@ -86,7 +86,7 @@ describe('the section switch', () => {
   it('no installed family: an empty state that points to Models', async () => {
     models = [{ ...SDXL, installed: false }, { id: 'sam', name: 'SAM', installed: true, kind: 'mask' }]
     await open()
-    expect(await screen.findByText(/Install an image or video model first/)).toBeTruthy()
+    expect(await screen.findByText(/Add-ons need an image or video model/)).toBeTruthy()
     expect(hfUrls()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Open Models' }))
     expect(await screen.findByRole('tablist', { name: 'Model library sections' })).toBeTruthy()
@@ -176,7 +176,8 @@ describe('the lists', () => {
     expect(c.textContent).toContain('170 MB')
     expect(c.textContent).toContain('12,345')
     expect((within(c).getByRole('link', { name: 'Source' }) as HTMLAnchorElement).href).toBe('https://huggingface.co/o/x')
-    expect(within(await cardOf('pixel-art-xl')).getByText('Commercial OK')).toBeTruthy()
+    // One that allows commercial use says nothing of it.
+    expect((await cardOf('pixel-art-xl')).querySelector('.licence-badge')).toBeNull()
   })
 
   it('asks for nothing about adult add-ons: the server leaves them out', async () => {
@@ -420,7 +421,6 @@ describe('Korean', () => {
     const c = await cardOf('moody')
     expect(c.textContent).toContain('비상업적 사용만')
     expect(c.textContent).toContain('출처 표기 필요')
-    expect((await cardOf('pixel-art-xl')).textContent).toContain('상업적 사용 가능')
   })
 })
 

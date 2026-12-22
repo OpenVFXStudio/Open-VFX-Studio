@@ -61,7 +61,6 @@ describe('Settings › Models', () => {
     const dialog = await openModels()
     const box = (await within(dialog).findByRole('checkbox', { name: 'Show adult add-ons' })) as HTMLInputElement
     expect(box.checked).toBe(false)
-    expect(within(dialog).getByText('Off by default. Add-ons made for adult content stay out of search and lists.')).toBeTruthy()
     fireEvent.click(box)
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ showAdultAddons: true }))
     await waitFor(() => expect(box.checked).toBe(true))
@@ -107,7 +106,7 @@ describe('Settings › Models', () => {
     render(<ProjectBar />)
     const dialog = await openModels()
     await within(dialog).findByText('z-image-turbo')
-    expect(within(dialog).getByText('Starting a fresh engine after a pipeline and loading its models again.')).toBeTruthy()
+    expect(within(dialog).getByText('Starting the engine again.')).toBeTruthy()
     expect(within(dialog).queryByText('A generation is running.')).toBeNull()
   })
 
@@ -128,7 +127,7 @@ describe('Settings › Models', () => {
     engine = { running: true, parts: [], busy: true, refreshing: true }
     render(<ProjectBar />)
     const dialog = await openModels()
-    await within(dialog).findByText('Starting a fresh engine after a pipeline and loading its models again.')
+    await within(dialog).findByText('Starting the engine again.')
     expect((within(dialog).getByRole('button', { name: 'Free GPU memory' }) as HTMLButtonElement).disabled).toBe(false)
   })
 

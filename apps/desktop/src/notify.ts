@@ -177,7 +177,7 @@ const EN = {
   memory: 'The graphics card ran out of memory.',
   network: 'The internet connection failed.',
   why: 'Open OVS to see why.',
-  showInFolder: 'Show in folder',
+  showInFolder: 'Open folder',
 }
 const KO: typeof EN = {
   took: (ms) => {
@@ -204,7 +204,7 @@ const KO: typeof EN = {
   memory: '그래픽 카드 메모리가 부족해요.',
   network: '인터넷 연결에 실패했어요.',
   why: '이유는 OVS에서 볼 수 있어요.',
-  showInFolder: '폴더에서 보기',
+  showInFolder: '폴더 열기',
 }
 const wordsOf = (lang: Lang) => (lang === 'ko' ? KO : EN)
 export const showInFolder = (lang: Lang): string => wordsOf(lang).showInFolder

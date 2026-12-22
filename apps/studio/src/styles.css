@@ -2594,8 +2594,6 @@ button.danger:hover:not(:disabled) {
 .store-badge {
   flex: none;
   font-size: var(--fs-tiny);
-  padding: 1px 7px;
-  color: var(--ink-3);
 }
 .store-badge.verified {
   color: var(--ok);
@@ -2611,8 +2609,28 @@ button.danger:hover:not(:disabled) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.store-status {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
 .store-status strong {
   font-weight: 600;
+}
+.store-size {
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+/* What a card does not say by itself: the whole summary, the versions, every reason, the model's own page. */
+.store-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
 }
 /* Green is for done (installed) only, amber for the agent only (DESIGN.md §2): what could be installed, or would run
  * slowly, is said in the neutral ink. */
@@ -2641,9 +2659,6 @@ button.danger:hover:not(:disabled) {
   font-size: var(--fs-small);
   color: var(--ink-3);
 }
-.store-code {
-  color: var(--ink-2);
-}
 .store-reasons {
   margin: 2px 0 0;
   padding-left: 16px;
@@ -2654,7 +2669,8 @@ button.danger:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: auto;
+  padding-top: 4px;
 }
 .store-actions .spacer {
   flex: 1;
@@ -3627,7 +3643,6 @@ button.danger:hover:not(:disabled) {
 }
 .store-badge.agent {
   color: var(--tally-ink);
-  background: var(--tally-wash);
 }
 
 /* A history row says at most two lines (an import names two files, then how many more); the whole on hover. */
@@ -3677,10 +3692,6 @@ button.danger:hover:not(:disabled) {
 .store-card.is-connect-agent {
   box-shadow: inset 3px 0 0 var(--tally);
 }
-.store-agent-first {
-  font-size: var(--fs-small);
-  color: var(--tally);
-}
 .store-why {
   color: var(--ink-3);
 }
@@ -3690,9 +3701,8 @@ button.danger:hover:not(:disabled) {
 }
 .store-versions {
   list-style: none;
-  margin: 2px 0 0;
-  padding: 4px 0 0;
-  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3762,9 +3772,6 @@ button.danger:hover:not(:disabled) {
 }
 .store-label {
   font-weight: 600;
-}
-.store-explainer-agent {
-  margin: 0;
 }
 .store-explainer-foot {
   display: flex;
@@ -4145,7 +4152,7 @@ details[open]::details-content {
 .subagent {
   animation: ovs-rise var(--dur-base) var(--ease-out);
 }
-/* Progress bars: thin and neutral (the Generate tab's stay amber). They move smoothly between the core's updates; a job
+/* Progress bars: thin and emerald. They move smoothly between the core's updates; a job
  * that has not reported yet shows a slow sweep. */
 progress {
   appearance: none;
@@ -4164,11 +4171,8 @@ progress::-webkit-progress-value {
   transition: width 400ms var(--ease-out);
   background: var(--brand);
 }
-.gen-job progress::-webkit-progress-value {
-  background: var(--tally);
-}
 .gen-job progress[value='0']::-webkit-progress-bar {
-  background: linear-gradient(90deg, var(--g3) 0%, var(--tally-line) 50%, var(--g3) 100%);
+  background: linear-gradient(90deg, var(--g3) 0%, var(--ink-3) 50%, var(--g3) 100%);
   background-size: 200% 100%;
   animation: ovs-sweep 1.8s linear infinite;
 }
@@ -4421,6 +4425,7 @@ label:has(> input[type='radio']:disabled) {
   cursor: default;
 }
 /* A few: segments joined in a row. */
+.settings-choices.segments,
 .gen-pills,
 .colour-tabs,
 .snd-targets,
@@ -4435,6 +4440,7 @@ label:has(> input[type='radio']:disabled) {
   overflow: hidden;
   border-radius: var(--r-card);
 }
+.segments > .settings-choice,
 .gen-pill,
 .colour-tabs > label,
 .snd-target,
@@ -4454,6 +4460,7 @@ label:has(> input[type='radio']:disabled) {
   font-size: var(--fs-small);
   white-space: nowrap;
 }
+.segments > .settings-choice:hover,
 .gen-pill:hover,
 .colour-tabs > label:hover,
 .snd-target:hover,
@@ -4462,6 +4469,9 @@ label:has(> input[type='radio']:disabled) {
 .dialog .addon-kinds > button:hover {
   background: var(--btn-bg-hi);
   color: var(--ink);
+}
+.settings-choices.segments {
+  flex-flow: row wrap;
 }
 /* Many: rows. */
 .settings-choice,
@@ -4476,6 +4486,7 @@ label:has(> input[type='radio']:disabled) {
   background: var(--raised-hi);
 }
 /* The chosen one of a set, whatever its shape. */
+.segments > .settings-choice.checked,
 .gen-pill.on,
 .colour-tabs > label.on,
 .snd-target.on,
@@ -4625,7 +4636,6 @@ input[type='range']:disabled {
 }
 /* Badges and keys: small pieces. */
 .pill,
-.store-badge,
 .dialog.shortcuts kbd {
   border-radius: var(--r-small);
   background: var(--raised);
@@ -5210,12 +5220,7 @@ input[type='range']:disabled {
   font-size: var(--fs-tiny);
   border: 1px solid var(--line);
 }
-/* Commercial OK is a neutral outline: amber is the agent's, green is done (DESIGN.md §2); Non-commercial is red. */
-.licence-badge.use-commercial {
-  color: var(--ink-2);
-  border-color: var(--ink-3);
-}
-/* Check licence: the same visible outline as Commercial OK (the plain control grey is lost on a dark card). */
+/* Check licence: a visible outline (the plain control grey is lost on a dark card); Non-commercial is red. */
 .licence-badge.use-check {
   color: var(--ink-2);
   border-color: var(--ink-3);
@@ -5527,10 +5532,6 @@ option:disabled {
   font-size: var(--fs-head);
   font-weight: 600;
 }
-.accounts > .settings-hint {
-  margin: 2px 0 14px;
-  text-wrap: pretty;
-}
 .account-card {
   display: flex;
   flex-direction: column;
@@ -5585,7 +5586,6 @@ option:disabled {
 }
 .account-badge.connected i {
   background: var(--ok);
-  box-shadow: 0 0 6px var(--brand);
 }
 .account-badge.attention {
   color: var(--tally);
@@ -5745,7 +5745,6 @@ html[data-view='recorder'] #root {
   background: var(--cue);
 }
 .rec-dot-live {
-  box-shadow: 0 0 10px color-mix(in srgb, var(--cue) 70%, transparent);
   animation: rec-pulse 1.6s ease-in-out infinite;
 }
 .rec-dot-paused {
@@ -6862,17 +6861,13 @@ html[data-view='recorder'] #root {
 .context-menu .menu-item.danger {
   color: var(--cue-ink);
 }
-/* The section's hint on its own line, then its two ways to add a style (save this project, import) side by side. */
+/* The two ways to add a style: save this project, import. */
 .styles-top {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--sp-2) var(--sp-3);
   margin-bottom: var(--sp-3);
-}
-.styles-top .settings-hint {
-  flex: 1 1 100%;
-  min-width: 0;
 }
 .styles-top > button {
   flex: none;

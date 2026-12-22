@@ -314,7 +314,7 @@ describe('VFX tab', () => {
   it('asks for a clip when none is selected', () => {
     useStudio.setState({ selection: [] })
     render(<VfxPanel />)
-    expect(screen.getByText('Select a clip on the timeline or in the preview.')).toBeTruthy()
+    expect(screen.getByText('Select a clip.')).toBeTruthy()
   })
 
   it('effects wait while an agent works', () => {
@@ -337,7 +337,7 @@ describe('VFX tab', () => {
   it('warns when the clip shows time outside its mask', () => {
     withMask(2, 8)
     render(<VfxPanel />)
-    expect(screen.getByText(/The mask covers 0:02–0:08 of this clip/)).toBeTruthy()
+    expect(screen.getByText(/The mask covers only 0:02–0:08 of this clip/)).toBeTruthy()
   })
 
   it('offers to install a model an action needs', async () => {
@@ -385,7 +385,7 @@ describe('VFX tab', () => {
   it('reads in Korean', () => {
     useStudio.setState({ lang: 'ko', selection: [] })
     render(<VfxPanel />)
-    expect(screen.getByText('타임라인이나 미리보기에서 클립을 고르세요.')).toBeTruthy()
+    expect(screen.getByText('클립을 선택하세요.')).toBeTruthy()
   })
 
   it('shows the selected clip mask settings after switching clips (final review)', async () => {
@@ -423,7 +423,7 @@ describe('VFX tab', () => {
   it('Remove object waits for something picked or found', () => {
     render(<VfxPanel />)
     expect((screen.getByRole('button', { name: 'Remove object' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Pick it with Select subject or find it by words first/)).toBeTruthy()
+    expect(screen.getByText('Select the object first.')).toBeTruthy()
   })
 
   it('Remove object paints out the picked subject and closes the Select tool', async () => {

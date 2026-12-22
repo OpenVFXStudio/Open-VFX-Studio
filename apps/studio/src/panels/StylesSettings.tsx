@@ -425,7 +425,6 @@ export function StylesSettings() {
   return (
     <fieldset className="settings-field styles-settings" aria-labelledby="settings-section-title">
       <div className="styles-top">
-        <p className="settings-hint">{m.hint}</p>
         <button type="button" disabled={!projectOpen} onClick={openSaveStyle}>
           {m.saveProject}
         </button>

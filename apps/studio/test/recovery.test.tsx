@@ -80,7 +80,7 @@ describe('RecoveryNotice', () => {
     expect(n.querySelector('.notice-text')?.textContent).toBe('A damaged project file was put back.')
     const rows = within(n).getAllByRole('listitem').map((x) => x.textContent)
     expect(rows[0]).toContain('q1.json was damaged')
-    expect(rows[0]).toContain('every edit in the history')
+    expect(rows[0]).toContain('with every edit')
     expect(rows[1]).toContain('project.json was damaged')
     expect(rows[1]).toContain('later edits are lost')
     fireEvent.click(within(n).getByRole('button', { name: 'Dismiss' }))

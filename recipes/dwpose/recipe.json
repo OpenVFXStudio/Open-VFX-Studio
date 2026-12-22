@@ -5,8 +5,8 @@
   "capabilities": [
     "pose-whole-body"
   ],
-  "summary": "Finds people and their body, hand and face points, for a finer pose guide. Non-commercial: its training data (COCO-WholeBody) is CC BY-NC.",
-  "summaryKo": "사람의 몸, 손, 얼굴 위치를 더 자세히 찾아줘요. 학습 데이터(COCO-WholeBody)가 비상업용(CC BY-NC)이라 상업적으로는 쓸 수 없어요.",
+  "summary": "Finds people and their body, hand and face points. For a finer pose guide. Non-commercial: its training data (COCO-WholeBody) is CC BY-NC.",
+  "summaryKo": "사람의 몸, 손, 얼굴 위치를 찾아요. 포즈를 더 자세히 알려줄 때 써요. 학습 데이터(COCO-WholeBody)가 비상업용(CC BY-NC)이라 상업적으로는 쓸 수 없어요.",
   "guide": "Input: an image or a video frame. DWPose finds each person (YOLOX) and then body, hand and face points (133 points, whole body). The weights repository says Apache-2.0, but the model was trained on COCO-WholeBody, whose annotations are CC BY-NC 4.0, so OVS treats a picture made with it as non-commercial and says so on anything made with it. For commercial work use ViTPose. Sources: https://github.com/IDEA-Research/DWPose and https://huggingface.co/yzd-v/DWPose",
   "license": "apache-2.0 (weights); COCO-WholeBody CC BY-NC data",
   "licenseName": "COCO-WholeBody (CC BY-NC 4.0) training data",

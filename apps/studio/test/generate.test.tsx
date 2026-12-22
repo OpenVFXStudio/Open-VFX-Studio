@@ -78,7 +78,7 @@ describe('Generate tab', () => {
     MODELS.models.forEach((m) => ((m as { installed: boolean }).installed = false))
     try {
       render(<GeneratePanel />)
-      expect(await screen.findByText(/No models installed yet/)).toBeTruthy()
+      expect(await screen.findByText(/No models yet/)).toBeTruthy()
       expect(screen.getByRole('button', { name: 'Browse models…' })).toBeTruthy()
     } finally {
       MODELS.models[0]!.installed = true
@@ -244,7 +244,7 @@ describe('Generate tab, add-ons', () => {
   it('the footer shows the strictest label of the model and its add-ons', async () => {
     await choose()
     const foot = () => within(document.querySelector('.gen-foot') as HTMLElement)
-    expect(foot().getByText('Commercial OK')).toBeTruthy()
+    expect(document.querySelector('.gen-foot .licence-badge')).toBeNull()
     addOne('lcm')
     expect(foot().getByText('Check licence')).toBeTruthy()
     addOne('nc')

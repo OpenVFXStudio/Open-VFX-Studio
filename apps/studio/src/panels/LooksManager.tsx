@@ -110,7 +110,6 @@ export function LooksManager() {
   return (
     <fieldset className="settings-field">
       <legend>{m.manager}</legend>
-      <p className="settings-hint">{m.managerHint}</p>
       {looks === null && <Skeleton kind="rows" count={2} className="look-skel" label={t.loading.looks} />}
       {looks?.length === 0 && <p className="settings-hint">{m.managerNone}</p>}
       {!!looks?.length && (
