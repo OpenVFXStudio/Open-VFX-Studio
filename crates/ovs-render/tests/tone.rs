@@ -257,12 +257,7 @@ async fn a_render_mixes_the_very_file_the_preview_plays() {
             clip.duration = Some(100);
             (clip.r#in, clip.out) = if s < 0.0 { (91, 191) } else { (40, 190) };
         }
-        let r = ClipSoundReq::of(clip, src.clone(), 30.0).unwrap();
-        let map: Option<SpeedMap> = clip.speed_map();
-        assert_eq!(
-            (r.map.clone(), r.cut()),
-            (map, if speed.is_some() { 0 } else { 40 })
-        );
+        let clip = clip.clone();
         let audio = seq
             .tracks
             .iter_mut()
@@ -275,6 +270,12 @@ async fn a_render_mixes_the_very_file_the_preview_plays() {
             seq_id: seq.id.clone(),
             state: State::new(project, vec![seq]),
         };
+        let r = ClipSoundReq::of(&b.state, &clip, src.clone()).unwrap();
+        let map: Option<SpeedMap> = clip.speed_map();
+        assert_eq!(
+            (r.map.clone(), r.cut()),
+            (map, if speed.is_some() { 0 } else { 40 })
+        );
         render(&b, &project_dir.join("out.mp4"), 1.0).await.unwrap();
         let made = both_sides(&clip_sound_path(&r, &project_dir).unwrap());
         let mix = both_sides(&b.render_dir().join("audio-joined.wav"));
