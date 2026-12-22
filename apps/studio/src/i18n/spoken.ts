@@ -6,7 +6,7 @@ export const spokenEn = {
   title: 'Spoken word',
   shows: 'Highlight',
   ways: { none: 'None', color: 'Colour', box: 'Box', size: 'Size' },
-  color: 'Highlight colour',
+  color: 'Colour',
   reveal: 'Word by word',
   presets: { lit: 'Lit', wordBox: 'Word box', pop: 'Pop' },
   /** Lines nobody knows the times of the words of. */
