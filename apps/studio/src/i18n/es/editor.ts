@@ -693,7 +693,7 @@ export const editorEs = {
     flipX: 'Horizontal',
     flipY: 'Vertical',
     blend: 'Fusión',
-    blendMode: { normal: 'Normal', add: 'Añadir', screen: 'Trama', multiply: 'Multiplicar' },
+    blendMode: { normal: 'Normal', add: 'Añadir', screen: 'Pantalla', multiply: 'Multiplicar' },
     colour: 'Color',
     basic: 'Básico',
     exposure: 'Exposición',

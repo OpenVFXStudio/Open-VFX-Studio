@@ -36,7 +36,7 @@ export const needsEs: Messages['needs'] = {
 export const trackEs: Messages['track'] = {
   steady: {
     title: 'Estabilización',
-    hint: 'Quita el temblor de una toma con la cámara en mano.',
+    hint: 'Quita el temblor de las tomas cámara en mano.',
     go: 'Estabilizar',
     amount: 'Intensidad',
     remove: 'Quitar',
@@ -79,12 +79,12 @@ export const trackEs: Messages['track'] = {
 }
 
 export const spokenEs: Messages['spoken'] = {
-  title: 'Palabra que se dice',
+  title: 'Palabra actual',
   shows: 'Resaltado',
   ways: { none: 'Ninguno', color: 'Color', box: 'Caja', size: 'Tamaño' },
   color: 'Color',
   reveal: 'Una a una',
-  presets: { lit: 'Iluminado', wordBox: 'Caja móvil', pop: 'Salto' },
+  presets: { lit: 'Iluminado', wordBox: 'Caja móvil', pop: 'Pop' },
   missing: (lines) => `${q(lines, 'línea', 'líneas')} sin tiempos por palabra.`,
   even: 'Repartir por igual',
   evenHint: 'Según la longitud de cada palabra',
@@ -105,7 +105,7 @@ export const filtersEs: Messages['filters'] = {
     showWhy: 'Mostrar las partes elegidas, solo en la vista previa',
     next: 'Ahora cambia el color.',
   },
-  motionBlur: 'Desenfoque de movimiento',
+  motionBlur: 'Motion blur',
 }
 
 export const noiseEs: Messages['noise'] = {
@@ -117,8 +117,8 @@ export const noiseEs: Messages['noise'] = {
   keep: 'Voces que se conservan',
   everyVoice: 'Todas las voces',
   mainVoice: 'Voz principal',
-  redo: 'Hacer de nuevo',
-  redoHint: (model) => `Se limpió con otro modelo. Hacerlo de nuevo con ${model}`,
+  redo: 'Limpiar de nuevo',
+  redoHint: (model) => `Se limpió con otro modelo. Limpia el sonido de nuevo con ${model}`,
   onTrackHint: 'Quita el ruido de todos los clips de esta pista del mismo modo',
   humHint: 'Para el ruido constante: zumbido y siseo.',
   unsteady: 'El ruido de este clip va y viene. Para eso está “Quitar ruido”.',
