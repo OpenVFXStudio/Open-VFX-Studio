@@ -21,7 +21,7 @@
 }
 /* Up to four buttons in one row, none of them broken; on a narrow window they wrap whole. */
 .dialog.confirm.needs-card {
-  width: min(500px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
 }
 .needs-card .confirm-actions {
   flex-wrap: wrap;

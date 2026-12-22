@@ -1,7 +1,7 @@
 /* Closing while work runs (panels/ClosingAsk.tsx) and notifications (NotificationSettings.tsx, NotifyBell.tsx). */
 .dialog.closing-ask {
   /* Its three buttons side by side in every language. */
-  width: min(460px, calc(100vw - 48px));
+  width: min(520px, calc(100vw - 48px));
 }
 .closing-ask ul {
   display: flex;
@@ -73,6 +73,14 @@
 .closing-strip button {
   flex: none;
   margin-right: 0;
+}
+
+/* The notices lie over the panels, never over these lines. */
+body:has(.closing-strip) .notices {
+  top: 80px;
+}
+body:has(.closing-strip ~ .closing-strip) .notices {
+  top: 114px;
 }
 
 /* The project cannot be saved: stays until it can, all of it readable in a narrow window. */
