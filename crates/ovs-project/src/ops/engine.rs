@@ -1792,6 +1792,7 @@ impl Ctx<'_> {
                 "effects",
                 "mask",
                 "chroma",
+                "steady",
                 "shapes",
                 "asset",
                 "in",
@@ -1902,6 +1903,7 @@ impl Ctx<'_> {
             } else if v.is_null()
                 && (k == "mask"
                     || k == "chroma"
+                    || k == "steady"
                     || k == "shapes"
                     || k == "look"
                     || k == "words"

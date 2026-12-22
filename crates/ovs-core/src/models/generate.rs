@@ -526,6 +526,12 @@ fn prepare_with(
             ),
         ));
     }
+    if super::points::does(&recipe) {
+        return Err(ApiError::invalid(format!(
+            "{} makes no media: it follows points for Follow object (track_object).",
+            recipe.name
+        )));
+    }
     if !m.installed(id) {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,

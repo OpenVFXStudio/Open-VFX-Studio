@@ -487,7 +487,6 @@ export const editing: Editing = {
     offer: (by) => `Für diesen Clip liegt eine Maske bereit, erstellt ${von(by)}.`,
     applyOffer: 'Maske anwenden',
     dismiss: 'Schließen',
-    install: 'Installieren',
     started: 'Gestartet. Den Stand sehen Sie unter „Aufträge“.',
     hideArea: 'Bereich verdecken',
     blurArea: 'Weichzeichnen',

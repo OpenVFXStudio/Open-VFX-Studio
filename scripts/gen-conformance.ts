@@ -1711,6 +1711,28 @@ function cutting() {
   ops(F, 'nine masks are Invalid', withTrack, [set(c1, { shapes: Array.from({ length: 9 }, (_, i) => ({ ...box, id: `s${i}` })) })], { want: 'Invalid' })
 }
 
+/** A steadied clip: on it, off it, kept by a split, and which layers carry it. */
+function steadying() {
+  const F = 'steady'
+  const base = twoClips()
+  const c1 = base.sequences.find((q) => q.id === SEQ)!.tracks.flatMap((t) => t.items).find((i) => i.type === 'clip')!.id
+  const set = (patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: SEQ, item: c1, patch }) as Op
+  const steady = { amount: 0.75, zoom: 1.062 }
+  const on = ops(F, 'a clip is steadied', base, [set({ steady })])
+  ops(F, 'undo of steadying', after(on), inverseOf(on))
+  const off = ops(F, 'null takes the steadying off', after(on), [set({ steady: null })])
+  ops(F, 'undo of taking the steadying off', after(off), inverseOf(off))
+  ops(F, 'both halves of a split clip stay steadied', after(on), [{ op: 'splitItem', sequence: SEQ, item: c1, at: 15, rightId: 'c1b' }])
+  ops(F, 'an amount over 1 is Invalid', base, [set({ steady: { amount: 1.5, zoom: 1 } })], { want: 'Invalid' })
+  ops(F, 'a zoom under 1 is Invalid', base, [set({ steady: { amount: 1, zoom: 0.9 } })], { want: 'Invalid' })
+  ops(F, 'steadying without its zoom is Invalid', base, [set({ steady: { amount: 1 } })], { want: 'Invalid' })
+
+  const { project, seq } = resolveFixture()
+  const mk = (id: string, items: Item[]): Sequence => ({ ...seq, tracks: [{ id, kind: 'video', name: id, muted: false, items }] })
+  res(F, 'a steadied clip with sound: only its picture carries it', project, [mk('v', [vitem('c', 0, 30, { asset: 'v2', steady })])], { start: 0, end: 30 })
+  res(F, 'a still image has nothing to steady', project, [mk('v', [vitem('i', 0, 30, { asset: 'i1', steady })])], { start: 0, end: 30 })
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // ops: setProject (project-settings)
 
@@ -2656,6 +2678,7 @@ function main() {
     blurs()
     adjustments()
     cutting()
+    steadying()
     projectSettings()
     history()
     trackHistory()

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import type { Op, Track } from '@ovs/project'
 import { api } from '../src/api'
+import { forgetModels, useNeeds } from '../src/needs/state'
 import { HUMAN, useStudio } from '../src/store'
 import { CaptionInspector } from '../src/words/CaptionInspector'
 import { refused } from './publicOps'
@@ -50,6 +51,7 @@ const look = () => {
 const speech = { id: 'hears', name: 'Hears', kind: 'captions', installed: true, inputs: [{ id: 'sound', type: 'asset', label: 'Sound' }] }
 beforeEach(() => {
   models = []
+  forgetModels()
   vi.spyOn(api, 'get').mockImplementation((async () => ({ gpu: { vendor: 'none', name: '', vramGb: 0 }, models })) as never)
 })
 afterEach(() => {
@@ -73,7 +75,10 @@ describe('the word being said', () => {
     const timed = { ...cap('c', 60), words: [{ text: 'one', start: 3, end: 9 }, { text: ' two', start: 20, end: 28 }] }
     await open(['a'], track([cap('a', 0), cap('b', 30, '안녕하세요 여러분'), timed, cap('d', 90, ' ')], { look: { spoken: 'color' } }))
     screen.getByText('2 lines have no word times.')
-    expect(screen.queryByRole('button', { name: 'From sound' })).toBeNull()
+    // No speech model here: the button says what it needs, and offers the way that needs none.
+    screen.getByRole('button', { name: 'From sound: needs a model' })
+    fireEvent.click(screen.getByRole('button', { name: 'From sound' }))
+    expect(useNeeds.getState().need).toMatchObject({ job: 'speech-to-text', other: { name: 'Spread evenly' } })
     fireEvent.click(screen.getByRole('button', { name: 'Spread evenly' }))
     expect(edits).toEqual(['Word times'])
     expect(line('a').words).toEqual(P.evenWords('one two', 30))

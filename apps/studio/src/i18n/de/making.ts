@@ -233,7 +233,6 @@ export const making: Making = {
       inEditor: 'Die Map ist im Editor geöffnet.',
       edit: 'Bearbeiten',
       mapOf: (kind) => (kind.endsWith('-Map') ? kind : `Map: ${kind}`),
-      needsModel: (name, gb) => `${name} ist nicht installiert${gb ? ` (${f.gb(gb)} Download)` : ''}.`,
       installModel: 'Installieren',
       noAddon: (kind) => `Kein installiertes Add-on für ${kind} passt zu diesem Modell.`,
       install: (name) => `Installieren: ${name}`,

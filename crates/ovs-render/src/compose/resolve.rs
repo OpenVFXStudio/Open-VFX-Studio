@@ -9,8 +9,8 @@ use ovs_project::cuts::{
 use ovs_project::sound::{DuckRef, MixStep, Tone};
 use ovs_project::{
     AssetKind, BlurKind, BlurRegion, CaptionLook, CaptionWord, Chroma, ClipEffect, Color,
-    DEFAULT_TRANSFORM, Item, Keyed, PageEffect, PresetEffect, Shape, SpeedMap, State, TimeMap,
-    TrackKind, Transform, item_key_frame, item_uses_keys,
+    DEFAULT_TRANSFORM, Item, Keyed, PageEffect, PresetEffect, Shape, SpeedMap, State, Steady,
+    TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -154,6 +154,9 @@ pub struct Layer {
     /// A clip's chroma key (video layers only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chroma: Option<Chroma>,
+    /// A steadied clip (layers of a video file only): worked out on its own picture, before its effects and transform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steady: Option<Steady>,
     /// Drawn masks (video and adjustment layers): what of the layer is kept, before its transform.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shapes: Vec<Shape>,
@@ -177,6 +180,11 @@ impl PartialEq for Prepared {
 }
 
 impl Layer {
+    /// Whether its picture is made first and read from the effect cache: it is steadied or has page effects on.
+    pub fn made_first(&self) -> bool {
+        !self.pages.is_empty() || self.steady.is_some()
+    }
+
     /// The layer's prepared time map, or `None` for a layer without speed (or with a map that does not prepare, which
     /// a resolved layer never has: resolve refuses it).
     pub fn time_map(&self) -> Option<&TimeMap> {
@@ -569,6 +577,7 @@ impl Walker<'_> {
                     hold,
                     ramps: span.as_ref().map(|p| p.ramps.clone()).unwrap_or_default(),
                     chroma: None,
+                    steady: None,
                     shapes: vec![],
                 };
                 match item {
@@ -639,6 +648,7 @@ impl Walker<'_> {
                             video.mask = mask;
                             video.color = c.color.clone();
                             video.chroma = c.chroma.clone();
+                            video.steady = c.steady.filter(|_| asset.kind == AssetKind::Video);
                             video.shapes = c.shapes.clone().unwrap_or_default();
                             let on = || c.effects.iter().flatten().filter(|e| e.on());
                             video.effects =

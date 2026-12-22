@@ -31,6 +31,7 @@ use super::cache::{
     EffectFile, EffectKey, SpanInfo, covering, effect_key, effect_use_key, effects_dir, ext_of,
     page_hash, span_stem,
 };
+use super::steady::{Steadying, watched};
 use super::worker::{page_file, read_scripts};
 use super::{EffectChain, EffectWorker, FrameMeta, Transport};
 use crate::compose::graph::{GraphOptions, Only, SourcePart, SpeedFiles, input_args, source_part};
@@ -507,7 +508,7 @@ type Probes = HashMap<(String, Option<String>), Picture>;
 static PROBES: std::sync::Mutex<Option<Probes>> = std::sync::Mutex::new(None);
 
 /// [`probe_file`], remembered while the file is unchanged (at most 256 files; the oldest are forgotten together).
-async fn probe_picture(file: &str) -> Result<(u32, u32, bool), RenderError> {
+pub(super) async fn probe_picture(file: &str) -> Result<(u32, u32, bool), RenderError> {
     let f = file.to_string();
     let stamp = tokio::task::spawn_blocking(move || file_stamp(Path::new(&f)))
         .await
@@ -745,7 +746,7 @@ async fn key_base(
 ) -> Result<(EffectKey, String), RenderError> {
     let l = &req.layer;
     file_source(l)?;
-    if l.pages.is_empty() {
+    if !l.made_first() {
         return Err(bad(format!(
             "the clip {} has no page effect that is on",
             l.item_id
@@ -837,6 +838,10 @@ async fn key_base(
     if let Some(c) = &l.chroma {
         clip["chroma"] = json!(c);
     }
+    // How it is steadied, which is measured on the file itself also where a proxy is shown.
+    if let Some(s) = &l.steady {
+        clip["steady"] = json!({ "way": 1, "set": s, "of": stamp(Path::new(file))? });
+    }
     // What the transition page of this part is told, besides its settings.
     if let Some(c) = l.cut.as_ref().filter(|c| c.is_page()) {
         clip["cut"] = json!({
@@ -872,7 +877,12 @@ async fn key_base(
         source_part: part_text(&whole),
         clip,
         pages,
-        runtime: runtime_stamp().await?,
+        // Without a page nothing of the runtime draws.
+        runtime: if l.pages.is_empty() {
+            String::new()
+        } else {
+            runtime_stamp().await?
+        },
         fps: req.fps,
         size: (req.w, req.h),
         scale: req.scale,
@@ -994,21 +1004,37 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
     }
     tokio::fs::create_dir_all(&dir).await?;
     let frames = (req.span.1 - req.span.0) as usize;
-    let mut lease = req
-        .rig
-        .take(
-            &plan.chain_key,
-            &plan.chain,
-            req.pages.clamp(1, frames.max(1)),
-            &req.project_dir,
-            (req.w, req.h, req.scale),
-            req.fps,
-            &req.cancel,
+    // A clip that is only steadied needs no page.
+    let mut lease = if req.layer.pages.is_empty() {
+        None
+    } else {
+        let pages = req.pages.clamp(1, frames.max(1));
+        let size = (req.w, req.h, req.scale);
+        Some(
+            (req.rig)
+                .take(
+                    &plan.chain_key,
+                    &plan.chain,
+                    pages,
+                    &req.project_dir,
+                    size,
+                    req.fps,
+                    &req.cancel,
+                )
+                .await?,
         )
-        .await?;
+    };
     let work = TempDir::new_in(&dir, "pump").await?;
     let made = with_temp_output(&dest, |tmp| {
-        pump(&req, &plan, &mut lease.workers, work.path(), tmp, &report)
+        let workers = lease.as_mut().map(|l| &mut l.workers[..]);
+        pump(
+            &req,
+            &plan,
+            workers.unwrap_or_default(),
+            work.path(),
+            tmp,
+            &report,
+        )
     })
     .await;
     drop(work);
@@ -1026,8 +1052,10 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
     }
     // The pages' own loads, as project paths with their stamps from when they were read, so a file changed since (also
     // while this span was drawn) is a new span.
-    let loaded: Vec<(PathBuf, Option<String>)> =
-        lease.workers.iter().flat_map(EffectWorker::loads).collect();
+    let loaded: Vec<(PathBuf, Option<String>)> = (lease.iter())
+        .flat_map(|l| &l.workers)
+        .flat_map(EffectWorker::loads)
+        .collect();
     let project_dir = req.project_dir.clone();
     let mut loads = tokio::task::spawn_blocking(move || {
         let project = std::fs::canonicalize(&project_dir)
@@ -1048,7 +1076,9 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
     .map_err(|e| RenderError::Io(std::io::Error::other(e)))?;
     loads.sort();
     loads.dedup();
-    req.rig.give_back(&plan.chain_key, lease);
+    if let Some(lease) = lease {
+        req.rig.give_back(&plan.chain_key, lease);
+    }
     let info = SpanInfo {
         first: req.span.0,
         end: req.span.1,
@@ -1072,7 +1102,7 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
     })
 }
 
-fn spawn(
+pub(super) fn spawn(
     ffmpeg: &Path,
     args: &[OsString],
     stdin: Stdio,
@@ -1093,7 +1123,7 @@ fn spawn(
 }
 
 /// A task aborted when dropped.
-struct Task<T>(tokio::task::JoinHandle<T>);
+pub(super) struct Task<T>(tokio::task::JoinHandle<T>);
 impl<T> Drop for Task<T> {
     fn drop(&mut self) {
         self.0.abort();
@@ -1101,7 +1131,7 @@ impl<T> Drop for Task<T> {
 }
 
 /// Reads all of a child's stderr (its error, if it fails).
-fn stderr_of(child: &mut Child) -> Task<String> {
+pub(super) fn stderr_of(child: &mut Child) -> Task<String> {
     let err = child.stderr.take();
     Task(tokio::spawn(async move {
         let mut s = String::new();
@@ -1114,7 +1144,11 @@ fn stderr_of(child: &mut Child) -> Task<String> {
     }))
 }
 
-async fn finished(mut child: Child, err: Task<String>, what: &str) -> Result<(), RenderError> {
+pub(super) async fn finished(
+    mut child: Child,
+    err: Task<String>,
+    what: &str,
+) -> Result<(), RenderError> {
     let status = child.wait().await?;
     if status.success() {
         return Ok(());
@@ -1142,6 +1176,35 @@ async fn pump(
     let frames = (req.span.1 - req.span.0) as usize;
     let frame_bytes = w as usize * h as usize * 4;
     let l = &req.layer;
+    // Where the clip's own picture lies in the frame (as the `scale`/`pad` below put it): the pages' `ovs_picture`.
+    let picture = picture_rect((plan.picture.0 as u32, plan.picture.1 as u32), w, h);
+    // Measuring how it shakes is the first third of the work, when it is not known yet.
+    let measured = Arc::new(AtomicU64::new(0));
+    let heard: ovs_media::track::Progress = {
+        let m = measured.clone();
+        Arc::new(move |f| m.store((f * 1000.0) as u64, Ordering::Relaxed))
+    };
+    let steadying = {
+        let from = req.clip_start + req.span.0 - l.start;
+        let find = Steadying::of(
+            l,
+            &req.project_dir,
+            (from, frames as i64),
+            fps,
+            plan.picture,
+            picture,
+            w,
+            &req.cancel,
+            Some(heard),
+        );
+        let tell = || report(measured.load(Ordering::Relaxed) as f64 / 3000.0);
+        watched(find, tell).await?
+    };
+    let before = if measured.load(Ordering::Relaxed) > 0 {
+        1.0 / 3.0
+    } else {
+        0.0
+    };
     // The span starts the decode's range, inside the layer (`plan` checked): output frames 0..frames.
     let sp = source_part(l, &plan.options, 0, 0, frames as i64).map_err(|e| bad(e.to_string()))?;
     let mut chain = sp.chain.clone();
@@ -1207,13 +1270,8 @@ async fn pump(
     let dec_err = stderr_of(&mut dec);
     let mut enc = spawn(&ffmpeg, &enc_args, Stdio::piped(), Stdio::null())?;
     let enc_err = stderr_of(&mut enc);
-    let k = workers.len();
-    // Where the clip's own picture lies in the frame (as the `scale`/`pad` above put it): the pages' `ovs_picture`.
-    let picture = Some(picture_rect(
-        (plan.picture.0 as u32, plan.picture.1 as u32),
-        w,
-        h,
-    ));
+    // Without pages, a few frames at once are steadied.
+    let k = if workers.is_empty() { 4 } else { workers.len() };
 
     // Frames from the decoder, a few ahead of the pages.
     let (tx, mut decoded) = mpsc::channel::<Vec<u8>>(k);
@@ -1259,6 +1317,25 @@ async fn pump(
                     }
                 }
             }
+            if let Some(s) = &steadying {
+                let moved = inputs.into_iter().enumerate().map(|(j, f)| {
+                    let (s, at) = (s.clone(), done + j);
+                    tokio::task::spawn_blocking(move || s.frame(at, f))
+                });
+                inputs = futures::future::try_join_all(moved)
+                    .await
+                    .map_err(|e| Stop::Failed(RenderError::Io(std::io::Error::other(e))))?;
+            }
+            if workers.is_empty() {
+                for f in inputs {
+                    if results.send(f).await.is_err() {
+                        return Err(Stop::Encoder);
+                    }
+                }
+                done += batch;
+                report((before + (1.0 - before) * done as f64 / frames as f64).min(0.99));
+                continue;
+            }
             let metas: Vec<FrameMeta> = (0..batch)
                 .map(|j| {
                     frame_meta(
@@ -1266,7 +1343,7 @@ async fn pump(
                         req.clip_start,
                         req.span.0 + (done + j) as i64,
                         fps,
-                        picture,
+                        Some(picture),
                     )
                 })
                 .collect();
@@ -1287,7 +1364,7 @@ async fn pump(
                 }
             }
             done += batch;
-            report((done as f64 / frames as f64).min(0.99));
+            report((before + (1.0 - before) * done as f64 / frames as f64).min(0.99));
         }
         Ok::<(), Stop>(())
     };

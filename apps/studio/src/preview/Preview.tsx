@@ -19,6 +19,7 @@ import { TextOnPicture } from '../words/TextOnPicture'
 import { BlurEditor } from './BlurEditor'
 import { fitted, useShapeMask } from './shapes'
 import { CutTools } from '../cut/CutTools'
+import { FollowPoint } from '../track/FollowPoint'
 import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
 import { cutProgress, isCutKind } from '@ovs/project/cuts'
@@ -29,7 +30,7 @@ import { useChannels } from './channels'
 import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
 import { cutGroups, CutStage, Placed } from './CutStage'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
-import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
@@ -55,8 +56,8 @@ function boxStyle(l: PlayerLayer, W: number, H: number, media: Picture | null = 
 /** The masked preview proxy of a masked layer: its project path once made (asks the core, then checks again; the
  *  paths made are kept in the player model's `maskedReady`). The core starts a job at every question it has no file
  *  and no running job for: one that failed twice is `failed`, and not asked for again until the clip is changed. */
-function useMaskedPath(layer: PlayerLayer): { path: string | null; making: boolean; failed: boolean } {
-  const q = maskRequest(layer)
+function useMaskedPath(layer: PlayerLayer | null): { path: string | null; making: boolean; failed: boolean } {
+  const q = layer ? maskRequest(layer) : ''
   const [path, setPath] = useState<string | null>(() => (q ? (maskedReady.get(q) ?? null) : null))
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -381,19 +382,21 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
 /**
  * A video layer; a masked one plays its masked preview proxy (made by the core) once it is ready. A reversed clip
  * plays its reversed proxy forward once the core has made it; until then, when it cannot be made, and always when it
- * is masked (no reversed masked proxy), it shows the frame under the playhead.
+ * is masked or steadied (those files run forward), it shows the frame under the playhead.
  */
 function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; frame: number; fps: number; rate: number; effect?: EffectSlot; parked?: boolean }) {
   const m = useT()
   const graded = useGraded(layer)
-  const { path, making, failed } = useMaskedPath(layer)
+  // A steadied clip plays its steadied file (masked as it is); until that is made, as it was filmed.
+  const steadied = useSpeedMedia(steadyRequest(layer), layer.steady?.version)
+  const { path, making, failed } = useMaskedPath(steadied.path ? null : layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
-  const proxy = useSpeedMedia(reverse && !layer.mask ? speedRequest(layer) : null, reverse?.version)
+  const proxy = useSpeedMedia(reverse && !layer.mask && !layer.steady ? speedRequest(layer) : null, reverse?.version)
   const reversed = proxy.path
-  const file = reversed ?? path
+  const file = steadied.path ?? reversed ?? path
   const url = file ? mediaUrl(file, mt) : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
   // Where its element is kept, by the file it plays (the player model's rule, shared with the effect host's video).
-  const { at, play, clock, stepped } = mediaTiming(layer, reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
+  const { at, play, clock, stepped } = mediaTiming(layer, steadied.path ? 'steadied' : reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   const { box: place, inner } = boxStyle(layer, W, H, media)
@@ -407,10 +410,12 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
       <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
+        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={steadied.path ? steadied.retry : reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
       {failed && <span className="mask-badge">{m.preview.maskFailed}</span>}
+      {steadied.state === 'making' && !making && <span className="mask-badge sweep">{m.track.steady.preparing}</span>}
+      {steadied.state === 'unavailable' && <span className="mask-badge" title={m.track.steady.shownUnsteadyWhy}>{m.track.steady.shownUnsteady}</span>}
       {/* A reversed clip shows the frame under the playhead until its reversed proxy is made: say so meanwhile. */}
       {proxy.state === 'making' && <span className="mask-badge sweep">{m.preview.preparingReverse}</span>}
     </div>
@@ -866,6 +871,7 @@ export function Preview() {
           {!editing && <BlurEditor />}
           <TextOnPicture onOpen={() => setRate(0)} />
           <CutTools />
+          <FollowPoint />
           <SubjectPicker />
           <ControlEditor />
         </div>

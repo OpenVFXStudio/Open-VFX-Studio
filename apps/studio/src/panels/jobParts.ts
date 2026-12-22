@@ -5,7 +5,7 @@ import { madeBy, useStudio, type Job } from '../store'
 
 /** Work nobody asked for: files made ready for playback, the player's preview copies, and measuring how loud the sound
  *  is. Not counted and not listed; while files are made ready, one quiet line says so. */
-const READYING = new Set(['proxy', 'thumbs', 'waveform', 'speed-preview', 'vfx-preview'])
+const READYING = new Set(['proxy', 'thumbs', 'waveform', 'speed-preview', 'vfx-preview', 'steady-preview'])
 const quiet = (j: Job): boolean => READYING.has(j.kind) || j.kind === 'loudness'
 /** Exports and all that needs the graphics card go through this queue, one at a time. */
 export const GPU_LANE = 'gpu'

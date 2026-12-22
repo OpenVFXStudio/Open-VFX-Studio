@@ -55,10 +55,11 @@ describe('mute', () => {
 
 describe('what a job is', () => {
   it('previews are nobody’s news', () => {
-    for (const k of ['proxy', 'thumbs', 'waveform', 'speed-preview', 'vfx-preview', 'vfx-find']) expect(groupOf(k)).toBeNull()
+    for (const k of ['proxy', 'thumbs', 'waveform', 'speed-preview', 'vfx-preview', 'steady-preview', 'vfx-find']) expect(groupOf(k)).toBeNull()
     expect(groupOf('render')).toBe('renders')
     expect(groupOf('generate')).toBe('made')
     expect(groupOf('vfx-remove')).toBe('made')
+    expect(groupOf('follow')).toBe('made')
     expect(groupOf('install-addon')).toBe('installs')
   })
   it('a generation is named by its model, never its prompt', () => {

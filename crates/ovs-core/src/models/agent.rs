@@ -34,7 +34,8 @@ pub enum AgentState {
     None,
 }
 
-const KINDS: [&str; 4] = ["image", "video", "audio", "captions"];
+/// `points`: a model for Follow object ([`super::points`]).
+const KINDS: [&str; 5] = ["image", "video", "audio", "captions", super::points::OUTPUT];
 
 /// The input types a recipe form (and so generate) accepts; see `recipe::check_form`.
 const INPUT_TYPES: [&str; 5] = ["text", "asset", "choice", "integer", "number"];
@@ -67,7 +68,9 @@ fn valid_repo(repo: &str) -> bool {
 /// itself (licence, commercial use, size, revision; never reviewed) is not taken from the agent: licence and size are
 /// set when the user is asked (from Hugging Face).
 pub fn check(s: &Submitted, taken: &[String]) -> Result<Recipe, String> {
-    let r = check_recipe(&s.recipe, &s.example, taken, &KINDS)?;
+    let example = super::points::example(&s.recipe, &s.example);
+    let r = check_recipe(&s.recipe, &example, taken, &KINDS)?;
+    super::points::check(&r)?;
     // A family recipe would run in the shared engine environment, past write_family's checks.
     if r.family.is_some() {
         return Err(
@@ -808,6 +811,9 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
                 let out = r.dir.join("try");
                 let _ = std::fs::remove_dir_all(&out);
                 std::fs::create_dir_all(&out).map_err(JobError::failed)?;
+                if super::points::does(&r) {
+                    return super::points::try_out(&m, &ctx, &r, &out).await;
+                }
                 let job = super::generate::engine_job(&r, &example, &out);
                 let python = super::install::python_for(&m, &r);
                 let result = super::install::gpu_step(

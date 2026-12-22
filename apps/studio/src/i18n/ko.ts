@@ -8,6 +8,8 @@ import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { collectionKo } from './collection'
 import { ownKo } from './own'
+import { needsKo } from './needs'
+import { trackErrorsKo, trackJobsKo, trackKo } from './track'
 import { storageKo } from './storage'
 import { formatsOf } from './intl'
 
@@ -25,6 +27,8 @@ const roAfter = (n: number): string => ([0, 3, 6].includes(Math.abs(n) % 10) ? '
 export const ko: Messages = {
   app: { name: 'Open VFX Studio' },
   own: ownKo,
+  needs: needsKo,
+  track: trackKo,
 
   loading: {
     recent: '최근 프로젝트를 불러오는 중',
@@ -580,7 +584,6 @@ export const ko: Messages = {
       inEditor: '맵이 편집기에 열려 있어요.',
       edit: '편집',
       mapOf: (kind: string) => (/ 맵$/.test(kind) ? kind : `${kind} 맵`),
-      needsModel: (name: string, size: number | null) => `${name} 모델이 설치돼 있지 않아요${size ? `(다운로드 ${gb(size)})` : ''}.`,
       installModel: '설치',
       noAddon: (kind: string) => `이 모델에 맞는 ${kind}용 애드온이 설치돼 있지 않아요.`,
       install: (name) => `${name} 설치`,
@@ -873,7 +876,6 @@ export const ko: Messages = {
     offer: (by: string) => `${by}의 마스크가 이 클립에 준비돼 있어요.`,
     applyOffer: '마스크 적용',
     dismiss: '닫기',
-    install: '설치',
     started: '시작했어요. 작업 패널에서 볼 수 있어요.',
     hideArea: '영역 가리기',
     blurArea: '영역 흐리게',
@@ -1667,6 +1669,8 @@ export const ko: Messages = {
       add_adjustment: '조정 클립 추가',
       set_chroma_key: '크로마키로 색 빼기',
       set_shape_masks: '마스크 그리기',
+      set_steady: '손떨림 보정하기',
+      track_object: '물체 따라가기',
       set_blur: '가린 영역 변경',
       add_marker: '마커 추가',
       set_marker: '마커 변경',
@@ -1965,6 +1969,7 @@ export const ko: Messages = {
       install: (s: string) => `다운로드: ${s}`,
       chain: (s: string) => `작업 묶음: ${s}`,
       'export-otio': (s: string) => `OTIO 내보내기: ${s}`,
+      ...trackJobsKo,
     },
     minutesLeft: (n: number) => `${n}분 남음`,
     secondsLeft: (n: number) => `${n}초 남음`,
@@ -2332,6 +2337,7 @@ export const ko: Messages = {
     gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
+      ...trackErrorsKo,
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
       Overlap: '그 자리에 이미 다른 것이 있어요. 빈 자리를 골라 주세요.',
       NoProject: '열린 프로젝트가 없어요. 프로젝트를 먼저 열어 주세요.',

@@ -88,7 +88,6 @@ export const modelsJa: Pick<Messages, Part> = {
       inEditor: 'マップをエディターで開いています。',
       edit: '編集',
       mapOf: (kind) => (kind.endsWith('マップ') ? kind : `${kind}マップ`),
-      needsModel: (name, gb) => `${lead(name)}がインストールされていません${gb ? ` (ダウンロード ${f.gb(gb, 2)})` : ''}。`,
       installModel: 'インストール',
       noAddon: (kind) => `このモデルに合う${kind}用のアドオンがインストールされていません。`,
       install: (name) => `インストール: ${name}`,

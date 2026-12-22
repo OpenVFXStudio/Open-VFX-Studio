@@ -15,7 +15,7 @@ export type FolderLook = { folder: string; usual: boolean; bytes: number; free: 
 /** The kind of the job that moves them. */
 export const MOVE = 'move-models'
 /** Said when the folder changed: Settings and the notice both show it. */
-const CHANGED = 'ovs:models-folder'
+export const CHANGED = 'ovs:models-folder'
 export const changed = () => window.dispatchEvent(new Event(CHANGED))
 /** How often that was since this showed: what lists the installed models reads them again then. */
 export function useFolderChanges(): number {

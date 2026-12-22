@@ -50,6 +50,8 @@ const NO_MODEL: &[&str] = &[
     "control-reference",
     crate::audio_mix::KIND,
     crate::speed_routes::KIND,
+    crate::track::PREVIEW_KIND,
+    crate::track::STEADY_KIND,
 ];
 
 fn person_only(f: &Fields) -> ApiResult<()> {

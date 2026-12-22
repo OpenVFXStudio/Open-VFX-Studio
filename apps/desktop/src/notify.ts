@@ -99,6 +99,8 @@ const GROUPS: Record<string, Kind | 'chain'> = {
   'vfx-remove': 'made',
   'control-make': 'made',
   'control-reference': 'made',
+  steady: 'made',
+  follow: 'made',
   chain: 'chain',
   'install-model': 'installs',
   'install-addon': 'installs',

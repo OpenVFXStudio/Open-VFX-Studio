@@ -64,6 +64,7 @@ pub mod speed_routes;
 pub mod status;
 pub mod styles;
 pub mod techniques;
+pub mod track;
 pub mod usage;
 pub mod vfx;
 pub mod work;

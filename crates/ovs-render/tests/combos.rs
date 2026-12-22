@@ -577,6 +577,121 @@ async fn a_picked_colour_goes_through_a_blurred_push_beneath_stacked_captions() 
     assert!(most <= Some(2), "a chunk border shows: {most:?}");
 }
 
+/// A shaken clip steadied, with a mask that shakes with it, played faster, graded on one colour alone and pushed out with
+/// motion blur, is what the same clip makes that was never shaken: steadying comes first, all the rest works on its still
+/// picture. Through the whole renderer, with a chunk border inside the push.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steadied_clip_goes_through_all_the_rest_as_a_still_one() {
+    use ovs_media::track::steady;
+    use ovs_render::effects::steady_moves;
+    use ovs_render::scene::{CancellationToken, scene_runtime_path};
+    use ovs_render::{TimelineRenderReq, render_timeline};
+    let dir = Dir::new();
+    let (still, shaken) = (
+        ("40", "40"),
+        ("40-round(6*sin(n*1.3))", "40-round(4*cos(n*2.1))"),
+    );
+    let film = async |name: &str, what: &str, (x, y): (&str, &str)| {
+        let graph = format!("{what},loop=-1:1,setpts=N/30/TB,crop={W}:{H}:x='{x}':y='{y}':exact=1");
+        let how = ["-c:v", "ffv1", "-frames:v", "70"];
+        let file = made(&dir, name, &graph, &how).await;
+        asset(name, &file, AssetKind::Video, 70)
+    };
+    let pattern = "testsrc2=s=400x260:r=30:d=0.03,format=gbrp";
+    let disc =
+        "color=c=black:s=400x260:r=30:d=0.03,format=gray,geq=lum='255*lt(hypot(X-200,Y-130),75)'";
+    let none = CancellationToken::new();
+    let shaky = film("shaky.mkv", pattern, shaken).await;
+    let moves = steady_moves(&dir.0, shaky.path.as_ref(), (0, 50), 30.0, &none, None)
+        .await
+        .unwrap();
+    let zoom = steady::zoom_over(&moves, 0..50, 1.0, H as f64 / W as f64, 30.0);
+    let films = [
+        shaky,
+        film("still.mkv", pattern, still).await,
+        film("shaky-mask.mkv", disc, shaken).await,
+        film("still-mask.mkv", disc, still).await,
+    ];
+    let (mut state, seq) = pair(&dir, "push", json!({ "motionBlur": 60 })).await;
+    for mut a in films {
+        if a.id.ends_with("mask.mkv") {
+            a.role = Some("mask".into());
+            (a.mask_from_sec, a.mask_to_sec) = (Some(0.0), Some(70.0 / 30.0));
+        }
+        state.project.assets.insert(a.id.clone(), a);
+    }
+    let shown = async |of: &str, amount: f64| {
+        let mut state = state.clone();
+        let c = first_clip(&mut state, &seq, 0);
+        c.asset = format!("{of}.mkv");
+        c.mask = Some(Mask {
+            asset: format!("{of}-mask.mkv"),
+            invert: false,
+            feather: 2.0,
+            grow: 0.0,
+        });
+        c.speed = Some(Keyed::Num(1.5));
+        (c.r#in, c.out) = (0, 30);
+        (c.speed_from, c.speed_cut, c.duration) = (Some(0), Some(0), Some(20));
+        let one = json!({ "saturation": -1, "pick": "#ff0000", "pickRange": 0.2, "pickEdge": 0.1 });
+        c.color = Some(read(one));
+        c.steady = Some(ovs_project::Steady { amount, zoom });
+        let out = dir.0.join(format!("{of}-{amount}.mp4"));
+        let (tx, rx) = tokio::sync::mpsc::channel(4096);
+        drop(rx);
+        render_timeline(TimelineRenderReq {
+            project_dir: dir.0.clone(),
+            state: std::sync::Arc::new(state),
+            seq_id: seq.clone(),
+            preset: crate::render_timeline::small(),
+            out_file: out.clone(),
+            chunk_sec: Some(20.0 / 30.0),
+            cancel: CancellationToken::new(),
+            progress: tx,
+            runtime_js: scene_runtime_path(),
+            range: None,
+        })
+        .await
+        .unwrap();
+        let raw = out.with_extension("raw");
+        let mut args: Vec<std::ffi::OsString> = vec!["-y".into(), "-i".into(), out.into()];
+        args.extend(["-f", "rawvideo", "-pix_fmt", "rgb24"].map(Into::into));
+        args.push(raw.clone().into());
+        crate::cuts::ffmpeg(args, "read back").await;
+        let b = std::fs::read(raw).unwrap();
+        assert_eq!(b.len(), 40 * W * H * 3, "{of}");
+        b
+    };
+    let want = shown("still", 1.0).await;
+    let apart = |got: &[u8]| -> Vec<f64> {
+        let size = W * H * 3;
+        (got.chunks(size).zip(want.chunks(size)))
+            .map(|(a, b)| {
+                let sum: u64 = a
+                    .iter()
+                    .zip(b)
+                    .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                    .sum();
+                sum as f64 / size as f64
+            })
+            .collect()
+    };
+    let steadied = apart(&shown("shaky", 1.0).await);
+    let shaking = apart(&shown("shaky", 0.0).await);
+    // Up to the push's end; after it the blue picture is alone.
+    for n in 0..24 {
+        assert!(
+            steadied[n] < 3.0,
+            "frame {n}: {steadied:.1?}, unsteadied {shaking:.1?}"
+        );
+    }
+    let sum = |v: &[f64]| v[..24].iter().sum::<f64>();
+    assert!(
+        sum(&steadied) * 4.0 < sum(&shaking),
+        "{steadied:.1?}, unsteadied {shaking:.1?}"
+    );
+}
+
 /// On a transparent ground a transition's soft edges and an adjustment clip above keep the picture's own transparency.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_adjustment_clip_leaves_transparency_as_it_is() {

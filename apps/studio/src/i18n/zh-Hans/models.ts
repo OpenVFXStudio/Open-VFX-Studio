@@ -281,7 +281,6 @@ export const models: Pick<Messages, Models> = {
       inEditor: '控制图已在编辑器中打开。',
       edit: '编辑',
       mapOf: (kind) => (kind.endsWith('图') ? kind : `${kind}控制图`),
-      needsModel: (name, gb) => z`${name}未安装${gb ? `（需下载 ${f.gb(gb)}）` : ''}。`,
       installModel: '安装',
       noAddon: (kind) => `已安装的附加组件中，没有适用于此模型的“${kind}”引导。`,
       install: (name) => z`安装${name}`,

@@ -4,6 +4,8 @@ import { itemEnd, trackHeard, type Project, type Sequence } from '@ovs/project'
 import { useT } from '../i18n'
 import { api } from '../api'
 import { plainError } from '../errors'
+import { NeedsModelMark } from '../needs/NeedsModel'
+import { openNeedsModel, useHasModel } from '../needs/state'
 import { useModels } from '../panels/GeneratePanel'
 import { HUMAN, useStudio, type Job } from '../store'
 import type { Chosen } from './look'
@@ -24,19 +26,30 @@ export function filesUnder(project: Project, seq: Sequence, lines: readonly Chos
   return [...heard].sort((a, b) => b[1] - a[1]).map(([id]) => id)
 }
 
-export function WordTimesFromSound({ lines, held }: { lines: readonly Chosen[]; held: boolean }) {
+/** `even`: the way that needs no model, which the card of what is needed offers beside it. */
+export function WordTimesFromSound({ lines, held, even }: { lines: readonly Chosen[]; held: boolean; even(): void }) {
   const m = useT()
   const t = m.spoken
   const { models } = useModels()
+  const has = useHasModel('speech-to-text')
   const project = useStudio((s) => s.project)
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   if (!models || !project || !seq) return null
   const model = models.find((x) => x.installed && x.kind === 'captions')
   const input = model?.inputs.find((i) => i.type === 'asset')
   const files = filesUnder(project, seq, lines)
-  // NEEDS MODEL: no speech model is installed. The shared "Needs model" mark and card (DESIGN.md, the job: speech to
-  // captions with the times of the words) goes here, in place of nothing; the way without a model is the button beside it.
-  if (!model || !input) return null
+  if (!model || !input) {
+    if (has !== false) return null
+    const need = { tool: t.sound, job: 'speech-to-text', other: { name: t.even, run: even } }
+    return (
+      <>
+        <button type="button" disabled={held} onClick={() => openNeedsModel(need)}>
+          {t.sound}
+        </button>
+        <NeedsModelMark need={need} />
+      </>
+    )
+  }
   const listen = async () => {
     try {
       for (const track of new Set(lines.map((l) => l.track.id)))

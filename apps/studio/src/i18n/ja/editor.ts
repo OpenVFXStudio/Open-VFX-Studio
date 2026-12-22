@@ -255,7 +255,6 @@ export const editorJa: Pick<Messages, Part> = {
     offer: (by) => `${lead(by)}がこのクリップのマスクを用意しました。`,
     applyOffer: 'マスクを適用',
     dismiss: '閉じる',
-    install: 'インストール',
     started: '開始しました。進行状況は「ジョブ」で確認できます。',
     hideArea: '範囲を隠す',
     blurArea: 'ぼかし',

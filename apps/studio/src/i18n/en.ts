@@ -10,6 +10,8 @@ import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { collectionEn } from './collection'
 import { ownEn } from './own'
+import { needsEn } from './needs'
+import { trackEn, trackErrorsEn, trackJobsEn } from './track'
 import { storageEn } from './storage'
 import { formatsOf } from './intl'
 
@@ -24,6 +26,8 @@ const gb = (n: number) => f.gb(n, 2)
 export const en = {
   app: { name: 'Open VFX Studio' },
   own: ownEn,
+  needs: needsEn,
+  track: trackEn,
 
   // What a skeleton waits for, said to screen readers only (DESIGN.md §9: skeletons, not "Loading…").
   loading: {
@@ -607,7 +611,6 @@ export const en = {
       inEditor: 'The map is open in the editor.',
       edit: 'Edit',
       mapOf: (kind: string) => (/ map$/.test(kind) ? kind : `${kind} map`),
-      needsModel: (name: string, size: number | null) => `${name} is not installed${size ? ` (${gb(size)} download)` : ''}.`,
       installModel: 'Install',
       noAddon: (kind: string) => `No installed add-on for ${kind} fits this model.`,
       install: (name: string) => `Install ${name}`,
@@ -924,7 +927,6 @@ export const en = {
     offer: (by: string) => `A mask made by ${by} is ready for this clip.`,
     applyOffer: 'Apply mask',
     dismiss: 'Dismiss',
-    install: 'Install',
     started: 'Started. Follow it in Jobs.',
     hideArea: 'Hide an area',
     blurArea: 'Blur area',
@@ -1770,6 +1772,8 @@ export const en = {
       add_adjustment: 'Add an adjustment clip',
       set_chroma_key: 'Key out a colour',
       set_shape_masks: 'Draw masks',
+      set_steady: 'Steady a clip',
+      track_object: 'Follow an object',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -2085,6 +2089,7 @@ export const en = {
       install: (s: string) => `Download ${s}`,
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
+      ...trackJobsEn,
     },
     minutesLeft: (n: number) => `${n}m left`,
     secondsLeft: (n: number) => `${n}s left`,
@@ -2498,6 +2503,7 @@ export const en = {
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
     /** By the core's code. */
     code: {
+      ...trackErrorsEn,
       StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
       Overlap: 'Something is already in that place. Choose a free one.',
       NoProject: 'No project is open. Open one first.',

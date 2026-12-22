@@ -32,6 +32,7 @@ import {
   type ClipEffect,
   type Transition,
   type Chroma,
+  type Steady,
   type Shape,
 } from './schema.js'
 import { cutSettingsIssue } from './cuts.js'
@@ -68,6 +69,8 @@ export type ItemPatch = Partial<{
   mask: Mask | null
   /** A clip's chroma key, whole; null removes it. */
   chroma: Chroma | null
+  /** Steadies a clip's shaky picture; null takes it off. */
+  steady: Steady | null
   /** The drawn masks of a clip, a scene or an adjustment clip, all of them; null (or none) removes them. */
   shapes: Shape[] | null
   /** A clip's source, set together with `in` and `out`. */
@@ -984,7 +987,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'steady', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
         scene: ['transform', 'props', 'in', 'shapes', ...EDGE_FIELDS],
         caption: ['text', 'style', 'look', 'words'],
         sequence: [],
@@ -1018,7 +1021,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           else next.sound = sound
         } else if (k === 'beats' && (v === null || v === false)) delete next.beats
         else if (k === 'shapes' && Array.isArray(v) && v.length === 0) delete next[k]
-        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'steady' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v

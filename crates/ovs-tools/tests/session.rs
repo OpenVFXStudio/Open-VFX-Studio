@@ -5073,3 +5073,73 @@ async fn colour_tools_set_copy_and_match() {
         json!({"sequence": "s1", "item": "c1", "to": "c2", "toAt": 60})
     );
 }
+
+#[tokio::test]
+async fn set_steady_and_track_object_ask_the_core_as_the_studio_does() {
+    let core = item_core(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let last = || core.sent().last().cloned().unwrap();
+    s.call(
+        &core,
+        "set_steady",
+        args(json!({"item": "c1", "amount": 0.5})),
+    )
+    .await;
+    let (_, path, body) = last();
+    let body = body.unwrap();
+    assert_eq!(path, "/api/track/steady");
+    assert_eq!(
+        (&body["item"], &body["amount"]),
+        (&json!("c1"), &json!(0.5))
+    );
+    assert_eq!(body["actor"]["kind"], "agent", "{body}");
+    s.call(
+        &core,
+        "set_steady",
+        args(json!({"item": "c1", "remove": true})),
+    )
+    .await;
+    let body = last().2.unwrap();
+    assert!(
+        body.get("remove").is_none() && body["amount"].is_null(),
+        "{body}"
+    );
+    assert!(
+        body.as_object().unwrap().contains_key("amount"),
+        "null takes it off: {body}"
+    );
+
+    // Nothing pointed at: said without asking the core.
+    let asked = || {
+        let sent = core.sent();
+        sent.iter().filter(|r| r.1 == "/api/track/follow").count()
+    };
+    let r = s
+        .call(&core, "track_object", args(json!({"item": "c1"})))
+        .await;
+    assert_eq!((r.is_error, asked()), (Some(true), 0));
+    let r = s
+        .call(
+            &core,
+            "track_object",
+            args(json!({"item": "c1", "box": {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}, "method": "area", "atSec": 1, "size": true})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let (_, path, body) = last();
+    let body = body.unwrap();
+    assert_eq!(path, "/api/track/follow");
+    assert_eq!(body["box"]["w"], json!(0.3));
+    assert_eq!(
+        (&body["method"], &body["size"], &body["atSec"]),
+        (&json!("area"), &json!(true), &json!(1))
+    );
+    let r = s
+        .call(
+            &core,
+            "track_object",
+            args(json!({"item": "c1", "box": {"x": 2, "y": 0, "w": 1, "h": 1}})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true), "outside the frame");
+}

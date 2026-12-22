@@ -284,7 +284,7 @@ fn control_request(
 /// revision, the history entry, and `created`: the ids of what the edit made (new items, tracks, markers, comments,
 /// assets, the right part of a split), from the applied ops the core sends back with the ids it filled in. Not the
 /// applied ops themselves, which repeat whole items.
-fn changed(r: &Value) -> Value {
+pub(crate) fn changed(r: &Value) -> Value {
     let mut out = Map::new();
     for k in ["touched", "rev", "entryId"] {
         if let Some(v) = r.get(k) {
@@ -1145,7 +1145,7 @@ pub fn fail(t: impl Into<String>) -> CallToolResult {
 }
 
 /// A refusal in the core's words, but a locked track's in ours ([`locked_track_text`]).
-fn refusal(e: &CoreError) -> String {
+pub(crate) fn refusal(e: &CoreError) -> String {
     locked_track_text(e).unwrap_or_else(|| e.message.clone())
 }
 
@@ -3164,6 +3164,7 @@ impl ToolSession {
             "set_keys" => self.set_keys(c, a).await,
             "set_chroma_key" => self.set_chroma_key(c, a).await,
             "set_shape_masks" => self.set_shape_masks(c, a).await,
+            "set_steady" | "track_object" => self.track_tool(name, c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,

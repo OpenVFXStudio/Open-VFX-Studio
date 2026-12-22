@@ -30,6 +30,7 @@ export function evenTimes(seq: Sequence, ids: readonly string[]): Plan {
 export function SpokenWord({ lines, shown, held, onChange }: { lines: readonly Chosen[]; shown: ShownLook; held: boolean; onChange(patch: CaptionLook): void }) {
   const t = useT().spoken
   const missing = followsWords(shown) ? withoutTimes(lines) : []
+  const even = () => void edit((s) => evenTimes(s, missing.map((c) => c.item.id)), 'wordTimes')
   const own = shown.spokenColor || (shown.spoken === 'size' ? shown.color : shown.spoken === 'none' ? '' : SPOKEN_COLOR[shown.spoken])
   return (
     <section aria-label={t.title}>
@@ -49,8 +50,8 @@ export function SpokenWord({ lines, shown, held, onChange }: { lines: readonly C
         <>
           <p className="words-note">{t.missing(missing.length)}</p>
           <div className="words-times">
-            <WordTimesFromSound lines={missing} held={held} />
-            <button type="button" title={t.evenHint} disabled={held} onClick={() => void edit((s) => evenTimes(s, missing.map((c) => c.item.id)), 'wordTimes')}>
+            <WordTimesFromSound lines={missing} held={held} even={even} />
+            <button type="button" title={t.evenHint} disabled={held} onClick={even}>
               {t.even}
             </button>
           </div>

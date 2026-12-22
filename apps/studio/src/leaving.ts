@@ -12,7 +12,7 @@ import { askConfirm } from './ui/ConfirmDialog'
 const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model', 'move-models']
 /** Jobs that put what they made on the open project when they end: with another one open it is lost. An export writes
  *  its file, and a generation waits for its project. */
-const LOST_JOBS = ['chain', 'vfx-mask', 'vfx-remove', 'control-make', 'control-remake', 'control-pose', 'control-reference']
+const LOST_JOBS = ['chain', 'vfx-mask', 'vfx-remove', 'control-make', 'control-remake', 'control-pose', 'control-reference', 'steady', 'follow']
 const live = (j: Job): boolean => j.state === 'queued' || j.state === 'running'
 
 /** The open project's jobs that run or wait. */

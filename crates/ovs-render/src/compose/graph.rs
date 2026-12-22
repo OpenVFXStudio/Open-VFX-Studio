@@ -1016,7 +1016,7 @@ pub fn build_graph_on(
                 inputs.len()
             };
             // A clip with page effects: its cached span (Open-VFX-Studio-dev plans/2026-12-18-effect-pages, Task 10).
-            let effect = if l.pages.is_empty() {
+            let effect = if !l.made_first() {
                 None
             } else {
                 Some(o.effect_files.get(&effect_use(l)).ok_or_else(|| {

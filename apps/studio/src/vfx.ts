@@ -4,7 +4,7 @@ import type { FrameValues } from '@ovs/project/values'
 import { api } from './api'
 import { plainError } from './errors'
 import { t } from './i18n'
-import { HUMAN, useStudio, type FrameBox, type PickTarget } from './store'
+import { HUMAN, useStudio, type FrameBox, type PickTarget, type VfxPick } from './store'
 
 export type { PickPoint, PickTarget } from './store'
 
@@ -65,9 +65,9 @@ export async function startPick(item: string): Promise<void> {
   const attempt = ++attempts
   if (s.vfxPick?.session) void api.post('/api/vfx/pick/stop', { session: s.vfxPick.session }).catch(() => undefined)
   useStudio.setState({ vfxPick: { item, session: null, mask: null, atSec, attempt, queued: null } })
-  let r: { session: string; frame?: string }
+  let r: Pick<VfxPick, 'frame' | 'steadied'> & { session: string }
   try {
-    r = await api.post<{ session: string; frame?: string }>('/api/vfx/pick/start', { item, sequence: s.currentSequence, atSec })
+    r = await api.post<typeof r>('/api/vfx/pick/start', { item, sequence: s.currentSequence, atSec })
   } catch (e) {
     if (useStudio.getState().vfxPick?.attempt === attempt) useStudio.setState({ vfxPick: null })
     throw e
@@ -78,7 +78,7 @@ export async function startPick(item: string): Promise<void> {
     void api.post('/api/vfx/pick/stop', { session: r.session }).catch(() => undefined)
     return
   }
-  useStudio.setState({ vfxPick: { ...now, session: r.session, frame: r.frame, queued: null } })
+  useStudio.setState({ vfxPick: { ...now, session: r.session, frame: r.frame, steadied: r.steadied, queued: null } })
   if (now.queued) await pickAt(now.queued)
 }
 

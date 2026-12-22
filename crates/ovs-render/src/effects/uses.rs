@@ -77,7 +77,7 @@ pub(crate) fn effect_uses(
     )?;
     let mut uses: HashMap<String, EffectUse> = HashMap::new();
     for l in all {
-        if l.kind != LayerKind::Video || l.pages.is_empty() {
+        if l.kind != LayerKind::Video || !l.made_first() {
             continue;
         }
         let Some(c) = clip_of(state, &l.item_id) else {
@@ -323,7 +323,7 @@ pub async fn frame_effect_files(
     let mut held = SpanHold::default();
     if !layers
         .iter()
-        .any(|l| l.kind == LayerKind::Video && !l.pages.is_empty())
+        .any(|l| l.kind == LayerKind::Video && l.made_first())
     {
         return Ok((out, held));
     }
@@ -334,7 +334,7 @@ pub async fn frame_effect_files(
     let mut result = Ok(());
     for l in layers
         .iter()
-        .filter(|l| l.kind == LayerKind::Video && !l.pages.is_empty())
+        .filter(|l| l.kind == LayerKind::Video && l.made_first())
     {
         let key = effect_use(l);
         let Some(u) = uses.get(&key) else {

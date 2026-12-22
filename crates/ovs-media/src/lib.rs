@@ -23,6 +23,7 @@ mod sound_profile;
 mod stall;
 pub mod started;
 mod thumbs;
+pub mod track;
 mod waveform;
 
 pub use atomic::{TempDir, remove_dir_soon, with_temp_output};

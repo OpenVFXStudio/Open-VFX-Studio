@@ -71,7 +71,7 @@ pub(crate) fn is_plain(l: &Layer) -> bool {
         && neutral_transform
         && neutral_color
         && l.effects.iter().all(|e| !e.on)
-        && l.pages.is_empty()
+        && !l.made_first()
         && l.cut.is_none()
         && l.ramps.is_empty()
 }

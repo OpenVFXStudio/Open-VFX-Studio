@@ -540,7 +540,6 @@ export const screens: Pick<Messages, Screens> = {
     offer: (by) => z`${by}为此片段制作的蒙版已就绪。`,
     applyOffer: '应用蒙版',
     dismiss: '关闭',
-    install: '安装',
     started: '已开始。可在“任务”中查看进度。',
     hideArea: '遮挡区域',
     blurArea: '模糊区域',

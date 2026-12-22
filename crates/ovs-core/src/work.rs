@@ -46,7 +46,13 @@ pub enum Fate {
 pub fn readies(kind: &str) -> bool {
     matches!(
         kind,
-        "proxy" | "thumbs" | "thumbnail" | "waveform" | "speed-preview" | "vfx-preview"
+        "proxy"
+            | "thumbs"
+            | "thumbnail"
+            | "waveform"
+            | "speed-preview"
+            | "vfx-preview"
+            | "steady-preview"
     )
 }
 

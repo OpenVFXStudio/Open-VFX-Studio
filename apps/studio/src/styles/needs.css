@@ -1,0 +1,53 @@
+/* "Needs model": the mark beside a tool, and its card (needs/NeedsModel.tsx). */
+.needs-mark {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.needs-mark:hover {
+  color: var(--ink);
+}
+.needs-with {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Up to four buttons in one row, none of them broken; on a narrow window they wrap whole. */
+.dialog.confirm.needs-card {
+  width: min(500px, calc(100vw - 32px));
+}
+.needs-card .confirm-actions {
+  flex-wrap: wrap;
+}
+.needs-card .confirm-actions button {
+  white-space: nowrap;
+}
+.needs-card:focus {
+  outline: none;
+}
+.needs-card h2 {
+  margin: 0 0 8px;
+}
+.needs-card p {
+  margin: 0;
+}
+.needs-name {
+  font-weight: 600;
+}
+.needs-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+.needs-card .confirm-actions .needs-library {
+  margin-inline-end: auto;
+}

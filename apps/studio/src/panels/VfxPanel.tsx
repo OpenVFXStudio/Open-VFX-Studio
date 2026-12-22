@@ -3,12 +3,14 @@
 // and the effects (Subject on top, Replace background, Remove object). The same core actions the agent's tools use.
 import { useEffect, useState } from 'react'
 import { agentName } from '../agents'
-import { api, ApiError } from '../api'
-import { plainError, plainRefusal } from '../errors'
+import { api } from '../api'
+import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { displayName } from '../media'
 import { agentBusy, HUMAN, useStudio, type FrameBox } from '../store'
+import { NeedsModelMark } from '../needs/NeedsModel'
+import { askedForModel, useHasModel, type Need } from '../needs/state'
 import { cropStyle, removeTarget, startPick } from '../vfx'
 import { addBlurOps, middleRegion } from '../blur'
 import { clipLength, type BlurItem } from '@ovs/project'
@@ -34,7 +36,6 @@ function Amount({ value, onChange, ...row }: { id: string; label: string; value:
 export function VfxPanel() {
   const m = useT()
   const s = useStudio()
-  const [needs, setNeeds] = useState<{ id: string; message: string } | null>(null)
   const [query, setQuery] = useState('')
   const [foundSet, setFound] = useState<FoundSet | null>(null)
   const [running, setBusy] = useState(false)
@@ -42,6 +43,7 @@ export function VfxPanel() {
   const busy = useStudio(agentBusy) || running
   const [bg, setBg] = useState('')
   const selected = s.selection[0] ?? null
+  const canPick = useHasModel('segment')
 
   // Leaving the clip (or the tab) takes its found object's mark off the preview, and what Remove object would act on.
   useEffect(
@@ -59,15 +61,23 @@ export function VfxPanel() {
   const atSec = s.playhead / fps
   const base = { item: clip.id, sequence: s.currentSequence, actor: HUMAN }
 
-  const run = async (fn: () => Promise<unknown>, started = true) => {
-    setNeeds(null)
+  // What each tool asks a model for (`need`): the mark beside it, and the card when it is pressed without one.
+  const needs = {
+    pick: { tool: m.vfx.tool, job: 'segment' },
+    cutout: { tool: m.vfx.cutout, job: 'matte' },
+    find: { tool: m.vfx.find, job: 'detect' },
+    onTop: { tool: m.vfx.subjectOnTop, job: 'matte' },
+    replace: { tool: m.vfx.replaceBg, job: 'matte' },
+    remove: { tool: m.vfx.removeObject, job: canPick === false ? 'segment' : 'inpaint' },
+  } satisfies Record<string, Need>
+
+  const run = async (fn: () => Promise<unknown>, started = true, need?: Need) => {
     setBusy(true)
     try {
       await fn()
       if (started) s.showToast(m.vfx.started)
     } catch (e) {
-      if (e instanceof ApiError && e.error.code === 'NeedsModel' && e.error.item) setNeeds({ id: e.error.item, message: plainRefusal(e.error, m) })
-      else s.showToast(plainError(e, m))
+      if (!need || !askedForModel(e, need)) s.showToast(plainError(e, m))
     } finally {
       setBusy(false)
     }
@@ -113,15 +123,6 @@ export function VfxPanel() {
         </div>
       ))}
 
-      {needs && (
-        <div className="vfx-needs" role="alert">
-          <span>{needs.message}</span>
-          <button type="button" className="primary" onClick={() => void run(() => api.post(`/api/models/${encodeURIComponent(needs.id)}/install`, { actor: HUMAN }))}>
-            {m.vfx.install}
-          </button>
-        </div>
-      )}
-
       <section aria-label={m.vfx.mask}>
         <h3>{m.vfx.mask}</h3>
         {mask ? (
@@ -145,12 +146,14 @@ export function VfxPanel() {
       <section aria-label={m.vfx.makeMask}>
         <h3>{m.vfx.makeMask}</h3>
         <div className="vfx-actions">
-          <button type="button" disabled={busy} onClick={() => void run(() => startPick(clip.id), false)}>
+          <button type="button" disabled={busy} onClick={() => void run(() => startPick(clip.id), false, needs.pick)}>
             {m.vfx.tool}
           </button>
-          <button type="button" disabled={busy} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'cutout' }))}>
+          <NeedsModelMark need={needs.pick} />
+          <button type="button" disabled={busy} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'cutout' }), true, needs.cutout)}>
             {m.vfx.cutout}
           </button>
+          <NeedsModelMark need={needs.cutout} />
         </div>
         <form
           className="vfx-find"
@@ -162,13 +165,14 @@ export function VfxPanel() {
               setFound({ ...r, item: clip.id, atSec })
               // A new search: the last one's choice and mark go.
               useStudio.setState((st) => ({ vfxShow: null, vfxTarget: st.vfxTarget?.from === 'find' ? null : st.vfxTarget }))
-            }, false)
+            }, false, needs.find)
           }}
         >
           <input type="text" aria-label={m.vfx.findLabel} placeholder={m.vfx.findLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
           <button type="submit" disabled={busy || !query.trim()}>
             {m.vfx.find}
           </button>
+          <NeedsModelMark need={needs.find} />
         </form>
         <p className="muted">{m.vfx.findHint}</p>
         {found && (
@@ -185,10 +189,10 @@ export function VfxPanel() {
                       <span className="found-name">{m.vfx.match(o.id, o.label)}</span>
                       <span className="found-score">{formats().percent(percent)}</span>
                     </button>
-                    <button type="button" disabled={busy} aria-label={m.vfx.maskN(o.id)} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'select', atSec: found.atSec, target: { box: o.box } }))}>
+                    <button type="button" disabled={busy} aria-label={m.vfx.maskN(o.id)} onClick={() => void run(() => api.post('/api/vfx/mask', { ...base, method: 'select', atSec: found.atSec, target: { box: o.box } }), true, needs.pick)}>
                       {m.vfx.mask}
                     </button>
-                    <button type="button" disabled={busy} aria-label={m.vfx.removeN(o.id)} onClick={() => void run(() => api.post('/api/vfx/remove-object', { ...base, atSec: found.atSec, target: { box: o.box } }))}>
+                    <button type="button" disabled={busy} aria-label={m.vfx.removeN(o.id)} onClick={() => void run(() => api.post('/api/vfx/remove-object', { ...base, atSec: found.atSec, target: { box: o.box } }), true, needs.remove)}>
                       {m.vfx.removeOne}
                     </button>
                   </li>
@@ -202,9 +206,12 @@ export function VfxPanel() {
 
       <section aria-label={m.vfx.effects}>
         <h3>{m.vfx.effects}</h3>
-        <button type="button" disabled={busy} onClick={() => void run(() => api.post('/api/vfx/subject-on-top', base))}>
-          {m.vfx.subjectOnTop}
-        </button>
+        <div className="needs-with">
+          <button type="button" disabled={busy} onClick={() => void run(() => api.post('/api/vfx/subject-on-top', base), true, needs.onTop)}>
+            {m.vfx.subjectOnTop}
+          </button>
+          <NeedsModelMark need={needs.onTop} />
+        </div>
         <p className="muted">{m.vfx.subjectOnTopHint}</p>
         <div role="radiogroup" aria-label={m.vfx.background} className="vfx-bgs">
           {pictures.map((a) => (
@@ -216,16 +223,20 @@ export function VfxPanel() {
         </div>
         {pictures.length === 0 && <p className="muted">{m.vfx.noBackgrounds}</p>}
         <div className="vfx-row">
-          <button type="button" disabled={busy || !pictures.some((a) => a.id === bg)} onClick={() => void run(() => api.post('/api/vfx/replace-background', { ...base, asset: bg }))}>
+          <button type="button" disabled={busy || !pictures.some((a) => a.id === bg)} onClick={() => void run(() => api.post('/api/vfx/replace-background', { ...base, asset: bg }), true, needs.replace)}>
             {m.vfx.replaceBg}
           </button>
+          <NeedsModelMark need={needs.replace} />
           <button type="button" className="link" onClick={() => openLibrary('generate')}>
             {m.vfx.makeBg}
           </button>
         </div>
-        <button type="button" disabled={busy || !target} onClick={() => void run(() => removeTarget(clip.id))}>
-          {m.vfx.removeObject}
-        </button>
+        <div className="needs-with">
+          <button type="button" disabled={busy || !target} onClick={() => void run(() => removeTarget(clip.id), true, needs.remove)}>
+            {m.vfx.removeObject}
+          </button>
+          <NeedsModelMark need={needs.remove} />
+        </div>
         <p className="muted">{!target ? m.vfx.removeNone : target.from === 'pick' ? m.vfx.removePicked : m.vfx.removeFound(target.n ?? 0)}</p>
       </section>
 

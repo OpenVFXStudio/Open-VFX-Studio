@@ -25,6 +25,7 @@ import '../styles/workspace.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { LicenceCheckDialog } from './LicenceCheckDialog'
 import { MakeAgainDialog } from './MakeAgainDialog'
+import { NeedsModelCard } from '../needs/NeedsModel'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
@@ -228,6 +229,7 @@ export function Layout() {
         <ConfirmDialog />
         <LicenceCheckDialog />
       <MakeAgainDialog />
+      <NeedsModelCard />
       <Toast />
     </div>
   )
