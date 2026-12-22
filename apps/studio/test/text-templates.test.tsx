@@ -3,7 +3,7 @@
 // the inspector.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import type { Op, SceneItem, Track } from '@ovs/project'
@@ -195,6 +195,52 @@ describe('A title just added', () => {
 })
 
 describe('A tile', () => {
+  it('rests on a page of its own; the pointer lays a fresh one over it, played from the start each round', async () => {
+    open([track('V1', 'video', [])], { lang: 'en' })
+    render(<TextLibrary />)
+    const tile = (await screen.findByRole('button', { name: 'Hook' })).closest('.words-tile')!
+    const pages = () => [...tile.querySelectorAll('iframe')]
+    await waitFor(() => expect(pages()).toHaveLength(1))
+    const [resting] = pages()
+    // A scene's page only goes forward: each answers for frames that never go back.
+    const asked = new Map<HTMLIFrameElement, number[]>()
+    const listen = () => {
+      for (const p of pages()) {
+        if (asked.has(p)) continue
+        const seen: number[] = []
+        asked.set(p, seen)
+        vi.spyOn(p.contentWindow!, 'postMessage').mockImplementation(((d: { frame: number }) => {
+          seen.push(d.frame)
+          window.dispatchEvent(new MessageEvent('message', { source: p.contentWindow, data: { type: 'ovs:seeked', frame: d.frame } }))
+        }) as never)
+        fireEvent.load(p)
+      }
+    }
+    listen()
+    expect(asked.get(resting!)).toEqual([restFrame(90)])
+    let clock = 0
+    let tick: FrameRequestCallback | null = null
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => ((tick = cb), 1))
+    vi.stubGlobal('cancelAnimationFrame', () => (tick = null))
+    const run = (ms: number) => act(() => void tick?.((clock += ms)))
+    fireEvent.pointerEnter(tile)
+    expect(pages()).toHaveLength(2)
+    listen()
+    const first = pages()[1]!
+    run(0)
+    run(1000)
+    expect(asked.get(first)).toEqual([0, 30])
+    run(2100)
+    expect(pages()).toHaveLength(2)
+    expect(pages()[1]).not.toBe(first)
+    listen()
+    run(0)
+    expect(asked.get(pages()[1]!)).toEqual([0])
+    fireEvent.pointerLeave(tile)
+    expect(pages()).toEqual([resting])
+    expect(asked.get(resting!)).toEqual([restFrame(90)])
+  })
+
   it('asks its page for one frame at a time, and ends on the last one asked for', () => {
     const sent: number[] = []
     const q = oneAtATime((f) => sent.push(f))
