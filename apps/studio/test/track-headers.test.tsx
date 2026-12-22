@@ -200,6 +200,38 @@ describe('track headers', () => {
     expect(header('Track V1: v1').style.height).toBe('60px')
   })
 
+  it('Follow cuts is in the menu; the header shows it only while it is off, where one click turns it on again', async () => {
+    await setTracks([T('v1', 'video')])
+    render(<Timeline />)
+    const switches = () => within(header('Track V1: v1')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+    expect(switches()).toEqual(['Hide track v1', 'Lock track v1'])
+    const item = () => within(menuOf('Track V1: v1')).getByRole('menuitemcheckbox', { name: 'Follow cuts' })
+    expect(item().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(item())
+    expect(await sent(1)).toEqual([{ op: 'setTrack', sequence: seqId, track: 'v1', patch: { ripple: false } }])
+    expect(switches()).toEqual(['Track v1 does not follow cuts: let it follow again', 'Hide track v1', 'Lock track v1'])
+    fireEvent.click(screen.getByRole('button', { name: /does not follow cuts/ }))
+    expect(await sent(2)).toEqual([{ op: 'setTrack', sequence: seqId, track: 'v1', patch: { ripple: true } }])
+    expect(switches()).toEqual(['Hide track v1', 'Lock track v1'])
+  })
+
+  it('a group’s menu has Follow cuts for all of it, and folded it shows that a track inside does not', async () => {
+    await setTracks([T('v1', 'video', { group: 'G' }), T('v2', 'video', { group: 'G', ripple: false })])
+    render(<Timeline />)
+    const group = () => screen.getByRole('group', { name: 'Group G: 2 tracks' })
+    const item = () => within(menuOf('Group G: 2 tracks')).getByRole('menuitemcheckbox', { name: 'Follow cuts' })
+    fireEvent.click(within(group()).getByRole('button', { name: 'Not every track in G follows cuts: let them all follow again' }))
+    expect(await sent(1)).toEqual([{ op: 'setTrack', sequence: seqId, track: 'v2', patch: { ripple: true } }])
+    expect(within(group()).queryByRole('button', { name: /follows cuts/ })).toBeNull()
+    expect(item().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(item())
+    expect((await sent(2))!.map((o) => (o as { patch: object }).patch)).toEqual([{ ripple: false }, { ripple: false }])
+    // Open, its tracks say it themselves.
+    fireEvent.click(within(group()).getByRole('button', { name: 'Open group G' }))
+    expect(within(group()).queryByRole('button', { name: /follows cuts/ })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /does not follow cuts/ })).toHaveLength(2)
+  })
+
   it('the menu adds, colours and groups tracks; a new group stays open', async () => {
     await setTracks([T('v1', 'video'), T('v2', 'video')])
     render(<Timeline />)

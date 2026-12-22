@@ -20,6 +20,8 @@ export type MenuItem = {
   danger?: boolean
   onContext?: (at: MenuAt) => void
   checked?: boolean
+  /** `checked` is its own switch, not one of a set to choose from. */
+  toggles?: true
   swatch?: string
   /** The key that does the same, at the right. */
   shortcut?: string
@@ -164,7 +166,7 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
         <button
           key={it.id}
           type="button"
-          role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          role={it.checked === undefined ? 'menuitem' : it.toggles ? 'menuitemcheckbox' : 'menuitemradio'}
           aria-checked={it.checked}
           tabIndex={-1}
           className={it.danger ? 'menu-item danger' : 'menu-item'}

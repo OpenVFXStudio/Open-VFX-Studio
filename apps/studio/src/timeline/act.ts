@@ -1,7 +1,7 @@
 // The timeline's editing commands, as the keys, the toolbar, the menus and the clip menu all run them: each plans one
 // batch of ops on the sequence shown, applies it (one undo step) and says in plain words when something was left.
 import { closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, unlinkItems, type Plan, type Sequence, type Stop } from '@ovs/project'
-import { agentBusy, useStudio, type HistoryEntry, type StudioState } from '../store'
+import { agentBusy, useStudio, type HistoryEntry, type StudioState, type ToastAbout } from '../store'
 import { t } from '../i18n'
 import { allIds, clipOnto, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
 import { EDIT_NAMES, type EditName } from './editNames'
@@ -14,11 +14,13 @@ export const sequenceShown = (s: Pick<StudioState, 'currentSequence' | 'sequence
 export const canEdit = (s: StudioState): boolean => s.project !== null && !agentBusy(s)
 
 const NOTE_MS = 6000
+/** Longer with a button: there is something to decide. */
+const ASK_MS = 12000
 /** Says why an edit did less than asked. It goes by itself: it covers the tracks, and there is nothing to answer. */
-export function note(text: string): void {
+export function note(text: string, about?: ToastAbout): void {
   const s = useStudio.getState()
-  s.showToast(text)
-  setTimeout(() => useStudio.getState().toast === text && s.dismissToast(), NOTE_MS)
+  s.showToast(text, about)
+  setTimeout(() => useStudio.getState().toast === text && s.dismissToast(), about ? ASK_MS : NOTE_MS)
 }
 
 /** What stopped an edit, in the user's words. `done`: the rest of it was done. */
@@ -28,6 +30,7 @@ function stoppedText(seq: Sequence, stop: Stop, done: boolean, what: 'gap' | 'pl
   const name = i >= 0 ? trackCalled(seq.tracks, i) : ''
   if (stop.why === 'locked') return done ? m.leftLocked(name) : m.trackLocked(name)
   if (stop.why === 'collision') return what === 'gap' ? m.gapHeld(name) : m.noPlace(name)
+  if (stop.why === 'drifted') return m.linkedStayed(name)
   return null
 }
 
@@ -37,7 +40,9 @@ export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'ga
   const done = plan.ops.length > 0
   const text = plan.stopped && stoppedText(seq, plan.stopped, done, what)
   if (done) void s.applyLocal(plan.ops, name && EDIT_NAMES[name])
-  if (text) note(text)
+  // A ripple that a clip of another track held up: that track can be left out of it.
+  const follow = plan.stopped?.why === 'collision' && what === 'gap' && plan.stopped.track ? { sequence: seq.id, track: plan.stopped.track } : undefined
+  if (text) note(text, follow && { follow })
   return done
 }
 

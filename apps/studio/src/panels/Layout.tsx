@@ -11,6 +11,7 @@ import { useStudio, type SideTab } from '../store'
 import { openStyle } from '../styles'
 import { Preview } from '../preview/Preview'
 import { Timeline } from '../timeline/Timeline'
+import { setTracks } from '../timeline/trackEdits'
 import { AgentWorkBar } from './AgentWorkBar'
 import { AppMark } from './AppMark'
 import { AgentDock } from './AgentDock'
@@ -329,11 +330,13 @@ function TimelineSplit() {
 }
 
 /** The toast: a click puts it away; one that only says something went wrong has Details (the technical text); one about a style an agent changed has Open (Settings › Styles at it); one about a
- *  recording waiting for its project has Open (that project). */
+ *  recording waiting for its project has Open (that project); one about a track that held a ripple up can turn that
+ *  track's Follow cuts off. */
 export function Toast() {
   const toast = useStudio((s) => s.toast)
   const style = useStudio((s) => s.toastAbout?.style)
   const project = useStudio((s) => s.toastAbout?.open)
+  const follow = useStudio((s) => s.toastAbout?.follow)
   const dismiss = useStudio((s) => s.dismissToast)
   const m = useT()
   const technical = toast ? technicalOf(toast) : null
@@ -346,7 +349,7 @@ export function Toast() {
   return (
     <Leave>
       {toast && (
-        <div role="alert" data-testid="toast" className={style || project || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
+        <div role="alert" data-testid="toast" className={style || project || follow || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
           <span>
             {toast}
             {details && (
@@ -371,6 +374,11 @@ export function Toast() {
           {style && (
             <button type="button" className="toast-action" onClick={() => openStyle(style.id)}>
               {m.styles.toastOpen}
+            </button>
+          )}
+          {follow && (
+            <button type="button" className="toast-action" onClick={() => void useStudio.getState().applyLocal(setTracks(follow.sequence, [follow.track], { ripple: false }))}>
+              {m.timeline.followOff}
             </button>
           )}
           {project && (
