@@ -6,7 +6,7 @@ import type { Messages } from './i18n'
 import { formats } from './i18n/format'
 
 /** A refusal with the core's code, whatever brought it (an op batch, a request, the recorder). */
-export type Refused = { code: string; message: string }
+export type Refused = { code: string; message: string; name?: string; needGb?: number; freeGb?: number; python?: boolean }
 
 /** An error whose message is already a sentence for the person. */
 export class Said extends Error {}
@@ -30,9 +30,25 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
   return null
 }
 
+/** The core's refusals about the models' folder and about room for an install; null for others. */
+function aboutStorage({ code, name, needGb, freeGb, python }: Refused, m: Messages): string | null {
+  const s = m.storage
+  if (code === 'NotEnoughDisk') {
+    if (name === undefined || needGb === undefined || freeGb === undefined) return null
+    const gb = (n: number) => formats().gb(n, n < 10 ? 1 : 0)
+    return (python ? s.noRoomPython : s.noRoom)(name, gb(needGb), gb(freeGb))
+  }
+  const why = code.startsWith('ModelsMove.') ? code.slice('ModelsMove.'.length) : null
+  if (why !== null) return Object.hasOwn(s.why, why) ? `${s.stopped} ${s.why[why as keyof typeof s.why]}` : null
+  return Object.hasOwn(s.refused, code) ? s.refused[code as keyof typeof s.refused] : null
+}
+
 /** The sentence for a refusal, or null when only the general one fits. */
-export function known({ code, message }: Refused, m: Messages): string | null {
+export function known(r: Refused, m: Messages): string | null {
+  const { code, message } = r
   const w = m.errors
+  const storage = aboutStorage(r, m)
+  if (storage) return storage
   // What the disk said, whatever the code.
   if (DISK_FULL.test(message)) return w.diskFull
   if (NO_ACCESS.test(message)) return w.noAccess

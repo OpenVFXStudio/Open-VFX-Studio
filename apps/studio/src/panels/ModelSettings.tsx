@@ -1,5 +1,5 @@
 // Settings › Models: how models are picked (quality), how long they stay loaded, how much RAM they may use while
-// waiting, what is loaded now (with Free GPU memory), the looks (LooksManager) and the techniques
+// waiting, what is loaded now (with Free GPU memory), what they take on the disk (ModelStorage), the looks (LooksManager) and the techniques
 // (TechniquesManager). Choices apply at once (DESIGN.md (Open-VFX-Studio-dev) §5).
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { Skeleton } from '../ui/Skeleton'
 import { Choices } from './SettingsDialog'
 import { LooksManager } from './LooksManager'
+import { ModelStorage } from './ModelStorage'
 import { TechniquesManager } from './TechniquesManager'
 import { Reason } from '../ui/Reason'
 
@@ -163,6 +164,7 @@ export function ModelSettings() {
         {isBusy && <p className="settings-hint">{engine?.refreshing ? m.refreshing : m.busy}</p>}
         {note && <p className="settings-hint"><Reason said={note} /></p>}
       </fieldset>
+      <ModelStorage />
       <LooksManager />
       <TechniquesManager />
     </>

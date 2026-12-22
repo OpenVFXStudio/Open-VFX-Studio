@@ -454,6 +454,13 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           </button>
         </p>
       )}
+      {st === 'notEnoughDisk' && !job && (
+        <p className="store-refusal">
+          <button type="button" onClick={() => openSettings('models')}>
+            {m.storage.moveModels}
+          </button>
+        </p>
+      )}
       {c.agentError && <p className="store-error">{m.modelStore.lastTry(c.agentError)}</p>}
       <LicenceBadge label={label} />
       {c.smokeError && <p className="store-error">{m.modelStore.smokeFailed(c.smokeError)}</p>}

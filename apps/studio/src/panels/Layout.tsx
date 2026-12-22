@@ -11,6 +11,7 @@ import { AgentDock } from './AgentDock'
 import { MenuBar } from './MenuBar'
 import { PathPrompt } from './PathPrompt'
 import { ModelApprovals } from './ModelApprovals'
+import { ModelsNotice } from './ModelsNotice'
 import { RecoveryNotice } from './RecoveryNotice'
 import { RecordingAsk } from './RecordingAsk'
 import { ClosingAsk, ClosingNotice, ClosingStrip } from './ClosingAsk'
@@ -188,6 +189,7 @@ function Notices() {
     <div className="notices">
       <ClosingNotice />
       <RecoveryNotice />
+      <ModelsNotice />
       <UpdateNotice />
       <ModelApprovals />
       <RecordingAsk />

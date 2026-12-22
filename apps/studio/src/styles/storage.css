@@ -1,0 +1,79 @@
+/* Settings › Models › Storage (panels/ModelStorage.tsx): the folder, what a move says, and a row for each thing. */
+.storage-folder {
+  margin: 4px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+.storage-move,
+.storage-state {
+  margin: var(--sp-2) 0 var(--sp-3);
+}
+.storage-state {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-small);
+}
+.storage-state.is-ask {
+  border-left: 2px solid var(--tally);
+}
+.storage-state p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.storage-state progress {
+  width: 100%;
+  margin: 0 0 6px;
+}
+.storage-facts {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.storage-facts li + li {
+  margin-top: 3px;
+}
+.storage-facts .is-warn {
+  color: var(--tally);
+}
+.storage-move form input {
+  flex: 1;
+  min-width: 0;
+}
+.storage-move .settings-hint {
+  margin: 6px 0 0;
+}
+.storage-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.storage-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 72px;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 34px;
+  border-top: 1px solid var(--line);
+}
+.storage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storage-name .settings-hint {
+  margin: 0 0 0 8px;
+}
+.storage-size {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.storage-rows button {
+  justify-self: end;
+}
+.storage > .link {
+  margin-top: 6px;
+}

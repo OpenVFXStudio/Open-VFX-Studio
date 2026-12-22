@@ -96,7 +96,7 @@ export async function perform(kind: PathAction, paths: string[]): Promise<boolea
 }
 
 /** Jobs that are not the open project's (the core's `APP_WIDE_JOBS`): they never hold Close project. */
-const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model']
+const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model', 'move-models']
 const LIVE = ['queued', 'running']
 
 /** Why the core would not close the project, in the user's language (the jobs it waits for named as Jobs names them). */
