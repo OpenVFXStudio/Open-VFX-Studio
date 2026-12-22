@@ -25,6 +25,7 @@ export const collectionEn = {
       Withdrawn: 'OVS has taken this model back. It can no longer be installed.',
       NotTried: 'Nobody has tried this model on this kind of PC yet.',
       NoUpdate: 'It is up to date.',
+      RegistryUnavailable: 'The list could not be updated. The one here stays.',
     } as Record<string, string>,
   },
 }
@@ -53,6 +54,7 @@ export const collectionKo: typeof collectionEn = {
       Withdrawn: 'OVS가 내린 모델이라 더는 설치할 수 없어요.',
       NotTried: '이런 PC에서는 아직 아무도 써 보지 않은 모델이에요.',
       NoUpdate: '이미 최신 버전이에요.',
+      RegistryUnavailable: '목록을 새로 받지 못했어요. 지금 있는 목록은 그대로예요.',
     },
   },
 }

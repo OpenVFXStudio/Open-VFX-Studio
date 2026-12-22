@@ -94,6 +94,24 @@ it('says the age of the list, what a newer OVS would add, and looks again while 
   await waitFor(() => expect(calls.length).toBe(2), { timeout: 4000 })
 })
 
+it('offers Refresh only where there is a list, and says in plain words when it cannot be reached', async () => {
+  list = undefined
+  await open('Tried')
+  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
+  cleanup()
+  list = { generated: null, at: 1, coming: false, leftOut: [] }
+  await open('Tried')
+  const answer = globalThis.fetch
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url.endsWith('/registry/refresh') ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'RegistryUnavailable', message: 'x' } }), { status: 502 })) : answer(url, init),
+  )
+  calls = []
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await waitFor(() => expect(useStudio.getState().toast).toBe('The list could not be updated. The one here stays.'))
+  // What it learned (a newer OVS is needed) shows.
+  await waitFor(() => expect(calls.some((c) => c.url.startsWith('/api/models/store'))).toBe(true))
+})
+
 it("an agent's request for an untried one says so", () => {
   useStudio.setState({ modelApprovals: [{ id: 'a', kind: 'untried', repo: 'ovs.x', name: 'X', sizeGb: 1, remoteCode: false, client: 'Agent', at: 1 }] })
   render(<ModelApprovals />)

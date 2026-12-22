@@ -757,9 +757,10 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
       .post<{ count: number }>('/api/models/registry/refresh', {})
       .then((r) => {
         useStudio.getState().showToast(m.modelStore.refreshed(r.count))
-        setTick((n) => n + 1)
       })
-      .catch(toast)
+      .catch((e: unknown) => useStudio.getState().showToast(storeRefusal(e, m) ?? plainError(e, m)))
+      // Also after a refusal: that may have told OVS that it is too old for the new list.
+      .finally(() => setTick((n) => n + 1))
   const install = (c: StoreCard, version?: string) =>
     (c.remoteCode && c.source === 'huggingface' && !version) || untried(c.collection) ? setConfirm(c) : startInstall(c, false, version)
   // The agent window opens over the studio, not over this dialog: the library closes.
@@ -837,9 +838,11 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   {g.caps.map((cap) => tab({ id: `cap:${cap}`, capability: cap }, m.collection.cap[cap] ?? m.modelStore.cap[cap as keyof typeof m.modelStore.cap]))}
                 </div>
               ))}
-              <button type="button" className="link store-refresh" title={m.modelStore.refreshHint} onClick={() => void refreshList()}>
-                {m.modelStore.refresh}
-              </button>
+              {data?.list && (
+                <button type="button" className="link store-refresh" title={m.modelStore.refreshHint} onClick={() => void refreshList()}>
+                  {m.modelStore.refresh}
+                </button>
+              )}
               <ListDate list={data?.list} />
             </div>
             <div className="store-main scroll-area">

@@ -227,12 +227,14 @@ describe('Model library', () => {
   })
 
   it('updates the verified list on request', async () => {
+    const before = reply
+    reply = (url: string) => ({ ...(before as (u: string) => object)(url), list: { generated: null, at: 1, coming: false, leftOut: [] } })
     render(<ModelStore onClose={() => {}} />)
     await screen.findByText('Z-Image Turbo')
-    const before = storeUrls().length
+    const asked = storeUrls().length
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/models/registry/refresh')).toBe(true))
-    await waitFor(() => expect(storeUrls().length).toBeGreaterThan(before))
+    await waitFor(() => expect(storeUrls().length).toBeGreaterThan(asked))
   })
 
   it('reads in Korean', async () => {
