@@ -1142,7 +1142,8 @@ impl ProjectService {
         Ok(v)
     }
 
-    /// Applies a patch to an asset as the core itself, if the same project is still open and the asset exists.
+    /// Applies a patch to an asset as the core itself, if the same project is still open and the asset exists. A null
+    /// patch changes nothing (the asset is not the one the work was for any more).
     pub fn update_asset(
         &self,
         dir: &Path,
@@ -1168,6 +1169,9 @@ impl ProjectService {
                 .unwrap_or_default();
             (patch(a), name)
         };
+        if p.is_null() {
+            return;
+        }
         let op = json!({ "op": "setAsset", "asset": asset_id, "patch": p });
         let _ = self.apply(
             &[op],
