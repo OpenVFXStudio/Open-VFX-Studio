@@ -67,11 +67,11 @@ describe('what takes space', () => {
     show()
     const rows = within(await screen.findByRole('list', { name: 'What takes space' })).getAllByRole('listitem')
     expect(rows.map((r) => r.textContent)).toEqual([
-      'Paint30 GBRemove',
-      'Python for all models8 GB',
-      'Shared filesShared by Paint, Sketch5 GB',
-      'oldUnused Python3 GBRemove',
-      'InkAdd-on512 MBRemove',
+      'Paint30\u00a0GBRemove',
+      'Python for all models8\u00a0GB',
+      'Shared filesShared by Paint, Sketch5\u00a0GB',
+      'oldUnused Python3\u00a0GBRemove',
+      'InkAdd-on512\u00a0MBRemove',
     ])
     expect(screen.getByText('47\u00a0GB used, 120\u00a0GB free')).toBeTruthy()
   })
