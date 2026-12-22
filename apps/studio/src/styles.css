@@ -3902,6 +3902,11 @@ button.primary:disabled {
 .dialog.render-dialog {
   width: min(540px, calc(100vw - 32px));
 }
+.render-dialog .render-gone {
+  margin: 8px 0 0;
+  color: var(--cue-ink);
+  font-size: var(--fs-small);
+}
 .render-dialog .render-solo {
   margin: 12px 0 0;
   color: var(--ink-2);

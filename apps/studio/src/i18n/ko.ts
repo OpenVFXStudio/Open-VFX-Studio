@@ -395,6 +395,7 @@ export const ko: Messages = {
     range: '구간',
     whole: '전체 영상',
     selected: '선택한 구간',
+    rangeGone: '선택한 구간이 이제 영상에 없어요. 전체 영상을 고르거나, 이 창을 닫고 구간을 다시 선택해 주세요.',
     size: '크기',
     project: '프로젝트',
     short: { 720: '720p', 1440: '1440p', 2160: '4K' },
