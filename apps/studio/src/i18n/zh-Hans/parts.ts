@@ -1,4 +1,5 @@
-// 简体中文: the parts that stand in files of their own in English too (words.ts, cuts.ts, project.ts, alerts.ts, own.ts).
+// 简体中文: the parts that stand in files of their own in English too (words.ts, spoken.ts, cuts.ts,
+// filters.ts, noise.ts, track.ts, needs.ts, collection.ts, project.ts, alerts.ts, own.ts).
 import type { Messages } from '../waiting'
 import { z } from './space'
 
@@ -151,6 +152,155 @@ export const cuts: Messages['cuts'] = {
   describe: '新建转场',
   describeDraft: '制作一个新的转场页面，放到播放头处的剪辑点上：',
   edit: { transition: '转场', transitionOff: '删除转场', fade: '淡入淡出' },
+}
+
+export const spoken: Messages['spoken'] = {
+  title: '正在说的词',
+  shows: '突出显示',
+  ways: { none: '无', color: '颜色', box: '底框', size: '大小' },
+  color: '颜色',
+  reveal: '逐词显示',
+  presets: { lit: '高亮', wordBox: '逐词底框', pop: '放大' },
+  missing: (lines) => `${lines} 条字幕没有逐词时间。`,
+  even: '均匀分配',
+  evenHint: '按每个词的长短分配时间',
+  sound: '从声音识别',
+  soundHint: (model) => z`${model}会听声音，找出每个词是什么时候说的`,
+  edit: '逐词时间',
+}
+
+export const filters: Messages['filters'] = {
+  oneColour: {
+    title: '只调一种颜色',
+    hint: '调色只影响与所选颜色相近的部分。',
+    pickWhy: '在画面上点击要调整的颜色',
+    pickHint: '点击要调整的颜色。按 Esc 停止。',
+    colour: '所选颜色',
+    invertWhy: '调整除这种颜色以外的所有部分',
+    show: '显示选区',
+    showWhy: '显示选中的部分，仅影响预览',
+    next: '现在请调整颜色。',
+  },
+  motionBlur: '运动模糊',
+}
+
+export const noise: Messages['noise'] = {
+  title: '噪声',
+  remove: '降噪',
+  removeHint: '只保留人声，去除其他声音：车流、风声、打字声、人群嘈杂声。',
+  notCleaned: '此片段有一部分尚未降噪，因此播放的是原声。',
+  exportNotCleaned: '有片段的一部分尚未降噪。请选中它，在“音频”中点击“降噪”，或重置它的噪声设置。',
+  keep: '要保留的人声',
+  everyVoice: '所有人声',
+  mainVoice: '主要人声',
+  redo: '重新降噪',
+  redoHint: (model) => z`上次用的是其他模型。用${model}重新降噪`,
+  onTrackHint: '以相同方式为此轨道上的所有片段降噪',
+  humHint: '用于持续不变的噪声：嗡嗡声和嘶嘶声。',
+  unsteady: '此片段的噪声时有时无，请改用“降噪”。',
+  before: '降噪前',
+  beforeHint: '播放未经降噪的声音，再按一次恢复',
+}
+
+export const track: Messages['track'] = {
+  steady: {
+    title: '防抖',
+    hint: '消除手持拍摄的抖动。',
+    go: '防抖',
+    amount: '强度',
+    remove: '移除',
+    measuring: (percent) => `正在分析抖动，${percent}`,
+    cancel: '取消',
+    zoom: (percent) => z`已放大 ${percent}，避免露出边缘。`,
+    preparing: '正在防抖…',
+    shownUnsteady: '防抖前的画面',
+    shownUnsteadyWhy: '无法制作预览。导出的视频仍会防抖。',
+  },
+  follow: {
+    title: '运动跟踪',
+    hint: '让它跟着下方视频中移动的内容一起动。',
+    object: '跟踪物体',
+    area: '跟踪区域',
+    also: '同时跟踪',
+    size: '大小',
+    turn: '旋转',
+    why: {
+      object: '由你的模型找到并跟踪它，被遮挡后也能重新找到',
+      area: '跟踪这个位置的画面细节，不需要模型',
+      size: '随它一起放大和缩小',
+      turn: '随它一起旋转',
+    },
+    point: '拖动框选要跟踪的内容，或直接点击。',
+    following: (percent) => `正在跟踪，${percent}`,
+    done: '跟踪完成。',
+    keptUpTo: (time) => z`在 ${time} 处跟丢了。之前的部分已保留。`,
+    keptFrom: (time) => z`${time} 之前没有找到它。之后的部分已保留。`,
+    keptBetween: (from, to) => z`只在 ${from} 到 ${to} 之间找到了它。这一部分已保留。`,
+    objectFinds: '“跟踪物体”可以重新找到跟丢的内容。',
+    notDone: '无法跟踪。请换一个位置或时刻。',
+    failed: {
+      NothingToHold: '这个位置的画面细节太少。请选择有明显边缘的位置，或使用“跟踪物体”。',
+      ObjectNotFollowed: '模型没有找到它。请换到能看清它的时刻。',
+      LostAtOnce: '到下一帧就跟丢了。请选择更大的范围。',
+      NotThere: '片段在此期间已更改。请重新跟踪。',
+    },
+  },
+}
+
+export const needs: Messages['needs'] = {
+  mark: '需要模型',
+  markOf: (tool) => `${tool}：需要模型`,
+  title: (tool) => `“${tool}”需要模型`,
+  kind: {
+    segment: '能描出你所指物体的轮廓，并持续跟踪的模型。',
+    matte: '能从视频中抠出人物的模型。',
+    detect: '能按文字描述查找物体的模型。',
+    inpaint: '能去除物体并补全画面的模型。',
+    'speech-to-text': '能把语音转成文字的模型。',
+    depth: '能生成深度图的模型。',
+    pose: '能识别人体关节的模型。',
+    'pose-whole-body': '能识别身体、手部和面部关键点的模型。',
+    'track-points': '能跟踪视频中各个点的模型。',
+    'clean-sound': '能去除语音中噪声的模型。',
+  },
+  kindOther: '能完成这项工作的模型。',
+  ask: '交给智能体',
+  connect: '连接智能体',
+  library: '模型库',
+  close: '关闭',
+  reading: '正在查看模型库…',
+  request: (name, id, job, tool, project) =>
+    z`我想在项目“${project}”中使用“${tool}”，需要一个用于“${job}”任务的模型。模型库中有 ${name}（${id}）：请安装它。如果 OVS 自己的模型合集中有更适合这台电脑的，也可以换成那个。安装前请先告诉我模型的大小和许可证。`,
+  requestFind: (kind, job, tool, project, pc) =>
+    `我想在项目“${project}”中使用“${tool}”，需要：${kind}任务名称是“${job}”。请先在 OVS 自己的模型合集中查找（find_models）。如果其中没有能在这台电脑（${pc}）上运行的，请另找一个，告诉我它是什么模型、有多大、用什么许可证，然后用 write_model 让它可用。模型会收到什么、必须返回什么，见 get_guide("models") 中的“A model for one of OVS's tools”。`,
+  noGpu: '没有 OVS 可用的显卡',
+}
+
+export const collection: Messages['collection'] = {
+  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点' },
+  untried: '尚未在这类电脑上试过。',
+  tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
+  triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,
+  elsewhere: '只在其他类型的电脑上试过。',
+  withdrawn: (why) => `OVS 已下架此模型：${why}`,
+  newer: '有新版本。',
+  update: '更新',
+  page: '模型页面',
+  askTitle: '安装还没有人在这类电脑上试过的模型？',
+  askBody: (name) => z`${name}是为这类电脑准备的，但还没有人在这类电脑上运行过。如果不能用，移除即可，其他内容不受影响。`,
+  install: '安装',
+  cancel: '取消',
+  agentAsks: (client, name, gb) => z`${client}想要安装“${name}”（${gb}）。还没有人在这类电脑上试过它。`,
+  list: (date) => `列表日期：${date}`,
+  leftOut: (n) => `还有 ${n} 个模型，更新 Open VFX Studio 后才能使用。`,
+  needsNewer: '更新 Open VFX Studio 后才能看到新模型。这里的模型可以继续使用。',
+  refused: {
+    Withdrawn: 'OVS 已下架此模型，无法再安装。',
+    NotTried: '还没有人在这类电脑上试过此模型。',
+    NoUpdate: '已是最新版本。',
+    RegistryUnavailable: '无法更新列表。这里会保留现有的列表。',
+  },
 }
 
 export const projectSettings: Messages['projectSettings'] = {

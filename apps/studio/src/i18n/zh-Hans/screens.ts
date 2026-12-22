@@ -12,7 +12,7 @@ const timecode = (frame: number, fps: number): string => {
 }
 
 type Screens =
-  | 'app' | 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
+  | 'app' | 'loading' | 'menu' | 'leaving' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
   | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
   | 'store' | 'errors'
@@ -57,6 +57,13 @@ export const screens: Pick<Messages, Screens> = {
     showProjectFolder: '打开项目文件夹',
     settings: '设置…',
     keyboardShortcuts: '键盘快捷键',
+  },
+
+  leaving: {
+    go: { open: '打开', create: '创建', close: '关闭' },
+    agent: '智能体会停止工作。',
+    jobs: (names, more) => `尚未完成，将会丢失：${names}${more ? `，还有 ${more} 项` : ''}。`,
+    pose: '对姿势的更改将会丢失。',
   },
 
   shortcuts: {
@@ -649,6 +656,7 @@ export const screens: Pick<Messages, Screens> = {
     needsProject: '请先新建或打开一个项目，用来保存录制内容。',
     finding: '正在查找屏幕和窗口…',
     noSources: 'OVS 无法列出屏幕和窗口。',
+    notConnected: '未连接。录制时会略过它。',
     titleBar: (time) => `正在录制 ${time}`,
     keptInProject: (name) => `录制内容已保存在所属项目“${name}”中，打开该项目时会添加进去。`,
     openItsProject: '打开',
@@ -723,6 +731,10 @@ export const screens: Pick<Messages, Screens> = {
       install: (s) => `下载：${s}`,
       chain: (s) => `连续任务：${s}`,
       'export-otio': (s) => `导出 OTIO：${s}`,
+      steady: (s) => `防抖：${s}`,
+      follow: (s) => `跟踪：${s}`,
+      'steady-preview': (s) => `准备播放：${s}`,
+      'clean-sound': (s) => `降噪：${s}`,
     },
     minutesLeft: (n) => `剩余 ${n} 分钟`,
     secondsLeft: (n) => `剩余 ${n} 秒`,
@@ -743,6 +755,7 @@ export const screens: Pick<Messages, Screens> = {
   preview: {
     noProject: '打开项目即可查看预览。',
     preparingMask: '正在准备蒙版…',
+    maskFailed: '无法显示蒙版',
     preparingReverse: '正在准备倒放…',
     loadingEffect: '正在加载效果…',
     effectFailed: (title) => `效果出错：${title}`,
@@ -791,7 +804,7 @@ export const screens: Pick<Messages, Screens> = {
     nothing: '还没有带声音的内容。',
     tone: '均衡',
     voice: '人声',
-    field: { low: '低音', mid: '中音', high: '高音', even: '平稳音量', clarity: '清晰度', denoise: '降噪' },
+    field: { low: '低音', mid: '中音', high: '高音', even: '平稳音量', clarity: '清晰度', denoise: '去除底噪' },
     reset: '重置',
     making: '正在处理声音。完成之前，听到的是未应用这些设置的声音。',
     notMade: '无法处理此声音。听到的是未应用这些设置的声音。',
@@ -1042,10 +1055,12 @@ export const screens: Pick<Messages, Screens> = {
     heldElsewhere: '此内容正在另一个窗口中更改。请稍后重试。',
     gone: '此内容已不存在：它在此期间被移除或移动了。',
     noProjectThere: (folder) => `此文件夹中没有 OVS 项目：${folder}`,
+    noFolder: (folder) => `无法使用此文件夹：${folder}。请选择其他文件夹。`,
     fileGone: (file) => `文件已不在原处：${file}。它可能已被移动、重命名或删除。`,
     fileUnreadable: (file) => `OVS 无法打开此文件：${file}。它可能已损坏，或是 OVS 不支持的类型。`,
     lut1d: (file) => `“${file}”是 1D LUT。OVS 使用 3D LUT，1D LUT 的效果可以用曲线实现。`,
     lutBroken: (file) => `“${file}”不是 OVS 能读取的 3D LUT。它可能已损坏。`,
+    notFromNpm: (name) => `没有安装任何内容，“${name}”已被排除：它来自 Git 或网址，而不是 npm，这类包在安装时可以在这台电脑上运行程序。`,
     needsModel: (model, gb) => `需要一个尚未安装的模型：${model}（需下载 ${gb}）。`,
     diskFull: '磁盘已满。请清理一些空间后重试。',
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
@@ -1075,6 +1090,8 @@ export const screens: Pick<Messages, Screens> = {
       NoH265: '这台电脑没有能制作 H.265 的显卡。请改为导出普通 MP4（H.264）。',
       OtherKind: '该文件的类型不同。视频只能换成视频，音频只能换成音频。',
       Unauthorized: '此窗口与 OVS 的连接已断开。请关闭 OVS 后重新打开。',
+      NotThere: '此刻下方没有视频。请把播放头移到两者都显示的位置。',
+      TooLongToFollow: '片段太长，无法一次跟踪完。请先把它剪到 2 分钟以内。',
     },
   },
 }
