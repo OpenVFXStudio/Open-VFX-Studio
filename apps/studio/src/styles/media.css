@@ -206,9 +206,11 @@
 
 /* The media library's list ---------------------------------------------------------------------------------------- */
 /* It fills the panel; only the list scrolls (its bars stay). */
+/* The panel gives 12px at the left and 2 at the right (a scrollbar's place): the rest is here. */
 .media-lib {
   display: flex;
   flex-direction: column;
+  padding-right: 10px;
   height: 100%;
   min-height: 0;
 }
@@ -278,12 +280,25 @@
   flex: 1;
   min-height: 0;
   margin: 0 -12px;
-  padding: 0 12px;
+  /* The agent's button may lie over its end. */
+  padding: 0 12px var(--scroll-end, 0px);
   overflow: hidden auto;
   outline: none;
 }
+/* Show recipe in place of the list. */
+.media-card {
+  margin: 0 -12px;
+  padding: 0 12px calc(12px + var(--scroll-end, 0px));
+  overflow: hidden auto;
+}
 .media-lib .media-list {
   position: relative;
+  margin: 0 -6px;
+  padding: 0;
+  list-style: none;
+}
+.media-lib .media-list.as-tiles {
+  margin: 0;
 }
 .media-lib .media-list > li {
   position: absolute;
@@ -292,10 +307,31 @@
   box-sizing: border-box;
 }
 .media-lib .media-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
+  padding: 6px;
+  border-radius: var(--r-inner);
   cursor: default;
 }
-.media-item.inside {
+.media-item:hover {
+  background: var(--g2);
+}
+.media-item:focus-visible,
+.media-folder:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.media-item.missing .media-meta {
+  color: var(--cue);
+}
+.media-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.media-lib .media-item.inside {
   padding-left: 20px;
 }
 .media-item[aria-selected='true'],
@@ -353,6 +389,11 @@
   color: var(--ink-3);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
+}
+/* The picture shows the focus. */
+.media-lib .media-tile:focus-visible,
+.media-scroll:focus-visible {
+  outline: none;
 }
 /* The tiles: chosen, folders, a missing file, and the way back up. */
 .media-tile[aria-selected='true'] .media-picture::after {

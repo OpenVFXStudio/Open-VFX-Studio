@@ -204,7 +204,7 @@ export function MediaPanel() {
   // Show recipe swaps the list for the card in place: it fades in as tab content does (DESIGN.md §9).
   if (shown)
     return (
-      <div className="swap-in">
+      <div className="swap-in media-card">
         <RecipeCardView asset={shown} />
       </div>
     )

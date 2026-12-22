@@ -136,7 +136,8 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   }
   const focusRow = (id: string | null) => {
     const row = [...(box.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((x) => x.dataset.row === id)
-    ;(row ?? box.current)?.focus({ preventScroll: true })
+    // None yet (a folder just opened): the first one; an empty list keeps it itself.
+    ;(row ?? box.current?.querySelector<HTMLElement>('[data-row]') ?? box.current)?.focus({ preventScroll: true })
   }
   // The line that had the focus is gone (removed, or its folder closed): the focus stays in the list, on the next one,
   // so a second Delete never reaches the timeline.
@@ -327,7 +328,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         key={r.id}
         data-row={r.id}
         role="option"
-        style={boxes[i]}
+        style={tiles ? boxes[i] : { top: boxes[i]!.top, height: boxes[i]!.height }}
         tabIndex={i === at || (at < 0 && i === 0) ? 0 : -1}
         {...props}
         onContextMenu={(e) => {

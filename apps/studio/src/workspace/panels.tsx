@@ -26,7 +26,7 @@ import { SoundLibrary } from './SoundLibrary'
 import type { InspectorSection, InspectorTab, LibrarySection, TimelinePanel } from './registry'
 
 export const LIBRARY: readonly LibrarySection[] = [
-  { id: 'media', name: (m) => m.tabs.media, component: MediaPanel, icon: 'M4 5h16v14H4zM8 5v14M16 5v14M4 12h16' },
+  { id: 'media', name: (m) => m.tabs.media, component: MediaPanel, fills: true, icon: 'M4 5h16v14H4zM8 5v14M16 5v14M4 12h16' },
   { id: 'generate', name: (m) => m.tabs.generate, component: GeneratePanel, icon: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' },
   { id: 'captions', name: (m) => m.tabs.captions, component: CaptionsPanel, fills: true, icon: 'M3 5h18v14H3zM7 15h4M14 15h3M7 11h7' },
   { id: 'transitions', name: (m) => m.cuts.title, component: TransitionsPanel, icon: 'M3 5h8v14H3zM13 5h8v14h-8zM8 12h8M13 9l3 3-3 3' },
