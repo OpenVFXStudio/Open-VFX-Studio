@@ -97,7 +97,8 @@ describe('GradedMedia', () => {
     withClipA((c) => (c.effects = [flash(true)]))
     const { container, unmount } = render(<Preview />)
     await waitFor(() => expect(container.querySelector('canvas[data-testid="graded-clipA"]')).toBeTruthy())
-    expect(uniforms(calls).uWashes).toBe(1)
+    // The canvas is on the page a moment before the effect that draws on it runs.
+    await waitFor(() => expect(uniforms(calls).uWashes).toBe(1))
     unmount()
     withClipA((c) => (c.effects = [flash(false)]))
     const again = render(<Preview />)
