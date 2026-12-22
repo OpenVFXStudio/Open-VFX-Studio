@@ -31,12 +31,17 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
 
   // A cause it knows is named, in the user's language; a sentence of the core's own stays; no reason at all still says so.
-  const say = (kind: string, error: string | null) => jobFailure(job(kind, error), t()).say
+  const say = (kind: string, error: string | null, retry = kind === 'render') => jobFailure(job(kind, error), t(), retry).say
   expect(say('render', 'ffmpeg exited with code 1: No space left on device')).toBe('The export failed. The disk is full. Free some space.')
   expect(say('render', '[in#0] Error opening input: No such file or directory\nError opening input file C:/my clips/b.mov.\nError opening input files')).toContain('b.mov')
   expect(say('generate', 'torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB')).toContain('graphics card ran out of memory')
   expect(say('generate', 'The model has no voice called Anna.')).toBe('The model has no voice called Anna.')
   expect(say('render', null)).toBe('The export failed.')
+  // "Try again" is said where no Retry button stands beside it.
+  expect(say('generate', 'CUDA out of memory')).toBe('The graphics card ran out of memory. Close other apps that use it, then try again.')
+  expect(say('generate', 'CUDA out of memory', true)).toBe('The graphics card ran out of memory. Close other apps that use it.')
+  expect(say('generate', null)).toBe('This job failed. Try again.')
+  expect(say('generate', null, true)).toBe('This job failed.')
   useStudio.setState({ lang: 'ko' })
   expect(say('render', LOG)).toMatch(/^내보내지 못했어요\./)
 })

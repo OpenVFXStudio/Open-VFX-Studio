@@ -12,13 +12,15 @@ import type { Job } from '../store'
 /** Text of a program, not a sentence for the person: ffmpeg's and Python's output, a crash, or simply too much of it. */
 const isLog = (text: string): boolean => text.length > 200 || /\n|exited with|encoding failed|panicked|Traceback|0x[0-9a-f]{6}/i.test(text)
 
-/** What to say of a failed job, and the log that belongs behind Details (null: the sentence is all there is). */
-export function jobFailure(j: Pick<Job, 'kind' | 'error'>, m: Messages): { say: string; log: string | null } {
+/** What to say of a failed job, and the log that belongs behind Details (null: the sentence is all there is). `retry`: its
+ *  Retry button is shown, so the sentence does not end in "try again". */
+export function jobFailure(j: Pick<Job, 'kind' | 'error'>, m: Messages, retry: boolean): { say: string; log: string | null } {
   const text = j.error?.trim() ?? ''
-  const cause = knownCause(text, m)
+  const cause = knownCause(text, m, retry)
   if (cause) return { say: j.kind === 'render' ? `${m.jobs.exportFailed} ${cause}` : cause, log: text }
   if (text && !isLog(text)) return { say: text, log: null }
-  return { say: j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed, log: text || null }
+  const failed = j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed
+  return { say: retry ? failed : `${failed} ${m.jobs.failedAgain}`, log: text || null }
 }
 
 /** Where a failed job is started again: its form as it was left (an export's keeps the size and quality chosen last), or
@@ -34,8 +36,8 @@ export function JobFailure({ job }: { job: Job }) {
   const m = useT()
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
-  const { say, log } = jobFailure(job, m)
   const again = tryAgain(job)
+  const { say, log } = jobFailure(job, m, again !== null)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(log ?? '')
