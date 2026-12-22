@@ -175,14 +175,14 @@ export function PropertiesPanel() {
           <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
         </section>
       )}
-      <Section title={m.cuts.fades} {...fold('fades')}>
-        <FadeRows />
-      </Section>
       {speed && item.type === 'clip' && (
         <Section title={m.properties.speedSection} {...fold('speed')}>
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
         </Section>
       )}
+      <Section title={m.cuts.fades} {...fold('fades')}>
+        <FadeRows />
+      </Section>
       {picture && item.type === 'clip' && (
         <Section title={m.properties.colour} {...fold('colour')}>
           {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
