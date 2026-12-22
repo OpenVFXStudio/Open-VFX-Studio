@@ -127,7 +127,7 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 24px;
-  padding: 0 var(--sp-2);
+  padding: 0 var(--sp-1);
   font-size: var(--fs-small);
   white-space: nowrap;
 }
@@ -314,7 +314,9 @@
 }
 .colour-graph {
   --line: var(--scope-trace);
-  width: 100%;
+  /* Room beside it for the points at its ends. */
+  width: calc(100% - 10px);
+  margin: 5px;
   aspect-ratio: 1.7;
   /* A point at an end is whole. */
   overflow: visible;
