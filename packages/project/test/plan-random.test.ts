@@ -29,7 +29,7 @@ import {
   type Sequence,
   type Track,
 } from '../src/index.js'
-import { ASSETS, cap, clip, hasSound, human, idMaker, scene, sequence, sourceFrames, stateOf, track } from './plan-kit.js'
+import { ASSETS, cap, clip, hasSound, human, idMaker, marked, marks, scene, sequence, sourceFrames, stateOf, track } from './plan-kit.js'
 
 const RUNS = Number(process.env.PLAN_RUNS ?? 250)
 const ONLY = process.env.PLAN_SEED === undefined ? undefined : Number(process.env.PLAN_SEED)
@@ -125,7 +125,9 @@ function randomSequence(r: Rand): Sequence {
         const got = applyOps(stateOf(seq), [{ op: 'splitItem', sequence: 'q1', item: it.id, at: r.int(it.start + 1, itemEnd(it) - 1), rightId: id() }], human, new Map())
         if (got.ok) seq = got.state.sequences.get('q1')!
       }
-  return seq
+  // Markers at the starts of items and anywhere.
+  const starts = seq.tracks.flatMap((t) => t.items.map((it) => it.start))
+  return marked(seq, ...Array.from({ length: r.int(0, 8) }, () => (starts.length && r.chance(0.5) ? r.pick(starts) : r.int(0, 110))))
 }
 
 const freeze = <T>(o: T): T => {
@@ -149,10 +151,11 @@ const places = (seq: Sequence): Map<string, Place> => {
 const bare = (seq: Sequence) => ({ ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: t.items.map(({ version: _v, ...i }) => i) })) })
 const len = (i: Item) => itemEnd(i) - i.start
 
-type Run = { r: Rand; seq: Sequence; was: Map<string, Place>; ids: string[]; open: Set<string>; go: (p: Plan, gone?: Iterable<string>) => Map<string, Place> }
+type Go = (p: Plan, gone?: Iterable<string>) => Map<string, Place>
+type Run = { r: Rand; seq: Sequence; was: Map<string, Place>; ids: string[]; open: Set<string>; go: Go; marks: () => number[] }
 
 /** What every plan must keep: accepted, no overlap, nothing lost, locked tracks untouched, and the inverse undoes it. */
-function check(seq: Sequence, plan: Plan, gone: Iterable<string>): Map<string, Place> {
+function check(seq: Sequence, plan: Plan, gone: Iterable<string>, done: (after: Sequence) => void): Map<string, Place> {
   const state = stateOf(seq)
   const res = applyOps(state, plan.ops, human, new Map())
   if (!res.ok) throw new Error(`refused: ${res.error.code} ${res.error.message}\n${JSON.stringify(plan.ops)}`)
@@ -160,6 +163,9 @@ function check(seq: Sequence, plan: Plan, gone: Iterable<string>): Map<string, P
   for (const t of after.tracks) t.items.forEach((it, i) => expect(it.start, `overlap at ${it.id}`).toBeGreaterThanOrEqual(i ? itemEnd(t.items[i - 1]!) : 0))
   const was = places(seq)
   const now = places(after)
+  done(after)
+  expect(after.markers.map((m) => ({ ...m, at: 0 }))).toEqual(seq.markers.map((m) => ({ ...m, at: 0 })))
+  for (const at of marks(after)) expect(at).toBeGreaterThanOrEqual(0)
   const lost = [...was.keys()].filter((id) => !now.has(id)).sort()
   expect(lost).toEqual([...gone].sort())
   for (const t of seq.tracks) if (t.locked) expect(after.tracks.find((x) => x.id === t.id)).toEqual(t)
@@ -186,6 +192,16 @@ function ripple(was: Map<string, Place>, now: Map<string, Place>, skip: Readonly
   }
   return [...by].sort((a, b) => a[0] - b[0]).map(([, d]) => d)
 }
+/** Markers beside an item go where it goes, but for items in the part that closes (`inside`): those stay, their markers do not. */
+function withItems(x: Run, now: Map<string, Place>, inside: (at: number) => boolean, skip: ReadonlySet<string> = new Set()) {
+  const to = x.marks()
+  for (const [id, p] of x.was) {
+    const q = now.get(id)
+    if (q && !p.track.locked && !skip.has(id) && !inside(p.item.start)) marks(x.seq).forEach((at, i) => at === p.item.start && expect(to[i], `marker at ${at} beside ${id}`).toBe(q.item.start))
+  }
+}
+/** Where a marker goes when the `by` frames before `end` close. */
+const closed = (end: number, by: number) => (at: number) => (at >= end ? at - by : Math.min(at, end - by))
 /** 0 up to some frame, then one amount. */
 const oneAmount = (moves: number[]): number => {
   const d = moves.find((x) => x !== 0) ?? 0
@@ -219,7 +235,8 @@ const planners: Record<string, (x: Run) => void> = {
     for (const i of all) expect(now.get(i)!.track.id).toBe(was.get(i)!.track.id)
     if (all.length && !plan.stopped) expect([...ds]).toEqual([delta])
   },
-  trimItems({ r, seq, was, ids, open, go }) {
+  trimItems(x) {
+    const { r, seq, was, ids, open, go } = x
     const [edge, rip, delta] = [r.pick(['start', 'end'] as const), r.chance(0.6), r.int(-20, 20)]
     const plan = trimItems(seq, ids, edge, delta, { ripple: rip, sourceFrames })
     const now = go(plan)
@@ -233,13 +250,22 @@ const planners: Record<string, (x: Run) => void> = {
     for (const i of trimmed) expect(withCopies(seq, ids)).toContain(i)
     if (!rip) {
       for (const i of was.keys()) if (!trimmed.has(i)) expect(now.get(i)!.item).toEqual(was.get(i)!.item)
+      expect(x.marks()).toEqual(marks(seq))
       return
     }
     // Everything but the trimmed items themselves went alike, by whole gaps when nothing stood in the way.
     const moves = ripple(was, now, trimmed)
     moves.forEach((m, k) => expect(Math.abs(m)).toBeGreaterThanOrEqual(Math.abs(moves[k - 1] ?? 0)))
     if (by !== 0 && !plan.stopped) for (const m of moves) expect(Math.abs(m % by)).toBe(0)
-    if (named.length === 1 && trimmed.size === 1) oneAmount(moves)
+    const gaps = by > 0 ? [] : [...trimmed].map((i) => was.get(i)!.item).map((i) => (edge === 'start' ? [i.start, i.start - by] : [itemEnd(i) + by, itemEnd(i)]) as [number, number])
+    withItems(x, now, (at) => gaps.some(([from, to]) => at >= from && at < to), trimmed)
+    if (named.length === 1 && trimmed.size === 1) {
+      const d = oneAmount(moves)
+      const { item } = was.get(named[0]!)!
+      const from = edge === 'start' ? item.start : itemEnd(item)
+      if (by > 0) expect(x.marks()).toEqual(marks(seq).map((at) => (at >= from ? at + by : at)))
+      else if (d !== 0 || !plan.stopped) expect(x.marks()).toEqual(marks(seq).map(closed(edge === 'start' ? from - by : from, d === 0 ? -by : -d)))
+    }
   },
   slipItems({ r, seq, was, ids, go }) {
     const delta = r.int(-60, 60)
@@ -255,31 +281,45 @@ const planners: Record<string, (x: Run) => void> = {
     expect(by.size).toBeLessThanOrEqual(1)
     if (by.size && !plan.stopped) expect([...by]).toEqual([delta])
   },
-  rippleDelete({ seq, was, ids, open, go }) {
+  rippleDelete(x) {
+    const { seq, was, ids, open, go } = x
     const gone = withCopies(seq, ids).filter((i) => open.has(i))
     const plan = rippleDelete(seq, ids)
     const now = go(plan, gone)
     const moves = ripple(was, now, new Set())
     moves.forEach((m, k) => expect(m).toBeLessThanOrEqual(moves[k - 1] ?? 0))
+    withItems(x, now, (at) => gone.some((i) => at >= was.get(i)!.item.start && at < itemEnd(was.get(i)!.item)))
+    // Gaps lie apart, so markers never pass each other.
+    const order = marks(seq).map((at, i) => [at, x.marks()[i]!] as const).sort((a, b) => a[0] - b[0])
+    order.forEach(([, to], k) => expect(to).toBeGreaterThanOrEqual(order[k - 1]?.[1] ?? 0))
+    if (!gone.length) expect(x.marks()).toEqual(marks(seq))
     if (gone.length === 1) {
       const d = oneAmount(moves)
+      const { item } = was.get(gone[0]!)!
+      if (d !== 0 || !plan.stopped) expect(x.marks()).toEqual(marks(seq).map(closed(itemEnd(item), d === 0 ? len(item) : -d)))
       if (d !== 0 && !plan.stopped) expect(d).toBe(-len(was.get(gone[0]!)!.item))
     }
   },
   rippleDeleteLinked(x) {
     planners.rippleDelete!({ ...x, ids: withLinked(x.seq, x.ids) })
   },
-  closeGap({ r, seq, was, go }) {
+  closeGap(x) {
+    const { r, seq, was, go } = x
     const t = r.pick(seq.tracks)
     const next = t.items.find((it, i) => it.start > (i ? itemEnd(t.items[i - 1]!) : 0))
     const plan = closeGap(seq, t.id, next ? next.start - 1 : r.int(0, 80))
-    oneAmount(ripple(was, go(plan), new Set()))
+    const now = go(plan)
+    const d = oneAmount(ripple(was, now, new Set()))
+    withItems(x, now, (at) => next !== undefined && at < next.start)
+    expect(x.marks()).toEqual(d === 0 ? marks(seq) : marks(seq).map(closed(next!.start, -d)))
   },
-  insertGap({ r, seq, was, go }) {
+  insertGap(x) {
+    const { r, seq, was, go } = x
     const [at, n] = [r.int(0, 80), r.int(1, 30)]
     const tracks = r.chance(0.3) ? r.some(seq.tracks, 0.5).map((t) => t.id) : undefined
     const now = go(insertGap(seq, at, n, tracks ? { tracks } : {}))
     for (const [i, p] of was) expect(now.get(i)!.item.start - p.item.start).toBe(!p.track.locked && p.item.start >= at && (!tracks || tracks.includes(p.track.id)) ? n : 0)
+    expect(x.marks()).toEqual(marks(seq).map((m) => (!tracks && m >= at ? m + n : m)))
   },
   pasteItems({ r, seq, was, ids, go }) {
     const from = r.chance(0.2) ? randomSequence(r) : seq
@@ -354,6 +394,9 @@ const planners: Record<string, (x: Run) => void> = {
   },
 }
 
+/** What moves markers; the others leave them where they are. */
+const RIPPLES = new Set(['trimItems', 'rippleDelete', 'rippleDeleteLinked', 'closeGap', 'insertGap'])
+
 /** A sequence to ask `drift` about, from where things are. */
 const seqOf = (now: Map<string, Place>): Sequence => sequence(...new Set([...now.values()].map((p) => p.track)))
 
@@ -387,8 +430,10 @@ describe('random plans', () => {
         const ids = r.chance(0.35) && all.length ? [r.pick(all)] : r.some(all, r.pick([0.1, 0.3, 0.8]))
         const open = new Set([...was].filter(([, p]) => !p.track.locked).map(([i]) => i))
         let ops: Op[] = []
+        let to: number[] = []
         try {
-          run({ r, seq, was, ids, open, go: (plan, gone = []) => ((ops = plan.ops), check(seq, plan, gone)) })
+          run({ r, seq, was, ids, open, go: (plan, gone = []) => ((ops = plan.ops), check(seq, plan, gone, (after) => (to = marks(after)))), marks: () => to })
+          if (!RIPPLES.has(name)) expect(to).toEqual(marks(seq))
         } catch (e) {
           ;(e as Error).message = `seed ${s}: ${(e as Error).message}\nids ${JSON.stringify(ids)}\nops ${JSON.stringify(ops)}`
           throw e

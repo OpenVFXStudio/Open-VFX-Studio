@@ -40,6 +40,8 @@ type Cell = {
   named: boolean
 }
 type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; cells: Cell[] }
+/** A marker of the sequence: its frame, and where a ripple is taking it. */
+type Mark = { id: string; at: number; to: number }
 
 /** The first cell of the row that starts at or after `frame`. */
 function firstFrom(row: Row, frame: number): number {
@@ -66,6 +68,7 @@ class Board {
   readonly rows: Row[]
   readonly cells = new Map<string, Cell>()
   readonly ops: Op[] = []
+  private readonly marks: Mark[]
   private stopped: Stop | undefined
 
   constructor(
@@ -78,6 +81,7 @@ class Board {
       for (const c of row.cells) this.cells.set(c.item.id, c)
       return row
     })
+    this.marks = seq.markers.map(({ id, at }) => ({ id, at, to: at }))
   }
 
   /** The first reason stays. */
@@ -210,17 +214,21 @@ class Board {
     const targets = new Map<Cell, { row: Row; to: number }>()
     for (const row of this.rows) for (const c of row.cells) if (c.to !== c.start) targets.set(c, { row, to: c.to })
     this.place(targets)
+    for (const m of this.marks) if (m.to !== m.at) this.ops.push({ op: 'setMarker', sequence: this.seq.id, marker: m.id, patch: { at: m.to } })
   }
 
-  /** Takes everything that starts at or after `from` on the unlocked rows along by `by` frames. */
-  shift(from: number, by: number, rows: readonly Row[] = this.rows) {
-    for (const row of rows) if (!row.locked) for (let i = firstFrom(row, from); i < row.cells.length; i++) row.cells[i]!.to += by
+  /** Takes everything that starts at or after `from` on the unlocked rows along by `by` frames, and the markers from there
+   *  on unless only some rows are named. */
+  shift(from: number, by: number, rows?: readonly Row[]) {
+    for (const row of rows ?? this.rows) if (!row.locked) for (let i = firstFrom(row, from); i < row.cells.length; i++) row.cells[i]!.to += by
+    if (!rows) for (const m of this.marks) if (m.at >= from) m.to += by
   }
 
   /** Closes one gap. `ends` are the frames it may end at (one, unless what leaves the gap ends on different frames), `want`
    *  how much there is to close before each. Everything from the end on moves left by one amount, at most as far as every
    *  unlocked row has room; of several ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted
-   *  pair then moves together). */
+   *  pair then moves together). Markers in the frames that go (those right before the end) go to where they began. Close
+   *  the last gap first. */
   close(ends: readonly number[], want: (end: number) => number) {
     let best: { end: number; by: number; want: number; row?: Row } | undefined
     for (const end of new Set([...ends].sort((a, b) => a - b))) {
@@ -243,7 +251,10 @@ class Board {
     }
     if (!best) return
     if (best.by < best.want) this.stop('collision', best.row)
-    if (best.by > 0) this.shift(best.end, -best.by)
+    if (best.by <= 0) return
+    const { end, by } = best
+    for (const m of this.marks) if (m.at < end) m.to = Math.min(m.to, end - by)
+    this.shift(end, -by)
   }
 }
 
@@ -613,7 +624,7 @@ function gapsOf(cells: readonly Cell[], edge: 'start' | 'end'): { at: number; ce
  * With `ripple` everything after follows on every unlocked track: an end moved in pulls it up, one moved out pushes it on;
  * a start keeps the clip where it began and changes what it shows first. Items trimmed at the same time (a pair, also one
  * that has drifted) make one gap. An item spanning the gap stays; when the rest would run into it, that closes up as far as
- * it can (`collision`).
+ * it can (`collision`). Markers follow as in `rippleDelete`.
  */
 export function trimItems(seq: Sequence, ids: readonly string[], edge: 'start' | 'end', delta: number, o: { ripple: boolean } & Source): Plan {
   const b = new Board(seq)
@@ -741,7 +752,8 @@ export function slipItems(seq: Sequence, ids: readonly string[], delta: number, 
  * track by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a gap
  * stays, and when the rest would run into it, that closes up as far as it can (`collision`). Items that end on different
  * frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is taken, the
- * earliest on a tie.
+ * earliest on a tie. Markers from the gap's end on move by the same amount, whatever is locked; one in the closed part goes
+ * to its start.
  */
 export function rippleDelete(seq: Sequence, ids: readonly string[]): Plan {
   const b = new Board(seq)
@@ -761,7 +773,7 @@ export function rippleDelete(seq: Sequence, ids: readonly string[]): Plan {
   return b.plan()
 }
 
-/** Closes the empty place at frame `at` of a track, as a ripple over every unlocked track. No ops when an item is there or
+/** Closes the empty place at frame `at` of a track, as a ripple over every unlocked track, markers too. No ops when an item is there or
  *  none follows. */
 export function closeGap(seq: Sequence, track: string, at: number): Plan {
   const b = new Board(seq)
@@ -781,14 +793,14 @@ export function closeGap(seq: Sequence, track: string, at: number): Plan {
   return b.plan()
 }
 
-/** Opens `length` empty frames at `at`: everything that starts there or later moves right on every unlocked track, or on
- *  `tracks` only. An item spanning `at` stays whole where it is. */
+/** Opens `length` empty frames at `at`: everything that starts there or later moves right on every unlocked track, and the
+ *  markers with it; or on `tracks` only, and the markers stay. An item spanning `at` stays whole where it is. */
 export function insertGap(seq: Sequence, at: number, length: number, o: { tracks?: readonly string[] } = {}): Plan {
   const b = new Board(seq)
   const n = whole(length)
   if (n <= 0) return b.plan()
-  const rows = o.tracks ? b.rows.filter((r) => o.tracks!.includes(r.id)) : b.rows
-  if (o.tracks) for (const r of rows) if (r.locked) b.stop('locked', r)
+  const rows = o.tracks && b.rows.filter((r) => o.tracks!.includes(r.id))
+  for (const r of rows ?? []) if (r.locked) b.stop('locked', r)
   b.shift(whole(at), n, rows)
   b.settle()
   return b.plan()

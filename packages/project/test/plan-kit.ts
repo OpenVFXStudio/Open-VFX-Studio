@@ -47,6 +47,13 @@ export const scene = (id: string, start: number, end: number, from?: number): It
 export const track = (id: string, kind: Track['kind'], items: Item[] = [], over: Partial<Track> = {}): Track => ({ id, kind, name: id.toUpperCase(), muted: false, ...over, items })
 
 export const sequence = (...tracks: Track[]): Sequence => ({ id: 'q1', name: 'Main', tracks, markers: [], comments: [] })
+/** The sequence with a marker at each of these frames: m0, m1, ... */
+export const marked = (seq: Sequence, ...frames: number[]): Sequence => ({
+  ...seq,
+  markers: frames.map((at, i) => ({ id: `m${i}`, at, label: `from ${at}`, kind: i % 2 ? ('chapter' as const) : ('marker' as const) })),
+})
+/** Where the markers are. */
+export const marks = (seq: Sequence): number[] => seq.markers.map((m) => m.at)
 
 export const projectOf = (assets: Record<string, Asset> = ASSETS): Project => ({
   schema: 1, id: 'p1', name: 'Plans', fps: 30, width: 1920, height: 1080, sampleRate: 48000, mainSequence: 'q1', sequenceIds: ['q1'], assets, settings: { loudnessLufs: -14 },

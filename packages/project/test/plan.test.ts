@@ -22,9 +22,10 @@ import {
   withSpeed,
   type ClipItem,
   type Item,
+  type Op,
   type Sequence,
 } from '../src/index.js'
-import { applied, cap, clip, find, hasSound, idMaker, scene, sequence, sourceFrames, track, view } from './plan-kit.js'
+import { applied, cap, clip, find, hasSound, idMaker, marked, marks, scene, sequence, sourceFrames, track, view } from './plan-kit.js'
 
 const sped = (c: Item, speed: Parameters<typeof withSpeed>[1]): Item => withSpeed(c as ClipItem, speed, null)
 const RAMP = { keys: [{ f: 0, v: 1 }, { f: 8, v: 3 }] }
@@ -354,5 +355,77 @@ describe('closeGap, insertGap', () => {
   })
   it('takes no gap of nothing', () => {
     for (const n of [0, -4, NaN]) expect(insertGap(seq, 0, n)).toEqual({ ops: [] })
+  })
+})
+
+describe('markers follow a ripple', () => {
+  const abc = track('V1', 'video', [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 30)])
+  const after = (seq: Sequence, frames: number[], plan: (s: Sequence) => { ops: Op[] }): number[] => {
+    const s = marked(seq, ...frames)
+    return marks(applied(s, plan(s)))
+  }
+  it('rippleDelete: from the end of the gap on they move with the items, inside it they go to its start', () => {
+    expect(after(sequence(abc), [0, 9, 10, 13, 19, 20, 25, 500], (s) => rippleDelete(s, ['b']))).toEqual([0, 9, 10, 10, 10, 10, 15, 490])
+  })
+  it('keep all but their frame', () => {
+    const s = marked(sequence(abc), 25, 26)
+    const p = rippleDelete(s, ['b'])
+    expect(applied(s, p).markers).toEqual(s.markers.map((m) => ({ ...m, at: m.at - 10 })))
+    expect(p.ops.filter((o) => o.op === 'setMarker')).toEqual([15, 16].map((at, i) => ({ op: 'setMarker', sequence: 'q1', marker: `m${i}`, patch: { at } })))
+  })
+  it('rippleDelete: several gaps', () => {
+    const seq = sequence(track('V1', 'video', [clip('a', 0, 10), clip('b', 10, 20), clip('c', 20, 25), clip('d', 25, 30), clip('e', 30, 40)]))
+    expect(after(seq, [5, 15, 22, 27, 30, 35], (s) => rippleDelete(s, ['b', 'd']))).toEqual([5, 10, 12, 15, 15, 20])
+  })
+  it('rippleDelete: they move as far as the items do when something is in the way', () => {
+    const seq = sequence(abc, track('V2', 'video', [clip('t', 8, 16), clip('u', 20, 25)]))
+    expect(after(seq, [12, 16, 18, 20, 25], (s) => rippleDelete(s, ['b']))).toEqual([12, 16, 16, 16, 21])
+  })
+  it('rippleDelete: not at all when nothing can close', () => {
+    const seq = sequence(abc, track('C1', 'caption', [cap('x', 12, 20), cap('y', 20, 24)]))
+    expect(after(seq, [12, 20, 25], (s) => rippleDelete(s, ['b']))).toEqual([12, 20, 25])
+  })
+  it('move when no item does: after the last one, and past a locked track', () => {
+    expect(after(sequence(abc), [25, 30, 40], (s) => rippleDelete(s, ['c']))).toEqual([20, 20, 30])
+    const seq = sequence(abc, track('L', 'audio', [clip('k', 20, 30)], { locked: true }))
+    expect(after(seq, [30], (s) => rippleDelete(s, ['b', 'k']))).toEqual([20])
+  })
+  it('stay when only locked items were to go', () => {
+    const seq = sequence(track('L', 'audio', [clip('k', 20, 30)], { locked: true }))
+    expect(after(seq, [30], (s) => rippleDelete(s, ['k']))).toEqual([30])
+  })
+  it('closeGap', () => {
+    const seq = sequence(track('V1', 'video', [clip('a', 5, 10), clip('b', 20, 30)]), track('V2', 'video', [clip('t', 12, 16), clip('u', 22, 25)]))
+    expect(after(seq, [0, 3, 5, 40], (s) => closeGap(s, 'V1', 2))).toEqual([0, 0, 0, 35])
+    expect(after(seq, [9, 12, 15, 20, 40], (s) => closeGap(s, 'V1', 10))).toEqual([9, 12, 14, 14, 34])
+    expect(after(seq, [40], (s) => closeGap(s, 'V1', 30))).toEqual([40])
+  })
+  it('insertGap: over all tracks, not on named ones', () => {
+    const seq = sequence(abc)
+    expect(after(seq, [9, 10, 40], (s) => insertGap(s, 10, 7))).toEqual([9, 17, 47])
+    expect(after(seq, [9, 10, 40], (s) => insertGap(s, 10, 7, { tracks: ['V1'] }))).toEqual([9, 10, 40])
+    expect(after(seq, [40], (s) => insertGap(s, 35, 7))).toEqual([47])
+  })
+  it('trimItems with ripple', () => {
+    const trim = (edge: 'start' | 'end', delta: number, frames: number[], seq = sequence(abc), ids = ['b']) => after(seq, frames, (s) => trimItems(s, ids, edge, delta, { ripple: true, ...src }))
+    expect(trim('end', -4, [10, 15, 16, 18, 20, 25])).toEqual([10, 15, 16, 16, 16, 21])
+    expect(trim('end', 4, [10, 19, 20, 25])).toEqual([10, 19, 24, 29])
+    // A start moved in takes the first frames away, one moved out puts frames before them.
+    expect(trim('start', 4, [9, 10, 12, 14, 18, 25])).toEqual([9, 10, 10, 10, 14, 21])
+    expect(trim('start', -4, [9, 10, 18, 25])).toEqual([9, 14, 22, 29])
+    const tight = sequence(abc, track('C1', 'caption', [cap('x', 12, 18), cap('y', 21, 24)]))
+    expect(trim('end', -5, [16, 18, 20, 25], tight)).toEqual([16, 17, 17, 22])
+    // Two gaps that lie over each other: the second closes, which leaves the first no room.
+    const over = sequence(track('V1', 'video', [clip('p', 0, 30)]), track('V2', 'video', [clip('z', 0, 1), clip('q', 1, 20)]))
+    expect(trim('start', 10, [0, 5, 15, 30], over, ['p', 'q'])).toEqual([0, 1, 5, 20])
+  })
+  it('stay for all that is no ripple', () => {
+    const at = [0, 12, 25, 50]
+    const seq = sequence(abc)
+    expect(after(seq, at, (s) => trimItems(s, ['b'], 'end', -4, { ripple: false, ...src }))).toEqual(at)
+    expect(after(seq, at, (s) => moveItems(s, ['a', 'b', 'c'], { delta: 5, trackDelta: 0 }))).toEqual(at)
+    expect(after(seq, at, (s) => reorderItem(s, 'a', 30))).toEqual(at)
+    expect(after(seq, at, (s) => pasteItems(s, copyItems(s, ['b']), 12))).toEqual(at)
+    expect(after(seq, at, (s) => duplicateItems(s, ['b']))).toEqual(at)
   })
 })
