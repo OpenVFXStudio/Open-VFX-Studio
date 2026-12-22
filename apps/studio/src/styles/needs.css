@@ -20,7 +20,7 @@
   gap: 6px;
 }
 /* Up to four buttons in one row, none of them broken; on a narrow window they wrap whole. */
-.dialog.needs-card {
+.dialog.confirm.needs-card {
   width: min(500px, calc(100vw - 32px));
 }
 .needs-card .confirm-actions {
