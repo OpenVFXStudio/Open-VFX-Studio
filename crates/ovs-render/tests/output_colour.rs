@@ -317,6 +317,10 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
     .await
     .unwrap();
 
+    // What 8 bits of 4:2:0 cost: 2. Windows' own encoder gives a flat colour back one level of chroma nearer to grey, at
+    // any bit rate (libopenh264 does not): one more.
+    let mf = ovs_media::detect_encoders().await.unwrap().h264 == "h264_mf";
+    let most = if mf { 3 } else { 2 };
     let stored = stored(&out);
     assert_eq!(stored.len(), what.len() * LEN as usize);
     let mut wrong = vec![];
@@ -328,8 +332,8 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
                 .map(|c| (rgb[c] - i32::from(COLOUR[c])).abs())
                 .max()
                 .unwrap();
-            // What 8 bits of 4:2:0 cost. More is arithmetic: a clip, a still and a scene would not match.
-            if off > 2 {
+            // More is arithmetic: a clip, a still and a scene would not match.
+            if off > most {
                 wrong.push(format!("{w} (frame {n}): shown {rgb:?}, stored {yuv:?}"));
             }
         }
