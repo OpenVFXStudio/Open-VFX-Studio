@@ -3073,7 +3073,12 @@ impl ToolSession {
                             }
                             None => json!(v),
                         };
-                        ops.push(json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": volume } }));
+                        let mut op = json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": volume } });
+                        // Measuring takes a while: a volume the user set meanwhile is not written over.
+                        if it["version"].is_number() {
+                            op["expect"] = it["version"].clone();
+                        }
+                        ops.push(op);
                     }
                     levelled.push(json!({ "item": it["item"], "fromLufs": lufs, "volumeDb": v }));
                 }

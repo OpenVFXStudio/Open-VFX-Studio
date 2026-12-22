@@ -1015,6 +1015,8 @@ async fn measures_the_loudness_of_clips_by_item_or_by_track() {
     assert!((diff - 22.0).abs() < 0.6, "{j}");
     assert!((ll["truePeak"].as_f64().unwrap() - -8.0).abs() < 0.6, "{j}");
     assert_eq!(lq["volumeDb"], 0.0, "{j}");
+    // The clip it measured: `level_audio` changes no later one.
+    assert_eq!(lq["version"], 1, "{j}");
     assert_eq!(j["skipped"][0]["item"], "nope", "{j}");
     // A whole track: both clips; the video track (nothing on it) gives none.
     let t = core
