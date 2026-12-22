@@ -25,6 +25,8 @@ Decisions 1 and 2). A pipeline is Python code with one function, `def pipeline(k
     A name is a file name only: path separators, drive letters and other characters a Windows file name cannot hold
     become "_", so whatever the name, the file lands in the run's `out` folder (a name taken already gets "-2", ...).
 
+    kit.open_audio(path) -> (samples, rate)          any sound file (or a video's sound) through OVS's ffmpeg: float32
+                                                      (n, channels), as save_audio takes them; also result.audio(i=0)
     kit.open(path), kit.fit, kit.canny, kit.softedge, kit.normal_from_depth   runners/controlmap.py's functions
     kit.report                                       progress(f), message(text), check() (raises once cancelled)
     kit.out                                          the run's output folder
@@ -104,6 +106,14 @@ class Result:
         except IndexError:
             raise RuntimeError(f"the result has {len(self.files)} file(s), no file {i}") from None
         return controlmap.open_picture(path)
+
+    def audio(self, i: int = 0) -> Any:
+        """The i-th file's sound: (samples, rate), as kit.open_audio gives them."""
+        try:
+            path = self.files[i]
+        except IndexError:
+            raise RuntimeError(f"the result has {len(self.files)} file(s), no file {i}") from None
+        return _sound(path)
 
     def __repr__(self) -> str:
         return f"Result(kind={self.kind!r}, files={[str(f) for f in self.files]!r})"
@@ -255,6 +265,10 @@ class Kit:
         if isinstance(path, Result):
             path = path.files[0]
         return controlmap.open_picture(path)
+
+    @staticmethod
+    def open_audio(path: Any) -> Any:
+        return path.audio() if isinstance(path, Result) else _sound(path)
 
     fit = staticmethod(controlmap.fit)
     canny = staticmethod(controlmap.canny)
@@ -489,6 +503,14 @@ def _image(img: Any) -> Any:
     if a.ndim not in (2, 3) or (a.ndim == 3 and a.shape[2] not in (3, 4)):
         raise RuntimeError(f"a picture is H×W, H×W×3 or H×W×4, not the shape {a.shape}")
     return Image.fromarray(a)
+
+
+def _sound(path: Any) -> Any:
+    from ovs_engine.util import read_audio
+
+    if not Path(path).is_file():
+        raise RuntimeError(f"no sound file at {str(path)!r}")
+    return read_audio(str(path))
 
 
 def _pcm16(samples: Any) -> tuple[bytes, int]:

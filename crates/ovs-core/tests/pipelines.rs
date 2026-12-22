@@ -154,6 +154,29 @@ async fn too_long_code() {
 }
 
 #[tokio::test]
+async fn an_import_that_is_not_there_is_refused_before_the_job_waits() {
+    let b = bench().await;
+    let code = format!("{CODE}\n#lacks: soundfile\n");
+    let r = b
+        .run(json!({"code": code, "models": ["fam-test"], "actor": agent()}))
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    let e = error(&r);
+    assert_eq!(e["code"], "PipelineImports");
+    assert_eq!(e["missing"], json!(["soundfile"]));
+    let said = e["message"].as_str().unwrap();
+    let line = code.lines().count();
+    assert!(
+        said.starts_with(&format!("pipeline.py line {line}: soundfile is not in")),
+        "{said}"
+    );
+    assert!(said.contains("kit.open_audio(path)"), "{said}");
+    let jobs = b.core.handle().service().jobs().list();
+    assert!(jobs.is_empty(), "no job was queued");
+    assert_eq!(b.got("imports")[0]["code"], code);
+}
+
+#[tokio::test]
 async fn undeclared_or_missing_model() {
     let b = bench().await;
     let r = b
