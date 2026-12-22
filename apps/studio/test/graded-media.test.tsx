@@ -156,6 +156,19 @@ describe('GradedMedia', () => {
     expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(14)
   })
 
+  it('a chroma key alone draws the picture, once coming on and again for another key', () => {
+    const key = { color: '#1ec832', range: 0.4, edge: 0.2, spill: 0.5 }
+    const media = <video src="/x.mp4" />
+    const uploads = () => calls.filter(([k]) => k === 'texImage2D').length
+    const { rerender } = render(<GradedMedia values={NEUTRAL} enabled={false} chroma={key}>{media}</GradedMedia>)
+    const first = uploads()
+    expect(first).toBeGreaterThan(0)
+    rerender(<GradedMedia values={NEUTRAL} enabled={false} chroma={{ ...key }}>{media}</GradedMedia>)
+    expect(uploads()).toBe(first)
+    rerender(<GradedMedia values={NEUTRAL} enabled={false} chroma={{ ...key, range: 0.6 }}>{media}</GradedMedia>)
+    expect(uploads()).toBeGreaterThan(first)
+  })
+
   it('a fifth flash shows while the first four rest', () => {
     const rest = { color: '#ffffff', amount: 0 }
     render(<GradedMedia values={{ ...NEUTRAL, washes: [rest, rest, rest, rest, { color: '#ff0000', amount: 0.5 }] }}><video src="/x.mp4" /></GradedMedia>)

@@ -184,7 +184,11 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
           <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
         </section>
       )}
+<<<<<<< HEAD
       {speed && item.type === 'clip' && on('speed') && (
+=======
+      {speed && item.type === 'clip' && (
+>>>>>>> pro-motion
         <Section title={m.properties.speedSection} {...fold('speed')}>
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
         </Section>
@@ -198,7 +202,21 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
           {cRow('vibrance', GRADE)}
         </Section>
       )}
+<<<<<<< HEAD
       {picture && on('video') && (
+=======
+      {picture && item.type === 'clip' && (
+        <Section title={m.cut.key} {...fold('chroma')}>
+          <KeySection />
+        </Section>
+      )}
+      {(picture || adjusts) && (
+        <Section title={m.cut.shapes} {...fold('shapes')}>
+          <ShapesSection />
+        </Section>
+      )}
+      {picture && (
+>>>>>>> pro-motion
         <>
           <Section title={m.properties.crop} {...fold('crop')}>
             {tRow('cropLeft', CROP)}
