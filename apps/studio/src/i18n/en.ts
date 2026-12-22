@@ -2022,7 +2022,7 @@ export const en = {
     openFor: (min: number) => ` · open for ${min} min`,
     stop: 'Stop',
     stopped: 'Stopped · agents wait for you',
-    resume: 'Resume',
+    resume: 'Allow again',
   },
 
   jobs: {
@@ -2393,7 +2393,7 @@ export const en = {
     dontAllow: 'Don’t allow',
     startsIn: 'Recording starts in',
     pause: 'Pause',
-    resume: 'Resume',
+    resume: 'Allow again',
     stop: 'Stop',
     paused: 'Paused',
     startedBy: (name: string) => `Started by ${name}`,
