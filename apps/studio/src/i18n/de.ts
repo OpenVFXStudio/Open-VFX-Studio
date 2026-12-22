@@ -156,7 +156,7 @@ export const de: Messages = {
     byRetry: {
       diskFull: 'Der Datenträger ist voll. Geben Sie Speicherplatz frei.',
       gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden.',
-      noAccess: 'Windows hat OVS den Zugriff auf eine Datei oder einen Ordner verweigert. Vielleicht ist sie in einer anderen App geöffnet: Schließen Sie sie dort.',
+      noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort.',
     },
     general: 'In OVS ist etwas schiefgelaufen. Versuchen Sie es erneut.',
     invalid: 'So kann OVS das nicht ausführen. Es hat sich nichts geändert.',
@@ -174,7 +174,7 @@ export const de: Messages = {
     needsModel: (model, gb) => `Dies braucht ein Modell, das noch nicht installiert ist: ${model} (${gb} GB Download).`,
     diskFull: 'Der Datenträger ist voll. Geben Sie Speicherplatz frei und versuchen Sie es dann erneut.',
     gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden, und versuchen Sie es dann erneut.',
-    noAccess: 'Windows hat OVS den Zugriff auf eine Datei oder einen Ordner verweigert. Vielleicht ist sie in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',
+    noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',
     code: {
       StaleVersion: 'Dies wurde inzwischen geändert. Jetzt sehen Sie den neuesten Stand: Versuchen Sie es erneut.',
       Overlap: 'An dieser Stelle liegt schon etwas. Wählen Sie eine freie.',

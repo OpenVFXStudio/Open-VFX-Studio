@@ -10,7 +10,7 @@ export const agent: Agent = {
   record: {
     title: 'Aufnehmen',
     screen: 'Bildschirm oder Fenster',
-    none: 'Keine',
+    none: 'Ohne',
     computerSoundHint: 'Alles, was Sie auf diesem Computer hören.',
     onTimeline: 'In die Timeline legen',
     onTimelineHint: 'Nach dem letzten Clip, auf neuen Spuren.',
@@ -522,7 +522,7 @@ export const agent: Agent = {
         : 'OVS darf das Mikrofon nicht verwenden. Erlauben Sie es in den Windows-Einstellungen unter Datenschutz und Sicherheit › Mikrofon.',
     noDevice: (device) => (device === 'camera' ? 'Die Kamera ist nicht angeschlossen.' : 'Das Mikrofon ist nicht angeschlossen.'),
     deviceBusy: (device) =>
-      device === 'camera' ? 'Eine andere App verwendet die Kamera. Schließen Sie sie dort und versuchen Sie es erneut.' : 'Eine andere App verwendet das Mikrofon. Schließen Sie es dort und versuchen Sie es erneut.',
+      device === 'camera' ? 'Eine andere App verwendet die Kamera. Schließen Sie diese App und versuchen Sie es erneut.' : 'Eine andere App verwendet das Mikrofon. Schließen Sie diese App und versuchen Sie es erneut.',
     noSystemSound: 'Der Ton des Computers konnte nicht aufgenommen werden.',
     noCodec: 'Dieser Computer kann kein Video in einem Format aufnehmen, das OVS verwendet.',
     coreRestarted: 'OVS wurde neu gestartet. Das bisher Aufgenommene bleibt erhalten.',

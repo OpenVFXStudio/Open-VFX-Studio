@@ -33,7 +33,7 @@ export const wordsDe: typeof wordsEn = {
   split: 'Am Textcursor teilen',
   join: 'Mit der nächsten Zeile verbinden',
   remove: 'Löschen…',
-  removeOnly: (lines) => (lines === 1 ? 'Nur den Untertitel löschen' : `Nur ${f.num(lines)} Untertitel löschen`),
+  removeOnly: (lines) => (lines === 1 ? 'Nur den Untertitel löschen' : `Nur die ${f.num(lines)} Untertitel löschen`),
   cutOut: 'Aus dem Video herausschneiden…',
   cut: {
     title: 'Aus dem Video herausschneiden',
@@ -127,7 +127,7 @@ export const cutsDe: typeof cutsEn = {
   seconds: 's',
   place: 'Lage',
   align: { end: 'Vor dem Schnitt', center: 'Auf dem Schnitt', start: 'Nach dem Schnitt' },
-  sound: 'Ton mit überblenden',
+  sound: 'Ton auch überblenden',
   fadeIn: 'Einblenden',
   fadeOut: 'Ausblenden',
   fadeTag: (dir, time) => `${dir === 'in' ? 'Einblenden' : 'Ausblenden'} ${time}`,
@@ -190,7 +190,7 @@ export const alertsDe: typeof alertsEn = {
   notify: {
     section: 'Benachrichtigungen',
     on: 'Benachrichtigungen anzeigen',
-    onHint: 'Wenn etwas fertig wird, das 10 Sekunden oder länger gedauert hat, und Sie gerade in einem anderen Fenster sind.',
+    onHint: 'Wenn etwas fertig wird, das mindestens 10 Sekunden gedauert hat, und Sie in einem anderen Fenster sind.',
     which: 'Benachrichtigen über',
     kinds: { renders: 'Exporte', made: 'Mit KI Erstelltes', installs: 'Installationen', agent: 'Agent: fertig oder wartet auf eine Antwort' },
     sound: 'Ton',
