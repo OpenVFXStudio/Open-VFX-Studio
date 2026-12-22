@@ -195,6 +195,8 @@ pub(crate) fn options(start: i64, end: i64, only: Only) -> GraphOptions {
 async fn raw(dir: &Dir, state: &State, seq: &str, o: &GraphOptions, how: &[&str]) -> Vec<u8> {
     let layers = resolve_timeline(state, seq, o.range, "").unwrap();
     let g = build_graph(&layers, o).unwrap();
+    // The pictures of the drawn masks are there until ffmpeg is done.
+    let _masks = ovs_render::compose::shapes::write_all(&g.masks).unwrap();
     let tag = format!("{:08x}", fastrand::u32(..));
     let script = dir.0.join(format!("filter-{tag}.txt"));
     std::fs::write(&script, &g.filter).unwrap();
