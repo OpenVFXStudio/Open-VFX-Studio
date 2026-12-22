@@ -91,7 +91,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
               <label className="agent-option-head">
                 <input type="radio" name={`${id}-agent`} checked={settings.agent === a} onChange={() => pick(a)} />
                 <AgentLogo of={a} />
-                <span>{a === 'claude' ? 'Claude Code' : a === 'codex' ? 'Codex' : m.agentWindow.another}</span>
+                <span>{a === 'claude' ? 'Claude Code' : a === 'codex' ? 'Codex' : m.agentWindow.anotherAgent}</span>
                 {wrong(a) && <span className="agent-option-wrong">{wrong(a)}</span>}
               </label>
               {settings.agent === a && a === 'claude' && <PayWith settings={settings} change={change} />}

@@ -46,13 +46,13 @@ describe('conversations', () => {
     expect(calls.filter((c) => c.url === '/api/chat').length).toBe(before)
   })
 
-  it('New conversation while the agent works asks, and Stop and switch sends force', async () => {
+  it('New conversation while the agent works asks, and Switch sends force', async () => {
     working = true
     render(<ConfirmDialog />)
     const done = newConversation()
     const dlg = await screen.findByRole('dialog')
     expect(dlg.textContent).toContain('The agent is working. Stop it and switch conversations?')
-    fireEvent.click(screen.getByRole('button', { name: 'Stop and switch' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }))
     await done
     expect(posted('/api/chat/new').map((c) => c.body)).toEqual([{}, { force: true }])
     expect(screen.queryByRole('dialog')).toBeNull()

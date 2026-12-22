@@ -32,6 +32,10 @@ const methodLabel = (m: AuthMethod, msg: Messages) => {
   const k = METHOD_KEY[m.id]
   return k ? msg.chat.method[k] : m.name
 }
+const methodHint = (m: AuthMethod, msg: Messages) => {
+  const k = METHOD_KEY[m.id]
+  return k ? msg.chat.methodHint[k] : (m.description ?? undefined)
+}
 /** A step's title: OVS's own tools ("ovs: get_timeline", "mcp__ovs__add_track") in words; anything else as written. */
 export function toolTitle(title: string, m: Messages): string {
   const name = /^(?:ovs: |mcp__ovs__)([a-z_]+)$/.exec(title)?.[1]
@@ -151,7 +155,7 @@ function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<st
           ) : (
             <div className="actions">
               {p.options.map((o) => (
-                <button key={o.id} type="button" className={o.kind === 'allow_once' ? 'primary' : undefined} onClick={() => void answer(o.id)}>
+                <button key={o.id} type="button" className={o.kind === 'allow_once' ? 'primary' : undefined} title={o.kind.endsWith('_always') ? m.chat.always : undefined} onClick={() => void answer(o.id)}>
                   {said(o)}
                 </button>
               ))}
@@ -170,7 +174,11 @@ function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<st
 
 function SignIn({ settings }: { settings: AgentSettings | null }) {
   const status = useStudio((s) => s.chat.status)
-  const [keyOpen, setKeyOpen] = useState(false)
+  // On an API key the key is the one way in: its field is there at once, and there is nothing to sign in to.
+  const ways = status.authMethods.filter((w) => w.kind.type !== 'apiKey')
+  const byKey = ways.length === 0 && status.authMethods.length > 0
+  const [keyWanted, setKeyOpen] = useState(false)
+  const keyOpen = keyWanted || byKey
   const [key, setKey] = useState('')
   const [waiting, setWaiting] = useState(false)
   const m = useT()
@@ -196,22 +204,22 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
       toastError(e)
     }
   }
-  const [first, ...rest] = status.authMethods
+  const [first, ...rest] = ways
   return (
     <section data-testid="chat-sign-in" className="sign-in" aria-labelledby="sign-in-title">
       <h2 id="sign-in-title">{m.chat.signInTitle(agent)}</h2>
-      <p>{provider === 'openai' ? m.chat.signInCodex : m.chat.signInClaude}</p>
+      {!byKey && <p>{provider === 'openai' ? m.chat.signInCodex : m.chat.signInClaude}</p>}
       {waiting && <p className="sign-in-wait">{m.chat.finishInBrowser}</p>}
       {status.error && <p className="error-text">{status.error}</p>}
       {first && (
-        <button type="button" className="primary wide" onClick={() => void signIn(first)} title={first.description ?? undefined}>
+        <button type="button" className="primary wide" onClick={() => void signIn(first)} title={methodHint(first, m)}>
           {methodLabel(first, m)}
         </button>
       )}
       {rest.length > 0 && (
         <div className="actions">
           {rest.map((am) => (
-            <button key={am.id} type="button" onClick={() => void signIn(am)} title={am.description ?? undefined}>
+            <button key={am.id} type="button" onClick={() => void signIn(am)} title={methodHint(am, m)}>
               {methodLabel(am, m)}
             </button>
           ))}
@@ -237,7 +245,7 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
           <button type="submit" disabled={!key.trim()}>
             {m.chat.save}
           </button>
-          <p className="hint">{provider === 'anthropic' ? `${m.chat.keySwitchesBilling} ${m.chat.keyKept}` : m.chat.keyKept}</p>
+          <p className="hint">{provider === 'anthropic' && !byKey ? `${m.chat.keySwitchesBilling} ${m.chat.keyKept}` : m.chat.keyKept}</p>
         </form>
       )}
     </section>

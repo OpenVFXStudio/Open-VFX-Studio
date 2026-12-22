@@ -1228,7 +1228,7 @@ async fn while_the_agent_in_ovs_works_outside_edits_are_refused_with_what_to_do(
     let r = s.tool("begin_run", json!({ "description": "trim" })).await;
     assert!(r.is_error);
     assert!(
-        r.text.contains("Stop it and let this one edit"),
+        r.text.contains("\"Hand over\""),
         "{}",
         r.text
     );

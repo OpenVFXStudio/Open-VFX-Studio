@@ -144,7 +144,7 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     fireEvent.click(line())
     const group = screen.getByRole('group', { name: en.agentWindow.choice })
     expect(within(group).getByRole('radio', { name: 'Claude Code' })).toBeTruthy()
-    expect(within(group).getByRole('radio', { name: 'Another agent…' })).toBeTruthy()
+    expect(within(group).getByRole('radio', { name: 'Another agent' })).toBeTruthy()
     expect(within(group).getByRole('radio', { name: 'Codex' })).toBeTruthy()
     fireEvent.click(within(group).getByRole('radio', { name: 'API key' }))
     await waitFor(() => expect(puts()).toEqual([{ claudeAuth: 'apiKey' }]))
@@ -168,7 +168,7 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(screen.getByTestId('chat-state').textContent).toBe(chip)
     const card = screen.getByRole('region', { name: title })
     expect(screen.queryByTestId('chat-error')).toBeNull()
-    fireEvent.click(within(card).getByRole('button', { name: 'Open the install page' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Install' }))
     expect(open).toHaveBeenCalledWith('https://example.test/install', '_blank', 'noopener,noreferrer')
   })
 
@@ -189,7 +189,7 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     ]
     useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [{ id: 'p', role: 'permission', text: '', tool: null, at: '', permission: { requestId: 'r', title: 'dir', options, outcome: null } }] } })
     render(<ChatPanel />)
-    expect(within(screen.getByTestId('chat-permission')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Allow in this conversation', 'Allow', "Don't allow", 'Something new'])
+    expect(within(screen.getByTestId('chat-permission')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Always allow', 'Allow', 'Deny', 'Something new'])
   })
 
   it('a saved Codex shows as the one chosen', async () => {
@@ -223,7 +223,7 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     render(<ChatPanel />)
     await screen.findByTestId('chat-billing')
     fireEvent.click(line())
-    fireEvent.click(screen.getByRole('radio', { name: 'Another agent…' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Another agent' }))
     await waitFor(() => expect(useStudio.getState().confirm?.ok).toBe(en.agentWindow.stopAndChange))
     expect(puts()).toEqual([])
     await act(async () => useStudio.getState().confirm!.resolve(false))
@@ -364,9 +364,9 @@ describe('who edits', () => {
     rerender(<ChatPanel />)
     const q = screen.getByTestId('edit-question')
     expect(q.textContent).toContain('Claude Code')
-    fireEvent.click(within(q).getByRole('button', { name: 'Finish here first' }))
+    fireEvent.click(within(q).getByRole('button', { name: 'Keep here' }))
     await waitFor(() => expect(calls.filter((c) => c.url === '/api/control').at(-1)?.body).toEqual({ owner: 'inApp' }))
-    fireEvent.click(within(q).getByRole('button', { name: 'Stop it and let this one edit' }))
+    fireEvent.click(within(q).getByRole('button', { name: 'Hand over' }))
     await waitFor(() => expect(calls.filter((c) => c.url === '/api/control').at(-1)?.body).toEqual({ owner: 'external' }))
     // The question never moves the user to another tab.
     expect(puts()).toEqual([])

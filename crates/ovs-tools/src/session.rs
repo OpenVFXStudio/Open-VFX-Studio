@@ -18,7 +18,7 @@ use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, ne
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
-pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Let agents edit again' in OVS.";
+pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Resume' in OVS.";
 
 pub const STALE_TEXT: &str =
     "The user changed or is holding this item; call get_timeline and try again.";

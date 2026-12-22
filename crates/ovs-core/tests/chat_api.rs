@@ -475,7 +475,7 @@ async fn while_the_agent_in_ovs_works_an_outside_agent_must_ask() {
         r.json()["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("Stop it and let this one edit")
+            .contains("\"Hand over\"")
     );
     let c = control(&e.core).await;
     assert_eq!(c["owner"], "inApp");

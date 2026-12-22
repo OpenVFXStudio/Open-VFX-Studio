@@ -18,7 +18,7 @@ export function EditQuestion() {
         <button type="button" className="primary" onClick={() => answer('inApp')}>
           {m.finishFirst}
         </button>
-        <button type="button" onClick={() => answer('external')}>
+        <button type="button" title={m.letItWhat} onClick={() => answer('external')}>
           {m.letIt}
         </button>
       </div>

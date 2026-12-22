@@ -278,7 +278,7 @@ pub const AGENT_DESK: &str = "agent-desk";
 
 /// What an agent in its own app is told while the agent in OVS works.
 pub const NOT_IN_CONTROL: &str = "The agent inside OVS is working on this project right now, so changes from here wait. \
-OVS asks the user in its agent window: \"Stop it and let this one edit\" lets you go on at once. Otherwise try again when \
+OVS asks the user in its agent window: \"Hand over\" lets you go on at once. Otherwise try again when \
 it has finished. Reading the project (timeline, frames, comments) still works.";
 
 /// During a turn, text streamed into an entry is written at most this often (new entries and the end of the turn are

@@ -11,8 +11,8 @@ export function AgentProblem({ problem, agent }: { problem: Problem; agent: stri
       <h2>{p.title(agent)}</h2>
       <p>{p.what}</p>
       {/* The desktop shell sends http(s) links to the system browser. */}
-      <button type="button" className="primary wide" onClick={() => window.open(problem.installUrl, '_blank', 'noopener,noreferrer')}>
-        {m.page}
+      <button type="button" className="primary wide" title={m.page} onClick={() => window.open(problem.installUrl, '_blank', 'noopener,noreferrer')}>
+        {problem.kind === 'tooOld' ? m.update : m.install}
       </button>
     </section>
   )

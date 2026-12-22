@@ -75,7 +75,7 @@ describe('ChatPanel', () => {
     expect(screen.getByTestId('chat-tool').textContent).toContain('Done')
     const perm = screen.getByTestId('chat-permission')
     expect(perm.textContent).toContain('rm -rf build')
-    fireEvent.click(within(perm).getByRole('button', { name: "Don't allow" }))
+    fireEvent.click(within(perm).getByRole('button', { name: 'Deny' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/chat/permission')?.body).toEqual({ requestId: 'p9', optionId: 'reject' }))
   })
 
@@ -118,10 +118,10 @@ describe('ChatPanel', () => {
     const card = screen.getByTestId('chat-sign-in')
     expect(card.textContent).toContain('Sign in to Claude Code')
     expect(card.textContent).toContain('Your plan covers it')
-    fireEvent.click(within(card).getByRole('button', { name: 'Sign in with Claude' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/chat/sign-in')?.body).toEqual({ methodId: 'claude-ai-login' }))
     await waitFor(() => expect(card.textContent).toContain('Finish signing in with your browser'))
-    expect(within(card).getByRole('button', { name: 'Use an Anthropic Console account' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Use Console' })).toBeTruthy()
   })
 
   it('an API key is saved to the keychain route for the agent and not left on screen', async () => {
@@ -129,7 +129,7 @@ describe('ChatPanel', () => {
     useStudio.setState({ chat: { status: status({ state: 'needsSignIn', authMethods: [] }), entries: [] } })
     render(<ChatPanel />)
     const card = screen.getByTestId('chat-sign-in')
-    fireEvent.click(within(card).getByRole('button', { name: 'Use an API key instead' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Use API key' }))
     expect(card.textContent).toContain("Your key is kept in your system's keychain.")
     const input = within(card).getByLabelText('API key') as HTMLInputElement
     expect(input.type).toBe('password')
@@ -137,6 +137,16 @@ describe('ChatPanel', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/agent-keys/anthropic')).toMatchObject({ method: 'PUT', body: { key: 'sk-ant-secret' } }))
     await waitFor(() => expect(document.body.innerHTML).not.toContain('sk-ant-secret'))
+  })
+
+  it('on an API key, the key field is the one way in', () => {
+    stub()
+    useStudio.setState({ chat: { status: status({ state: 'needsSignIn', authMethods: [{ id: 'api-key', name: 'API key', description: null, kind: { type: 'apiKey', provider: 'anthropic' } }] }), entries: [] } })
+    render(<ChatPanel />)
+    const card = screen.getByTestId('chat-sign-in')
+    expect(within(card).getByLabelText('API key')).toBeTruthy()
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save'])
+    expect(card.textContent).not.toContain('Your plan covers it')
   })
 
   it('an error shows the reason', () => {
@@ -151,7 +161,7 @@ describe('ChatPanel', () => {
     useStudio.setState({ chat: { status: status({ state: 'needsSignIn', authMethods: [] }), entries: [] } })
     render(<ChatPanel />)
     const card = screen.getByTestId('chat-sign-in')
-    fireEvent.click(within(card).getByRole('button', { name: 'Use an API key instead' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Use API key' }))
     expect(card.textContent).toContain('Saving a key switches Claude Code to pay-per-use API billing.')
   })
 })
