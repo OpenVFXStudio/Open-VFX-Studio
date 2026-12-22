@@ -1434,6 +1434,7 @@ export const en = {
       delete_item: 'Delete a clip',
       move_items: 'Move clips together',
       ripple_delete: 'Delete clips and close the gap',
+      cut_range: 'Cut time out of the video',
       close_gap: 'Close a gap',
       insert_gap: 'Make room on the timeline',
       duplicate_items: 'Duplicate clips',

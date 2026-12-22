@@ -90,6 +90,7 @@ const BUILT: Record<string, () => Op[]> = {
   'caption times': () => retime(two, line(), 10, 60).ops,
   'split a caption': () => splitLine(two, line(), 2, 'half')!.ops,
   'join captions': () => joinLine(two, line()).ops,
+  'cut from the video': () => P.cutRanges({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', two]]) }, 's', [{ start: 20, end: 60 }]).ops,
   'replace in captions': () => replaceIn(two, linesOf(two.tracks, null), { text: 'h', exact: false }, 'J').ops,
 }
 

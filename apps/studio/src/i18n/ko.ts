@@ -1350,6 +1350,7 @@ export const ko: Messages = {
       delete_item: '클립 삭제',
       move_items: '여러 클립 함께 이동',
       ripple_delete: '클립 지우고 당기기',
+      cut_range: '영상에서 시간 잘라내기',
       close_gap: '빈틈 메우기',
       insert_gap: '타임라인에 빈자리 만들기',
       duplicate_items: '클립 복제',

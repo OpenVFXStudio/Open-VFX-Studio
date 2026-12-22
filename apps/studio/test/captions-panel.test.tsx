@@ -10,6 +10,7 @@ import { refused } from './publicOps'
 
 const cap = (id: string, start: number, duration: number, text: string) => ({ id, type: 'caption' as const, start, version: 1, duration, text, style: 'default' })
 const track = (id: string, items: Track['items'], o: Partial<Track> = {}): Track => ({ id, kind: 'caption', name: id, muted: false, items, ...o })
+const ASSET = { id: 'a', path: 'a.mp4', kind: 'video', durationFrames: 900, srcFps: 30, width: 16, height: 9, hasAudio: true, vfr: false, proxy: null, meta: {} } as P.Asset
 const first = useStudio.getState()
 let edits: { name: string | undefined; ops: Op[] }[]
 
@@ -19,7 +20,7 @@ function open(...tracks: Track[]) {
   edits = []
   useStudio.setState({
     ...first,
-    project: { ...made.project, fps: 30 },
+    project: { ...made.project, fps: 30, assets: { a: ASSET } },
     sequences: new Map([[seq.id, seq]]),
     currentSequence: seq.id,
     playhead: 0,
@@ -157,6 +158,27 @@ describe('Captions panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Shift' }))
     expect(texts()).toEqual(['0-30 One', '75-105 Two', '105-135 Three'])
     expect(edits.map((e) => e.name)).toEqual(['Shift captions'])
+  })
+
+  it('cuts a line out of the picture and the sound after saying what goes; music can be left alone', () => {
+    const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+    const clip = (id: string, start: number, length: number) => ({ id, type: 'clip' as const, start, version: 1, asset: 'a', in: 0, out: length, volumeDb: 0, transform: T })
+    open(track('V', [clip('v', 0, 90)], { kind: 'video', name: 'Picture' }), track('M', [clip('m', 0, 90)], { kind: 'audio', name: 'Music' }), track('K', [cap('a', 0, 30, 'One'), cap('b', 30, 30, 'Two'), cap('c', 60, 30, 'Three')]))
+    fireEvent.contextMenu(rows()[1]!)
+    fireEvent.click(screen.getByRole('menuitem', { name: /Cut it from the video/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Cut from the video' })
+    expect(dialog.textContent).toContain('Two')
+    expect(edits).toEqual([])
+    const box = (name: RegExp) => within(dialog).getByRole<HTMLInputElement>('checkbox', { name })
+    expect([box(/Picture/).checked, box(/Music/).checked, box(/Captions/).checked]).toEqual([true, true, true])
+    fireEvent.click(box(/Music/))
+    expect(within(dialog).getByText('Stays as it is')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cut' }))
+    const s = useStudio.getState()
+    const items = s.sequences.get(s.currentSequence!)!.tracks.map((t) => t.items.map((i) => `${i.start}-${P.itemEnd(i)}`).join(' '))
+    expect(items).toEqual(['0-30 30-60', '0-90', '0-30 30-60'])
+    expect(edits.map((e) => e.name)).toEqual(['Cut from the video'])
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('a locked track takes no edits, and an undo shows its words in the line being edited', () => {

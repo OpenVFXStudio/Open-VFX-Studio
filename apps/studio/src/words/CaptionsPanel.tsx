@@ -13,6 +13,7 @@ import { trackCalled } from '../timeline/rows'
 import { newTrackName, newTrackOps } from '../timeline/trackEdits'
 import { ContextMenu, menuAtAnchor, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { CutDialog } from './CutDialog'
 import { addLinePlan } from './addLine'
 import { edit, lineNow, sequenceNow } from './edit'
 import { Icon } from './Icon'
@@ -36,6 +37,8 @@ export function CaptionsPanel() {
   const [replacing, setReplacing] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [shifting, setShifting] = useState(false)
+  /** The lines "Cut it from the video" was picked for: its dialog is open. */
+  const [cutting, setCutting] = useState<readonly Line[] | null>(null)
   const [menu, setMenu] = useState<{ at: MenuAt; items: MenuItem[]; label: string } | null>(null)
 
   const tracks = seq?.tracks
@@ -85,7 +88,15 @@ export function CaptionsPanel() {
   const removeOnly = (ids: readonly string[]) => {
     if (edit((s) => deletePlan(s, ids))) setEditing(null)
   }
-  const removeItems = (ids: readonly string[]): MenuItem[] => [{ id: 'only', label: w.removeOnly(ids.length), danger: true, shortcut: 'Del', disabled: held, run: () => removeOnly(ids) }]
+  const removeItems = (ids: readonly string[]): MenuItem[] => [
+    { id: 'only', label: w.removeOnly(ids.length), danger: true, shortcut: 'Del', disabled: held, run: () => removeOnly(ids) },
+    { id: 'cut', label: w.cutOut, disabled: held, run: () => startCut(ids) },
+  ]
+  const startCut = (ids: readonly string[]) => {
+    setEditing(null)
+    const s = sequenceNow()
+    if (s) setCutting(linesOf(s.tracks, null).filter((l) => ids.includes(l.id)))
+  }
   const lineMenu = (at: MenuAt, line: Line) => {
     const ids = chosen.has(line.id) ? chosenLines.map((l) => l.id) : [line.id]
     setMenu({
@@ -176,6 +187,7 @@ export function CaptionsPanel() {
           }
         />
       )}
+      <Leave>{cutting && <CutDialog lines={cutting} onClose={() => setCutting(null)} />}</Leave>
       <Leave>{menu && <ContextMenu at={menu.at} label={menu.label} items={menu.items} onClose={() => setMenu(null)} />}</Leave>
     </div>
   )

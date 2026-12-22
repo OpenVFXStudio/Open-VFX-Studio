@@ -1,8 +1,11 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
 
+- **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …])`, with a caption line's times
+  from `get_timeline`. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
+  of the pass in one call, with the times as they are before it. The words of a caption that is only partly cut stay: change them with `apply_ops` (`setItem`, `patch: {text}`).
 - **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
   follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one

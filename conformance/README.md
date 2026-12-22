@@ -228,6 +228,10 @@ as they are, but for a track the edit is made on. A clip on a `ripple: false` tr
 or is its Subject-on-top copy or original (over any number of such steps; the one that starts nearest counts, on a tie the
 first in the file), goes by the same frames when that place is free once all have gone; else it stays: `drifted`.
 
+`cut-cases.json` (`scripts/gen-cut-cases.ts`, from `packages/project/src/cut-range.ts`; replayed by `packages/project/test/cut-range.test.ts` and
+`crates/ovs-project/tests/conformance_cut.rs`) holds `cutRanges`: `ranges` in frames and maybe `tracks` in, the state and
+`stopped` out. The second halves of what is cut in two are `i-1`, `i-2`…, the last range first, each by track.
+
 `detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. New ids come from one counter per call,
 `<prefix>-<n>` from 1, with the prefixes `i` (item), `l` (link) and `t` (track), made in this order: `detachAudio`, for each
 clip in the sequence's order, link, item, then the track when it needs one; `duplicateItems` all items in the sequence's

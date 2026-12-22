@@ -282,3 +282,63 @@
 .words-spring {
   flex: 1;
 }
+
+/* What goes when a line is cut from the video. */
+.dialog.words-cut {
+  width: min(460px, calc(100vw - 32px));
+}
+.words-cut h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-title);
+}
+.words-cut-lines {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.words-cut-lines li {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+}
+.words-cut-lines .more {
+  display: block;
+  padding-left: 62px;
+  color: var(--ink-3);
+}
+.words-cut .hint {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+.words-cut-tracks {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.words-cut-tracks legend {
+  padding: 0 0 4px;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.words-cut-tracks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  border-top: 1px solid var(--field-line);
+}
+.words-cut-tracks .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.words-cut-tracks .what {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.words-cut-tracks .off {
+  color: var(--ink-3);
+}
