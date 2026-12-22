@@ -1,0 +1,55 @@
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, insert_gap), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, how few tracks to use, captions on one track, markers."} -->
+# Cutting and tracks
+
+## Taking time out, making room
+
+- **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
+  `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every unlocked track,
+  with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
+  call: it closes each gap, and it is one undo.
+- **Make room:** `insert_gap(atSec, durationSec)` moves everything that starts there or later. An item running through that
+  moment stays whole; split it there first if it should open too. With `tracks` only those move, and markers stay.
+- Not `delete_item` and then a `move_item` for every later clip: many edits, one of them forgotten, and the markers and
+  comments left behind. `delete_item` is for when the gap should stay: something else goes there, or the item only lay on
+  top.
+- **Read `stopped` and `note`.** Another item can hold a gap open (a title that runs across the cut): `stopped` names it, its
+  track and the seconds left. Trim or move it if that is what the user would want, else tell them. `note` names locked
+  tracks that stayed behind.
+- Several agents at work: `ripple_delete` and `insert_gap` move everybody's clips. Only the one who planned the parts uses
+  them, before the parts start or after they finish.
+
+## Linked clips and copies
+
+- Clips with the same `link` in `get_timeline` belong together: a picture and its detached sound. `ripple_delete` and
+  `duplicate_items` take the partners along (`linked: false`: only the named ones). `move_item`, `trim_item`, `split_item` and
+  `delete_item` change only the item you name: do the same to its partner, or the sound drifts from the picture.
+- `detach_audio(items)` gives the sound of video clips clips of their own, to cut it apart from the picture (a voice that
+  goes on under the next shot) or to level it by track.
+- `duplicate_items(items)` puts copies right after the last of them. They go to another track when something is there: the
+  answer says where each one went. To open room for them first, `insert_gap`.
+
+## Tracks
+
+- **Tags.** `V1` is the backmost picture, higher numbers lie in front of it; `A1` is the first sound track, `C1` the first
+  caption track. The user sees and says the same tags. Every tool takes a tag, a name or an id. Tags change when tracks are
+  added, moved or deleted, so read `get_timeline` again after that; the answer's `track` says which one was used.
+- **Few tracks.** Things that follow each other share one. Before `add_track`, look for one that is free at that time: a new
+  track is for something that lies over what is there, or a kind of sound that is set apart (dialogue, music, effects).
+- **Captions go on one track**, one after another: `add_caption` without `track` does it. Where a caption is already it
+  refuses and names it: change that one. A second caption track is only for captions shown at the same time (a sign while
+  someone speaks) or for another language. To check what a voice take says, run speech to text on the file before you place
+  it: the job's `lines` have the words, and nothing goes on the timeline.
+- **Names.** Name a track for what it holds (`Dialogue`, `Music`, `Titles`), with `add_track` or `set_track`. `color` and
+  `group` (tracks with one group name fold together) help the user find their way in a long list.
+- **Order.** `move_track(track, position)` among its kind: 1 is `V1`, `A1` or `C1`. `delete_track` the empty ones you made; one
+  with items goes only with `withItems: true`.
+- **Locked tracks.** The user locked it so that nothing on it changes. Never unlock one without asking. Put new things on
+  another track; when the job needs a change there, say what and why, and after their yes `set_track(track, locked: false)`,
+  make the change, and lock it again.
+- **Hidden, muted, solo.** Hidden and muted tracks are left out of the render; with a solo track only solo tracks are heard,
+  in the render too. Put back what you switched only to look or listen.
+
+## Markers
+
+`add_marker(atSec, label, kind?, color?)` marks a beat or a chapter, `set_marker` changes the fields you give, `delete_marker`
+takes it away. They follow a ripple by themselves: do not move them after one.
