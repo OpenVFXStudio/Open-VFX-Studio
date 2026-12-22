@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::program::{Maker, Problem, Program, Reason, Source};
-use super::{claude, codex, one_line};
+use super::{claude, codex};
 use crate::chat::ChatDeps;
 use crate::process::{Ended, SpawnSpec, Spawner, Stream, run_to_end, spawn_with};
 use crate::settings::{ClaudeAuth, Settings};
@@ -175,7 +175,8 @@ pub fn claude_sign_in(out: &str) -> (SignInState, Option<&'static str>) {
 
 /// `codex login status`: success and `Logged in using ChatGPT` (or `an API key`), else `Not logged in`.
 pub fn codex_sign_in(ok: bool, said: &str) -> (SignInState, Option<&'static str>) {
-    let said = one_line(said, 400).to_lowercase();
+    // All of it: a warning may come first.
+    let said = said.to_lowercase();
     if said.contains("not logged in") {
         return (SignInState::SignedOut, None);
     }

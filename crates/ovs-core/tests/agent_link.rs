@@ -1117,7 +1117,10 @@ fn the_sign_in_state_is_read_from_what_the_programs_say() {
         (SignedIn, Some("key"))
     );
     assert_eq!(
-        codex_sign_in(false, "WARNING: x\nNot logged in\n"),
+        codex_sign_in(
+            false,
+            &format!("WARNING: {}\nNot logged in\n", "x".repeat(500))
+        ),
         (SignedOut, None)
     );
     assert_eq!(codex_sign_in(false, "panic"), (Unknown, None));
