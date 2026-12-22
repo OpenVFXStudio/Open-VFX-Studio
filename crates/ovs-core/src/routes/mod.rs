@@ -189,9 +189,10 @@ pub async fn body_parser(req: Request, next: Next) -> Response {
             _ => return ApiError::invalid(JSON_INVALID).into_response(),
         }
     };
+    let by = crate::jobs::asker(&value);
     parts.extensions.insert(ParsedBody(value));
-    next.run(Request::from_parts(parts, axum::body::Body::empty()))
-        .await
+    let req = Request::from_parts(parts, axum::body::Body::empty());
+    crate::jobs::asked(by, next.run(req)).await
 }
 
 /// zod's name for a JSON value's type (`received <type>` in messages).

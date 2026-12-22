@@ -226,6 +226,12 @@ pub struct RenderOpts {
     pub alpha: bool,
 }
 
+/// Where a waiting job goes: among those of its kind, or right before another in its lane (`None`: last).
+pub enum MoveTo {
+    Place(usize),
+    Before(Option<String>),
+}
+
 /// Frames `[in, out)` of a sequence, as the API and the render journal write a part of a video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RenderRange {
@@ -1348,20 +1354,23 @@ impl ProjectService {
         Ok(job)
     }
 
-    /// Puts a queued render at place `to` among the queued ones, here and in the queue on disk.
-    pub fn move_render(&self, job_id: &str, to: usize) -> ApiResult<Job> {
+    /// Changes when a queued job of the graphics card's lane starts, here and (its exports) in the queue on disk.
+    pub fn move_job(&self, job_id: &str, to: MoveTo) -> ApiResult<Job> {
         let job = self
             .jobs
             .get(job_id)
             .ok_or_else(|| ApiError::not_found(format!("job {job_id} not found")))?;
-        let ids = (job.kind == "render")
-            .then(|| self.jobs.move_queued(job_id, to))
+        let ids = (job.lane == crate::jobs::LANE_GPU)
+            .then(|| match &to {
+                MoveTo::Place(n) => self.jobs.move_queued(job_id, *n),
+                MoveTo::Before(b) => self.jobs.move_before(job_id, b.as_deref()),
+            })
             .flatten()
             .ok_or_else(|| {
                 ApiError::new(
                     axum::http::StatusCode::CONFLICT,
                     "NotQueued",
-                    "Only an export that is still waiting can be moved.",
+                    "Only a job that is still waiting can be moved, and only among those that wait.",
                 )
             })?;
         if let Some(dir) = self.dir() {

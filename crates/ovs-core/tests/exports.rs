@@ -336,7 +336,10 @@ async fn graphics_card_work_changes_places_whatever_it_is() {
     assert_eq!(mv(b.clone(), json!({ "before": copy })).await.status, 409);
     core.post(&format!("/api/jobs/{picture}/cancel"), json!({}))
         .await;
-    assert_eq!(mv(b.clone(), json!({ "before": picture })).await.status, 409);
+    assert_eq!(
+        mv(b.clone(), json!({ "before": picture })).await.status,
+        409
+    );
     assert_eq!(mv(b, json!({})).await.status, 400);
 }
 
@@ -356,4 +359,43 @@ async fn a_job_says_which_agent_asked_for_it() {
         let j = render(&core, body).await;
         assert!(j.get("by").is_none(), "{j}");
     }
+}
+
+/// What was moved also starts in that order, one after the other: a generation put before an export, and one put
+/// before it and back again.
+#[tokio::test]
+async fn moved_work_starts_in_its_new_order() {
+    let core = Core::boot().await;
+    core.with_project().await;
+    let held = hold(&core);
+    let started = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let add = |kind: &str, name: &'static str| {
+        let started = started.clone();
+        let spec = ovs_core::jobs::JobSpec::new(kind, name, true, move |_| async move {
+            started.lock().unwrap().push(name.to_string());
+            Ok(Value::Null)
+        });
+        core.handle().service().jobs().add(spec).id
+    };
+    let export = add("render", "export");
+    let one = add("generate", "generation");
+    let other = add("generate", "other generation");
+    let mv = |id: &str, before: Value| {
+        let (core, url) = (&core, format!("/api/jobs/{id}/move"));
+        async move {
+            let r = core.post(&url, json!({ "before": before })).await;
+            assert_eq!(r.status, 200, "{}", r.text());
+        }
+    };
+    mv(&one, json!(export)).await;
+    mv(&other, json!(one)).await;
+    mv(&other, Value::Null).await;
+    let jobs = core.handle().service().jobs();
+    jobs.cancel(&held.id);
+    jobs.ended(&[export, one, other], std::time::Duration::from_secs(5))
+        .await;
+    assert_eq!(
+        *started.lock().unwrap(),
+        ["generation", "export", "other generation"]
+    );
 }

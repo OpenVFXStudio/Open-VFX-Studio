@@ -42,11 +42,21 @@ pub enum Fate {
     RestNotMade,
 }
 
+/// Work nobody asked for by itself: files made ready for playback, and the player's own preview copies.
+pub fn readies(kind: &str) -> bool {
+    matches!(
+        kind,
+        "proxy" | "thumbs" | "thumbnail" | "waveform" | "speed-preview" | "vfx-preview"
+    )
+}
+
 /// `None`: small work of the previews', done again when it is needed. It never holds OVS open and is never asked about.
 pub fn fate(kind: &str) -> Option<Fate> {
+    if readies(kind) {
+        return None;
+    }
     Some(match kind {
-        "proxy" | "thumbs" | "thumbnail" | "waveform" | "speed-preview" | "vfx-preview"
-        | "vfx-find" => return None,
+        "vfx-find" => return None,
         "render" => Fate::GoesOn,
         "install-model" => Fate::FilesKept,
         "install-addon" | "install-scene-package" | "agent-model" => Fate::StartsOver,

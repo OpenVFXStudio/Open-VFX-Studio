@@ -81,9 +81,31 @@ pub struct Job {
     /// How much work it is (frames for masks), so its time can be guessed from an earlier job of its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
-    /// A queued job's place among those of its kind, once somebody changed their order ([`Jobs::move_queued`]).
+    /// A queued job's place in its lane, once somebody changed the order ([`Jobs::move_before`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<usize>,
+    /// The lane it goes through.
+    #[serde(default)]
+    pub lane: String,
+    /// The agent that asked for it ([`asked`]); absent when the person did, or OVS itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+tokio::task_local! {
+    /// The agent whose request is being answered.
+    static ASKER: Option<String>;
+}
+
+/// The agent a request's body names as its `actor`; `None` for the person.
+pub fn asker(body: &Value) -> Option<String> {
+    let a = &body["actor"];
+    (a["kind"] == "agent").then(|| a["name"].as_str().map(String::from))?
+}
+
+/// Answers a request: the jobs it starts say that agent `by` asked for them ([`Job::by`]).
+pub async fn asked<F: Future>(by: Option<String>, answer: F) -> F::Output {
+    ASKER.scope(by, answer).await
 }
 
 /// How a job's run ends badly. `Cancelled` (or any error after a cancel) ends the job `cancelled` with no error.
@@ -454,6 +476,8 @@ impl Jobs {
             log: Vec::new(),
             size: spec.size,
             place: None,
+            lane: lane.clone(),
+            by: ASKER.try_with(Clone::clone).ok().flatten(),
         };
         let snapshot = job.clone();
         let mut g = self.lock();
@@ -506,24 +530,61 @@ impl Jobs {
     }
 
     /// Puts queued job `id` at place `to` (0 first) among the queued jobs of its kind; jobs of other kinds keep their
-    /// places in the lane. The ids in their new order; `None` when it is not waiting (any more).
+    /// places in the lane. The lane's waiting jobs in their new order; `None` when it is not waiting (any more).
     pub fn move_queued(&self, id: &str, to: usize) -> Option<Vec<String>> {
+        self.reorder(id, |ids, kind_of| {
+            let kind = kind_of(id);
+            let slots: Vec<usize> = (0..ids.len())
+                .filter(|&k| kind_of(&ids[k]) == kind)
+                .collect();
+            let mut own: Vec<String> = slots.iter().map(|&k| ids[k].clone()).collect();
+            let from = own.iter().position(|i| i == id)?;
+            let moved = own.remove(from);
+            own.insert(to.min(own.len()), moved);
+            for (k, i) in slots.into_iter().zip(own) {
+                ids[k] = i;
+            }
+            Some(())
+        })
+    }
+
+    /// Puts queued job `id` right before `before` in its lane, or last (`None`), whatever kinds they are: what a job
+    /// makes was settled when it was asked for, so their order changes only when each is ready. `None` when one of the
+    /// two is not waiting (any more).
+    pub fn move_before(&self, id: &str, before: Option<&str>) -> Option<Vec<String>> {
+        self.reorder(id, |ids, _| {
+            ids.retain(|i| i != id);
+            let at = match before {
+                Some(b) => ids.iter().position(|i| i == b)?,
+                None => ids.len(),
+            };
+            ids.insert(at, id.to_string());
+            Some(())
+        })
+    }
+
+    /// Changes the order of what waits in the lane of `id`. What the previews need ([`crate::work::readies`]) keeps
+    /// its turn: the user never sees it wait.
+    fn reorder(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Vec<String>, &dyn Fn(&str) -> String) -> Option<()>,
+    ) -> Option<Vec<String>> {
         let mut g = self.lock();
-        let (kind, lane) = {
-            let e = g.entries.get(id)?;
-            (e.job.kind.clone(), e.lane.clone())
-        };
-        let waits = |g: &Inner, i: &String| {
-            let e = &g.entries[i];
-            e.job.state == JobState::Queued && e.job.kind == kind && e.lane == lane
-        };
+        let lane = g.entries.get(id)?.lane.clone();
         let slots: Vec<usize> = (0..g.order.len())
-            .filter(|&k| waits(&g, &g.order[k]))
+            .filter(|&k| {
+                let e = &g.entries[&g.order[k]];
+                e.job.state == JobState::Queued
+                    && e.lane == lane
+                    && !crate::work::readies(&e.job.kind)
+            })
             .collect();
         let mut ids: Vec<String> = slots.iter().map(|&k| g.order[k].clone()).collect();
-        let from = ids.iter().position(|i| i == id)?;
-        let moved = ids.remove(from);
-        ids.insert(to.min(ids.len()), moved);
+        if !ids.iter().any(|i| i == id) {
+            return None;
+        }
+        change(&mut ids, &|i| g.entries[i].job.kind.clone())?;
         for (n, (&slot, i)) in slots.iter().zip(&ids).enumerate() {
             g.order[slot] = i.clone();
             if let Some(e) = g.entries.get_mut(i)

@@ -172,6 +172,8 @@ mod tests {
             log: vec![],
             size: None,
             place: None,
+            lane: crate::jobs::LANE_GPU.into(),
+            by: None,
         }
     }
 
