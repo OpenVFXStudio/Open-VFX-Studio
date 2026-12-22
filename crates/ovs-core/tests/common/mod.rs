@@ -145,15 +145,29 @@ pub async fn http_raw(
 async fn exchange(port: u16, head: String, body: &[u8]) -> Resp {
     let s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let (mut rd, mut wr) = s.into_split();
-    // In one piece: a small body that comes after a server has answered the head alone and closed resets the
-    // connection, and Windows then drops the answer.
-    let all = [head.as_bytes(), body].concat();
-    let writer = tokio::spawn(async move {
-        let _ = wr.write_all(&all).await;
-        wr
-    });
+    // What comes after a server has answered the head alone and closed resets the connection, and Windows then drops
+    // the answer: a small body goes with the head in one piece, a large one after a wait for such an answer.
+    let (first, rest) = if body.len() > 1 << 20 {
+        (head.into_bytes(), body.to_vec())
+    } else {
+        ([head.as_bytes(), body].concat(), vec![])
+    };
+    let _ = wr.write_all(&first).await;
+    if !rest.is_empty() {
+        let _ = tokio::time::timeout(Duration::from_millis(500), rd.readable()).await;
+    }
     let mut buf = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
+    if let Ok(n) = rd.try_read(&mut chunk) {
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let early = !buf.is_empty();
+    let writer = tokio::spawn(async move {
+        if !early {
+            let _ = wr.write_all(&rest).await;
+        }
+        wr
+    });
     loop {
         match rd.read(&mut chunk).await {
             Ok(0) | Err(_) => break,
