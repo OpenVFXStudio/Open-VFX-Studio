@@ -4,6 +4,7 @@ import { closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, m
 import { agentBusy, useStudio, type HistoryEntry, type StudioState } from '../store'
 import { t } from '../i18n'
 import { allIds, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
+import { EDIT_NAMES, type EditName } from './editNames'
 import { nextStep } from './interactions'
 import { trackCalled } from './rows'
 
@@ -30,12 +31,12 @@ function stoppedText(seq: Sequence, stop: Stop, done: boolean, what: 'gap' | 'pl
   return null
 }
 
-/** Applies a plan as one edit. False: nothing to do. */
-export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'gap'): boolean {
+/** Applies a plan as one edit, called `name` in History. False: nothing to do. */
+export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'gap', name?: EditName): boolean {
   const s = useStudio.getState()
   const done = plan.ops.length > 0
   const text = plan.stopped && stoppedText(seq, plan.stopped, done, what)
-  if (done) void s.applyLocal(plan.ops)
+  if (done) void s.applyLocal(plan.ops, name && EDIT_NAMES[name])
   if (text) note(text)
   return done
 }
@@ -64,8 +65,9 @@ export function cutAt(at: number, id: string | null): void {
 export function remove(close = false): void {
   const n = now()
   if (!n || !n.ids.length) return
-  const plan = close || n.s.closeGaps ? rippleDelete(n.seq, n.ids) : deletePlan(n.seq, n.ids)
-  if (applyPlan(n.seq, plan)) keepOnlyLocked(n.seq, n.ids)
+  const closes = close || n.s.closeGaps
+  const plan = closes ? rippleDelete(n.seq, n.ids) : deletePlan(n.seq, n.ids)
+  if (applyPlan(n.seq, plan, 'gap', closes ? 'deleteClose' : undefined)) keepOnlyLocked(n.seq, n.ids)
 }
 /** After a delete what is left of the selection is what a locked track kept. */
 function keepOnlyLocked(seq: Sequence, ids: readonly string[]): void {
@@ -90,13 +92,13 @@ export function paste(at = useStudio.getState().playhead): void {
   const n = now()
   if (!n?.s.clipboard) return
   const plan = pasteItems(n.seq, n.s.clipboard, at)
-  if (applyPlan(n.seq, plan)) n.s.setSelection(plan.created)
+  if (applyPlan(n.seq, plan, 'gap', 'paste')) n.s.setSelection(plan.created)
 }
 export function duplicate(): void {
   const n = now()
   if (!n) return
   const plan = duplicateItems(n.seq, n.ids)
-  if (applyPlan(n.seq, plan)) n.s.setSelection(plan.created)
+  if (applyPlan(n.seq, plan, 'gap', 'duplicate')) n.s.setSelection(plan.created)
 }
 /** Escape: back to the Select tool, then nothing chosen. */
 export function back(): void {
@@ -152,7 +154,7 @@ export function detach(): void {
   const n = now()
   if (!n) return
   const plan = detachAudio(n.seq, n.s.selection, hasSound(n.s))
-  if (applyPlan(n.seq, plan)) n.s.setSelection([...n.s.selection, ...plan.created])
+  if (applyPlan(n.seq, plan, 'gap', 'detach')) n.s.setSelection([...n.s.selection, ...plan.created])
 }
 export const canLink = (s: StudioState): boolean => {
   const seq = sequenceShown(s)
@@ -161,7 +163,7 @@ export const canLink = (s: StudioState): boolean => {
 }
 export function link(): void {
   const n = now()
-  if (n) applyPlan(n.seq, linkItems(n.seq, n.s.selection))
+  if (n) applyPlan(n.seq, linkItems(n.seq, n.s.selection), 'gap', 'link')
 }
 export const canUnlink = (s: StudioState): boolean => {
   const seq = sequenceShown(s)
@@ -169,7 +171,7 @@ export const canUnlink = (s: StudioState): boolean => {
 }
 export function unlink(): void {
   const n = now()
-  if (n) applyPlan(n.seq, unlinkItems(n.seq, n.s.selection))
+  if (n) applyPlan(n.seq, unlinkItems(n.seq, n.s.selection), 'gap', 'unlink')
 }
 
 /** The clip to move so that a chosen one is in step with its partner again, and how far it is off: the sound follows the
@@ -188,7 +190,7 @@ export function outOfStep(s: StudioState): { id: string; by: number } | null {
 export function resync(): void {
   const n = now()
   const off = n && outOfStep(n.s)
-  if (off) applyPlan(n.seq, moveItems(n.seq, [off.id], { delta: -off.by, trackDelta: 0 }))
+  if (off) applyPlan(n.seq, moveItems(n.seq, [off.id], { delta: -off.by, trackDelta: 0 }), 'gap', 'resync')
 }
 
 // An empty place ---------------------------------------------------------------------------------------------------

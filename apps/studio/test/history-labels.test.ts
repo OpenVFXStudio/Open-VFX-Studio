@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
 import { describeEdit, actorName, filesOf } from '../src/panels/HistoryPanel'
+import { EDIT_NAMES } from '../src/timeline/editNames'
 
 describe('history labels', () => {
   it('an Undo or Redo of an import has the files of the import, as the core listed them', () => {
@@ -55,6 +56,13 @@ describe('history labels', () => {
     expect(describeEdit('removeLookPin', en)).toBe('Unpin look')
     expect(describeEdit('setTechniquePin', ko)).toBe('기법 버전 고정')
     expect(describeEdit('removeTechniquePin', en)).toBe('Unpin technique')
+  })
+
+  it('a timeline command of several ops is named by the command, in the words its menu has', () => {
+    expect(describeEdit('Ripple delete', en)).toBe('Delete and close the gap')
+    expect(describeEdit('Ripple delete', ko)).toBe('지우고 당기기')
+    expect(describeEdit('Undo: Detach sound', ko)).toBe('소리 떼어내기 실행 취소')
+    for (const name of Object.values(EDIT_NAMES)) expect(describeEdit(name, ko), name).toMatch(/[가-힣]/)
   })
 
   it('every op the project has a name in words', async () => {

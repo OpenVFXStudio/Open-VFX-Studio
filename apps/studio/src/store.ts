@@ -412,7 +412,8 @@ export interface StudioState {
    *  so a preview running it reloads it. */
   effectVersions: Record<string, string>
   load(): Promise<void>
-  applyLocal(ops: Op[]): Promise<void>
+  /** `name`: what History calls it, for an edit that its ops do not say well (timeline/editNames.ts). */
+  applyLocal(ops: Op[], name?: string): Promise<void>
   handleEvent(e: CoreEvent): void
   /** Re-fetches jobs, comments, history and agents (used after local comment / undo / send actions). */
   refreshSide(): Promise<void>
@@ -802,7 +803,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         await refreshSide()
       },
 
-      async applyLocal(ops) {
+      async applyLocal(ops, name) {
         if (!confirmed || ops.length === 0) return
         // While an agent works the user's edits wait (the bar says so and offers Stop).
         if (agentBusy(get())) return
@@ -816,7 +817,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           return
         }
         try {
-          const res = await api.post<{ rev?: number }>('/api/ops', { actor: HUMAN, clientBatchId: batch.id, ops: batch.ops })
+          const res = await api.post<{ rev?: number }>('/api/ops', { actor: HUMAN, clientBatchId: batch.id, ops: batch.ops, ...(name ? { description: name } : {}) })
           // Accepted. It stays shown until its echo (or a snapshot) confirms it; a reply rev <= confirmedRev means it already is.
           if (typeof res?.rev === 'number') {
             batch.rev = res.rev

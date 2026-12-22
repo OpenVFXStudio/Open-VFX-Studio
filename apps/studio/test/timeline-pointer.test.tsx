@@ -222,6 +222,15 @@ describe('the keys', () => {
     expect(now().tracks.map((t) => t.items.length)).toEqual([4, 1, 2])
     expect(useStudio.getState().clipboard?.items).toHaveLength(2)
   })
+  it('History gets the name of a command whose ops do not say what it was', async () => {
+    await show({ selection: ['q'] })
+    key('Delete', { shiftKey: true })
+    useStudio.setState({ selection: ['o'] })
+    key('Delete')
+    await waitFor(() => expect(posts.filter((p) => p.url === '/api/ops')).toHaveLength(2))
+    expect(posts.filter((p) => p.url === '/api/ops').map((p) => (p.body as { description?: string }).description)).toEqual(['Ripple delete', undefined])
+  })
+
   it('Delete leaves the gap, Shift+Delete closes it, and so does Delete with the switch on', async () => {
     await show({ selection: ['q'] })
     key('Delete')
