@@ -23,6 +23,7 @@ async fn lists_the_topics_and_gives_one() {
         "addons",
         "vfx",
         "keyframes-looks",
+        "sound",
         "effects",
         "recording",
         "pipelines",

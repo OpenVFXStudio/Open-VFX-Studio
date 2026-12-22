@@ -109,6 +109,7 @@ export const en = {
     rangeIn: 'Set in point',
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
+    mixer: 'Mixer',
     fit: 'Fit to window',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
@@ -1435,6 +1436,7 @@ export const en = {
       detach_audio: 'Detach sound',
       set_volume: 'Change volume',
       level_audio: 'Even out the sound',
+      set_master: 'Change the master level',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
@@ -1612,6 +1614,7 @@ export const en = {
       setComment: 'Edit comment',
       setItem: 'Change clip',
       setTrack: 'Change track',
+      setMaster: 'Change master level',
       setLookPin: 'Pin look version',
       removeLookPin: 'Unpin look',
       setTechniquePin: 'Pin technique version',
@@ -1727,6 +1730,21 @@ export const en = {
     add: 'Add comment',
     cancel: 'Cancel',
     failed: (why: string) => `The comment was not added. ${why}`,
+  },
+
+  /** The mixer, the meters and the Sound tab (sound/). */
+  sound: {
+    mixer: 'Mixer',
+    meters: 'Level',
+    master: 'Master',
+    volume: 'Volume',
+    volumeIn: 'Volume in dB',
+    pan: 'Left / right',
+    middle: 'Middle',
+    toLeft: (n: number) => `Left ${n}`,
+    toRight: (n: number) => `Right ${n}`,
+    over: 'Too loud: the peaks are cut off. Turn a track down.',
+    nothing: 'Nothing here has sound yet.',
   },
 
   timeline: {

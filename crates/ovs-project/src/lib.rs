@@ -11,6 +11,7 @@ pub mod otio;
 pub mod plan;
 pub mod presets;
 pub mod schema;
+pub mod sound;
 pub mod store;
 pub mod timemap;
 

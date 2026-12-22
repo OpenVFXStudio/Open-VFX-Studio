@@ -3,6 +3,7 @@
 
 mod atomic;
 mod bin;
+mod channels;
 mod encoders;
 pub mod grid;
 mod hwdecode;
@@ -22,6 +23,7 @@ pub use bin::{
     KEEP_FILTERS, ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool,
     rebuilt_filters, resolve_tool, run,
 };
+pub use channels::channels;
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_loudness, measure_loudness_span};

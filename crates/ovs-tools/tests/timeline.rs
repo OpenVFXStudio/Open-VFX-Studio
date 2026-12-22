@@ -10,7 +10,7 @@ type Hook = Box<dyn FnOnce(&mut State) + Send>;
 type Sent = (String, Option<Value>);
 
 #[derive(Clone)]
-struct World {
+pub(crate) struct World {
     state: Arc<Mutex<State>>,
     /// The ops of each edit an agent made.
     edits: Arc<Mutex<Vec<Value>>>,
@@ -26,7 +26,7 @@ fn user(state: &mut State, ops: Value) {
 }
 
 impl World {
-    fn new(tracks: Value) -> World {
+    pub(crate) fn new(tracks: Value) -> World {
         let asset = |id: &str, kind: &str, sound: bool| {
             json!({"id": id, "path": format!("media/{id}.mp4"), "kind": kind, "durationFrames": 3000, "srcFps": 30,
                 "width": 1920, "height": 1080, "hasAudio": sound, "vfr": false, "proxy": null, "meta": {}})
@@ -50,7 +50,7 @@ impl World {
         }
     }
 
-    fn user(&self, ops: Value) {
+    pub(crate) fn user(&self, ops: Value) {
         user(&mut self.state.lock().unwrap(), ops);
     }
 
@@ -58,7 +58,7 @@ impl World {
         self.edits.lock().unwrap().clone()
     }
 
-    fn seq(&self) -> Value {
+    pub(crate) fn seq(&self) -> Value {
         serde_json::to_value(&self.state.lock().unwrap().sequences["s1"]).unwrap()
     }
 
@@ -160,7 +160,7 @@ impl Core for World {
     fn set_control_owner(&self, _: Option<String>) {}
 }
 
-fn clip(id: &str, start: i64, end: i64, more: Value) -> Value {
+pub(crate) fn clip(id: &str, start: i64, end: i64, more: Value) -> Value {
     let mut c = json!({"id": id, "type": "clip", "version": 1, "asset": "v", "start": start, "in": 0, "out": end - start,
         "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}});
     for (k, v) in more.as_object().unwrap() {
@@ -174,7 +174,7 @@ fn cap(id: &str, start: i64, end: i64) -> Value {
         "style": "default"})
 }
 
-fn track(id: &str, kind: &str, name: &str, items: Value, more: Value) -> Value {
+pub(crate) fn track(id: &str, kind: &str, name: &str, items: Value, more: Value) -> Value {
     let mut t = json!({"id": id, "kind": kind, "name": name, "muted": false, "items": items});
     for (k, v) in more.as_object().unwrap() {
         t[k] = v.clone();
@@ -184,7 +184,7 @@ fn track(id: &str, kind: &str, name: &str, items: Value, more: Value) -> Value {
 
 /// 30 fps. Picture (V1): a 0-30, b 30-60, c 60-90, b's sound s on Voice (A1); Titles (V2): t 60-75; Music (A2), locked:
 /// x 0-120; Captions (C1): k 60-90.
-fn cut() -> World {
+pub(crate) fn cut() -> World {
     let none = || json!({});
     World::new(json!([
         track(
@@ -244,14 +244,14 @@ fn text_of(r: &CallToolResult) -> String {
         .join("\n")
 }
 
-async fn ok(s: &ToolSession, w: &World, tool: &str, a: Value) -> Value {
+pub(crate) async fn ok(s: &ToolSession, w: &World, tool: &str, a: Value) -> Value {
     let r = s.call(w, tool, args(a)).await;
     let text = text_of(&r);
     assert_ne!(r.is_error, Some(true), "{tool}: {text}");
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{tool}: {e}: {text}"))
 }
 
-async fn refused(s: &ToolSession, w: &World, tool: &str, a: Value) -> String {
+pub(crate) async fn refused(s: &ToolSession, w: &World, tool: &str, a: Value) -> String {
     let before = w.edits().len();
     let r = s.call(w, tool, args(a)).await;
     assert_eq!(r.is_error, Some(true), "{tool}: {}", text_of(&r));
@@ -259,7 +259,7 @@ async fn refused(s: &ToolSession, w: &World, tool: &str, a: Value) -> String {
     text_of(&r)
 }
 
-fn agent() -> ToolSession {
+pub(crate) fn agent() -> ToolSession {
     ToolSession::new("external")
 }
 

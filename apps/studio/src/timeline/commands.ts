@@ -9,6 +9,7 @@ import { closeProject, startAction } from '../actions'
 import { inDesktopApp, studioRecorder } from '../desktop'
 import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
+import { toggleMixer, useMixer } from '../sound/panel'
 import { openSettings } from '../panels/SettingsDialog'
 import { useStudio, type StudioState } from '../store'
 import * as act from './act'
@@ -126,6 +127,7 @@ export const COMMANDS = [
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
 
+  { id: 'mixer', group: 'view', timeline: true, title: (m) => m.commands.mixer, keys: ['shift+m'], enabled: shows, on: () => useMixer.getState().open, run: toggleMixer },
   { id: 'fit', group: 'view', timeline: true, title: (m) => m.commands.fit, keys: ['shift+z'], enabled: shows, run: () => timelineView.current?.fit() },
   { id: 'zoomIn', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomIn, keys: ['mod+plus'], enabled: shows, run: () => timelineView.current?.zoomBy(1.5) },
   { id: 'zoomOut', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomOut, keys: ['mod+minus'], enabled: shows, run: () => timelineView.current?.zoomBy(1 / 1.5) },

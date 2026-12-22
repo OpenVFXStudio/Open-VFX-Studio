@@ -15,6 +15,8 @@ conformance/
                                                          TS values.ts, Rust compose/values.rs)
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
   plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
+  sound/levels.json how loud each source is on each side at a frame -> layerLevels (mixer; TS levels.ts; the Rust side
+                                                         renders the project and measures it, ovs-render tests/sound.rs)
   effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;
                                                          TS packages/scene/src/effect-header.ts, Rust effect_page.rs)
   effects/picture.json where a clip's picture lies in its effect frame -> pictureRect / picture_rect (ovs_picture;

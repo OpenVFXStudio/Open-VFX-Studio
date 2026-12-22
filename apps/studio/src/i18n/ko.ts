@@ -105,6 +105,7 @@ export const ko: Messages = {
     rangeIn: '시작점 찍기',
     rangeOut: '끝점 찍기',
     clearRange: '시작점과 끝점 지우기',
+    mixer: '믹서',
     fit: '전체 보기',
     zoomIn: '확대',
     zoomOut: '축소',
@@ -1353,6 +1354,7 @@ export const ko: Messages = {
       detach_audio: '소리 떼어내기',
       set_volume: '볼륨 변경',
       level_audio: '소리 크기 맞추기',
+      set_master: '전체 음량 변경',
       set_transform: '위치·크기 변경',
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
@@ -1528,6 +1530,7 @@ export const ko: Messages = {
       setComment: '코멘트 수정',
       setItem: '클립 변경',
       setTrack: '트랙 변경',
+      setMaster: '전체 음량 변경',
       setLookPin: '룩 버전 고정',
       removeLookPin: '룩 고정 풀기',
       setTechniquePin: '기법 버전 고정',
@@ -1628,6 +1631,21 @@ export const ko: Messages = {
     add: '코멘트 추가',
     cancel: '취소',
     failed: (why: string) => `코멘트를 남기지 못했어요. ${why}`,
+  },
+
+  /** The mixer, the meters and the Sound tab (sound/). */
+  sound: {
+    mixer: '믹서',
+    meters: '소리 크기',
+    master: '전체',
+    volume: '음량',
+    volumeIn: '음량(dB)',
+    pan: '좌우',
+    middle: '가운데',
+    toLeft: (n: number) => `왼쪽 ${n}`,
+    toRight: (n: number) => `오른쪽 ${n}`,
+    over: '소리가 너무 커서 깨져요. 트랙 음량을 낮춰 주세요.',
+    nothing: '아직 소리가 있는 클립이 없어요.',
   },
 
   timeline: {

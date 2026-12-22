@@ -11,6 +11,7 @@ pub mod acp_launch;
 pub mod agent_install;
 pub mod agent_work;
 pub mod agents;
+pub mod audio_info;
 pub mod audio_level;
 pub mod auth;
 pub mod chains;

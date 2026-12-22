@@ -1078,6 +1078,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             fps,
             sr_n,
         ));
+        chain.extend(super::sound::strip_filters(&l.mix));
         // To the sample, not the millisecond: a clip is read on in the next chunk exactly where this one ends (a delay
         // rounded to whole ms put it up to half a ms off here, so its sound jumped at the boundary, a click in a tone).
         let n = js_round(start_f / fps * sr_n);

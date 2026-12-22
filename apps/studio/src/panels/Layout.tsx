@@ -10,6 +10,7 @@ import { readKept, writeKept } from '../kept'
 import { useStudio, type SideTab } from '../store'
 import { openStyle } from '../styles'
 import { Preview } from '../preview/Preview'
+import { SoundPanels } from '../sound/SoundPanels'
 import { Timeline } from '../timeline/Timeline'
 import { setTracks } from '../timeline/trackEdits'
 import { AgentWorkBar } from './AgentWorkBar'
@@ -436,7 +437,7 @@ export function Layout() {
         <TimelineSplit />
         <section id="timeline-panel" data-testid="timeline-panel" className="panel timeline">
           <AgentWorkBar />
-          <Timeline />
+          <SoundPanels><Timeline /></SoundPanels>
         </section>
       </main>
       <AgentDock />

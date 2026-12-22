@@ -1,0 +1,262 @@
+/* The sound part (sound/): the mixer, the level meters and the Sound tab. */
+
+/* Until the new screen places them (SoundPanels.tsx). */
+.snd-mount {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.snd-mount-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.snd-mount-under {
+  flex: none;
+  height: clamp(168px, 62%, 260px);
+  border-top: 1px solid var(--tl-header-line);
+}
+
+/* The level at the timeline's right end. */
+.snd-meters {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 46px;
+  height: 100%;
+  padding: 14px 10px;
+  display: flex;
+  background: var(--tl-header);
+  border-left: 1px solid var(--tl-header-line);
+}
+.snd-open {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.snd-open:hover:not(:disabled) {
+  background: var(--tl-header-hover);
+  box-shadow: none;
+}
+.snd-open:focus-visible,
+.snd-fader:focus-visible,
+.snd-pan:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+/* Two bars and the light over them. */
+.snd-bars {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 5px minmax(0, 1fr);
+  gap: 3px 2px;
+}
+.snd-over {
+  grid-column: 1 / -1;
+  z-index: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--r-small) / 3);
+  background: var(--tl-ground);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.snd-over:hover:not(:disabled) {
+  background: var(--tl-ground);
+  box-shadow: none;
+}
+.snd-over.on,
+.snd-over.on:hover:not(:disabled) {
+  background: var(--cue);
+}
+.snd-side {
+  --off: 1;
+  --hold: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--r-small) / 3);
+  background: linear-gradient(0deg, var(--ok) 0%, var(--ok) 68%, var(--tally) 84%, var(--cue) 99%);
+}
+/* What is not reached is covered: the colours stand still. */
+.snd-side::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--tl-ground);
+  transform: scaleY(var(--off));
+  transform-origin: top;
+}
+.snd-side::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-bottom: 2px solid var(--tl-header-ink);
+  transform: translateY(calc(var(--hold) * -100%));
+  opacity: min(1, calc(var(--hold) * 50));
+}
+
+/* The mixer. */
+.snd-mixer {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  background: var(--tl-header);
+  color: var(--tl-header-ink);
+  font-size: var(--fs-small);
+}
+.snd-strips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.snd-strip {
+  flex: none;
+  box-sizing: border-box;
+  width: 88px;
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  border-right: 1px solid var(--tl-header-line);
+}
+.snd-strip.master {
+  width: 104px;
+  border-right: 0;
+  border-left: 1px solid var(--tl-header-line);
+  background: var(--tl-header-group);
+}
+.snd-strip.off .snd-level,
+.snd-strip.off .snd-name {
+  opacity: 0.5;
+}
+.snd-name {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  white-space: nowrap;
+}
+.snd-name > :last-child:not(.snd-tag) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.snd-tag {
+  flex: none;
+  width: 24px;
+  border-radius: calc(var(--r-small) - 3px);
+  background: var(--tl-clip);
+  color: var(--tl-ink);
+  font-size: var(--fs-tiny);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+.snd-strip.audio .snd-tag {
+  background: var(--tl-sound);
+}
+.snd-pan-text {
+  flex: none;
+  text-align: center;
+  font-size: var(--fs-tiny);
+  color: var(--tl-header-ink-2);
+}
+.snd-level {
+  flex: 1;
+  min-height: 48px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.snd-level .snd-bars {
+  flex: none;
+  width: 14px;
+}
+.snd-scale {
+  position: relative;
+  width: 14px;
+  margin-top: 8px;
+  font-family: var(--tc);
+  font-size: var(--fs-tiny);
+  color: var(--tl-header-ink-3);
+}
+.snd-scale span {
+  position: absolute;
+  left: 0;
+  line-height: 1;
+  transform: translateY(50%);
+}
+.snd-switches {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.snd-none {
+  margin: auto;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--tl-header-ink-2);
+}
+.snd-db {
+  box-sizing: border-box;
+  align-self: center;
+  width: 52px;
+  height: 22px;
+  min-height: 0;
+  padding: 0 4px;
+  border-radius: calc(var(--r-small) - 2px);
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+input[type='range'].snd-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 24px;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+input[type='range'].snd-fader::-webkit-slider-runnable-track {
+  width: 3px;
+  height: 100%;
+  background: var(--range-track);
+}
+input[type='range'].snd-fader::-webkit-slider-thumb {
+  width: 22px;
+  height: 11px;
+  margin: 0 0 0 -9.5px;
+  border-radius: calc(var(--r-small) / 2);
+}
+input[type='range'].snd-pan {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+}
+input[type='range'].snd-pan::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(90deg, var(--range-track) calc(50% - 1px), var(--tl-header-ink-2) calc(50% - 1px) calc(50% + 1px), var(--range-track) calc(50% + 1px));
+}
+input[type='range'].snd-pan::-webkit-slider-thumb {
+  width: 8px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: calc(var(--r-small) / 2);
+}

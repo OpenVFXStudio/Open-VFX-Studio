@@ -50,7 +50,7 @@ fn font() -> String {
 }
 
 /// P24: the prerequisites of a real render, checked loudly.
-async fn prerequisites() -> String {
+pub(crate) async fn prerequisites() -> String {
     ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG");
     ovs_media::ffprobe_path().expect("ffprobe not found: set OVS_FFPROBE");
     for f in ["bars-5s.mp4", "tone-3s.wav"] {
@@ -70,9 +70,9 @@ async fn prerequisites() -> String {
     h264
 }
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 impl TempDir {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let p = std::env::temp_dir().join(format!(
             "ovs-t11-{}-{:08x}",
             std::process::id(),
@@ -88,7 +88,7 @@ impl Drop for TempDir {
     }
 }
 
-fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
+pub(crate) fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
     Item::Clip(ClipItem {
         id: id.into(),
         start,
@@ -142,18 +142,18 @@ struct BuildOpts {
     tone_clips: usize,
 }
 
-struct Built {
-    tmp: TempDir,
-    project_dir: PathBuf,
-    state: State,
-    seq_id: String,
+pub(crate) struct Built {
+    pub(crate) tmp: TempDir,
+    pub(crate) project_dir: PathBuf,
+    pub(crate) state: State,
+    pub(crate) seq_id: String,
 }
 
 impl Built {
     fn root(&self) -> &Path {
         &self.tmp.0
     }
-    fn render_dir(&self) -> PathBuf {
+    pub(crate) fn render_dir(&self) -> PathBuf {
         let base = self.project_dir.join("cache").join("render");
         let dirs: Vec<PathBuf> = std::fs::read_dir(&base)
             .unwrap()
@@ -162,7 +162,7 @@ impl Built {
         assert_eq!(dirs.len(), 1, "one work dir per (output, sequence, preset)");
         dirs[0].clone()
     }
-    fn seq_mut(&mut self) -> &mut ovs_project::Sequence {
+    pub(crate) fn seq_mut(&mut self) -> &mut ovs_project::Sequence {
         self.state.sequences.get_mut(&self.seq_id).unwrap()
     }
 }
@@ -252,7 +252,11 @@ fn req(
 }
 
 /// Renders with the progress receiver dropped up front (a caller that does not listen must not break the render).
-async fn render(b: &Built, out_file: &Path, chunk_sec: f64) -> Result<RenderOutput, RenderError> {
+pub(crate) async fn render(
+    b: &Built,
+    out_file: &Path,
+    chunk_sec: f64,
+) -> Result<RenderOutput, RenderError> {
     let _permit = RENDERS.acquire().await.unwrap();
     let (r, rx) = req(b, out_file, chunk_sec);
     drop(rx);
@@ -577,6 +581,8 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items: vec![Item::Scene(SceneItem {
             id: "s1".into(),
             start: 0,
@@ -639,6 +645,8 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items,
     });
     scene
@@ -1225,7 +1233,7 @@ async fn renders_lower_third_html_10_frames() {
 
 // --- VFX spec: a mask applied in the real render ----------------------------------------------------------
 
-async fn ffmpeg_make(args: &[&str], out: &Path) {
+pub(crate) async fn ffmpeg_make(args: &[&str], out: &Path) {
     let mut a: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"]
         .iter()
         .map(OsString::from)
@@ -1347,6 +1355,8 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             height: None,
             color: None,
             group: None,
+            volume_db: None,
+            pan: None,
             items: vec![top],
         },
     );
@@ -1480,6 +1490,8 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             height: None,
             color: None,
             group: None,
+            volume_db: None,
+            pan: None,
             items: vec![Item::Blur(ovs_project::BlurItem {
                 id: "b".into(),
                 start: 15,
@@ -1642,6 +1654,8 @@ fn video_track(id: &str, items: Vec<Item>) -> Track {
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items,
     }
 }
@@ -2274,7 +2288,7 @@ async fn tone(tmp: &TempDir, name: &str, hz: u32, seconds: u32) -> String {
     out.to_string_lossy().into_owned()
 }
 
-fn audio_track(id: &str, items: Vec<Item>) -> Track {
+pub(crate) fn audio_track(id: &str, items: Vec<Item>) -> Track {
     Track {
         id: id.into(),
         kind: TrackKind::Audio,
@@ -2286,6 +2300,8 @@ fn audio_track(id: &str, items: Vec<Item>) -> Track {
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items,
     }
 }
@@ -2395,7 +2411,7 @@ fn rms(w: &[f32]) -> f64 {
 }
 
 /// The amplitude of the `hz` sine in a window (a whole number of its cycles, so other such sines add nothing).
-fn amplitude(w: &[f32], hz: f64) -> f64 {
+pub(crate) fn amplitude(w: &[f32], hz: f64) -> f64 {
     let (mut re, mut im) = (0.0, 0.0);
     for (n, &x) in w.iter().enumerate() {
         let p = 2.0 * std::f64::consts::PI * hz * n as f64 / 48000.0;
@@ -2552,7 +2568,13 @@ async fn parity_mask(tmp: &TempDir, name: &str, frames: i64, first: i64) -> Stri
 }
 
 /// A clip of source frames `in..out` from `start`, at `speed` (its length and shown range worked out as an edit does).
-fn speed_clip(id: &str, start: i64, asset: &str, range: (i64, i64), speed: Keyed) -> ClipItem {
+pub(crate) fn speed_clip(
+    id: &str,
+    start: i64,
+    asset: &str,
+    range: (i64, i64),
+    speed: Keyed,
+) -> ClipItem {
     let Item::Clip(mut c) = clip(id, start, asset, range.1) else {
         unreachable!()
     };
@@ -3124,7 +3146,7 @@ const CLICK_AT_1S: &str = "if(between(t,1,1.01),0.9*sin(2*PI*1000*t),0)";
 
 /// A project (320×180, 30 fps, 48 kHz) of `assets` with each of `tracks`' clips on an audio track of its own (or on
 /// V1 when the clip's asset is a video).
-fn sound_built(tmp: TempDir, assets: Vec<Asset>, tracks: Vec<ClipItem>) -> Built {
+pub(crate) fn sound_built(tmp: TempDir, assets: Vec<Asset>, tracks: Vec<ClipItem>) -> Built {
     let project_dir = tmp.0.join("소리 project");
     std::fs::create_dir_all(&project_dir).unwrap();
     let (mut project, mut sequence) = project_320();
@@ -3149,7 +3171,7 @@ fn sound_built(tmp: TempDir, assets: Vec<Asset>, tracks: Vec<ClipItem>) -> Built
     }
 }
 
-fn sound_asset(id: &str, path: &str, secs: i64) -> Asset {
+pub(crate) fn sound_asset(id: &str, path: &str, secs: i64) -> Asset {
     asset(id, path, AssetKind::Audio, secs * 30)
 }
 

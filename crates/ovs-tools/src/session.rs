@@ -1519,6 +1519,7 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" => strict_keys(schema, args, &[]),
+        "set_master" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -2859,6 +2860,8 @@ impl ToolSession {
                 ))
             }
             "set_track" => self.set_track(c, a).await,
+            // The sound part (sound.rs).
+            "set_master" => self.set_master(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,

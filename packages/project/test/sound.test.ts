@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest'
+import { applyOps, schemaVersion, TrackSchema, type Actor, type Op, type OpState, type Sequence } from '../src/index.js'
+import { resolveTimeline } from '../src/resolve.js'
+import { mixMatrix, panMatrix } from '../src/sound.js'
+import levelCases from '../../../conformance/sound/levels.json' with { type: 'json' }
+import { runLevelsCase, type LevelsCase } from './conformance-runner.js'
+
+const josh: Actor = { kind: 'human', name: 'josh' }
+const TR = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+const clip = (id: string, asset: string) => ({ id, type: 'clip' as const, asset, start: 0, version: 1, in: 0, out: 30, volumeDb: 0, transform: { ...TR } })
+const asset = (id: string, kind: 'video' | 'audio') => ({ id, path: `media/${id}`, kind, durationFrames: 300, srcFps: 30, width: 1920, height: 1080, hasAudio: true, vfr: false, proxy: null, meta: {} })
+
+function state(): OpState {
+  const main: Sequence = {
+    id: 'q',
+    name: 'Main',
+    tracks: [
+      { id: 'v', kind: 'video', name: 'V1', muted: false, items: [clip('c', 'pic')] },
+      { id: 'a', kind: 'audio', name: 'A1', muted: false, items: [clip('m', 'song')] },
+      { id: 'n', kind: 'video', name: 'V2', muted: false, items: [{ id: 'nest', type: 'sequence', start: 0, version: 1, sequence: 'in', in: 0, out: 30 }] },
+    ],
+    markers: [],
+    comments: [],
+  }
+  const inner: Sequence = { id: 'in', name: 'Inner', tracks: [{ id: 'ia', kind: 'audio', name: 'A1', muted: false, items: [clip('i', 'song')] }], markers: [], comments: [] }
+  return {
+    project: { schema: 1, id: 'p', name: 'P', fps: 30, width: 1920, height: 1080, sampleRate: 48000, mainSequence: 'q', sequenceIds: ['q', 'in'], assets: { pic: asset('pic', 'video'), song: asset('song', 'audio') }, settings: { loudnessLufs: -14 } },
+    sequences: new Map([
+      ['q', main],
+      ['in', inner],
+    ]),
+  }
+}
+const done = (st: OpState, ops: Op[]) => {
+  const r = applyOps(st, ops, josh, new Map())
+  if (!r.ok) throw new Error(r.error.message)
+  return r
+}
+const layersOf = (st: OpState) => resolveTimeline(st.project, st.sequences, 'q', { start: 0, end: 30 })
+const mixOf = (st: OpState, id: string) => layersOf(st).find((l) => l.itemId === id && l.kind === 'audio')?.mix
+
+describe('track and master levels', () => {
+  it('a track takes a volume and a pan; 0 and null are stored as absent', () => {
+    const r = done(state(), [{ op: 'setTrack', sequence: 'q', track: 'a', patch: { volumeDb: -6, pan: 0.5 } }])
+    expect(r.state.sequences.get('q')!.tracks[1]).toMatchObject({ volumeDb: -6, pan: 0.5 })
+    expect(r.inverse).toEqual([{ op: 'setTrack', sequence: 'q', track: 'a', patch: { volumeDb: null, pan: null } }])
+    const back = done(r.state, [{ op: 'setTrack', sequence: 'q', track: 'a', patch: { volumeDb: 0, pan: null } }])
+    expect(back.state.sequences.get('q')).toStrictEqual(state().sequences.get('q'))
+  })
+
+  it('refuses levels out of range', () => {
+    for (const patch of [{ volumeDb: 12.5 }, { volumeDb: -61 }, { pan: 1.1 }, { pan: -1.1 }, { volumeDb: 'x' }] as never[])
+      expect(applyOps(state(), [{ op: 'setTrack', sequence: 'q', track: 'a', patch }], josh, new Map()).ok).toBe(false)
+    expect(TrackSchema.safeParse({ id: 'a', kind: 'audio', name: 'A', muted: false, items: [], volumeDb: null }).success).toBe(false)
+  })
+
+  it('setMaster sets the sequence master, and its inverse puts back what was there', () => {
+    const r = done(state(), [{ op: 'setMaster', sequence: 'q', volumeDb: -3 }])
+    expect(r.state.sequences.get('q')!.masterDb).toBe(-3)
+    expect(r.inverse).toEqual([{ op: 'setMaster', sequence: 'q', volumeDb: null }])
+    expect(r.dirtySequences).toEqual(['q'])
+    const off = done(r.state, [{ op: 'setMaster', sequence: 'q', volumeDb: 0 }])
+    expect('masterDb' in off.state.sequences.get('q')!).toBe(false)
+    expect(off.inverse).toEqual([{ op: 'setMaster', sequence: 'q', volumeDb: -3 }])
+    expect(applyOps(state(), [{ op: 'setMaster', sequence: 'q', volumeDb: 40 }], josh, new Map()).ok).toBe(false)
+  })
+
+  it('a project that uses them is written with schema 3, and one that does not as before', () => {
+    const v = (ops: Op[]) => schemaVersion(done(state(), ops).state.sequences.values())
+    expect(schemaVersion(state().sequences.values())).toBe(1)
+    expect(v([{ op: 'setTrack', sequence: 'q', track: 'a', patch: { pan: -0.1 } }])).toBe(3)
+    expect(v([{ op: 'setMaster', sequence: 'q', volumeDb: 2 }])).toBe(3)
+  })
+})
+
+describe('the strips a sound passes', () => {
+  it('a layer has no mix when no strip changes it', () => {
+    for (const l of layersOf(state())) expect('mix' in l).toBe(false)
+  })
+
+  it('from its own track out to the master, on sound layers only', () => {
+    const st = done(state(), [
+      { op: 'setTrack', sequence: 'q', track: 'v', patch: { volumeDb: -4 } },
+      { op: 'setTrack', sequence: 'q', track: 'n', patch: { pan: -1 } },
+      { op: 'setTrack', sequence: 'in', track: 'ia', patch: { volumeDb: 3 } },
+      { op: 'setMaster', sequence: 'q', volumeDb: -2 },
+      { op: 'setMaster', sequence: 'in', volumeDb: 1 },
+    ]).state
+    expect(mixOf(st, 'c')).toEqual([{ volumeDb: -4 }, { volumeDb: -2 }])
+    expect(mixOf(st, 'm')).toEqual([{ volumeDb: -2 }])
+    expect(mixOf(st, 'i')).toEqual([{ volumeDb: 3 }, { volumeDb: 1 }, { pan: -1 }, { volumeDb: -2 }])
+    expect(layersOf(st).filter((l) => l.kind === 'video').every((l) => !('mix' in l))).toBe(true)
+  })
+
+  it('pans as a stereo balance that keeps the far side: the StereoPanner rule', () => {
+    expect(panMatrix(0)).toEqual([1, 0, 0, 1])
+    const left = panMatrix(-1) // everything on the left
+    expect(left.map((x) => Math.round(x * 1e6) / 1e6 + 0)).toEqual([1, 1, 0, 0])
+    const half = panMatrix(0.5)
+    expect(half[0]).toBeCloseTo(Math.SQRT1_2)
+    expect(half[2]).toBeCloseTo(Math.SQRT1_2)
+    expect(half[3]).toBe(1)
+  })
+
+  it('works a chain of strips out to one matrix', () => {
+    expect(mixMatrix([{ volumeDb: -20 }, { volumeDb: 20 }]).map((x) => Math.round(x * 1e9) / 1e9)).toEqual([1, 0, 0, 1])
+    // Hard right, then hard left: all of it ends on the left.
+    const m = mixMatrix([{ pan: 1 }, { pan: -1 }])
+    expect(m[0]).toBeCloseTo(1)
+    expect(m[1]).toBeCloseTo(1)
+    expect(m[2]).toBeCloseTo(0)
+    expect(m[3]).toBeCloseTo(0)
+  })
+})
+
+describe('conformance/sound/levels.json (the render is measured against it)', () => {
+  for (const { expect: want, ...c } of levelCases as unknown as LevelsCase[]) it(c.name, () => expect(runLevelsCase(c)).toStrictEqual(want))
+})

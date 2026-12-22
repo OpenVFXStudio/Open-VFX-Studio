@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FADER_DB } from './sound.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -256,6 +257,8 @@ const labelColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
 export const TRACK_HEIGHT = { min: 24, max: 200 } as const
 
 /** `locked` and `solo` are written only when true, `ripple` only when false, `height`, `color` and `group` only when set. */
+const faderDb = z.number().min(FADER_DB.min).max(FADER_DB.max)
+
 export const TrackSchema = z.object({
   id: IdSchema,
   kind: z.enum(['video', 'audio', 'caption']),
@@ -272,6 +275,9 @@ export const TrackSchema = z.object({
   color: labelColor.optional(),
   /** The name of the group it is folded in. */
   group: z.string().min(1).max(60).optional(),
+  /** Its strip in the mixer (sound.ts): decibels, and -1 (left) to 1 (right). Absent at 0. */
+  volumeDb: faderDb.optional(),
+  pan: z.number().min(-1).max(1).optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
@@ -312,6 +318,8 @@ export const SequenceSchema = z.object({
   tracks: z.array(TrackSchema),
   markers: z.array(MarkerSchema),
   comments: z.array(CommentSchema),
+  /** The master fader of its mixer, in decibels. Absent at 0. */
+  masterDb: faderDb.optional(),
 })
 export type Sequence = z.infer<typeof SequenceSchema>
 
@@ -371,11 +379,12 @@ export type StylePin = z.infer<typeof StylePinSchema>
 
 /** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
  *  scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when
- *  it does, so an older OVS refuses it instead of dropping those fields on its next save. This OVS reads both. */
-export const SCHEMA_VERSIONS = [1, 2] as const
+ *  it does, so an older OVS refuses it instead of dropping those fields on its next save; 3 when it uses the mixer
+ *  (`usesSound`). This OVS reads all. */
+export const SCHEMA_VERSIONS = [1, 2, 3] as const
 
 export const ProjectSchema = z.object({
-  schema: z.union([z.literal(1), z.literal(2)]),
+  schema: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   id: IdSchema,
   name: z.string(),
   fps: z.number().positive(),
@@ -405,8 +414,15 @@ export const ProjectSchema = z.object({
   })
 export type Project = z.infer<typeof ProjectSchema>
 
+/** Whether a sequence uses the mixer: a level or a pan of a track, the master. */
+function usesSound(s: Sequence): boolean {
+  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined)
+}
+
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
-export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
+export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
+  sequences = [...sequences]
+  if ([...sequences].some(usesSound)) return 3
   const usesTransform = (t: Transform) =>
     [t.x, t.y, t.scale, t.rotation, t.opacity].some((v) => typeof v !== 'number') ||
     (['scaleX', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'anchorX', 'anchorY', 'flipX', 'flipY', 'blend'] as const).some((k) => t[k] !== undefined)

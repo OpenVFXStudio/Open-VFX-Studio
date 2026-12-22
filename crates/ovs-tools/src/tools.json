@@ -363,7 +363,7 @@
   },
   {
     "name": "get_guide",
-    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), sound (levels and pan of clips, tracks and the master), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -884,6 +884,38 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_master",
+    "description": "Sets the master level of a sequence in dB (0 = as it is): everything it plays, louder or quieter by as much. For one kind of sound use set_track's volumeDb, for one clip set_volume. A render also sets the loudness of the whole video, so to make the finished video louder or quieter this is not the tool.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "volumeDb": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 12,
+          "description": "0 = as it is; -60 to 12"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "volumeDb"
+      ],
+      "additionalProperties": false
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -1562,7 +1594,7 @@
   },
   {
     "name": "set_track",
-    "description": "Sets what is given of a track: hidden or muted, solo, locked, ripple, name, color, group. A hidden or muted track is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). While any track is solo, only solo tracks are heard. Nothing on a locked track can change: never unlock one the user locked without asking them. Name a track for what it holds (Dialogue, Music, Titles).",
+    "description": "Sets what is given of a track: hidden or muted, solo, volumeDb, pan, locked, ripple, name, color, group. A hidden or muted track is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). While any track is solo, only solo tracks are heard. volumeDb and pan are its faders in the mixer: they work on everything on the track, on top of each clip's own volume (a video track's clips too). Nothing on a locked track can change: never unlock one the user locked without asking them. Name a track for what it holds (Dialogue, Music, Titles).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1583,6 +1615,18 @@
         "solo": {
           "type": "boolean",
           "description": "Hear only this track (and other solo ones)."
+        },
+        "volumeDb": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 12,
+          "description": "The track's level in dB, on top of each clip's own volume (0 = as it is; -60 to 12)."
+        },
+        "pan": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1,
+          "description": "-1 all left, 0 middle, 1 all right."
         },
         "locked": {
           "type": "boolean",

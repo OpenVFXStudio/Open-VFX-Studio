@@ -2,6 +2,7 @@
 import { isKeyed, type Keyed } from './keys.js'
 import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
+import { mixStep, type MixStep } from './sound.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
@@ -41,6 +42,9 @@ export type Layer = {
   pages?: PageEffect[]
   /** A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied. */
   mask?: LayerMask
+  /** The strips a sound passes on its way out, from its own track to the root sequence's master, those that change it
+   *  (sound layers only; absent when none does). */
+  mix?: MixStep[]
 }
 
 export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
@@ -132,11 +136,13 @@ export function resolveTimeline(
   sequenceId: string,
   range: { start: number; end: number },
   projectDir = '',
+  /** Filled with each layer's track in `sequenceId` (its index), in the layers' order. */
+  roots?: number[],
 ): Layer[] {
   const fps = project.fps
   const out: Raw[] = []
 
-  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[], heard: boolean): void => {
+  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[], heard: boolean, outer: MixStep[]): void => {
     if (stack.includes(seqId)) throw new ResolveError(`sequence cycle: ${[...stack, seqId].join(' -> ')}`)
     if (depth > MAX_DEPTH) throw new ResolveError(`sequence nesting deeper than ${MAX_DEPTH}`)
     const seq = sequences.get(seqId)
@@ -144,6 +150,8 @@ export function resolveTimeline(
     seq.tracks.forEach((track, ti) => {
       if (track.muted) return
       const on = heard && trackHeard(seq.tracks, track)
+      const steps = [...mixStep(track.volumeDb, track.pan), ...mixStep(seq.masterDb), ...outer]
+      const mix = steps.length > 0 ? { mix: steps } : {}
       track.items.forEach((item, ii) => {
         const len = item.type === 'clip' ? clipLength(item) : item.type === 'sequence' ? item.out - item.in : item.duration
         const s = item.start + shift
@@ -183,11 +191,11 @@ export function resolveTimeline(
             const pages = effects.filter(isPageEffect)
             const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
-              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
+              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...mix }, key })
             } else {
               out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}), ...keyed, ...look }, key })
               if (sound && asset.kind === 'video' && asset.hasAudio) {
-                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
+                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...mix }, key })
               }
             }
             break
@@ -206,19 +214,20 @@ export function resolveTimeline(
             out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
             break
           case 'sequence':
-            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on)
+            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on, steps)
             break
         }
       })
     })
   }
 
-  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [], true)
+  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [], true, [])
 
   const cmp = (a: number[], b: number[]): number => {
     for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!
     return a.length - b.length
   }
   out.sort((a, b) => cmp(a.key, b.key))
+  roots?.push(...out.map((r) => r.key[0]!))
   return out.map((r, z) => ({ ...r.layer, z }))
 }
