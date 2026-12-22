@@ -1,13 +1,13 @@
 // Blur items (spec Open-VFX-Studio-dev specs/2026-12-12-hide-track-blur-area-design.md): where a new one goes and the ops
-// that place it. The agent's add_blur uses the same track rule (crates/ovs-tools/src/session.rs `blur_track`).
+// that place it. The agent's add_blur uses the same track rule (crates/ovs-tools/src/timeline.rs `blur_track`, `new_track`).
 import { itemEnd, newId, type BlurItem, type BlurRegion, type Op, type Project, type Track } from '@ovs/project'
 
 /** A new blur's strength (project pixels). */
 export const DEFAULT_STRENGTH = 20
 
 /**
- * The first video track above every video track with something in frames [lo, hi) that is itself free there; null
- * when there is none (a new track goes on top).
+ * The first video track above every video track with something in frames [lo, hi) that is itself free there, not locked
+ * and not hidden; null when there is none.
  */
 export function blurTrack(tracks: readonly Track[], lo: number, hi: number): string | null {
   const busy = (t: Track) => t.items.some((it) => it.start < hi && itemEnd(it) > lo)
@@ -15,7 +15,7 @@ export function blurTrack(tracks: readonly Track[], lo: number, hi: number): str
   tracks.forEach((t, i) => {
     if (t.kind === 'video' && busy(t)) from = i + 1
   })
-  return tracks.slice(from).find((t) => t.kind === 'video' && !busy(t))?.id ?? null
+  return tracks.slice(from).find((t) => t.kind === 'video' && !t.locked && !t.muted && !busy(t))?.id ?? null
 }
 
 /** The middle of the frame, a quarter of its width and height. */
@@ -24,7 +24,8 @@ export function middleRegion(project: Pick<Project, 'width' | 'height'>): BlurRe
   return { x: Math.round((W * 3) / 8), y: Math.round((H * 3) / 8), w: Math.round(W / 4), h: Math.round(H / 4) }
 }
 
-/** Ops that put a blur item over frames [start, start + duration), and the new item's id. */
+/** Ops that put a blur item over frames [start, start + duration), and the new item's id. A new track goes right after the
+ *  last video track: in front of every picture, behind the captions. */
 export function addBlurOps(
   sequence: string,
   tracks: readonly Track[],
@@ -38,6 +39,8 @@ export function addBlurOps(
   if (!track) {
     track = newId('t')
     ops.push({ op: 'addTrack', sequence, kind: 'video', name: trackName, id: track })
+    const at = tracks.reduce((n, t, i) => (t.kind === 'video' ? i + 1 : n), 0)
+    if (at < tracks.length) ops.push({ op: 'moveTrack', sequence, track, index: at })
   }
   const id = newId('i')
   ops.push({ op: 'addItem', sequence, track, item: { id, type: 'blur', start: at.start, duration: at.duration, region, kind, strength: DEFAULT_STRENGTH } })
