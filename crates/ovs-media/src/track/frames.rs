@@ -61,6 +61,10 @@ pub(super) async fn grey_frames<S: Send + 'static>(
         os(vf.join(",")),
         os("-frames:v"),
         os(n.to_string()),
+        // They come with their numbers on the grid as times: of a file with sound too, ffmpeg would else fill the time
+        // before the first one with copies of it.
+        os("-fps_mode"),
+        os("passthrough"),
         os("-f"),
         os("rawvideo"),
         os("pipe:1"),

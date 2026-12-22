@@ -52,7 +52,7 @@ describe('opening a project while the welcome agent works', () => {
     render(<ConfirmDialog />)
     open()
     const kept = perform('open', ['C:/work/other'])
-    expect((await screen.findByRole('dialog')).textContent).toContain('Your pose changes will be lost. Stops halfway: Titles. The agent will stop.')
+    expect((await screen.findByRole('dialog')).textContent).toContain('Your pose changes will be lost. Stops halfway: Chain: Titles. The agent will stop.')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await kept).toBe(false)
     expect(posts).toEqual([])
