@@ -26,44 +26,67 @@ pub fn needs((a, b): (i64, i64), fps: f64) -> (i64, i64) {
     ((a - reach(fps) + 1).max(0), b + reach(fps))
 }
 
+/// How many times what is left over of the shake a slope must stand out by to count as the camera's own (half of it is
+/// taken there). Lower, and the ends of a shaken still picture drift; higher, and a slow pan stops at its ends.
+const STANDS_OUT: f64 = 4.0;
+
 /// The line that fits values at frames around one best, nearer frames counting more; read at the frame itself.
 struct Line {
-    spread: f64,
+    reach: f64,
     /// Sums of the weights, of the weights times the distance and times its square.
     s: [f64; 3],
-    /// Sums of the values times the weights, and times the distance too.
-    v: [[f64; 4]; 2],
+    /// Sums of the values times the weights, times the distance too, and of their squares times the weights.
+    v: [[f64; 4]; 3],
 }
 
 impl Line {
     /// From the frame itself, where every value is 0.
-    fn new(spread: f64) -> Line {
+    fn new(reach: i64) -> Line {
         Line {
-            spread,
+            reach: reach as f64,
             s: [1.0, 0.0, 0.0],
-            v: [[0.0; 4]; 2],
+            v: [[0.0; 4]; 3],
         }
     }
 
     fn add(&mut self, frames_away: i64, m: &Motion) {
         let x = frames_away as f64;
-        let w = (-(x / self.spread).powi(2) / 2.0).exp();
+        // Nothing is left of the weight at the reach: a frame that comes into it, or leaves it, makes no step.
+        let w = (1.0 - (x / (self.reach + 1.0)).powi(2)).powi(2);
         self.s[0] += w;
         self.s[1] += w * x;
         self.s[2] += w * x * x;
         for (i, v) in [m.x, m.y, m.turn, m.size.ln()].into_iter().enumerate() {
             self.v[0][i] += w * v;
             self.v[1][i] += w * x * v;
+            self.v[2][i] += w * v * v;
         }
     }
 
+    /// With as many frames after as before, a line's slope says nothing about the frame itself. At a file's or a cut's end
+    /// it does, and there it follows the last shakes of the camera: only as much of it is taken as stands out from what
+    /// the line leaves over.
     fn here(&self) -> Motion {
         let [s0, s1, s2] = self.s;
-        let det = s0 * s2 - s1 * s1;
-        if det <= 1e-9 {
+        let middle = s1 / s0;
+        let wide = s2 - s1 * middle;
+        if wide <= 1e-9 {
             return Motion::STILL;
         }
-        let at = |i: usize| (s2 * self.v[0][i] - s1 * self.v[1][i]) / det;
+        let at = |i: usize| {
+            let mean = self.v[0][i] / s0;
+            let slope = (self.v[1][i] - s1 * mean) / wide;
+            let told = slope * slope * wide;
+            let left = ((self.v[2][i] - told) / s0 - mean * mean).max(0.0);
+            let (told, noise) = (told * told, (STANDS_OUT * left).powi(2));
+            // A picture that lies still has neither.
+            let part = if told > 0.0 {
+                told / (told + noise)
+            } else {
+                0.0
+            };
+            mean - middle * slope * part
+        };
         Motion {
             x: at(0),
             y: at(1),
@@ -77,7 +100,7 @@ impl Line {
 /// the frames around it, as a straight line. A steady pan or push-in stays as it is.
 pub fn correction(moves: &Moves, frame: i64, fps: f64) -> Motion {
     let reach = reach(fps);
-    let mut line = Line::new(reach as f64 / 2.5);
+    let mut line = Line::new(reach);
     // Where this frame's content is at each frame after it, then before it.
     let mut there = Motion::STILL;
     for d in 1..=reach {
@@ -208,6 +231,43 @@ mod tests {
         let most = seen.iter().fold(f64::MIN, |a, &b| a.max(b));
         let least = seen.iter().fold(f64::MAX, |a, &b| a.min(b));
         assert!(most - least < 0.001, "{} of a shake of 0.02", most - least);
+    }
+
+    /// How far the place `shake` puts on a frame wanders once steadied, over `frames`: across and down, in shares of the
+    /// width.
+    fn wander(n: i64, frames: std::ops::Range<i64>, shake: impl Fn(i64) -> (f64, f64)) -> f64 {
+        let m = camera(n, |k| (shake(k).0, shake(k).1, 0.0));
+        let seen: Vec<(f64, f64)> = frames
+            .map(|k| correction(&m, k, 30.0).apply(shake(k)))
+            .collect();
+        let range = |v: fn(&(f64, f64)) -> f64| {
+            let all = || seen.iter().map(v);
+            all().fold(f64::MIN, f64::max) - all().fold(f64::MAX, f64::min)
+        };
+        range(|p| p.0).max(range(|p| p.1))
+    }
+
+    /// At a file's end the line leant with the camera's last shakes: a still picture drifted 15 pixels of 1920 in a clip of
+    /// under a second, and 5 at the ends of a longer one.
+    #[test]
+    fn a_shaken_still_picture_does_not_drift_at_its_ends() {
+        let hand = |k: i64| {
+            let t = k as f64;
+            (
+                0.011 * (t * 1.3).sin() + 0.007 * (t * 0.52 + 1.0).sin(),
+                0.008 * (t * 1.05).cos() + 0.005 * (t * 0.61).sin(),
+            )
+        };
+        let quick = |k: i64| {
+            let t = k as f64;
+            (0.019 * (t * 1.3).sin(), 0.0125 * (t * 2.1).cos())
+        };
+        let px = |v: f64| v * 1920.0;
+        assert!(px(wander(24, 2..22, quick)) < 2.0);
+        assert!(px(wander(100, 0..100, quick)) < 2.0);
+        assert!(px(wander(24, 0..24, hand)) < 5.0);
+        assert!(px(wander(100, 0..100, hand)) < 3.0);
+        assert!(px(wander(200, 60..140, hand)) < 0.3);
     }
 
     #[test]

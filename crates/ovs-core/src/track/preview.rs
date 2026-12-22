@@ -51,7 +51,7 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     let file = crate::import::resolve(&dir, &src.path);
     let stamp = ovs_render::scene::file_stamp(&file).unwrap_or_default();
     let what = json!([
-        "steady-1",
+        "steady-2",
         a.asset,
         stamp,
         range,
