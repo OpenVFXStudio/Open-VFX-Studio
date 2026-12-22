@@ -201,6 +201,9 @@ function detaches() {
   add('detach: a clip with speed cut into its map, and a reversed one', [V('V1', [{ ...sped(clip('a', 0, 40), 2), duration: 10, speedCut: 5, in: 110, out: 129 } as Item, sped(clip('b', 20, 40), -1)]), A('A1')], { fn: 'detachAudio', items: ['a', 'b'] })
   add('detach: two clips at one time go on two tracks', [V('V1', [clip('a', 0, 10)]), V('V2', [clip('b', 5, 12)])], { fn: 'detachAudio', items: ['b', 'a'] })
   add('detach: a linked clip gets a new link', [V('V1', [clip('a', 0, 10, { link: 'old' }), clip('b', 10, 20, { link: 'old' })]), A('A1')], { fn: 'detachAudio', items: ['a'] })
+  add('detach: a picture on solo gives its sound to a sound track on solo', [V('V1', [clip('a', 0, 10)], { solo: true }), A('A1'), A('A2', [], { solo: true })], { fn: 'detachAudio', items: ['a'] })
+  add('detach: with no such track free, a new one is put on solo', [V('V1', [clip('a', 0, 10)], { solo: true }), A('A1'), A('A2', [clip('s', 0, 5)], { solo: true })], { fn: 'detachAudio', items: ['a'] })
+  add('detach: a picture that a solo elsewhere silences gives a silent sound', [V('V1', [clip('a', 0, 10)]), A('A1', [], { solo: true }), A('A2')], { fn: 'detachAudio', items: ['a'] })
   add('detach passes over what has no sound to give', [V('V1', [clip('a', 0, 10, { asset: 'silent' }), clip('b', 10, 20, { audio: false }), scene('s', 20, 30), clip('p', 30, 40, { asset: 'still', in: 0 })]), A('A1', [clip('x', 0, 10)])], { fn: 'detachAudio', items: ['a', 'b', 's', 'p', 'x', 'gone'] })
   add('detach: a locked picture stays, the other is done', [V('V1', [clip('a', 0, 10)], LOCKED), V('V2', [clip('b', 0, 10)]), A('A1')], { fn: 'detachAudio', items: ['a', 'b'] })
 }

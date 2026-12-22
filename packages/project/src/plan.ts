@@ -60,7 +60,7 @@ type Cell = {
   lost: number
 }
 /** `ripples`: a ripple moves its items and is held up by them. `own`: the ripple is made on it. */
-type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; ripples: boolean; own: boolean; cells: Cell[] }
+type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; solo: boolean; ripples: boolean; own: boolean; cells: Cell[] }
 /** A caption makes way for a ripple, unless the ripple is made on it. */
 const givesWay = (c: Cell): boolean => c.item.type === 'caption' && !c.edited
 /** An item that begins on another frame than the partner it goes with. */
@@ -104,7 +104,7 @@ class Board {
     private readonly newId: IdMaker = randomId,
   ) {
     this.rows = seq.tracks.map((t) => {
-      const row: Row = { id: t.id, kind: t.kind, locked: t.locked === true, muted: t.muted, ripples: !t.locked && t.ripple !== false, own: false, cells: [] }
+      const row: Row = { id: t.id, kind: t.kind, locked: t.locked === true, muted: t.muted, solo: t.solo === true, ripples: !t.locked && t.ripple !== false, own: false, cells: [] }
       row.cells = t.items.map((item) => ({ item, row, start: item.start, len: itemEnd(item) - item.start, to: item.start, named: false, edited: false, lost: 0 }))
       for (const c of row.cells) this.cells.set(c.item.id, c)
       return row
@@ -155,11 +155,12 @@ class Board {
 
   /** A new track, in front of the last one of its kind. A video track goes right after the last video track in the file,
    *  so it does not cover the captions; the others go to the end. */
-  addRow(kind: Kind): Row {
+  addRow(kind: Kind, solo = false): Row {
     const n = this.ofKind(kind).length + 1
-    const row: Row = { id: this.newId('t'), kind, locked: false, muted: false, ripples: true, own: false, cells: [] }
+    const row: Row = { id: this.newId('t'), kind, locked: false, muted: false, solo, ripples: true, own: false, cells: [] }
     const name = kind === 'video' ? `V${n}` : kind === 'audio' ? `A${n}` : n === 1 ? 'Captions' : `Captions ${n}`
     this.ops.push({ op: 'addTrack', sequence: this.seq.id, kind, name, id: row.id })
+    if (solo) this.ops.push({ op: 'setTrack', sequence: this.seq.id, track: row.id, patch: { solo } })
     let at = this.rows.length
     if (kind === 'video') {
       while (at > 0 && this.rows[at - 1]!.kind !== 'video') at--
@@ -1160,7 +1161,7 @@ export function duplicateItems(seq: Sequence, ids: readonly string[], o: Ids = {
 /**
  * Takes the sound of clips on video tracks out onto sound tracks: the clip gets `audio: false`, and a clip of its own
  * with the same source range, speed and volume goes on the first sound track that is free there (not a locked or a muted
- * one, where it would fall silent), else on a new one. Both get one new `link`. `hasAudio` says whether an asset is a
+ * one, where it would fall silent, and one on solo only if the picture's is), else on a new one. Both get one new `link`. `hasAudio` says whether an asset is a
  * video with sound; clips without, and those whose sound is out already, are passed over. `created` holds the new clips in
  * the sequence's order. The ids are made in this order, clip by clip: link, item, track.
  */
@@ -1173,7 +1174,7 @@ export function detachAudio(seq: Sequence, ids: readonly string[], hasAudio: (as
     const link = b.id('l')
     const id = b.id('i')
     b.ops.push({ op: 'setItem', ...b.name(c), patch: { audio: false, link } })
-    const row = b.ofKind('audio').find((r) => !r.locked && !r.muted && !inTheWay(r, c.start, c.len, () => false)) ?? b.addRow('audio')
+    const row = b.ofKind('audio').find((r) => !r.locked && !r.muted && r.solo === c.row.solo && !inTheWay(r, c.start, c.len, () => false)) ?? b.addRow('audio', c.row.solo)
     const speed = it.speed === undefined ? {} : { speed: it.speed, speedFrom: it.speedFrom, ...(it.speedCut === undefined ? {} : { speedCut: it.speedCut }), duration: it.duration }
     b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link })
     created.push(id)

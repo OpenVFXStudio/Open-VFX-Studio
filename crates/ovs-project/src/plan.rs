@@ -138,6 +138,7 @@ struct Row {
     kind: TrackKind,
     locked: bool,
     muted: bool,
+    solo: bool,
     /// A ripple moves its items and is held up by them.
     ripples: bool,
     /// The ripple is made on it.
@@ -214,6 +215,7 @@ impl<'a> Board<'a> {
                 kind: t.kind,
                 locked: t.locked,
                 muted: t.muted,
+                solo: t.solo,
                 ripples: !t.locked && t.ripple,
                 own: false,
                 cells: (first..cells.len()).collect(),
@@ -377,10 +379,13 @@ impl<'a> Board<'a> {
 
     /// A new track, in front of the last one of its kind. A video track goes right after the last video track in the
     /// file, so it does not cover the captions; the others go to the end.
-    fn add_row(&mut self, kind: TrackKind) -> usize {
+    fn add_row(&mut self, kind: TrackKind, solo: bool) -> usize {
         let n = self.of_kind(kind).len() + 1;
         let id = (self.new_id)("t");
         self.ops.push(json!({ "op": "addTrack", "sequence": self.seq.id, "kind": kind, "name": new_track_name(kind, n), "id": id }));
+        if solo {
+            self.ops.push(json!({ "op": "setTrack", "sequence": self.seq.id, "track": id, "patch": { "solo": true } }));
+        }
         let mut at = self.order.len();
         if kind == TrackKind::Video {
             at = self
@@ -399,6 +404,7 @@ impl<'a> Board<'a> {
             kind,
             locked: false,
             muted: false,
+            solo,
             ripples: true,
             own: false,
             cells: Vec::new(),
@@ -413,7 +419,7 @@ impl<'a> Board<'a> {
             if let Some(&row) = self.of_kind(kind).get(index) {
                 return row;
             }
-            self.add_row(kind);
+            self.add_row(kind, false);
         }
     }
 
@@ -549,10 +555,9 @@ impl<'a> Board<'a> {
         };
         let mut out = Vec::new();
         for cells in groups.values() {
-            let first =
-                cells[1..]
-                    .iter()
-                    .fold(cells[0], |m, &c| if rank(c) > rank(m) { c } else { m });
+            let first = cells[1..]
+                .iter()
+                .fold(cells[0], |m, &c| if rank(c) > rank(m) { c } else { m });
             let row = self.cells[first].row;
             let (leads, others): (Vec<usize>, Vec<usize>) =
                 cells.iter().partition(|&&c| self.cells[c].row == row);
@@ -1375,7 +1380,7 @@ fn tie(item: &mut Map<String, Value>, key: &str, old: Option<&str>, new: &HashMa
 
 /// Takes the sound of clips on video tracks out onto sound tracks: the clip gets `audio: false`, and a clip of its own
 /// with the same source range, speed and volume goes on the first sound track that is free there (not a locked or a muted
-/// one, where it would fall silent), else on a new one. Both get one new `link`. `has_audio` says whether an asset is a
+/// one, where it would fall silent, and one on solo only if the picture's is), else on a new one. Both get one new `link`. `has_audio` says whether an asset is a
 /// video with sound; clips without, and those whose sound is out already, are passed over. `created` holds the new clips
 /// in the sequence's order. The ids are made in this order, clip by clip: link, item, track.
 pub fn detach_audio(
@@ -1396,7 +1401,8 @@ pub fn detach_audio(
         let Some(&clip) = clips.get(b.cells[c].id.as_str()) else {
             continue;
         };
-        let video = b.rows[b.cells[c].row].kind == TrackKind::Video;
+        let from = &b.rows[b.cells[c].row];
+        let (video, solo) = (from.kind == TrackKind::Video, from.solo);
         if !video || clip.audio == Some(false) || !has_audio(&clip.asset) {
             continue;
         }
@@ -1407,9 +1413,12 @@ pub fn detach_audio(
         let (start, len) = (b.cells[c].start, b.cells[c].len);
         let free = b.of_kind(TrackKind::Audio).into_iter().find(|&r| {
             let row = &b.rows[r];
-            !row.locked && !row.muted && b.in_the_way(r, start, len, |_| false).is_none()
+            !row.locked
+                && !row.muted
+                && row.solo == solo
+                && b.in_the_way(r, start, len, |_| false).is_none()
         });
-        let row = free.unwrap_or_else(|| b.add_row(TrackKind::Audio));
+        let row = free.unwrap_or_else(|| b.add_row(TrackKind::Audio, solo));
         let mut sound = json!({
             "id": id, "type": "clip", "start": start, "asset": clip.asset, "in": clip.r#in, "out": clip.out,
             "volumeDb": clip.volume_db, "transform": DEFAULT_TRANSFORM, "link": link,

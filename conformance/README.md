@@ -245,7 +245,8 @@ ripple is made on are not cut. `held` lists, in the file's order, every other tr
 `linked` where the item in the way shares a `link` with one the ripple is made on, or is its Subject-on-top copy or original,
 and `tracks` for the rest.
 
-`detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. New ids come from one counter per call,
+`detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. The sound goes on a track that is on solo when the
+picture's is, and on one that is not when it is not; a new track gets `solo` too. New ids come from one counter per call,
 `<prefix>-<n>` from 1, with the prefixes `i` (item), `l` (link) and `t` (track), made in this order: `detachAudio`, for each
 clip in the sequence's order, link, item, then the track when it needs one; `duplicateItems` all items in the sequence's
 order, then the links in the order they are first met, then tracks; `moveItems` tracks only. Tracks are made for video,
