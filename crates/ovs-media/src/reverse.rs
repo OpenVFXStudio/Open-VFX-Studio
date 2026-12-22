@@ -241,7 +241,8 @@ mod tests {
         assert_eq!(concat_quote("it's.mkv"), r"'it'\''s.mkv'");
     }
 
-    /// A clip with transparency is kept in RGB, so its colours are read here: HD without a tag as BT.709.
+    /// A clip with transparency is kept in RGB, so its colours are read here, exactly (without a tag as BT.601, whatever
+    /// its size: `probe::is_untagged_hd`).
     #[test]
     fn a_piece_with_transparency_is_read_as_the_clip_is_forwards() {
         let mut o = ReverseOpts::new(30.0);
@@ -252,7 +253,7 @@ mod tests {
         .unwrap();
         let (src, out) = (Path::new("a.webm"), Path::new("p.mkv"));
         let a = piece_args(src, "utvideo", &o, &hd, (0, 7), out).unwrap();
-        let read = format!("{},format=gbrap,", crate::READ_AS_709);
+        let read = format!("{},format=gbrap,", crate::READ);
         assert!(
             a.iter().any(|x| x.to_string_lossy().contains(&read)),
             "{a:?}"
