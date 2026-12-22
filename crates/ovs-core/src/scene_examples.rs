@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use axum::extract::Path as UrlPath;
-use axum::routing::get;
+use axum::extract::State;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 
@@ -16,6 +17,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/scene-examples", get(list_route))
         .route("/api/scene-examples/{name}", get(one_route))
+        .route("/api/scene-examples/{name}/use", post(use_route))
 }
 
 /// The playbooks folder: shipped beside the binary as `playbooks/`, in development the workspace's.
@@ -76,6 +78,12 @@ fn card(entry: &Path) -> Option<Value> {
     for k in ["title", "about", "durationSec", "props"] {
         out.insert(k.into(), meta.get(k).cloned().unwrap_or(Value::Null));
     }
+    // A template of the text library: the props a person changes as controls (`fields`), and its Korean words.
+    for k in ["library", "fields", "ko"] {
+        if let Some(v) = meta.get(k) {
+            out.insert(k.into(), v.clone());
+        }
+    }
     Some(Value::Object(out))
 }
 
@@ -118,6 +126,64 @@ pub fn one(dir: &Path, name: &str) -> Option<Value> {
     Some(v)
 }
 
+/// Puts an example into the project as it is, and answers its card with `src`, the scene to add: its own name under
+/// `scenes/`, or `<name>-2` and on when that one is there and was changed. A copy as OVS made it is used again.
+pub fn use_in(project: &Path, examples: &Path, name: &str) -> std::io::Result<Option<Value>> {
+    let Some(mut card) = one(examples, name) else {
+        return Ok(None);
+    };
+    let files = match card.as_object_mut().and_then(|c| c.remove("files")) {
+        Some(Value::Object(files)) => files,
+        _ => return Ok(None),
+    };
+    let folder = card["kind"] == "folder";
+    let (stem, ext) = match name.rsplit_once('.').filter(|_| !folder) {
+        Some((stem, ext)) => (stem, format!(".{ext}")),
+        None => (name, String::new()),
+    };
+    for n in 1.. {
+        let to = match n {
+            1 => name.to_string(),
+            n => format!("{stem}-{n}{ext}"),
+        };
+        let at = project.join("scenes").join(&to);
+        let path = |file: &str| if folder { at.join(file) } else { at.clone() };
+        if !at.exists() {
+            for (file, text) in &files {
+                let text = text.as_str().unwrap_or_default();
+                crate::routes::write_whole(&path(file), text.as_bytes())?;
+            }
+        } else if !files.iter().all(|(file, text)| {
+            std::fs::read_to_string(path(file)).is_ok_and(|now| Some(now.as_str()) == text.as_str())
+        }) {
+            continue;
+        }
+        card["src"] = json!(format!("scenes/{to}"));
+        return Ok(Some(card));
+    }
+    Ok(None)
+}
+
+async fn use_route(
+    State(app): State<AppState>,
+    UrlPath(name): UrlPath<String>,
+) -> ApiResult<Json<Value>> {
+    let (dir, _) = app.svc.require()?;
+    let n = name.clone();
+    tokio::task::spawn_blocking(move || use_in(&dir, &examples_dir(), &n))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+        .map_err(|e| ApiError::internal(format!("the scene could not be written: {e}")))?
+        .map(Json)
+        .ok_or_else(|| no_example(&name))
+}
+
+fn no_example(name: &str) -> ApiError {
+    ApiError::not_found(format!(
+        "no example scene {name}: get_scene_example without a name lists them"
+    ))
+}
+
 async fn list_route() -> ApiResult<Json<Value>> {
     let v = tokio::task::spawn_blocking(|| list(&examples_dir()))
         .await
@@ -131,9 +197,5 @@ async fn one_route(UrlPath(name): UrlPath<String>) -> ApiResult<Json<Value>> {
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?
         .map(Json)
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "no example scene {name}: get_scene_example without a name lists them"
-            ))
-        })
+        .ok_or_else(|| no_example(&name))
 }

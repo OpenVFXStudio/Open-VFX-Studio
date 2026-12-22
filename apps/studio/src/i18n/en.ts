@@ -357,7 +357,7 @@ export const en = {
   /** Captions, cutting by the words, caption looks, text templates (words.ts). */
   words: wordsEn,
 
-  tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
+  tabs: { media: 'Media', generate: 'Generate', captions: 'Text', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
   actions: {
     label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Render video' },
@@ -1428,6 +1428,7 @@ export const en = {
       add_scene: 'Add a scene',
       write_scene: 'Write a scene',
       add_caption: 'Add a caption',
+      set_captions: 'Change captions',
       move_item: 'Move a clip',
       trim_item: 'Trim a clip',
       split_item: 'Split a clip',

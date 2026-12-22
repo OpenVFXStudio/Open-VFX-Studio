@@ -3,8 +3,9 @@
 use std::sync::{Arc, OnceLock};
 
 use ovs_project::{
-    AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
-    PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
+    AssetKind, BlurKind, BlurRegion, CaptionLook, ClipEffect, Color, DEFAULT_TRANSFORM, Item,
+    Keyed, PageEffect, PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform,
+    item_key_frame, item_uses_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -50,6 +51,9 @@ pub enum LayerSource {
     Text {
         text: String,
         style: String,
+        /// The line's own look over its track's; absent when neither has one (drawn as captions always were).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        look: Option<CaptionLook>,
     },
     /// What is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels.
     Blur {
@@ -465,6 +469,7 @@ impl Walker<'_> {
                         let source = LayerSource::Text {
                             text: c.text.clone(),
                             style: c.style.clone(),
+                            look: CaptionLook::of(track.look.as_ref(), c.look.as_ref()),
                         };
                         self.out.push(Raw {
                             layer: mk(LayerKind::Caption, source, IDENTITY, Keyed::Num(0.0)),

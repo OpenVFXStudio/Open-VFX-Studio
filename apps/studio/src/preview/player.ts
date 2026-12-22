@@ -4,7 +4,7 @@
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
-import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type CaptionLook, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { isKeyed, valueAt } from '@ovs/project/keys'
 import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
@@ -81,7 +81,7 @@ export type PlayerLayer =
    *  clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). */
   | (Common & AssetRef & Rated & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; map: SoundMap; version: string } })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
-  | (Common & { type: 'caption'; text: string; style: string })
+  | (Common & { type: 'caption'; text: string; style: string; look?: CaptionLook })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
   | (Common & { type: 'blur'; bounds: Bounds; effect: 'blur' | 'pixelate'; /** Project pixels. */ strength: number })
 
@@ -656,7 +656,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
       const r = s.region
       out.push({ ...base, type: 'blur', picture: null, bounds: { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H }, effect: s.effect, strength: s.strength })
     } else {
-      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style })
+      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style, ...(s.look ? { look: s.look } : {}) })
     }
   }
   return out

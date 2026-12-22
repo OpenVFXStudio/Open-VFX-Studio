@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use crate::captions::{CaptionFile, caption_key};
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph, effect_use, input_args,
 };
@@ -1347,6 +1348,20 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         }
         result?;
     }
+    // 1a. The captions with a look, each drawn once (cached by draw_captions).
+    let caption_files = crate::captions::draw_captions(
+        plan.chunks.iter().flat_map(|c| &c.video),
+        &project_dir,
+        crate::captions::CaptionSizes {
+            width: project_w as u32,
+            height: project_h as u32,
+            out_width: preset.width,
+            out_height: preset.height,
+        },
+        &runtime_js,
+        &cancel,
+    )
+    .await?;
     prog.emit(1.0, RenderStage::Scenes);
 
     // 1b. Speed media (before the chunks, which read it).
@@ -1416,6 +1431,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 speed_files: speed_files.clone(),
                 speed_sounds: speed_sounds.clone(),
                 effect_files: effect_files.clone(),
+                caption_files: caption_files.clone(),
             },
         )
     };
@@ -1485,6 +1501,23 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         let effect_s = serde_json::to_string(&effect_used).unwrap_or_default();
         if !effect_used.is_empty() {
             parts.push(&effect_s);
+        }
+        // Likewise the captions drawn for it: the file's name says how each was drawn.
+        let captions_used: Vec<&CaptionFile> = c
+            .video
+            .iter()
+            .filter_map(|l| match &l.source {
+                LayerSource::Text {
+                    text,
+                    look: Some(look),
+                    ..
+                } => caption_files.get(&caption_key(text, look)),
+                _ => None,
+            })
+            .collect();
+        let captions_s = serde_json::to_string(&captions_used).unwrap_or_default();
+        if !captions_used.is_empty() {
+            parts.push(&captions_s);
         }
         let h = hash(&parts);
         let file = dir.join(chunk_name(i));

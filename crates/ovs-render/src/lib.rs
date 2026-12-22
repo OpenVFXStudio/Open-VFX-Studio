@@ -1,5 +1,6 @@
 //! Render core: timeline resolve, FFmpeg filter-graph builder, export presets and preflight checks
 //! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
+pub mod captions;
 pub mod compose;
 pub mod effects;
 pub mod js;
@@ -12,6 +13,7 @@ pub mod speed_sound;
 
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
+pub use captions::{CaptionFile, CaptionSizes, caption_key, draw_captions};
 pub use compose::graph::{Graph, GraphError, GraphOptions, Only, build_graph, escape_filter_text};
 pub use compose::presets::{
     LoudnessMeasured, PRESETS, Preset, PresetError, Quality, loudness_args, preset, sized,

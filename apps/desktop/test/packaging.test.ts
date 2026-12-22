@@ -20,8 +20,8 @@ describe('installer layout', () => {
     for (const name of ['recipes', 'families', 'engine', 'playbooks', 'scene-html-runtime.js', 'scene-libs']) expect(shipped).toContain(name)
   })
 
-  it('ships the effect page runtime and the effect host from the scene build, next to the scene runtimes', () => {
-    for (const name of ['effect-runtime.js', 'effect-host.js']) {
+  it('ships the effect page runtime, the effect host and the caption page from the scene build, next to the scene runtimes', () => {
+    for (const name of ['effect-runtime.js', 'effect-host.js', 'caption-runtime.js']) {
       expect(yml).toMatch(new RegExp(`- from: \\.\\./\\.\\./packages/scene/dist/${name.replace('.', '\\.')}\\s*\\n\\s+to: ${name.replace('.', '\\.')}\\s*\\n`))
     }
   })

@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 103] = [
+const NAMES: [&str; 105] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -33,6 +33,7 @@ const NAMES: [&str; 103] = [
     "add_scene",
     "write_scene",
     "add_caption",
+    "set_captions",
     "move_item",
     "trim_item",
     "split_item",
@@ -177,7 +178,7 @@ async fn tool_list_is_the_ts_list_names_descriptions_and_schemas() {
     );
     // The rmcp client view (which drops `execution`) still sees the same tools.
     let s = setup("claude-test").await;
-    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 103);
+    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 105);
     s.close().await;
 }
 
@@ -264,6 +265,41 @@ async fn add_scene_starts_partway_into_the_scene_with_in_sec() {
         (&items[1]["start"], &items[1]["in"]),
         (&json!(90), &json!(60))
     );
+    s.close().await;
+}
+
+/// An example goes on the timeline in one call: copied into the project, its own props under the ones given.
+#[tokio::test(flavor = "multi_thread")]
+async fn add_scene_takes_an_example_by_name() {
+    let s = setup("claude-test").await;
+    let args = |more: Value| {
+        let mut a = json!({"track": s.v1, "startSec": 0, "durationSec": 2});
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        a
+    };
+    let a = s
+        .tool(
+            "add_scene",
+            args(json!({"example": "text-headline.html", "props": {"title": "안녕"}})),
+        )
+        .await;
+    assert!(!a.is_error, "{}", a.text);
+    let items = s.items(&s.v1).await;
+    assert_eq!(items[0]["src"], "scenes/text-headline.html");
+    assert_eq!(items[0]["props"]["title"], "안녕");
+    assert_eq!(items[0]["props"]["accent"], "#ff6a3d");
+    let a = s
+        .tool("add_scene", args(json!({"example": "nope.html"})))
+        .await;
+    assert!(
+        a.is_error && a.text.contains("get_scene_example"),
+        "{}",
+        a.text
+    );
+    let a = s.tool("add_scene", args(json!({}))).await;
+    assert!(a.is_error && a.text.contains("example"), "{}", a.text);
     s.close().await;
 }
 
@@ -442,6 +478,7 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "add_clip",
         "add_scene",
         "add_caption",
+        "set_captions",
         "add_track",
         "add_marker",
         "set_marker",

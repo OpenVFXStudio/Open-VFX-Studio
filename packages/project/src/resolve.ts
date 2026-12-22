@@ -1,12 +1,13 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
+import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
   | { scene: string; props: Record<string, unknown>; inSec: number; /** The scene's length in frames (its useScene().durationInFrames): the item's in point plus its duration. */ durationFrames?: number }
-  | { text: string; style: string }
+  /** `look`: the line's own over its track's, absent when neither has one (drawn as captions always were). */
+  | { text: string; style: string; look?: CaptionLook }
   /** A blur item: what is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels. */
   | { region: BlurRegion; effect: 'blur' | 'pixelate'; strength: number }
 
@@ -199,9 +200,11 @@ export function resolveTimeline(
               key,
             })
             break
-          case 'caption':
-            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style }, transform: IDENTITY, volumeDb: 0 }, key })
+          case 'caption': {
+            const look = lookOf(track, item)
+            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style, ...(look ? { look } : {}) }, transform: IDENTITY, volumeDb: 0 }, key })
             break
+          }
           case 'blur':
             out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
             break

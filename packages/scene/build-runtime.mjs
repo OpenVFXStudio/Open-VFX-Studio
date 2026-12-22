@@ -2,6 +2,7 @@
 // dist/scene-html-runtime.js: the animation kit and the virtual clock that HTML scenes get (no React),
 // dist/effect-runtime.js: the same on the jump clock plus ovs.input/output/props/shader, that effect pages get,
 // dist/effect-host.js: the effect host page that runs a clip's chain of effect pages (render and preview), and
+// dist/caption-runtime.js: the script of the page the render draws captions with a look in, and
 // dist/scene-libs/<name>.js: the checked libraries (three, lottie-web, d3, animejs, motion) as one ES module each, which
 // scenes use without installing anything (HTML scenes through an import map, React scenes through the bundler).
 import { build } from 'esbuild'
@@ -61,7 +62,7 @@ await build({
   absWorkingDir: here,
   tsconfigRaw: '{}',
 })
-for (const name of ['effect-runtime', 'effect-host']) {
+for (const name of ['effect-runtime', 'effect-host', 'caption-runtime']) {
   await build({
     entryPoints: [path.join(here, 'src', `${name}-entry.ts`)],
     outfile: path.join(dist, `${name}.js`),

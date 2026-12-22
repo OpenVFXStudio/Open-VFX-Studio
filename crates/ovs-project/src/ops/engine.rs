@@ -410,6 +410,15 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "height" => back.height = Some(track.height),
             "color" => back.color = Some(track.color.clone()),
             "group" => back.group = Some(track.group.clone()),
+            "look" => {
+                need!(
+                    track.kind == TrackKind::Caption,
+                    None,
+                    "look cannot be set on a {} track",
+                    track.kind.as_str()
+                );
+                back.look = Some(track.look.clone());
+            }
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
         let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
@@ -418,7 +427,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
         let absent = match k.as_str() {
             "locked" | "solo" => v == &Value::Bool(false),
             "ripple" => v == &Value::Bool(true),
-            "height" | "color" | "group" => v.is_null(),
+            "height" | "color" | "group" | "look" => v.is_null(),
             _ => false,
         };
         if absent {
@@ -1120,6 +1129,7 @@ impl Ctx<'_> {
             height: t.height.map(Some),
             color: t.color.clone().map(Some),
             group: t.group.clone().map(Some),
+            look: t.look.clone().map(Some),
             ..Default::default()
         };
         let inv = Op::AddTrack {
@@ -1533,7 +1543,7 @@ impl Ctx<'_> {
                 "duration",
             ],
             Item::Scene(_) => &["transform", "props", "in"],
-            Item::Caption(_) => &["text", "style"],
+            Item::Caption(_) => &["text", "style", "look"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
         };
@@ -1584,6 +1594,7 @@ impl Ctx<'_> {
                 }
             } else if v.is_null()
                 && (k == "mask"
+                    || k == "look"
                     || k == "linkedTo"
                     || k == "link"
                     || (k == "in" && matches!(item, Item::Scene(_)))

@@ -15,6 +15,8 @@ import { deleteOps, splitOps } from '../src/timeline/interactions'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
 import { HUMAN } from '../src/store'
 import { addLinePlan } from '../src/words/addLine'
+import { lookPlan } from '../src/words/look'
+import { addTextOps } from '../src/words/templates'
 import { joinLine, linesOf, replaceIn, retime, setText, splitLine } from '../src/words/lines'
 import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
 
@@ -91,6 +93,9 @@ const BUILT: Record<string, () => Op[]> = {
   'split a caption': () => splitLine(two, line(), 2, 'half')!.ops,
   'join captions': () => joinLine(two, line()).ops,
   'cut from the video': () => P.cutRanges({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', two]]) }, 's', [{ start: 20, end: 60 }]).ops,
+  'the look of a caption track': () => lookPlan(two, [line()], 'track', (l) => ({ ...l, size: 60 })).ops,
+  'the look of a caption': () => lookPlan(two, [line()], 'lines', (l) => ({ ...l, size: 60 })).ops,
+  'a title on a new track': () => addTextOps(seq, { src: 'scenes/text-plain.html', props: { text: 'Hi' }, start: 0, duration: 90 }, 'V3').ops,
   'replace in captions': () => replaceIn(two, linesOf(two.tracks, null), { text: 'h', exact: false }, 'J').ops,
 }
 

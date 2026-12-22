@@ -209,12 +209,50 @@ export const SceneItemSchema = z.object({
   transform: TransformSchema,
 })
 
+/** A colour a person picked. */
+const lookColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb')
+
+/**
+ * How captions are drawn: on a caption track for all its lines, on a line for itself, the line's fields over the
+ * track's (`lookOf`). Lengths are project pixels. A caption with no look at all is drawn as it always was (the render's
+ * plain text); `{}` is a look with every field at its default (packages/scene/src/caption.ts holds the defaults and the
+ * one drawing the preview and the render share).
+ */
+export const CaptionLookSchema = z.object({
+  /** A font family of this computer. */
+  font: z.string().min(1).max(80).regex(/^[^"'\\;{}<>]*$/, 'a font is the name of a font family').optional(),
+  size: int.min(8).max(400).optional(),
+  weight: int.min(100).max(900).optional(),
+  color: lookColor.optional(),
+  /** The outline's width; 0 = none. */
+  outline: int.min(0).max(40).optional(),
+  outlineColor: lookColor.optional(),
+  /** The box behind the words, and how solid it is in percent; 0 = none. */
+  background: lookColor.optional(),
+  backgroundOpacity: int.min(0).max(100).optional(),
+  shadow: z.boolean().optional(),
+  place: z.enum(['top', 'middle', 'bottom']).optional(),
+  /** Moved from its place, right and down. */
+  dx: int.min(-8000).max(8000).optional(),
+  dy: int.min(-8000).max(8000).optional(),
+  /** The widest a line gets before it wraps, in percent of the picture. */
+  width: int.min(10).max(100).optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+})
+export type CaptionLook = z.infer<typeof CaptionLookSchema>
+
+/** The look a line is drawn with: its own over its track's; undefined when neither has one. */
+export function lookOf(track: { look?: CaptionLook | undefined }, item: { look?: CaptionLook | undefined }): CaptionLook | undefined {
+  return track.look || item.look ? { ...track.look, ...item.look } : undefined
+}
+
 export const CaptionItemSchema = z.object({
   ...itemBase,
   type: z.literal('caption'),
   duration: int.min(1),
   text: z.string(),
   style: z.string().default('default'),
+  look: CaptionLookSchema.optional(),
 })
 
 export const SequenceItemSchema = z
@@ -272,6 +310,8 @@ export const TrackSchema = z.object({
   color: labelColor.optional(),
   /** The name of the group it is folded in. */
   group: z.string().min(1).max(60).optional(),
+  /** A caption track's look, for all its lines. */
+  look: CaptionLookSchema.optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
@@ -412,7 +452,9 @@ export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
     (['scaleX', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'anchorX', 'anchorY', 'flipX', 'flipY', 'blend'] as const).some((k) => t[k] !== undefined)
   for (const seq of sequences) {
     for (const track of seq.tracks) {
+      if (track.look !== undefined) return 2
       for (const it of track.items) {
+        if (it.type === 'caption' && it.look !== undefined) return 2
         if (it.type === 'clip' && (usesTransform(it.transform) || typeof it.volumeDb !== 'number' || it.color !== undefined || it.effects !== undefined)) return 2
         if (it.type === 'clip' && (it.speed !== undefined || it.speedFrom !== undefined || it.speedCut !== undefined || it.duration !== undefined)) return 2
         if (it.type === 'scene' && usesTransform(it.transform)) return 2

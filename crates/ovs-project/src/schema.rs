@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::caption_look::CaptionLook;
 use crate::error::SchemaError;
 use crate::ids::{ID_MESSAGE, new_id, validate_id};
 use crate::keys::{Key, Keyed};
@@ -91,7 +92,7 @@ impl Issues {
     }
 }
 
-fn join(path: &str, key: &str) -> String {
+pub(crate) fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
         key.to_string()
     } else {
@@ -759,7 +760,7 @@ fn is_zero(v: &i64) -> bool {
 }
 
 /// zod `.optional()` (not `.nullable()`): absent -> None via `default`, but an explicit `null` is rejected.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -796,12 +797,12 @@ fn yes() -> bool {
 }
 
 /// `#rrggbb`.
-fn is_hex_color(c: &str) -> bool {
+pub(crate) fn is_hex_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
 /// `z.number().int().optional()`.
-fn present_int<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+pub(crate) fn present_int<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
     num::de_int(d).map(Some)
 }
 
@@ -822,6 +823,13 @@ pub struct CaptionItem {
     pub text: String,
     #[serde(default = "default_style")]
     pub style: String,
+    /// Its own look, over its track's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub look: Option<CaptionLook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1093,7 +1101,12 @@ impl Schema for Item {
                 is.min(s.duration, 1, &join(path, "duration"));
                 s.transform.check(is, &join(path, "transform"));
             }
-            Item::Caption(c) => is.min(c.duration, 1, &join(path, "duration")),
+            Item::Caption(c) => {
+                is.min(c.duration, 1, &join(path, "duration"));
+                if let Some(l) = &c.look {
+                    l.check(is, &join(path, "look"));
+                }
+            }
             Item::Sequence(s) => is.check(
                 s.out > s.r#in,
                 &join(path, "out"),
@@ -1193,6 +1206,13 @@ pub struct Track {
         deserialize_with = "present"
     )]
     pub group: Option<String>,
+    /// A caption track's look, for all its lines.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub look: Option<CaptionLook>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
 }
@@ -1214,6 +1234,7 @@ impl Track {
             height: self.height,
             color: self.color.clone(),
             group: self.group.clone(),
+            look: self.look.clone(),
             items,
         }
     }
@@ -1241,6 +1262,9 @@ impl Schema for Track {
                 &join(path, "group"),
                 "a group name is 1 to 60 characters",
             );
+        }
+        if let Some(l) = &self.look {
+            l.check(is, &join(path, "look"));
         }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
@@ -1648,24 +1672,25 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
             || t.flip_y.is_some()
             || t.blend.is_some()
     }
-    let used = sequences
-        .into_iter()
-        .flat_map(|s| &s.tracks)
-        .flat_map(|t| &t.items)
-        .any(|it| match it {
-            Item::Clip(c) => {
-                uses(&c.transform)
-                    || c.volume_db.is_keyed()
-                    || c.color.is_some()
-                    || c.effects.is_some()
-                    || c.speed.is_some()
-                    || c.speed_from.is_some()
-                    || c.speed_cut.is_some()
-                    || c.duration.is_some()
-            }
-            Item::Scene(s) => uses(&s.transform),
-            _ => false,
-        });
+    let mut tracks = sequences.into_iter().flat_map(|s| &s.tracks);
+    let used = tracks.any(|t| {
+        t.look.is_some()
+            || t.items.iter().any(|it| match it {
+                Item::Clip(c) => {
+                    uses(&c.transform)
+                        || c.volume_db.is_keyed()
+                        || c.color.is_some()
+                        || c.effects.is_some()
+                        || c.speed.is_some()
+                        || c.speed_from.is_some()
+                        || c.speed_cut.is_some()
+                        || c.duration.is_some()
+                }
+                Item::Scene(s) => uses(&s.transform),
+                Item::Caption(c) => c.look.is_some(),
+                _ => false,
+            })
+    });
     if used { 2 } else { 1 }
 }
 
@@ -1681,6 +1706,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         height: None,
         color: None,
         group: None,
+        look: None,
         items: vec![],
     };
     let sequence = Sequence {

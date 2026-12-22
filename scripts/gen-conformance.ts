@@ -1293,6 +1293,27 @@ function trackFields() {
     ['the items', { items: [] }],
   ] as const) ops(F, `setTrack with ${name} is Invalid`, two, [st(V1, patch)], { want: 'Invalid' })
 
+  // Caption looks: a track's and a line's own.
+  const L = 'caption-looks'
+  const look = { font: 'Malgun Gothic', size: 64, weight: 700, color: '#FFCC00', outline: 6, outlineColor: '#000000', background: '#101010', backgroundOpacity: 60, shadow: true, place: 'top', dx: -20, dy: 12, width: 80, align: 'left' }
+  const lined = after(ops(L, 'addItem takes a caption with a look', two, [{ op: 'addItem', sequence: SEQ, track: CC, item: { type: 'caption', id: 'line', start: 0, duration: 30, text: 'Hello', style: 'default', look: { size: 40 } } } as Op]))
+  const li = (patch: Record<string, unknown>, item = 'line'): Op => ({ op: 'setItem', sequence: SEQ, item, patch }) as Op
+  const looked = ops(L, 'a look with every field, on the track and on the line', lined, [st(CC, { look }), li({ look })])
+  ops(L, 'the inverse puts back the looks that were', after(looked), inverseOf(looked))
+  ops(L, 'null takes a look off, an empty one stays', after(looked), [st(CC, { look: {} }), li({ look: null })])
+  ops(L, 'a line cut in two keeps its look on both halves', after(looked), [{ op: 'splitItem', sequence: SEQ, item: 'line', at: 10, rightId: 'half' }])
+  const lost = ops(L, 'a removed track takes its look along', after(looked), [{ op: 'removeTrack', sequence: SEQ, track: CC }])
+  ops(L, 'and comes back with it', after(lost), inverseOf(lost))
+  for (const [name, bad] of [
+    ['a size under 8', { size: 7 }], ['a size over 400', { size: 401 }], ['a size that is not whole', { size: 40.5 }],
+    ['a weight over 900', { weight: 901 }], ['a colour that is not #rrggbb', { color: 'red' }], ['an outline under 0', { outline: -1 }],
+    ['a solidity over 100', { backgroundOpacity: 101 }], ['a place there is not', { place: 'left' }], ['an align there is not', { align: 'middle' }],
+    ['a width under 10', { width: 9 }], ['no font name', { font: '' }], ['a font with a quote', { font: 'a"b' }], ['a font of 81 characters', { font: 'x'.repeat(81) }],
+    ['a shadow that is not true or false', { shadow: 1 }], ['a move too far', { dx: 8001 }], ['a null in it', { size: null }], ['what is no object', 'big'],
+  ] as const) ops(L, `a look with ${name} is Invalid`, lined, [li({ look: bad })], { want: 'Invalid' })
+  ops(L, 'a look on a video track is Invalid', two, [st(V1, { look: { size: 40 } })], { want: 'Invalid' })
+  ops(L, 'a look on a clip is Invalid', two, [li({ look: { size: 40 } }, 'c1')], { want: 'Invalid' })
+
   const move = (track: string, index: number, extra: Record<string, unknown> = {}): Op => ({ op: 'moveTrack', sequence: SEQ, track, index, ...extra }) as Op
   const down = ops(F, 'moveTrack puts a track at its index after the move', two, [move(V1, 1)])
   ops(F, 'the inverse of moveTrack', after(down), inverseOf(down))
@@ -1564,6 +1585,7 @@ function resolves() {
   res(F, 'a clip cut at the range start advances inSec by the cut', project, [mk([T('v', 'video', [{ ...vitem('c', 0, 90), in: 30, out: 120 } as Item])])], { start: 15, end: 45 })
   res(F, 'a scene layer carries src, props, inSec and the full duration', project, [mk([T('v', 'video', [{ ...scene('s', 30, 60), version: 1 } as Item])])], { start: 45, end: 200 })
   res(F, 'a scene with an in point starts that far in and is that much longer', project, [mk([T('v', 'video', [{ ...scene('s', 30, 60), in: 25, version: 1 } as Item])])], { start: 45, end: 200 })
+  res(F, 'a caption layer carries its look: the line over its track', project, [mk([{ ...T('cc', 'caption', [{ ...caption('k', 0, 30), version: 1, look: { color: '#ffcc00', place: 'top' } } as Item, { ...caption('n', 30, 30), version: 1 } as Item]), look: { color: '#ffffff', size: 64, shadow: false } }, T('cd', 'caption', [{ ...caption('o', 0, 30), version: 1, look: {} } as Item, { ...caption('p', 30, 30), version: 1 } as Item])])], { start: 0, end: 60 })
   res(F, 'a caption layer carries text and style and an identity transform', project, [mk([T('cc', 'caption', [{ ...caption('k', 0, 60, 'a:b "c"'), version: 1 } as Item])])], { start: 0, end: 30 })
   res(F, 'transform and volume pass through to the layer', project, [mk([T('v', 'video', [vitem('c', 0, 30, { volumeDb: -6, transform: { x: 10, y: -5, scale: 0.5, rotation: 90, opacity: 0.5 } })])])], { start: 0, end: 30 })
   res(F, 'z order follows track order then item order across kinds', project, [mk([

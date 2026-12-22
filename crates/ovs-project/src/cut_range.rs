@@ -169,6 +169,7 @@ pub fn cut_ranges(
             duration: end - start,
             text: String::new(),
             style: "default".into(),
+            look: None,
         });
         let mut virt = seq.tracks[0].with_items(vec![cut]);
         virt.id = VIRTUAL.into();

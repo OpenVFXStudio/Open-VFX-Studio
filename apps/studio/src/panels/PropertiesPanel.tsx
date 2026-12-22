@@ -11,6 +11,8 @@ import { agentBusy, useStudio } from '../store'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
+import { CaptionInspector } from '../words/CaptionInspector'
+import { TextFields } from '../words/TextFields'
 import { SHOW_PROPERTIES, takeWantedSection } from './showProperties'
 import { SpeedRows } from './SpeedSection'
 
@@ -70,6 +72,7 @@ export function PropertiesPanel() {
   const playhead = useStudio((s) => s.playhead)
   const held = useStudio(agentBusy)
   const found = seq?.tracks.flatMap((t) => t.items).find((i) => i.id === selected)
+  if (found?.type === 'caption') return <CaptionInspector />
   if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene')) return <EmptyState icon="sliders" text={m.properties.empty} />
   const item: Item = found
   const asset = item.type === 'clip' ? project.assets[item.asset] : undefined
@@ -152,6 +155,7 @@ export function PropertiesPanel() {
 
   return (
     <div ref={box} className="props-panel" key={item.id}>
+      {item.type === 'scene' && <TextFields />}
       {picture && (
         <Section title={m.properties.position} {...fold('position')}>
           {tRow('x', px(W))}

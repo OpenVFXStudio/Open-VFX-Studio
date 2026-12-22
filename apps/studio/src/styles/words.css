@@ -342,3 +342,218 @@
 .words-cut-tracks .off {
   color: var(--ink-3);
 }
+
+/* A caption with a look on the stage: drawn at the project's size and scaled down from its top left corner. */
+.caption-frame {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* The inspector's caption part: a label, then its control across what is left; numbers with a slider before the field. */
+.words-look-row {
+  display: grid;
+  grid-template-columns: var(--prop-label) minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: var(--sp-2);
+  min-height: 28px;
+}
+.words-look-row.num {
+  grid-template-columns: var(--prop-label) minmax(0, 1fr) var(--prop-field);
+  justify-items: stretch;
+}
+.words-look-row input[type='range'] {
+  width: 100%;
+  min-width: 0;
+}
+.words-look-text {
+  width: 100%;
+  min-height: 52px;
+  resize: vertical;
+}
+.words-note {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.words-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+/* The name in its look, on the dark of a picture in both themes. */
+.words-preset {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--stage-bg);
+}
+
+/* The side panel's Text tab until the library column takes both parts: which one, over the part. */
+.words-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+.words-tab > .words-panel {
+  flex: 1;
+  height: auto;
+}
+
+/* The text library: each template in its own scene, on the dark of a picture. */
+.words-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px 8px;
+}
+.words-tiles[data-tall] {
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+}
+.words-tiles > .words-note {
+  grid-column: 1 / -1;
+  color: var(--ink-3);
+}
+.words-tile {
+  position: relative;
+  min-width: 0;
+}
+.words-tile > button:first-child {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-small);
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: grab;
+}
+.words-tile:hover > button:first-child {
+  color: var(--ink);
+}
+.words-tile-picture {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-small);
+  background: var(--stage-bg);
+}
+.words-tile:hover .words-tile-picture {
+  border-color: var(--brand-line);
+}
+.words-tile-picture iframe {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border: 0;
+  background: transparent;
+  color-scheme: normal;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.words-tile-name {
+  overflow: hidden;
+  padding: 0 2px;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.words-tile-add {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  background: var(--float-glass-solid);
+  color: var(--float-ink);
+  opacity: 0;
+}
+.words-tile:hover .words-tile-add,
+.words-tile:focus-within .words-tile-add {
+  opacity: 1;
+}
+
+/* A text's fields in the inspector: words over the whole width, then the rows. */
+.words-field-text {
+  display: grid;
+  gap: 4px;
+  margin-bottom: var(--sp-2);
+}
+.words-field-text textarea {
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  line-height: 18px;
+  resize: vertical;
+}
+/* Nine places as they lie on the picture. */
+.words-place {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 84px;
+  height: 52px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-small);
+  background: var(--field-bg);
+}
+.words-place input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.words-place input::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--ink-3);
+}
+.words-place input:checked::before {
+  width: 14px;
+  height: 7px;
+  background: var(--tl-tool-on);
+}
+
+/* Words edited on the picture: a small dark box that floats beside them. */
+.words-on-picture {
+  position: absolute;
+  z-index: 1002;
+  display: grid;
+  gap: 4px;
+  width: min(340px, calc(100% - 16px));
+  padding: 6px;
+  border-radius: var(--r-inner);
+  background: var(--float-glass-solid);
+  backdrop-filter: blur(18px) saturate(170%);
+  color: var(--float-ink);
+  color-scheme: dark;
+}
+.words-on-picture textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  resize: none;
+}
+.words-on-picture-hint {
+  padding: 0 8px 2px;
+  color: var(--float-ink-2);
+  font-size: var(--fs-tiny);
+}

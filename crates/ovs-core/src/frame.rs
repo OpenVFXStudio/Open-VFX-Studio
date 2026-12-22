@@ -102,6 +102,20 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
     )
     .await?;
 
+    let caption_files = ovs_render::draw_captions(
+        &layers,
+        &o.project_dir,
+        ovs_render::CaptionSizes {
+            width: project.width as u32,
+            height: project.height as u32,
+            out_width: width as u32,
+            out_height: height as u32,
+        },
+        &o.scene_runtime,
+        &cancel,
+    )
+    .await?;
+
     let g = build_graph(
         &layers,
         &GraphOptions {
@@ -120,6 +134,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files,
+            caption_files,
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;

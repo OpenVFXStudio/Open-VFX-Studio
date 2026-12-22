@@ -7,6 +7,20 @@ speech-to-text model (`list_models("speech-to-text")`) makes them from the audio
 Do it after the cutting: each clip of the file (trimmed, cut in pieces, sped up) gets the words it plays then. One that plays
 backwards gets none; the job's `note` says so.
 Keep them all on one caption track: `add_caption` without `track` does, and refuses where one is already.
+**Many lines, or how they look**: `set_captions` writes, changes and deletes any number of lines in one edit, and sets the
+look of the whole track (`look`) or of one line (`lines[].look`): font, size, weight, colours, outline, box, shadow, place,
+width, align. A track with a look is drawn the same in the preview and the render, and long lines wrap (Korean between
+words); one without a look keeps the plain text of older projects. Change a look rather than writing a scene for subtitles.
+
+**Titles and texts**: start from a text template, not from an empty file. `add_scene({ example: "text-headline.html", props:
+{ title: "…" }, track, startSec, durationSec })` copies it into the project and puts it on the timeline; the user can then
+change every field in the studio. `text-plain` (words anywhere), `text-headline`, `text-lower-third` (name and role),
+`text-chapter` (a full card), `text-hook` (the first words of a short video), `text-tag` (place and time), `text-quote`.
+`get_scene_example` lists each one's `fields`. They fit any frame size and Korean.
+A scene of your own gets the same controls when its first line has `fields`: `<!-- ovs-example: {"title": "…", "about": "…",
+"durationSec": 4, "props": {…}, "fields": [{"name": "title", "label": "Title", "ko": "제목", "kind": "text", "lines": 2}]} -->`; kinds:
+text, number (min, max, step, unit), color, toggle, font, choice (options: value, label), place. Mark the element that shows a
+text with `data-text="<prop>"`: a double click on it in the picture edits it there.
 
 **Styled captions** (short-video style, the word being spoken highlighted) are a scene: start from
 `captions-social.html` and give it word timings as props (`{"words": [["This", 0], ["is", 0.25], …]}`, seconds from
