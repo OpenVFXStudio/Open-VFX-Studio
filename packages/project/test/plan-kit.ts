@@ -1,6 +1,7 @@
 // Shared by the plan tests and scripts/gen-plan-cases.ts: building sequences, applying plans, calling a planner by name.
 import {
   applyOps,
+  closeGap,
   detachAudio,
   duplicateItems,
   insertGap,
@@ -100,6 +101,7 @@ export const idMaker = (): ((prefix: string) => string) => {
 
 export type PlanCall =
   | { fn: 'rippleDelete'; items: string[] }
+  | { fn: 'closeGap'; track: string; at: number }
   | { fn: 'insertGap'; at: number; length: number; tracks?: string[] }
   | { fn: 'detachAudio'; items: string[] }
   | { fn: 'duplicateItems'; items: string[] }
@@ -118,6 +120,8 @@ function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): 
   switch (call.fn) {
     case 'rippleDelete':
       return rippleDelete(seq, call.items)
+    case 'closeGap':
+      return closeGap(seq, call.track, call.at)
     case 'insertGap':
       return insertGap(seq, call.at, call.length, call.tracks ? { tracks: call.tracks } : undefined)
     case 'detachAudio':

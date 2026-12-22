@@ -59,6 +59,23 @@ function rippleDeletes() {
   add('ripple delete: comments over several gaps', [V('V1', [...abc, clip('d', 30, 35), clip('e', 35, 40)])], { fn: 'rippleDelete', items: ['b', 'd'] }, [], [5, 15, 25, 32, 35, 38])
 }
 
+function closeGaps() {
+  const tracks = () => [V('V1', [clip('a', 5, 10), clip('b', 20, 30)]), V('V2', [scene('s', 25, 28, 4)]), A('A1', [clip('k', 22, 40)], LOCKED), C('C1', [cap('x', 6, 9), cap('y', 20, 24)])]
+  const close = (track: string, at: number): PlanCall => ({ fn: 'closeGap', track, at })
+  add('close gap: what follows moves on every track by one amount', tracks(), close('V1', 15), [4, 12, 20, 500], [15, 25])
+  add('close gap: its first frame counts', tracks(), close('V1', 10))
+  add('close gap: its last frame counts', tracks(), close('V1', 19))
+  add('close gap at the start of a track, as far as the others have room', tracks(), close('V1', 0), [2, 5], [2, 5])
+  add('close gap at the start of the timeline', [V('V1', [clip('a', 5, 10)]), C('C1', [cap('x', 6, 12)])], close('V1', 3), [2, 5])
+  add('close gap: no gap where an item is', tracks(), close('V1', 7), [12])
+  add('close gap: no gap after the last item', tracks(), close('V1', 30), [40])
+  add('close gap: neighbours have none between them', [V('V1', [clip('a', 0, 10), clip('b', 10, 20)])], close('V1', 10))
+  add('close gap stops at an item on another track', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), V('V2', [clip('t', 5, 17), clip('u', 20, 25)])], close('V1', 12), [11, 18, 20], [18, 25])
+  add('close gap cannot close at all', [V('V1', [clip('a', 0, 10), clip('b', 20, 30)]), C('C1', [cap('x', 5, 20), cap('y', 20, 24)])], close('V1', 12), [15, 25])
+  add('close gap of a locked track', tracks(), close('A1', 3))
+  add('close gap of a track that is not there', tracks(), close('V9', 3))
+}
+
 function insertGaps() {
   const tracks = () => [V('V1', [clip('a', 0, 10), sped(clip('b', 10, 30), 2)]), V('V2', [scene('s', 5, 15, 3), clip('t', 15, 18)]), A('A1', [clip('k', 12, 20)], LOCKED), C('C1', [cap('x', 9, 10), cap('y', 10, 12)])]
   add('insert gap: what starts there or later moves, what spans it stays', tracks(), { fn: 'insertGap', at: 10, length: 7 })
@@ -130,6 +147,7 @@ Math.random = () => {
 }
 try {
   rippleDeletes()
+  closeGaps()
   insertGaps()
   detaches()
   duplicates()

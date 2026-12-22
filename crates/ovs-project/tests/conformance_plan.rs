@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use ovs_project::plan::{
-    MoveBy, Plan, Why, detach_audio, duplicate_items, insert_gap, move_items, ripple_delete,
-    with_linked,
+    MoveBy, Plan, Why, close_gap, detach_audio, duplicate_items, insert_gap, move_items,
+    ripple_delete, with_linked,
 };
 use ovs_project::{Actor, ActorKind, ApplyOpts, AssetKind, State, apply_json};
 use serde_json::{Value, json};
@@ -37,6 +37,7 @@ fn call(state: &State, sequence: &str, c: &Value) -> Plan {
     let int = |k: &str| c[k].as_i64().unwrap_or(0);
     match c["fn"].as_str().unwrap() {
         "rippleDelete" => ripple_delete(seq, &ids(&c["items"])),
+        "closeGap" => close_gap(seq, c["track"].as_str().unwrap(), int("at")),
         "insertGap" => {
             let tracks = c.get("tracks").map(ids);
             insert_gap(seq, int("at"), int("length"), tracks.as_deref())
@@ -87,7 +88,7 @@ fn conformance_plan_cases() {
     let file = std::env::var_os("PLAN_CASES").map_or_else(|| shared.into(), PathBuf::from);
     let cases: Vec<Value> =
         serde_json::from_str(&std::fs::read_to_string(file).unwrap()).expect("the cases parse");
-    assert!(cases.len() > 60, "{} cases", cases.len());
+    assert!(cases.len() > 80, "{} cases", cases.len());
     let failures: Vec<String> = cases
         .iter()
         .filter_map(|c| run_case(c).err().map(|e| format!("{}: {e}", c["name"])))

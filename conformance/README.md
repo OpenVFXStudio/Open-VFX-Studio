@@ -218,6 +218,7 @@ lead to, item versions, markers and comments included: a plan names each item it
 `setItem`. Calls:
 
 - `rippleDelete { items }`, `detachAudio { items }`, `duplicateItems { items }`; ids that are not there are passed over
+- `closeGap { track, at }`: the empty place at frame `at` of that track; nothing when an item is there or none follows
 - `insertGap { at, length, tracks? }` (`tracks` absent: every unlocked track, and the markers and comments)
 - `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
   file's order; `kind` absent: items of every kind change tracks)

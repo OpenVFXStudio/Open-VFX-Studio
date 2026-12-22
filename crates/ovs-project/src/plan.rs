@@ -1,4 +1,4 @@
-//! Planning timeline edits: ripple, moving many items, duplicates and detached sound (port of
+//! Planning timeline edits: ripple, gaps, moving many items, duplicates and detached sound (port of
 //! `packages/project/src/plan.ts`, which has the rest: trims, slips, paste, reorder). Pure: a plan is a list of JSON ops
 //! that [`crate::apply_json`] takes as one batch, in an order in which no op meets an overlap on the way. It never
 //! fails; [`Plan::stopped`] says why it does less than was asked.
@@ -718,6 +718,29 @@ pub fn ripple_delete(seq: &Sequence, ids: &[String]) -> Plan {
     for (start, _, ends) in gaps.iter().rev() {
         b.close(*start, ends);
     }
+    b.settle();
+    b.plan()
+}
+
+/// Closes the empty place at frame `at` of a track (its id), as a ripple over every unlocked track, markers and comments
+/// too. No ops when an item is there or none follows.
+pub fn close_gap(seq: &Sequence, track: &str, at: i64) -> Plan {
+    let mut new_id = crate::new_id;
+    let mut b = Board::new(seq, &mut new_id);
+    let Some(row) = b.rows.iter().position(|r| r.id == track) else {
+        return b.plan();
+    };
+    if b.rows[row].locked {
+        b.stop(Why::Locked, row, 0, None);
+        return b.plan();
+    }
+    let i = b.first_from(row, at + 1);
+    let cells = &b.rows[row].cells;
+    let start = i.checked_sub(1).map_or(0, |p| b.end(cells[p]));
+    let Some(&next) = cells.get(i).filter(|_| start <= at) else {
+        return b.plan();
+    };
+    b.close(start, &[b.cells[next].start]);
     b.settle();
     b.plan()
 }
