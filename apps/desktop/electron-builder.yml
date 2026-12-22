@@ -4,8 +4,8 @@
 # Layout: the Electron shell is the app; everything the core needs sits in resources/ by name, where the shell
 # (src/resources.ts) and the core (exe dir lookups) find it:
 #   resources/ovs.exe, studio/, scene-runtime.js, scene-html-runtime.js, effect-runtime.js, effect-host.js, scene-libs/,
-#   chrome-headless-shell/, esbuild.exe, recipes/, addons/, families/, engine/, playbooks/
-# Nothing heavy ships: ffmpeg, uv, Python and models download on first use into <home>/.ovs.
+#   ffmpeg/, chrome-headless-shell/, esbuild.exe, recipes/, addons/, families/, engine/, playbooks/
+# uv, Python and models download on first use into <home>/.ovs.
 appId: studio.openvfx.app
 productName: Open VFX Studio
 copyright: Copyright © 2026 Open VFX Studio contributors
@@ -46,6 +46,9 @@ extraResources:
     to: scene-libs
   - from: ../../.cache/chrome-headless-shell
     to: chrome-headless-shell
+  # OVS's own ffmpeg with its licence and notices, checked and put there by package.mjs (ffmpeg.mjs).
+  - from: build/ffmpeg
+    to: ffmpeg
   - from: build/esbuild.exe
     to: esbuild.exe
   - from: ../../recipes

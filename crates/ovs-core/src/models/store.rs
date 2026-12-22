@@ -1308,7 +1308,6 @@ pub async fn hf_install(
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     Ok(svc.jobs().add(
         JobSpec::new("install-model", label, false, move |ctx| async move {
@@ -1469,7 +1468,6 @@ async fn family_install(
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     let force = (main, chosen);
     Ok(svc.jobs().add(

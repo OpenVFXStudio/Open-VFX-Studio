@@ -6,8 +6,8 @@
 // 2. real: no fake devices; the primary screen through desktopCapturer and the computer's sound through Windows
 //    loopback (no webcam or mic: this machine may have none).
 // Exits 0 only when every pass prints its `ok` line (OVS_RECORDER_SMOKE_PASSES=fake or =real runs one). Needs the release core (cargo build --release -p ovs) and the
-// studio build (pnpm --filter studio build). ffmpeg is read in place from the real OVS home's runtime unless
-// OVS_FFMPEG/OVS_FFPROBE are set. Only the Electron this script started is ever stopped.
+// studio build (pnpm --filter studio build). ffmpeg is the one to be packed
+// (.cache/ffmpeg) unless OVS_FFMPEG/OVS_FFPROBE are set. Only the Electron this script started is ever stopped.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { devElectron } from './devElectron.mjs'
@@ -33,8 +33,8 @@ function pass(name, real) {
   delete env.OVS_DESKTOP_SMOKE
   if (real) env.OVS_RECORDER_SMOKE_REAL = '1'
   else delete env.OVS_RECORDER_SMOKE_REAL
-  // The user's own ffmpeg build, read in place (the temporary home has none).
-  const realBin = path.join(os.homedir(), '.ovs', 'runtime', 'ffmpeg', 'bin')
+  // The ffmpeg the installer ships (a build from the workspace has none beside ovs).
+  const realBin = fileURLToPath(new URL(`../../.cache/ffmpeg/${process.platform}-${process.arch}/bin`, import.meta.url))
   for (const [v, tool] of [['OVS_FFMPEG', 'ffmpeg'], ['OVS_FFPROBE', 'ffprobe']]) {
     const p = path.join(realBin, `${tool}${exe}`)
     if (!env[v] && existsSync(p)) env[v] = p

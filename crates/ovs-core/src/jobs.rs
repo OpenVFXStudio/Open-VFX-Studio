@@ -62,8 +62,9 @@ pub struct Job {
     pub progress: f64,
     pub eta_sec: Option<f64>,
     pub error: Option<String>,
-    /// A job Hugging Face refused (a model's download): which answer (`NeedsAccount`, `AcceptTerms`), the page to
-    /// open and the settings section that fixes it, so the studio and agents need not read `error`'s words.
+    /// A job Hugging Face refused (a model's download): which answer (`NeedsAccount`, `AcceptTerms`), or what this
+    /// computer lacks (`NoEncoder`, `MissingTool`); the page to open and the settings section that fixes it, so the
+    /// studio and agents need not read `error`'s words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,7 +117,7 @@ pub async fn asked<F: Future>(by: Option<String>, answer: F) -> F::Output {
 pub enum JobError {
     Cancelled,
     Failed(String),
-    /// Failed because an account step is needed (see [`Job::error_code`]); `message` is the words for the user.
+    /// Failed because the user has something to do first (see [`Job::error_code`]); `message` is the words for the user.
     Refused {
         code: String,
         message: String,
@@ -136,6 +137,25 @@ impl JobError {
 
     pub fn failed(e: impl std::fmt::Display) -> Self {
         JobError::Failed(e.to_string())
+    }
+}
+
+/// What the computer lacks keeps its code, so the studio says it in the user's language with the way to mend it.
+impl From<ovs_media::MediaError> for JobError {
+    fn from(e: ovs_media::MediaError) -> Self {
+        use ovs_media::MediaError;
+        let (code, url) = match &e {
+            MediaError::Cancelled => return JobError::Cancelled,
+            MediaError::MissingTool { .. } => ("MissingTool", None),
+            MediaError::NoEncoder => ("NoEncoder", Some(ovs_media::MEDIA_FEATURE_PACK.into())),
+            _ => return JobError::failed(e),
+        };
+        JobError::Refused {
+            code: code.into(),
+            message: e.to_string(),
+            url,
+            settings: None,
+        }
     }
 }
 

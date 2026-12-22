@@ -4,8 +4,39 @@ use std::collections::HashSet;
 use std::future::Future;
 use tokio::sync::Mutex;
 
-/// Allowed H.264 encoders, in preference order. Never libx264/libx265 (LGPL build).
-pub const H264_CANDIDATES: [&str; 4] = ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"];
+/// Allowed H.264 encoders, in preference order: the graphics card's, then Windows' own in software (`h264_mf`, Media
+/// Foundation; missing on Windows N and KN until Microsoft's Media Feature Pack is added). The ffmpeg OVS ships has no
+/// `libopenh264`: that is for a source build with another ffmpeg. Never libx264/libx265 (LGPL build).
+pub const H264_CANDIDATES: [&str; 5] = [
+    "h264_nvenc",
+    "h264_qsv",
+    "h264_amf",
+    "h264_mf",
+    "libopenh264",
+];
+
+/// Whether an encoder needs no graphics card.
+pub(crate) fn is_software(encoder: &str) -> bool {
+    encoder.starts_with("lib") || encoder == "h264_mf"
+}
+
+/// `OVS_ENCODERS=software`: leave the graphics card alone (a driver that fails, tests).
+pub(crate) fn software_only() -> bool {
+    std::env::var("OVS_ENCODERS").is_ok_and(|v| v.eq_ignore_ascii_case("software"))
+}
+
+/// The candidates to try, in order: those ffmpeg lists, and only software ones when asked.
+pub(crate) fn to_try<'a>(
+    candidates: &[&'a str],
+    listed: impl Fn(&str) -> bool,
+    software: bool,
+) -> Vec<&'a str> {
+    candidates
+        .iter()
+        .copied()
+        .filter(|c| listed(c) && (!software || is_software(c)))
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Encoders {
@@ -16,6 +47,14 @@ pub struct Encoders {
 
 pub fn pick_h264(e: &Encoders) -> &str {
     &e.h264
+}
+
+/// The H.264 encoder of this computer, `NoEncoder` when none works.
+pub async fn h264_encoder() -> Result<String> {
+    match detect_encoders().await?.h264 {
+        e if e.is_empty() => Err(MediaError::NoEncoder),
+        e => Ok(e),
+    }
 }
 
 static CACHE: Mutex<Option<Encoders>> = Mutex::const_new(None);
@@ -82,8 +121,7 @@ async fn detect() -> Result<Encoders> {
     let ffmpeg = ffmpeg_path()?;
     let listed = listed_encoders(&ffmpeg).await?;
     let mut available = Vec::new();
-    let software = crate::encoders_hevc::software_only();
-    for enc in crate::encoders_hevc::to_try(&H264_CANDIDATES, |c| listed.contains(c), software) {
+    for enc in to_try(&H264_CANDIDATES, |c| listed.contains(c), software_only()) {
         let probe_args = [
             "-hide_banner",
             "-f",
@@ -110,15 +148,25 @@ async fn detect() -> Result<Encoders> {
     })
 }
 
-/// Encoder-specific quality args for preview proxies.
-pub fn proxy_encoder_args(enc: &str) -> Result<Vec<String>> {
+/// The bit rate of a `width` × `height` proxy from an encoder without a constant quality: 2 Mbit/s at 960×540, as much
+/// for each pixel at other sizes (at 1080p, 2 Mbit/s of `h264_mf` is a blur), never less.
+fn proxy_bitrate(width: u32, height: u32) -> String {
+    let pixels = u64::from(width) * u64::from(height);
+    let kbit = pixels * 2000 / (960 * 540);
+    format!("{}k", kbit.clamp(2000, 32_000))
+}
+
+/// Encoder-specific quality args for a preview proxy of `width` × `height`.
+pub fn proxy_encoder_args(enc: &str, width: u32, height: u32) -> Result<Vec<String>> {
+    let bitrate = proxy_bitrate(width, height);
     let a: &[&str] = match enc {
         "h264_nvenc" => &["-preset", "p4", "-rc", "vbr", "-cq", "28", "-b:v", "0"],
         "h264_qsv" => &["-global_quality", "28"],
         "h264_amf" => &[
             "-quality", "balanced", "-rc", "cqp", "-qp_i", "28", "-qp_p", "28",
         ],
-        "libopenh264" => &["-b:v", "2M"],
+        // Bit rates: the quality mode of `h264_mf` gives sizes nobody can foresee.
+        "h264_mf" | "libopenh264" => &["-b:v", &bitrate],
         _ => return Err(MediaError::EncoderNotAllowed(enc.to_string())),
     };
     Ok(["-c:v", enc]
@@ -152,21 +200,55 @@ mod tests {
 
     #[test]
     fn pick_order_and_args_never_libx264() {
-        assert!(proxy_encoder_args("libx264").is_err());
-        assert!(proxy_encoder_args("libx265").is_err());
+        assert!(proxy_encoder_args("libx264", 960, 540).is_err());
+        assert!(proxy_encoder_args("libx265", 960, 540).is_err());
         assert_eq!(
-            proxy_encoder_args("libopenh264").unwrap(),
-            ["-c:v", "libopenh264", "-b:v", "2M"]
+            proxy_encoder_args("h264_mf", 960, 540).unwrap(),
+            ["-c:v", "h264_mf", "-b:v", "2000k"]
         );
         assert_eq!(
             H264_CANDIDATES,
-            ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"]
+            [
+                "h264_nvenc",
+                "h264_qsv",
+                "h264_amf",
+                "h264_mf",
+                "libopenh264"
+            ]
         );
         let e = Encoders {
-            h264: "libopenh264".into(),
-            available: vec!["libopenh264".into()],
+            h264: "h264_mf".into(),
+            available: vec!["h264_mf".into()],
         };
-        assert_eq!(pick_h264(&e), "libopenh264");
+        assert_eq!(pick_h264(&e), "h264_mf");
+    }
+
+    /// The bit rate follows the picture: the same for each pixel, upright or not, and never under 2 Mbit/s.
+    #[test]
+    fn a_software_proxy_gets_a_bit_rate_for_its_size() {
+        let rate = |w, h| proxy_encoder_args("h264_mf", w, h).unwrap().pop().unwrap();
+        assert_eq!(rate(1920, 1080), "8000k");
+        assert_eq!(rate(1080, 1920), "8000k");
+        assert_eq!(rate(3840, 2160), "32000k");
+        assert_eq!(rate(320, 180), "2000k");
+        // The cards keep their constant quality.
+        let nv = |w, h| proxy_encoder_args("h264_nvenc", w, h).unwrap();
+        assert_eq!(nv(320, 180), nv(3840, 2160));
+    }
+
+    /// `OVS_ENCODERS=software` keeps Windows' own encoder.
+    #[test]
+    fn software_only_leaves_the_cards_out() {
+        let ours = |c: &str| c != "libopenh264" && c != "h264_qsv";
+        assert_eq!(
+            to_try(&H264_CANDIDATES, ours, false),
+            ["h264_nvenc", "h264_amf", "h264_mf"]
+        );
+        assert_eq!(to_try(&H264_CANDIDATES, ours, true), ["h264_mf"]);
+        assert_eq!(
+            to_try(&H264_CANDIDATES, |_| true, true),
+            ["h264_mf", "libopenh264"]
+        );
     }
 
     #[tokio::test]

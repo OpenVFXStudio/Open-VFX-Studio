@@ -20,6 +20,14 @@ describe('installer layout', () => {
     for (const name of ['recipes', 'families', 'engine', 'playbooks', 'scene-html-runtime.js', 'scene-libs']) expect(shipped).toContain(name)
   })
 
+  it("ships OVS's own ffmpeg, only as the packing step checked it, and nothing downloads one", () => {
+    expect(yml).toMatch(/- from: build\/ffmpeg\s*\n\s+to: ffmpeg\s*\n/)
+    const pack = readFileSync(path.join(here, 'package.mjs'), 'utf8')
+    expect(pack).toMatch(/packFfmpeg\(/)
+    // Checked before the long builds.
+    expect(pack.indexOf('packFfmpeg({')).toBeLessThan(pack.indexOf("run('cargo'"))
+  })
+
   it('ships the effect page runtime, the effect host and the caption page from the scene build, next to the scene runtimes', () => {
     for (const name of ['effect-runtime.js', 'effect-host.js', 'caption-runtime.js']) {
       expect(yml).toMatch(new RegExp(`- from: \\.\\./\\.\\./packages/scene/dist/${name.replace('.', '\\.')}\\s*\\n\\s+to: ${name.replace('.', '\\.')}\\s*\\n`))

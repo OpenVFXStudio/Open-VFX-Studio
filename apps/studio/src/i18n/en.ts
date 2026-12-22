@@ -2423,6 +2423,7 @@ export const en = {
     },
     general: 'Something went wrong in OVS. Try again.',
     invalid: 'OVS cannot do it this way. Nothing changed.',
+    openMicrosoft: 'Media Feature Pack',
     /** The button in a toast that shows the technical text. */
     details: 'Details',
     unreachable: 'OVS is not answering. Wait a moment and try again; if it keeps happening, close OVS and open it again.',
@@ -2452,7 +2453,10 @@ export const en = {
       RecordingBusy: 'A recording is already running.',
       NothingRecorded: 'Nothing was recorded.',
       Exists: 'There is already one with this name. Choose another name.',
-      MissingTool: 'A part OVS needs is not ready yet: OVS downloads it when it starts. Jobs shows how far it is.',
+      /** ffmpeg or Chrome: a damaged installation, or OVS built from source. */
+      MissingTool: 'A part of OVS is missing on this computer. Install Open VFX Studio again.',
+      /** Nothing here makes H.264 (Windows N and KN). */
+      NoEncoder: "This Windows cannot make MP4 video. Add Microsoft's free Media Feature Pack in Windows Settings › Optional features, then restart the computer.",
       NeedsModel: 'This needs a model that is not installed. Install it in the model library.',
       ModelNotInstalled: 'This needs a model that is not installed. Install it in the model library.',
       HubUnreachable: 'Could not reach Hugging Face. Check the internet connection and try again.',

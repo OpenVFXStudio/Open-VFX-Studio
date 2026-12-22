@@ -994,7 +994,9 @@ fn audio() -> &'static [u8] {
             "-i",
             "sine=frequency=440:sample_rate=48000:duration=1",
             "-c:a",
-            "libopus",
+            "opus",
+            "-strict",
+            "experimental",
         ])
     })
 }

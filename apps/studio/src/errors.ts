@@ -30,7 +30,7 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
 }
 
 /** The sentence for a refusal, or null when only the general one fits. */
-function known({ code, message }: Refused, m: Messages): string | null {
+export function known({ code, message }: Refused, m: Messages): string | null {
   const w = m.errors
   // What the disk said, whatever the code.
   if (DISK_FULL.test(message)) return w.diskFull

@@ -14,7 +14,6 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent_install::InstallDeps;
 use crate::agents::AgentRegistry;
 use crate::auth::{authorize, deny, guard, media_headers};
 use crate::chat::{ChatDeps, ChatHub};
@@ -53,8 +52,6 @@ pub struct CoreOpts {
     pub node: Option<PathBuf>,
     /// The agents' API keys; `None` = the OS keychain.
     pub secrets: Option<Arc<dyn Secrets>>,
-    /// Download OVS's own ffmpeg at start when none is found (the app does; tests and embedders do not).
-    pub install_ffmpeg: bool,
     /// Write a crash report for a panic (the panic hook; the `ovs core` command does, tests do not). Unclean exits
     /// of earlier cores are reported either way.
     pub crash_reports: bool,
@@ -81,7 +78,6 @@ impl Default for CoreOpts {
             programs: None,
             node: None,
             secrets: None,
-            install_ffmpeg: false,
             crash_reports: false,
             models: None,
             fetch: None,
@@ -345,18 +341,6 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
                 chat.outside_gone();
             }
         }));
-    }
-    // No ffmpeg anywhere: get OVS's own into <home>/runtime (a "Download ffmpeg" job in the studio's Jobs tab).
-    if opts.install_ffmpeg
-        && !tokio::task::spawn_blocking(crate::ffmpeg_install::ffmpeg_ready)
-            .await
-            .unwrap_or(true)
-    {
-        crate::ffmpeg_install::start_install_job(
-            &service,
-            home.clone(),
-            InstallDeps::real(spawner.clone()),
-        );
     }
     // The verified model list, once a day when one is set up (failures keep the last good list).
     if let Some(url) = crate::models::registry::registry_url()

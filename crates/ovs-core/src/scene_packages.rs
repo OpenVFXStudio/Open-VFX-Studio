@@ -255,7 +255,6 @@ impl Npm {
                 spawner: app.spawner.clone(),
                 fetch: app.models.fetch.clone(),
                 node_dist: None,
-                ffmpeg_dist: None,
             },
             node: app.chat.node(),
             home: app.home.clone(),

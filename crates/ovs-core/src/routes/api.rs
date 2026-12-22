@@ -553,6 +553,12 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         // Said now, not when its turn in the queue comes.
         ovs_media::detect_hevc().await?;
     }
+    if format == ovs_render::Format::H264
+        // Any other trouble with ffmpeg is the job's to tell.
+        && let Err(e @ ovs_media::MediaError::NoEncoder) = ovs_media::h264_encoder().await
+    {
+        return Err(e.into());
+    }
     let seq = main_sequence(&app, seq)?;
     Ok(Json(json!(app.svc.render(
         &seq,

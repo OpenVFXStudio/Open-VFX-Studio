@@ -761,7 +761,6 @@ fn start(
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     let (label, name, model_id) = (
         format!("Make {} work", r.name),

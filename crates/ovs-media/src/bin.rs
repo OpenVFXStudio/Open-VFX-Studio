@@ -38,18 +38,32 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
         .find_map(|dir| names.iter().map(|n| dir.join(n)).find(|p| p.is_file()))
 }
 
-/// Where OVS keeps its own ffmpeg build: `<OVS home>/runtime/ffmpeg/bin/<tool>` (the core installs it there).
-pub fn managed_tool(ovs_home: &Path, tool: &str) -> PathBuf {
-    let exe = if cfg!(windows) {
+fn exe(tool: &str) -> String {
+    if cfg!(windows) {
         format!("{tool}.exe")
     } else {
         tool.to_string()
-    };
+    }
+}
+
+/// The ffmpeg the app ships: `ffmpeg/bin/<tool>` in the folder of the `ovs` program (the installed app's `resources`).
+pub fn shipped_tool(exe_dir: &Path, tool: &str) -> PathBuf {
+    exe_dir.join("ffmpeg").join("bin").join(exe(tool))
+}
+
+fn shipped(tool: &str) -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    Some(shipped_tool(me.parent()?, tool))
+}
+
+/// Where versions up to 0.1.9 put the ffmpeg they downloaded: `<OVS home>/runtime/ffmpeg/bin/<tool>`. Used while there
+/// is no shipped one; OVS never removes it (other programs and scripts may call it).
+pub fn managed_tool(ovs_home: &Path, tool: &str) -> PathBuf {
     ovs_home
         .join("runtime")
         .join("ffmpeg")
         .join("bin")
-        .join(exe)
+        .join(exe(tool))
 }
 
 /// The OVS home: env `OVS_HOME`, else `~/.ovs` (as `ovs_core::session::ovs_home`).
@@ -60,21 +74,21 @@ fn ovs_home() -> PathBuf {
     }
 }
 
-/// Pure tool resolution: an env override (a path, or a bare name looked up on PATH), else OVS's own copy (`managed`,
-/// when that file exists), else `tool` on PATH. A set-but-missing override is an error (never silently falls back).
+/// Pure tool resolution: an env override (a path, or a bare name looked up on PATH), else the first of OVS's own copies
+/// (`own`) that exists, else `tool` on PATH. A set-but-missing override is an error (never silently falls back).
 pub fn resolve_tool(
     tool: &str,
     env_value: Option<&str>,
-    managed: Option<&Path>,
+    own: &[PathBuf],
     path_lookup: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> Result<PathBuf> {
     let missing = || MediaError::MissingTool {
         tool: tool.to_string(),
     };
     if env_value.filter(|v| !v.is_empty()).is_none()
-        && let Some(own) = managed.filter(|m| m.is_file())
+        && let Some(own) = own.iter().find(|p| p.is_file())
     {
-        return Ok(own.to_path_buf());
+        return Ok(own.clone());
     }
     match env_value.filter(|v| !v.is_empty()) {
         Some(v) => {
@@ -94,11 +108,14 @@ pub fn resolve_tool(
 }
 
 fn resolve_env(tool: &str, var: &str) -> Result<PathBuf> {
-    let own = managed_tool(&ovs_home(), tool);
+    let own: Vec<PathBuf> = shipped(tool)
+        .into_iter()
+        .chain([managed_tool(&ovs_home(), tool)])
+        .collect();
     resolve_tool(
         tool,
         std::env::var(var).ok().as_deref(),
-        Some(&own),
+        &own,
         &find_on_path,
     )
 }
@@ -267,7 +284,7 @@ mod tests {
         let e = resolve_tool(
             "ffmpeg",
             Some("C:/definitely/not/here/ffmpeg.exe"),
-            None,
+            &[],
             &no_path,
         )
         .unwrap_err();
@@ -278,7 +295,7 @@ mod tests {
     #[test]
     fn env_override_to_an_existing_file_wins_over_path() {
         let me = std::env::current_exe().unwrap();
-        let got = resolve_tool("ffmpeg", Some(me.to_str().unwrap()), None, &|_| {
+        let got = resolve_tool("ffmpeg", Some(me.to_str().unwrap()), &[], &|_| {
             Some(PathBuf::from("zzz"))
         })
         .unwrap();
@@ -289,40 +306,65 @@ mod tests {
     fn unset_or_empty_env_falls_back_to_path_then_errors() {
         let hit = |n: &str| (n == "ffprobe").then(|| PathBuf::from("/bin/ffprobe"));
         assert_eq!(
-            resolve_tool("ffprobe", None, None, &hit).unwrap(),
+            resolve_tool("ffprobe", None, &[], &hit).unwrap(),
             PathBuf::from("/bin/ffprobe")
         );
         assert_eq!(
-            resolve_tool("ffprobe", Some(""), None, &hit).unwrap(),
+            resolve_tool("ffprobe", Some(""), &[], &hit).unwrap(),
             PathBuf::from("/bin/ffprobe")
         );
         assert!(matches!(
-            resolve_tool("ffmpeg", None, None, &hit),
+            resolve_tool("ffmpeg", None, &[], &hit),
             Err(MediaError::MissingTool { .. })
         ));
     }
 
-    /// OVS's own copy (installed in `<OVS home>/runtime/ffmpeg`) comes after the user's override, before PATH.
+    /// The user's override, then the ffmpeg shipped beside `ovs`, then the copy an earlier version downloaded, then PATH.
     #[test]
-    fn ovs_own_copy_beats_path_and_loses_to_the_override() {
-        let own = std::env::current_exe().unwrap(); // an existing file
-        let on_path = |_: &str| Some(PathBuf::from("/usr/bin/ffmpeg"));
-        assert_eq!(
-            resolve_tool("ffmpeg", None, Some(&own), &on_path).unwrap(),
-            own
+    fn the_shipped_copy_comes_after_the_override_and_before_the_old_one_and_path() {
+        let dir = std::env::temp_dir().join(format!("ovs-ffmpeg 순서-{}", fastrand::u64(..)));
+        let (shipped, old) = (
+            shipped_tool(&dir.join("resources"), "ffmpeg"),
+            managed_tool(&dir.join("home"), "ffmpeg"),
         );
-        assert_eq!(
-            resolve_tool("ffmpeg", Some("/usr/bin/ffmpeg"), Some(&own), &|_| None)
-                .unwrap_err()
-                .to_string(),
-            "ffmpeg not found. Open VFX Studio downloads its own copy when it starts (see Jobs); or set OVS_FFMPEG to one you have.",
+        let on_path = |_: &str| Some(PathBuf::from("/usr/bin/ffmpeg"));
+        let own = [shipped.clone(), old.clone()];
+        let got = |env: Option<&str>| resolve_tool("ffmpeg", env, &own, &on_path);
+        assert_eq!(got(None).unwrap(), PathBuf::from("/usr/bin/ffmpeg"));
+        for p in [&old, &shipped] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+            assert_eq!(&got(None).unwrap(), p);
+        }
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(got(Some(me.to_str().unwrap())).unwrap(), me);
+        assert!(
+            got(Some("/no/such/ffmpeg")).is_err(),
             "an override that is missing is an error, never a silent fallback"
         );
-        let gone = Path::new("C:/no/such/ovs/runtime/ffmpeg/bin/ffmpeg.exe");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_shipped_copy_lies_in_ffmpeg_bin_beside_the_program() {
+        let res = Path::new("C:/Test/Open VFX Studio/resources");
+        let exe = if cfg!(windows) {
+            "ffprobe.exe"
+        } else {
+            "ffprobe"
+        };
         assert_eq!(
-            resolve_tool("ffmpeg", None, Some(gone), &on_path).unwrap(),
-            PathBuf::from("/usr/bin/ffmpeg"),
-            "not installed yet: PATH"
+            shipped_tool(res, "ffprobe"),
+            res.join("ffmpeg").join("bin").join(exe)
+        );
+    }
+
+    #[test]
+    fn a_missing_ffmpeg_says_what_to_do() {
+        let e = resolve_tool("ffmpeg", None, &[], &no_path).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "ffmpeg not found. The installed app has its own: install Open VFX Studio again. If you built it yourself, install ffmpeg or set OVS_FFMPEG to one you have."
         );
     }
 
@@ -344,7 +386,7 @@ mod tests {
     fn bare_name_override_is_looked_up_on_path() {
         let hit = |n: &str| (n == "my-ffmpeg").then(|| PathBuf::from("/x/my-ffmpeg"));
         assert_eq!(
-            resolve_tool("ffmpeg", Some("my-ffmpeg"), None, &hit).unwrap(),
+            resolve_tool("ffmpeg", Some("my-ffmpeg"), &[], &hit).unwrap(),
             PathBuf::from("/x/my-ffmpeg")
         );
     }

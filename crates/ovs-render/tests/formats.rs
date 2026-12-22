@@ -35,7 +35,13 @@ fn args(f: Format, enc: &str, q: Quality) -> String {
 fn h264_is_what_it_was() {
     for p in &PRESETS {
         assert_eq!((p.format, p.alpha), (Format::H264, false));
-        for enc in ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"] {
+        for enc in [
+            "h264_nvenc",
+            "h264_qsv",
+            "h264_amf",
+            "h264_mf",
+            "libopenh264",
+        ] {
             let c = video_code(p, enc).unwrap();
             assert_eq!(c.args, p.video_args(enc).unwrap());
         }

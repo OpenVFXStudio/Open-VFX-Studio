@@ -125,7 +125,6 @@ fn deps(fetch: Arc<MapFetch>, dist: NodeDist) -> InstallDeps {
         spawner: ovs_core::real_spawner(),
         fetch,
         node_dist: Some(dist),
-        ffmpeg_dist: None,
     }
 }
 

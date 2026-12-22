@@ -324,8 +324,6 @@ pub struct InstallDeps {
     pub fetch: Arc<dyn Fetch>,
     /// The Node archive to fetch (`None`: this host's, from [`node_dist`]).
     pub node_dist: Option<NodeDist>,
-    /// The ffmpeg archive to fetch (`None`: this host's, from [`crate::ffmpeg_install::ffmpeg_dist`]).
-    pub ffmpeg_dist: Option<crate::ffmpeg_install::FfmpegDist>,
 }
 
 impl InstallDeps {
@@ -334,7 +332,6 @@ impl InstallDeps {
             spawner,
             fetch: Arc::new(HttpFetch),
             node_dist: None,
-            ffmpeg_dist: None,
         }
     }
 }

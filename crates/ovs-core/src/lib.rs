@@ -28,7 +28,6 @@ pub mod effects;
 pub mod errors;
 pub mod events;
 pub mod export_otio;
-pub mod ffmpeg_install;
 pub mod frame;
 pub mod guide;
 pub mod import;

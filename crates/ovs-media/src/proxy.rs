@@ -1,12 +1,25 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::colour::{stream_tags, to_709};
-use crate::encoders::{detect_encoders, proxy_encoder_args};
+use crate::encoders::{detect_encoders, h264_encoder, proxy_encoder_args};
 use crate::hwdecode::{Decode, cuda_if, with_cpu_fallback};
 use crate::probe::{Probe, probe};
-use crate::{CancellationToken, MediaError, ProgressFn, Result, RunOpts, js_num, with_temp_output};
+use crate::{CancellationToken, ProgressFn, Result, RunOpts, js_num, with_temp_output};
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+
+/// Opus sound for a `.webm` the preview plays: FFmpeg's own encoder (the ffmpeg OVS ships has no libopus), which FFmpeg
+/// calls experimental and which takes one or two channels.
+pub const OPUS_ARGS: [&str; 8] = [
+    "-c:a",
+    "opus",
+    "-strict",
+    "experimental",
+    "-ac",
+    "2",
+    "-b:a",
+    "128k",
+];
 
 pub struct ProxyOpts {
     pub fps: f64,
@@ -29,9 +42,20 @@ impl ProxyOpts {
     }
 }
 
+/// What a proxy file is: `webm` (VP9) for a picture with transparency, and for every one on a computer where nothing
+/// makes H.264 (Windows N and KN without Media Foundation and without a graphics card that can); else `mp4`.
+pub async fn proxy_ext(alpha: bool) -> &'static str {
+    if alpha || detect_encoders().await.is_ok_and(|e| e.h264.is_empty()) {
+        "webm"
+    } else {
+        "mp4"
+    }
+}
+
 /// Preview proxy: constant frame rate at the project fps, short GOP (-g 15) for scrubbing, AAC 128k.
 /// The picture is BT.709 with every tag set, whatever the source is ([`crate::colour`]).
-/// A `.webm` destination keeps transparency: VP9 with alpha (`yuva420p`) and Opus sound.
+/// A `.webm` destination is VP9 with Opus sound: it keeps transparency (`yuva420p`), and serves where nothing makes H.264
+/// ([`proxy_ext`]).
 /// With NVENC the source is also decoded and scaled on the GPU ([`proxy_decode`]); when that fails the proxy is
 /// made again on the CPU.
 pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> {
@@ -44,11 +68,8 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
     let height = opts.height.unwrap_or(540);
     let encoder = match opts.encoder {
         Some(e) => e,
-        None => detect_encoders().await?.h264,
+        None => h264_encoder().await?,
     };
-    if encoder.is_empty() {
-        return Err(MediaError::NoEncoder);
-    }
     let info = probe(src).await?;
     if let Some(dir) = dest.parent() {
         tokio::fs::create_dir_all(dir).await?;
@@ -93,6 +114,12 @@ pub(crate) fn proxy_decode(encoder: &str, info: &Probe) -> Decode {
     cuda_if(encoder == "h264_nvenc", info)
 }
 
+/// The width of the `height` high proxy of a source (16:9 when its size is unknown).
+fn proxy_width(info: &Probe, height: u32) -> u32 {
+    let (w, h) = (info.width.unwrap_or(16), info.height.unwrap_or(9));
+    (f64::from(height) * f64::from(w) / f64::from(h.max(1))).round() as u32
+}
+
 /// The ffmpeg arguments of a proxy, all but the output file.
 pub(crate) fn proxy_args(
     src: &Path,
@@ -134,7 +161,12 @@ pub(crate) fn proxy_args(
             to_709(None, info, "yuv420p")?
         ),
     }));
-    args.extend(proxy_encoder_args(encoder)?.into_iter().map(os));
+    let width = proxy_width(info, height);
+    args.extend(
+        proxy_encoder_args(encoder, width, height)?
+            .into_iter()
+            .map(os),
+    );
     args.extend(["-g", "15"].map(os));
     if decode == Decode::Cpu {
         // CUDA frames go to NVENC as they are; a software pixel format would need a download first.
@@ -169,25 +201,28 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
         tokio::fs::create_dir_all(dir).await?;
     }
     let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
-    args.extend(alpha_decoder_args(src));
+    if info.alpha {
+        args.extend(alpha_decoder_args(src));
+    }
     args.extend([
         os("-i"),
         src.as_os_str().to_owned(),
         os("-map"),
         os("0:v:0"),
     ]);
+    let pix_fmt = if info.alpha { "yuva420p" } else { "yuv420p" };
     args.push(os("-vf"));
     args.push(os(format!(
         "fps={},{}",
         js_num(opts.fps),
-        to_709(Some(&format!("-2:{height}")), &info, "yuva420p")?
+        to_709(Some(&format!("-2:{height}")), &info, pix_fmt)?
     )));
     args.extend(
         [
             "-c:v",
             "libvpx-vp9",
             "-pix_fmt",
-            "yuva420p",
+            pix_fmt,
             "-b:v",
             "0",
             "-crf",
@@ -206,7 +241,8 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
         .map(os),
     );
     if info.has_audio {
-        args.extend(["-map", "0:a:0", "-c:a", "libopus", "-b:a", "128k"].map(os));
+        args.extend(["-map", "0:a:0"].map(os));
+        args.extend(OPUS_ARGS.map(os));
     } else {
         args.push(os("-an"));
     }
@@ -332,6 +368,21 @@ mod tests {
         }
     }
 
+    /// Windows' own encoder: a bit rate for the proxy's size (the source is 4K), a keyframe every 15 frames, 4:2:0.
+    #[test]
+    fn without_a_card_the_proxy_is_made_by_windows_encoder() {
+        let args = |height| {
+            let src = Path::new("in.mp4");
+            joined(&proxy_args(src, "h264_mf", 30.0, height, &source(true), Decode::Cpu).unwrap())
+        };
+        let s = args(1080);
+        assert!(
+            s.contains("-c:v h264_mf -b:v 8000k -g 15 -pix_fmt yuv420p"),
+            "{s}"
+        );
+        assert!(args(540).contains("-b:v 2000k"));
+    }
+
     #[test]
     fn nvenc_decodes_and_scales_on_the_gpu() {
         let a = proxy_args(
@@ -388,7 +439,7 @@ mod tests {
         let rotated = video(r#","side_data_list":[{"rotation":90}]"#);
         assert_eq!(proxy_decode("h264_nvenc", &upright), Decode::Cuda);
         assert_eq!(proxy_decode("h264_nvenc", &rotated), Decode::Cpu);
-        for enc in ["h264_qsv", "h264_amf", "libopenh264"] {
+        for enc in ["h264_qsv", "h264_amf", "h264_mf", "libopenh264"] {
             assert_eq!(proxy_decode(enc, &upright), Decode::Cpu, "{enc}");
         }
     }

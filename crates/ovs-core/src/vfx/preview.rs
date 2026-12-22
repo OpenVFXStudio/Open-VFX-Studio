@@ -200,7 +200,8 @@ async fn make(
         .map(Into::into),
     );
     if sound && !image {
-        args.extend(["-map", "0:a?", "-c:a", "libopus", "-b:a", "128k"].map(Into::into));
+        args.extend(["-map", "0:a?"].map(Into::into));
+        args.extend(ovs_media::OPUS_ARGS.map(Into::into));
     }
     args.extend(["-shortest", "-f", "webm"].map(Into::into));
     ffmpeg(&args, dest).await?;

@@ -11,3 +11,4 @@ mod removal;
 mod reverse;
 mod smoke;
 mod stall;
+mod windows_encoder;

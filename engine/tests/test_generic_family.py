@@ -615,7 +615,7 @@ class GenericFamilyTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"OVS_FFMPEG": "ffmpeg"}), mock.patch("subprocess.run", failing):
             with self.assertRaisesRegex(RuntimeError, "broken ffmpeg"):
                 run(pipe, {"prompt": "x", "frames": 9, "steps": 1}, self.out, FakeReport(ALL_GPU))
-        self.assertEqual(codecs, ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264", "mpeg4"])
+        self.assertEqual(codecs, ["h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "libopenh264", "mpeg4"])
 
     # sizes
 

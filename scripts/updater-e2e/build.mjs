@@ -13,6 +13,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { packFfmpeg } from '../../apps/desktop/ffmpeg.mjs'
 import { testInclude } from './test-include.mjs'
 
 const [version, outDir] = process.argv.slice(2)
@@ -28,6 +29,9 @@ const sceneRequire = createRequire(path.join(root, 'packages', 'scene', 'package
 const esbuildPkg = path.dirname(realpathSync(sceneRequire.resolve('esbuild/package.json')))
 mkdirSync(path.join(desktop, 'build'), { recursive: true })
 copyFileSync(path.join(path.dirname(esbuildPkg), '@esbuild', `win32-${process.arch}`, 'esbuild.exe'), path.join(desktop, 'build', 'esbuild.exe'))
+
+// ffmpeg, as apps/desktop/package.mjs packs it.
+packFfmpeg({ root, desktop, platform: `win32-${process.arch}` })
 
 // The installer additions, with an uninstall that removes nothing from any OVS home (test-include.mjs).
 mkdirSync(path.resolve(outDir), { recursive: true })

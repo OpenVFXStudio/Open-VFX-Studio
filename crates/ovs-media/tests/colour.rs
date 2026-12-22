@@ -140,7 +140,7 @@ async fn a_proxy_plays_in_the_sources_colours_whatever_the_source_says() {
         let dest = d.join(if tag == "alpha" { "p.webm" } else { "p.mp4" });
         let mut o = ProxyOpts::new(30.0);
         o.height = Some(360);
-        o.encoder = Some("libopenh264".into());
+        o.encoder = Some("h264_mf".into());
         make_proxy(&src, &dest, o).await.unwrap();
         plays_right(what, &dest).await;
         assert!(probe(&dest).await.unwrap().says_709, "{what}");
@@ -158,7 +158,7 @@ async fn a_reversed_preview_plays_in_the_sources_colours() {
         let dest = d.join("r.mp4");
         let mut o = ReverseOpts::new(30.0);
         o.height = Some(360);
-        o.encoder = Some("libopenh264".into());
+        o.encoder = Some("h264_mf".into());
         o.to_play = true;
         reverse_range(&src, 0, 30, &dest, o).await.unwrap();
         plays_right(what, &dest).await;
@@ -182,7 +182,7 @@ async fn frames_become_a_file_that_plays_in_their_colours() {
     )
     .await;
     for (codec, name, fmt) in [
-        ("libopenh264", "h.mp4", "yuv420p"),
+        ("h264_mf", "h.mp4", "yuv420p"),
         ("mpeg4", "m.mp4", "yuv420p"),
         ("libvpx-vp9", "v.webm", "yuva420p"),
     ] {

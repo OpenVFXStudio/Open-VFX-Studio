@@ -4,7 +4,7 @@
 // refused download gives (`Refusal`), with the step that fixes it.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
-import { plainError } from '../errors'
+import { known, plainError } from '../errors'
 import { useT } from '../i18n'
 import { ACCOUNT_EVENT, useStudio } from '../store'
 // Hugging Face's logo, unmodified, from their brand assets (https://huggingface.co/brand):
@@ -281,9 +281,11 @@ const HF_PAGE = 'https://huggingface.co/'
 /** The answer to a download Hugging Face refused, in the user's language, with the step that fixes it: connect
  *  (Settings › Accounts), connect again (`NeedsAccount` without a page: the stored token stopped working), a token
  *  that can read gated models (`NoGatedAccess`), or accept the model's terms on its page. `name`: the model (else
- *  the repository from `url`); an unknown code shows the core's own `message`. */
+ *  the repository from `url`); an unknown code shows the core's own `message`.
+ *  Also what this computer lacks for a job (`NoEncoder`, `MissingTool`; errors.ts). */
 export function Refusal({ code, message, url, name }: { code?: string; message: string; url?: string; name?: string }) {
-  const m = useT().accounts
+  const all = useT()
+  const m = all.accounts
   const model = name || (url?.startsWith(HF_PAGE) ? url.slice(HF_PAGE.length) : undefined)
   const text =
     code === 'NeedsAccount'
@@ -300,7 +302,7 @@ export function Refusal({ code, message, url, name }: { code?: string; message: 
             ? m.refusal.renewFailed
             : code === 'Keychain'
               ? m.refusal.keychain
-              : message
+              : (known({ code: code ?? '', message }, all) ?? message)
   return (
     <>
       <span className="note error">{text}</span>
@@ -312,6 +314,11 @@ export function Refusal({ code, message, url, name }: { code?: string; message: 
       {code === 'AcceptTerms' && url && (
         <button type="button" onClick={() => openPage(url)}>
           {m.openModelPage}
+        </button>
+      )}
+      {code === 'NoEncoder' && url && (
+        <button type="button" onClick={() => openPage(url)}>
+          {all.errors.openMicrosoft}
         </button>
       )}
     </>
