@@ -847,6 +847,9 @@ async fn retagged(dir: &Path) -> PathBuf {
                 "yuv420p",
                 "-bsf:v",
                 &tags,
+                // The stream as it is: OVS's own ffmpeg has no writer for bare .h264 files.
+                "-f",
+                "rawvideo",
             ],
             &part,
         )
@@ -983,7 +986,8 @@ async fn a_source_whose_sound_changes_format_part_way_fails_the_render() {
     let raw = b.root().join("joined.aac");
     std::fs::write(&raw, joined).unwrap();
     let src = b.root().join("mono then stereo.mka");
-    ffmpeg_make(&["-i", raw.to_str().unwrap(), "-c", "copy"], &src).await;
+    let copy = ["-i", raw.to_str().unwrap(), "-c", "copy", "-f", "matroska"];
+    ffmpeg_make(&copy, &src).await;
     let toned = TempDir::new();
     let beep = tone(&toned, "beep.wav", 880, 2).await;
     for (id, file) in [("joined", src.to_str().unwrap()), ("beep", &beep)] {

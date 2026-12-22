@@ -424,6 +424,9 @@ pub(crate) async fn retagged(dir: &Path) -> PathBuf {
             "yuv420p",
             "-bsf:v",
             &tags,
+            // The stream as it is: OVS's own ffmpeg has no writer for bare .h264 files.
+            "-f",
+            "rawvideo",
             part.to_str().unwrap(),
         ])
         .await;
