@@ -193,7 +193,7 @@ async fn what_follows_something_in_a_steadied_clip_stands_still_with_it() {
     assert_eq!(r.status, 200, "{}", r.text());
     // How far apart the places of the pinned clip are, in pixels of the 1920 wide picture.
     let apart = async || {
-        let ask = json!({ "item": "p", "sequence": s.seq, "clip": "c", "box": { "x": 0.3, "y": 0.3, "w": 0.3, "h": 0.4 },
+        let ask = json!({ "item": "p", "sequence": s.seq, "clip": "c", "box": { "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8 },
             "method": "area", "atSec": 10.0 / 30.0, "actor": human() });
         let r = s.core.post("/api/track/follow", ask).await;
         assert_eq!(r.status, 200, "{}", r.text());

@@ -1491,6 +1491,7 @@ async fn serves_scene_pages_with_the_media_asset_base_r20() {
 /// rewrote a file under the same name).
 #[tokio::test(flavor = "multi_thread")]
 async fn writing_a_scene_tells_the_studio() {
+    // (The two texts differ in length: a version is a file's size and time, and both are written within one tick.)
     let core = Core::boot().await;
     core.with_project().await;
     let mut ws = core.events().await;
@@ -1504,7 +1505,7 @@ async fn writing_a_scene_tells_the_studio() {
         .await;
     core.post(
         "/api/scenes",
-        json!({ "path": "scenes/내 지구.tsx", "source": "b" }),
+        json!({ "path": "scenes/내 지구.tsx", "source": "bb" }),
     )
     .await;
     let second = ws
