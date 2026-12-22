@@ -212,7 +212,7 @@ export const editorJa: Pick<Messages, Part> = {
   },
 
   vfx: {
-    trackHint: 'クリップ全体で被写体を追いかけます',
+    trackHint: 'クリップ全体で被写体をトラッキングします',
     pickHint: '被写体をクリックします。Alt+クリックで除外、ドラッグで枠を指定します。',
     loading: 'モデルを読み込んでいます… 今クリックしておくと、準備ができしだい被写体が選択されます。',
     loadingKept: 'モデルを読み込んでいます… 準備ができしだい、クリックした場所が選択されます。',
@@ -326,7 +326,7 @@ export const editorJa: Pick<Messages, Part> = {
     nothing: '音声のあるトラックがまだありません。',
     tone: '音質',
     voice: '声',
-    field: { low: '低音', mid: '中音', high: '高音', even: '音量の均一化', clarity: '明瞭さ', denoise: 'ハムとヒス' },
+    field: { low: '低音', mid: '中音', high: '高音', even: '音量の均一化', clarity: '明瞭さ', denoise: 'ハム・ヒス音' },
     reset: 'リセット',
     making: '音声を処理しています。終わるまでは、この設定なしの音声が再生されます。',
     notMade: '音声を処理できませんでした。この設定なしの音声が再生されます。',
