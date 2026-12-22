@@ -94,6 +94,7 @@ export function Library() {
   }, [open, narrow])
   if (!open || !section) return null
   const Shown = section.component
+  const Head = section.head
   const name = section.name(m)
   return (
     <aside
@@ -115,6 +116,7 @@ export function Library() {
           </button>
         )}
         <h2>{name}</h2>
+        {Head && <Head />}
         <button type="button" className="icon" aria-label={m.workspace.shutLibrary} title={m.workspace.shutLibrary} onClick={() => shut(narrow)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 5h16v14H4zM9.5 5v14M16.5 9.5L14 12l2.5 2.5" />

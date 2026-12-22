@@ -74,3 +74,4 @@ mod undo_guard;
 mod units;
 mod vfx;
 mod wire;
+mod work;

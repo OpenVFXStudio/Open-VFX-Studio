@@ -10,24 +10,32 @@ import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport
 import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
 import { materialFor, parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
-import { prepareCore, startUpdates } from './updater.js'
+import { prepareCore, startUpdates, type Updates } from './updater.js'
+import { setIdentity, startAlerts, who, type Alerts } from './alerts.js'
+import { iconFile } from './identity.js'
+import { isPackaged } from './packaged.js'
 import { startRecorder, type Recorder } from './recorder.js'
 import { isLive, needsStop } from './recorderIpc.js'
 import { runRecorderSmoke } from './recorderSmoke.js'
+import type { CloseWhy } from './closing.js'
 import { LANGUAGE_CHANNEL, LANGUAGE_PREF_CHANNEL, langFromPage, parseSavedLanguage, shellLang, shellText, type Lang } from './language.js'
 import { blockLocalWeb } from './net.js'
 import { resolveResources } from './resources.js'
-import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref } from './uiPrefs.js'
+import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref, type UiPrefs } from './uiPrefs.js'
 import { splashHold, splashMedia, splashOptions, splashPage } from './splash.js'
 import { devUserDataDir, onSecondInstance, projectArg } from './instance.js'
 import { ChildStartError, coreHealth, startCoreChild, type CoreChild } from './spawnCore.js'
 
 // A run from the source tree has the installed app's name, so it would share its settings folder and its
 // single-instance lock (and hand its launch to the installed OVS): it gets its own folder before anything reads either.
-if (!app.isPackaged) {
+if (!isPackaged()) {
   const dev = devUserDataDir(process.argv, app.getPath('appData'))
   if (dev) app.setPath('userData', dev)
 }
+
+setIdentity()
+/** A dev run's windows have the marked icon on the taskbar and in Alt+Tab. */
+const devIcon = (assets: string) => (who.dev && process.platform === 'win32' ? { icon: path.join(assets, iconFile(process.platform, true)) } : {})
 
 /** The core this shell started (stopped on quit); null when a running core is reused (left running on quit). */
 let core: CoreChild | null = null
@@ -48,11 +56,14 @@ let closing = false
 let recorder: Recorder | null = null
 /** The quit goes ahead now (a recording, if any, was stopped and saved first): windows close without asking. */
 let quitting = false
+/** Closing while work runs, and notifications (alerts.ts). */
+let alerts: Alerts | null = null
+let updates: Updates | null = null
 
 // The smokes are for the source tree only: an installed OVS never runs them, whatever its environment says.
-const desktopSmoke = !app.isPackaged && process.env.OVS_DESKTOP_SMOKE === '1'
+const desktopSmoke = !isPackaged() && process.env.OVS_DESKTOP_SMOKE === '1'
 /** The fake-device recording smoke (smoke-recorder.mjs, recorderSmoke.ts). */
-const recorderSmoke = !app.isPackaged && process.env.OVS_RECORDER_SMOKE === '1'
+const recorderSmoke = !isPackaged() && process.env.OVS_RECORDER_SMOKE === '1'
 const smoke = desktopSmoke || recorderSmoke
 const smokeTag = recorderSmoke ? 'OVS_RECORDER_SMOKE' : 'OVS_DESKTOP_SMOKE'
 
@@ -132,31 +143,37 @@ function savedLanguage(): ReturnType<typeof parseSavedLanguage> {
 }
 let lang: Lang | null = null
 /** The words for the shell's own dialogs: the studio's language, else the OS's. */
-const words = () => shellText(shellLang(lang ?? savedLanguage().lang, app.getLocale()))
+const langNow = () => shellLang(lang ?? savedLanguage().lang, app.getLocale())
+const words = () => shellText(langNow())
 
 /** The studio's small UI settings (<userData>/ui-prefs.json): its page origin changes every run, so localStorage does not last. */
 const uiPrefsFile = () => path.join(app.getPath('userData'), 'ui-prefs.json')
+let uiPrefs: UiPrefs | null = null
+function readUiPrefs(): UiPrefs {
+  if (uiPrefs) return uiPrefs
+  try {
+    uiPrefs = parseUiPrefs(readFileSync(uiPrefsFile(), 'utf8'))
+  } catch {
+    uiPrefs = parseUiPrefs(null)
+  }
+  return uiPrefs
+}
+function keepUiPref(key: unknown, value: unknown): void {
+  const next = withUiPref(readUiPrefs(), key, value)
+  if (!next) return
+  uiPrefs = next
+  try {
+    writeFileSync(uiPrefsFile(), JSON.stringify(next))
+  } catch {
+    /* not saved: kept for this run */
+  }
+}
 function handleUiPrefs(): void {
-  let prefs = (() => {
-    try {
-      return parseUiPrefs(readFileSync(uiPrefsFile(), 'utf8'))
-    } catch {
-      return parseUiPrefs(null)
-    }
-  })()
   ipcMain.on(UI_PREFS_CHANNEL, (e) => {
-    e.returnValue = prefs
+    e.returnValue = readUiPrefs()
   })
   ipcMain.on(UI_PREF_SET_CHANNEL, (e, key: unknown, value: unknown) => {
-    if (!win || BrowserWindow.fromWebContents(e.sender) !== win) return
-    const next = withUiPref(prefs, key, value)
-    if (!next) return
-    prefs = next
-    try {
-      writeFileSync(uiPrefsFile(), JSON.stringify(prefs))
-    } catch {
-      /* not saved: kept for this run */
-    }
+    if (win && BrowserWindow.fromWebContents(e.sender) === win) keepUiPref(key, value)
   })
 }
 
@@ -266,13 +283,13 @@ function guard(wc: Electron.WebContents): void {
 function openSplash(): void {
   const assets = path.join(__dirname, '..', 'assets')
   try {
-    splash = new BrowserWindow(splashOptions(assets))
+    splash = new BrowserWindow({ ...splashOptions(assets), ...devIcon(assets) })
     splash.setMenuBarVisibility(false)
     splashShownAt = Date.now()
     splash.on('closed', () => (splash = null))
     // A file page (not a data: URL) so it may play the loop from the app's files; removed when the window closes.
     const page = path.join(app.getPath('temp'), `ovs-splash-${process.pid}.html`)
-    writeFileSync(page, splashPage(splashMedia(assets, app.isPackaged)))
+    writeFileSync(page, splashPage(splashMedia(assets, isPackaged())))
     splash.on('closed', () => rmSync(page, { force: true }))
     void splash.loadFile(page)
   } catch {
@@ -285,37 +302,39 @@ function closeSplash(): void {
   splash = null
 }
 
-/** Stop and save was chosen (or the recording was already saving): the studio window closes once it is saved. */
-let closeAfterSave = false
-let askingToClose = false
+/** Whether closing goes ahead without a question (it was asked, or there is nothing to ask with). */
+const mayClose = () => quitting || smoke || !alerts || alerts.closing.final()
 
-/** Closing the studio while recording asks first (Stop and save / Keep recording); while saving it waits for the save. */
+/** Closing the studio: the recording's question, then the one about other work (closing.ts). */
 function onStudioClose(e: Electron.Event): void {
-  if (quitting || closeAfterSave || !recorder) return
-  const phase = recorder.phase()
-  if (!needsStop(phase)) return
+  if (mayClose()) return
   e.preventDefault()
-  if (!isLive(phase)) return saveThenClose()
-  if (askingToClose || !win) return
-  askingToClose = true
-  const w = words()
-  void dialog
-    .showMessageBox(win, { type: 'question', message: w.recordingRunning, buttons: [w.stopAndSave, w.keepRecording], defaultId: 1, cancelId: 1, noLink: true })
-    .then((r) => {
-      if (r.response === 0) saveThenClose()
-    })
-    .finally(() => (askingToClose = false))
+  void alerts?.closing.request('close')
 }
 
-/** The recorder stops through the core and the window closes once the recording is done or failed (at most 60 s); the
- * recording bar shows the save meanwhile. */
-function saveThenClose(): void {
+/** Closing while recording asks first (Stop and save / Keep recording), then waits until the recorder has stopped
+ * through the core and the recording is done or failed (at most 60 s). The window goes at once unless other work will
+ * be asked about; the recording bar shows the save meanwhile. */
+async function finishRecording(other: () => Promise<boolean>): Promise<boolean> {
+  if (!recorder || !needsStop(recorder.phase())) return true
+  if (isLive(recorder.phase())) {
+    const w = words()
+    const ask = { type: 'question' as const, title: 'Open VFX Studio', message: w.recordingRunning, buttons: [w.stopAndSave, w.keepRecording], defaultId: 1, cancelId: 1, noLink: true }
+    const r = await (win ? dialog.showMessageBox(win, ask) : dialog.showMessageBox(ask))
+    if (r.response !== 0) return false
+  }
+  if (!(await other())) win?.hide()
+  await recorder.stopAndWait().catch(() => undefined)
+  return true
+}
+
+/** Every question is answered: the update is installed, or the window closes and the app quits with it. */
+function closeNow(why: CloseWhy): void {
+  savedForQuit = true // the quit that follows does not wait for the recording again
   win?.hide()
-  void (recorder?.stopAndWait() ?? Promise.resolve()).finally(() => {
-    closeAfterSave = true
-    savedForQuit = true // the quit that follows does not wait again
-    win?.close()
-  })
+  if (why === 'update' && updates) updates.install()
+  else if (win) win.close()
+  else app.quit()
 }
 
 /** The recorder window, after the studio window. */
@@ -338,6 +357,7 @@ function openWindow(url: string): void {
     show: false,
     // Our own title bar: the studio's project bar (see chrome.ts). dist/ → ../assets.
     ...windowChrome(process.platform, path.join(__dirname, '..', 'assets'), savedTheme()),
+    ...devIcon(path.join(__dirname, '..', 'assets')),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -375,6 +395,12 @@ function openWindow(url: string): void {
   win.on('maximize', tell)
   win.on('unmaximize', tell)
   win.on('close', onStudioClose)
+  // Windows shuts down or the user signs out: nothing asks or waits; the core saves and stops on its own.
+  win.on('session-end', () => {
+    alerts?.closing.force()
+    closing = true
+    void core?.stop().catch(() => undefined)
+  })
   win.on('closed', () => {
     win = null
     // The hidden recorder window would keep the app running: closing the studio is quitting.
@@ -489,6 +515,7 @@ function watchCore(c: CoreChild): void {
   c.child.once('exit', () => {
     if (closing || core !== c) return
     core = null
+    alerts?.closing.coreLost()
     void restartCore()
   })
 }
@@ -498,12 +525,14 @@ async function restartCore(): Promise<void> {
   if (!restartAllowed(restarts, now)) {
     const r = await dialog.showMessageBox({
       type: 'error',
+      title: 'Open VFX Studio',
       message: words().crashTitle,
       detail: words().crashDetail,
       buttons: [words().showCrashReports, words().quit],
       defaultId: 0,
     })
     if (r.response === 0) await shell.openPath(path.join(ovsHome(), 'crashes'))
+    alerts?.closing.force()
     app.quit()
     return
   }
@@ -514,6 +543,7 @@ async function restartCore(): Promise<void> {
     session = c.session
     origin = `http://127.0.0.1:${c.session.port}`
     watchCore(c)
+    alerts?.setSession(c.session)
     const dir = lastProject(ovsHome())
     const reopen = dir ? api('/api/project/open', { dir }).catch(() => undefined) : Promise.resolve()
     // The recorder keeps capturing: once the project is open again (an adopted recording belongs to the project open
@@ -523,6 +553,7 @@ async function restartCore(): Promise<void> {
     if (win) await win.loadURL(studioUrl(c.session))
   } catch {
     // startChild already told the user why the core would not start.
+    alerts?.closing.force()
     app.quit()
   }
 }
@@ -530,7 +561,7 @@ async function restartCore(): Promise<void> {
 /** Starts `ovs core` as a child; a core that does not come up is reported with the end of its stderr. */
 async function startChild(): Promise<CoreChild> {
   const res = resolveResources({
-    packaged: app.isPackaged,
+    packaged: isPackaged(),
     resourcesPath: process.resourcesPath,
     repoRoot: path.resolve(__dirname, '../../..'), // dev: apps/desktop/dist → workspace root
     platform: process.platform,
@@ -556,9 +587,9 @@ async function boot(): Promise<void> {
   // How an agent opens this window when OVS is closed (it no longer starts a hidden core).
   // Only the installed app, or a dev run with its own OVS_HOME: with the default home it would repoint the installed
   // app's app.json at the source tree.
-  if (!smoke && (app.isPackaged || process.env.OVS_HOME)) {
+  if (!smoke && (isPackaged() || process.env.OVS_HOME)) {
     try {
-      writeAppFile(ovsHome(), appLaunch({ packaged: app.isPackaged, execPath: process.execPath, appPath: app.getAppPath() }))
+      writeAppFile(ovsHome(), appLaunch({ packaged: isPackaged(), execPath: process.execPath, appPath: app.getAppPath() }))
     } catch {
       /* agents then start a headless core, as before */
     }
@@ -577,7 +608,7 @@ async function boot(): Promise<void> {
     watchCore(core)
   }
   origin = `http://127.0.0.1:${session.port}`
-  const projectDir = projectArg(process.argv, app.isPackaged)
+  const projectDir = projectArg(process.argv, isPackaged())
   if (projectDir && !smoke) await api('/api/project/open', { dir: path.resolve(projectDir) })
   blockLocalWeb(sessions.defaultSession, () => origin)
   buildMenu()
@@ -585,17 +616,33 @@ async function boot(): Promise<void> {
   handleStagePicture()
   handleTheme()
   handleWindowButtons()
-  startUpdates(() => win, words, ovsHome)
+  updates = startUpdates(() => win, words, ovsHome, () => void alerts?.closing.request('update'))
+  alerts = startAlerts({
+    window: () => win,
+    lang: langNow,
+    pref: (key) => readUiPrefs()[key] ?? null,
+    keep: keepUiPref,
+    owned: () => core !== null,
+    recording: finishRecording,
+    go: closeNow,
+  })
+  alerts.setSession(session)
   handleLanguage()
   handleUiPrefs()
   openWindow(studioUrl(session))
   openRecorder()
 }
 
-/** Quitting while recording stops and saves it first (without asking), then quits. */
+/** Quitting asks as closing the window does. One that is not to be held (closing.force) still stops and saves a
+ * recording first. */
 let savingForQuit = false
 let savedForQuit = false
 app.on('before-quit', (e) => {
+  if (win && !mayClose()) {
+    e.preventDefault()
+    void alerts?.closing.request('close')
+    return
+  }
   if (recorder && !savedForQuit && needsStop(recorder.phase())) {
     e.preventDefault()
     if (savingForQuit) return
@@ -608,6 +655,8 @@ app.on('before-quit', (e) => {
     return
   }
   quitting = true
+  updates?.beforeQuit()
+  alerts?.stop()
   recorder?.allowClose()
   if (closing || (!core && !smokeDir)) return
   e.preventDefault()
@@ -635,7 +684,7 @@ app.on('will-quit', () => {
 const first = smoke || app.requestSingleInstanceLock()
 if (!first) app.quit()
 app.on('second-instance', (_e, argv) =>
-  onSecondInstance(win, argv, app.isPackaged, (dir) => {
+  onSecondInstance(win, argv, isPackaged(), (dir) => {
     if (origin) void api('/api/project/open', { dir }).catch(() => undefined)
   }),
 )

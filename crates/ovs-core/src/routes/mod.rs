@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::runs::router())
         .merge(crate::agent_work::router())
         .merge(crate::status::router())
+        .merge(crate::work::router())
         .merge(crate::usage::router())
         .merge(crate::claude_connect::router())
         .merge(crate::chains::router())

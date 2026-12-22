@@ -3,6 +3,7 @@ import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { cutsKo } from './cuts'
 import { projectKo } from './project'
+import { alertsKo } from './alerts'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -1989,6 +1990,7 @@ export const ko: Messages = {
 
   cuts: cutsKo,
   projectSettings: projectKo,
+  ...alertsKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',
@@ -2140,8 +2142,6 @@ export const ko: Messages = {
     readyToast: (v: string) => `새 버전(${v})이 준비됐어요. 다시 시작하면 업데이트돼요.`,
     restart: '지금 업데이트',
     later: '나중에',
-    busyAsk: '아직 진행 중인 작업이 있어요 (내보내기, 설치 또는 에이전트). 지금 업데이트하고 멈출까요?',
-    updateNow: '지금 업데이트',
     check: '업데이트 확인…',
     upToDate: '최신 버전이에요.',
     downloading: (v: string) => `OVS ${v} 받는 중이에요. 준비되면 다시 시작할지 물어볼게요.`,

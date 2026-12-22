@@ -1185,6 +1185,8 @@ impl ProjectService {
             _ => None,
         };
         let fps = state.project.fps;
+        // How long the made video is, for "it is done".
+        let seconds = part.map_or(total, |p| p.end - p.start) as f64 / fps.max(1.0);
         if let (Some(p), true) = (part, opts.name_part) {
             out = ovs_render::part_file(&out, p, fps);
         }
@@ -1276,6 +1278,7 @@ impl ProjectService {
                         "outFile": o.out_file.to_string_lossy(),
                         "chunks": o.chunks,
                         "resumed": o.resumed,
+                        "seconds": seconds,
                     })),
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
                     Err(e) => Err(JobError::failed(e)),

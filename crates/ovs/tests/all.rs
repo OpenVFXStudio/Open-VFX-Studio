@@ -4,3 +4,4 @@
 
 mod cli;
 mod connect;
+mod exe;

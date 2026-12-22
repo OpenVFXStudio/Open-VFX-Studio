@@ -5,6 +5,7 @@
 import { wordsEn } from './words'
 import { cutsEn } from './cuts'
 import { projectEn } from './project'
+import { alertsEn } from './alerts'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -2107,6 +2108,7 @@ export const en = {
 
   cuts: cutsEn,
   projectSettings: projectEn,
+  ...alertsEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',
@@ -2280,8 +2282,6 @@ export const en = {
     readyToast: (v: string) => `OVS ${v} is ready: restart to update.`,
     restart: 'Restart to update',
     later: 'Later',
-    busyAsk: 'Work is still running (an export, an install or the agent). Update now and stop it?',
-    updateNow: 'Update now',
     check: 'Check for updates…',
     upToDate: "You're up to date.",
     downloading: (v: string) => `OVS ${v} is downloading. You'll be asked to restart when it's ready.`,

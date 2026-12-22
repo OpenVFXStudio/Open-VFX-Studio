@@ -66,6 +66,7 @@ pub mod styles;
 pub mod techniques;
 pub mod usage;
 pub mod vfx;
+pub mod work;
 
 pub use agents::{AGENT_PROMPT, AgentRegistry};
 pub use errors::{ApiError, ApiResult};
