@@ -2,6 +2,7 @@
 // `expect` must contain. Used by scripts/gen-conformance.ts (to write expectations) and by
 // conformance.test.ts (to check the committed files). Everything in and out is plain JSON data.
 import { applyOps, History, type Actor, type ClipItem, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
+import { cutLook, heldFrames, rampGain, rampOpacity, sequenceCuts, type CutLook, type CutSettings, type Ramp } from '../src/cuts.js'
 import { valueAt, type Keyed } from '../src/keys.js'
 import { layerLevels } from '../src/levels.js'
 import { resolveTimeline, type Layer } from '../src/resolve.js'
@@ -148,6 +149,23 @@ export function runValuesCase(c: Omit<ValuesCase, 'expect'>): ValuesCase['expect
   const values = c.frames.map((f) => layerValuesAt(structuredClone(c.layer), f))
   if (c.layer.pages === undefined) return { values }
   return { values, pages: c.frames.map((f) => layerPagePropsAt(structuredClone(c.layer), f)) }
+}
+
+/** conformance/keys/cuts.json: transitions and fades (cuts.ts), one of four questions a case. */
+export type CutsCase = { name: string } & (
+  | { kind: string; settings?: CutSettings; at: number[]; expect: { looks: CutLook[] } }
+  | { ramps: Ramp[]; frames: number[]; expect: { opacity: number[]; gain: number[] } }
+  | { layer: Layer; frames: number[]; expect: { values: FrameValues[] } }
+  | { project: Project; sequence: Sequence; expect: { cuts: Array<{ from: string; to: string; start: number; at: number; end: number; held: { from: number; to: number } }> } }
+)
+
+export function runCutsCase(c: Omit<CutsCase, 'expect'>): Json {
+  const q = structuredClone(c) as CutsCase
+  if ('kind' in q) return jsonify({ looks: q.at.map((p) => cutLook(q.kind, q.settings, p)) })
+  if ('ramps' in q) return jsonify({ opacity: q.frames.map((f) => rampOpacity(q.ramps, f)), gain: q.frames.map((f) => rampGain(q.ramps, f)) })
+  if ('layer' in q) return jsonify({ values: q.frames.map((f) => layerValuesAt(q.layer, f)) })
+  const cuts = [...sequenceCuts(q.sequence).values()]
+  return jsonify({ cuts: cuts.map((x) => ({ from: x.from.id, to: x.to.id, start: x.start, at: x.at, end: x.end, held: heldFrames(q.project, x) })) })
 }
 
 /** Applies undo plans as this actor; irrelevant to results (no locks) but fixed for determinism. */

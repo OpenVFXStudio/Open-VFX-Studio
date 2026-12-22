@@ -152,6 +152,34 @@ export function isPageEffect(e: ClipEffect): e is PageEffect {
 
 const itemBase = { id: IdSchema, start: frame, version: int.min(1) }
 
+// ---- transitions and fades (cuts.ts) ----
+/** The transitions OVS draws itself; any other kind is a transition page's path. */
+export const TRANSITION_KINDS = ['dissolve', 'dip', 'push', 'wipe', 'zoom', 'whip'] as const
+export type TransitionKind = (typeof TRANSITION_KINDS)[number]
+
+/** The longest transition or fade, in frames. */
+export const CUT_LENGTH_MAX = 100000
+const cutLength = int.min(1).max(CUT_LENGTH_MAX)
+
+/** The transition on the cut at an item's end. It plays while item `to` starts exactly there on the same track; otherwise
+ *  it waits. `align`: absent = centred on the cut, `start` = starts at it, `end` = ends at it. `sound: false`: the sound
+ *  cuts hard (absent = it crossfades). A setting left out has its kind's default. */
+export const TransitionSchema = z.object({
+  to: IdSchema,
+  kind: z.string().refine((k) => (TRANSITION_KINDS as readonly string[]).includes(k) || isEffectPath(k), {
+    message: `a transition is one of ${TRANSITION_KINDS.join(', ')}, or a transition page's path (effects/<name>.html)`,
+  }),
+  length: cutLength,
+  align: z.enum(['start', 'end']).optional(),
+  sound: z.literal(false).optional(),
+  settings: z.record(settingName, z.union([z.number(), z.string(), z.boolean()])).optional(),
+})
+export type Transition = z.infer<typeof TransitionSchema>
+
+/** What a clip or a scene may carry about its edges: `fadeIn` and `fadeOut` in frames (picture and sound). */
+const edges = { transition: TransitionSchema.optional(), fadeIn: cutLength.optional(), fadeOut: cutLength.optional() }
+// ---- end of transitions and fades ----
+
 /** A clip's mask (VFX spec): a mask asset (white = keep) and how it is applied. */
 export const MaskSchema = z.object({
   asset: z.string(),
@@ -189,6 +217,7 @@ export const ClipItemSchema = z
     speedFrom: frame.max(FRAME_LIMIT).optional(),
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).max(DURATION_MAX).optional(),
+    ...edges,
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
   .superRefine((c, ctx) => {
@@ -208,6 +237,7 @@ export const SceneItemSchema = z.object({
   duration: int.min(1),
   props: z.record(z.unknown()),
   transform: TransformSchema,
+  ...edges,
 })
 
 export const CaptionItemSchema = z.object({
@@ -379,8 +409,8 @@ export type StylePin = z.infer<typeof StylePinSchema>
 
 /** The project file's version: 1 when the project uses nothing of stage 1 (keyed numbers, colour, effects, width/height
  *  scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS 0.1.5 and older; 2 when
- *  it does, so an older OVS refuses it instead of dropping those fields on its next save; 3 when it uses the mixer
- *  (`usesSound`). This OVS reads all. */
+ *  it does; 3 when it uses anything of the pro editor (`proSequence`), from which on OVS reads 3. An older OVS refuses
+ *  what it cannot read instead of dropping those fields on its next save. */
 export const SCHEMA_VERSIONS = [1, 2, 3] as const
 
 export const ProjectSchema = z.object({
@@ -419,10 +449,18 @@ function usesSound(s: Sequence): boolean {
   return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined)
 }
 
+/** Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The
+ *  Rust `pro_item`. */
+function proItem(it: Item): boolean {
+  return (it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)
+}
+/** The same for a whole sequence. The Rust `pro_sequence`. */
+const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.items.some(proItem))
+
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
 export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
   sequences = [...sequences]
-  if ([...sequences].some(usesSound)) return 3
+  if ([...sequences].some(proSequence)) return 3
   const usesTransform = (t: Transform) =>
     [t.x, t.y, t.scale, t.rotation, t.opacity].some((v) => typeof v !== 'number') ||
     (['scaleX', 'scaleY', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'anchorX', 'anchorY', 'flipX', 'flipY', 'blend'] as const).some((k) => t[k] !== undefined)

@@ -45,6 +45,9 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         effects: vec![],
         pages: vec![],
         mix: vec![],
+        cut: None,
+        hold: None,
+        ramps: vec![],
     }
 }
 

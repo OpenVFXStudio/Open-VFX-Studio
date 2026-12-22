@@ -11,7 +11,8 @@
     "./values": "./src/values.ts",
     "./timemap": "./src/timemap.ts",
     "./sound": "./src/sound.ts",
-    "./levels": "./src/levels.ts"
+    "./levels": "./src/levels.ts",
+    "./cuts": "./src/cuts.ts"
   },
   "dependencies": {
     "zod": "^3.25.76"

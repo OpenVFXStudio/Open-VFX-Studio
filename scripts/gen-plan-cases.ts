@@ -187,6 +187,11 @@ function duplicates() {
   add('duplicate: the next free track when something follows', [V('V1', [clip('a', 0, 10), clip('b', 10, 20)]), V('V2', [clip('t', 15, 18)]), V('V3', [], LOCKED), V('V4')], { fn: 'duplicateItems', items: ['a'] })
   add('duplicate: a new video track goes behind the captions', [V('V1', [clip('a', 0, 10), clip('b', 10, 20)]), A('A1'), C('C1')], { fn: 'duplicateItems', items: ['a'] })
   add('duplicate: from a locked track onto another', [V('V1', [sped(clip('a', 0, 10), 0.5)], LOCKED), V('V2')], { fn: 'duplicateItems', items: ['a'] })
+  const cross = (to: string, over: object = {}) => ({ transition: { to, kind: 'dissolve', length: 4, ...over } })
+  add('duplicate: a transition goes between the new clips', [V('V1', [clip('a', 0, 10, { ...cross('b'), fadeIn: 3 }), clip('b', 10, 20)])], { fn: 'duplicateItems', items: ['a', 'b'] })
+  add('duplicate: a clip without the one after its cut has no transition', [V('V1', [clip('a', 0, 10, cross('b')), clip('b', 10, 20)])], { fn: 'duplicateItems', items: ['a'] })
+  add('detach: fades and crossfades go with the sound', [V('V1', [clip('a', 0, 10, { ...cross('b', { align: 'end' }), fadeIn: 3 }), clip('b', 10, 20, cross('c', { sound: false })), clip('c', 20, 30, { fadeOut: 5 })])], { fn: 'detachAudio', items: ['a', 'b', 'c'] })
+  add('detach: one side of a transition alone has no crossfade', [V('V1', [clip('a', 0, 10, cross('b')), clip('b', 10, 20)])], { fn: 'detachAudio', items: ['a'] })
   add('duplicate of nothing', [V('V1', [clip('a', 0, 10)])], { fn: 'duplicateItems', items: ['gone'] })
 }
 

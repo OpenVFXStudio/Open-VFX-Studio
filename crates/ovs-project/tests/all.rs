@@ -10,6 +10,7 @@ mod conformance_keys;
 mod conformance_ops;
 mod conformance_plan;
 mod conformance_timemap;
+mod cuts;
 mod damaged;
 mod effect_page;
 mod golden_folder;

@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::cuts::Transition;
 use crate::error::SchemaError;
 use crate::ids::{ID_MESSAGE, new_id, validate_id};
 use crate::keys::{Key, Keyed};
@@ -79,7 +80,7 @@ impl Issues {
             self.0.push(format!("{p}: {message}"));
         }
     }
-    fn id(&mut self, id: &str, path: &str) {
+    pub(crate) fn id(&mut self, id: &str, path: &str) {
         self.check(validate_id(id), path, ID_MESSAGE);
     }
     fn min(&mut self, v: i64, min: i64, path: &str) {
@@ -91,7 +92,7 @@ impl Issues {
     }
 }
 
-fn join(path: &str, key: &str) -> String {
+pub(crate) fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
         key.to_string()
     } else {
@@ -707,6 +708,26 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub duration: Option<i64>,
+    /// The transition on the cut at its end ([`crate::cuts`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub transition: Option<Transition>,
+    /// Fades of its picture and sound, in frames.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_out: Option<i64>,
 }
 
 impl ClipItem {
@@ -752,6 +773,26 @@ pub struct SceneItem {
     pub duration: i64,
     pub props: Map<String, Value>,
     pub transform: Transform,
+    /// The transition on the cut at its end ([`crate::cuts`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub transition: Option<Transition>,
+    /// Fades of its picture and sound, in frames.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_out: Option<i64>,
 }
 
 fn is_zero(v: &i64) -> bool {
@@ -759,7 +800,7 @@ fn is_zero(v: &i64) -> bool {
 }
 
 /// zod `.optional()` (not `.nullable()`): absent -> None via `default`, but an explicit `null` is rejected.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -796,7 +837,7 @@ fn yes() -> bool {
 }
 
 /// `#rrggbb`.
-fn is_hex_color(c: &str) -> bool {
+pub(crate) fn is_hex_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
@@ -983,6 +1024,7 @@ impl Schema for Item {
         is.id(self.id(), &join(path, "id"));
         is.min(self.start(), 0, &join(path, "start"));
         is.min(self.version(), 1, &join(path, "version"));
+        crate::cuts::check_edges(self, is, path);
         match self {
             Item::Clip(c) => {
                 c.volume_db.check(is, &join(path, "volumeDb"), None, None);
@@ -1680,9 +1722,20 @@ pub struct CreateProjectOpts {
 /// A new project with one sequence ("Main") holding V1, A1 and CC tracks.
 /// The project file versions this OVS reads: 1 when the project uses nothing of stage 1 (keyed numbers, colour,
 /// effects, width/height scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS
-/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save; 3 when it uses the
-/// mixer ([`Sequence::uses_sound`]).
+/// 0.1.5 and older; 2 when it does; 3 when it uses anything of the pro editor, from which on OVS reads 3. An older OVS
+/// refuses what it cannot read instead of dropping those fields on its next save.
 pub const SCHEMA_VERSIONS: [i64; 3] = [1, 2, 3];
+
+/// Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The TS
+/// `proItem`.
+fn pro_item(it: &Item) -> bool {
+    it.transition().is_some() || it.fades() != (None, None)
+}
+
+/// The same for a whole sequence. The TS `proSequence`.
+fn pro_sequence(s: &Sequence) -> bool {
+    s.uses_sound() || s.tracks.iter().flat_map(|t| &t.items).any(pro_item)
+}
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
 pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> i64 {
@@ -1707,7 +1760,7 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
             || t.blend.is_some()
     }
     let sequences: Vec<&Sequence> = sequences.into_iter().collect();
-    if sequences.iter().any(|s| s.uses_sound()) {
+    if sequences.iter().any(|s| pro_sequence(s)) {
         return 3;
     }
     let used = sequences

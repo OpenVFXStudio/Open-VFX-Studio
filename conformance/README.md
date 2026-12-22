@@ -14,6 +14,8 @@ conformance/
   keys/values.json a layer per frame -> layerValuesAt, layerPagePropsAt (keyframes stage 1, effect pages stage 3;
                                                          TS values.ts, Rust compose/values.rs)
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
+  keys/cuts.json   transitions, fades -> cutLook, rampOpacity, rampGain, sequenceCuts, heldFrames, layerValuesAt
+                                                         (TS cuts.ts, Rust cuts.rs)
   plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
   sound/levels.json how loud each source is on each side at a frame -> layerLevels (mixer; TS levels.ts; the Rust side
                                                          renders the project and measures it, ovs-render tests/sound.rs)

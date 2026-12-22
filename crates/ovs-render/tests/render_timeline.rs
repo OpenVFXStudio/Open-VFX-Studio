@@ -108,6 +108,9 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         speed_from: None,
         speed_cut: None,
         duration: None,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     })
 }
 
@@ -592,6 +595,9 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
             duration: 30,
             props: Map::new(),
             transform: DEFAULT_TRANSFORM,
+            transition: None,
+            fade_in: None,
+            fade_out: None,
         })],
     });
     let out_file = b.root().join("out.mp4");
@@ -631,6 +637,9 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
                 duration: 30,
                 props: Map::new(),
                 transform: DEFAULT_TRANSFORM,
+                transition: None,
+                fade_in: None,
+                fade_out: None,
             })
         })
         .collect();
@@ -745,6 +754,9 @@ async fn a_source_whose_colour_tag_changes_part_way_keeps_every_layer_in_time() 
         duration: 120,
         props: Map::new(),
         transform: DEFAULT_TRANSFORM,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     });
     b.seq_mut().tracks = vec![
         video_track("v1", vec![clip("under", 0, "joined", 120)]),
@@ -4251,6 +4263,9 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
         duration: 100,
         props: Map::new(),
         transform: DEFAULT_TRANSFORM,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     });
     let caption = |id: &str, start: i64, duration: i64| {
         Item::Caption(CaptionItem {

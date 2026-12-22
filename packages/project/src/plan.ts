@@ -1022,7 +1022,8 @@ export function copyItems(seq: Sequence, ids: readonly string[]): Clipboard {
 /**
  * Puts a clipboard's items in with the first one at `at`, on the tracks they were copied from. Where they would land on
  * others, those of a kind go on together to the next tracks where all are free, or to new ones. Links and `linkedTo`
- * among the copied items are tied anew between the new ones; one whose other end was not copied is dropped. `created`
+ * among the copied items are tied anew between the new ones, transitions too; one whose other end was not copied is
+ * dropped. `created`
  * holds the new ids in the clipboard's order. The ids are made in this order: items, links, tracks.
  */
 export function pasteItems(seq: Sequence, clip: Clipboard, at: number, o: Ids = {}): Plan & { created: string[] } {
@@ -1057,6 +1058,11 @@ export function pasteItems(seq: Sequence, clip: Clipboard, at: number, o: Ids = 
       if (original !== undefined) item.linkedTo = original
       else delete item.linkedTo
     }
+    if ((item.type === 'clip' || item.type === 'scene') && item.transition !== undefined) {
+      const to = ids.get(item.transition.to)
+      if (to !== undefined) item.transition = { ...item.transition, to }
+      else delete item.transition
+    }
     b.add(rows.get(i)!, item)
   }
   return { ...b.plan(), created: [...ids.values()] }
@@ -1073,7 +1079,7 @@ export function duplicateItems(seq: Sequence, ids: readonly string[], o: Ids = {
 
 /**
  * Takes the sound of clips on video tracks out onto sound tracks: the clip gets `audio: false`, and a clip of its own
- * with the same source range, speed and volume goes on the first sound track that is free there (not a locked or a muted
+ * with the same source range, speed, volume and fades (and crossfade, when both clips of a cut are taken) goes on the first sound track that is free there (not a locked or a muted
  * one, where it would fall silent), else on a new one. Both get one new `link`. `hasAudio` says whether an asset is a
  * video with sound; clips without, and those whose sound is out already, are passed over. `created` holds the new clips in
  * the sequence's order. The ids are made in this order, clip by clip: link, item, track.
@@ -1081,6 +1087,7 @@ export function duplicateItems(seq: Sequence, ids: readonly string[], o: Ids = {
 export function detachAudio(seq: Sequence, ids: readonly string[], hasAudio: (asset: string) => boolean, o: Ids = {}): Plan & { created: string[] } {
   const b = new Board(seq, o.newId)
   const created: string[] = []
+  const soundOf = new Map<string, Cell>()
   for (const c of b.pick(ids)) {
     const it = c.item
     if (it.type !== 'clip' || c.row.kind !== 'video' || it.audio === false || !hasAudio(it.asset)) continue
@@ -1089,8 +1096,15 @@ export function detachAudio(seq: Sequence, ids: readonly string[], hasAudio: (as
     b.ops.push({ op: 'setItem', ...b.name(c), patch: { audio: false, link } })
     const row = b.ofKind('audio').find((r) => !r.locked && !r.muted && !inTheWay(r, c.start, c.len, () => false)) ?? b.addRow('audio')
     const speed = it.speed === undefined ? {} : { speed: it.speed, speedFrom: it.speedFrom, ...(it.speedCut === undefined ? {} : { speedCut: it.speedCut }), duration: it.duration }
-    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link })
+    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link, ...(it.fadeIn === undefined ? {} : { fadeIn: it.fadeIn }), ...(it.fadeOut === undefined ? {} : { fadeOut: it.fadeOut }) })
     created.push(id)
+    soundOf.set(it.id, b.cells.get(id)!)
+  }
+  for (const [id, from] of soundOf) {
+    const t = (b.cells.get(id)!.item as ClipItem).transition
+    const to = t && t.sound !== false ? soundOf.get(t.to) : undefined
+    if (t && to && to.row === from.row && to.start === from.start + from.len)
+      b.ops.push({ op: 'setItem', ...b.name(from), patch: { transition: { to: to.item.id, kind: 'dissolve', length: t.length, ...(t.align ? { align: t.align } : {}) } } })
   }
   return { ...b.plan(), created }
 }

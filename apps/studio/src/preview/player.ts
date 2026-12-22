@@ -7,6 +7,7 @@ import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } fro
 import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { isKeyed, valueAt } from '@ovs/project/keys'
 import { mixMatrix, type Matrix } from '@ovs/project/sound'
+import { rampGain } from '@ovs/project/cuts'
 import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
 
@@ -284,18 +285,22 @@ function linkedTo(seq: Sequence | undefined, itemId: string): string | undefined
   return m.get(itemId)
 }
 
-/** Whether a video's sound is heard: the resolver puts its audio layer right above it (`z`), and leaves it out when the
- *  clip's sound is off or its track, or one it is nested in, is silenced by a solo. */
-const heard = (all: Layer[], l: Layer): boolean => soundOf(all, l) !== undefined
-const soundOf = (all: Layer[], l: Layer): Layer | undefined => {
-  const next = l.kind === 'audio' ? l : all[l.z + 1]
-  return next?.kind === 'audio' && next.itemId === l.itemId ? next : undefined
+/** The audio layer of a video's own sound at `frame` (an audio layer's: itself). The resolver puts it after the clip's
+ *  pictures (several with transitions, cuts.ts), and leaves it out when the clip's sound is off or its track, or one it
+ *  is nested in, is silenced by a solo. A cut's sound may end before its picture does. */
+function soundOf(all: Layer[], l: Layer, frame: number): Layer | undefined {
+  if (l.kind === 'audio') return l
+  for (let i = l.z + 1; all[i]?.itemId === l.itemId; i++) {
+    const a = all[i]!
+    if (a.kind === 'audio') return a.start <= frame && frame < a.end ? a : undefined
+  }
+  return undefined
 }
 
-/** What the mixer does to a layer's sound (a video's: its audio layer's). */
-function mixed(all: Layer[], l: Layer, seq: Sequence | undefined): Mixed {
+/** What the mixer does to a layer's sound (`sound`: a video's audio layer, or the audio layer itself). */
+function mixed(all: Layer[], l: Layer, sound: Layer | undefined, seq: Sequence | undefined): Mixed {
   const root = memo?.layers === all ? memo.roots[l.z] : undefined
-  const mix = soundOf(all, l)?.mix
+  const mix = sound?.mix
   return { track: (root !== undefined && seq?.tracks[root]?.id) || '', ...(mix ? { mix: mixMatrix(mix) } : {}) }
 }
 
@@ -557,8 +562,9 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-  const volume = dbToVolume(base.values.volumeDb)
-  const strip = mixed(all, l, sequences.get(currentSequence))
+  const sound = soundOf(all, l, frame)
+  const volume = dbToVolume(base.values.volumeDb) * rampGain(sound?.ramps, frame)
+  const strip = mixed(all, l, sound, sequences.get(currentSequence))
   if (l.kind === 'audio') {
     if (map && found && rated.speed?.wav) {
       // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
@@ -576,7 +582,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
-  if (s.hasAudio && !heard(all, l)) extra.silent = true
+  if (s.hasAudio && !sound) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
   // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start
   // inside the clip), and the key time there (as `layerValuesAt` reads keys).

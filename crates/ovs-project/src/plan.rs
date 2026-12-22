@@ -1078,8 +1078,8 @@ pub fn insert_gap(seq: &Sequence, at: i64, length: i64, tracks: Option<&[String]
 
 /// Copies items, with their Subject-on-top copies, to right after the last of them ends, on their own tracks. Where they
 /// would land on others, those of a kind go on together to the next tracks where all are free, or to new ones: nothing
-/// makes way. Links and `linkedTo` among the copied items are tied anew between the new ones; one whose other end was
-/// not copied is dropped. Items on locked tracks can be copied. `created` holds the new ids in the sequence's order. The
+/// makes way. Links and `linkedTo` among the copied items are tied anew between the new ones, transitions too; one whose
+/// other end was not copied is dropped. Items on locked tracks can be copied. `created` holds the new ids in the sequence's order. The
 /// ids are made in this order: items, links, tracks.
 pub fn duplicate_items(seq: &Sequence, ids: &[String], new_id: IdMaker) -> Plan {
     struct Copied<'s> {
@@ -1149,6 +1149,14 @@ pub fn duplicate_items(seq: &Sequence, ids: &[String], new_id: IdMaker) -> Plan 
             tie(&mut item, "link", clip.link.as_deref(), &links);
             tie(&mut item, "linkedTo", clip.linked_to.as_deref(), &new_ids);
         }
+        if let Some(t) = c.item.transition() {
+            match new_ids.get(t.to.as_str()) {
+                Some(to) => item["transition"]["to"] = json!(to),
+                None => {
+                    item.shift_remove("transition");
+                }
+            }
+        }
         let len = c.item.end() - c.item.start();
         b.add(rows[c.item.id()], Value::Object(item), len);
     }
@@ -1170,7 +1178,7 @@ fn tie(item: &mut Map<String, Value>, key: &str, old: Option<&str>, new: &HashMa
 }
 
 /// Takes the sound of clips on video tracks out onto sound tracks: the clip gets `audio: false`, and a clip of its own
-/// with the same source range, speed and volume goes on the first sound track that is free there (not a locked or a muted
+/// with the same source range, speed, volume and fades (and crossfade, when both clips of a cut are taken) goes on the first sound track that is free there (not a locked or a muted
 /// one, where it would fall silent), else on a new one. Both get one new `link`. `has_audio` says whether an asset is a
 /// video with sound; clips without, and those whose sound is out already, are passed over. `created` holds the new clips
 /// in the sequence's order. The ids are made in this order, clip by clip: link, item, track.
@@ -1188,6 +1196,8 @@ pub fn detach_audio(
         .filter_map(|it| Some((it.id(), clip_of(it)?)))
         .collect();
     let mut created = Vec::new();
+    // The clips taken, each with its sound's cell.
+    let mut sounds: IndexMap<&str, usize> = IndexMap::new();
     for c in b.pick(ids) {
         let Some(&clip) = clips.get(b.cells[c].id.as_str()) else {
             continue;
@@ -1222,8 +1232,30 @@ pub fn detach_audio(
                 }
             }
         }
+        for (k, v) in [("fadeIn", clip.fade_in), ("fadeOut", clip.fade_out)] {
+            if let Some(v) = v {
+                sound[k] = json!(v);
+            }
+        }
         b.add(row, sound, len);
+        sounds.insert(&clip.id, b.cells.len() - 1);
         created.push(id);
+    }
+    for (id, &from) in &sounds {
+        let Some(t) = &clips[id].transition else {
+            continue;
+        };
+        let Some(&to) = sounds.get(t.to.as_str()).filter(|_| t.sound != Some(false)) else {
+            continue;
+        };
+        let (a, z) = (&b.cells[from], &b.cells[to]);
+        if a.row == z.row && z.start == a.start + a.len {
+            let mut cross = json!({ "to": z.id, "kind": "dissolve", "length": t.length });
+            if let Some(align) = t.align {
+                cross["align"] = json!(align);
+            }
+            b.push("setItem", from, json!({ "patch": { "transition": cross } }));
+        }
     }
     let mut p = b.plan();
     p.created = created;
