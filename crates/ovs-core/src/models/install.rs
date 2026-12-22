@@ -1305,7 +1305,7 @@ fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
     let others: Vec<Recipe> = m
         .recipes()
         .into_iter()
-        .filter(|o| o.id != r.id && m.installed(&o.id))
+        .filter(|o| o.id != r.id && m.paths.marked(&o.id))
         .collect();
     for repo in repos {
         if others.iter().any(|o| repos_of(m, o).contains(&repo)) {

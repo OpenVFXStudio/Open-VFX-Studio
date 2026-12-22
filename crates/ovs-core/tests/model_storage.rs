@@ -203,6 +203,38 @@ async fn only_what_no_model_uses_can_be_cleared() {
     p.core.close().await;
 }
 
+/// A model whose recipe OVS cannot read (made by an agent on another home, or damaged) still uses its files; and one
+/// folder has several names.
+#[tokio::test]
+async fn files_of_a_model_ovs_knows_too_little_about_are_not_left_over() {
+    let mut p = pc().await;
+    let h = p.core.home.path().to_path_buf();
+    let clear = |b: Value| p.core.post("/api/models/storage/clear", b);
+    let mut same = vec!["org--one"];
+    if cfg!(windows) {
+        same.push("ORG/One");
+    }
+    for id in same {
+        let r = clear(json!({"id": id})).await;
+        assert_eq!(r.status, 404, "{id}: {}", r.text());
+    }
+    let three = h.join("models/hf/hub/models--org--three/blobs/w.incomplete");
+    put(&h.join("models/installed/unknown.json"), b"{}");
+    assert_eq!(
+        row(&sizes(&p.core).await, "leftFiles", "org/three")["remove"],
+        false
+    );
+    assert_eq!(clear(json!({"id": "org/three"})).await.status, 404);
+    assert!(three.is_file());
+    std::fs::remove_file(h.join("models/installed/unknown.json")).unwrap();
+    assert_eq!(
+        row(&sizes(&p.core).await, "leftFiles", "org/three")["remove"],
+        true
+    );
+    assert_eq!(clear(json!({"id": "org/three"})).await.status, 200);
+    p.core.close().await;
+}
+
 fn room_of(free: f64) -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
         os: std::env::consts::OS.to_string(),
@@ -343,6 +375,26 @@ fn removing_the_program_finds_and_deletes_the_models_wherever_they_are() {
         "{left:?}"
     );
     assert!(!h.join("envs").exists());
+    assert!(h.join("models/recipes/name/recipe.json").is_file());
+
+    // What an agent made is not a download: it stays. Its Python can be made again.
+    let t = crate::model_move::home();
+    let h = t.path();
+    let made = [
+        "models/agent/mine/recipe.json",
+        "models/families/mine/family.py",
+        "models/guides/mine.md",
+        "models/recipes/name/recipe.json",
+    ];
+    for f in made {
+        put(&h.join(f), b"made");
+    }
+    assert!(delete_all(h).unwrap().unwrap().kept.is_empty());
+    let left: Vec<String> = crate::model_move::files(h)
+        .into_keys()
+        .filter(|k| k != "models.lock")
+        .collect();
+    assert_eq!(left, made);
 
     // In use: nothing goes.
     let t = crate::model_move::home();
@@ -350,9 +402,20 @@ fn removing_the_program_finds_and_deletes_the_models_wherever_they_are() {
     let used = ovs_core::models::folder::use_in(t.path()).unwrap();
     assert!(delete_all(t.path()).unwrap().is_none());
     drop(used);
-    let mut after = crate::model_move::files(t.path());
-    after.retain(|k, _| k != "models.lock");
-    assert_eq!(after, before);
+    let after = |h: &Path| {
+        let mut f = crate::model_move::files(h);
+        f.retain(|k, _| k != "models.lock");
+        f
+    };
+    assert_eq!(after(t.path()), before);
+
+    // On a drive that is away: nothing goes, in the home neither.
+    let away = crate::model_move::home();
+    crate::model_move::moved(away.path(), &away.path().join("e"));
+    std::fs::rename(away.path().join("e"), away.path().join("off")).unwrap();
+    let before = after(away.path());
+    assert_eq!(delete_all(away.path()).unwrap().unwrap().files, 0);
+    assert_eq!(after(away.path()), before);
 
     // Never through a link: what it leads to is not ours.
     #[cfg(windows)]
