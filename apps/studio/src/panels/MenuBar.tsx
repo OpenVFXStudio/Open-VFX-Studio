@@ -1,10 +1,10 @@
-// The title bar's File, Edit, Clip, View and Help dropdowns, and the list of shortcuts. What the entries of Edit and Clip do,
+// The title bar's File, Edit, Clip, Playback, View and Help dropdowns, and the list of shortcuts. What the entries do,
 // their keys and when they can run come from the table of commands (timeline/commands.ts), and so do all keys.
 import { useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { api } from '../api'
 import { closeProject, perform, startAction } from '../actions'
 import { canReveal, reveal } from '../desktop'
-import { command, COMMANDS, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
+import { command, COMMANDS, playPause, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
 import { useStudio, type StudioState } from '../store'
 import { checkForUpdates } from '../updates'
 import { t, useT, type Messages } from '../i18n'
@@ -27,9 +27,10 @@ type Item = { label: string; shortcut?: string | undefined; enabled: boolean; on
 type Entry = Item | 'separator' | { heading: string }
 type Menu = { name: string; entries: Entry[] }
 
-/** Edit and Clip, as the table of commands has them. */
-const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'marker', 'rangeIn', 'rangeOut', 'clearRange', 'loop', 'separator', 'snapping', 'linking', 'closeGaps']
-const CLIP: readonly (CommandId | 'separator')[] = ['split', 'transition', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+/** The menus as the table of commands has them. None longer than the smallest window (640 px) is high. */
+const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
+const CLIP: readonly (CommandId | 'separator')[] = ['split', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+const PLAYBACK: readonly (CommandId | 'separator')[] = ['prevCut', 'nextCut', 'separator', 'marker', 'prevMarker', 'nextMarker', 'separator', 'rangeIn', 'rangeOut', 'clearRange', 'loop']
 /** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
 const PANELS: readonly CommandId[] = ['library', 'inspector']
 const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
@@ -74,6 +75,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
     },
     { name: m.menu.edit, entries: entriesOf(EDIT, st, m) },
     { name: m.menu.clip, entries: entriesOf(CLIP, st, m) },
+    { name: m.shortcuts.groups.play, entries: [{ label: m.shortcuts.playPause, shortcut: shortcutOf('play'), enabled: open, run: playPause }, 'separator', ...entriesOf(PLAYBACK, st, m)] },
     {
       name: m.menu.view,
       entries: [
@@ -116,7 +118,7 @@ export function MenuBar() {
   useStudio((s) => s.recording)
   const root = useRef<HTMLDivElement>(null)
 
-  // Edit and Clip show what can be done now: read when one opens, and again while it is open.
+  // They show what can be done now: read when one opens, and again while it is open.
   const [, look] = useReducer((n: number) => n + 1, 0)
   useEffect(() => (openName === null ? undefined : useStudio.subscribe((s, prev) => (s.playhead === prev.playhead ? look() : undefined))), [openName])
 

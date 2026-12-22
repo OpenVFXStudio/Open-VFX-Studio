@@ -67,11 +67,14 @@ function toPreview(spec = ''): void {
   const el = document.querySelector('[data-testid="preview"]')
   if (!el || sending) return
   const name = spec.replace('shift+', '')
-  const key = name === 'arrowleft' ? 'ArrowLeft' : name === 'arrowright' ? 'ArrowRight' : name
+  const key = { arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', space: ' ' }[name] ?? name
   sending = true
   el.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: spec !== name, bubbles: true, cancelable: true }))
   sending = false
 }
+
+/** Play or pause, from a menu. */
+export const playPause = (): void => toPreview('space')
 
 const tool = <K extends Tool>(id: K, key: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], keys: [key], enabled: shows, on: (s) => s.tool === id, run: () => useStudio.getState().setTool(id) })
 const flip = <K extends EditSwitch>(id: K, key?: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], ...(key ? { keys: [key] } : {}), enabled: shows, on: (s) => s[id], run: () => useStudio.getState().toggleEdit(id) })
