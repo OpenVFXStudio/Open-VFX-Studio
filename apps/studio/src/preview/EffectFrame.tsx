@@ -30,6 +30,8 @@ import { isPageEffect, type Item, type PageEffect } from '@ovs/project'
 import { cutPage, trackCuts } from '@ovs/project/cuts'
 import type { HostFrame, HostInit, HostToStudio } from '@ovs/scene/effect-protocol'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
+import { effectWords } from '../cardWords'
 import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, type ProjectCards } from '../effectCatalog'
 import { useStudio } from '../store'
 import gradeFrag from './grade.frag?raw'
@@ -365,7 +367,7 @@ export function EffectFrame(props: EffectFrameProps) {
   const sourceUrl = source.kind === 'video' ? fileUrl(source.path, mt, origin) + proxyV : null
   const allTitles = pages.map((p) => {
     const c = cards?.get(p.effect)
-    return (lang === 'ko' && c?.ko?.title) || c?.title || (p.effect.split('/').pop() ?? p.effect).replace(/\.html$/i, '')
+    return (c && effectWords(c, lang).title) || (p.effect.split('/').pop() ?? p.effect).replace(/\.html$/i, '')
   })
   // A page the effects read for the effects as they are now does not have is not there: it is skipped (its input
   // passes through) and said as a page that fails is said. The host runs the others; their props and the host's
@@ -891,7 +893,7 @@ function HostFrame({
         <div style={inner}>
           <iframe
             ref={ref}
-            title={titles.join(', ')}
+            title={formats().list(titles)}
             src={`${origin}/media/effect-host?mt=${enc(mt)}`}
             sandbox="allow-scripts"
             onLoad={() => {

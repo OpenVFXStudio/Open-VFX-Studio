@@ -8,6 +8,7 @@ import { api, ApiError } from './api'
 import { plainError } from './errors'
 import { addJob } from './controls'
 import { t, type Messages } from './i18n'
+import { formats } from './i18n/format'
 import { HUMAN, madeBy, TECHNIQUES_EVENT, useStudio, type Job, type ToastAbout } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
 import { addonRefusal } from './panels/AddonStore'
@@ -216,7 +217,7 @@ export function techniqueRefusal(e: unknown, x: { name: string; inputs?: ModelIn
       return r.notPinned(x.name)
     case 'TechniqueNeedsModels': {
       const list = (Array.isArray(f.missing) ? f.missing : []).flatMap((y) => (isObj(y) && typeof y.name === 'string' ? [y.name] : []))
-      return r.needsModels(x.name, list.join(', '), list.length)
+      return r.needsModels(x.name, formats().list(list), list.length)
     }
     case 'MissingInput': {
       const i = x.inputs?.find((y) => y.id === f.input)
@@ -239,9 +240,9 @@ export function resultToast(name: string, info: TechniqueRun, m: Messages = t(),
   const parts = [m.techniques.made(name, info.version)]
   if (info.pins) parts.push(n.pinned(info.version))
   if (info.note === 'pinnedVersionGone') parts.push(n.versionGone)
-  if (info.without?.length) parts.push(n.without(info.without.join(', ')))
+  if (info.without?.length) parts.push(n.without(formats().list(info.without)))
   const notExact = Object.entries(info.notExact ?? {}).flatMap(([model, parts]) => Object.entries(isObj(parts) ? parts : {}).map(([part, v]) => `${modelName(model)} ${part} ${String(v)}`))
-  if (notExact.length) parts.push(n.notExact(notExact.join(', ')))
+  if (notExact.length) parts.push(n.notExact(formats().list(notExact)))
   if (info.familyChanged) parts.push(n.familyChanged)
   return parts.join(' ')
 }
@@ -294,7 +295,7 @@ export async function runTechnique(x: Technique, inputs: Record<string, unknown>
       const missing = (Array.isArray(f.missing) ? f.missing : []).filter((y): y is Missing => isObj(y) && typeof y.name === 'string')
       // Only add-ons gone: the core can run without them.
       if (missing.length && missing.every((y) => y.kind === 'addon')) {
-        const list = missing.map((y) => y.name).join(', ')
+        const list = formats().list(missing.map((y) => y.name))
         if (await askConfirm(m.techniques.addonMissingAsk(x.name, list), m.techniques.runWithout(list))) return runTechnique(x, inputs, { ...opts, withoutMissing: true })
         return
       }

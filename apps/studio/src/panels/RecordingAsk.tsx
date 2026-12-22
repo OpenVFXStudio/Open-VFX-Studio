@@ -4,6 +4,7 @@
 // key); whichever answer comes first counts, and the core's `recording` event then takes the strip away.
 import { useState } from 'react'
 import { t as words, useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { plainError } from '../errors'
 import { answerAsk } from '../recording'
 import { studioRecorder } from '../desktop'
@@ -30,7 +31,7 @@ export function RecordingAsk() {
     }
   }
   const busy = answering === v.id
-  const line = m.record.asks(actorName(v.by, m), what(v, m.recording).join(', '))
+  const line = m.record.asks(actorName(v.by, m), formats().list(what(v, m.recording)))
 
   return (
     <Leave>

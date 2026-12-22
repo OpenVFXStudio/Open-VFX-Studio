@@ -6,6 +6,7 @@
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { isKeyed, keyFrames, valueAt, type Keyed } from '@ovs/project/keys'
 import { useT } from '../i18n'
+import { typedNumber } from '../i18n/format'
 import { editKeyed, toggleKey } from '../keyed'
 
 export { editKeyed, toggleKey }
@@ -172,7 +173,7 @@ function KeyedRowView(p: KeyedRowProps) {
   const commitText = () => {
     const t = textRef.current
     setText(null)
-    if (t !== null && t.trim() !== '') commit(Number(t))
+    if (t !== null && t.trim() !== '') commit(typedNumber(t))
     else setEditAt(null)
   }
 

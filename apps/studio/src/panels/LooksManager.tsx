@@ -3,6 +3,7 @@
 // (only the user deletes looks; it asks first). Pictures made with a look keep their recipes.
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { deleteLook, isLook, renameLook, useLooks, type Look } from '../looks'
 import { useModels } from './GeneratePanel'
 import { LookPicture } from './GenerateLook'
@@ -76,7 +77,7 @@ function LookRow({ look, modelName }: { look: Look; modelName: string }) {
           </span>
         )}
         <span className="settings-hint">{m.modelVersion(modelName, look.version)}</span>
-        <span className="settings-hint">{m.versions(look.versions.join(', '))}</span>
+        <span className="settings-hint">{m.versions(formats().list(look.versions.map(String)))}</span>
       </div>
       {editing ? (
         <div className="look-row-actions">

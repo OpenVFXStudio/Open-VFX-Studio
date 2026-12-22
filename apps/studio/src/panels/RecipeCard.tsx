@@ -7,6 +7,7 @@ import type { Asset } from '@ovs/project'
 import { assetUrl, getMediaToken } from '../api'
 import { plainError } from '../errors'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { assetName } from '../media'
 import { cardOf, changeThePrompt, formOf, makeAgain, type RecipeCard } from '../recipes'
 import { useStudio } from '../store'
@@ -38,7 +39,6 @@ export function RecipeCardView({ asset }: { asset: Asset }) {
   const t = useT()
   const m = t.recipe.card
   const assets = useStudio((s) => s.project?.assets)
-  const lang = useStudio((s) => s.lang)
   const looks = useLooks()
   const techniques = useTechniques()
   const [mt, setMt] = useState<string | null>(null)
@@ -87,10 +87,10 @@ export function RecipeCardView({ asset }: { asset: Asset }) {
     ...(card.from ? [m.from(nameOf(card.from.asset))] : []),
     ...unknown.map((id) => m.guideUnknown(id)),
     ...(card.look?.note === 'pinnedVersionGone' ? [t.looks.notes.versionGone] : []),
-    ...(card.look?.without?.length ? [t.looks.cardWithout(card.look.without.join(', '))] : []),
+    ...(card.look?.without?.length ? [t.looks.cardWithout(formats().list(card.look.without))] : []),
     ...(card.technique?.note === 'versionGone' ? [t.techniques.cardVersionGone] : []),
     ...(card.technique?.note === 'pinnedVersionGone' ? [t.techniques.cardPinnedGone] : []),
-    ...(card.technique?.without?.length ? [t.techniques.cardWithout(card.technique.without.join(', '))] : []),
+    ...(card.technique?.without?.length ? [t.techniques.cardWithout(formats().list(card.technique.without))] : []),
   ]
   const pipeline = card.pipeline
   const techniqueName = card.technique ? (techniques?.filter(isTechnique).find((x) => x.id === card.technique!.id)?.name ?? card.modelName) : null
@@ -155,7 +155,7 @@ export function RecipeCardView({ asset }: { asset: Asset }) {
                         {part} <b>{v}</b>
                       </span>
                     ))}
-                    {st.notExact && <span className="muted"> · {t.techniques.stepNotExact(Object.entries(st.notExact).map(([part, v]) => `${part} ${v}`).join(', '))}</span>}
+                    {st.notExact && <span className="muted"> · {t.techniques.stepNotExact(formats().list(Object.entries(st.notExact).map(([part, v]) => `${part} ${v}`)))}</span>}
                   </li>
                 ))}
               </ol>
@@ -273,7 +273,7 @@ export function RecipeCardView({ asset }: { asset: Asset }) {
         {card.at !== undefined && (
           <>
             <dt>{m.at}</dt>
-            <dd>{new Date(card.at).toLocaleString(lang)}</dd>
+            <dd>{formats().dateTime(card.at)}</dd>
           </>
         )}
       </dl>

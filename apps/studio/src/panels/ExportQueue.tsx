@@ -4,6 +4,7 @@ import { api } from '../api'
 import { canReveal, reveal } from '../desktop'
 import { plainError } from '../errors'
 import { t as words, useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { useStudio, type Job } from '../store'
 import { jobFailure } from './JobFailure'
 import { fmtEta, renderedFile } from './JobsPanel'
@@ -56,7 +57,7 @@ export function ExportQueue() {
           <>
             <progress value={j.progress} max={1} aria-label={name(j)} />
             <span className="xq-note">
-              {Math.round(j.progress * 100)}%{j.etaSec == null ? '' : ` · ${fmtEta(j.etaSec, m)}`}
+              {formats().percent(j.progress * 100)}{j.etaSec == null ? '' : ` · ${fmtEta(j.etaSec, m)}`}
             </span>
           </>
         )}

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { perform, startAction } from '../actions'
 import { t, useT } from '../i18n'
-import { useStudio } from '../store'
+import { formats } from '../i18n/format'
 import { openRecord, useCanRecord } from '../recording'
 import { PathPrompt } from './PathPrompt'
 import { Grow } from '../ui/Grow'
@@ -35,7 +35,7 @@ export function whenOpened(iso: string, now = new Date()): string {
   if (days <= 0) return m.welcome.today
   if (days === 1) return m.welcome.yesterday
   if (days < 7) return m.welcome.daysAgo(days)
-  return when.toLocaleDateString(useStudio.getState().lang, { year: 'numeric', month: 'short', day: 'numeric' })
+  return formats().date(when)
 }
 
 export function Welcome() {

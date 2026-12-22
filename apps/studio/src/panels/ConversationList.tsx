@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react'
 import { deleteConversation, openConversation } from '../conversations'
 import type { Messages } from '../i18n/en'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { useStudio } from '../store'
 import { EmptyState } from './EmptyState'
 
@@ -16,7 +17,7 @@ export function relativeWhen(iso: string, now: Date, m: Messages): string {
   if (s < 3600) return m.conversations.when.minutes(Math.floor(s / 60))
   if (s < 86_400) return m.conversations.when.hours(Math.floor(s / 3600))
   if (s < 2 * 86_400) return m.conversations.when.yesterday
-  return t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return formats().date(t, 'short')
 }
 
 /** Agent names are names, never translated (DESIGN.md §2). */

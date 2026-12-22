@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { closingBridge, type CloseAnswer, type ClosePiece, type CloseView } from '../desktop'
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 import { jobLine } from './JobsPanel'
@@ -34,7 +35,7 @@ const loses = (p: ClosePiece): boolean => p.fate === 'lost' || p.fate === 'start
 const MOST = 3
 const nameOf = (p: ClosePiece, m: Messages): string =>
   p.name ?? (p.kind === 'agent' ? p.label : jobLine({ id: p.id, kind: p.kind, label: p.label, state: 'running', progress: p.progress, etaSec: p.etaSec, error: null, result: null, log: [] }, m))
-const howFar = (p: ClosePiece, m: Messages): string => (p.waiting ? m.closing.waiting : p.kind === 'agent' ? m.closing.working : `${Math.round(p.progress * 100)}%`)
+const howFar = (p: ClosePiece, m: Messages): string => (p.waiting ? m.closing.waiting : p.kind === 'agent' ? m.closing.working : formats().percent(p.progress * 100))
 
 function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] }) {
   const m = useT()
@@ -120,7 +121,7 @@ export function ClosingNotice() {
         <NoticeCard
           label={c.region}
           tone="error"
-          text={view.failed.length ? c.stayed(view.failed.map((f) => f.name ?? f.label).join(', ')) : c.stayedCore}
+          text={view.failed.length ? c.stayed(formats().list(view.failed.map((f) => f.name ?? f.label))) : c.stayedCore}
           actions={
             <>
               <button type="button" onClick={() => answer('now')}>

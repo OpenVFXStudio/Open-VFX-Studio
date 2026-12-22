@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { HUMAN, useStudio, type GenerateForm, type Job } from '../store'
 import { openModelStore } from './ModelStore'
 import { EmptyState } from './EmptyState'
@@ -102,7 +103,7 @@ function useRuns(model: ModelInfo | undefined): Runs | null {
 /** "bf16" for one part, "unet bf16, text_encoder fp16" for several. */
 function runsText(differs: Record<string, string>): string {
   const parts = Object.entries(differs)
-  return parts.length === 1 ? parts[0]![1] : parts.map(([p, v]) => `${p} ${v}`).join(', ')
+  return parts.length === 1 ? parts[0]![1] : formats().list(parts.map(([p, v]) => `${p} ${v}`))
 }
 
 /** The latest job for a model (its install, or its generation). */

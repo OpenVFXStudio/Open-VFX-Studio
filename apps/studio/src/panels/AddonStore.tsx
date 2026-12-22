@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, getToken } from '../api'
 import { plainError } from '../errors'
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { HUMAN, useStudio, type Job } from '../store'
 import { hasPickers, pick } from '../desktop'
 import { LicenceBadge, type Label } from '../ui/LicenceBadge'
@@ -230,7 +231,7 @@ function Card({
       <p className="store-meta">
         {card.bytes > 0 && <span>{m.size(card.bytes)}</span>}
         {card.downloads != null && <span>{m.downloads(card.downloads)}</span>}
-        {card.trigger && card.trigger.length > 0 && <span>{m.trigger(card.trigger.join(', '))}</span>}
+        {card.trigger && card.trigger.length > 0 && <span>{m.trigger(formats().list(card.trigger))}</span>}
         {card.page && (
           <a href={card.page} target="_blank" rel="noopener noreferrer">
             {m.source}

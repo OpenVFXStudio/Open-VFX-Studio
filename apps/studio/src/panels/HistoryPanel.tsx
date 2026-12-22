@@ -6,6 +6,7 @@ import { api } from '../api'
 import { plainError } from '../errors'
 import type { Actor } from '@ovs/project'
 import { t as words, useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { agentBusy, HUMAN, useStudio, type HistoryEntry, type HistoryRun } from '../store'
 import { editNamed } from '../timeline/editNames'
 import { EmptyState } from './EmptyState'
@@ -95,7 +96,7 @@ export function describeEdit(description: string, m: Messages, files?: readonly 
   const core = coreLabel(rest, m) ?? editNamed(rest, m)
   if (rest.startsWith('Import ')) what = m.history.imported(files?.length ? [...files] : rest.slice(7).split(', '))
   else if (core !== null) what = core
-  else if (parts.every((p) => p && Object.hasOwn(ops, p[1]!))) what = parts.map((p) => ops[p![1]!] + (p![2] ?? '')).join(', ')
+  else if (parts.every((p) => p && Object.hasOwn(ops, p[1]!))) what = formats().list(parts.map((p) => ops[p![1]!] + (p![2] ?? '')))
   return depth === 0 ? what : depth % 2 ? m.history.undoOf(what) : m.history.redoOf(what)
 }
 

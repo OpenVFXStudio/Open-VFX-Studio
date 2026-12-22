@@ -5,6 +5,7 @@
 // Escape closes, focus goes back.
 import { useEffect, useRef } from 'react'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { installVariant, makeAgain, openModelIn } from '../recipes'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
@@ -27,7 +28,7 @@ export function MakeAgainDialog() {
   }
   const name = ask.modelName || ask.model
   const one = ask.missing.length === 1 ? ask.missing[0]! : null
-  const text = one ? m.text(name, one.part, one.variant) : m.textMany(name, ask.missing.map((x) => `${x.part} ${x.variant}`).join(', '))
+  const text = one ? m.text(name, one.part, one.variant) : m.textMany(name, formats().list(ask.missing.map((x) => `${x.part} ${x.variant}`)))
   return (
     <Leave>
       <div className="dialog-backdrop" onClick={close}>

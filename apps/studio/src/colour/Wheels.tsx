@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { CHANNELS, WHEELS, type Wheel } from '@ovs/project/grade'
 import { isKeyed, keyFrames } from '@ovs/project/keys'
 import { useT } from '../i18n'
+import { typedNumber } from '../i18n/format'
 import { toggleKey } from '../keyed'
 import { useColourClip, type ColourTools } from './clip'
 import { clearPatch, puckOf, tidy, valuesOf, wheelAt, wheelKeys, wheelPatch, type ColorPatch, type Rgb } from './edit'
@@ -216,7 +217,8 @@ function NumberField({ channel, label, testid, value, disabled, onChange }: { ch
   const done = () => {
     const t = typed.current
     set(null)
-    if (t !== null && t.trim() !== '' && Number.isFinite(Number(t))) onChange(Number(t))
+    const n = typedNumber(t ?? '')
+    if (Number.isFinite(n)) onChange(n)
   }
   const shown = value.toFixed(2)
   return (
