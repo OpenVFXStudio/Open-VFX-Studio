@@ -72,7 +72,7 @@ function through(p: ArrayLike<number>, rgb: Rgb): Rgb {
 
 const known = new WeakMap<LutPixels, LutFit>()
 
-/** The fit of a LUT, worked out once (a few tens of milliseconds). */
+/** The fit of a LUT, worked out once (some tenths of a second). */
 export function fitLut(l: LutPixels): LutFit {
   const had = known.get(l)
   if (had) return had
@@ -153,7 +153,7 @@ export function fit(lut: (c: Rgb) => Rgb): LutFit {
         break
       }
     }
-    if (was - now < was * 1e-4) break
+    if (was - now < was * 1e-3) break
   }
   const curves = (from: number) => [0, 1, 2].map((c) => Array.from(p.slice(from + c * KNOTS, from + (c + 1) * KNOTS), clamp)) as LutFit['before']
   return {
