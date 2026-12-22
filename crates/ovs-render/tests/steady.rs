@@ -197,7 +197,7 @@ async fn lumas(file: &Path) -> Vec<Vec<u8>> {
         [
             "-an",
             "-vf",
-            "format=yuv420p,extractplanes=y,boxblur=3",
+            "format=yuv420p,extractplanes=y,avgblur=3",
             "-f",
             "rawvideo",
         ]
@@ -208,7 +208,11 @@ async fn lumas(file: &Path) -> Vec<Vec<u8>> {
         .await
         .unwrap();
     let all = std::fs::read(raw).unwrap();
-    all.chunks_exact(320 * 180).map(<[u8]>::to_vec).collect()
+    all.as_chunks::<{ 320 * 180 }>()
+        .0
+        .iter()
+        .map(|f| f.to_vec())
+        .collect()
 }
 
 /// The number in a picture's patches.
