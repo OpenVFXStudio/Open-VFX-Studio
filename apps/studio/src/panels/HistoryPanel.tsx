@@ -8,7 +8,9 @@ import { plainError } from '../errors'
 import type { Actor } from '@ovs/project'
 import { t as words, useT, type Messages } from '../i18n'
 import { agentBusy, HUMAN, useStudio, type HistoryEntry, type HistoryRun } from '../store'
+import { assetName } from '../media'
 import { editNamed } from '../timeline/editNames'
+import { conflictSummary } from '../timeline/interactions'
 import { EmptyState } from './EmptyState'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { Skeleton } from '../ui/Skeleton'
@@ -132,9 +134,18 @@ export function HistoryPanel() {
       .map((e) => ({ key: `e:${e.id}`, at: e.at, target: { entryId: e.id }, text: `${actorName(e.actor, m)}: ${describeEdit(e.description, m, filesOf(e, history.entries))}`, done: !on.get(e.id) })),
   ].sort((a, b) => b.at.localeCompare(a.at))
 
-  const label = (id: string): string => {
-    for (const s of sequences.values()) for (const t of s.tracks) for (const it of t.items) if (it.id === id) return `${it.type} ${id}`
-    return id
+  // The clips and captions by name; anything else (a track, what was deleted since) by how many there are.
+  const assets = useStudio((s) => s.project?.assets)
+  const nameOf = (id: string): string | undefined => {
+    const it = [...sequences.values()].flatMap((s) => s.tracks.flatMap((t) => t.items)).find((i) => i.id === id)
+    if (it?.type === 'caption') return it.text.trim() || undefined
+    const asset = it?.type === 'clip' ? assets?.[it.asset] : undefined
+    return asset && assetName(asset)
+  }
+  const labels = (ids: readonly string[]): string[] => {
+    const names = [...new Set(ids.flatMap((id) => nameOf(id) ?? []))]
+    const others = ids.filter((id) => !nameOf(id))
+    return [...names, ...(others.length ? [conflictSummary(others)] : [])]
   }
 
   const undo = async (target: Target, force: boolean) => {
@@ -175,7 +186,7 @@ export function HistoryPanel() {
       {createPortal(
         <Leave>
           {dialog && (
-            <ConflictsDialog conflicts={dialog.conflicts.map(label)} onUndoRest={() => void undo(dialog.target, true)} onCancel={() => setDialog(null)} />
+            <ConflictsDialog conflicts={labels(dialog.conflicts)} onUndoRest={() => void undo(dialog.target, true)} onCancel={() => setDialog(null)} />
           )}
         </Leave>,
         document.body,

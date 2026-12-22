@@ -453,6 +453,15 @@ function NameField({ value, label, onDone }: { value: string; label: string; onD
     onDone(name === was.current ? null : name)
     if (back) header?.focus({ preventScroll: true })
   }
+  // A header scrolled out of sight goes, and its field with it: what was typed is kept, as when it is left.
+  const leave = useRef(finish)
+  leave.current = finish
+  useLayoutEffect(() => {
+    const field = ref.current!
+    return () => {
+      if (field.value !== was.current) leave.current(field.value, false)
+    }
+  }, [])
   return (
     <input
       ref={ref}

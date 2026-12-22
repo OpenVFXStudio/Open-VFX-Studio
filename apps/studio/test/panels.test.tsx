@@ -107,7 +107,9 @@ describe('HistoryPanel', () => {
     const dlg = await screen.findByRole('dialog')
     expect(posts[0]!.body).toMatchObject({ runId: 'r2', actor: human })
     expect(posts[0]!.body.force).toBeUndefined()
-    expect(dlg.textContent).toContain('clipA')
+    // By its file's name, not by an id.
+    expect(dlg.textContent).toContain('a.mp4')
+    expect(dlg.textContent).not.toContain('clipA')
     expect(within(dlg).getByRole('button', { name: 'Cancel' })).toBeTruthy()
     fireEvent.click(within(dlg).getByRole('button', { name: 'Undo rest' }))
     await waitFor(() => expect(posts).toHaveLength(2))
@@ -126,8 +128,7 @@ describe('HistoryPanel', () => {
     expect(container.contains(dlg)).toBe(false)
     expect(dlg.closest('.dialog-backdrop')).toBeTruthy()
     const list = dlg.querySelector('.dialog-body.scroll-area')!
-    expect(list.textContent).toContain('clipA')
-    expect(list.textContent).toContain('clipB')
+    expect([...list.querySelectorAll('li')].map((x) => x.textContent)).toEqual(['a.mp4', '한 글.mp4'])
     expect(within(list as HTMLElement).queryByRole('button')).toBeNull()
     // A question: focus starts on Cancel, Escape answers it, and focus goes back to the row's Undo.
     expect(document.activeElement).toBe(within(dlg).getByRole('button', { name: 'Cancel' }))
