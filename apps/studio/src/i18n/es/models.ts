@@ -626,7 +626,7 @@ export const modelsEs = {
   record: {
     title: 'Grabar',
     screen: 'Pantalla o ventana',
-    none: 'Ninguna',
+    none: 'No grabar',
     computerSoundHint: 'Todo lo que se oye en este equipo.',
     onTimeline: 'Poner en la línea de tiempo',
     onTimelineHint: 'Después del último clip, en pistas nuevas.',

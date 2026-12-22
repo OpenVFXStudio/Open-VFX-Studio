@@ -174,7 +174,7 @@ export const editorEs = {
     check: 'Comprobar',
     invalidSignIn: 'Hugging Face ya no acepta este inicio de sesión.',
     invalidToken: 'Hugging Face ya no acepta este token.',
-    signInAgain: 'Iniciar de nuevo',
+    signInAgain: 'Iniciar sesión',
     pasteNewToken: 'Reemplazar token',
     signInFailed: 'No se pudo iniciar sesión. Inténtalo de nuevo.',
     signInErrors: {
@@ -466,7 +466,7 @@ export const editorEs = {
     placeSize: (w, h, shape) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Con franjas a los lados.', top: 'Con franjas arriba y abajo.' },
     alpha: 'Fondo transparente',
-    sizeAbout: (size) => `Unos ${size}.`,
+    sizeAbout: (size) => `Aprox. ${size}.`,
     sizeMost: (size) => `Hasta ${size}.`,
     addToQueue: 'Añadir a la cola',
   },

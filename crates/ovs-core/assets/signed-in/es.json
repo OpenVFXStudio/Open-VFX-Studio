@@ -1,0 +1,8 @@
+{
+  "done": { "title": "Conectado a Hugging Face", "line": "Vuelve a Open VFX Studio. Ya puedes cerrar esta pestaña." },
+  "failed": { "title": "No se completó el inicio de sesión", "line": "Vuelve a Open VFX Studio para ver el motivo e inténtalo de nuevo." },
+  "refused": { "title": "Este inicio de sesión no coincide", "line": "Vuelve a Open VFX Studio e inicia sesión de nuevo." },
+  "taken": { "title": "Este inicio de sesión ya se usó", "line": "Vuelve a Open VFX Studio." },
+  "notFound": { "title": "Página no encontrada", "line": "Vuelve a Open VFX Studio." },
+  "with": "Sesión iniciada con Hugging Face"
+}
