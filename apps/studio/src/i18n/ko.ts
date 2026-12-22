@@ -1704,6 +1704,16 @@ export const ko: Messages = {
     lost: '녹화 중에 녹화 창이 멈췄어요. 녹화된 부분은 남아 있고, 프로젝트를 열면 OVS가 알려 드려요.',
     close: '닫기',
   },
+  errors: {
+    openMicrosoft: 'Microsoft 페이지 열기',
+    code: {
+      NoEncoder:
+        '이 컴퓨터에는 MP4 영상을 만드는 기능이 없어요. Windows N이나 KN이라면 Windows 설정 › 선택적 기능에서 Microsoft의 무료 미디어 기능 팩(Media Feature Pack)을 추가하고, 컴퓨터를 다시 시작한 뒤 렌더해 주세요.',
+      MissingTool:
+        'OVS가 영상을 읽고 만들 때 쓰는 ffmpeg를 찾을 수 없어요. Open VFX Studio를 다시 설치해 주세요. 직접 빌드했다면 ffmpeg를 설치하거나 OVS_FFMPEG와 OVS_FFPROBE를 설정해 주세요.',
+    },
+  },
+
   store: {
     conflict: '다른 사람이 먼저 바꿔서 이 편집은 적용되지 않았어요.',
     editFailed: (why: string) => `편집 실패: ${why}`,

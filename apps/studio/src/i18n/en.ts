@@ -1806,6 +1806,19 @@ export const en = {
     lost: 'The recorder stopped while recording. What was recorded is kept; OVS offers it when the project opens.',
     close: 'Close',
   },
+  /** What went wrong, by the core's code (errors.ts). */
+  errors: {
+    openMicrosoft: "Open Microsoft's page",
+    code: {
+      /** Nothing here makes H.264. */
+      NoEncoder:
+        "This computer has nothing that makes MP4 video. On Windows N or KN, add Microsoft's free Media Feature Pack in Windows Settings › Optional features, restart the computer and render again.",
+      /** No ffmpeg: a damaged installation, or OVS built from source. */
+      MissingTool:
+        'OVS cannot find ffmpeg, which it reads and makes video with. Install Open VFX Studio again. If you built it yourself, install ffmpeg or set OVS_FFMPEG and OVS_FFPROBE.',
+    },
+  },
+
   store: {
     conflict: 'Someone else changed this; your edit was not applied.',
     editFailed: (why: string) => `Edit failed: ${why}`,

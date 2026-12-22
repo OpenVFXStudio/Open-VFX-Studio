@@ -2,10 +2,11 @@
 // a quality and where to save, then Render. The last size and quality are kept on this computer.
 import { useRef, useState, type FormEvent } from 'react'
 import { useFocusBack } from '../ui/Leave'
-import { api, ApiError } from '../api'
+import { api } from '../api'
+import { plainError } from '../errors'
 import { suggestedRenderPath } from '../actions'
 import { hasPickers, pick } from '../desktop'
-import { useT } from '../i18n'
+import { t, useT } from '../i18n'
 import { useStudio } from '../store'
 
 type Quality = 'standard' | 'high' | 'small'
@@ -65,7 +66,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
       useStudio.getState().setTab('jobs')
       onClose()
     } catch (err) {
-      useStudio.getState().showToast(err instanceof ApiError ? err.error.message : String(err))
+      useStudio.getState().showToast(plainError(err, t()))
     } finally {
       setBusy(false)
     }

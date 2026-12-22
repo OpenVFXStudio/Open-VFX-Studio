@@ -1,6 +1,7 @@
 // Project actions shared by the project bar, the welcome screen and the Media tab: new/open/close project, import
 // media, render. In the desktop app they open the system picker; in a browser they show the typed-path prompt.
 import { api, ApiError } from './api'
+import { plainError } from './errors'
 import { baseName, hasPickers, pick, type PickRequest } from './desktop'
 import { t } from './i18n'
 import { jobLine } from './panels/JobsPanel'
@@ -82,7 +83,7 @@ export async function perform(kind: PathAction, paths: string[]): Promise<boolea
     else st.setTab(kind === 'import' ? 'media' : 'jobs')
     return true
   } catch (err) {
-    st.showToast(err instanceof ApiError ? err.error.message : String(err))
+    st.showToast(plainError(err, t()))
     return false
   }
 }
