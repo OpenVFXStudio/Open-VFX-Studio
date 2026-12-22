@@ -1130,6 +1130,23 @@ fn shipped_recipes_load() {
             assert!(families.contains_key(id), "{}: family {id}", r.id);
         }
     }
+    // What a recipe downloads is what was looked at: every repository at a commit, and the one it loads too.
+    let pinned = |r: Option<&String>| r.is_some_and(|r| ovs_core::models::recipe::is_commit(r));
+    for r in &list {
+        for f in &r.files {
+            assert!(
+                pinned(f.revision.as_ref()),
+                "{}: {} has no commit",
+                r.id,
+                f.repo
+            );
+        }
+        assert!(
+            r.repo.is_none() || pinned(r.revision.as_ref()),
+            "{}: no commit",
+            r.id
+        );
+    }
     let z = list.iter().find(|r| r.id == "z-image-turbo").unwrap();
     let fam = &families[z.family.as_deref().expect("z-image-turbo has a family")];
     let decoders = fam

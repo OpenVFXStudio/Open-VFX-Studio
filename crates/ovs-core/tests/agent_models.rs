@@ -360,6 +360,54 @@ fn python_of(env: &std::path::Path) -> String {
 }
 
 /// Its packages go into its own environment, never the shared one; PyTorch as the recipe asks.
+/// A model an agent makes names its packages as PyPI does: no web address, git source, path or file, which nobody
+/// checks (the user's yes shows a name). A family's packages have the same rule.
+#[test]
+fn an_agent_models_packages_come_from_pypi_by_name() {
+    let with = |p: &str| {
+        let mut r = recipe("musicgen-small");
+        r["python"]["packages"] = json!([p]);
+        agent::check(&submitted(r, ADAPTER), &[])
+    };
+    for bad in [
+        "https://example.com/numpy-1.26.0-cp312-win_amd64.whl",
+        "git+https://github.com/acme/model@v1",
+        "model @ git+https://github.com/acme/model@0123456789abcdef0123456789abcdef01234567",
+        "model @ https://example.com/model.whl",
+        "model @ file:///C:/model",
+        "./model",
+        "C:/model.whl",
+        r"\\server\share\model.whl",
+        "model.tar.gz",
+        "model>=1 --index-url https://example.com",
+        "model ; python_version > '3'",
+        "-r list.txt",
+        "",
+    ] {
+        let e = with(bad).unwrap_err();
+        assert!(e.contains("recipe.python.packages"), "{bad}: {e}");
+    }
+    assert!(
+        with("model @ git+https://github.com/a/b")
+            .unwrap_err()
+            .contains("adapter.py")
+    );
+    for good in [
+        "numpy",
+        "numpy>=2.3",
+        "transformers==5.27.1",
+        "opencv-python-headless >=4.8, <5",
+        "moshi[audio]~=0.2",
+    ] {
+        with(good).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    // PyTorch's version goes into the same command.
+    let mut r = recipe("musicgen-small");
+    r["python"]["torchVersion"] = json!("2.5 @ https://example.com/torch.whl");
+    let e = agent::check(&submitted(r, ADAPTER), &[]).unwrap_err();
+    assert!(e.contains("torchVersion"), "{e}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_model_installs_into_its_own_environment() {
     let engine = ScriptedEngine::new();
