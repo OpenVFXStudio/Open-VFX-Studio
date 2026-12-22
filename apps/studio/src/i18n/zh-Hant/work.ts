@@ -305,7 +305,7 @@ export const work: Pick<
     billed: '依用量計費。',
     otherKey: '更換金鑰',
     question: {
-      wants: (who) => `在自己應用程式裡的 ${who} 也想編輯。`,
+      wants: (who) => `${who} 也想從自己的應用程式編輯。`,
       finishFirst: '留在這裡',
       letIt: '交給它',
       letItWhat: '這裡的 AI 代理會停止',
@@ -362,7 +362,7 @@ export const work: Pick<
     you: '你',
     undoOf: (what) => `復原「${what}」`,
     redoOf: (what) => `重做「${what}」`,
-    imported: (files) => `匯入媒體：${F.list(files.slice(0, 2))}${files.length > 2 ? `和另外 ${files.length - 2} 個` : ''}`,
+    imported: (files) => `匯入媒體：${F.list(files.slice(0, 2))}${files.length > 2 ? ` 和另外 ${files.length - 2} 個` : ''}`,
     core: {
       lookRefs: (look) => `畫風圖片：${look}`,
       updateLook: (look) => `更新畫風：${look}`,
@@ -692,7 +692,8 @@ export const work: Pick<
       sequence: (n) => `${n} 個序列`,
       asset: (n) => `${n} 個媒體`,
     },
-    list: (parts) => F.and(parts),
+    /** Counts, each starting with a number: "2 個片段、3 則留言和 1 條軌道". */
+    list: (parts) => (parts.length <= 1 ? (parts[0] ?? '') : `${F.list(parts.slice(0, -1))}和 ${parts.at(-1)}`),
   },
 
   agentDock: {
@@ -762,7 +763,7 @@ export const work: Pick<
     timeLeft: (time) => `請在 ${time} 內回答`,
     allow: '允許',
     dontAllow: '拒絕',
-    startsIn: '即將開始錄製',
+    startsIn: '錄製倒數',
     pause: '暫停',
     resume: '繼續',
     stop: '停止',

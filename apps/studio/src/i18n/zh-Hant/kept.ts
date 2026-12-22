@@ -7,7 +7,7 @@ export const kept: Pick<Messages, 'recipe' | 'looks' | 'techniques' | 'styles'> 
     menu: (name) => `「${name}」的動作`,
     makeAgain: '重新生成',
     more: '生成類似的',
-    change: '修改提示詞…',
+    change: '編輯提示詞…',
     show: '顯示配方',
     why: {
       noCard: '只有在 OVS 生成的圖片和影片才有配方。',
@@ -95,7 +95,7 @@ export const kept: Pick<Messages, 'recipe' | 'looks' | 'techniques' | 'styles'> 
     familyChanged: '模型後來有變更。',
     deletedPins: (list) => `這個專案用過但已刪除的畫風：${list}。`,
     refKinds: { pose: '姿勢', depth: '深度', edges: '邊緣', softedge: '柔邊', normal: '法線', reference: '參考圖' },
-    refMissing: (kinds) => `先用這個畫風生成一次，才會有這些引導圖：${F.list(kinds)}。這次先略過。`,
+    refMissing: (kinds) => `要先用這個畫風生成一次才會有這些引導圖，這次先略過：${F.list(kinds)}。`,
     modelMissingAsk: (look, model) => `「${look}」使用的 ${model} 尚未安裝。請從模型庫安裝，才能使用這個畫風。`,
     openLibrary: '顯示模型',
     addonMissingAsk: (addon, look, installed) =>

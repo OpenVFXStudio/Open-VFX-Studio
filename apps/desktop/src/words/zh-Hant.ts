@@ -55,7 +55,7 @@ export const zhHant: ShellWords = {
     installDoneBody: (took) => `可以使用了 · 花了 ${took}`,
     installFailed: '安裝失敗',
     counts: (made, failed) => [made ? `完成 ${made} 個` : '', failed ? `失敗 ${failed} 個` : ''].filter(Boolean).join('、'),
-    andMore: (names, n) => `${names}和另外 ${n} 個`,
+    andMore: (names, n) => `${names} 和另外 ${n} 個`,
     agentDone: 'AI 代理完成了工作',
     agentFailed: 'AI 代理發生錯誤而停止',
     agentAsks: 'AI 代理在等你回答',
