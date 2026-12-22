@@ -14,6 +14,7 @@ export const SORTS = ['added', 'name', 'kind', 'length'] as const
 export type Sort = (typeof SORTS)[number]
 export const SHOWS = ['all', 'unused', 'missing'] as const
 export type Show = (typeof SHOWS)[number]
+export type Look = 'tiles' | 'list'
 /** What the core said of the files: how often each is used, and which are not on the disk. */
 export type Checked = { used: Record<string, number>; missing: string[] }
 export type Difference = { code: 'length'; was: number; now: number } | { code: 'short'; clips: number } | { code: 'size'; was: [number, number]; now: [number, number] } | { code: 'sound'; was: boolean; now: boolean }
@@ -25,7 +26,11 @@ type Library = {
   sort: Sort
   desc: boolean
   show: Show
-  /** Folders that are closed, by their id. */
+  /** Tiles, or lines for a long project. */
+  look: Look
+  /** The folder the tiles show, by its id. */
+  inside: string | null
+  /** Folders that are closed in the list, by their id. */
   shut: string[]
   chosen: string[]
   /** The row the keys act on, and where a Shift choice starts: an asset's or a folder's id. */
@@ -38,23 +43,33 @@ type Library = {
 }
 
 const KEPT = 'ovs.media.list'
-function kept(): Pick<Library, 'sort' | 'desc'> {
-  const [sort, desc] = (readKept(KEPT) ?? '').split(' ')
-  return { sort: SORTS.find((s) => s === sort) ?? 'added', desc: desc === 'desc' }
+function kept(): Pick<Library, 'sort' | 'desc' | 'look'> {
+  const [sort, desc, look] = (readKept(KEPT) ?? '').split(' ')
+  return { sort: SORTS.find((s) => s === sort) ?? 'added', desc: desc === 'desc', look: look === 'list' ? 'list' : 'tiles' }
 }
-const EMPTY = { show: 'all' as Show, shut: [] as string[], chosen: [] as string[], cursor: null, anchor: null, naming: null, checked: null, relink: null }
+const EMPTY = { show: 'all' as Show, inside: null, shut: [] as string[], chosen: [] as string[], cursor: null, anchor: null, naming: null, checked: null, relink: null }
 
 export const useLibrary = create<Library>(() => ({ ...EMPTY, ...kept() }))
 
-/** Another project: nothing of the last one's stays but the order. */
+/** Another project: nothing of the last one's stays but the order and the look. */
 export const resetLibrary = (): void => useLibrary.setState(EMPTY)
+
+function keep(next: Partial<Pick<Library, 'sort' | 'desc' | 'look'>>): void {
+  useLibrary.setState(next)
+  const { sort, desc, look } = useLibrary.getState()
+  writeKept(KEPT, `${sort} ${desc ? 'desc' : 'asc'} ${look}`)
+}
+export const lookAs = (look: Look): void => keep({ look })
+
+/** Opens a folder in the tiles, or (null) goes back up, to the folder that was open. */
+export function goInto(id: string | null): void {
+  useLibrary.setState({ inside: id, chosen: [], anchor: null, cursor: id === null ? useLibrary.getState().inside : null })
+}
 
 /** Sorts by `sort`, or turns the order round when it is the one in use. */
 export function sortBy(sort: Sort): void {
   const st = useLibrary.getState()
-  const desc = st.sort === sort ? !st.desc : false
-  writeKept(KEPT, `${sort} ${desc ? 'desc' : 'asc'}`)
-  useLibrary.setState({ sort, desc })
+  keep({ sort, desc: st.sort === sort ? !st.desc : false })
 }
 
 /** One line of the list. `inside`: a file shown in its open folder. */
@@ -100,21 +115,45 @@ export function rowsOf(assets: readonly Asset[], bins: readonly Bin[], view: Pic
   return [...out, ...list.filter((a) => !at.has(a.id)).map((a) => line(a, false))]
 }
 
-/** Which lines are in sight (`top` to `top + height`, and a few more each way), and where each starts. */
-export function inSight(rows: readonly Row[], top: number, height: number, more = 6): { first: number; last: number; tops: number[]; total: number } {
-  const tops: number[] = []
-  let y = 0
-  let first = rows.length
+/** The tiles: the folders (by name) and the files in none, or the files of the folder that is open. `flat` as above. */
+export function tilesOf(assets: readonly Asset[], bins: readonly Bin[], view: Pick<Library, 'sort' | 'desc' | 'inside'>, flat: boolean): Row[] {
+  const open = flat ? undefined : bins.find((b) => b.id === view.inside)
+  if (open) return rowsOf(assets.filter((a) => open.assets.includes(a.id)), [], { ...view, shut: [] }, true)
+  return rowsOf(assets, bins, { ...view, shut: bins.map((b) => b.id) }, flat)
+}
+
+export type Box = { top: number; left: number; width: number; height: number }
+const TILE_MIN = 120
+const TILE_GAP = 8
+const TILE_BELOW = 10
+/** The name under the picture, with the gap above it. */
+const TILE_NAME = 22
+
+/** Where each line or tile stands in a list `width` wide. */
+export function placed(rows: readonly Row[], look: Look, width: number): { boxes: Box[]; cols: number; total: number } {
+  if (look === 'list') {
+    let top = 0
+    const boxes = rows.map((r) => ({ top: (top += r.h) - r.h, left: 0, width, height: r.h }))
+    return { boxes, cols: 1, total: top }
+  }
+  const cols = Math.max(1, Math.floor((width + TILE_GAP) / (TILE_MIN + TILE_GAP)))
+  const w = (width - TILE_GAP * (cols - 1)) / cols
+  const height = Math.round((w * 9) / 16) + TILE_NAME
+  const boxes = rows.map((_, i) => ({ top: Math.floor(i / cols) * (height + TILE_BELOW), left: (i % cols) * (w + TILE_GAP), width: w, height }))
+  const end = boxes.at(-1)
+  return { boxes, cols, total: end ? end.top + end.height : 0 }
+}
+
+/** Which of them are in sight (`top` to `top + height`, and `more` px each way). */
+export function inSight(boxes: readonly Box[], top: number, height: number, more = 288): { first: number; last: number } {
+  let first = boxes.length
   let last = -1
-  rows.forEach((r, i) => {
-    tops.push(y)
-    if (y + r.h > top && y < top + height) {
-      first = Math.min(first, i)
-      last = i
-    }
-    y += r.h
+  boxes.forEach((b, i) => {
+    if (b.top + b.height <= top - more || b.top >= top + height + more) return
+    first = Math.min(first, i)
+    last = i
   })
-  return { first: Math.max(0, first - more), last: Math.min(rows.length - 1, last + more), tops, total: y }
+  return { first, last }
 }
 
 /** What is chosen after a click (or a key) on `id` among `ids` (the files shown, in order). */
@@ -156,7 +195,7 @@ export function newFolder(assets: readonly string[]): void {
   for (let n = 2; taken.has(name); n++) name = `${base} ${n}`
   const id = newId('b')
   edit(folderOps.make(id, name, assets))
-  useLibrary.setState({ naming: id, show: 'all', cursor: id })
+  useLibrary.setState({ naming: id, show: 'all', inside: null, cursor: id })
 }
 
 export function renameFolder(bin: Bin, name: string): void {

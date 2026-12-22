@@ -1,17 +1,20 @@
-// The media library's files: folders, order, what to show, choosing several, and the lines themselves, of which only
-// those in sight are on the page (a project may have hundreds). It fills the panel and scrolls itself.
+// The media library's files, as tiles or as lines: folders, order, what to show, choosing several. Only those in sight
+// are on the page (a project may have hundreds). It fills the panel and scrolls itself.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import type { Asset, Bin } from '@ovs/project'
 import { canReveal, reveal } from '../desktop'
 import { t as words, useT } from '../i18n'
-import { assetName, describeAsset, displayName, promptOf } from '../media'
+import { assetName, clock, describeAsset, displayName, promptOf } from '../media'
 import {
   binsByName,
   checkMedia,
   choose,
+  goInto,
   inBin,
   inSight,
+  lookAs,
   newFolder,
+  placed,
   putIn,
   removeFolder,
   removeMedia,
@@ -23,6 +26,7 @@ import {
   sortBy,
   SORTS,
   startRelink,
+  tilesOf,
   useLibrary,
   type Row,
 } from '../mediaLibrary'
@@ -30,13 +34,16 @@ import { agentBusy, useStudio } from '../store'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { AssetMenu } from './AssetMenu'
-import { addAsset, addAssets, ASSET_DRAG_TYPE, ASSETS_DRAG_TYPE, draggedIds, Thumb } from './MediaPanel'
+import { addAsset, addAssets, ASSET_DRAG_TYPE, ASSETS_DRAG_TYPE, draggedIds, HoverVideo, Thumb } from './MediaPanel'
 import { RelinkDialog } from './RelinkDialog'
 import '../styles/media.css'
 
 const CHECK_AFTER_MS = 400
 /** The list's height until it is measured (the first moment, and tests). */
 const FIRST_HEIGHT = 800
+/** The same for its width, and what `.media-scroll` pads at its two sides. */
+const FIRST_WIDTH = 276
+const SIDES = 24
 const NO_BINS: Bin[] = []
 
 type Menu = { at: MenuAt } & ({ what: 'file'; asset: Asset } | { what: 'folder'; bin: Bin } | { what: 'move'; assets: string[] } | { what: 'sort' } | { what: 'show' })
@@ -59,9 +66,12 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   const bins = useStudio((s) => s.project?.bins) ?? NO_BINS
   const sequences = useStudio((s) => s.sequences)
   const held = useStudio(agentBusy)
-  const { sort, desc, show, shut, chosen, cursor, naming, checked } = useLibrary()
+  const { sort, desc, show, look, inside: open, shut, chosen, cursor, naming, checked } = useLibrary()
+  const tiles = look === 'tiles'
   const [menu, setMenu] = useState<Menu | null>(null)
   const [over, setOver] = useState<string | null>(null)
+  /** The tile the pointer is on: its video plays. */
+  const [near, setNear] = useState<string | null>(null)
 
   const last = useRef(dir)
   useEffect(() => {
@@ -82,16 +92,20 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
 
   const missing = assets.filter((a) => a.missing).length
   const kept = useMemo(() => assets.filter((a) => shows(a, show, checked)), [assets, show, checked])
-  const rows = useMemo(() => rowsOf(kept, bins, { sort, desc, shut }, narrowed || show !== 'all'), [kept, bins, sort, desc, shut, narrowed, show])
+  // A search, and the unused or missing ones, look through all folders.
+  const flat = narrowed || show !== 'all'
+  const rows = useMemo(() => (tiles ? tilesOf(kept, bins, { sort, desc, inside: open }, flat) : rowsOf(kept, bins, { sort, desc, shut }, flat)), [tiles, kept, bins, sort, desc, open, shut, flat])
+  /** The folder the tiles are in. */
+  const folderOpen = tiles && !flat ? bins.find((b) => b.id === open) : undefined
   const files = useMemo(() => rows.flatMap((r) => ('asset' in r ? [r.id] : [])), [rows])
   const picked = useMemo(() => files.filter((id) => chosen.includes(id)), [files, chosen])
 
   // Only the lines in sight are drawn.
   const box = useRef<HTMLDivElement>(null)
-  const [view, setView] = useState({ top: 0, height: FIRST_HEIGHT })
+  const [view, setView] = useState({ top: 0, height: FIRST_HEIGHT, width: FIRST_WIDTH })
   const measure = () => {
     const el = box.current
-    if (el) setView((v) => ({ top: el.scrollTop, height: el.clientHeight || v.height }))
+    if (el) setView((v) => ({ top: el.scrollTop, height: el.clientHeight || v.height, width: el.clientWidth ? el.clientWidth - SIDES : v.width }))
   }
   useLayoutEffect(() => {
     measure()
@@ -100,7 +114,13 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
     o.observe(box.current)
     return () => o.disconnect()
   }, [])
-  const { first, last: end, tops, total } = inSight(rows, view.top, view.height)
+  const { boxes, cols, total } = useMemo(() => placed(rows, look, view.width), [rows, look, view.width])
+  const { first, last: end } = inSight(boxes, view.top, view.height)
+  // Another folder or look starts at its top (its own effect: the list is the same element).
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = 0
+    measure()
+  }, [folderOpen?.id, look])
   const at = rows.findIndex((r) => r.id === cursor)
   // The line the keys act on stays on the page, so it keeps the focus while it is scrolled away.
   const drawn = rows.map((r, i) => ({ r, i })).filter(({ i }) => (i >= first && i <= end) || i === at)
@@ -108,8 +128,9 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   const go = (i: number) => {
     const r = rows[i]!
     const el = box.current!
-    if (tops[i]! < el.scrollTop) el.scrollTop = tops[i]!
-    else if (tops[i]! + r.h > el.scrollTop + el.clientHeight) el.scrollTop = tops[i]! + r.h - el.clientHeight
+    const b = boxes[i]!
+    if (b.top < el.scrollTop) el.scrollTop = b.top
+    else if (b.top + b.height > el.scrollTop + el.clientHeight) el.scrollTop = b.top + b.height - el.clientHeight
     // It may only be drawn once the list has followed.
     requestAnimationFrame(() => focusRow(r.id))
   }
@@ -127,7 +148,8 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   const assetOf = (id: string) => assets.find((a) => a.id === id)
   /** What is done to a line is done to all that are chosen, when it is one of them. */
   const act = (id: string) => (picked.includes(id) ? picked : [id])
-  const openBin = (id: string, open = shut.includes(id)) => useLibrary.setState({ shut: open ? shut.filter((x) => x !== id) : [...new Set([...shut, id])], cursor: id })
+  const openBin = (id: string, open = shut.includes(id)) =>
+    tiles ? goInto(id) : useLibrary.setState({ shut: open ? shut.filter((x) => x !== id) : [...new Set([...shut, id])], cursor: id })
   const addAll = (ids: string[]) => addAssets(ids.flatMap((id) => assetOf(id) ?? []))
 
   const openMenu = (r: Row, place: MenuAt) => {
@@ -149,8 +171,13 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
       go(n)
     }
     if (r && isMenuKey(e)) openMenu(r, menuAtElement(el ?? e.currentTarget))
-    else if (e.key === 'ArrowDown') step(i + 1)
-    else if (e.key === 'ArrowUp') step(i - 1)
+    // Nothing under the keys yet (a folder just opened): they start at the first one.
+    else if (i < 0 && e.key.startsWith('Arrow')) step(0)
+    else if (e.key === 'ArrowDown') step(i + cols)
+    else if (e.key === 'ArrowUp') step(i < cols ? i : i - cols)
+    else if (tiles && e.key === 'ArrowRight') step(i + 1)
+    else if (tiles && e.key === 'ArrowLeft') step(i - 1)
+    else if (folderOpen && e.key === 'Backspace') goInto(null)
     else if (e.key === 'Home') step(0)
     else if (e.key === 'End') step(rows.length - 1)
     else if (ctrl && e.key.toLowerCase() === 'a') useLibrary.setState({ chosen: files })
@@ -188,12 +215,22 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
       props: {
         'data-testid': 'media-folder',
         'aria-selected': false,
-        'aria-expanded': r.open,
+        ...(tiles ? {} : { 'aria-expanded': r.open }),
         'aria-label': w.folderOf(r.bin.name, n),
-        className: over === r.id ? 'media-folder over' : 'media-folder',
-        onClick: () => void (naming !== r.id && openBin(r.id)),
+        className: `${tiles ? 'media-tile is-folder' : 'media-folder'}${over === r.id ? ' over' : ''}`,
+        // A tile opens as in Explorer: a click chooses it, two open it.
+        onClick: () => void (naming !== r.id && (tiles ? useLibrary.setState({ chosen: [], cursor: r.id, anchor: null }) : openBin(r.id))),
+        onDoubleClick: () => void (tiles && naming !== r.id && openBin(r.id)),
       },
-      inner: (
+      inner: tiles ? (
+        <>
+          <span className="media-picture">
+            <Icon d={FOLDER} />
+            <span className="media-length">{n}</span>
+          </span>
+          {naming === r.id ? <NameField bin={r.bin} label={w.folderName} /> : <span className="media-name">{r.bin.name}</span>}
+        </>
+      ) : (
         <>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
             <path d={r.open ? 'M2.5 4.5 6 8l3.5-3.5' : 'M4.5 2.5 8 6l-3.5 3.5'} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -207,24 +244,67 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   }
   const file = (r: Row & { asset: Asset; inside: boolean }) => {
     const a = r.asset
+    const button = a.missing ? (
+      <button
+        type="button"
+        tabIndex={-1}
+        className="media-find"
+        disabled={held}
+        onClick={(e) => {
+          e.stopPropagation()
+          void startRelink(a)
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        {w.find}
+      </button>
+    ) : (
+      <button
+        type="button"
+        tabIndex={-1}
+        className="media-add"
+        aria-label={w.add}
+        title={w.addAtEnd}
+        onClick={(e) => {
+          e.stopPropagation()
+          addAsset(a)
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <Icon d="M12 5v14M5 12h14" />
+      </button>
+    )
     return {
       props: {
         'data-testid': 'media-item',
         'data-asset': a.id,
         'aria-selected': chosen.includes(a.id),
-        className: `media-item${a.missing ? ' missing' : ''}${r.inside ? ' inside' : ''}`,
-        title: a.path,
+        className: `${tiles ? 'media-tile' : 'media-item'}${a.missing ? ' missing' : ''}${r.inside ? ' inside' : ''}`,
+        title: `${a.path}\n${a.missing ? w.missing : `${describeAsset(a, fps)}\n${w.howToAdd}`}`,
+        onPointerEnter: () => setNear(a.id),
+        onPointerLeave: () => setNear((o) => (o === a.id ? null : o)),
         draggable: true,
         onClick: (e: MouseEvent) => choose(files, a.id, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }),
-        onDoubleClick: () => addAsset(a),
+        onDoubleClick: () => void (!a.missing && addAsset(a, { at: useStudio.getState().playhead })),
         onDragStart: (e: DragEvent) => {
+          setNear(null)
           if (!picked.includes(a.id)) choose(files, a.id, {})
           e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
           e.dataTransfer.setData(ASSETS_DRAG_TYPE, JSON.stringify(act(a.id)))
           e.dataTransfer.effectAllowed = 'copyMove'
         },
       },
-      inner: (
+      inner: tiles ? (
+        <>
+          <span className="media-picture">
+            <Thumb asset={a} fill />
+            {near === a.id && a.kind === 'video' && !a.missing && <HoverVideo asset={a} />}
+            {a.missing ? <span className="media-gone">{w.missing}</span> : a.kind !== 'image' && a.durationFrames > 0 && <span className="media-length">{clock(a.durationFrames, fps)}</span>}
+            {button}
+          </span>
+          <span className="media-name">{displayName(a)}</span>
+        </>
+      ) : (
         <>
           <Thumb asset={a} />
           <span className="media-text">
@@ -235,35 +315,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
               {a.missing ? w.missing : describeAsset(a, fps)}
             </span>
           </span>
-          {a.missing ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              className="media-find"
-              disabled={held}
-              onClick={(e) => {
-                e.stopPropagation()
-                void startRelink(a)
-              }}
-            >
-              {w.find}
-            </button>
-          ) : (
-            <button
-              type="button"
-              tabIndex={-1}
-              className="media-add"
-              aria-label={w.add}
-              title={w.add}
-              onClick={(e) => {
-                e.stopPropagation()
-                addAsset(a)
-              }}
-              onDoubleClick={(e) => e.stopPropagation()}
-            >
-              <Icon d="M12 5v14M5 12h14" />
-            </button>
-          )}
+          {button}
         </>
       ),
     }
@@ -275,7 +327,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         key={r.id}
         data-row={r.id}
         role="option"
-        style={{ top: tops[i], height: r.h }}
+        style={boxes[i]}
         tabIndex={i === at || (at < 0 && i === 0) ? 0 : -1}
         {...props}
         onContextMenu={(e) => {
@@ -349,6 +401,9 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         <span className="media-chosen" role="status">
           {picked.length > 1 ? w.chosen(picked.length) : ''}
         </span>
+        <button type="button" className="media-new" aria-label={tiles ? w.asList : w.asTiles} title={tiles ? w.asList : w.asTiles} onClick={() => lookAs(tiles ? 'list' : 'tiles')}>
+          <Icon d={tiles ? 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01' : 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z'} />
+        </button>
         <button type="button" className="media-new" aria-label={w.newFolder} title={w.newFolder} disabled={held} onClick={() => newFolder(picked)}>
           <Icon d={`${FOLDER}M12 10.5v5M9.5 13h5`} />
         </button>
@@ -369,6 +424,32 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
           </button>
         </p>
       )}
+      {folderOpen && (
+        <nav
+          className={over === '' ? 'media-path over' : 'media-path'}
+          aria-label={w.path}
+          onDragOver={(e) => {
+            if (!canDrop(e)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            setOver('')
+          }}
+          onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(null)}
+          onDrop={(e) => {
+            setOver(null)
+            if (!canDrop(e)) return
+            e.preventDefault()
+            e.stopPropagation()
+            putIn(draggedIds(e.dataTransfer), null)
+          }}
+        >
+          <button type="button" onClick={() => goInto(null)}>
+            <Icon d="M15 5l-7 7 7 7" />
+            {w.allFolders}
+          </button>
+          <span>{folderOpen.name}</span>
+        </nav>
+      )}
       <div
         className="media-scroll"
         ref={box}
@@ -383,10 +464,10 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         }}
       >
         {rows.length === 0 ? (
-          <p className="media-none">{none}</p>
+          <p className="media-empty-line">{folderOpen ? w.folderEmpty : none}</p>
         ) : (
           <ul
-            className={over === null ? 'media-list' : 'media-list dropping'}
+            className={tiles ? 'media-list as-tiles' : 'media-list'}
             role="listbox"
             aria-multiselectable="true"
             aria-label={m.tabs.media}

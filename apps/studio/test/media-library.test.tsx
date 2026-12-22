@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import type { Asset } from '@ovs/project'
-import { inSight, rowsOf, sorted, useLibrary } from '../src/mediaLibrary'
+import { inSight, placed, rowsOf, sorted, tilesOf, useLibrary } from '../src/mediaLibrary'
 import { draggedIds, MediaPanel } from '../src/panels/MediaPanel'
 import { HUMAN, useStudio } from '../src/store'
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   })
   ops = vi.fn(async () => undefined)
   useStudio.setState({ applyLocal: ops as never })
-  useLibrary.setState({ sort: 'added', desc: false, show: 'all', shut: [], chosen: [], cursor: null, anchor: null, naming: null, checked: null, relink: null })
+  useLibrary.setState({ sort: 'added', desc: false, look: 'list', inside: null, show: 'all', shut: [], chosen: [], cursor: null, anchor: null, naming: null, checked: null, relink: null })
   open(ASSETS)
 })
 afterEach(() => {
@@ -201,6 +201,91 @@ describe('a missing file', () => {
   })
 })
 
+describe('tiles', () => {
+  const bins = [{ id: 'x', name: 'Interviews', assets: ['c'] }, { id: 'y', name: 'B-roll', assets: [] }]
+  const by = { sort: 'added' as const, desc: false }
+  const ids = (inside: string | null, flat = false) => tilesOf(ASSETS, bins, { ...by, inside }, flat).map((r) => r.id)
+
+  it('folders come first; inside one are its files; a search looks through all of them', () => {
+    expect(ids(null)).toEqual(['y', 'x', 'b', 's', 'g'])
+    expect(ids('x')).toEqual(['c'])
+    expect(ids('x', true)).toEqual(['b', 'c', 's', 'g'])
+    // Its folder is gone (undo): back at the top.
+    expect(ids('gone')).toEqual(['y', 'x', 'b', 's', 'g'])
+  })
+
+  const bag = (id: string) => ({ types: ['application/x-ovs-asset'], getData: (k: string) => (k === 'application/x-ovs-asset' ? id : ''), dropEffect: '' })
+
+  it('a folder opens with two clicks or Enter; the path goes back up and takes files out', () => {
+    useLibrary.setState({ look: 'tiles' })
+    open(ASSETS, bins)
+    render(<MediaPanel />)
+    const folder = () => screen.getByRole('option', { name: 'Interviews: 1 file' })
+    fireEvent.click(folder())
+    expect(names()).toEqual(['b2.mp4', 'a.wav', 'z.mp4'])
+    fireEvent.doubleClick(folder())
+    expect(names()).toEqual(['b10.mp4'])
+    const path = screen.getByRole('navigation', { name: 'Folder' })
+    expect(path.textContent).toContain('Interviews')
+    fireEvent.drop(path, { dataTransfer: bag('c') })
+    expect(ops).toHaveBeenLastCalledWith([{ op: 'editBins', put: [{ asset: 'c', bin: null }] }])
+    fireEvent.click(within(path).getByRole('button', { name: 'All media' }))
+    expect(names()).toEqual(['b2.mp4', 'a.wav', 'z.mp4'])
+    fireEvent.keyDown(folder(), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByTestId('media-scroll'), { key: 'Backspace' })
+    expect(names()).toHaveLength(3)
+    fireEvent.drop(folder(), { dataTransfer: bag('s') })
+    expect(ops).toHaveBeenLastCalledWith([{ op: 'editBins', put: [{ asset: 's', bin: 'x' }] }])
+  })
+
+  it('the arrows go across and down; a missing file says so and is found from its tile', () => {
+    useLibrary.setState({ look: 'tiles' })
+    render(<MediaPanel />)
+    fireEvent.click(itemOf('b2.mp4'))
+    fireEvent.keyDown(itemOf('b2.mp4'), { key: 'ArrowRight' })
+    expect(chosen()).toEqual(['b10.mp4'])
+    fireEvent.keyDown(itemOf('b10.mp4'), { key: 'ArrowDown' })
+    expect(chosen()).toEqual(['z.mp4'])
+    expect(itemOf('z.mp4').textContent).toContain('File missing')
+    fireEvent.click(within(itemOf('z.mp4')).getByRole('button', { name: 'Find…' }))
+    expect(useLibrary.getState().relink).toMatchObject({ asset: 'g' })
+  })
+
+  it('a search looks through all folders, whichever is open', () => {
+    useLibrary.setState({ look: 'tiles', inside: 'x' })
+    open(ASSETS, bins)
+    render(<MediaPanel />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'b2' } })
+    expect(names()).toEqual(['b2.mp4'])
+    expect(screen.queryByRole('navigation', { name: 'Folder' })).toBeNull()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+    expect(names()).toEqual(['b10.mp4'])
+  })
+
+  it('the list is a switch away, and stays chosen', () => {
+    useLibrary.setState({ look: 'tiles' })
+    render(<MediaPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show as a list' }))
+    expect(localStorage.getItem('ovs.media.list')).toBe('added asc list')
+    expect(itemOf('b2.mp4').className).toContain('media-item')
+    fireEvent.click(screen.getByRole('button', { name: 'Show as tiles' }))
+    expect(itemOf('b2.mp4').className).toContain('media-tile')
+  })
+
+  it('as many beside each other as fit, and only those in sight', () => {
+    const many = tilesOf(Array.from({ length: 1000 }, (_, i) => asset(`a${i}`, `${i}.mp4`)), [], { ...by, inside: null }, false)
+    const narrow = placed(many, 'tiles', 276)
+    expect(narrow.cols).toBe(2)
+    expect(narrow.boxes[1]).toMatchObject({ top: 0, left: 142, width: 134 })
+    expect(narrow.boxes[2]!.top).toBe(narrow.boxes[3]!.top)
+    expect(placed(many, 'tiles', 100).cols).toBe(1)
+    expect(placed(many, 'tiles', 540).cols).toBe(4)
+    const { first, last } = inSight(narrow.boxes, narrow.total / 2, 600)
+    expect(last - first).toBeLessThan(40)
+    expect(narrow.boxes.at(-1)!.top + narrow.boxes.at(-1)!.height).toBe(narrow.total)
+  })
+})
+
 describe('hundreds of files', () => {
   it('only the lines in sight are drawn', () => {
     const many = Array.from({ length: 600 }, (_, i) => asset(`a${i}`, `clip ${i}.mp4`))
@@ -209,7 +294,7 @@ describe('hundreds of files', () => {
     expect(screen.getAllByTestId('media-item').length).toBeLessThan(40)
     expect((screen.getByRole('listbox') as HTMLElement).style.height).toBe(`${600 * 48}px`)
     const rows = rowsOf(many, [], { sort: 'added', desc: false, shut: [] }, false)
-    const mid = inSight(rows, 300 * 48, 480)
+    const mid = inSight(placed(rows, 'list', 276).boxes, 300 * 48, 480)
     expect([mid.first, mid.last]).toEqual([294, 315])
     const box = screen.getByTestId('media-scroll')
     box.scrollTop = 300 * 48
