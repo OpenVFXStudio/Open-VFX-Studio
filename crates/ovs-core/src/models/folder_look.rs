@@ -267,7 +267,7 @@ pub fn look(home: &Path, picked: Option<&Path>, pc: &Pc<'_>) -> Result<Look, Ref
         return Err(Refusal::Same);
     }
     let left = folder_move::left(home);
-    let resumes = left.there() && matches!(&left, Left::Copy(j) if j.to == to);
+    let resumes = left.there(home) && matches!(&left, Left::Copy(j) if j.to == to);
     match &left {
         Left::Copy(j) if !resumes => {
             return Err(Refusal::Unsettled(j.to.clone().unwrap_or(home_at)));

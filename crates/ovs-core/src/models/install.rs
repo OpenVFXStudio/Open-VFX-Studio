@@ -1220,6 +1220,13 @@ pub async fn install_with(
         serde_json::to_vec_pretty(&body).unwrap_or_default(),
     )
     .map_err(JobError::failed)?;
+    // From the list: with the files it was installed with beside the marker. (An update's are not in the list yet.)
+    if r.dir.starts_with(m.paths.registry_recipes()) {
+        let _one_at_a_time = m.registry_lock.lock().await;
+        if let Err(e) = super::kept::keep(&m, &r.id) {
+            ctx.log(format!("Its files were not kept beside it: {e}"));
+        }
+    }
     ctx.log(format!("{} is installed.", r.name));
     Ok(json!({ "model": r.id, "installed": true }))
 }
@@ -1294,6 +1301,7 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
     let r = m.recipe(id);
     std::fs::remove_file(&marker)
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal", e.to_string()))?;
+    super::kept::drop_kept(m, id, None);
     if let Some(r) = r {
         drop_unused_files(m, &r);
         if super::agent::own_env(&r) {
@@ -1357,15 +1365,12 @@ pub(crate) fn drop_unused_files_with(m: &Models, r: &Recipe, family: Option<&Fam
     drop_unused(m, r, repos_with(r, family));
 }
 
-/// Removes the downloaded files of `repos` (`r`'s) that no other installed model uses.
+/// Removes the downloaded files of `repos` (`r`'s) that no other installed model uses. None while a model is installed
+/// whose recipe is not known: they may be its own.
 pub(crate) fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
-    let others: Vec<Recipe> = m
-        .recipes()
-        .into_iter()
-        .filter(|o| o.id != r.id && m.paths.marked(&o.id))
-        .collect();
+    let unused = super::storage::unused_but_by(m, &r.id);
     for repo in repos {
-        if others.iter().any(|o| repos_of(m, o).contains(&repo)) {
+        if !unused(&repo) {
             continue;
         }
         let dir = m.paths.repo_dir(&repo);

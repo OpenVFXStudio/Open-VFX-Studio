@@ -2,7 +2,8 @@
 //! the rules of a move ([`super::folder_move`]): only files OVS put there, never through a link, the rest named.
 //!
 //! Two questions. The first is about what was downloaded, with the models' Python, which can both be fetched again.
-//! What an agent made here cannot: it stays unless the person says yes to that too ([`made`]).
+//! What an agent made here, and add-ons made from the person's own files, cannot: they stay unless the person says yes
+//! to that too ([`made`]).
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -23,7 +24,7 @@ pub fn found(home: &Path) -> Vec<(PathBuf, u64)> {
     }
     let mut at: Vec<Option<PathBuf>> = vec![place.folder().map(Path::to_path_buf)];
     let left = folder_move::left(home);
-    let there = left.there();
+    let there = left.there(home);
     match left {
         Left::Old(j) if there => at.push(j.from),
         Left::Copy(j) if there => at.push(j.to),
@@ -34,8 +35,12 @@ pub fn found(home: &Path) -> Vec<(PathBuf, u64)> {
             let l = f.as_deref().map_or_else(|| Layout::usual(home), Layout::at);
             // Not readable (a link made by hand): named, its size not known.
             let bytes = match folder_move::scan(&l) {
-                Ok(found) if found.bytes() == 0 => return None,
-                Ok(found) => found.bytes(),
+                Ok(found) => {
+                    let own = folder_move::own_addons(&l);
+                    let all = found.files.iter();
+                    let all = all.filter(|f| !folder_move::of_own(&own, &f.rel));
+                    Some(all.map(|f| f.size).sum::<u64>()).filter(|b| *b > 0)?
+                }
                 Err(_) => 0,
             };
             Some((f.unwrap_or_else(|| home.join("models")), bytes))
@@ -50,7 +55,7 @@ pub fn out_of_reach(home: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if place.there() {
         let left = folder_move::left(home);
-        let there = left.there();
+        let there = left.there(home);
         match left {
             Left::Old(j) if !there => out.extend(j.from),
             Left::Copy(j) if !there => out.extend(j.to),
@@ -90,10 +95,13 @@ pub fn delete_all(home: &Path) -> io::Result<Option<Deleted>> {
     if let Some(d) = folder_move::delete_left(home, &alone) {
         add(d);
     }
-    add(folder_move::delete_in_use(home, &alone));
+    add(folder_move::delete_in_use(home, false, &alone));
     let models = home.join("models");
     // One that could not go may still be wanted, with its Python.
-    if folder_move::scan(&place.layout(home)).is_ok_and(|f| f.files.is_empty()) {
+    let l = place.layout(home);
+    let own = folder_move::own_addons(&l);
+    let gone = |f: folder_move::Found| f.files.iter().all(|f| folder_move::of_own(&own, &f.rel));
+    if folder_move::scan(&l).is_ok_and(gone) {
         let envs = home.join("envs");
         if real(&envs) && std::fs::remove_dir_all(&envs).is_err() {
             all.kept.push(envs);
@@ -114,9 +122,18 @@ fn real(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
-/// The names of what an agent made for models here.
+/// The names of what an agent made for models here, and of the add-ons made from the person's own files.
 pub fn made(home: &Path) -> Vec<String> {
     let mut out = std::collections::BTreeSet::new();
+    let place = folder::place(home);
+    if place.there() {
+        let own = folder_move::own_addons(&place.layout(home));
+        // One line each.
+        out.extend(
+            own.into_iter()
+                .map(|(_, n)| n.replace(char::is_control, " ")),
+        );
+    }
     for n in MADE {
         let dir = home.join("models").join(n);
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -132,13 +149,17 @@ pub fn made(home: &Path) -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// Deletes what an agent made, with the recipes. → what stayed; `Ok(None)`: something uses the models now.
+/// Deletes what [`made`] names, with the recipes. → what stayed; `Ok(None)`: something uses the models now.
 pub fn delete_made(home: &Path) -> io::Result<Option<Vec<PathBuf>>> {
-    let Some(_alone) = folder::alone(home)? else {
+    let Some(alone) = folder::alone(home)? else {
         return Ok(None);
     };
     let models = home.join("models");
     let mut kept = Vec::new();
+    let place = folder::place(home);
+    if place.there() && !folder_move::own_addons(&place.layout(home)).is_empty() {
+        kept = folder_move::delete_in_use(home, true, &alone).kept;
+    }
     if real(&models) {
         for n in MADE.iter().chain([&RECIPES]) {
             let dir = models.join(n);

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::builds::{self, Here, JobOf, LeftOut, State};
 use super::recipe::{self, Recipe};
-use super::{Models, agent, install, registry, store};
+use super::{Models, agent, install, kept, registry, store};
 use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec, LANE_INSTALL};
@@ -39,7 +39,7 @@ pub(super) fn id_here(dir: &Path) -> String {
 }
 
 /// The id in the collection of the model `id` here.
-fn entry_id(id: &str) -> &str {
+pub(super) fn entry_id(id: &str) -> &str {
     id.strip_prefix(PREFIX).unwrap_or(id)
 }
 
@@ -430,6 +430,12 @@ async fn put_in_place(m: &Models, r: &Recipe) -> Result<(), JobError> {
             let _ = std::fs::rename(&aside, &env);
         }
         return Err(JobError::failed(e));
+    }
+    if let Err(e) = kept::keep(m, &r.id) {
+        eprintln!(
+            "warning: the files of {} were not kept beside it: {e}",
+            r.id
+        );
     }
     let _ = std::fs::remove_dir_all(&aside);
     // Repositories only the old version used.

@@ -53,7 +53,10 @@ pub fn home() -> Tmp {
     put(&h.join(REPO).join("refs/main"), b"abc");
     put(&h.join(REPO).join(".no_exist/abc/none"), b"");
     put(&h.join("models/installed/name.json"), b"{\"id\":\"name\"}");
-    put(&h.join("addons/lora/addon.json"), b"{}");
+    put(
+        &h.join("addons/lora/addon.json"),
+        b"{\"source\":\"huggingface\"}",
+    );
     put(&h.join("addons/lora/lora.safetensors"), &[5; 3000]);
     put(&h.join("models/recipes/name/recipe.json"), b"mine");
     put(&h.join("envs/name/pyvenv.cfg"), b"home = x");
@@ -356,8 +359,47 @@ fn a_copy_that_is_not_the_same_is_never_used() {
         "differs"
     );
     assert_eq!(folder::place(h.path()), Place::Usual);
-    run(h.path(), Some(&to), None).unwrap();
+    // Nobody knows which of the two is right: the other one stays, and is named.
+    let r = run(h.path(), Some(&to), None).unwrap();
+    let other = p.with_file_name("model.safetensors.ovs-aside1");
+    let named: Vec<_> = r.others.iter().filter_map(|p| p.file_name()).collect();
+    assert_eq!(named, [other.file_name().unwrap()]);
+    assert!(std::fs::read(&other).unwrap() == b);
+    std::fs::remove_file(&other).unwrap();
     whole(h.path(), &was);
+}
+
+/// The file in use went bad after it was copied, or is shorter now: the good copy is not lost by going on.
+#[test]
+fn going_on_never_deletes_the_better_of_two() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    run(h.path(), Some(&to), Some(&at_the_end)).unwrap_err();
+    let repo = h.path().join(REPO);
+    std::fs::write(repo.join("refs/main"), b"\0\0\0").unwrap();
+    std::fs::write(repo.join("snapshots/abc/config.json"), b"").unwrap();
+    let stop = run(h.path(), Some(&to), None).unwrap_err();
+    assert_eq!(stop.code(), "differs");
+    // Stopped once more on the way, and to the end.
+    run(h.path(), Some(&to), Some(&at_the_end)).unwrap_err();
+    let r = run(h.path(), Some(&to), None).unwrap();
+    let new = to.join("hf/hub/models--org--name");
+    let read = |p: &str| std::fs::read(new.join(p)).unwrap();
+    assert_eq!(read("refs/main"), b"\0\0\0");
+    assert_eq!(read("refs/main.ovs-aside1"), b"abc");
+    assert_eq!(read("snapshots/abc/config.json"), b"");
+    assert_eq!(read("snapshots/abc/config.json.ovs-aside1"), b"{}");
+    assert_eq!(r.others.len(), 2, "{:?}", r.others);
+    // They go along with the next move.
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    folder_move::delete_old(h.path(), &held).unwrap();
+    drop(held);
+    run(h.path(), None, None).unwrap();
+    assert_eq!(
+        std::fs::read(repo.join("refs/main.ovs-aside1")).unwrap(),
+        b"abc"
+    );
 }
 
 #[test]
@@ -799,9 +841,47 @@ fn a_copy_goes_only_while_its_file_is_there_and_the_same() {
     let kept = [
         "addons/lora/lora.safetensors",
         "hf/hub/models--org--name/refs/main",
+        "ovs-models.json",
     ];
     assert_eq!(left, kept);
     assert_eq!((d.files, d.kept.len()), (5, 2), "{d:?}");
+    drop(held);
+    // What stayed may be the last there is of it: the move can go on, and then OVS has it.
+    assert!(matches!(folder_move::left(h.path()), Left::Copy(_)));
+    run(h.path(), Some(&to), None).unwrap();
+    assert_eq!(
+        std::fs::read(to.join("addons/lora/lora.safetensors")).unwrap(),
+        [5; 3000]
+    );
+}
+
+/// Another OVS (its own home) uses the old folder since, which the first one never answered about.
+#[test]
+fn an_old_folder_another_home_uses_by_now_is_not_deleted() {
+    let (h, b) = (home(), Tmp::new("ovs-home-b-"));
+    let t = Tmp::new("ovs-new-");
+    let (one, two) = (t.path().join("one"), t.path().join("two"));
+    run(h.path(), Some(&one), None).unwrap();
+    folder_move::keep_left(h.path()).unwrap();
+    run(h.path(), Some(&two), None).unwrap();
+    let l = look(b.path(), Some(&one), &pc(&drive(1 << 40))).unwrap();
+    assert!(l.holds.is_some());
+    folder_move::adopt(b.path(), &one, &alone(b.path())).unwrap();
+    let was = files(&one);
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    let d = folder_move::delete_old(h.path(), &held).unwrap();
+    assert!(d.away && d.files == 0, "{d:?}");
+    drop(held);
+    assert_eq!(files(&one), was);
+    // The first one's uninstaller neither.
+    ovs_core::models::folder_remove::delete_all(h.path()).unwrap();
+    assert_eq!(files(&one), was);
+    assert!(folder::use_in(b.path()).is_ok());
+    // Chosen again by the home that has it, it keeps its id: what that one remembers of it still fits.
+    let mark = || std::fs::read(one.join("ovs-models.json")).unwrap();
+    let before = mark();
+    folder_move::adopt(b.path(), &one, &alone(b.path())).unwrap();
+    assert_eq!(mark(), before);
 }
 
 #[test]
@@ -821,6 +901,29 @@ fn an_old_file_goes_only_while_its_copy_has_the_same_bytes() {
         .chain(["refs", "main"])
         .fold(h.path().to_path_buf(), |p, s| p.join(s));
     assert_eq!(d.kept, std::slice::from_ref(&main));
+    assert_eq!(std::fs::read(main).unwrap(), b"abc");
+}
+
+/// A drive that rounds times (FAT to 2 s): the same time is no proof that nothing was written.
+#[test]
+fn rounded_times_do_not_stand_for_the_same_bytes() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    let main = h.path().join(REPO).join("refs/main");
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_797_970_870);
+    let set = |p: &Path, at| {
+        let f = std::fs::File::options().write(true).open(p).unwrap();
+        f.set_modified(at).unwrap();
+    };
+    set(&main, at);
+    run(h.path(), Some(&to), None).unwrap();
+    let copy = to.join("hf/hub/models--org--name/refs/main");
+    std::fs::write(&copy, b"xyz").unwrap();
+    set(&copy, at + std::time::Duration::from_secs(1));
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    let d = folder_move::delete_old(h.path(), &held).unwrap();
+    assert_eq!(d.kept.len(), 1, "{d:?}");
     assert_eq!(std::fs::read(main).unwrap(), b"abc");
 }
 

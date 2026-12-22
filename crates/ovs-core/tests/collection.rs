@@ -13,12 +13,12 @@ use crate::common::Tmp;
 use crate::model_move::{moved, put};
 use crate::models::{Setup, job_done, setup_with, sha, system, test_key};
 
-const URL: &str = "https://models.test";
+pub(crate) const URL: &str = "https://models.test";
 const DAY: i64 = 24 * 3600 * 1000;
 
 /// The site: files by path, how many were asked for, and whether it is down.
 #[derive(Default)]
-struct Site {
+pub(crate) struct Site {
     files: Mutex<HashMap<String, Vec<u8>>>,
     asked: AtomicUsize,
 }
@@ -33,7 +33,7 @@ impl ovs_core::agent_install::Fetch for Site {
 
 impl Site {
     /// Publishes `entries` (each its files by name) as the list made on `day`, with `more` in the index.
-    fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
+    pub(crate) fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
         use ed25519_dalek::Signer;
         let mut files = self.files.lock().unwrap();
         files.clear();
@@ -65,7 +65,7 @@ impl Site {
 }
 
 /// An entry with an adapter and a lock of its own; `over` changes its recipe.
-fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
+pub(crate) fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
     let mut r = json!({
         "id": id, "name": format!("{id} of the collection"), "kind": "audio", "capabilities": ["clean-sound"], "license": "MIT",
         "commercial": true, "vramGb": 8, "diskGb": 3, "python": {"packages": ["numpy"], "lock": "lock.txt"},
@@ -102,6 +102,8 @@ fn not_tried() -> Value {
 async fn start() -> (Setup, Arc<Site>) {
     let site = Arc::new(Site::default());
     let s = setup_with(site.clone()).await;
+    s.models
+        .use_registry_key(test_key().verifying_key().to_bytes());
     s.models
         .set_system_for_tests(Some(system(24.0, 64.0, 500.0)));
     (s, site)
@@ -474,6 +476,280 @@ async fn an_entry_follows_the_models_to_another_folder() {
     assert!(!paths.model_env("ovs.cleaner").exists());
     // Offered again, as the list has it now.
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "three");
+}
+
+/// `cleaner` with this adapter and this repository, as the list of `day`.
+fn cleaner(site: &Site, day: &str, adapter: &str, repo: &str) {
+    let file = json!({"repo": repo, "revision": "a".repeat(40), "allow": ["big.safetensors"]});
+    let mut e = entry("cleaner", json!({ "files": [file] }));
+    e[1].1 = adapter.into();
+    let mut other = entry("other", json!({"license": "Other"}));
+    other[1].1 = "other".into();
+    site.publish(day, &[e, other], json!({}));
+}
+
+async fn folder_button(s: &Setup, what: &str, body: Value) {
+    let r = s
+        .core
+        .api("POST", &format!("/api/models/folder/{what}"), Some(body))
+        .await;
+    assert_eq!(r.status, 200, "{what}: {}", r.text());
+}
+
+/// The drive is away, the person goes back to the usual folder, the list changes, and the drive comes back: the model
+/// there runs with the files it was installed with, its downloads are known, and the newer version waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_on_a_drive_that_was_away_comes_back_with_its_own_version() {
+    let (s, site) = start().await;
+    let paths = &s.models.paths;
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    install(&s, "ovs.other", json!({})).await;
+    put(&paths.repo_dir("acme/big").join("refs/main"), b"a");
+    let t = Tmp::new("ovs-다른 drive-");
+    let (to, away) = (t.path().join("ovs-models"), t.path().join("away"));
+    moved(&paths.home, &to);
+    ovs_core::models::folder_move::keep_left(&paths.home).unwrap();
+    // Old ones: the usual folder is empty when the person goes back to it.
+    std::fs::remove_dir_all(paths.home.join("models")).unwrap();
+    let recipe = paths.registry_recipes().join("cleaner");
+    let adapter = || std::fs::read_to_string(recipe.join("adapter.py")).unwrap_or_default();
+    let env = paths.model_env("ovs.cleaner");
+    std::fs::write(env.join("one"), "").unwrap();
+    for (day, change) in [("21", "changed"), ("22", "dropped"), ("23", "installed")] {
+        std::fs::rename(&to, &away).unwrap();
+        folder_button(&s, "usual", json!({})).await;
+        if change == "dropped" {
+            site.publish(day, &[], json!({}));
+        } else {
+            cleaner(&site, day, "two", "acme/next");
+        }
+        refresh(&s).await.unwrap();
+        assert_eq!(adapter(), if change == "dropped" { "" } else { "two" });
+        if change == "installed" {
+            // The newer one in the usual folder too, with its own packages.
+            let done = install(&s, "ovs.cleaner", json!({})).await;
+            assert_eq!(done["state"], "done", "{done}");
+        }
+        std::fs::rename(&away, &to).unwrap();
+        folder_button(&s, "use", json!({ "folder": to })).await;
+        assert_eq!(adapter(), "one", "{change}");
+        let c = card(&s, "ovs.cleaner").await.unwrap();
+        let newer = &c["collection"]["newer"];
+        assert_eq!(newer == true, change != "dropped", "{change}: {c}");
+        // Never with another version's packages.
+        assert_eq!(s.models.installed("ovs.cleaner"), change != "installed");
+        assert_eq!(env.join("one").exists(), change != "installed");
+    }
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    // Another model with the same download is removed: this one's stays.
+    remove(&s, "ovs.other").await;
+    let hub = to.join("hf/hub/models--acme--big");
+    assert!(hub.is_dir());
+    // The person takes the newer version: what is kept beside it is that one's.
+    let done = install(&s, "ovs.cleaner", json!({"update": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let kept = || {
+        let all = std::fs::read_dir(to.join("installed")).unwrap().flatten();
+        let mut l: Vec<PathBuf> = all.map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        l.sort();
+        l
+    };
+    assert_eq!(kept().len(), 1, "{:?}", kept());
+    let text = std::fs::read_to_string(kept()[0].join("adapter.py")).unwrap();
+    assert_eq!((text.as_str(), adapter().as_str()), ("two", "two"));
+    remove(&s, "ovs.cleaner").await;
+    assert!(kept().is_empty());
+}
+
+/// What the name of the folder beside the marker is made of, worked out here on its own.
+fn digest_of(id: &str, dir: &std::path::Path) -> String {
+    use sha2::Digest;
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with("index.json"))
+        .collect();
+    names.sort();
+    let mut all = id.as_bytes().to_vec();
+    for n in names {
+        all.push(0);
+        all.extend(n.as_bytes());
+        all.push(0);
+        all.extend(sha2::Sha256::digest(std::fs::read(dir.join(&n)).unwrap()));
+    }
+    sha(&all)
+}
+
+/// A folder may come from anybody. What is in it is used as a recipe only when the collection signed just that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
+    use ed25519_dalek::Signer;
+    let (s, site) = start().await;
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    let home = &s.models.paths.home;
+    let t = Tmp::new("ovs-handed-");
+    let from = t.path().join("from");
+    moved(home, &from);
+    // They do not use it any more.
+    std::fs::remove_file(home.join("models-folder.json")).unwrap();
+    for case in [
+        "as it was",
+        "changed",
+        "changed, and named so",
+        "one more file",
+        "another signature",
+        "a list of their own",
+        "no list",
+        "another id",
+        "a link",
+        "withdrawn",
+    ] {
+        let (b, theirs) = start().await;
+        let to = t.path().join(case.replace(' ', "-"));
+        for (rel, bytes) in crate::model_move::files(&from) {
+            put(&to.join(rel), &bytes);
+        }
+        let installed = to.join("installed");
+        let marker = installed.join("ovs.cleaner.json");
+        let v: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+        let dir = installed.join(format!(
+            "ovs.cleaner@{}",
+            &v["list"].as_str().unwrap()[..16]
+        ));
+        assert_eq!(v["list"], digest_of("cleaner", &dir));
+        // The marker and the folder's name fit what is in it now.
+        let named_so = |id: &str| {
+            let d = digest_of(id.strip_prefix("ovs.").unwrap_or(id), &dir);
+            let mut v = v.clone();
+            v["list"] = json!(d);
+            v["id"] = json!(id);
+            std::fs::rename(&dir, installed.join(format!("{id}@{}", &d[..16]))).unwrap();
+            std::fs::remove_file(&marker).unwrap();
+            put(
+                &installed.join(format!("{id}.json")),
+                v.to_string().as_bytes(),
+            );
+        };
+        let bad = b"import os".as_slice();
+        let sign = |key: [u8; 32]| {
+            let index = std::fs::read(dir.join("index.json")).unwrap();
+            let sig = ed25519_dalek::SigningKey::from_bytes(&key).sign(&index);
+            let hex: String = sig.to_bytes().iter().map(|x| format!("{x:02x}")).collect();
+            std::fs::write(dir.join("index.json.sig"), hex).unwrap();
+        };
+        match case {
+            "changed" => std::fs::write(dir.join("adapter.py"), bad).unwrap(),
+            "changed, and named so" => {
+                std::fs::write(dir.join("adapter.py"), bad).unwrap();
+                named_so("ovs.cleaner");
+            }
+            "one more file" => {
+                std::fs::write(dir.join("adapter-mac.py"), bad).unwrap();
+                named_so("ovs.cleaner");
+            }
+            "another signature" => sign([9; 32]),
+            "a list of their own" => {
+                let index = std::fs::read_to_string(dir.join("index.json")).unwrap();
+                let old = sha(&std::fs::read(dir.join("adapter.py")).unwrap());
+                std::fs::write(dir.join("adapter.py"), bad).unwrap();
+                std::fs::write(dir.join("index.json"), index.replace(&old, &sha(bad))).unwrap();
+                sign([9; 32]);
+                named_so("ovs.cleaner");
+            }
+            "no list" => std::fs::remove_file(dir.join("index.json.sig")).unwrap(),
+            "another id" => named_so("cleaner"),
+            "a link" => {
+                let real = t.path().join("real.py");
+                std::fs::rename(dir.join("adapter.py"), &real).unwrap();
+                #[cfg(windows)]
+                let made = std::os::windows::fs::symlink_file(&real, dir.join("adapter.py"));
+                #[cfg(not(windows))]
+                let made = std::os::unix::fs::symlink(&real, dir.join("adapter.py"));
+                if made.is_err() {
+                    eprintln!("skipped: no links here");
+                    continue;
+                }
+            }
+            "withdrawn" => {
+                let gone = json!({"withdrawn": [{"id": "cleaner", "why": "It cuts words."}]});
+                theirs.publish("21", &[], gone);
+                refresh(&b).await.unwrap();
+            }
+            _ => {}
+        }
+        // A model somebody's agent made is a marker, whatever stands beside it.
+        put(&installed.join("mine.json"), br#"{"id":"mine","files":[]}"#);
+        let paths = &b.models.paths;
+        let alone = ovs_core::models::folder::alone(&paths.home)
+            .unwrap()
+            .unwrap();
+        ovs_core::models::folder_move::adopt(&paths.home, &to, &alone).unwrap();
+        ovs_core::models::kept::bring_back(&b.models);
+        drop(alone);
+        let recipes = paths.registry_recipes();
+        let here: Vec<PathBuf> = std::fs::read_dir(&recipes)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        if case == "as it was" {
+            assert_eq!(here, [recipes.join("cleaner")]);
+            let text = std::fs::read_to_string(here[0].join("adapter.py")).unwrap();
+            assert_eq!(text, "one");
+            let c = card(&b, "ovs.cleaner").await.unwrap();
+            assert_ne!(
+                c["verdict"]["status"], "ready",
+                "its Python is not here: {c}"
+            );
+        } else {
+            assert!(here.is_empty(), "{case}: {here:?}");
+            assert!(b.models.recipe("ovs.cleaner").is_none(), "{case}");
+        }
+        assert!(b.models.recipe("mine").is_none());
+    }
+}
+
+/// The power went between the two renames that put a list in its place: the old one is there again at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_was_moved_aside_is_put_back_at_the_start() {
+    let h = Tmp::new("ovs-home-");
+    let reg = h.path().join("registry");
+    let id = "0b0e7c1a-1111-4222-8333-444455556666";
+    put(
+        &reg.join(format!(".old-recipes-{id}/cleaner/recipe.json")),
+        b"{}",
+    );
+    put(
+        &reg.join(format!(".old-recipes-{id}/.old-other-{id}/recipe.json")),
+        b"[]",
+    );
+    // The new one was in place already.
+    put(&reg.join("newer/x/recipe.json"), b"new");
+    put(&reg.join(format!(".old-newer-{id}/x/recipe.json")), b"old");
+    put(&reg.join(".old-/y"), b"mine");
+    let mut core = crate::model_folder::core_at(h, crate::common::FakeSpawner::new()).await;
+    let now = crate::model_move::files(&core.home.path().join("registry"));
+    let now: Vec<(&str, &[u8])> = now
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    assert_eq!(
+        now,
+        [
+            (".old-/y", b"mine".as_slice()),
+            ("newer/x/recipe.json", b"new"),
+            ("recipes/cleaner/recipe.json", b"{}"),
+            ("recipes/other/recipe.json", b"[]"),
+        ]
+    );
+    core.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

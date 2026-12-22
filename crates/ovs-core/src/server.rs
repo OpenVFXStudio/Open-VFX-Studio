@@ -315,9 +315,13 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
     // using them); before anything is served, so no job of this core has started.
     if crash.others_running == 0 {
         let m = models.clone();
-        let _ =
-            tokio::task::spawn_blocking(move || crate::models::addon_install::clear_leftovers(&m))
-                .await;
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::models::addon_install::clear_leftovers(&m);
+            crate::models::registry::put_back(&m);
+            // OVS ended between a change of the folder and this.
+            crate::models::kept::bring_back(&m);
+        })
+        .await;
     }
     let chat = ChatHub::new(ChatDeps {
         svc: service.clone(),

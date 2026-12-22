@@ -13,6 +13,7 @@ use super::engine::EngineHold;
 use super::folder::{self, Alone, Place};
 use super::folder_look::{self, Look, Pc, Refusal, Slow, drives};
 use super::folder_move::{self, Left, Move, NotDeleted, Stop};
+use super::kept;
 use super::storage::{self, Storage};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobError, JobSpec, LANE_INSTALL};
@@ -103,7 +104,7 @@ pub fn status_of(home: &Path) -> Value {
         "moving": folder::moving(home),
     });
     let left = folder_move::left(home);
-    let left_there = left.there();
+    let left_there = left.there(home);
     let left = match left {
         Left::Nothing => None,
         Left::Old(j) => Some(("old", j.from.clone(), j)),
@@ -379,9 +380,12 @@ async fn adopt(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(ApiError::invalid("That folder holds no models of OVS."));
     }
     let (alone, hold) = take(&app).await?;
+    let models = app.models.clone();
     changed(&app, move |home| {
         let _hold = hold;
-        folder_move::adopt(home, &look.folder, &alone).map_err(internal)
+        folder_move::adopt(home, &look.folder, &alone).map_err(internal)?;
+        kept::bring_back(&models);
+        Ok(())
     })
     .await
 }
@@ -399,8 +403,11 @@ async fn again(State(app): State<AppState>, Body(b): Body) -> J {
     .await?;
     if let Some(at) = there {
         let (alone, _hold) = take(&app).await?;
+        let models = app.models.clone();
         return changed(&app, move |home| {
-            folder_move::adopt(home, &at, &alone).map_err(internal)
+            folder_move::adopt(home, &at, &alone).map_err(internal)?;
+            kept::bring_back(&models);
+            Ok(())
         })
         .await;
     }
@@ -411,6 +418,7 @@ async fn again(State(app): State<AppState>, Body(b): Body) -> J {
 async fn usual(State(app): State<AppState>, Body(b): Body) -> J {
     person_only(&Fields::of(&b)?)?;
     let (alone, hold) = take(&app).await?;
+    let models = app.models.clone();
     changed(&app, move |home| {
         let _hold = hold;
         if folder::place(home).there() {
@@ -420,7 +428,9 @@ async fn usual(State(app): State<AppState>, Body(b): Body) -> J {
                 "The folder with the models is there. Move them instead.",
             ));
         }
-        folder_move::go_usual(home, &alone).map_err(internal)
+        folder_move::go_usual(home, &alone).map_err(internal)?;
+        kept::bring_back(&models);
+        Ok(())
     })
     .await
 }
