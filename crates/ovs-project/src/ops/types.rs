@@ -428,10 +428,13 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
     },
-    /// Removes a track and the items on it.
+    /// Removes a track and the items on it; with `items` (id → version) only when each item on it is one of those, at
+    /// that version.
     RemoveTrack {
         sequence: String,
         track: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        items: Option<std::collections::BTreeMap<String, i64>>,
     },
     MoveItem {
         sequence: String,

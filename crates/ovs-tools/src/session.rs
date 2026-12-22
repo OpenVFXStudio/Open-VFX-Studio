@@ -1759,6 +1759,11 @@ impl ToolSession {
         }
     }
 
+    /// The version of the item this session saw last; `None` when it never did.
+    pub(crate) fn seen_version(&self, item: &str) -> Option<Value> {
+        self.seen.lock().unwrap().get(item).cloned()
+    }
+
     fn note_items(&self, seq: &Value) {
         let mut seen = self.seen.lock().unwrap();
         for t in seq["tracks"].as_array().into_iter().flatten() {

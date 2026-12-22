@@ -1156,6 +1156,7 @@ impl Ctx<'_> {
         inverse.push(Op::RemoveTrack {
             sequence: seq,
             track: id,
+            items: None,
         });
         Ok(inverse)
     }
@@ -1167,8 +1168,30 @@ impl Ctx<'_> {
         let i = self.track_idx(&seq, o.get("track"))?;
         let t = &self.seq(&seq).tracks[i];
         check_track_lock(t)?;
+        let bad = || invalid("items must give each item its version", None);
+        let mut seen: Option<HashMap<&str, i64>> = None;
+        if let Some(v) = o.get("items") {
+            for (id, v) in v.as_object().ok_or_else(bad)? {
+                let version = int_of(v).ok_or_else(bad)?;
+                seen.get_or_insert_default().insert(id, version);
+            }
+            seen.get_or_insert_default();
+        }
         for it in &t.items {
-            self.check_access(None, it)?;
+            let version = seen.as_ref().map(|s| s.get(it.id()).copied());
+            if version == Some(None) {
+                return Err(OpError::new(
+                    codes::STALE_VERSION,
+                    format!(
+                        "item {} came onto track {} ({}) since",
+                        it.id(),
+                        t.name,
+                        t.id
+                    ),
+                    Some(it.id()),
+                ));
+            }
+            self.check_access(version.flatten(), it)?;
         }
         let (after, before) = beside_of(&self.seq(&seq).tracks, i);
         let t = self.st.sequences[&seq].tracks.remove(i);

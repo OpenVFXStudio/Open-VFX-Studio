@@ -138,8 +138,9 @@ export type Op =
   | { op: 'setLoudness'; lufs: number | null }
   /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
   | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
-  /** Removes a track and the items on it. */
-  | { op: 'removeTrack'; sequence: string; track: string }
+  /** Removes a track and the items on it; with `items` (id → version) only when each item on it is one of those, at that
+   *  version. */
+  | { op: 'removeTrack'; sequence: string; track: string; items?: Record<string, number> }
   | ({ op: 'moveItem'; sequence: string; item: string; start: number; track?: string } & Expect)
   | ({ op: 'trimItem'; sequence: string; item: string; edge: 'start' | 'end'; to: number } & Expect)
   | ({ op: 'splitItem'; sequence: string; item: string; at: number; rightId?: string } & Expect)
@@ -762,7 +763,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const i = s.tracks.indexOf(d.track(s.id, op.track))
       const t = s.tracks[i]!
       checkTrackLock(t)
-      for (const it of t.items) checkAccess({}, it, actor, locks)
+      const { items: seen } = op
+      need(seen === undefined || (isObj(seen) && Object.values(seen).every(isInt)), 'items must give each item its version')
+      for (const it of t.items) {
+        if (seen && !Object.hasOwn(seen, it.id)) fail('StaleVersion', `item ${it.id} came onto track ${t.name} (${t.id}) since`, it.id)
+        checkAccess({ expect: seen?.[it.id] }, it, actor, locks)
+      }
       const beside = besideOf(s.tracks, i)
       for (const it of t.items) {
         note(s.id, it.id, { track: t.id, item: it })

@@ -1425,6 +1425,12 @@ function trackFields() {
   ops(F, 'and its own inverse removes the track again', after(back), inverseOf(back))
   ops(F, 'removeTrack after its items were edited in the batch restores them as they were', two, [mv('c1', 100), mv('c2', 0, { track: A1 }), { op: 'addItem', sequence: SEQ, track: V1, item: clip('n', 200, 0, 10) }, { op: 'removeTrack', sequence: SEQ, track: V1 }])
   ops(F, 'removeTrack with an item someone else holds is Locked', two, [{ op: 'removeTrack', sequence: SEQ, track: V1 }], { locks: { c2: agent }, want: 'Locked' })
+  // `items`: only what the caller saw goes with the track.
+  ops(F, 'removeTrack with the items it holds, at their versions', two, [{ op: 'removeTrack', sequence: SEQ, track: V1, items: { c1: 1, c2: 1 } }])
+  ops(F, 'removeTrack with an item the caller did not see is StaleVersion', two, [{ op: 'removeTrack', sequence: SEQ, track: V1, items: { c1: 1 } }], { want: 'StaleVersion' })
+  ops(F, 'removeTrack with an item changed since is StaleVersion', two, [mv('c2', 100), { op: 'removeTrack', sequence: SEQ, track: V1, items: { c1: 1, c2: 1 } }], { want: 'StaleVersion' })
+  ops(F, 'removeTrack with an item that left the track before', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c2' }, { op: 'removeTrack', sequence: SEQ, track: V1, items: { c1: 1, c2: 1 } }])
+  ops(F, 'removeTrack with items that are no versions is Invalid', two, [{ op: 'removeTrack', sequence: SEQ, track: CC, items: ['c1'] } as never], { want: 'Invalid' })
   ops(F, 'a failing op after removeTrack leaves the track as it was', two, [{ op: 'removeTrack', sequence: SEQ, track: V1 }, mv('c1', 1)], { want: 'NotFound' })
   ops(F, 'a removed track id cannot be used again in the batch', two, [{ op: 'removeTrack', sequence: SEQ, track: CC }, { op: 'addTrack', sequence: SEQ, kind: 'caption', name: 'CC', id: CC }], { want: 'Invalid' })
   const three = ops(F, 'removing three tracks in one batch', two, [{ op: 'removeTrack', sequence: SEQ, track: A1 }, { op: 'removeTrack', sequence: SEQ, track: V1 }, { op: 'removeTrack', sequence: SEQ, track: CC }])
