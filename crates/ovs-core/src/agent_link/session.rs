@@ -210,7 +210,7 @@ impl<'a> Talk<'a> {
     }
 
     async fn process(&mut self, cmd: &mut mpsc::UnboundedReceiver<Cmd>) -> Result<End, Failure> {
-        let (mut launch, mut link) = match self.prepare().await? {
+        let (mut launch, mut link) = match self.make_ready().await? {
             Ok(x) => x,
             Err(methods) => return Ok(self.wait_for_key(methods, cmd).await),
         };
@@ -278,7 +278,7 @@ impl<'a> Talk<'a> {
 
     /// The program, its environment and its language. `Err` inside: a key is chosen but none is stored, so nothing starts
     /// (the plan is never used in its place).
-    async fn prepare(
+    async fn make_ready(
         &self,
     ) -> Result<Result<(Launch, Box<dyn Link>), Vec<AuthMethodInfo>>, Failure> {
         let deps = self.deps();

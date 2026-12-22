@@ -25,7 +25,7 @@ pub fn to_yuv(clear: bool) -> &'static str {
 
 /// Ends the options of every overlay onto the picture so far. ffmpeg's overlay works on bands of rows side by side; on a
 /// picture with transparency and half-size colours it reads the row below a band, which another band may have finished
-/// already, and now and then the colours of four rows come out paler (seen 2026-12-22: 20 of 255). So there it takes one.
+/// already, and now and then the colours of four rows come out paler (seen 2026-12-22: blue 34 levels off). So there it takes one.
 pub fn overlay_threads(clear: bool) -> &'static str {
     if clear { ":threads=1" } else { "" }
 }
