@@ -68,7 +68,8 @@ export function displayName(a: Asset): string {
   return `${(space > PROMPT_NAME_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
-const clock = (frames: number, fps: number): string => {
+/** A length as M:SS (H:MM:SS from an hour). */
+export const clock = (frames: number, fps: number): string => {
   const s = Math.round(frames / fps)
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)

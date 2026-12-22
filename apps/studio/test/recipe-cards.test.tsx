@@ -149,22 +149,24 @@ const openMenu = (name: string) => {
   fireEvent.contextMenu(itemOf(name), { clientX: 40, clientY: 50 })
   return screen.getByRole('menu')
 }
+/** The card's own actions: the last five, under the media library's (add, move, replace, remove). */
+const cardItems = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').slice(-5)
 const againPosts = () => calls.filter((c) => c.url === '/api/recipes/again')
 
 describe('the recipe menu', () => {
   it('an asset with a card: Make again, More like this, Change the prompt…, Show recipe, Save as look…', () => {
     render(<MediaPanel />)
     const menu = openMenu('fox.png')
-    const items = within(menu).getAllByRole('menuitem')
+    const items = cardItems(menu)
     expect(items.map((i) => i.querySelector('.menu-label')!.textContent)).toEqual(['Make again', 'More like this', 'Change the prompt…', 'Show recipe', 'Save as look…'])
     expect(items.every((i) => i.getAttribute('aria-disabled') !== 'true')).toBe(true)
-    expect(document.activeElement).toBe(items[0])
+    expect(document.activeElement?.textContent).toBe('Add to timeline')
   })
 
   it('without a card the items are disabled and say why; made before cards says that', () => {
     render(<MediaPanel />)
     let menu = openMenu('a.mp4')
-    for (const i of within(menu).getAllByRole('menuitem')) expect(i.getAttribute('aria-disabled')).toBe('true')
+    for (const i of cardItems(menu)) expect(i.getAttribute('aria-disabled')).toBe('true')
     expect(within(menu).getByText('Only pictures and videos made in OVS have a recipe.')).toBeTruthy()
     fireEvent.keyDown(menu, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
@@ -206,7 +208,7 @@ describe('the recipe menu', () => {
     useStudio.setState({ lang: 'ko' })
     render(<MediaPanel />)
     const menu = openMenu('fox.png')
-    expect(within(menu).getAllByRole('menuitem').map((i) => i.querySelector('.menu-label')!.textContent)).toEqual(['다시 만들기', '비슷하게 더 만들기', '프롬프트 바꾸기…', '레시피 보기', '룩으로 저장…'])
+    expect(cardItems(menu).map((i) => i.querySelector('.menu-label')!.textContent)).toEqual(['다시 만들기', '비슷하게 더 만들기', '프롬프트 바꾸기…', '레시피 보기', '룩으로 저장…'])
     fireEvent.keyDown(menu, { key: 'Escape' })
     expect(within(openMenu('old.png')).getByText('OVS가 레시피를 남기기 전에 만들었어요.')).toBeTruthy()
   })

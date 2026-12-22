@@ -8,6 +8,7 @@ import type { Asset, CaptionItem, ClipItem, Op, Sequence, Track } from '@ovs/pro
 import { addBlurOps } from '../src/blur'
 import { dropOps } from '../src/dropFiles'
 import { addToTimelineOps } from '../src/media'
+import { folderOps } from '../src/mediaLibrary'
 import { speedOps } from '../src/panels/SpeedSection'
 import { planDragTo } from '../src/timeline/dragPlan'
 import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
@@ -57,6 +58,9 @@ const BUILT: Record<string, () => Op[]> = {
   'a clip across to a new video track': () => acrossPlan(seq, a1.items[1]!, 0, 1).ops,
   'media to a new video track': () => addToTimelineOps(seq, asset, 30, { at: 0 }),
   'media to a new sound track': () => addToTimelineOps(seq, sound, 30, { at: 0 }),
+  'files into a new media folder': () => folderOps.make('b1', 'Music', ['a', 'm']),
+  'a file out of its folder': () => folderOps.put(['a'], null),
+  'a media folder renamed and removed': () => [...folderOps.make('b1', 'Music', []), ...folderOps.rename('b1', 'Songs'), ...folderOps.remove('b1')],
   'files dropped': () => dropOps(seq, [asset, sound, asset], 30, { at: 0 }),
   'a blur on a new track': () => addBlurOps('s', [{ ...v1 }, { ...v2, items: [clip('o', 0)] }, a1, seq.tracks[3]!], { start: 0, duration: 50 }, { x: 0, y: 0, w: 5, h: 5 }, 'blur', 'Blur').ops,
   'a speed': () => speedOps(seq, q, 0.5),

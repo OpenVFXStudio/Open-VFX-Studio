@@ -3,18 +3,31 @@ import { useEffect, useState } from 'react'
 import type { Asset } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
-import { addToTimelineOps, assetName, describeAsset, displayName, promptOf } from '../media'
+import { dropOps } from '../dropFiles'
+import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { isBusy, openRecord, useCanRecord } from '../recording'
 import { EmptyState } from './EmptyState'
-import { AssetMenu } from './AssetMenu'
+import { MediaList } from './MediaList'
 import { RecipeCardView } from './RecipeCard'
-import { isMenuKey, menuAtElement, type MenuAt } from '../ui/ContextMenu'
-import { Leave } from '../ui/Leave'
 
 /** dataTransfer type a dragged asset carries (its id). */
 export const ASSET_DRAG_TYPE = 'application/x-ovs-asset'
+/** Beside it when several are dragged: the ids of all of them (JSON). */
+export const ASSETS_DRAG_TYPE = 'application/x-ovs-assets'
+
+/** The files a drag from the library carries. */
+export function draggedIds(dt: Pick<DataTransfer, 'getData'>): string[] {
+  try {
+    const ids: unknown = JSON.parse(dt.getData(ASSETS_DRAG_TYPE))
+    if (Array.isArray(ids) && ids.length && ids.every((x) => typeof x === 'string')) return ids as string[]
+  } catch {
+    /* one file */
+  }
+  const one = dt.getData(ASSET_DRAG_TYPE)
+  return one ? [one] : []
+}
 
 /** Adds `asset` to the current sequence (at `at` on `track` when given). */
 export function addAsset(asset: Asset, opts: { at?: number; track?: string } = {}): void {
@@ -22,6 +35,19 @@ export function addAsset(asset: Asset, opts: { at?: number; track?: string } = {
   const seq = st.currentSequence ? st.sequences.get(st.currentSequence) : undefined
   if (!seq || !st.project) return
   const ops = addToTimelineOps(seq, asset, st.project.fps, opts)
+  if (ops.length) void st.applyLocal(ops)
+}
+
+/** Adds `assets` one after another: from `place`, else after the last clip of the first one's track. */
+export function addAssets(assets: Asset[], place?: { at: number; track?: string }): void {
+  const there = assets.filter((a) => !a.missing)
+  if (there.length < 2) return there.forEach((a) => addAsset(a, place))
+  const st = useStudio.getState()
+  const seq = st.currentSequence ? st.sequences.get(st.currentSequence) : undefined
+  if (!seq || !st.project) return
+  const add = addToTimelineOps(seq, there[0]!, st.project.fps).find((op) => op.op === 'addItem')
+  const end = add?.op === 'addItem' ? { at: add.item.start, track: add.track } : { at: 0 }
+  const ops = dropOps(seq, there, st.project.fps, place ?? end)
   if (ops.length) void st.applyLocal(ops)
 }
 
@@ -187,7 +213,7 @@ export function MediaPanel() {
     )
 
   return (
-    <div className="swap-in">
+    <div className="swap-in media-lib" data-panel="">
       {/* One quiet row on top: the ways in (Import, Record) side by side, the count across from them (DESIGN.md §5). */}
       <div className="media-head">
         <button type="button" onClick={() => void startAction('import')}>
@@ -198,56 +224,5 @@ export function MediaPanel() {
       </div>
       <MediaList assets={assets} fps={fps} />
     </div>
-  )
-}
-
-function MediaList({ assets, fps }: { assets: Asset[]; fps: number }) {
-  const m = useT()
-  // The context menu (recipe card actions), at the pointer or, from the keyboard, at the item.
-  const [menu, setMenu] = useState<{ asset: Asset; at: MenuAt } | null>(null)
-  return (
-    <>
-      <ul className="media-list">
-        {assets.map((a) => (
-          <li
-            key={a.id}
-            data-testid="media-item"
-            data-asset={a.id}
-            className={a.missing ? 'media-item missing' : 'media-item'}
-            tabIndex={0}
-            draggable={!a.missing}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
-              e.dataTransfer.effectAllowed = 'copy'
-            }}
-            onDoubleClick={() => addAsset(a)}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              setMenu({ asset: a, at: { x: e.clientX, y: e.clientY, back: e.currentTarget } })
-            }}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget || !isMenuKey(e)) return
-              e.preventDefault()
-              setMenu({ asset: a, at: menuAtElement(e.currentTarget) })
-            }}
-            title={a.path}
-          >
-            <Thumb asset={a} />
-            <span className="media-text">
-              {/* A generated picture by its prompt; its file name leads the second line (and the tooltip has the path). */}
-              <span className="media-name">{displayName(a)}</span>
-              <span className="media-meta">
-                {promptOf(a) ? `${assetName(a)} · ` : ''}
-                {a.missing ? m.media.missing : describeAsset(a, fps)}
-              </span>
-            </span>
-            <button type="button" disabled={a.missing === true} onClick={() => addAsset(a)}>
-              {m.media.add}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Leave>{menu && <AssetMenu asset={menu.asset} at={menu.at} onClose={() => setMenu(null)} />}</Leave>
-    </>
   )
 }
