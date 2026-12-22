@@ -196,14 +196,13 @@ pub fn wheels_at(x: f64, lift: f64, gamma: f64, gain: f64) -> f64 {
     clip01((x + l * (1.0 - x)) * (1.0 + gain)).powf(2f64.powf(-gamma))
 }
 
-/// The project path of a LUT: a `.cube` file directly under `luts/`, no `..`, `\`, `:` or control character. TS
+/// The project path of a LUT: a `.cube` file directly under `luts/`, no `\`, `:` or control character. TS
 /// `isLutPath`.
 pub fn is_lut_path(p: &str) -> bool {
     let Some(name) = p.strip_prefix("luts/") else {
         return false;
     };
-    !p.contains("..")
-        && !p.contains(['\\', ':'])
+    !p.contains(['\\', ':'])
         && !p.chars().any(char::is_control)
         && !name.contains('/')
         && name.len() > ".cube".len()
@@ -461,10 +460,14 @@ mod tests {
 
     #[test]
     fn a_lut_path_is_a_cube_file_in_the_projects_luts_folder() {
-        assert!(is_lut_path("luts/필름 룩.cube") && is_lut_path("luts/A.CUBE"));
+        for p in ["luts/필름 룩.cube", "luts/A.CUBE", "luts/Look v1..2.cube"] {
+            assert!(is_lut_path(p), "{p}");
+        }
         for p in [
             "luts/.cube",
             "luts/../a.cube",
+            "luts/..",
+            "luts/..\\a.cube",
             "a.cube",
             "luts/x/a.cube",
             "luts/a.txt",
