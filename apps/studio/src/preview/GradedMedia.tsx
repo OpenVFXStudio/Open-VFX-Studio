@@ -262,8 +262,11 @@ export function GradedMedia({
     const cur = grader.current
     if (cur && latest.current) cur.g.draw(cur.media, latest.current, false)
   }, [key])
-  // Another key: the picture is cut out again.
+  // Another key: the picture is cut out again. (Coming on the screen it was just drawn with this one.)
+  const cutDrawn = useRef(cutKey)
   useEffect(() => {
+    if (cutDrawn.current === cutKey) return
+    cutDrawn.current = cutKey
     const cur = grader.current
     if (cur && latest.current) cur.g.draw(cur.media, latest.current, true, cut.current)
   }, [cutKey])

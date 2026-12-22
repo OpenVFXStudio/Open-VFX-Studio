@@ -177,16 +177,6 @@ export function PropertiesPanel() {
           <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
         </section>
       )}
-      {picture && item.type === 'clip' && (
-        <Section title={m.cut.key} {...fold('chroma')}>
-          <KeySection />
-        </Section>
-      )}
-      {(picture || adjusts) && (
-        <Section title={m.cut.shapes} {...fold('shapes')}>
-          <ShapesSection />
-        </Section>
-      )}
       {speed && item.type === 'clip' && (
         <Section title={m.properties.speedSection} {...fold('speed')}>
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
@@ -199,6 +189,16 @@ export function PropertiesPanel() {
           {cRow('saturation', GRADE)}
           {cRow('temperature', GRADE)}
           {cRow('vibrance', GRADE)}
+        </Section>
+      )}
+      {picture && item.type === 'clip' && (
+        <Section title={m.cut.key} {...fold('chroma')}>
+          <KeySection />
+        </Section>
+      )}
+      {(picture || adjusts) && (
+        <Section title={m.cut.shapes} {...fold('shapes')}>
+          <ShapesSection />
         </Section>
       )}
       {picture && (
