@@ -489,16 +489,6 @@ export const ko: Messages = {
     addToQueue: '대기열에 추가',
   },
 
-  exportQueue: {
-    title: '대기열',
-    waiting: '대기 중',
-    up: (name: string) => `위로 옮기기: ${name}`,
-    down: (name: string) => `아래로 옮기기: ${name}`,
-    upShort: '위로',
-    downShort: '아래로',
-    cancel: (name: string) => `취소: ${name}`,
-  },
-
   generate: {
     models: '모델',
     gpu: (name: string, gb: number) => `${name} · ${gb} GB`,
@@ -1861,6 +1851,21 @@ export const ko: Messages = {
 
   jobs: {
     empty: '작업이 없어요.',
+    parts: { now: '지금', waiting: '대기 중', done: '완료' },
+    lanes: { gpu: '그래픽 카드', install: '설치', chain: '작업 묶음', agent: '에이전트', light: '그 밖' },
+    clear: '비우기',
+    called: (running: number, waiting: number, failed: boolean): string => ['작업', running && `${running}개 진행 중`, waiting && `${waiting}개 대기`, failed && '실패한 작업 있음'].filter(Boolean).join(', '),
+    exports: (running: number, waiting: number): string => {
+      if (running) return `내보내기 ${running}개 진행 중${waiting ? `, ${waiting}개 대기` : ''}`
+      return waiting ? `내보내기 ${waiting}개 대기 중` : ''
+    },
+    up: (name: string) => `위로 옮기기: ${name}`,
+    down: (name: string) => `아래로 옮기기: ${name}`,
+    upShort: '위로',
+    downShort: '아래로',
+    cancelOf: (name: string) => `취소: ${name}`,
+    readying: (n: number) => `재생 준비 중: 파일 ${n}개`,
+    showInMedia: '미디어에서 보기',
     kinds: {
       proxy: (s: string) => `재생 준비: ${s}`,
       thumbs: (s: string) => `재생 준비: ${s}`,
@@ -1886,7 +1891,7 @@ export const ko: Messages = {
     secondsLeft: (n: number) => `${n}초 남음`,
     about: (n: number) => (n >= 90 ? `약 ${Math.round(n / 60)}분` : `약 ${Math.round(n)}초`),
     step: { waiting: '대기', running: '실행 중', done: '완료', failed: '실패', stopped: '정지됨', notRun: '실행 안 함' },
-    state: { queued: '대기', running: '진행 중', done: '완료', failed: '실패', cancelled: '취소됨' },
+    cancelled: '취소됨',
     cancel: '취소',
     showInFolder: '폴더에서 보기',
     showInFolderFailed: '폴더를 열 수 없어요. 파일이 옮겨졌거나 지워졌을 수 있어요.',
@@ -1894,10 +1899,9 @@ export const ko: Messages = {
     failed: '작업을 끝내지 못했어요.',
     failedNext: '다시 해 보세요. 또 안 되면 자세히에서 무슨 일이 있었는지 볼 수 있어요.',
     failedAgain: '다시 해 보세요.',
-    tryAgain: '다시 내보내기…',
+    tryAgain: '다시 해 보기…',
     copy: '복사',
     copied: '복사됨',
-    prepared: (n: number) => `재생 준비 완료: 파일 ${n}개`,
   },
 
   preview: {

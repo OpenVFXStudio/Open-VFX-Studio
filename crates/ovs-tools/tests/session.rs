@@ -1055,7 +1055,8 @@ async fn render_tool_renders_a_part() {
         .filter(|(m, p, _)| m == "POST" && p == "/api/render")
         .map(|(_, _, b)| b.unwrap())
         .collect();
-    let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4"});
+    // The job says who asked for it.
+    let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4", "actor": s.actor()});
     let with = |range: Value| {
         let mut v = plain.clone();
         v["range"] = range;
@@ -1076,8 +1077,9 @@ async fn render_tool_renders_a_part() {
 async fn render_passes_on_the_format_and_export_queue_reads_and_changes_the_queue() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
-    let a = json!({"preset": "youtube", "outFile": "a.mov", "format": "prores", "alpha": true});
+    let mut a = json!({"preset": "youtube", "outFile": "a.mov", "format": "prores", "alpha": true});
     s.call(&core, "render", args(a.clone())).await;
+    a["actor"] = s.actor();
     let sent = core.sent();
     let body = sent.iter().find(|(_, p, _)| p == "/api/render").unwrap();
     assert_eq!(body.2, Some(a));

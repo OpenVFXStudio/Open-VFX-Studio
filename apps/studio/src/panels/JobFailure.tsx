@@ -1,8 +1,11 @@
-// Why a job failed, in the Jobs panel and the export queue: one plain sentence, what to do next, and the core's own text
+// Why a job failed, in the Jobs panel: one plain sentence, what to do next, and the core's own text
 // behind Details, in a small box to scroll or copy. Never the log itself in the row.
 import { useState } from 'react'
 import { startAction } from '../actions'
 import { knownCause } from '../errors'
+import { openModelIn } from '../recipes'
+import { openLibrary } from '../workspace/state'
+import { openAddonStore } from './ModelStore'
 import { useT, type Messages } from '../i18n'
 import type { Job } from '../store'
 
@@ -19,11 +22,21 @@ export function jobFailure(j: Pick<Job, 'kind' | 'error'>, m: Messages): { say: 
   return { say: `${j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed} ${next}`, log: text || null }
 }
 
+/** Where a failed job is started again: its form as it was left (an export's keeps the size and quality chosen last), or
+ *  the model library at what was to be installed. Null: nowhere here (an agent asked for it, or it has no form). */
+export function tryAgain(j: Job): (() => void) | null {
+  if (j.kind === 'render') return () => void startAction('render')
+  if (j.kind === 'install-model') return () => openModelIn(j.subject ?? '')
+  if (j.kind === 'install-addon') return () => openAddonStore({ view: 'addons' })
+  return (j.kind === 'generate' || j.kind === 'pipeline') && !j.by ? () => openLibrary('generate') : null
+}
+
 export function JobFailure({ job }: { job: Job }) {
   const m = useT()
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const { say, log } = jobFailure(job, m)
+  const again = tryAgain(job)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(log ?? '')
@@ -35,11 +48,10 @@ export function JobFailure({ job }: { job: Job }) {
   return (
     <div className="job-failure">
       <span className="note error">{say}</span>
-      {(job.kind === 'render' || log !== null) && (
+      {(again || log !== null) && (
         <span className="job-failure-actions">
-          {/* The dialog keeps the size and quality chosen last. */}
-          {job.kind === 'render' && (
-            <button type="button" onClick={() => void startAction('render')}>
+          {again && (
+            <button type="button" onClick={again}>
               {m.jobs.tryAgain}
             </button>
           )}

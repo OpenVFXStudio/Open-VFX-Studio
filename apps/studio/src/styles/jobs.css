@@ -1,0 +1,166 @@
+/* The rail's Jobs button and the Jobs panel (DESIGN.md of Open-VFX-Studio-dev, §0). */
+
+/* The button: a line under the icon that fills with the running job, how many run and wait, a red dot after a failure. */
+.jobs-count {
+  position: absolute;
+  top: 3px;
+  left: calc(50% + 9px);
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: var(--r-small);
+  background: var(--g4);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.jobs-failed {
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 16px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cue);
+}
+.jobs-line {
+  position: absolute;
+  top: 27px;
+  left: calc(50% - 11px);
+  width: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--g4);
+}
+.jobs-line i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+
+/* The panel. */
+.jobs section + section,
+.jobs-readying:not(:first-child),
+.jobs-readying + section {
+  margin-top: var(--sp-4);
+}
+.jobs header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.jobs h3 {
+  margin: 0 0 var(--sp-1);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.jobs header h3 {
+  margin: 0;
+}
+.jobs ul,
+.jobs ol:not(.chain-steps) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jobs button {
+  flex: none;
+  height: 24px;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: var(--fs-small);
+}
+.jobs button.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+.jobs button[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+.jobs .job-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: var(--sp-2) 0;
+}
+.jobs .job-row + .job-row {
+  border-top: 1px solid var(--line);
+}
+.job-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 24px;
+}
+.job-head .icon + .icon {
+  margin-left: -6px;
+}
+.job-number {
+  flex: none;
+  min-width: 12px;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.job-number ~ .job-name {
+  flex: 1;
+}
+/* A waiting job's second line stands under its name, not under its number. */
+.job-queued > .job-notes {
+  margin: -5px 0 0 20px;
+}
+.job-said {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.job-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-under {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.job-under:not(:empty) {
+  margin-top: 3px;
+}
+/* The made picture, three quarters of its size in Media's list. */
+.job-head .media-thumb {
+  zoom: 0.75;
+}
+.job-notes {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.jobs .job-row > progress {
+  width: 100%;
+  height: 4px;
+}
+.jobs .job-row > progress[value='0']::-webkit-progress-bar {
+  background: var(--g3);
+}
+.job-lane {
+  padding-top: var(--sp-2);
+  color: var(--ink-3);
+  font-size: var(--fs-tiny);
+}
+.jobs-readying {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}

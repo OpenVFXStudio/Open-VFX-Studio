@@ -505,16 +505,6 @@ export const en = {
     addToQueue: 'Add to queue',
   },
 
-  exportQueue: {
-    title: 'Queue',
-    waiting: 'Waiting',
-    up: (name: string) => `Move ${name} up`,
-    down: (name: string) => `Move ${name} down`,
-    upShort: 'Move up',
-    downShort: 'Move down',
-    cancel: (name: string) => `Cancel ${name}`,
-  },
-
   generate: {
     models: 'Models',
     gpu: (name: string, gb: number) => `${name} · ${gb} GB`,
@@ -1961,6 +1951,26 @@ export const en = {
 
   jobs: {
     empty: 'No jobs.',
+    /** The parts of the panel. */
+    parts: { now: 'Now', waiting: 'Waiting', done: 'Done' },
+    /** Each queue's name, said when jobs wait in more than one. */
+    lanes: { gpu: 'Graphics card', install: 'Installs', chain: 'Chains', agent: 'Agent', light: 'Other' },
+    clear: 'Clear',
+    /** The rail button's name with its state. */
+    called: (running: number, waiting: number, failed: boolean): string => ['Jobs', running && `${running} running`, waiting && `${waiting} waiting`, failed && 'one failed'].filter(Boolean).join(', '),
+    /** The export dialog's line that opens Jobs; empty when none runs or waits. */
+    exports: (running: number, waiting: number): string => {
+      const wait = waiting === 1 ? 'waits' : 'wait'
+      if (running) return `${running === 1 ? '1 export runs' : `${running} exports run`}${waiting ? `, ${waiting} ${wait}` : ''}`
+      return waiting ? `${waiting} ${waiting === 1 ? 'export' : 'exports'} ${wait}` : ''
+    },
+    up: (name: string) => `Move up: ${name}`,
+    down: (name: string) => `Move down: ${name}`,
+    upShort: 'Move up',
+    downShort: 'Move down',
+    cancelOf: (name: string) => `Cancel: ${name}`,
+    readying: (n: number) => (n === 1 ? 'Preparing 1 file for playback' : `Preparing ${n} files for playback`),
+    showInMedia: 'Show in Media',
     /** A job's line from its kind and what it works on (the core sends both). */
     kinds: {
       proxy: (s: string) => `Preparing ${s} for playback`,
@@ -1989,11 +1999,10 @@ export const en = {
     secondsLeft: (n: number) => `${n}s left`,
     about: (n: number) => (n >= 90 ? `about ${Math.round(n / 60)} min` : `about ${Math.round(n)} s`),
     step: { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', notRun: 'Not run' },
-    state: { queued: 'queued', running: 'running', done: 'done', failed: 'failed', cancelled: 'cancelled' },
+    cancelled: 'Cancelled',
     cancel: 'Cancel',
     showInFolder: 'Show in folder',
     showInFolderFailed: "Could not open the folder. The file may have been moved or deleted.",
-    /** Finished playback preparation (proxies, thumbnails, waveforms), folded into one row. */
     /** A failed job (panels/JobFailure.tsx): what failed, then the cause when it is known, else what to do. */
     exportFailed: 'The export failed.',
     failed: 'This job failed.',
@@ -2002,7 +2011,6 @@ export const en = {
     tryAgain: 'Try again…',
     copy: 'Copy',
     copied: 'Copied',
-    prepared: (n: number) => (n === 1 ? 'Prepared 1 file for playback' : `Prepared ${n} files for playback`),
   },
 
   preview: {

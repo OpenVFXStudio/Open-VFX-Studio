@@ -124,7 +124,7 @@ describe('side panel', () => {
     expect(rules('.history-panel .row-text')).toMatch(/-webkit-line-clamp:\s*2/)
   })
 
-  it('says a finished job is done in green, and folds finished playback preparation into one row', () => {
+  it('says what is being made ready for playback in one quiet line, and nothing once it is', () => {
     const job = (id: string, kind: string, subject: string, state: string) => ({ id, kind, label: `${kind} ${subject}`, subject, state, progress: state === 'done' ? 1 : 0.5, etaSec: null, error: null, result: null, log: [] })
     useStudio.setState({
       jobs: [
@@ -137,15 +137,8 @@ describe('side panel', () => {
     })
     render(<JobsPanel />)
     const rows = screen.getAllByTestId('job-row')
-    const names = rows.map((r) => r.querySelector('.job-name')!.textContent)
-    expect(names).toEqual(['Export Main', 'Preparing c.mp4 for playback', 'Prepared 2 files for playback'])
-    const done = rows[0]!.querySelector('.job-state')!
-    expect(done.className).toContain('state-done')
-    expect(rules('.job-state.state-done')).toMatch(/color:\s*var\(--ok\)/)
-    // The folded row says it is done in its own words, not twice ("Prepared … done").
-    expect(rows[2]!.querySelector('.job-state')).toBeNull()
-    // The state word keeps the second-line size it had as .muted.
-    expect(rules('.job-state')).toMatch(/font-size:\s*var\(--fs-small\)/)
+    expect(rows.map((r) => r.querySelector('.job-name')!.textContent)).toEqual(['Export Main'])
+    expect(document.querySelector('.jobs-readying')!.textContent).toBe('Preparing 1 file for playback')
   })
 
   it('clips a long name to three lines instead of mid-line', () => {

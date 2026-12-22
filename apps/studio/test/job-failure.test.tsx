@@ -1,8 +1,7 @@
-// A failed job in the Jobs panel and the export queue (src/panels/JobFailure.tsx): a sentence, not the program's log.
+// A failed job in the Jobs panel (src/panels/JobFailure.tsx): a sentence, not the program's log.
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { t } from '../src/i18n'
-import { ExportQueue } from '../src/panels/ExportQueue'
 import { jobFailure } from '../src/panels/JobFailure'
 import { JobsPanel } from '../src/panels/JobsPanel'
 import { useStudio, type Job } from '../src/store'
@@ -30,9 +29,6 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
   fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(LOG))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
-  cleanup()
-  render(<ExportQueue />)
-  expect(screen.getByTestId('export-row').textContent).not.toContain('scale2ref')
 
   // A cause it knows is named, in the user's language; a sentence of the core's own stays; no reason at all still says so.
   const say = (kind: string, error: string | null) => jobFailure(job(kind, error), t()).say

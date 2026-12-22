@@ -121,6 +121,11 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
     if (box.current) box.current.scrollTop = 0
     measure()
   }, [folderOpen?.id, look])
+  // Opened at a file (Show in Media): it is in sight once the list knows its width. The cursor's line is always drawn.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => [...(box.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((x) => x.dataset.row === useLibrary.getState().cursor)?.scrollIntoView?.({ block: 'nearest' }))
+    return () => cancelAnimationFrame(id)
+  }, [])
   const at = rows.findIndex((r) => r.id === cursor)
   // The line the keys act on stays on the page, so it keeps the focus while it is scrolled away.
   const drawn = rows.map((r, i) => ({ r, i })).filter(({ i }) => (i >= first && i <= end) || i === at)
