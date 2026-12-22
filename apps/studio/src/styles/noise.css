@@ -13,6 +13,11 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.noise-actions > button {
+  align-self: center;
+  margin-top: 0;
 }
 
 .noise-name {

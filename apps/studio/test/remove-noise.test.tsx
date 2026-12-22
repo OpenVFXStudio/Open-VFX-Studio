@@ -23,7 +23,7 @@ const clip = (id: string, start: number, sound?: ClipSound): ClipItem => ({ id, 
 function show(sound?: ClipSound): void {
   const fx = buildFixture()
   const a = Object.values(fx.project.assets)[0]!
-  const project = { ...fx.project, assets: { m: { ...a, id: 'm', path: 'media/말 one.wav', kind: 'audio' as const, hasAudio: true } } }
+  const project = { ...fx.project, assets: { m: { ...a, id: 'm', path: 'C:\\Users\\me\\Videos\\말 one.wav', kind: 'audio' as const, hasAudio: true } } }
   seq = { ...fx.sequences.get(fx.seqId)!, tracks: [{ id: 'A', kind: 'audio', name: 'A', muted: false, items: [clip('x', 0, sound), clip('y', 30)] }] }
   useStudio.setState({ project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id, selection: ['x'], jobs: [], applyLocal: vi.fn(async (ops: Op[]) => void sent.push(ops)) })
 }

@@ -145,7 +145,7 @@ async fn status(State(app): State<AppState>, uri: axum::http::Uri) -> ApiResult<
                 .ok()?
                 .join(contract::version(r));
             let runs = runs_of(&sound::missing(&dir, h.wanted()));
-            Some(runs.iter().map(|c| speed.of_sound(length(c))).sum::<f64>())
+            (!runs.is_empty()).then(|| runs.iter().map(|c| speed.of_sound(length(c))).sum::<f64>())
         });
         let cleaned = json!({ "everyone": by(false).is_some(), "oneVoice": by(true).is_some() });
         (cleaned, older, model, seconds)

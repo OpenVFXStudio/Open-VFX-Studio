@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { api } from '../api'
+import { assetName } from '../media'
 import { madeMediaChanged } from '../preview/player'
 import { useStudio, type Job } from '../store'
 import type { SoundClip } from './inspected'
@@ -33,7 +34,8 @@ const live = (j: Job) => j.state === 'running' || j.state === 'queued'
 const cleaning = (j: Job) => j.kind === 'clean-sound'
 /** The job that removes the noise of the clip's file. */
 export function cleaningOf(jobs: readonly Job[], clip: SoundClip): Job | undefined {
-  const file = clip.project.assets[clip.item.asset]?.path.split('/').at(-1)
+  const asset = clip.project.assets[clip.item.asset]
+  const file = asset && assetName(asset)
   return jobs.find((j) => cleaning(j) && live(j) && j.subject === file)
 }
 
