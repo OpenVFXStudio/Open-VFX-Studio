@@ -113,6 +113,9 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** The first entry has the keys when a menu opens. (One function for every render: a new one would take them back there.) */
+const focusFirst = (menu: HTMLElement | null) => menu?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true })
+
 export function MenuBar() {
   // The menus read the state as it is; these are what makes them look again.
   useStudio((s) => s.project)
@@ -210,7 +213,7 @@ export function MenuBar() {
           </button>
           <Leave>
             {openName === m.name && (
-              <div role="menu" aria-label={m.name} className="menu" onKeyDown={(e) => onMenuKey(e, i)} ref={(el) => el?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true })}>
+              <div role="menu" aria-label={m.name} className="menu" onKeyDown={(e) => onMenuKey(e, i)} ref={focusFirst}>
                 {m.entries.map((en, k) =>
                   en === 'separator' ? (
                     <div key={k} role="separator" className="menu-sep" />

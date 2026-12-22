@@ -1,6 +1,6 @@
 // The title bar: logo, File / Help dropdowns, the project name and Render video.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProjectBar, Toast } from '../src/panels/Layout'
 import { ConfirmDialog } from '../src/ui/ConfirmDialog'
 import { Timeline } from '../src/timeline/Timeline'
@@ -108,6 +108,21 @@ describe('title bar', () => {
     openMenu('File')
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Help' }))
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Keyboard shortcuts/ })).toBeTruthy()
+  })
+
+  it('an open menu keeps the entry the arrows reached while the project changes under it', () => {
+    const fx = withProject()
+    const id = [...fx.sequences.values()][0]!.tracks.flatMap((t) => t.items)[0]!.id
+    useStudio.setState({ selection: [id], clipboard: null, agentWork: { editing: [], stopped: null } })
+    render(<ProjectBar />)
+    openMenu('Edit')
+    const first = document.activeElement
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
+    const reached = document.activeElement
+    expect(reached).not.toBe(first)
+    act(() => useStudio.setState({ jobs: [] }))
+    act(() => useStudio.getState().showToast('x'))
+    expect(document.activeElement).toBe(reached)
   })
 
   it('Ctrl+I imports, Ctrl+E renders, from anywhere but a text field', async () => {
