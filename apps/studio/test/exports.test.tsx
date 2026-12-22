@@ -95,6 +95,14 @@ describe('the export dialog', () => {
     expect(await go()).toEqual({ outFile: 'C:/v/Film-shorts.mp4', preset: 'shorts', quality: 'standard' })
   })
 
+  it('follows a project whose size changes while it is open', async () => {
+    render(<RenderDialog onClose={() => {}} />)
+    expect(screen.getByRole('radio', { name: 'Project · 1920×1080' })).toBeTruthy()
+    act(() => useStudio.setState((s) => ({ project: { ...s.project!, width: 720, height: 1280 } })))
+    expect((screen.getByRole('radio', { name: 'Project · 720×1280' }) as HTMLInputElement).checked).toBe(true)
+    expect(await go()).toMatchObject({ size: 720 })
+  })
+
   it('lines up one after the other without closing', async () => {
     const onClose = vi.fn()
     render(<RenderDialog onClose={onClose} />)
