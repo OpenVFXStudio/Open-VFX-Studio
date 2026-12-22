@@ -125,6 +125,7 @@ fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) -> ClipItem {
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound: None,
     }
 }
 
@@ -180,6 +181,8 @@ fn options(start: i64, end: i64, only: Only) -> GraphOptions {
         speed_files: Default::default(),
         speed_sounds: Default::default(),
         effect_files: Default::default(),
+        untagged_hd: Default::default(),
+        ducking: Default::default(),
     }
 }
 
