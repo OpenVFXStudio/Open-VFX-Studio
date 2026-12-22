@@ -5,7 +5,7 @@ import { ALWAYS_ON, allowed, groupOf, modelOf, muteOf, muted, noteText, parseNot
 
 const at = (s: string) => new Date(s)
 const on = (over: Partial<NotifySettings> = {}): NotifySettings => ({ ...ALWAYS_ON, ...over })
-const job = (over: Partial<Job>): Job => ({ id: 'j', kind: 'render', label: 'Render', state: 'running', progress: 0, createdAt: '2026-12-22T10:00:00Z', ...over })
+const job = (over: Partial<Job>): Job => ({ id: 'j', kind: 'render', label: 'Render', state: 'running', progress: 0, createdAt: 1_797_940_000_000, ...over })
 
 describe('settings', () => {
   it('everything is on at first, and what is kept is read back', () => {

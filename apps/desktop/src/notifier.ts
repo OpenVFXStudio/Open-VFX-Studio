@@ -27,10 +27,6 @@ export type NotifierDeps = {
 type Agent = { name: string; from: number; seen: number; outside: boolean; failed: boolean; timer: unknown }
 type Row = { made: number; failed: number; models: Set<string>; from: number; to: number; held: number }
 
-const ms = (iso: string | null | undefined, other: number): number => {
-  const t = Date.parse(iso ?? '')
-  return Number.isFinite(t) ? t : other
-}
 const fileOf = (j: Job): { outFile?: unknown; seconds?: unknown } => (j.result && typeof j.result === 'object' ? j.result : {})
 
 export class Notifier {
@@ -73,8 +69,10 @@ export class Notifier {
     }
     this.ended.add(j.id)
     this.live.delete(j.id)
-    const to = ms(j.endedAt, this.d.now())
-    const from = ms(j.createdAt, to)
+    const to = j.endedAt ?? this.d.now()
+    // How long the user has waited for it says whether it was short; what it took is without its wait in the queue.
+    const from = j.createdAt ?? to
+    const tookMs = to - (j.startedAt ?? from)
     if (gathers) {
       if (j.state !== 'cancelled') this.gather(j, group === 'chain', from, to)
       return this.rowSoon()
@@ -88,9 +86,9 @@ export class Notifier {
         'renders',
         j.state === 'failed'
           ? { what: 'renderFailed', name, error }
-          : { what: 'renderDone', name, seconds: typeof r.seconds === 'number' ? r.seconds : null, tookMs: to - from, file: typeof r.outFile === 'string' ? r.outFile : null },
+          : { what: 'renderDone', name, seconds: typeof r.seconds === 'number' ? r.seconds : null, tookMs, file: typeof r.outFile === 'string' ? r.outFile : null },
       )
-    } else this.show('installs', j.state === 'failed' ? { what: 'installFailed', name, error } : { what: 'installDone', name, tookMs: to - from })
+    } else this.show('installs', j.state === 'failed' ? { what: 'installFailed', name, error } : { what: 'installDone', name, tookMs })
   }
 
   /** What runs (closing.ts): the agents at work and the questions that wait. */

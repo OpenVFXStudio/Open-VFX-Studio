@@ -6,7 +6,6 @@ import type { Work } from '../src/closing.js'
 import { ALWAYS_ON, type Job, type Note, type NotifySettings } from '../src/notify.js'
 
 const T0 = Date.parse('2026-12-22T10:00:00Z')
-const iso = (ms: number) => new Date(ms).toISOString()
 let n = 0
 const job = (kind: string, state: Job['state'], tookSec = 60, over: Partial<Job> = {}): Job => ({
   id: `j${++n}`,
@@ -15,11 +14,11 @@ const job = (kind: string, state: Job['state'], tookSec = 60, over: Partial<Job>
   subject: 's',
   state,
   progress: 0.5,
-  createdAt: iso(T0),
-  ...(state === 'running' || state === 'queued' ? {} : { endedAt: iso(T0 + tookSec * 1000) }),
+  createdAt: T0,
+  ...(state === 'running' || state === 'queued' ? {} : { endedAt: T0 + tookSec * 1000 }),
   ...over,
 })
-const end = (j: Job, state: Job['state'] = 'done', tookSec = 60, over: Partial<Job> = {}): Job => ({ ...j, state, endedAt: iso(T0 + tookSec * 1000), ...over })
+const end = (j: Job, state: Job['state'] = 'done', tookSec = 60, over: Partial<Job> = {}): Job => ({ ...j, state, endedAt: T0 + tookSec * 1000, ...over })
 const work = (agents: { name: string; outside?: boolean }[] = [], over: Partial<Work> = {}): Work => ({
   pieces: agents.map((a) => ({ id: `agent:${a.name}`, kind: 'agent', name: a.name, label: a.name, waiting: false, progress: 0, etaSec: null, fate: a.outside ? 'agentOutside' : 'agentStops' })),
   asks: 0,
@@ -63,6 +62,13 @@ function setup(over: Partial<NotifySettings> = {}) {
 }
 
 describe('renders and installs', () => {
+  it('says what it took without its wait in the queue, which still counts as waited for', () => {
+    const { x, s } = setup()
+    const j = job('render', 'queued')
+    x.job(j)
+    x.job(end(j, 'done', 60, { startedAt: T0 + 56_000 }))
+    expect(s.shown).toMatchObject([{ what: 'renderDone', tookMs: 4000 }])
+  })
   it('says each once, with its file', () => {
     const t = setup()
     const r = job('render', 'running', 0, { subject: 'a.mp4' })

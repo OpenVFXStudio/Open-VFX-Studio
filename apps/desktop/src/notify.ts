@@ -84,8 +84,10 @@ export type Job = {
   progress: number
   error?: string | null
   result?: unknown
-  createdAt?: string
-  endedAt?: string | null
+  /** Milliseconds, as the core sends them (crates/ovs-core/src/jobs.rs). */
+  createdAt?: number
+  startedAt?: number | null
+  endedAt?: number | null
 }
 
 const GROUPS: Record<string, Kind | 'chain'> = {
