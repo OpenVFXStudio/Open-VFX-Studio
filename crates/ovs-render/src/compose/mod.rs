@@ -10,5 +10,6 @@ pub mod presets;
 pub mod resolve;
 pub mod shapes;
 pub mod sound;
+pub(crate) mod trail;
 pub(crate) mod transition;
 pub mod values;

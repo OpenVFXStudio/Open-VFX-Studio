@@ -1,4 +1,4 @@
-// The words of one colour only (colour/OneColour.tsx).
+// The words of one colour only (colour/OneColour.tsx) and of motion blur in transitions (panels/CutInspector.tsx).
 export const filtersEn = {
   oneColour: {
     title: 'One colour',
@@ -12,6 +12,8 @@ export const filtersEn = {
     /** A colour is picked, and nothing changes it yet. */
     next: 'Now change the colour.',
   },
+  /** A transition's setting. */
+  motionBlur: 'Motion blur',
 }
 
 export const filtersKo: typeof filtersEn = {
@@ -26,4 +28,5 @@ export const filtersKo: typeof filtersEn = {
     showWhy: '미리보기에서만 골라진 부분 보기',
     next: '이제 색을 바꿔 보세요.',
   },
+  motionBlur: '움직임 흐림',
 }

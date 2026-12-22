@@ -7,9 +7,10 @@
 // media as they are: into a side of a transition while it plays, back to the stage after it.
 import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { cutLook, cutProgress, type CutLook } from '@ovs/project/cuts'
+import { cutLook, cutProgress, cutStep, type CutLook } from '@ovs/project/cuts'
 import type { Blend } from '@ovs/project'
 import type { PlayerLayer } from './player'
+import { Trail } from './trail'
 import '../styles/cuts.css'
 
 /** A transition on screen: its place in the stack, how it is laid over what is below, how its sides are put
@@ -30,7 +31,7 @@ export function cutGroups(layers: readonly PlayerLayer[], frame: number): { grou
     const key = alone ? `${pair}:${l.cut.side}` : pair
     const was = groups.get(key)
     if (was) was.z = Math.min(was.z, l.z)
-    else groups.set(key, { key, z: l.z, blend, look: cutLook(l.cut.kind, l.cut.settings, cutProgress(l.cut, frame)), ...(l.cut.moved ? { moved: l.cut.moved } : {}) })
+    else groups.set(key, { key, z: l.z, blend, look: cutLook(l.cut.kind, l.cut.settings, cutProgress(l.cut, frame), cutStep(l.cut)), ...(l.cut.moved ? { moved: l.cut.moved } : {}) })
     sideOf.set(l, { group: key, side: l.cut.side })
   }
   return { groups: [...groups.values()], sideOf }
@@ -106,11 +107,12 @@ export function CutStage({ groups, stageW, stageH, children }: { groups: CutGrou
     slots.set(g.key, n)
     made.current = Math.max(made.current, n + 1)
   }
+  const trailOf = (look: CutLook | undefined, name: Side): number => (look?.how === 'mix' && look.trail && (name === 'from' ? 1 - look.mix : look.mix) > 0 ? look.trail[name] : 1)
   const side = (slot: number, name: Side, look: CutLook | undefined) => (
     <div
       className="cut-side"
       data-side={name}
-      style={look ? sideStyle(look, name) : undefined}
+      style={look ? { ...sideStyle(look, name), ...(trailOf(look, name) > 1 ? { filter: `url(#ovs-cut-${slot}-${name})` } : {}) } : undefined}
       ref={(el) => {
         if (el) sides.current.set(`${slot}:${name}`, el)
       }}
@@ -124,7 +126,10 @@ export function CutStage({ groups, stageW, stageH, children }: { groups: CutGrou
         const filtered = g && ((g.look.how === 'strip' && g.look.blur > 0) || (g.look.how === 'mix' && g.look.wash))
         return (
           <div key={n} className="cut-group" data-cut={g?.key} hidden={!g} style={g ? { zIndex: g.z, mixBlendMode: BLEND[g.blend], ...(g.moved ? { transform: `translate(${pct(g.moved.x)}, ${pct(g.moved.y)}) scale(${g.moved.scale})` } : {}) } : undefined}>
-            <svg width="0" height="0" aria-hidden="true">{g && <Fx id={id} look={g.look} stageW={stageW} stageH={stageH} />}</svg>
+            <svg width="0" height="0" aria-hidden="true">
+              {g && <Fx id={id} look={g.look} stageW={stageW} stageH={stageH} />}
+              {(['from', 'to'] as const).map((name) => trailOf(g?.look, name) > 1 && <Trail key={name} id={`${id}-${name}`} trail={trailOf(g!.look, name)} w={stageW} h={stageH} />)}
+            </svg>
             <div className="cut-mix" style={filtered ? { filter: `url(#${id})` } : undefined}>
               {side(n, 'from', g?.look)}
               {side(n, 'to', g?.look)}

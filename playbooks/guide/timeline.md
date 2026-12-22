@@ -54,6 +54,8 @@ or the user's words come first.
   `wipe` (the next point of a list; `direction`), `zoom` (into a detail) and `whip` (energy; short). The same call with an item
   that has one changes only what you give. `remove_transition(items)` makes the cut hard again. When none of the six says it,
   write one: `kind` also takes a transition page (`effects/<name>.html`, `kept:<id>`; `get_guide("effects")`, A transition page).
+- `settings: {motionBlur: 50}` on a `push`, `wipe`, `zoom` or `whip` smears the movement as a film camera would (100: twice
+  as much; off by default). Use it on short, fast ones, where the picture jumps far from frame to frame.
 - **It moves nothing.** The two clips keep their places and lengths, and the transition shows footage that is hidden past the
   cut. So look at what lies there: a clip trimmed right after a word or a blink shows it again in the overlap. `align: "start"` keeps
   the first clip whole up to the cut, `align: "end"` the second from it.

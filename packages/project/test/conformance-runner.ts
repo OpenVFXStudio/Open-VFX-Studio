@@ -156,7 +156,7 @@ export function runValuesCase(c: Omit<ValuesCase, 'expect'>): ValuesCase['expect
 
 /** conformance/keys/cuts.json: transitions and fades (cuts.ts), one of four questions a case. */
 export type CutsCase = { name: string } & (
-  | { kind: string; settings?: CutSettings; at: number[]; expect: { looks: CutLook[] } }
+  | { kind: string; settings?: CutSettings; at: number[]; frame?: number; expect: { looks: CutLook[] } }
   | { ramps: Ramp[]; frames: number[]; expect: { opacity: number[]; gain: number[] } }
   | { layer: Layer; frames: number[]; expect: { values: FrameValues[] } }
   | { project: Project; sequence: Sequence; expect: { cuts: Array<{ from: string; to: string; start: number; at: number; end: number; held: { from: number; to: number } }> } }
@@ -164,7 +164,7 @@ export type CutsCase = { name: string } & (
 
 export function runCutsCase(c: Omit<CutsCase, 'expect'>): Json {
   const q = structuredClone(c) as CutsCase
-  if ('kind' in q) return jsonify({ looks: q.at.map((p) => cutLook(q.kind, q.settings, p)) })
+  if ('kind' in q) return jsonify({ looks: q.at.map((p) => cutLook(q.kind, q.settings, p, q.frame)) })
   if ('ramps' in q) return jsonify({ opacity: q.frames.map((f) => rampOpacity(q.ramps, f)), gain: q.frames.map((f) => rampGain(q.ramps, f)) })
   if ('layer' in q) return jsonify({ values: q.frames.map((f) => layerValuesAt(q.layer, f)) })
   const cuts = [...sequenceCuts(q.sequence).values()]

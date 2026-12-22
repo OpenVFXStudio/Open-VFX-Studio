@@ -164,6 +164,14 @@ const EIGHT: &[&str] = &[
     "down-right",
 ];
 
+/// How long the shutter stays open for a transition's own movement, in hundredths of a frame: 50 is a film camera's.
+const MOTION_BLUR: CutSetting = CutSetting::Number {
+    name: "motionBlur",
+    min: 0.0,
+    max: 100.0,
+    default: 0.0,
+};
+
 /// The settings of a kind OVS draws itself (none for others). A direction is the way the pictures (push, whip) or the
 /// edge (wipe) move. TS `CUT_SETTINGS`.
 pub fn cut_settings(kind: &str) -> &'static [CutSetting] {
@@ -172,11 +180,14 @@ pub fn cut_settings(kind: &str) -> &'static [CutSetting] {
             name: "color",
             default: "#000000",
         }],
-        "push" => &[CutSetting::Choice {
-            name: "direction",
-            options: FOUR,
-            default: "left",
-        }],
+        "push" => &[
+            CutSetting::Choice {
+                name: "direction",
+                options: FOUR,
+                default: "left",
+            },
+            MOTION_BLUR,
+        ],
         "wipe" => &[
             CutSetting::Choice {
                 name: "direction",
@@ -189,13 +200,17 @@ pub fn cut_settings(kind: &str) -> &'static [CutSetting] {
                 max: 100.0,
                 default: 0.0,
             },
+            MOTION_BLUR,
         ],
-        "zoom" => &[CutSetting::Number {
-            name: "amount",
-            min: 10.0,
-            max: 300.0,
-            default: 80.0,
-        }],
+        "zoom" => &[
+            CutSetting::Number {
+                name: "amount",
+                min: 10.0,
+                max: 300.0,
+                default: 80.0,
+            },
+            MOTION_BLUR,
+        ],
         "whip" => &[
             CutSetting::Choice {
                 name: "direction",
@@ -208,6 +223,7 @@ pub fn cut_settings(kind: &str) -> &'static [CutSetting] {
                 max: 100.0,
                 default: 60.0,
             },
+            MOTION_BLUR,
         ],
         _ => &[],
     }
@@ -819,6 +835,15 @@ pub struct CutWash {
     pub amount: f64,
 }
 
+/// How many times its scale each picture of a zoom grows to while the shutter is open.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CutTrail {
+    #[serde(serialize_with = "num::ser")]
+    pub from: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub to: f64,
+}
+
 /// TS `CutLook`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "how", rename_all = "lowercase")]
@@ -826,7 +851,8 @@ pub enum CutLook {
     /// The second picture laid over the first: a transition page drew both, and their transparency says what shows.
     Over,
     /// The second picture over the first with weight `mix`, each scaled about the middle of the frame, then `wash` over
-    /// both.
+    /// both. `trail`: while the shutter is open each grows from its scale to that times this; it is the mean of the
+    /// sizes between ([`trail_steps`]).
     Mix {
         #[serde(serialize_with = "num::ser")]
         mix: f64,
@@ -836,6 +862,8 @@ pub enum CutLook {
         to: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         wash: Option<CutWash>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        trail: Option<CutTrail>,
     },
     /// The two pictures side by side, the second one following the first in `direction`, moved on by `shift` of a
     /// frame; `blur`: a Gaussian blur along the way, its sigma as a share of the frame.
@@ -861,6 +889,22 @@ pub enum CutLook {
 /// The widest whip blur, a share of the frame: three sigmas of it never reach past the two pictures.
 const WHIP_BLUR: f64 = 0.08;
 
+/// The blur of a strip whose way goes `at` while the shutter is open: a Gaussian as wide as the mean of all its
+/// positions is (a box of the way it goes: its length by the root of 12), together with a blur of its `own`.
+fn way_blur(at: &dyn Fn(f64) -> f64, p: f64, open: f64, own: f64) -> f64 {
+    let way = at(p + open) - at(p - open);
+    // Three sigmas never reach past the two pictures.
+    (own * own + (way * way) / 12.0)
+        .sqrt()
+        .min(at(p).min(1.0 - at(p)) / 3.0)
+}
+
+/// How the mean of a picture's sizes from 1 to `trail` is made: it is laid half over itself scaled by the first, what
+/// that makes half over itself scaled by the second, and so on: 16 sizes in four steps. TS `trailSteps`.
+pub fn trail_steps(trail: f64) -> [f64; 4] {
+    [1.0, 2.0, 4.0, 8.0].map(|n| trail.powf(n / 15.0))
+}
+
 /// How far a transition has come on `frame` of its window `[start, end)`: the middle of the frame, never 0 or 1. TS
 /// `cutProgress`.
 pub fn cut_progress(start: i64, end: i64, frame: f64) -> f64 {
@@ -870,6 +914,14 @@ pub fn cut_progress(start: i64, end: i64, frame: f64) -> f64 {
 /// How the two pictures of a transition OVS draws itself are put together at `p` of 0..1. A page's path is drawn by the
 /// page; until then it dissolves. TS `cutLook`.
 pub fn cut_look(kind: &str, settings: Option<&CutSettings>, p: f64) -> CutLook {
+    cut_look_in(kind, settings, p, 0.0)
+}
+
+/// [`cut_look`] with its motion blur; `frame`: how far the transition comes within one frame. TS `cutLook` with a
+/// `frame`.
+pub fn cut_look_in(kind: &str, settings: Option<&CutSettings>, p: f64, frame: f64) -> CutLook {
+    // The movement goes on while the shutter is open: from `p - open` to `p + open`.
+    let open = number_of(kind, settings, "motionBlur") / 200.0 * frame;
     match kind {
         "dip" => {
             let amount = if p < 0.5 { 2.0 * p } else { 2.0 - 2.0 * p };
@@ -881,41 +933,68 @@ pub fn cut_look(kind: &str, settings: Option<&CutSettings>, p: f64) -> CutLook {
                     color: text_of(kind, settings, "color"),
                     amount,
                 }),
+                trail: None,
             }
         }
-        "push" => CutLook::Strip {
-            direction: text_of(kind, settings, "direction"),
-            shift: p * p * (3.0 - 2.0 * p),
-            blur: 0.0,
-        },
+        "push" => {
+            let at = |q: f64| q * q * (3.0 - 2.0 * q);
+            CutLook::Strip {
+                direction: text_of(kind, settings, "direction"),
+                shift: at(p),
+                blur: if open > 0.0 {
+                    way_blur(&at, p, open, 0.0)
+                } else {
+                    0.0
+                },
+            }
+        }
         "wipe" => {
             let soft = number_of(kind, settings, "softness") / 100.0;
+            // The mean of an edge on its way is a soft one; with a soft edge of its own the two spreads add up.
+            let way = 2.0 * open * (1.0 + soft);
+            let wide = if open > 0.0 {
+                (soft * soft + way * way).sqrt()
+            } else {
+                soft
+            };
             CutLook::Wipe {
                 direction: text_of(kind, settings, "direction"),
-                edge: p * (1.0 + soft),
-                soft,
+                edge: p * (1.0 + soft) + (wide - soft) / 2.0,
+                soft: wide,
             }
         }
         "zoom" => {
             let k = number_of(kind, settings, "amount") / 100.0;
             let m = unit((p - 0.3) / 0.4);
+            let at = |q: f64| 1.0 + k * q * q;
+            // Each from its smaller scale: a picture drawn at that covers whatever the larger ones show.
+            let (from, to) = (at(p - open), at(1.0 - p - open));
             CutLook::Mix {
                 mix: m * m * (3.0 - 2.0 * m),
-                from: 1.0 + k * p * p,
-                to: 1.0 + k * (1.0 - p) * (1.0 - p),
+                from,
+                to,
                 wash: None,
+                trail: (open > 0.0).then(|| CutTrail {
+                    from: at(p + open) / from,
+                    to: at(1.0 - p + open) / to,
+                }),
             }
         }
         "whip" => {
             let shift = ease_at(Ease::InOut, p);
+            let own = (number_of(kind, settings, "blur") / 100.0)
+                * WHIP_BLUR
+                * 4.0
+                * shift
+                * (1.0 - shift);
             CutLook::Strip {
                 direction: text_of(kind, settings, "direction"),
                 shift,
-                blur: (number_of(kind, settings, "blur") / 100.0)
-                    * WHIP_BLUR
-                    * 4.0
-                    * shift
-                    * (1.0 - shift),
+                blur: if open > 0.0 {
+                    way_blur(&|q| ease_at(Ease::InOut, q), p, open, own)
+                } else {
+                    own
+                },
             }
         }
         "dissolve" => CutLook::Mix {
@@ -923,6 +1002,7 @@ pub fn cut_look(kind: &str, settings: Option<&CutSettings>, p: f64) -> CutLook {
             from: 1.0,
             to: 1.0,
             wash: None,
+            trail: None,
         },
         // A page's path: it has drawn its two pictures itself ([`LayerCut::page`]).
         _ => CutLook::Over,
@@ -931,10 +1011,11 @@ pub fn cut_look(kind: &str, settings: Option<&CutSettings>, p: f64) -> CutLook {
 
 impl LayerCut {
     pub fn look(&self, frame: f64) -> CutLook {
-        cut_look(
+        cut_look_in(
             &self.kind,
             self.settings.as_ref(),
             cut_progress(self.start, self.end, frame),
+            1.0 / (self.end - self.start) as f64,
         )
     }
 

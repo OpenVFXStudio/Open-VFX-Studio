@@ -1319,7 +1319,7 @@
         },
         "settings": {
           "type": "object",
-          "description": "dip: color #rrggbb. push, whip: direction left, right, up or down (the way the pictures move); whip: blur 0-100. wipe: direction (also up-left, up-right, down-left, down-right), softness 0-100. zoom: amount 10-300 %. A page: its own (give kind with them).",
+          "description": "dip: color #rrggbb. push, whip: direction left, right, up or down (the way the pictures move); whip: blur 0-100. wipe: direction (also up-left, up-right, down-left, down-right), softness 0-100. zoom: amount 10-300 %. push, wipe, zoom, whip: motionBlur 0-100, the share of a frame the shutter is open (default 0; 50 looks like film). A page: its own (give kind with them).",
           "additionalProperties": {
             "anyOf": [
               {

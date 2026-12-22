@@ -2484,6 +2484,10 @@ function cuts() {
   cutsCase({ name: 'whip up with all its blur', kind: 'whip', settings: { direction: 'up', blur: 100 }, at })
   cutsCase({ name: 'settings no kind takes fall back', kind: 'whip', settings: { direction: 'north', blur: 900 }, at: [0.4] })
   cutsCase({ name: 'a page draws both of its pictures', kind: 'effects/swirl.html', settings: { turns: 2 }, at: [0.2] })
+  // Motion blur, in a window of 20 frames.
+  const mid = [0.025, 0.125, 0.325, 0.475, 0.525, 0.725, 0.975]
+  for (const [kind, settings] of [['push', { motionBlur: 50 }], ['wipe', { motionBlur: 100 }], ['wipe', { softness: 30, motionBlur: 100 }], ['zoom', { amount: 200, motionBlur: 75 }], ['whip', { motionBlur: 50 }], ['whip', { blur: 0, motionBlur: 100 }], ['dissolve', { motionBlur: 100 }]] as const)
+    cutsCase({ name: `motion blur: ${kind} ${JSON.stringify(settings)}`, kind, settings, at: mid, frame: 0.05 })
   const frames = [-5, 0, 0.25, 1, 4.5, 9, 9.99, 10, 25, 30, 34.5, 39, 40, 50]
   cutsCase({ name: 'a fade in and out', ramps: [{ start: 0, end: 10, dir: 'in' }, { start: 30, end: 40, dir: 'out' }], frames })
   cutsCase({ name: 'a crossfade in and out', ramps: [{ start: 0, end: 10, dir: 'in', cross: true }, { start: 30, end: 40, dir: 'out', cross: true }], frames })
@@ -2493,6 +2497,8 @@ function cuts() {
   cutsCase({ name: 'a fading layer', layer: ls[0]!, frames: [0, 1, 3, 7, 20] })
   cutsCase({ name: 'the first picture of a zoom', layer: ls.find((l) => l.cut?.side === 'from')!, frames: [50, 55, 60, 69] })
   cutsCase({ name: 'the second picture of a zoom', layer: ls.find((l) => l.cut?.side === 'to')!, frames: [50, 55, 60, 69] })
+  const blurred = resolveTimeline(structuredClone(project), new Map([[SEQ, mk([T('v', 'video', [{ ...zoomed[0]!, transition: t('b', { kind: 'zoom', settings: { amount: 130, motionBlur: 100 } }) } as Item, zoomed[1]!])])]]), SEQ, all)
+  for (const side of ['from', 'to'] as const) cutsCase({ name: `the ${side} picture of a zoom with motion blur`, layer: blurred.find((l) => l.cut?.side === side)!, frames: [50, 55, 60, 69] })
   cutsCase({ name: 'windows of three clips', project, sequence: mk([T('v', 'video', three())]) })
   cutsCase({ name: 'windows held for want of footage', project, sequence: mk([T('v', 'video', [v('a', 0, 200, 95, { transition: t('b') }), v('b', 95, 3, 100)])]) })
   cutsCase({ name: 'clips of a frame or two have none or little', project, sequence: mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 60, 100, 1, { transition: t('c') }), v('c', 61, 100, 3, { transition: t('d') }), v('d', 64, 10, 3)])]) })

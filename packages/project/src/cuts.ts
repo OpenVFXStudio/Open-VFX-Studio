@@ -21,19 +21,24 @@ export type CutSetting =
 const FOUR = ['left', 'right', 'up', 'down']
 const EIGHT = [...FOUR, 'up-left', 'up-right', 'down-left', 'down-right']
 
+/** How long the shutter stays open for a transition's own movement, in hundredths of a frame: 50 is a film camera's. */
+const MOTION_BLUR: CutSetting = { name: 'motionBlur', kind: 'number', min: 0, max: 100, default: 0, step: 1 }
+
 /** The settings of each kind. A direction is the way the pictures (push, whip) or the edge (wipe) move. */
 export const CUT_SETTINGS: Record<TransitionKind, CutSetting[]> = {
   dissolve: [],
   dip: [{ name: 'color', kind: 'color', default: '#000000' }],
-  push: [{ name: 'direction', kind: 'choice', options: FOUR, default: 'left' }],
+  push: [{ name: 'direction', kind: 'choice', options: FOUR, default: 'left' }, MOTION_BLUR],
   wipe: [
     { name: 'direction', kind: 'choice', options: EIGHT, default: 'right' },
     { name: 'softness', kind: 'number', min: 0, max: 100, default: 0, step: 1 },
+    MOTION_BLUR,
   ],
-  zoom: [{ name: 'amount', kind: 'number', min: 10, max: 300, default: 80, step: 1 }],
+  zoom: [{ name: 'amount', kind: 'number', min: 10, max: 300, default: 80, step: 1 }, MOTION_BLUR],
   whip: [
     { name: 'direction', kind: 'choice', options: FOUR, default: 'left' },
     { name: 'blur', kind: 'number', min: 0, max: 100, default: 60, step: 1 },
+    MOTION_BLUR,
   ],
 }
 
@@ -339,8 +344,10 @@ const unit = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
 export type CutLook =
   /** The second picture laid over the first: a transition page drew both, and their transparency says what shows. */
   | { how: 'over' }
-  /** The second picture over the first with weight `mix`, each scaled about the middle of the frame, then `wash` over both. */
-  | { how: 'mix'; mix: number; from: number; to: number; wash?: { color: string; amount: number } }
+  /** The second picture over the first with weight `mix`, each scaled about the middle of the frame, then `wash` over both.
+   *  `trail`: while the shutter is open each grows from its scale to that times this; it is the mean of the sizes
+   *  between (`trailSteps`). */
+  | { how: 'mix'; mix: number; from: number; to: number; wash?: { color: string; amount: number }; trail?: { from: number; to: number } }
   /** The two pictures side by side, the second one following the first in `direction`, moved on by `shift` of a frame;
    *  `blur`: a Gaussian blur along the way, its sigma as a share of the frame. */
   | { how: 'strip'; direction: string; shift: number; blur: number }
@@ -351,33 +358,66 @@ export type CutLook =
 /** The widest whip blur, a share of the frame: three sigmas of it never reach past the two pictures. */
 const WHIP_BLUR = 0.08
 
+/** The blur of a strip whose way goes `at` while the shutter is open: a Gaussian as wide as the mean of all its
+ *  positions is (a box of the way it goes: its length by the root of 12), together with a blur of its `own`. */
+function wayBlur(at: (p: number) => number, p: number, open: number, own: number): number {
+  const way = at(p + open) - at(p - open)
+  // Three sigmas never reach past the two pictures.
+  return Math.min(Math.sqrt(own * own + (way * way) / 12), Math.min(at(p), 1 - at(p)) / 3)
+}
+
+/** How the mean of a picture's sizes from 1 to `trail` is made: it is laid half over itself scaled by the first, what
+ *  that makes half over itself scaled by the second, and so on: 16 sizes in four steps. */
+export function trailSteps(trail: number): number[] {
+  return [1, 2, 4, 8].map((n) => trail ** (n / 15))
+}
+
 /** How far a transition has come on `frame` of its window `[start, end)`: the middle of the frame, never 0 or 1. */
 export function cutProgress(cut: Pick<LayerCut, 'start' | 'end'>, frame: number): number {
   return unit((frame - cut.start + 0.5) / (cut.end - cut.start))
 }
 
-/** How the two pictures of a transition OVS draws itself are put together at `p` of 0..1. Only + - * /, so both
- *  languages get the same doubles. A page's path has drawn its two pictures itself (`cutPage`). */
-export function cutLook(kind: string, settings: CutSettings | undefined, p: number): CutLook {
+/** How far a transition comes within one frame. */
+export function cutStep(cut: Pick<LayerCut, 'start' | 'end'>): number {
+  return 1 / (cut.end - cut.start)
+}
+
+/** How the two pictures of a transition OVS draws itself are put together at `p` of 0..1. Only + - * / and
+ *  square roots, so both languages get the same doubles. A page's path has drawn its two pictures itself (`cutPage`).
+ *  `frame`: how far it comes within one frame, for its motion blur; without it there is none. */
+export function cutLook(kind: string, settings: CutSettings | undefined, p: number, frame = 0): CutLook {
+  // The movement goes on while the shutter is open: from `p - open` to `p + open`.
+  const open = isCutKind(kind) ? (numberOf(kind, settings, 'motionBlur') / 200) * frame : 0
   switch (kind) {
     case 'dip': {
       const amount = p < 0.5 ? 2 * p : 2 - 2 * p
       return { how: 'mix', mix: p < 0.5 ? 0 : 1, from: 1, to: 1, wash: { color: textOf(kind, settings, 'color'), amount } }
     }
-    case 'push':
-      return { how: 'strip', direction: textOf(kind, settings, 'direction'), shift: p * p * (3 - 2 * p), blur: 0 }
+    case 'push': {
+      const at = (q: number): number => q * q * (3 - 2 * q)
+      return { how: 'strip', direction: textOf(kind, settings, 'direction'), shift: at(p), blur: open > 0 ? wayBlur(at, p, open, 0) : 0 }
+    }
     case 'wipe': {
       const soft = numberOf(kind, settings, 'softness') / 100
-      return { how: 'wipe', direction: textOf(kind, settings, 'direction'), edge: p * (1 + soft), soft }
+      // The mean of an edge on its way is a soft one; with a soft edge of its own the two spreads add up.
+      const way = 2 * open * (1 + soft)
+      const wide = open > 0 ? Math.sqrt(soft * soft + way * way) : soft
+      return { how: 'wipe', direction: textOf(kind, settings, 'direction'), edge: p * (1 + soft) + (wide - soft) / 2, soft: wide }
     }
     case 'zoom': {
       const k = numberOf(kind, settings, 'amount') / 100
       const m = unit((p - 0.3) / 0.4)
-      return { how: 'mix', mix: m * m * (3 - 2 * m), from: 1 + k * p * p, to: 1 + k * (1 - p) * (1 - p) }
+      const mix = m * m * (3 - 2 * m)
+      const at = (q: number): number => 1 + k * q * q
+      if (open <= 0) return { how: 'mix', mix, from: at(p), to: at(1 - p) }
+      // Each from its smaller scale: a picture drawn at that covers whatever the larger ones show.
+      const [from, to] = [at(p - open), at(1 - p - open)]
+      return { how: 'mix', mix, from, to, trail: { from: at(p + open) / from, to: at(1 - p + open) / to } }
     }
     case 'whip': {
       const shift = easeAt('inOut', p)
-      return { how: 'strip', direction: textOf(kind, settings, 'direction'), shift, blur: (numberOf(kind, settings, 'blur') / 100) * WHIP_BLUR * 4 * shift * (1 - shift) }
+      const own = (numberOf(kind, settings, 'blur') / 100) * WHIP_BLUR * 4 * shift * (1 - shift)
+      return { how: 'strip', direction: textOf(kind, settings, 'direction'), shift, blur: open > 0 ? wayBlur((q) => easeAt('inOut', q), p, open, own) : own }
     }
     case 'dissolve':
       return { how: 'mix', mix: p, from: 1, to: 1 }
@@ -400,6 +440,6 @@ export function cutPageProps(cut: LayerCut, frame: number): { progress: number; 
 /** How much larger a side's picture is drawn at `frame` (a zoom). */
 export function cutScale(cut: LayerCut, frame: number): number {
   if (cut.kind !== 'zoom') return 1
-  const look = cutLook(cut.kind, cut.settings, cutProgress(cut, frame))
+  const look = cutLook(cut.kind, cut.settings, cutProgress(cut, frame), cutStep(cut))
   return look.how === 'mix' ? look[cut.side] : 1
 }
