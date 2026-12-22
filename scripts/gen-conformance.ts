@@ -1352,12 +1352,12 @@ function trackFields() {
 // history: tracks and markers changed, moved and removed with other edits in between
 function trackHistory() {
   const G = 'tracks'
-  const none = { check: (e: Record<string, Json>) => assertEq(e.conflicts, []) }
   const conflict = (...ids: string[]) => ({ check: (e: Record<string, Json>) => assertEq(e.conflicts, ids) })
   const st = (track: string, patch: Record<string, unknown>): Op => ({ op: 'setTrack', sequence: SEQ, track, patch }) as Op
   const rmTrack = (track: string): Op => ({ op: 'removeTrack', sequence: SEQ, track })
   const move = (track: string, index: number): Op => ({ op: 'moveTrack', sequence: SEQ, track, index })
   const add = (id: string): Op => ({ op: 'addTrack', sequence: SEQ, kind: 'video', name: id, id })
+  const none = { check: (e: Record<string, Json>) => assertEq(e.conflicts, []) }
   {
     const w = new World()
     w.apply([add('x'), add('y')], human, 'two tracks', null)
