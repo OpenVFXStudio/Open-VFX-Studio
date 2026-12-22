@@ -1,13 +1,15 @@
 //! The output's one colour space: BT.709, limited range, tagged. Every chunk of a render and every frame preview is
 //! composited in it, whatever it shows (scenes alone used to come out in BT.601 without a tag, so colours shifted where
 //! chunks met; ARCHITECTURE.md, "The output's colour space", in Open-VFX-Studio-dev).
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
+use ovs_media::Colours;
 use ovs_project::AssetKind;
 
 use super::resolve::{Layer, LayerSource};
+use crate::RenderError;
 
 /// Marks a picture that is BT.709 already as such (all four tags; no pixel changes).
 pub const TAG: &str = ovs_media::TAG_709;
@@ -38,49 +40,79 @@ pub const READ_AS_709: &str = ovs_media::READ_AS_709;
 /// Goes before every `format` that may turn YUV into RGB: a layer's picture, the picture so far, a still.
 pub const READ: &str = ovs_media::READ;
 
-/// The clips' own files among `layers` whose picture is HD YUV without a colour tag
-/// ([`ovs_media::Probe::untagged_hd`]). A file is probed once while it does not change; one that cannot be probed
-/// counts as tagged (whatever reads it next says what is wrong with it).
-pub async fn untagged_hd<'a>(layers: impl IntoIterator<Item = &'a Layer>) -> HashSet<String> {
-    let files: HashSet<&str> = layers
+/// How a clip's picture is read, where that is not simply [`READ`]: the filters before `format=rgba`
+/// ([`Colours::read`]) by the file it is read from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reading {
+    pub own_file: String,
+    pub proxy: String,
+    /// Its reversed intermediate ([`crate::speed_media::reversed_file`]).
+    pub reversed: String,
+}
+
+/// How the clips among `layers` are read, by their own file: those that are not in it, with [`READ`]. One that cannot be
+/// probed is not (whatever reads it next says what is wrong with it).
+pub async fn readings<'a>(
+    layers: impl IntoIterator<Item = &'a Layer>,
+) -> Result<HashMap<String, Reading>, RenderError> {
+    let files: HashMap<&str, Option<&str>> = layers
         .into_iter()
         .filter_map(|l| match &l.source {
             LayerSource::File {
                 file,
+                proxy,
                 asset_kind: AssetKind::Video,
                 ..
-            } => Some(file.as_str()),
+            } => Some((file.as_str(), proxy.as_deref().filter(|p| !p.is_empty()))),
             _ => None,
         })
         .collect();
-    let asked = futures::future::join_all(
-        files
-            .into_iter()
-            .map(|f| async move { is_untagged_hd(f).await.then(|| f.to_string()) }),
-    )
+    let asked = futures::future::join_all(files.into_iter().map(|(file, proxy)| async move {
+        let own = colours(Path::new(file)).await;
+        // The proxy of an HDR clip is BT.709, except one made before OVS converted them: that one says that it is HDR.
+        let of_proxy = match (own, proxy) {
+            (Colours::Hdr(_), Some(p)) => colours(Path::new(p)).await,
+            _ => own,
+        };
+        (file, own, of_proxy)
+    }))
     .await;
-    asked.into_iter().flatten().collect()
+    let mut out = HashMap::new();
+    for (file, own, of_proxy) in asked {
+        if own != Colours::Said {
+            let reading = Reading {
+                own_file: own.read(None)?,
+                proxy: of_proxy.read(None)?,
+                // Made with the conversion.
+                reversed: READ_AS_709.into(),
+            };
+            out.insert(file.to_string(), reading);
+        }
+    }
+    Ok(out)
 }
 
-async fn is_untagged_hd(file: &str) -> bool {
+/// The colours of the video `file`. It is probed once while it does not change.
+pub async fn colours(file: &Path) -> Colours {
     /// By file, size and time.
-    static KNOWN: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+    static KNOWN: Mutex<Option<HashMap<String, Colours>>> = Mutex::new(None);
     // Few at once: a long project names hundreds of files.
     static PLACES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
     let known = || KNOWN.lock().unwrap_or_else(|p| p.into_inner());
-    let Some(stamp) = crate::scene::file_stamp(Path::new(file)) else {
-        return false;
+    let Some(stamp) = crate::scene::file_stamp(file) else {
+        return Colours::Said;
     };
-    let key = format!("{file}|{stamp}");
-    if let Some(yes) = known().as_ref().and_then(|m| m.get(&key).copied()) {
-        return yes;
+    let key = format!("{}|{stamp}", file.display());
+    if let Some(c) = known().as_ref().and_then(|m| m.get(&key).copied()) {
+        return c;
     }
     let _place = PLACES.acquire().await;
-    let Ok(p) = ovs_media::probe(Path::new(file)).await else {
-        return false;
+    let Ok(p) = ovs_media::probe(file).await else {
+        return Colours::Said;
     };
     known()
         .get_or_insert_with(HashMap::new)
-        .insert(key, p.untagged_hd);
-    p.untagged_hd
+        .insert(key, p.colours());
+    p.colours()
 }

@@ -116,17 +116,22 @@ pub(crate) fn proxy_args(
     args.push(os(match decode {
         Decode::Cpu => format!(
             "fps={fps},{}",
-            to_709(Some(&format!("-2:{height}")), Some(info), "yuv420p")
+            to_709(Some(&format!("-2:{height}")), info, "yuv420p")?
         ),
         // fps first: a 60 fps source for a 30 fps project scales only the frames it keeps (scaling first was
         // four times slower on a 4K 60 fps recording). nv12 is 8-bit 4:2:0, what NVENC takes for yuv420p H.264.
         Decode::Cuda if info.holds_709 => {
             format!("fps={fps},scale_cuda=-2:{height}:format=nv12")
         }
+        // HDR keeps its ten bits on the way to memory.
+        Decode::Cuda if info.hdr.is_some() => format!(
+            "fps={fps},scale_cuda=-2:{height}:format=p010le,hwdownload,format=p010le,{}",
+            to_709(None, info, "yuv420p")?
+        ),
         // The card's scaler does not change the matrix: the small frames come to memory for that.
         Decode::Cuda => format!(
             "fps={fps},scale_cuda=-2:{height}:format=nv12,hwdownload,format=nv12,{}",
-            to_709(None, Some(info), "yuv420p")
+            to_709(None, info, "yuv420p")?
         ),
     }));
     args.extend(proxy_encoder_args(encoder)?.into_iter().map(os));
@@ -175,7 +180,7 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
     args.push(os(format!(
         "fps={},{}",
         js_num(opts.fps),
-        to_709(Some(&format!("-2:{height}")), Some(&info), "yuva420p")
+        to_709(Some(&format!("-2:{height}")), &info, "yuva420p")?
     )));
     args.extend(
         [
@@ -292,6 +297,37 @@ mod tests {
             assert_eq!(gpu.contains(&down), !holds, "{gpu}");
             for a in [cpu, gpu] {
                 assert!(a.contains("-bsf:v h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"), "{a}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_card_hands_over_an_hdr_picture_in_ten_bits_before_it_is_converted() {
+        for (says, table) in [("arib-std-b67", "hlg"), ("smpte2084", "pq")] {
+            let from = video(&format!(
+                r#","pix_fmt":"yuv420p10le","color_space":"bt2020nc","color_primaries":"bt2020","color_transfer":"{says}""#
+            ));
+            let vf = |decode| {
+                let a = proxy_args(Path::new("in.mov"), "h264_nvenc", 30.0, 540, &from, decode);
+                joined(&a.unwrap())
+            };
+            let to_709 = format!(
+                ":interp=tetrahedral,setparams=color_primaries=bt709:color_trc=bt709,{} ",
+                crate::picture_to_709("yuv420p")
+            );
+            for (decode, first) in [
+                (
+                    Decode::Cuda,
+                    "-vf fps=30,scale_cuda=-2:540:format=p010le,hwdownload,format=p010le,scale=in_color_matrix=bt2020:",
+                ),
+                (
+                    Decode::Cpu,
+                    "-vf fps=30,scale=-2:540:in_color_matrix=bt2020:",
+                ),
+            ] {
+                let a = vf(decode);
+                assert!(a.contains(first) && a.contains(&to_709), "{a}");
+                assert!(a.contains(&format!("/ovs-hdr/{table}-")), "{a}");
             }
         }
     }

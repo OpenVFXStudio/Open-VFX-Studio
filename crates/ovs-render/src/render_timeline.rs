@@ -1209,7 +1209,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let lut_files = crate::compose::grade::lut_files(luts, &project_dir).await?;
     // Collected first: a closure held by a future that is waited on makes the caller's future not `Send`-provable.
     let clips: Vec<_> = plan.chunks.iter().flat_map(|c| &c.video).collect();
-    let untagged_hd = crate::compose::matrix::untagged_hd(clips).await;
+    let readings = crate::compose::matrix::readings(clips).await?;
     // Speed media to make, and which of it the cache already holds (no work).
     let speed = speed_jobs(&plan.chunks, &state)?;
     // The speed media this render reads, held in use from before it is first looked up until the render ends (dropped
@@ -1521,7 +1521,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 speed_files: speed_files.clone(),
                 speed_sounds: speed_sounds.clone(),
                 effect_files: effect_files.clone(),
-                untagged_hd: untagged_hd.clone(),
+                readings: readings.clone(),
                 ducking: ducking.clone(),
                 lut_files: lut_files.clone(),
                 caption_files: caption_files.clone(),

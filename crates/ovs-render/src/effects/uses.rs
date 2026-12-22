@@ -251,7 +251,7 @@ pub(crate) async fn span_req(
         use_proxies,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_str),
-        untagged_hd: crate::compose::matrix::untagged_hd([&u.layer]).await,
+        readings: crate::compose::matrix::readings([&u.layer]).await?,
         pages,
         cancel: cancel.clone(),
         progress: None,

@@ -96,11 +96,7 @@ pub async fn reverse_range(
         .map(i64::from)
         .unwrap_or_else(|| opts.fps.round() as i64)
         .max(1);
-    let info = if opts.to_play {
-        Some(probe(src).await?)
-    } else {
-        None
-    };
+    let info = probe(src).await?;
     let parent = dest.parent().unwrap_or(Path::new("."));
     tokio::fs::create_dir_all(parent).await?;
     // Removed however this ends (done, failed, cancelled or dropped).
@@ -119,14 +115,7 @@ pub async fn reverse_range(
         let start = (end - piece).max(from_frame);
         let n = end - start;
         let name = format!("piece-{j:05}.{ext}");
-        let args = piece_args(
-            src,
-            &encoder,
-            &opts,
-            info.as_ref(),
-            (start, n),
-            &work.join(&name),
-        );
+        let args = piece_args(src, &encoder, &opts, &info, (start, n), &work.join(&name))?;
         run(
             &ffmpeg,
             &args,
@@ -188,10 +177,10 @@ fn piece_args(
     src: &Path,
     encoder: &str,
     opts: &ReverseOpts,
-    info: Option<&Probe>,
+    info: &Probe,
     (start, n): (i64, i64),
     out: &Path,
-) -> Vec<OsString> {
+) -> Result<Vec<OsString>> {
     let fps = opts.fps;
     let mut args: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"].map(os).into();
     if opts.alpha {
@@ -218,8 +207,12 @@ fn piece_args(
     ]);
     let mut vf = grid.filters;
     let size = opts.height.map(|h| format!("-2:{h}"));
-    if opts.to_play {
-        vf.push(to_709(size.as_deref(), info, "yuv420p"));
+    if opts.to_play || (info.hdr.is_some() && !opts.alpha) {
+        // HDR becomes BT.709 here, before eight bits are all there is.
+        vf.push(to_709(size.as_deref(), info, "yuv420p")?);
+    } else if info.hdr.is_some() {
+        vf.push(info.colours().read(size.as_deref())?);
+        vf.push("format=gbrap".into());
     } else {
         vf.extend(size.map(|s| format!("scale={s}")));
         vf.push(format!(
@@ -237,7 +230,7 @@ fn piece_args(
         args.extend(stream_tags(encoder).into_iter().map(os));
     }
     args.push(out.as_os_str().to_owned());
-    args
+    Ok(args)
 }
 
 #[cfg(test)]
@@ -256,14 +249,19 @@ mod tests {
         let mut o = ReverseOpts::new(30.0);
         o.height = Some(540);
         o.quality_args = vec!["-cq".into(), "16".into()];
+        let plain = crate::probe::parse_probe(
+            r#"{"streams":[{"codec_type":"video","width":640,"height":360}],"format":{}}"#,
+        )
+        .unwrap();
         let a = piece_args(
             Path::new("원본 클립.mp4"),
             "h264_nvenc",
             &o,
-            None,
+            &plain,
             (34, 7),
             Path::new("p.mp4"),
-        );
+        )
+        .unwrap();
         let s: Vec<String> = a.iter().map(|x| x.to_string_lossy().into_owned()).collect();
         let s = s.join(" ");
         assert!(

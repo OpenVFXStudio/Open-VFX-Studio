@@ -81,10 +81,9 @@ pub struct GraphOptions {
     /// the text of every other layer as it was.
     #[serde(default)]
     pub effect_files: HashMap<String, EffectFile>,
-    /// Clips' own files whose picture is HD without a colour tag ([`matrix::untagged_hd`]): read as BT.709, straight or
-    /// through a proxy or reversed intermediate.
+    /// How clips' own files are read whose colours need more than [`matrix::READ`] ([`matrix::readings`]).
     #[serde(default)]
-    pub untagged_hd: std::collections::HashSet<String>,
+    pub readings: HashMap<String, matrix::Reading>,
     /// What the ducked tracks do (`crate::duck`): every sound layer that passes one follows its points.
     #[serde(default)]
     pub ducking: crate::duck::Ducking,
@@ -176,24 +175,7 @@ pub enum GraphError {
     MissingCaptionFile { item: String },
 }
 
-/// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
-pub fn escape_filter_text(s: &str) -> String {
-    let mut l1 = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '\\' | '\'' | ':') {
-            l1.push('\\');
-        }
-        l1.push(c);
-    }
-    let mut l2 = String::with_capacity(l1.len());
-    for c in l1.chars() {
-        if matches!(c, '\\' | '\'' | '[' | ']' | ',' | ';') {
-            l2.push('\\');
-        }
-        l2.push(c);
-    }
-    l2
-}
+pub use ovs_media::escape_filter_text;
 
 /// A file read through a clip's time map: file frames `first..first + span` (and two more, as any clip reads), file
 /// frame `first + k` going to output frame `pts[k]` ([`frame_pts`]).
@@ -600,11 +582,16 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
-    let plain = matches!(&l.source, LayerSource::File { file, .. } if o.untagged_hd.contains(file));
-    let read = if plain {
-        matrix::READ_AS_709
-    } else {
-        matrix::READ
+    let read = match &l.source {
+        LayerSource::File {
+            file: own, proxy, ..
+        } => match o.readings.get(own) {
+            None => matrix::READ,
+            Some(r) if files.is_some() => &r.reversed,
+            Some(r) if o.use_proxies && proxy.as_ref().is_some_and(|p| !p.is_empty()) => &r.proxy,
+            Some(r) => &r.own_file,
+        },
+        _ => matrix::READ,
     };
     chain.extend([read.into(), "format=rgba".into()]);
     let mut filters: Vec<String> = vec![];

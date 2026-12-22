@@ -216,7 +216,7 @@ fn source_of(dir: &Path, asset_path: &str) -> PathBuf {
 /// Project-relative path of the reversed proxy of `src`'s frames `[from, to)` at `height`.
 fn proxy_rel(asset: &str, src: &Path, (from, to): (i64, i64), fps: f64, height: u32) -> String {
     let key = key_of(&[
-        "speed-reversed-proxy-3",
+        "speed-reversed-proxy-4",
         asset,
         &stamp(src),
         &format!("{from}-{to}"),

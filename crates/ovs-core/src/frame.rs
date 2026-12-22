@@ -154,7 +154,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files,
-            untagged_hd: ovs_render::compose::matrix::untagged_hd(&layers).await,
+            readings: ovs_render::compose::matrix::readings(&layers).await?,
             ducking: Default::default(),
             lut_files,
             caption_files,
