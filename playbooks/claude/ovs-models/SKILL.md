@@ -43,7 +43,7 @@ downloads. Music, voice and other kinds that are not image or video go through `
      fully on the GPU with little loss. When the full model (or the version the user asked for) needs more GPU memory
      than this PC has, say plainly that it will be very slow, minutes per result instead of seconds, because parts
      wait in system RAM, and that with another model loaded it can run the PC out of memory.
-     Then take the quantized version that fits (`best`: every part on the GPU with room left to compute), by default; when fp8 and a GGUF both fit, take fp8: the GPU multiplies it, a GGUF is unpacked on every step. Take a bigger one only
+     Then take the quantized version that fits (`best`: every part on the GPU with room left to compute), by default; when fp8 and a GGUF both fit, take fp8. Both save memory and neither is faster than the full model where that fits: OVS turns their weights into bf16 on every step. Take a bigger one only
      when the user asks for it after hearing that. For example: "This model is 39 GB and your GPU has 32 GB, so it would run
      very slowly. I'm using the quantized Q4 version (22 GB), which fits." Today's case: Qwen-Image-Edit 2511 as Q8 with a bf16 text encoder
      was 39.5 GB on a 32 GB card, took minutes per picture and crashed OVS; the Q4_K_M version fit.
@@ -138,7 +138,9 @@ downloads. Music, voice and other kinds that are not image or video go through `
     fastlinear`; `fastlinear.fp8_layers(file)` gives each Linear for this GPU (fp8, or int8 on RTX 30) and keeps
     the layers the file marks `full_precision_matrix_mult` in fp8 multiplied in bf16 (`load_fp8` and `layer` for
     finer control); for a bf16 model, `fastlinear.quantize(model, "auto")`. A diffusers-format `fp8` variant the
-    engine loads itself gets this already. GGUF was made for chat models, which are limited by reading weights; a
+    engine loads itself does not get these layers: it is kept in fp8 and turned into bf16 on every step, which saves
+    memory but is not faster. For speed, load the fp8 file through `fastlinear` in your `load_part`, or quantize the
+    loaded model with it. GGUF was made for chat models, which are limited by reading weights; a
     video denoiser is limited by arithmetic, and a GGUF multiplies in bf16 (unpacked on every step), so a smaller GGUF
     is slower than fp8: on an RTX 5090 at H3's size one FFN layer took 47 ms as Q6_K GGUF, 28 ms in fp8. Offer GGUF variants for cards where fp8 does not fit, and say so.
   - Settings. Read the model's official ComfyUI workflow when there is one (its `blueprints/` folder and
