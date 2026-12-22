@@ -28,6 +28,7 @@ import { ModelApprovals } from './ModelApprovals'
 import { RecoveryNotice } from './RecoveryNotice'
 import { RecordingAsk } from './RecordingAsk'
 import { elapsedAt, formatElapsed } from '../recording'
+import { TransitionsPanel } from './TransitionsPanel'
 import { UpdateNotice } from './UpdateNotice'
 import { UsageMeters } from './UsageMeters'
 import { VfxPanel } from './VfxPanel'
@@ -152,7 +153,7 @@ function SidePanel() {
         ))}
       </div>
       <div key={tab} role="tabpanel" data-testid={`tab-panel-${tab}`} className="tab-body scroll-area">
-        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <VfxPanel /> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
+        {tab === 'media' ? <MediaPanel /> : tab === 'generate' ? <GeneratePanel /> : tab === 'vfx' ? <><TransitionsPanel /><VfxPanel /></> : tab === 'edits' ? <EditsPanel /> : tab === 'history' ? <HistoryPanel /> : <JobsPanel />}
       </div>
     </aside>
   )

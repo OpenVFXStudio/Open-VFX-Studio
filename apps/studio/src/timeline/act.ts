@@ -4,6 +4,7 @@ import { closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, m
 import { agentBusy, useStudio, type HistoryEntry, type StudioState, type ToastAbout } from '../store'
 import { t } from '../i18n'
 import { allIds, clipOnto, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
+import { removeCut } from './cuts'
 import { EDIT_NAMES, type EditName } from './editNames'
 import { nextStep } from './interactions'
 import { trackCalled } from './rows'
@@ -69,6 +70,8 @@ export function cutAt(at: number, id: string | null): void {
 
 export function remove(close = false): void {
   const n = now()
+  // With transitions chosen it is they that go.
+  if (n?.s.cuts.length) return removeCut()
   if (!n || !n.ids.length) return
   const closes = close || n.s.closeGaps
   const plan = closes ? rippleDelete(n.seq, n.ids) : deletePlan(n.seq, n.ids)
@@ -110,7 +113,7 @@ export function duplicate(): void {
 export function back(): void {
   const s = useStudio.getState()
   if (s.tool !== 'select') s.setTool('select')
-  else if (s.selection.length) s.setSelection([])
+  else if (s.selection.length || s.cuts.length) s.setSelection([])
 }
 export function selectAll(): void {
   const s = useStudio.getState()

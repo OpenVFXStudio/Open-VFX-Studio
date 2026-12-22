@@ -2,6 +2,8 @@
 // the same shape (`Messages`); the type check and test/i18n.test.tsx fail when one is missing a string.
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
+import { cutsEn } from './cuts'
+
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
 
@@ -95,6 +97,7 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
     unlink: 'Unlink',
@@ -1433,6 +1436,9 @@ export const en = {
       insert_gap: 'Make room on the timeline',
       duplicate_items: 'Duplicate clips',
       detach_audio: 'Detach sound',
+      set_transition: 'Put a transition on a cut',
+      remove_transition: 'Remove a transition',
+      set_fade: 'Fade in or out',
       set_volume: 'Change volume',
       level_audio: 'Even out the sound',
       set_transform: 'Change position or size',
@@ -1729,6 +1735,7 @@ export const en = {
     failed: (why: string) => `The comment was not added. ${why}`,
   },
 
+  cuts: cutsEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',

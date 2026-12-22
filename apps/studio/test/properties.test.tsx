@@ -317,7 +317,7 @@ describe('Properties section', () => {
   it('Effects come right after Position and size; Crop, Flip and Blend start folded', () => {
     render(<PropertiesPanel />)
     const order = [...document.querySelectorAll('.props-panel > section')].map((s) => s.getAttribute('aria-label'))
-    expect(order).toEqual(['Position and size', 'Effects', 'Speed', 'Colour', 'Crop', 'Flip', 'Blend', 'Sound'])
+    expect(order).toEqual(['Position and size', 'Effects', 'Fades', 'Speed', 'Colour', 'Crop', 'Flip', 'Blend', 'Sound'])
     const head = (name: string) => within(screen.getByRole('region', { name })).getByRole('button', { name })
     for (const name of ['Crop', 'Flip', 'Blend']) expect(head(name).getAttribute('aria-expanded')).toBe('false')
     for (const name of ['Position and size', 'Speed', 'Colour', 'Sound']) expect(head(name).getAttribute('aria-expanded')).toBe('true')

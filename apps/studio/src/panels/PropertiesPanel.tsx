@@ -8,6 +8,7 @@ import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { CutInspector, cutChosen, FadeRows } from './CutInspector'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
@@ -69,6 +70,8 @@ export function PropertiesPanel() {
   const selected = useStudio((s) => s.selection[0] ?? null)
   const playhead = useStudio((s) => s.playhead)
   const held = useStudio(agentBusy)
+  const cut = useStudio(cutChosen)
+  if (cut) return <div className="props-panel"><CutInspector /></div>
   const found = seq?.tracks.flatMap((t) => t.items).find((i) => i.id === selected)
   if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene')) return <EmptyState icon="sliders" text={m.properties.empty} />
   const item: Item = found
@@ -172,6 +175,9 @@ export function PropertiesPanel() {
           <EffectsList sequence={seq.id} item={item} fps={project.fps} keyFrame={keyFrame} range={range} onClip={onItem} held={held} onJump={jump} playhead={playhead} keyFrameNow={keyFrameNow} />
         </section>
       )}
+      <Section title={m.cuts.fades} {...fold('fades')}>
+        <FadeRows />
+      </Section>
       {speed && item.type === 'clip' && (
         <Section title={m.properties.speedSection} {...fold('speed')}>
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />

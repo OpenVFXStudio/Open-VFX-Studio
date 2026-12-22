@@ -307,6 +307,8 @@ export interface StudioState {
   currentSequence: string | null
   playhead: number
   selection: string[]
+  /** The chosen transitions, by the item before each cut (timeline/cuts.ts). Choosing them lets the clips go, and back. */
+  cuts: string[]
   /** The timeline's tool and switches (timeline/tools.ts), and what was cut or copied on it: this window's own. */
   tool: Tool
   snapping: boolean
@@ -424,6 +426,7 @@ export interface StudioState {
   whenIdle(): Promise<void>
   setPlayhead(frame: number): void
   setSelection(ids: string[]): void
+  setCuts(ids: string[]): void
   setTool(tool: Tool): void
   /** Turns one of the timeline's switches over, and keeps it. */
   toggleEdit(what: EditSwitch): void
@@ -729,6 +732,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       currentSequence: null,
       playhead: 0,
       selection: [],
+      cuts: [],
       tool: 'select',
       snapping: keptSwitch('snapping'),
       linking: keptSwitch('linking'),
@@ -1008,7 +1012,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       // The control editor shows one still picture: while it is open nothing moves the playhead (the timeline, the
       // transport, an edit request's row); the refusal is said next to the transport.
       setPlayhead: (playhead) => (get().controlEdit ? set({ playLockHint: Date.now() }) : set({ playhead: Math.max(0, Math.round(playhead)) })),
-      setSelection: (selection) => set({ selection }),
+      setSelection: (selection) => set({ selection, cuts: [] }),
+      setCuts: (cuts) => set({ cuts, selection: [] }),
       setTool: (tool) => set({ tool }),
       toggleEdit: (what) => {
         const on = !get()[what]
