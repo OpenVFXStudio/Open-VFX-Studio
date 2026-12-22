@@ -6,6 +6,11 @@
 .noise-tool + .noise-tool {
   margin-top: var(--sp-2);
 }
+/* A tool's whole name shows, on two lines where one is too short. */
+.noise-tool .prop-label {
+  white-space: normal;
+  line-height: 1.25;
+}
 .noise-tool > .snd-note {
   margin-top: 0;
 }
