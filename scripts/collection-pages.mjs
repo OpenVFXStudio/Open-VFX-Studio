@@ -59,7 +59,7 @@ small connection between OVS and a model. The model itself comes from the people
 `,
     legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS asks before it installs · CPU: works without the card, slower · – does not run',
     cols: ['For', 'Model', 'Licence'],
-    shipped: 'Comes with OVS.',
+    shipped: 'OVS has the connection; the model is downloaded.',
     withdrawn: 'Taken back',
     foot: `## How this list is kept
 
@@ -87,7 +87,7 @@ keeps the licence of its makers, named above.
 `,
     legend: '✓ 실제 PC에서 써 봤어요(어떤 PC인지는 모델 페이지에) · ○ 맞게 만들었지만 아직 써 보지 않았어요(설치하기 전에 OVS가 물어봐요) · CPU: 그래픽카드 없이 돌아가요(느려요) · – 안 돌아가요',
     cols: ['하는 일', '모델', '라이선스'],
-    shipped: 'OVS에 들어 있어요.',
+    shipped: '연결부만 OVS에 있고, 모델은 설치할 때 받아요.',
     withdrawn: '내린 모델',
     foot: `## 이 목록은 이렇게 관리해요
 
@@ -153,7 +153,7 @@ function page(r) {
     '',
     '## Use it',
     '',
-    `${r.shipped ? 'It comes with Open VFX Studio: open the model library and press **Install**.' : 'In Open VFX Studio, open the model library, pick it and press **Install**.'} Or give your agent this sentence:`,
+    `${r.shipped ? 'OVS has the connection already; the model is downloaded when you install it. In Open VFX Studio, open the model library and press **Install**.' : 'In Open VFX Studio, open the model library, pick it and press **Install**.'} Or give your agent this sentence:`,
     '',
     `> In Open VFX Studio, install the model ${esc(r.name)} (\`${id}\`) from the model library, then ${use(r).ask}.`,
     '',

@@ -111,6 +111,16 @@ describe('the pages', () => {
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
   })
 
+  it('says of a model of the program that only its connection is there', () => {
+    const { root, dir } = collection(recipe({ shipped: true }))
+    writePages(root)
+    const [en, ko, page] = [path.join(root, 'README.md'), path.join(root, 'README.ko.md'), path.join(dir, 'README.md')].map((f) => readFileSync(f, 'utf8'))
+    expect(en).toContain('Takes noise out. OVS has the connection; the model is downloaded.</sub>')
+    expect(ko).toContain('잡음을 지워요. 연결부만 OVS에 있고, 모델은 설치할 때 받아요.</sub>')
+    expect(page).toContain('OVS has the connection already; the model is downloaded when you install it.')
+    for (const text of [en, ko, page]) expect(text).not.toMatch(/[Cc]omes with O|OVS에 들어 있어요/)
+  })
+
   it('lists the cards in the same order, however the entry has them', () => {
     const { root, dir } = collection()
     const file = path.join(dir, 'recipe.json')
