@@ -1648,6 +1648,8 @@ impl Ctx<'_> {
                 "color",
                 "effects",
                 "mask",
+                "chroma",
+                "shapes",
                 "asset",
                 "in",
                 "out",
@@ -1668,6 +1670,7 @@ impl Ctx<'_> {
                 "transform",
                 "props",
                 "in",
+                "shapes",
                 "transition",
                 "fadeIn",
                 "fadeOut",
@@ -1675,7 +1678,7 @@ impl Ctx<'_> {
             Item::Caption(_) => &["text", "style", "look"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
-            Item::Adjustment(_) => &["color", "effects"],
+            Item::Adjustment(_) => &["color", "effects", "shapes"],
         };
         // A new source comes with its range (the old in/out mean nothing in another file).
         let source_keys = ["asset", "in", "out"]
@@ -1751,8 +1754,12 @@ impl Ctx<'_> {
                 }
             } else if k == "beats" && (v.is_null() || v == &Value::Bool(false)) {
                 next.remove("beats");
+            } else if k == "shapes" && v.as_array().is_some_and(Vec::is_empty) {
+                next.remove(k);
             } else if v.is_null()
                 && (k == "mask"
+                    || k == "chroma"
+                    || k == "shapes"
                     || k == "look"
                     || k == "linkedTo"
                     || k == "link"

@@ -17,6 +17,9 @@ import { CaptionLayer } from '../words/CaptionLayer'
 import { useDraft, withDraft } from '../words/draft'
 import { TextOnPicture } from '../words/TextOnPicture'
 import { BlurEditor } from './BlurEditor'
+import { fitted, useShapeMask } from './shapes'
+import { CutTools } from '../cut/CutTools'
+import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
 import { channelGain } from '@ovs/project/levels'
 import { useFollowDucking } from '../sound/ducking'
@@ -335,8 +338,10 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.
   const k = stageW / W
   const { box, inner } = boxStyle(layer, W, H)
+  const shapes = useShapeMask(layer, { w: W, h: H })
   return (
-    <div style={{ ...box, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
+    <div style={{ ...box, ...shapes.style, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
+      {shapes.svg}
       <div style={inner}>
         <iframe
           ref={ref}
@@ -377,12 +382,17 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   const { at, play, clock, stepped } = mediaTiming(layer, reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
-  const { box, inner } = boxStyle(layer, W, H, media)
+  const { box: place, inner } = boxStyle(layer, W, H, media)
+  const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
+  const box = { ...place, ...shapes.style }
+  // While its key's colour is picked the clip shows as it is.
+  const uncut = useCut((s) => s.tool?.kind === 'pick' && s.tool.item === layer.itemId)
   return (
-    <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined}>
+    <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined} data-item={parked ? undefined : layer.itemId}>
+      {shapes.svg}
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
-      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
         <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
@@ -459,12 +469,16 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
   }, [onElement, layer.itemId, path])
   // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
   const [media, setMedia] = useState<Picture | null>(null)
-  const { box, inner } = boxStyle(layer, W, H, media)
+  const { box: place, inner } = boxStyle(layer, W, H, media)
+  const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
+  const box = { ...place, ...shapes.style }
+  const uncut = useCut((s) => s.tool?.kind === 'pick' && s.tool.item === layer.itemId)
   const url = path ? mediaUrl(path, mt) : assetUrl(layer.assetId, layer.variant, mt)
   return (
-    <div ref={wrap} style={effect?.shown ? { ...box, ...UNSEEN } : box}>
+    <div ref={wrap} data-item={layer.itemId} style={effect?.shown ? { ...box, ...UNSEEN } : box}>
+      {shapes.svg}
       {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
-      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
         {path ? (
           <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
@@ -810,7 +824,7 @@ export function Preview() {
                 case 'blur':
                   return <BlurLayer layer={l} W={W} stageW={stageW} />
                 case 'adjustment':
-                  return <AdjustmentLayer layer={l} />
+                  return <AdjustmentLayer layer={l} W={W} H={H} />
               } }
               return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(l)}>{layer()}</Placed>
             })}
@@ -837,6 +851,7 @@ export function Preview() {
           <FoundBox />
           {!editing && <BlurEditor />}
           <TextOnPicture onOpen={() => setRate(0)} />
+          <CutTools />
           <SubjectPicker />
           <ControlEditor />
         </div>

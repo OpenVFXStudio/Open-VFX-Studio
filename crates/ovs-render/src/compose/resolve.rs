@@ -70,9 +70,7 @@ pub enum LayerSource {
         strength: f64,
     },
     /// An adjustment clip's picture: everything beneath it, whole (`true`).
-    Beneath {
-        beneath: bool,
-    },
+    Beneath { beneath: bool },
 }
 
 /// Integral numbers print as integers (`20`, not `20.0`), as in the TS layers.
@@ -143,6 +141,12 @@ pub struct Layer {
     /// The ducked tracks it passes on its way out (sound layers only; absent when none is).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ducks: Vec<DuckRef>,
+    /// A clip's chroma key (video layers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chroma: Option<Chroma>,
+    /// Drawn masks (video and adjustment layers): what of the layer is kept, before its transform.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<Shape>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -535,6 +539,8 @@ impl Walker<'_> {
                     cut: span.as_ref().and_then(|p| p.cut.clone()),
                     hold,
                     ramps: span.as_ref().map(|p| p.ramps.clone()).unwrap_or_default(),
+                    chroma: None,
+                    shapes: vec![],
                 };
                 match item {
                     Item::Clip(c) => {
@@ -603,6 +609,8 @@ impl Walker<'_> {
                             );
                             video.mask = mask;
                             video.color = c.color.clone();
+                            video.chroma = c.chroma.clone();
+                            video.shapes = c.shapes.clone().unwrap_or_default();
                             let on = || c.effects.iter().flatten().filter(|e| e.on());
                             video.effects =
                                 on().filter_map(ClipEffect::as_preset).cloned().collect();
@@ -638,15 +646,14 @@ impl Walker<'_> {
                             in_sec: (sc.r#in + cut) as f64 / self.fps,
                             duration_frames: Some(sc.r#in + sc.duration),
                         };
-                        self.out.push(Raw {
-                            layer: mk(
-                                LayerKind::Video,
-                                source,
-                                sc.transform.clone(),
-                                Keyed::Num(0.0),
-                            ),
-                            key,
-                        });
+                        let mut layer = mk(
+                            LayerKind::Video,
+                            source,
+                            sc.transform.clone(),
+                            Keyed::Num(0.0),
+                        );
+                        layer.shapes = sc.shapes.clone().unwrap_or_default();
+                        self.out.push(Raw { layer, key });
                     }
                     Item::Caption(c) => {
                         let source = LayerSource::Text {
@@ -679,6 +686,7 @@ impl Walker<'_> {
                         layer.color = a.color.clone();
                         layer.effects =
                             (a.effects.iter().flatten().filter(|e| e.on).cloned()).collect();
+                        layer.shapes = a.shapes.clone().unwrap_or_default();
                         self.out.push(Raw { layer, key });
                     }
                     Item::Sequence(n) => {

@@ -214,6 +214,8 @@ fn clip(id: &str, asset: &str, scale: f64) -> ClipItem {
         color: None,
         effects: None,
         mask: None,
+        chroma: None,
+        shapes: None,
         audio: None,
         linked_to: None,
         link: None,

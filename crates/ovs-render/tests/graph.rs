@@ -55,6 +55,8 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         ramps: vec![],
         tone: None,
         ducks: vec![],
+        chroma: None,
+        shapes: vec![],
     }
 }
 
@@ -571,7 +573,7 @@ fn an_adjustment_puts_the_picture_so_far_through_its_colour_and_back() {
     // The picture so far goes on by itself and, changed, over itself in the clip's frames only.
     assert!(f.contains("[v1]split[v2][b1000001];"), "{f}");
     assert!(f.contains("[b1000001]format=rgba,"), "{f}");
-    assert!(f.contains("[v2][l1000001]overlay="), "{f}");
+    assert!(f.contains("[v2][l1000001]overlay@v1000001="), "{f}");
     assert!(f.contains("enable='between(n,15,44)'[v3]"), "{f}");
     assert!(!f.contains("drawbox"), "{f}");
     // What lies above it takes the adjusted picture.
@@ -589,6 +591,57 @@ fn an_adjustment_that_changes_nothing_or_is_in_a_sound_graph_adds_nothing() {
     o.only = Some(Only::Audio);
     let a = adjustment(serde_json::json!({"exposure": 1.0}));
     assert!(!build_graph(&[a], &o).unwrap().filter.contains("split"));
+}
+
+/// A chroma key goes into the clip's own picture, before its colour; drawn masks go in between the look and the
+/// transform, as one picture when nothing moves and one a frame when something does.
+#[test]
+fn a_key_and_drawn_masks_have_their_place_in_the_chain() {
+    let clip = || layer(LayerKind::Video, vsrc("a.mp4", None));
+    let plain = build_graph(&[clip()], &opts()).unwrap();
+    assert!(plain.masks.is_empty());
+    let mut l = clip();
+    l.chroma = Some(
+        serde_json::from_value(
+            serde_json::json!({"color": "#1ec832", "range": 0.5, "edge": 0.25, "spill": 0.5}),
+        )
+        .unwrap(),
+    );
+    l.color = serde_json::from_value(serde_json::json!({"exposure": 1.0})).unwrap();
+    let g = build_graph(&[l.clone()], &opts()).unwrap();
+    let f = &g.filter;
+    let key = f
+        .find("chromakey=color=0x005840:yuv=1:similarity=0.2:blend=0.1")
+        .unwrap_or_else(|| panic!("{f}"));
+    let spill = f
+        .find("despill=type=green:mix=0.5:expand=0:red=0:green=-0.5:blue=0")
+        .unwrap_or_else(|| panic!("{f}"));
+    assert!(
+        key < spill && spill < f.find("@c0").or(f.find("lut")).unwrap_or(usize::MAX),
+        "{f}"
+    );
+
+    l.shapes = serde_json::from_value(
+        serde_json::json!([{"id": "a", "kind": "rect", "x": 0, "y": 0, "w": 100, "h": 50}]),
+    )
+    .unwrap();
+    let g = build_graph(&[l.clone()], &opts()).unwrap();
+    assert_eq!(g.masks.len(), 1);
+    assert_eq!(g.masks[0].frames.len(), 1);
+    assert_eq!(g.inputs.len(), 2);
+    assert_eq!(&g.inputs[1][..2], ["-loop", "1"]);
+    l.shapes = serde_json::from_value(
+        serde_json::json!([{"id": "a", "kind": "rect", "y": 0, "w": 100, "h": 50,
+        "x": {"keys": [{"f": 0, "v": 0}, {"f": 10, "v": 10}]}}]),
+    )
+    .unwrap();
+    let g = build_graph(&[l], &opts()).unwrap();
+    assert!(g.masks[0].frames.len() > 1);
+    assert!(
+        g.inputs[1].iter().any(|a| a == "png_pipe"),
+        "{:?}",
+        g.inputs[1]
+    );
 }
 
 #[test]

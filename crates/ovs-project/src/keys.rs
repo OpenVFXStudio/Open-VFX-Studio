@@ -192,8 +192,11 @@ pub fn item_uses_keys(item: &Item) -> bool {
                 || c.effects
                     .as_ref()
                     .is_some_and(|e| e.iter().any(crate::schema::ClipEffect::on))
+                || c.shapes.iter().flatten().any(crate::Shape::is_keyed)
         }
-        Item::Scene(s) => transform_keyed(&s.transform),
+        Item::Scene(s) => {
+            transform_keyed(&s.transform) || s.shapes.iter().flatten().any(crate::Shape::is_keyed)
+        }
         Item::Adjustment(a) => a.color.is_some() || a.effects.iter().flatten().any(|e| e.on),
         _ => false,
     }

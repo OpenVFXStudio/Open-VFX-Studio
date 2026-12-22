@@ -5,6 +5,7 @@ import { isKeyed, isPageEffect, isReverse, type AdjustmentItem, type ClipItem, t
 import { itemKeyFrame, itemTimelineFrame, speedKeyFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
+import { shapeName, type ShapeNumber } from '../cut/shapes'
 import type { Messages } from '../i18n'
 import { speedOps } from '../panels/SpeedSection'
 
@@ -13,7 +14,7 @@ export type Unit = 'px' | 'percent' | 'degrees' | 'db' | 'none'
 
 /** One value of an item. Numbers are as stored; shown = stored × `factor`. */
 export interface Line {
-  /** `transform.x`, `color.exposure`, `volumeDb`, `speed`, `fx.<effect id>.<setting>`. */
+  /** `transform.x`, `color.exposure`, `volumeDb`, `speed`, `fx.<effect id>.<setting>`, `shape.<id>.<number>`. */
   id: string
   label: string
   keyed: Keyed
@@ -45,6 +46,10 @@ const ANY: How = { unit: 'none', factor: 1, lo: -Infinity, hi: Infinity, step: 0
 const TRANSFORM = { x: PX, y: PX, scale: SIZE, scaleX: SIZE, scaleY: SIZE, rotation: TURN, opacity: SHARE, anchorX: PX, anchorY: PX, cropLeft: SHARE, cropRight: SHARE, cropTop: SHARE, cropBottom: SHARE } as const
 const COLOUR = { exposure: { ...GRADE, lo: -3, hi: 3, step: 0.05 }, contrast: GRADE, saturation: GRADE, temperature: GRADE, vibrance: GRADE } as const
 
+/** A drawn mask's numbers: their words and how they are shown. */
+const LENGTH: How = { ...PX, lo: 0 }
+const SHAPE: Record<ShapeNumber, ['x' | 'y' | 'scaleX' | 'scaleY' | 'rotation' | 'feather', How]> = { x: ['x', PX], y: ['y', PX], w: ['scaleX', LENGTH], h: ['scaleY', LENGTH], rotation: ['rotation', TURN], feather: ['feather', { ...LENGTH, hi: 1000 }] }
+
 /** What an item is made of: which of its values mean anything. */
 export interface Parts {
   picture: boolean
@@ -60,6 +65,8 @@ export function linesOf(item: KeyedItem, parts: Parts, m: Messages, words: Effec
   const out: Line[] = []
   const add = (id: string, label: string, keyed: Keyed, how: How, more: Partial<Line> = {}) => out.push({ id, label, keyed, ...how, scale: how.unit, at, key, ...more })
   if (parts.picture && item.type !== 'adjustment') for (const [k, how] of Object.entries(TRANSFORM) as [keyof typeof TRANSFORM, How][]) add(`transform.${k}`, m.properties[k], item.transform[k] ?? NEUTRAL[k], how)
+  for (const s of parts.picture ? (item.shapes ?? []) : [])
+    for (const [k, [label, how]] of Object.entries(SHAPE) as [ShapeNumber, (typeof SHAPE)[ShapeNumber]][]) add(`shape.${s.id}.${k}`, `${shapeName(item.shapes!, s.id, m)}: ${label === 'feather' ? m.cut.feather : m.properties[label]}`, s[k] ?? 0, how)
   if (item.type === 'scene') return out
   if (parts.picture) for (const [k, how] of Object.entries(COLOUR) as [keyof typeof COLOUR, How][]) add(`color.${k}`, m.properties[k], item.color?.[k] ?? NEUTRAL[k], how)
   if (item.type !== 'clip') return out
@@ -103,13 +110,16 @@ export function changeOps(seq: Sequence, item: KeyedItem, changes: ReadonlyMap<s
   const patch: Record<string, unknown> = {}
   const put = (group: string, name: string, v: Keyed) => (patch[group] = { ...(patch[group] as object | undefined), [name]: v })
   let effects = item.type === 'clip' ? item.effects : undefined
+  let shapes = item.shapes
   for (const [id, v] of changes) {
     const [group, a, ...rest] = id.split('.') as [string, string | undefined, ...string[]]
     if (group === 'transform' || group === 'color') put(group, a!, v)
     else if (group === 'volumeDb') patch.volumeDb = v
+    else if (group === 'shape') shapes = shapes?.map((s) => (s.id === a ? { ...s, [rest[0]!]: v } : s))
     else if (group === 'fx') effects = effects?.map((e) => (e.id === a && isPageEffect(e) ? { ...e, settings: { ...e.settings, [rest.join('.')]: v } } : e))
     else if (group === 'speed' && item.type === 'clip') Object.assign(patch, (speedOps(seq, item, v)[0] as { patch?: object } | undefined)?.patch)
   }
   if (item.type === 'clip' && effects !== item.effects) patch.effects = effects
+  if (shapes !== item.shapes) patch.shapes = shapes
   return Object.keys(patch).length ? [{ op: 'setItem', sequence: seq.id, item: item.id, patch, expect: item.version } as Op] : []
 }

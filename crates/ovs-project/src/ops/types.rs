@@ -5,8 +5,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::cuts::Transition;
 use crate::caption_look::CaptionLook;
+use crate::cuts::Transition;
 use crate::keys::Keyed;
 use crate::schema::{
     Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, Item, LookPin,

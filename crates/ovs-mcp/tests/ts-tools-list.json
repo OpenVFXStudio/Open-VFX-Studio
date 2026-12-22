@@ -1700,7 +1700,7 @@
     },
     {
       "name": "set_keys",
-      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both; smooth, snappy and overshoot are stronger curves, and bezier is your own, drawn with handles), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), color.liftR, liftG, liftB, gammaR … gainB (each -1..1, 0 is neutral; set_grade sets a whole wheel at once) and color.lutStrength (0..1), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both; smooth, snappy and overshoot are stronger curves, and bezier is your own, drawn with handles), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), color.liftR, liftG, liftB, gammaR … gainB (each -1..1, 0 is neutral; set_grade sets a whole wheel at once) and color.lutStrength (0..1) (all of color. on clips and adjustment clips), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1859,6 +1859,676 @@
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_chroma_key",
+      "description": "Takes one colour out of a clip's picture (a chroma key, for a green or blue screen), so what lies beneath shows there. color is the screen's colour as it is in the picture: look at a frame with get_frame and give the middle of the screen, not a pure green. range is how far from it a colour may be and still go, edge how softly the edge goes over, spill how much of the screen's cast is taken off what stays (green and blue screens only); each 0-1. A new key starts at range 0.4, edge 0.2, spill 0.5; on a clip that has one only what you give changes. Too much left of the screen: raise range. Holes in the subject: lower it. A hard or flickering edge: raise edge. A green rim or green skin: raise spill. Then check with get_frame against what is beneath. The key comes before the clip's effects and colour. remove takes it off. To cut out a subject with no screen behind it use make_mask. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The clip (item id)."
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "description": "The colour taken out, #rrggbb. Needed for a new key."
+          },
+          "range": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "edge": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "spill": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_shape_masks",
+      "description": "Draws masks on a clip, a scene or an adjustment clip: a rectangle, an ellipse or a pen shape of your own points. Only what lies in a shape stays (with several, what lies in any of them); a shape with invert is a hole instead. On an adjustment clip the shapes keep its change to a part of the picture (a darker sky, a brighter face); it then changes colour and flash there and moves nothing. x and y are the middle of the shape in project pixels from the middle of the frame (right and down are more), w and h its whole size, as the item lies before its own transform: the shapes move, turn and scale with it. feather makes the edge soft (project pixels). x, y, w, h, rotation and feather each take a number or keys {atSec, value, ease?} as set_keys does, so a mask can follow something. shapes is the whole list and replaces what was there; an empty list takes the masks off. Check with get_frame, at several times when it moves. For the outline of a person or a thing use make_mask. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The clip, scene or adjustment clip (item id)."
+          },
+          "shapes": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Keep the id a shape has in get_timeline when you change it (default m1, m2, ...)."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "rect",
+                    "ellipse",
+                    "pen"
+                  ]
+                },
+                "x": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "atSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number"
+                          },
+                          "ease": {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "hold",
+                              "in",
+                              "out",
+                              "inOut",
+                              "smooth",
+                              "snappy",
+                              "overshoot",
+                              "bezier"
+                            ]
+                          },
+                          "out": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          },
+                          "in": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          }
+                        },
+                        "required": [
+                          "atSec",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ],
+                  "description": "Middle, right of the middle of the frame."
+                },
+                "y": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "atSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number"
+                          },
+                          "ease": {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "hold",
+                              "in",
+                              "out",
+                              "inOut",
+                              "smooth",
+                              "snappy",
+                              "overshoot",
+                              "bezier"
+                            ]
+                          },
+                          "out": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          },
+                          "in": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          }
+                        },
+                        "required": [
+                          "atSec",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ],
+                  "description": "Middle, below the middle of the frame."
+                },
+                "w": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "atSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "ease": {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "hold",
+                              "in",
+                              "out",
+                              "inOut",
+                              "smooth",
+                              "snappy",
+                              "overshoot",
+                              "bezier"
+                            ]
+                          },
+                          "out": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          },
+                          "in": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          }
+                        },
+                        "required": [
+                          "atSec",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ],
+                  "description": "Width."
+                },
+                "h": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "atSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "ease": {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "hold",
+                              "in",
+                              "out",
+                              "inOut",
+                              "smooth",
+                              "snappy",
+                              "overshoot",
+                              "bezier"
+                            ]
+                          },
+                          "out": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          },
+                          "in": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          }
+                        },
+                        "required": [
+                          "atSec",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ],
+                  "description": "Height."
+                },
+                "rotation": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "atSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number"
+                          },
+                          "ease": {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "hold",
+                              "in",
+                              "out",
+                              "inOut",
+                              "smooth",
+                              "snappy",
+                              "overshoot",
+                              "bezier"
+                            ]
+                          },
+                          "out": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          },
+                          "in": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          }
+                        },
+                        "required": [
+                          "atSec",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ],
+                  "description": "Degrees, clockwise."
+                },
+                "feather": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "atSec": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1000
+                          },
+                          "ease": {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "hold",
+                              "in",
+                              "out",
+                              "inOut",
+                              "smooth",
+                              "snappy",
+                              "overshoot",
+                              "bezier"
+                            ]
+                          },
+                          "out": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          },
+                          "in": {
+                            "type": "object",
+                            "properties": {
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "As in set_keys."
+                          }
+                        },
+                        "required": [
+                          "atSec",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ],
+                  "description": "How soft the edge is, in project pixels."
+                },
+                "invert": {
+                  "type": "boolean",
+                  "description": "Takes away what is inside."
+                },
+                "points": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "in": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Curve handle towards the point before, as an offset from this point."
+                      },
+                      "out": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Curve handle towards the next point, as an offset from this point."
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "A pen shape only: its points in order, as shares of its box from the middle (-0.5, -0.5 is the top left corner, 0.5, 0.5 the bottom right). It closes by itself."
+                }
+              },
+              "required": [
+                "kind",
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "shapes"
+        ],
+        "additionalProperties": false
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -2429,7 +3099,7 @@
     },
     {
       "name": "add_effect",
-      "description": "Adds an effect to a clip of a video or an image (not a scene, caption, blur or sound). effect is a built-in look: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default), whose settings are atSec, lengthSec, strength, speed, seed and color; or an effect page, an HTML page that redraws the clip's picture on every frame: builtin:<name> (OVS's own: glitch, chromatic-aberration, vignette, film-grain), kept:<id> (kept with keep_effect for every project) or the project path of one in this project (effects/<name>.html, as write_effect answered). A built-in or kept page is copied into the project's effects/ first. A page's settings are the ones its header names (list_effects shows them with their ranges); the ones you leave out take its defaults. Each effect is its own entry in the clip's effects list (pages run in list order on the clip's picture), so it never overwrites the keys you set with set_keys, and several can be stacked. Answers the edit and then {effect: id} ({effect: id, path} for a page); use that id with set_effect, set_keys (effects.<id>.<setting>, a page's number settings) and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Adds an effect to a clip of a video or an image, or a built-in look to an adjustment clip (not to a scene, caption, blur or sound). effect is a built-in look: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default), whose settings are atSec, lengthSec, strength, speed, seed and color; or an effect page, an HTML page that redraws the clip's picture on every frame: builtin:<name> (OVS's own: glitch, chromatic-aberration, vignette, film-grain), kept:<id> (kept with keep_effect for every project) or the project path of one in this project (effects/<name>.html, as write_effect answered). A built-in or kept page is copied into the project's effects/ first. A page's settings are the ones its header names (list_effects shows them with their ranges); the ones you leave out take its defaults. Each effect is its own entry in the clip's effects list (pages run in list order on the clip's picture), so it never overwrites the keys you set with set_keys, and several can be stacked. Answers the edit and then {effect: id} ({effect: id, path} for a page); use that id with set_effect, set_keys (effects.<id>.<setting>, a page's number settings) and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {

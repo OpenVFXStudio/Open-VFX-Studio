@@ -21,8 +21,8 @@ pub mod store;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
-pub use cuts::{CutAlign, CutSettings, Transition};
 pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace};
+pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,
@@ -47,5 +47,6 @@ pub use schema::{
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };
+pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Vec2};
 pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
 pub use timemap::{SpeedMap, TimeMap};

@@ -3,9 +3,9 @@
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
-import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
+import { layerPagePropsAt, layerShapesAt, layerValuesAt, type FrameValues, type PageProps, type ShapeAt } from '@ovs/project/values'
 import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
-import { itemEnd, type Blend, type CaptionLook, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type CaptionLook, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed } from '@ovs/project/keys'
 import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
@@ -35,9 +35,13 @@ type Common = Look & {
   /** One side of a transition (CutStage.tsx): its blend goes on the two sides together, not on the layer, and so do the
    *  moves of an adjustment clip above (`moved`: shares of the frame). */
   cut?: LayerCut & { blend?: Blend; moved?: { x: number; y: number; scale: number } }
+  /** Its drawn masks at the frame asked for. */
+  shapes?: ShapeAt[]
+  /** A clip's chroma key. */
+  chroma?: Chroma
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
-type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
+type Masked = { mask?: LayerMask; chroma?: Chroma; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
 /** The clip has a colour block that changes the picture or a flash that is on: the preview draws it through the grade
  *  shader (GradedMedia). */
 type Graded = { graded?: boolean }
@@ -405,7 +409,8 @@ export const speedKey = (request: string, version = ''): string => `${request}\n
  *  reversed masked clip goes by bitmaps: its masked proxy runs forward (the core makes it from the source as it is),
  *  so the studio's own element, seeked frame by frame, has the picture. */
 function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, proxy: string | null): EffectSource {
-  if (l.type === 'image') return { kind: 'bitmap' }
+  // A keyed clip: its picture is cut out here, on its way to the host.
+  if (l.type === 'image' || l.chroma) return { kind: 'bitmap' }
   let path: string | null | undefined
   if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
   else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
@@ -511,7 +516,7 @@ function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number):
 }
 
 /** What every placed layer carries at `frame`: its values there, and its flip and blend. */
-function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values' | 'cut'> & Look {
+function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values' | 'cut' | 'shapes'> & Look {
   const t = l.transform
   const blend = t.blend && t.blend !== 'normal' ? { blend: t.blend } : {}
   return {
@@ -520,6 +525,7 @@ function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' 
     start: l.start,
     end: l.end,
     values: layerValuesAt(l, frame),
+    ...(l.shapes ? { shapes: layerShapesAt(l, frame) } : {}),
     ...(t.flipX ? { flipX: true } : {}),
     ...(t.flipY ? { flipY: true } : {}),
     ...(l.cut ? { cut: { ...l.cut, ...blend } } : blend),
@@ -664,6 +670,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
+  if (l.chroma) extra.chroma = l.chroma
   if (tone && toned) rated.made = true
   if (s.hasAudio && (!sound || rated.held)) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}

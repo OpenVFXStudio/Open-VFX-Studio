@@ -55,6 +55,8 @@ fn caption(id: &str, start: i64, end: i64, text: &str, look: Option<CaptionLook>
         ramps: vec![],
         tone: None,
         ducks: vec![],
+        chroma: None,
+        shapes: vec![],
     }
 }
 

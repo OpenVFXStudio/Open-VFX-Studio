@@ -1,6 +1,6 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Transform } from './schema.js'
+import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type Chroma, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Shape, type Transform } from './schema.js'
 import { footage, footageFrame, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 import { mixStep, toneOf, type DuckRef, type MixStep, type Tone } from './sound.js'
@@ -60,6 +60,10 @@ export type Layer = {
   tone?: Tone
   /** The ducked tracks it passes on its way out (sound layers only; absent when none is). */
   ducks?: DuckRef[]
+  /** A clip's chroma key (video layers only). */
+  chroma?: Chroma
+  /** Drawn masks (video and adjustment layers): what of the layer is kept, before its transform. */
+  shapes?: Shape[]
 }
 
 export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
@@ -121,11 +125,12 @@ function hasKeyedNumber(o: object): boolean {
 
 /** True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on. */
 export function itemUsesKeys(item: Item): boolean {
-  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on)
-  if (item.type === 'scene') return hasKeyedNumber(item.transform)
+  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on) || shapesKeyed(item.shapes)
+  if (item.type === 'scene') return hasKeyedNumber(item.transform) || shapesKeyed(item.shapes)
   if (item.type === 'adjustment') return item.color !== undefined || (item.effects ?? []).some((e) => e.on)
   return false
 }
+const shapesKeyed = (ss: readonly Shape[] | undefined): boolean => (ss ?? []).some(({ points: _, ...s }) => hasKeyedNumber(s))
 
 /** A transition's side as its layer carries it. Its `id` tells the pairs of one frame apart: where the sequence is
  *  nested, and the item before the cut (a Subject on top copy is a side by itself). */
@@ -231,7 +236,7 @@ export function resolveTimeline(
             const effects = (item.effects ?? []).filter((e) => e.on)
             const presets = effects.filter((e): e is PresetEffect => !isPageEffect(e))
             const pages = effects.filter(isPageEffect)
-            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
+            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}), ...(item.chroma ? { chroma: item.chroma } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
               if (sound && span?.only !== 'picture') out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...extra, ...heardAs }, key })
             } else {
@@ -245,7 +250,7 @@ export function resolveTimeline(
           case 'scene':
             out.push({
               // From its in point; the scene is that much longer than the item (its durationInFrames).
-              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}), ...extra },
+              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}), ...(item.shapes ? { shapes: item.shapes } : {}), ...extra },
               key,
             })
             break
@@ -261,7 +266,7 @@ export function resolveTimeline(
             // One that changes nothing is no layer at all.
             const effects = (item.effects ?? []).filter((e) => e.on)
             if (!itemUsesKeys(item)) break
-            out.push({ layer: { ...base, kind: 'adjustment', source: { beneath: true }, transform: IDENTITY, volumeDb: 0, keyFrom: itemKeyFrame(item, cut), ...(item.color ? { color: item.color } : {}), ...(effects.length > 0 ? { effects } : {}) }, key })
+            out.push({ layer: { ...base, kind: 'adjustment', source: { beneath: true }, transform: IDENTITY, volumeDb: 0, keyFrom: itemKeyFrame(item, cut), ...(item.color ? { color: item.color } : {}), ...(effects.length > 0 ? { effects } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }, key })
             break
           }
           case 'sequence':

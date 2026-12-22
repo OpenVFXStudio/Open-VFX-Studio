@@ -221,6 +221,47 @@ const band = z.number().min(BAND_DB.min).max(BAND_DB.max).optional()
 const amount = z.number().min(0).max(1).optional()
 /** A clip's own sound: pan, three bands in decibels, and how much of each voice tool (0..1). */
 export const ClipSoundSchema = z.object({ pan: z.number().min(-1).max(1).optional(), low: band, mid: band, high: band, even: amount, clarity: amount, denoise: amount })
+/** A clip's chroma key (chroma.ts): the colour taken out, how far from it still counts, how soft the edge is and how
+ *  much of the colour's cast is taken off what stays. The last three are 0..1. */
+export const ChromaSchema = z.object({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb'),
+  range: z.number().min(0).max(1),
+  edge: z.number().min(0).max(1),
+  spill: z.number().min(0).max(1),
+})
+export type Chroma = z.infer<typeof ChromaSchema>
+
+export const SHAPE_KINDS = ['rect', 'ellipse', 'pen'] as const
+export const SHAPES_MAX = 8
+const vec2 = z.object({ x: z.number(), y: z.number() })
+/** A pen shape's point in shares of the shape's box from its middle (-0.5..0.5 inside it), with its curve handles as
+ *  offsets from it. */
+const ShapePointSchema = vec2.extend({ in: vec2.optional(), out: vec2.optional() })
+export type ShapePoint = z.infer<typeof ShapePointSchema>
+/** A drawn mask: what lies in it is kept (`invert`: taken away). In project pixels from the middle of the frame, as the
+ *  item lies before its own transform, which carries its shapes with it; each number can have keys. */
+export const ShapeSchema = z
+  .object({
+    id: IdSchema,
+    kind: z.enum(SHAPE_KINDS),
+    x: keyedSchema(),
+    y: keyedSchema(),
+    w: keyedSchema(0),
+    h: keyedSchema(0),
+    /** Degrees, clockwise. */
+    rotation: keyedSchema().optional(),
+    /** How soft the edge is, in project pixels. */
+    feather: keyedSchema(0, 1000).optional(),
+    invert: z.literal(true).optional(),
+    points: z.array(ShapePointSchema).min(3).max(200).optional(),
+  })
+  .refine((s) => (s.kind === 'pen') === (s.points !== undefined), { message: 'a pen shape has points, no other has', path: ['points'] })
+export type Shape = z.infer<typeof ShapeSchema>
+const shapes = z
+  .array(ShapeSchema)
+  .min(1)
+  .max(SHAPES_MAX)
+  .refine((ss) => new Set(ss.map((s) => s.id)).size === ss.length, { message: 'shape ids must be unique' })
 
 export const ClipItemSchema = z
   .object({
@@ -237,6 +278,9 @@ export const ClipItemSchema = z
       .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
       .optional(),
     mask: MaskSchema.optional(),
+    chroma: ChromaSchema.optional(),
+    /** Drawn masks (at least one). */
+    shapes: shapes.optional(),
     /** false: the clip's sound is left out (absent = on). */
     audio: z.boolean().optional(),
     /** The clip's own sound settings (sound.ts). */
@@ -275,6 +319,7 @@ export const SceneItemSchema = z.object({
   props: z.record(z.unknown()),
   transform: TransformSchema,
   ...edges,
+  shapes: shapes.optional(),
 })
 
 /** A colour a person picked. */
@@ -361,6 +406,7 @@ export const AdjustmentItemSchema = z.object({
     .array(PresetEffectSchema)
     .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
     .optional(),
+  shapes: shapes.optional(),
 })
 
 export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema, AdjustmentItemSchema])
@@ -566,6 +612,8 @@ function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
   if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
+  if (it.type === 'clip' && it.chroma !== undefined) return true
+  if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
   if (it.type === 'caption' && it.look !== undefined) return true
   // A curve with handles, wherever the item keeps its keys.
   return JSON.stringify(it).includes('"ease":"bezier"')
