@@ -1137,6 +1137,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
         repo: Some(p.repo.model.id.clone()),
         revision: Some(p.repo.sha.clone()),
         remote_code: p.remote_code,
+        keep_loaded: false,
         source: Some("huggingface".into()),
         dir: m.paths.generated_recipes().join(&id),
     }

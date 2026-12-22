@@ -775,6 +775,170 @@ async fn one_shot_progress_stays_where_the_pipeline_is() {
     assert_eq!(b.end(&id).await["state"], "cancelled");
 }
 
+/// Starts a pipeline that asks `asks` one after the other; its job's id.
+async fn asking(b: &Bench, asks: &str) -> String {
+    let job = b
+        .started(json!({"code": format!("{CODE}#asks:{asks}\n"), "inputs": {"prompt": "x"}, "actor": human(),
+            "models": ["fam-test", "depth-test", "voice-test"]}))
+        .await;
+    job["id"].as_str().unwrap().to_string()
+}
+
+/// [`asking`], and the job when it ended.
+async fn asked(b: &Bench, asks: &str) -> Value {
+    b.end(&asking(b, asks).await).await
+}
+
+/// The process each call of the kept model ran in.
+fn pids(b: &Bench) -> Vec<i64> {
+    b.got("keep")
+        .iter()
+        .map(|j| j["pid"].as_i64().unwrap())
+        .collect()
+}
+
+/// How the kept processes that were told to end did.
+fn ends(b: &Bench) -> Vec<Value> {
+    b.got("gone").iter().map(|g| g["how"].clone()).collect()
+}
+
+#[tokio::test]
+async fn a_model_that_may_stay_loaded_is_loaded_once_for_a_pipeline() {
+    let b = bench().await;
+    let j = asked(&b, "voice-test,voice-test,voice-test").await;
+    assert_eq!(j["state"], "done", "{j}");
+    let req = b.got("pipeline").pop().unwrap();
+    let voice = json!({"oneShot": true, "keepLoaded": true});
+    assert_eq!(req["models"]["voice-test"], voice);
+    assert_eq!(req["models"]["depth-test"], json!({"oneShot": true}));
+    assert_eq!(pids(&b), [1, 1, 1]);
+    assert_eq!(b.got("kept"), [json!({"op": "kept", "envOffline": true})]);
+    // Each call is the job a process of its own would get, and gets its own answer.
+    for (i, c) in b.got("keep").iter().enumerate() {
+        assert_eq!(c["call"], i + 1);
+        assert_eq!(c["inputs"]["seed"], i);
+        assert_eq!(c["model"], "voice-test");
+        assert_eq!(c["offline"], true);
+        let answer = &b.got("answer")[i];
+        assert_eq!(answer["result"]["files"], json!(["line.wav"]), "{answer}");
+        let made = PathBuf::from(c["out"].as_str().unwrap()).join("line.wav");
+        assert_eq!(std::fs::read_to_string(made).unwrap(), format!("seed {i}"));
+    }
+    // It goes with the pipeline, and the next pipeline loads its own.
+    assert_eq!(ends(&b), ["eof"]);
+    let log = j["log"].to_string();
+    assert!(log.contains("speaking 2"), "{log}");
+    assert!(log.contains("Unloading Voice Test"), "{log}");
+    assert_eq!(asked(&b, "voice-test").await["state"], "done");
+    assert_eq!(pids(&b), [1, 1, 1, 2]);
+    assert!(b.got("generate").is_empty());
+}
+
+#[tokio::test]
+async fn a_kept_model_goes_when_another_model_needs_the_gpu() {
+    let b = bench().await;
+    // Another one-shot model, then the kit's word before a family runs.
+    let j = asked(&b, "voice-test,depth-test,voice-test,release,voice-test").await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(pids(&b), [1, 2, 3]);
+    let got = b.fake.got.lock().unwrap().clone();
+    let ops: Vec<&str> = got
+        .iter()
+        .filter_map(|v| v["op"].as_str())
+        .filter(|op| ["keep", "gone", "generate"].contains(op))
+        .collect();
+    assert_eq!(
+        ops,
+        ["keep", "gone", "generate", "keep", "gone", "keep", "gone"]
+    );
+    assert_eq!(b.got("answer")[3]["result"], json!({}));
+}
+
+#[tokio::test]
+async fn a_kept_model_that_died_is_started_again_once() {
+    for (how, why) in [
+        (
+            "crash",
+            "Voice Test stopped (the driver went away); starting it again",
+        ),
+        (
+            "memory",
+            "Voice Test ran out of memory while it was kept loaded; starting it again",
+        ),
+    ] {
+        let b = bench().await;
+        let j = asked(&b, &format!("voice-test,voice-test!{how},voice-test")).await;
+        assert_eq!(j["state"], "done", "{j}");
+        assert_eq!(pids(&b), [1, 1, 2, 2], "{how}");
+        assert!(j["log"].to_string().contains(why), "{j}");
+        // The call runs again as it was, in the folder as it was.
+        let calls = b.got("keep");
+        assert_eq!(calls[1]["inputs"], calls[2]["inputs"]);
+        assert_eq!(calls[1]["out"], calls[2]["out"]);
+        assert_eq!(
+            (&calls[1]["found"], &calls[2]["found"]),
+            (&json!(1), &json!(1))
+        );
+        assert!(b.got("answer").iter().all(|a| a["error"].is_null()));
+    }
+    // It exited between two calls.
+    let b = bench().await;
+    let j = asked(&b, "voice-test!last,voice-test").await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(pids(&b).last(), Some(&2));
+    assert!(j["log"].to_string().contains("starting it again"), "{j}");
+}
+
+#[tokio::test]
+async fn a_kept_models_first_crash_and_its_own_errors_reach_the_code() {
+    let b = bench().await;
+    // Crashing at its first call is not for having been kept: no second try.
+    asked(&b, "voice-test!crash-first").await;
+    assert_eq!(pids(&b), [1]);
+    let e = b.got("answer")[0]["error"].as_str().unwrap().to_string();
+    assert!(e.ends_with("failed: the driver went away"), "{e}");
+    // Nor is an error of the model's own; it ends the process (what it left behind is unknown).
+    asked(&b, "voice-test,voice-test!bad,voice-test").await;
+    assert_eq!(pids(&b), [1, 2, 2, 3]);
+    assert_eq!(b.got("answer")[2]["error"], "no such voice");
+}
+
+#[tokio::test]
+async fn stop_ends_a_kept_model_that_works_or_waits() {
+    for (asks, calls) in [
+        ("voice-test,voice-test!hold", 2),
+        ("voice-test #then-stuck", 1),
+    ] {
+        let b = bench().await;
+        let id = asking(&b, asks).await;
+        for _ in 0..500 {
+            if b.got("keep").len() == calls && b.got("answer").len() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let j = b.core.get(&format!("/api/jobs/{id}")).await.json();
+        let p = j["progress"].as_f64().unwrap();
+        assert!((p - 0.475).abs() < 1e-6, "the pipeline's own bar: {j}");
+        let r = b
+            .core
+            .post(&format!("/api/jobs/{id}/cancel"), json!({}))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        assert_eq!(b.end(&id).await["state"], "cancelled", "{asks}");
+        assert_eq!(ends(&b), ["kill"], "{asks}");
+        assert_eq!(pids(&b).len(), calls, "{asks}: not started again");
+    }
+}
+
+#[tokio::test]
+async fn a_changed_adapter_gets_a_fresh_process() {
+    let b = bench().await;
+    let j = asked(&b, "voice-test,voice-test!edit,voice-test,voice-test").await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(pids(&b), [1, 1, 2, 2]);
+}
+
 #[tokio::test]
 async fn make_again_refuses_a_card_whose_code_is_not_its_sha256() {
     let b = bench().await;

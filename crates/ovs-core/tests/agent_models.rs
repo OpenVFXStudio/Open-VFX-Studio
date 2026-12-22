@@ -81,6 +81,12 @@ fn check_refuses_bad_ids_taken_ids_and_wrong_kinds() {
         assert!(e.contains("id"), "{bad}: {e}");
     }
     let ok = agent::check(&submitted(recipe("musicgen-small"), ADAPTER), &taken).unwrap();
+    assert!(!ok.kept_loaded());
+    let mut kept = recipe("musicgen-small");
+    kept["keepLoaded"] = json!(true);
+    let kept = agent::check(&submitted(kept, ADAPTER), &taken).unwrap();
+    assert!(kept.kept_loaded(), "the recipe's to say");
+    assert_eq!(serde_json::to_value(&kept).unwrap()["keepLoaded"], true);
     assert_eq!(ok.id, "musicgen-small");
     assert_eq!(ok.source.as_deref(), Some("agent"));
     assert!(!ok.reviewed);

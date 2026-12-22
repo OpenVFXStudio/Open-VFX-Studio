@@ -36,7 +36,9 @@ code used (kit.run, parts, pipe or decode), once, in the order of first use, wit
 A one-shot model (`{"oneShot": true}` in the request: detectors living in their own environments) is run by the core:
 the engine parks its parts to RAM (the core's job needs the GPU), writes `{"id", "ask": n, "model", "inputs", "out"}`
 and waits; the core answers `{"op": "answer", "id", "ask": n, "result": {"kind", "files"}}` (files relative to the
-ask's `out`, or absolute) or `{..., "error": text}`, which raises RuntimeError(text) in the code.
+ask's `out`, or absolute) or `{..., "error": text}`, which raises RuntimeError(text) in the code. One declared
+`keepLoaded` (its recipe says so) stays loaded in its own process for the pipeline's next calls of it; before a model of
+this engine runs or is handed out, the kit asks the core to end it (`{"id", "ask": n, "release": true}`).
 
 When the code changed global state the next runs would inherit (a patched torch function, a global torch flag:
 ovs_engine/state.py), the answer's result carries `changed: true`; a pipeline that failed, was cancelled or called
@@ -118,6 +120,7 @@ class Kit:
         self._saved: list[dict] = []
         self._steps: dict[str, dict] = {}
         self._count = 0  # numbers work folders and pictures
+        self._kept = False  # the core may hold a one-shot model loaded (`keepLoaded`): it goes before a family runs
         self._raw: set = set()  # memory keys of parts handed to the code itself (parts / pipe): dropped at the end
 
     # Running models
@@ -137,9 +140,13 @@ class Kit:
         given = self._plain(given)
         if declared.get("oneShot"):
             where = self._folder("ask")
+            keeps = bool(declared.get("keepLoaded"))
+            self._kept = self._kept or keeps  # also when the ask fails: the core may have it loaded by then
             answer = self._engine.ask(self.report, model, given, where)
+            self._kept = keeps  # any other model kept until now went first
             self._step(model, None)
             return _result(answer, where)
+        self._make_room()
         where = self._folder("step")
         restart = getattr(self.report, "restart_progress", None)
         if callable(restart):
@@ -302,9 +309,16 @@ class Kit:
     def _ready(self, model: str) -> tuple:
         self.report.check()
         spec_req = self._family(model)
+        self._make_room()
         spec, keys, pipe = self._engine._ready_family(self.report, spec_req, {})
         self._step(model, {part: key[2] for part, key in keys.items()})
         return spec, keys, pipe
+
+    def _make_room(self) -> None:
+        """Ends the one-shot model the core keeps loaded for this pipeline, when there may be one: a family needs the GPU."""
+        if self._kept:
+            self._engine.release(self.report)
+            self._kept = False
 
     def _step(self, model: str, variants: dict | None) -> None:
         if model not in self._steps:

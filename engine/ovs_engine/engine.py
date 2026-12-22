@@ -11,7 +11,9 @@ them between the GPU and RAM. JSON lines in on stdin, JSON lines out on stdout (
      "addons": {id: record}, "inputs": {}, "out": dir}      → as a run, then {"id", "result": {"outputs": [{"kind",
                                                                "file"}], "steps": [{"model", "variants"?}], "engine"}}
                                                                or {"id", "error"}; a one-shot model asks the core:
-                                                               {"id", "ask": n, "model", "inputs", "out"}; the
+                                                               {"id", "ask": n, "model", "inputs", "out"} (one with
+                                                               "keepLoaded": true beside oneShot may stay loaded;
+                                                               {"id", "ask": n, "release": true} ends it); the
                                                                result has "changed": true when the code changed
                                                                global state (ovs_engine/state.py), an error always
                                                                has it beside: {"id", "error", "changed": true}
@@ -83,6 +85,7 @@ from ovs_engine import addons, families
 from ovs_engine.families import Cancelled, FamilySpec
 from ovs_engine.memory import MemoryManager
 from ovs_engine.runners import engine_versions
+from ovs_engine.util import private_stdin
 
 GB = 1024**3  # GB as the rest of OVS shows memory (usage.rs)
 # GPU memory left to other apps (the desktop, a browser) under the engine's limit: their use grows while it runs.
@@ -699,17 +702,26 @@ class Engine:
         """Asks the core to run the one-shot `model` with `inputs` into `out`, and waits for its answer (the result).
         Every part is parked to RAM first: the core's job needs the GPU. An error answer raises RuntimeError; a cancel
         ends the wait with Cancelled."""
-        run = self._current()
         report.check()
         self.mm.park_all()
         self._after_moves()
+        return self._ask(report, model=model, inputs=inputs, out=str(out))
+
+    def release(self, report: Report) -> None:
+        """Asks the core to end the one-shot model it keeps loaded for this pipeline (a recipe's `keepLoaded`), and
+        waits until it is gone: a model of this engine needs the GPU."""
+        report.check()
+        self._ask(report, release=True)
+
+    def _ask(self, report: Report, **what: Any) -> Any:
+        run = self._current()
         waiting = _Ask()
         with self._state:
             run.asks += 1
             n = run.asks
             run.waiting[n] = waiting
         try:
-            self.say(id=run.id, ask=n, model=model, inputs=inputs, out=str(out))
+            self.say(id=run.id, ask=n, **what)
             while not waiting.done.wait(0.05):
                 report.check()
         finally:
@@ -957,19 +969,6 @@ def _half_system_ram() -> float | None:
     return total / GB / 2 if total else None
 
 
-def _private_stdin() -> TextIO:
-    """The process's stdin as a private descriptor, with fd 0 itself pointed at the null device. On Windows a blocking
-    read holds the C runtime's lock on its descriptor: a library that touches fd 0 on a run's thread (importing numpy,
-    as torch does) waited on that lock until the next request line came. Only the engine reads its requests."""
-    if sys.platform != "win32":
-        return sys.stdin
-    fd = os.dup(sys.stdin.fileno())
-    null = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(null, sys.stdin.fileno())  # also points the process's standard input handle at NUL
-    os.close(null)
-    return open(fd, "r", encoding="utf-8")
-
-
 def main(
     stdin: TextIO | None = None,
     stdout: TextIO | None = None,
@@ -978,7 +977,7 @@ def main(
     mover: Any = None,
     env: Any = None,
 ) -> int:
-    stdin = stdin or _private_stdin()
+    stdin = stdin or (private_stdin() if sys.platform == "win32" else sys.stdin)
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     env = os.environ if env is None else env

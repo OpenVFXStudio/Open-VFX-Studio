@@ -6,7 +6,21 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
+from typing import TextIO
+
+
+def private_stdin() -> TextIO:
+    """The process's stdin as a private descriptor, with fd 0 itself pointed at the null device. On Windows a blocking
+    read holds the C runtime's lock on its descriptor: a library that touches fd 0 on a run's thread (importing numpy,
+    as torch does) waited on that lock until the next request line came. And a program started by a model's code
+    (ffmpeg) does not read the requests: only the caller does."""
+    fd = os.dup(sys.stdin.fileno())
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, sys.stdin.fileno())  # on Windows also points the process's standard input handle at NUL
+    os.close(null)
+    return open(fd, "r", encoding="utf-8")
 
 
 def device() -> str:

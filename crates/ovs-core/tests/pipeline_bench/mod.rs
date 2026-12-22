@@ -52,11 +52,120 @@ pub fn versions() -> Value {
 ///   `#askout:self|up|sibling|rel` gives the ask the run's folder itself, `_work/..`, a folder beside it, or a
 ///   relative path as its folder.
 ///
+/// - `#asks:<ask>,<ask>…`: these one after the other, each a model (`voice-test`, with `!<how>` as its input `how`) or
+///   `release`; an ask answered with an error is passed over (as code that catches it), and a picture is saved at the
+///   end (`#then-stuck`: it says nothing more, but ends when cancelled).
+///
+/// A model kept loaded (`voice-test`: its recipe says `keepLoaded`) runs as `keep`: what it was sent is kept as op
+/// `keep` with the process's number (`pid`), and its end as op `gone` (`how`: `eof` or `kill`). Its input `how`:
+/// `bad` answers an error; `memory` and `crash` run out of memory or exit, when it was called before (`crash-first`:
+/// always); `last` answers and exits; `edit` changes its adapter.py, then answers; `hold` waits until it is killed.
+///
 /// A run (`op: run`) answers one picture, as the 3a fake does. A one-shot runner reports progress 0.9, then writes
 /// `map.png`; `fail` makes it fail, `hold` makes it wait until it is killed.
 #[derive(Clone)]
 pub struct Fake {
     pub got: Arc<Mutex<Vec<Value>>>,
+}
+
+/// The next of a pipeline's `#asks` as the engine writes it; none when all were asked.
+fn next_ask(req: &Value, n: usize) -> Option<Value> {
+    let code = req["code"].as_str().unwrap();
+    let list = code.split("#asks:").nth(1)?.split_whitespace().next()?;
+    let ask = list.split(',').nth(n)?;
+    if ask == "release" {
+        return Some(json!({"id": req["id"], "ask": n + 1, "release": true}));
+    }
+    let (model, how) = ask.split_once('!').unwrap_or((ask, ""));
+    let out = PathBuf::from(req["out"].as_str().unwrap())
+        .join("_work")
+        .join(format!("ask-{}", n + 1));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("given.txt"), "given").unwrap();
+    Some(
+        json!({"id": req["id"], "ask": n + 1, "model": model, "out": out.to_string_lossy(),
+        "inputs": {"image": "x.png", "how": how, "seed": n}}),
+    )
+}
+
+/// A one-shot model kept loaded: a job per line until its stdin ends.
+async fn play_kept(
+    stdin: tokio::io::DuplexStream,
+    (mut out, mut err): (tokio::io::DuplexStream, tokio::io::DuplexStream),
+    done: tokio::sync::oneshot::Sender<i32>,
+    kill: CancellationToken,
+    fake: Fake,
+    pid: usize,
+) {
+    let mut lines = BufReader::new(stdin).lines();
+    let mut before = 0;
+    let gone = |how: &str| {
+        let line = json!({"op": "gone", "pid": pid, "how": how});
+        fake.got.lock().unwrap().push(line)
+    };
+    let code = loop {
+        let line = tokio::select! {
+            l = lines.next_line() => l,
+            () = kill.cancelled() => { gone("kill"); break 137 }
+        };
+        let Ok(Some(line)) = line else {
+            gone("eof");
+            break 0;
+        };
+        let mut job: Value = serde_json::from_str(&line).unwrap();
+        let call = job["call"].clone();
+        let dir = PathBuf::from(job["out"].as_str().unwrap());
+        job["op"] = json!("keep");
+        job["pid"] = json!(pid);
+        job["found"] = json!(std::fs::read_dir(&dir).unwrap().count());
+        fake.got.lock().unwrap().push(job.clone());
+        let how = job["inputs"]["how"].as_str().unwrap_or_default();
+        let seed = &job["inputs"]["seed"];
+        let kept = before > 0;
+        before += 1;
+        say(&mut out, json!({"message": format!("speaking {seed}")})).await;
+        say(&mut out, json!({"progress": 0.9})).await;
+        // The model's own print of something like an answer is none.
+        say(&mut out, json!({"result": "printed", "error": "printed"})).await;
+        match how {
+            "hold" => {
+                kill.cancelled().await;
+                gone("kill");
+                break 137;
+            }
+            "crash-first" => {
+                let _ = err.write_all(b"the driver went away\n").await;
+                break 3;
+            }
+            "crash" if kept => {
+                std::fs::write(dir.join("half.wav"), "half").unwrap();
+                let _ = err.write_all(b"the driver went away\n").await;
+                break 3;
+            }
+            "bad" => {
+                say(&mut out, json!({"error": "no such voice", "call": call})).await;
+                break 1;
+            }
+            "memory" if kept => {
+                let e = "The GPU ran out of memory. Close other GPU apps.";
+                say(&mut out, json!({"error": e, "call": call})).await;
+                break 1;
+            }
+            "edit" => {
+                let recipe = PathBuf::from(job["recipe"].as_str().unwrap());
+                std::fs::write(recipe.join("adapter.py"), "# another version\n").unwrap();
+            }
+            _ => {}
+        }
+        std::fs::write(dir.join("line.wav"), format!("seed {seed}")).unwrap();
+        let result = json!({"kind": "audio", "files": ["line.wav"]});
+        say(&mut out, json!({"result": result, "call": call})).await;
+        if how == "last" {
+            break 0;
+        }
+    };
+    drop((out, err));
+    let _ = done.send(code);
 }
 
 pub struct FakeChild {
@@ -173,6 +282,8 @@ pub async fn play_engine(
     let mut lines = BufReader::new(stdin).lines();
     // The pipeline waiting for an answer.
     let mut waiting: Option<Value> = None;
+    // How many of its `#asks` were answered.
+    let mut answered = 0;
     let code = loop {
         let line = tokio::select! {
             l = lines.next_line() => l,
@@ -207,6 +318,13 @@ pub async fn play_engine(
             "pipeline" => {
                 let code = req["code"].as_str().unwrap().to_string();
                 if code.contains("#stuck") {
+                    continue;
+                }
+                if let Some(ask) = next_ask(&req, 0) {
+                    answered = 0;
+                    waiting = Some(req.clone());
+                    say(&mut out, json!({"id": id, "progress": 0.5})).await;
+                    say(&mut out, ask).await;
                     continue;
                 }
                 if let Some(model) = asked_model(&code) {
@@ -261,6 +379,19 @@ pub async fn play_engine(
             "answer" => {
                 let Some(p) = waiting.take() else { continue };
                 let pid = p["id"].clone();
+                let code = p["code"].as_str().unwrap();
+                if code.contains("#asks:") {
+                    answered += 1;
+                    if let Some(ask) = next_ask(&p, answered) {
+                        waiting = Some(p);
+                        say(&mut out, ask).await;
+                    } else if code.contains("#then-stuck") {
+                        waiting = Some(p);
+                    } else {
+                        say(&mut out, json!({"id": pid, "result": pipeline_result(&p)})).await;
+                    }
+                    continue;
+                }
                 if let Some(e) = req["error"].as_str() {
                     say(
                         &mut out,
@@ -310,12 +441,20 @@ impl Spawner for Fake {
             .iter()
             .any(|(k, v)| k == "HF_HUB_OFFLINE" && v == "1");
         let (mut out_w, out_r) = tokio::io::duplex(1 << 16);
-        let (_err_w, err_r) = tokio::io::duplex(1 << 16);
+        let (err_w, err_r) = tokio::io::duplex(1 << 16);
         let (in_w, mut in_r) = tokio::io::duplex(1 << 16);
         let (tx, rx) = tokio::sync::oneshot::channel();
         let kill = CancellationToken::new();
         if is_engine {
             tokio::spawn(play_engine(in_r, out_w, tx, kill.clone(), self.clone()));
+        } else if args.last().is_some_and(|a| a == "keep") {
+            let pid = {
+                let mut got = self.got.lock().unwrap();
+                got.push(json!({"op": "kept", "envOffline": offline}));
+                got.iter().filter(|v| v["op"] == "kept").count()
+            };
+            let (kill, fake) = (kill.clone(), self.clone());
+            tokio::spawn(play_kept(in_r, (out_w, err_w), tx, kill, fake, pid));
         } else if is_runner {
             // A one-shot model's own process: the job on stdin (kept as op "generate").
             let fake = self.clone();
@@ -426,6 +565,13 @@ pub fn model_root() -> Tmp {
     );
     write("pose-test", &runner("pose-test", "Pose Test", "mit", true));
     write("off-test", &runner("off-test", "Off Test", "mit", true));
+    // A one-shot model with an adapter that may stay loaded between a pipeline's calls.
+    let mut voice = runner("voice-test", "Voice Test", "mit", true);
+    voice.as_object_mut().unwrap().remove("runner");
+    voice["keepLoaded"] = json!(true);
+    write("voice-test", &voice);
+    let voice = root.path().join("recipes").join("voice-test");
+    std::fs::write(voice.join("adapter.py"), "# one version\n").unwrap();
     root
 }
 
@@ -497,7 +643,7 @@ pub async fn bench() -> Bench {
         Some(system().gpu),
     ));
     m.set_system_for_tests(Some(system()));
-    for id in ["fam-test", "depth-test", "pose-test"] {
+    for id in ["fam-test", "depth-test", "pose-test", "voice-test"] {
         install(&m, id, &[]);
     }
     put_addon(&m, "style", "lora", json!({}));
