@@ -85,6 +85,8 @@ describe('RecoveryNotice', () => {
     expect(rows[1]).toContain('later edits are lost')
     fireEvent.click(within(n).getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/restored/seen'))
+  })
+
   it('a whole queue goes on in its order with one press', async () => {
     recovery = { crashes: [], renders: [renderEntry, { ...renderEntry, jobId: 'old2', outFile: 'b.gif', progress: 0 }], runs: [] }
     render(<RecoveryNotice />)
