@@ -211,7 +211,7 @@
   --ok-line: rgba(46, 138, 94, 0.45);
   --shadow: rgba(0, 0, 0, 0.16);
   --backdrop: rgba(0, 0, 0, 0.3);
-  --tl-ground: #dfe2e4;
+  --tl-ground: #e6e9ea;
   --tl-lane: #f3f4f5;
   --tl-lane-group: #e9ebed;
   --tl-line: #d8dcde;
@@ -899,6 +899,9 @@ textarea {
   box-shadow: none;
   color: var(--tl-header-ink);
   cursor: pointer;
+}
+.track-fold:hover:not(:disabled) {
+  background: var(--tl-header-hover);
 }
 .track-fold svg {
   flex: none;

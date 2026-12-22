@@ -11,7 +11,7 @@ export function Playhead({ view, width, dpr }: { view: View; width: number; dpr:
   const x = Math.round(xOf(view, at) * dpr) / dpr
   if (x < 0 || x > width) return null
   return (
-    <div className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" style={{ transform: `translateX(${x}px)`, '--tl-line-w': `${Math.max(1, Math.round(dpr)) / dpr}px` } as React.CSSProperties}>
+    <div className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" style={{ transform: `translateX(${x}px)`, '--tl-line-w': `${Math.max(1, Math.round(dpr * 1.25)) / dpr}px` } as React.CSSProperties}>
       <svg className="tl-playhead-head" viewBox="0 0 13 15" width="13" height="15">
         <path d="M2 0h9a2 2 0 0 1 2 2v6.2a2 2 0 0 1-.7 1.5L6.5 15 .7 9.7A2 2 0 0 1 0 8.2V2a2 2 0 0 1 2-2z" />
       </svg>

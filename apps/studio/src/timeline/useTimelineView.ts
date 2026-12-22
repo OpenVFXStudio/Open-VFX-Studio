@@ -82,8 +82,11 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(([e]) => {
       if (!e || !e.contentRect.width || !e.contentRect.height) return
+      const page = window.devicePixelRatio || 1
       const px = e.devicePixelContentBoxSize?.[0]
-      put(e.contentRect.width, e.contentRect.height, px ? px.inlineSize / e.contentRect.width : window.devicePixelRatio || 1)
+      const real = px ? px.inlineSize / e.contentRect.width : page
+      // The box's own scale is the page's, up to a pixel's rounding; anything else (an emulated screen) is not a scale.
+      put(e.contentRect.width, e.contentRect.height, Math.abs(real - page) < 0.05 ? real : page)
     })
     try {
       ro.observe(el, { box: 'device-pixel-content-box' })
