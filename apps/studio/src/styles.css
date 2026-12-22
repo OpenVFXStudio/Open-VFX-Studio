@@ -533,7 +533,6 @@ textarea {
 .timeline {
   overflow: hidden;
   position: relative;
-  /* The agent-at-work strip sits above the timeline, never over it. */
   display: flex;
   flex-direction: column;
 }
@@ -601,10 +600,18 @@ textarea {
   outline-offset: -2px;
 }
 /* What the tool in hand does: the first thing to give way where the window is narrow. */
+.tl-middle {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  margin: 5px 14px;
+  display: flex;
+  align-items: center;
+}
 .tl-hint {
   flex: 1;
   min-width: 0;
-  margin: 0 14px;
   overflow: hidden;
   text-align: right;
   text-overflow: ellipsis;
@@ -619,6 +626,18 @@ textarea {
 @container (max-width: 700px) {
   .tl-hint {
     visibility: hidden;
+  }
+  /* No room for the words (they are on hover): Stop alone, over the end of the editing tools, which wait meanwhile. */
+  .tl-middle {
+    margin-inline: 0;
+  }
+  .agent-bar {
+    left: auto;
+    padding-left: 6px;
+    background: var(--tl-header);
+  }
+  .agent-bar-text {
+    display: none;
   }
   .tl-zoom {
     width: 70px;
@@ -3182,26 +3201,29 @@ button.danger:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* Agents at work (spec: agent chains): a strip over the timeline, in the tally colour, with Stop. Not a dialog. */
+/* Agents at work (spec: agent chains): in the timeline's bar where the hint is, in the tally colour, with Stop. */
 .agent-bar {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px 6px 12px;
+  padding: 0 2px 0 12px;
   color: var(--ink);
 }
+/* One line; the whole text is on hover. */
 .agent-bar-text {
   flex: 1;
   min-width: 0;
-  /* Up to two lines (a long run description wraps instead of being cut); the whole text is on hover. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .agent-bar button {
   flex: none;
+  min-height: 0;
+  height: 28px;
+  padding-block: 0;
 }
 .agent-bar.agent-bar-stopped {
   box-shadow: inset 3px 0 0 var(--cue);
@@ -4334,9 +4356,8 @@ input[type='range']:disabled {
 .store-confirm {
   box-shadow: inset 3px 0 0 var(--tally), var(--float-shadow);
 }
-/* Agents at work: a strip over the timeline. */
+/* Agents at work: the mark at its start. */
 .agent-bar {
-  background: var(--head);
   box-shadow: inset 3px 0 0 var(--tally);
 }
 .comments .row:hover {
