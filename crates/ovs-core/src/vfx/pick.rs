@@ -160,7 +160,7 @@ impl Picks {
         ];
         // Its colours as they are shown: an HDR recording's own signal is pale, and the objects in it harder to tell apart.
         if let Ok(p) = ovs_media::probe(&f.src_path).await {
-            let read = p.colours().read(None);
+            let read = p.colours().read_picture();
             args.extend([
                 "-vf".into(),
                 read.map_err(|e| failed(e.to_string()))?.into(),

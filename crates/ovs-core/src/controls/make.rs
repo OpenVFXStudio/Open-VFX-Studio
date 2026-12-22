@@ -265,7 +265,7 @@ async fn grab_reference(
     let read = ovs_media::probe(&f.src_path)
         .await
         .map_or(ovs_media::Colours::Said, |p| p.colours())
-        .read(None)
+        .read_picture()
         .map_err(JobError::failed)?;
     args.extend(["-vf", &read].map(Into::into));
     crate::vfx::ffmpeg(&args, &file).await.map_err(|e| {

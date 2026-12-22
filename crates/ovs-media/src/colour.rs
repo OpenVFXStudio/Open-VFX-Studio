@@ -20,6 +20,11 @@ pub const READ: &str = "scale=flags=bicubic+accurate_rnd+full_chroma_int";
 pub const READ_AS_709: &str =
     "scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int";
 
+/// Takes the word on its colours off an RGB picture that becomes a PNG (no pixel changes). ffmpeg would write "BT.709's curve"
+/// into the file, which a browser obeys: it shows the picture up to 13 levels darker than the video, which it shows as it is.
+/// Without a word the picture is sRGB to everyone, and looks like the preview and the export.
+pub const UNLABELLED: &str = "setparams=color_primaries=unknown:color_trc=unknown";
+
 /// What makes a conversion exact, as in [`READ`].
 const EXACT: &str = "flags=bicubic+accurate_rnd+full_chroma_int";
 
@@ -50,6 +55,11 @@ impl Colours {
             Some(s) => format!("{read}:{s}"),
             None => read.into(),
         })
+    }
+
+    /// The filters that make a PNG of such a picture, as [`Colours::read`]: it looks like the video in a browser too.
+    pub fn read_picture(self) -> Result<String> {
+        Ok(format!("{},format=rgb24,{UNLABELLED}", self.read(None)?))
     }
 }
 

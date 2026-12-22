@@ -5,6 +5,9 @@ use ovs_media::*;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+#[path = "common/png.rs"]
+mod png;
+
 const COLOUR: [u8; 3] = [208, 40, 40];
 const HD: &str = "1280x720";
 const SD: &str = "640x360";
@@ -203,5 +206,40 @@ async fn frames_become_a_file_that_plays_in_their_colours() {
             .await
             .unwrap();
         plays_right(codec, &out).await;
+    }
+}
+
+/// A picture made of a video says nothing of its colours: "BT.709's curve", which ffmpeg writes by itself, makes a browser
+/// show it up to 13 levels darker than the video.
+#[tokio::test]
+async fn a_picture_of_a_video_says_nothing_of_its_colours() {
+    for (name, size, matrix, tag) in [
+        ("그림 709", HD, "bt709", "bt709"),
+        ("그림 601", SD, "bt601", "smpte170m"),
+        ("그림 말없음", HD, "bt709", "unknown"),
+    ] {
+        let d = dir(name);
+        let src = source(&d, size, matrix, tag).await;
+        let read = probe(&src).await.unwrap().colours().read_picture().unwrap();
+        let out = d.join("한 장.png");
+        let from = src.to_string_lossy();
+        ff(&["-i", &from, "-vf", &read, "-frames:v", "1"], &out).await;
+        assert_eq!(
+            png::colour_words(&std::fs::read(&out).unwrap()),
+            [""; 0],
+            "{name}"
+        );
+        let raw = d.join("raw.rgb");
+        let png = out.to_string_lossy();
+        ff(
+            &[
+                "-i", &png, "-vf", "crop=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo",
+            ],
+            &raw,
+        )
+        .await;
+        for (got, want) in std::fs::read(&raw).unwrap().iter().zip(COLOUR) {
+            assert!(got.abs_diff(want) <= 2, "{name}: {got} for {want}");
+        }
     }
 }

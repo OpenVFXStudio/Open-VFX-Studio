@@ -4,6 +4,8 @@ use crate::common;
 
 #[path = "../../ovs-media/tests/common/hdr_patches.rs"]
 mod hdr_patches;
+#[path = "../../ovs-media/tests/common/png.rs"]
+pub mod png;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -160,7 +162,8 @@ async fn a_right_proxy_and_one_without_its_source_stay() {
     assert_eq!(proxies(&core).len(), 0);
 }
 
-/// A still of the timeline shows a clip's own colours, not two or three levels darker (the scaler's quick arithmetic).
+/// A still of the timeline shows a clip's own colours, not two or three levels darker (the scaler's quick arithmetic), and
+/// says nothing of them: a browser would show it darker than the preview.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_still_shows_the_clips_own_colours() {
     let core = Core::boot().await;
@@ -187,6 +190,7 @@ async fn a_still_shows_the_clips_own_colours() {
     assert_eq!(r.status, 200, "{}", r.text());
     let f = core.get("/api/frame?at=5&width=640").await;
     assert_eq!(f.status, 200, "{}", f.text());
+    assert_eq!(png::colour_words(&f.body), [""; 0]);
     let png = dir.join("still.png");
     std::fs::write(&png, &f.body).unwrap();
     let rgb = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
