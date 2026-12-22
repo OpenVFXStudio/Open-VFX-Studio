@@ -266,6 +266,7 @@ pub(crate) fn request_agent_approval(
             at: crate::jobs::now_ms(),
             project: None,
             addon: None,
+            package: None,
             agent: Some(req),
         });
     }
