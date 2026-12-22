@@ -8,7 +8,7 @@ const n = (x: number, one: string, many: string) => `${f.num(x)} ${f.count(x, { 
 export const wordsFr: typeof wordsEn = {
   captions: 'Sous-titres',
   list: 'Lignes de sous-titres',
-  allTracks: 'Toutes les pistes de sous-titres',
+  allTracks: 'Toutes les pistes',
   track: (name) => `Piste de sous-titres : ${name}`,
   newTrack: 'Nouvelle piste de sous-titres',
   count: (lines) => n(lines, 'ligne', 'lignes'),

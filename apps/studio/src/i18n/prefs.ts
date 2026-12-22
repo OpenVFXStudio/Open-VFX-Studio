@@ -1,13 +1,27 @@
 // The language choice (System, English, 한국어…): kept per user like the theme (theme.ts). System follows the OS
 // languages and falls back to English. No store import here, so the store can read the saved choice.
+import { de } from './de'
 import { en, type Messages } from './en'
+import { es } from './es'
+import { fr } from './fr'
+import { ja } from './ja'
 import { ko } from './ko'
+import { ptBR } from './pt-BR'
 import { firstOf, KNOWN, type KnownLang } from './tags'
+import { zhHans } from './zh-Hans'
+import { zhHant } from './zh-Hant'
 
 /** A new language: one dictionary file plus one line here (its name and system tags are in tags.ts). */
 const DICTIONARIES = {
   en,
   ko,
+  ja,
+  'zh-Hans': zhHans,
+  'zh-Hant': zhHant,
+  es,
+  'pt-BR': ptBR,
+  fr,
+  de,
 } satisfies Partial<Record<KnownLang, Messages>>
 
 export type Lang = keyof typeof DICTIONARIES

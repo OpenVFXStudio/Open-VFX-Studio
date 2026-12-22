@@ -5,11 +5,18 @@ import type { CloseWords } from '../closeWords.js'
 import type { InstallerWords } from '../installerWords.js'
 import type { ShellText } from '../language.js'
 import type { NoteWords } from '../notify.js'
+import { de } from './de.js'
+import { es } from './es.js'
+import { fr } from './fr.js'
+import { ja } from './ja.js'
+import { ptBR } from './pt-BR.js'
+import { zhHans } from './zh-Hans.js'
+import { zhHant } from './zh-Hant.js'
 
 export type ShellWords = { dialogs: ShellText; closing: CloseWords; notes: NoteWords; installer: InstallerWords }
 
 /** The same languages as the studio's (apps/studio/src/i18n/prefs.ts); a test compares them. */
-const MORE = {} satisfies Record<string, ShellWords>
+const MORE = { ja, 'zh-Hans': zhHans, 'zh-Hant': zhHant, es, 'pt-BR': ptBR, fr, de } satisfies Record<string, ShellWords>
 
 export type Lang = 'en' | 'ko' | keyof typeof MORE
 export const LANGS: readonly Lang[] = ['en', 'ko', ...(Object.keys(MORE) as (keyof typeof MORE)[])]

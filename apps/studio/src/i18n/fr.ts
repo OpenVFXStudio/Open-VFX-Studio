@@ -2146,7 +2146,7 @@ export const fr: Messages = {
     speedOf: (name: string, speed: string) => `${name} : ${speed}`,
     nothingToUndo: 'Rien à annuler.',
     nothingToRedo: 'Rien à rétablir.',
-    notUndone: (what: string) => `Pas annulé, car modifié depuis : ${what}.`,
+    notUndone: (what: string, _n: number) => `Pas annulé, car modifié depuis : ${what}.`,
     undoFailed: (why: string) => `Rien n’a été annulé. ${why}`,
     count: {
       item: (n: number) => s(n, 'élément', 'éléments'),

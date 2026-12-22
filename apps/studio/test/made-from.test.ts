@@ -10,7 +10,7 @@ const all = (id: (typeof LANGUAGES)[number]['id']) => texts({ studio: MESSAGES[i
 describe('the words of every language', () => {
   it('are in the studio, the shell and the page after signing in alike', () => {
     expect([...LANGS].sort()).toEqual(LANGUAGES.map((l) => l.id).sort())
-    for (const id of others) expect(Object.keys(all(id)), id).toEqual(Object.keys(all('en')))
+    for (const id of others) expect(Object.keys(all(id)).sort(), id).toEqual(Object.keys(all('en')).sort())
   })
 
   it.each(others)('%s: none is made from an English text that has changed since (translate it, then `node scripts/words.mjs <language> <text>`)', (id) => {

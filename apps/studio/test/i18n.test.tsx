@@ -116,22 +116,55 @@ describe('language setting', () => {
   })
 })
 
+/** Every text by its place. */
+function leaves(o: unknown, at = ''): [string, unknown][] {
+  return typeof o === 'object' && o ? Object.entries(o).flatMap(([k, v]) => leaves(v, at ? `${at}.${k}` : k)) : [[at, o]]
+}
+const EN = new Map(leaves(en))
+/** Which of its arguments a function's text shows: each is given words and numbers nothing else would write. */
+function shows(f: (...a: unknown[]) => unknown): boolean[] {
+  const words = ['Qaq', 'Wbw', 'Xcx', 'Ydy', 'Zez']
+  const numbers = [7111, 7222, 7333, 7444, 7555]
+  // All words, all numbers, and either of them first.
+  const tries = [words, numbers, words.map((w, i) => (i ? numbers[i]! : w)), numbers.map((n, i) => (i ? words[i]! : n)), words.map((w) => [w])]
+  return Array.from({ length: f.length }, (_, i) =>
+    tries.some((args) => {
+      try {
+        const text = String(f(...args.slice(0, f.length))).replace(/(\d)[.,\s\u00a0\u202f](?=\d{3})/g, '$1')
+        return text.includes(words[i]!) || text.includes(String(numbers[i]))
+      } catch {
+        return false
+      }
+    }),
+  )
+}
+
 const OTHERS = LANGUAGES.filter((l) => l.id !== 'en').map((l) => [l.name, MESSAGES[l.id]] as const)
 
 describe('dictionaries', () => {
   it.each(OTHERS)('%s has every English string, with the same arguments', (_, words) => {
-    expect(shape(words)).toEqual(shape(en))
+    expect(shape(words).sort()).toEqual(shape(en).sort())
   })
 
   it.each(OTHERS)('%s: no string is left empty or in English by mistake', (_, words) => {
-    const leaves = (o: unknown): unknown[] => (typeof o === 'object' && o ? Object.values(o).flatMap(leaves) : [o])
-    const enLeaves = leaves(en)
-    leaves(words).forEach((v, i) => {
-      if (typeof v !== 'string') return
-      expect(v.trim()).not.toBe('')
-      // Names stay the same in every language (English, Open VFX Studio, Claude Code…); sentences must not.
-      if (v === enLeaves[i]) expect(v.split(' ').length, `"${v}"`).toBeLessThanOrEqual(3)
+    const wrong = leaves(words).filter(([k, v]) => {
+      if (typeof v !== 'string') return false
+      // Names stay the same in every language (English, Open VFX Studio, Claude Code…), and so may sizes; sentences must not.
+      return !v.trim() || (v === EN.get(k) && v.replace(/[^\p{L}\s]/gu, '').split(/\s+/).filter((w) => w.length > 1).length > 3)
     })
+    expect(wrong).toEqual([])
+  })
+
+  it.each(OTHERS)('%s: keeps every {place} of a text, and shows every argument the English shows', (_, words) => {
+    const places = (v: string) => (v.match(/\{\w+\}/g) ?? []).sort().join()
+    const wrong = leaves(words).flatMap(([k, v]) => {
+      const e = EN.get(k)
+      if (typeof v === 'string' && typeof e === 'string') return places(v) === places(e) ? [] : [`${k}: ${v}`]
+      if (typeof v !== 'function' || typeof e !== 'function') return []
+      const [here, there] = [shows(v as never), shows(e as never)]
+      return there.flatMap((yes, i) => (yes && !here[i] ? [`${k}: argument ${i + 1}`] : []))
+    })
+    expect(wrong).toEqual([])
   })
 
   it('plurals and numbers come from functions', () => {

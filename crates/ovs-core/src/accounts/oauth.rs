@@ -493,9 +493,16 @@ async fn run(listener: TcpListener, flow: Arc<Flow>) -> Outcome {
 
 /// What that page says, a file for each language OVS has. A further one: its file and its line here (the studio's list is
 /// apps/studio/src/i18n/prefs.ts; `every_language_of_the_studio_has_the_page` compares the two).
-const PAGE_WORDS: [(&str, &str); 2] = [
+const PAGE_WORDS: [(&str, &str); 9] = [
     ("en", include_str!("../../assets/signed-in/en.json")),
     ("ko", include_str!("../../assets/signed-in/ko.json")),
+    ("ja", include_str!("../../assets/signed-in/ja.json")),
+    ("zh-Hans", include_str!("../../assets/signed-in/zh-Hans.json")),
+    ("zh-Hant", include_str!("../../assets/signed-in/zh-Hant.json")),
+    ("es", include_str!("../../assets/signed-in/es.json")),
+    ("pt-BR", include_str!("../../assets/signed-in/pt-BR.json")),
+    ("fr", include_str!("../../assets/signed-in/fr.json")),
+    ("de", include_str!("../../assets/signed-in/de.json")),
 ];
 
 #[derive(serde::Deserialize)]

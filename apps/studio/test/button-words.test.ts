@@ -2,8 +2,7 @@
 // its tooltip, and only a menu's commands end in "…".
 import { describe, expect, it } from 'vitest'
 import { shellText } from '../../desktop/src/language'
-import { en } from '../src/i18n/en'
-import { ko } from '../src/i18n/ko'
+import { LANGUAGES, MESSAGES, type Lang } from '../src/i18n/prefs'
 import { at, buttonWords, said } from './button-words'
 
 /** On a button, and longer or with "…" all the same. */
@@ -17,7 +16,11 @@ const HEADINGS = /^properties\./
 
 const SHELL = ['showCrashReports', 'quit', 'stopAndSave', 'keepRecording', 'tryAgain', 'later'] as const
 
-const tooLong = (lang: 'en' | 'ko', text: string): boolean => /…|\.\.\./.test(text) || (lang === 'ko' ? [...text].length > 10 : text.trim().split(/\s+/).length > 3)
+/** How wide it is, in Latin letters: one of Chinese or Japanese is nearly two. */
+const width = (text: string): number => [...text].reduce((n, c) => n + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c) ? 1.8 : 1), 0)
+/** The other languages need more letters for the same two words: what counts is the room, a third more than the English. */
+const tooLong = (lang: Lang, text: string): boolean =>
+  /…|\.\.\./.test(text) || (lang === 'en' ? text.trim().split(/\s+/).length > 3 : lang === 'ko' ? [...text].length > 10 : width(text) > 24)
 
 describe('the words on buttons', () => {
   const words = [...buttonWords()].filter(([k]) => !HEADINGS.test(k))
@@ -27,9 +30,9 @@ describe('the words on buttons', () => {
     for (const k of ['addons.retry', 'recovery.undo', 'control.keepEditing', 'approvals.install', 'updates.restart']) expect(words.map(([p]) => p)).toContain(k)
   })
 
-  for (const [lang, dict] of [['en', en], ['ko', ko]] as const)
+  for (const { id: lang } of LANGUAGES)
     it(`are one or two, without "…" (${lang})`, () => {
-      const long = words.filter(([k]) => !(k in EXCEPT)).map(([k, files]) => ({ k, text: said(at(dict, k)), files: [...files].join(', ') }))
+      const long = words.filter(([k]) => !(k in EXCEPT)).map(([k, files]) => ({ k, text: said(at(MESSAGES[lang], k)), files: [...files].join(', ') }))
       expect(long.filter((w) => tooLong(lang, w.text)).map((w) => `${w.k} (${w.files}): ${w.text}`)).toEqual([])
       expect(SHELL.map((k) => shellText(lang)[k]).filter((x) => tooLong(lang, x))).toEqual([])
     })
