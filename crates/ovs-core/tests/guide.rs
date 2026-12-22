@@ -722,7 +722,7 @@ async fn only_topics_are_readable() {
 #[test]
 fn the_instructions_do_not_send_every_animation_to_code() {
     for (name, text) in [
-        ("in-app agent", ovs_core::chat::acp::IN_APP_GUIDE),
+        ("in-app agent", ovs_core::agent_link::session::IN_APP_GUIDE),
         ("mcp", ovs_mcp_instructions()),
     ] {
         let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");

@@ -14,13 +14,10 @@ fn agent() -> Value {
 async fn boot() -> (Core, Arc<FakeSpawner>, std::path::PathBuf) {
     let spawner = FakeSpawner::new();
     let home = Tmp::new("ovs-home-pkg-");
-    let runtime = ovs_core::acp_launch::AcpRuntime {
-        node: Some(home.path().join("node 런타임").join("node.exe")),
-        agents_dir: home.path().join("agents"),
-    };
+    let node = home.path().join("node 런타임").join("node.exe");
     let core = Core::boot_with(Boot {
         spawner: Some(spawner.clone()),
-        agent_runtime: Some(runtime),
+        node: Some(node),
         home: Some(home),
         ..Default::default()
     })

@@ -1,14 +1,12 @@
 //! The chat, settings and key routes, and Send to agent through the in-app chat (the agent is [`FakeAgent`]).
 use crate::common;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use common::fake_acp::{FakeAcpSpawner, FakeAgent, Step};
+use common::fake_agent::{FakeAgent, FakeAgentSpawner, FakePrograms, Step};
 use common::*;
 use ovs_core::AGENT_PROMPT;
-use ovs_core::acp_launch::{AcpRuntime, CLAUDE_ADAPTER, CODEX_ADAPTER, adapter_entry};
 use ovs_core::secrets::{MemorySecrets, Secrets};
 use serde_json::{Value, json};
 
@@ -17,24 +15,14 @@ struct Env {
     agent: Arc<FakeAgent>,
     secrets: Arc<MemorySecrets>,
     seq: String,
-    _agents: Tmp,
 }
 
 async fn env() -> Env {
     let agent = FakeAgent::new();
-    let agents = Tmp::new("ovs-agents-");
-    for pkg in [CLAUDE_ADAPTER, CODEX_ADAPTER] {
-        let entry = adapter_entry(agents.path(), pkg);
-        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-        std::fs::write(&entry, "// adapter").unwrap();
-    }
     let secrets = Arc::new(MemorySecrets::default());
     let core = Core::boot_with(Boot {
-        spawner: Some(Arc::new(FakeAcpSpawner(agent.clone()))),
-        agent_runtime: Some(AcpRuntime {
-            node: Some(PathBuf::from("node")),
-            agents_dir: agents.path().to_path_buf(),
-        }),
+        spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
+        programs: Some(FakePrograms::both()),
         secrets: Some(secrets.clone()),
         ..Default::default()
     })
@@ -45,7 +33,6 @@ async fn env() -> Env {
         agent,
         secrets,
         seq,
-        _agents: agents,
     }
 }
 
@@ -383,11 +370,7 @@ async fn chat_routes_validate_and_answer() {
     assert_eq!(r.status, 409);
     assert_eq!(e.core.post("/api/chat/cancel", json!({})).await.status, 200);
 
-    e.agent.turn(vec![Step::Permission {
-        tool_id: "t1",
-        title: "Bash: ls",
-        meta: json!({}),
-    }]);
+    e.agent.turn(vec![Step::AskCommand("ls")]);
     e.core
         .post("/api/chat/prompt", json!({ "text": "list" }))
         .await;
@@ -403,15 +386,12 @@ async fn chat_routes_validate_and_answer() {
         .core
         .post(
             "/api/chat/permission",
-            json!({ "requestId": rid, "optionId": "allow" }),
+            json!({ "requestId": rid, "optionId": "allow_once" }),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
     until_chat(&e.core, "ready").await;
-    assert_eq!(
-        e.agent.outcomes.lock().unwrap()[0],
-        json!({ "outcome": "selected", "optionId": "allow" })
-    );
+    assert_eq!(e.agent.answers(), vec!["once"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -420,7 +400,7 @@ async fn chat_routes_validate_and_answer() {
 async fn prompting_without_a_project_is_taken() {
     let agent = FakeAgent::new();
     let core = Core::boot_with(Boot {
-        spawner: Some(Arc::new(FakeAcpSpawner(agent.clone()))),
+        spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
         ..Default::default()
     })
     .await;

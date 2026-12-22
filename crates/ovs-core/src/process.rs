@@ -30,7 +30,7 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// What to run. `program` is a name looked up on PATH (or `path_env`), or a path (relative paths resolve against
-/// `cwd`). Its `Debug` hides the value of a token in `env` (a name ending in `TOKEN`, such as `HF_TOKEN`).
+/// `cwd`). Its `Debug` hides the value of a token or key in `env` (a name ending in `TOKEN` or `KEY`).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SpawnSpec {
     pub program: OsString,
@@ -53,7 +53,8 @@ impl std::fmt::Debug for SpawnSpec {
             .env
             .iter()
             .map(|(k, v)| {
-                let secret = k.to_string_lossy().to_ascii_uppercase().ends_with("TOKEN");
+                let name = k.to_string_lossy().to_ascii_uppercase();
+                let secret = name.ends_with("TOKEN") || name.ends_with("KEY");
                 (
                     k.as_os_str(),
                     if secret {

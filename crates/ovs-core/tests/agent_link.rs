@@ -1,0 +1,1268 @@
+//! The link to the agent programs: what each language's messages become, what is done with broken, huge and unknown ones,
+//! that every permission question ends in a no unless the person says yes, and what the chat shows when a program is
+//! missing, refused, too old, signed out or gone. The programs are stand-ins ([`FakeAgent`]); nothing here starts a real one.
+use crate::common;
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use common::fake_agent::{
+    CLAUDE_EXE, FakeAgent, FakeAgentSpawner, FakePrograms, Start, Step as Do, Who,
+};
+use common::*;
+use ovs_core::agent_link::acp::AcpLink;
+use ovs_core::agent_link::claude::{self, ClaudeLink};
+use ovs_core::agent_link::codex::{self, CodexLink};
+use ovs_core::agent_link::lines::JsonLines;
+use ovs_core::agent_link::program::{Maker, Problem, Reason};
+use ovs_core::agent_link::session::remove_old_adapters;
+use ovs_core::agent_link::status::{SignInState, claude_sign_in, codex_sign_in};
+use ovs_core::agent_link::{
+    ALLOW_ALWAYS, ALLOW_ONCE, Event, Link, Open, REJECT_ONCE, SignIn, SignedIn, ToolServer,
+    ovs_tool,
+};
+use ovs_core::chat::{ChatHub, ChatState, EntryRole, PromptOrigin};
+use ovs_core::secrets::{MemorySecrets, Secrets};
+use ovs_core::settings::{ClaudeAuth, Settings, save_settings};
+use serde_json::{Value, json};
+
+// --- lines ---------------------------------------------------------------------------------------------------------
+
+fn lines(text: impl Into<Vec<u8>>, max: usize) -> JsonLines {
+    JsonLines::with_limit(Box::new(std::io::Cursor::new(text.into())), max)
+}
+
+#[tokio::test]
+async fn broken_lines_are_skipped_and_the_rest_is_read() {
+    let text =
+        b"{\"a\":1}\r\n\n   \nnot json\n[1,2]\n\"text\"\n{\"b\":\n\xff\xfe\n{\"c\":3}".to_vec();
+    let mut l = lines(text, 1000);
+    assert_eq!(l.next().await, Some(json!({ "a": 1 })));
+    assert_eq!(
+        l.next().await,
+        Some(json!({ "c": 3 })),
+        "the last line needs no line end"
+    );
+    assert_eq!(l.next().await, None);
+    assert_eq!(l.skipped(), 5, "empty lines are not counted");
+}
+
+#[tokio::test]
+async fn a_line_too_long_is_thrown_away_not_kept() {
+    let mut text = b"{\"a\":\"".to_vec();
+    text.extend(vec![b'x'; 300_000]);
+    text.extend(b"\"}\n{\"ok\":true}\n");
+    let mut l = lines(text, 1000);
+    assert_eq!(l.next().await, Some(json!({ "ok": true })));
+    assert_eq!(l.next().await, None);
+    assert_eq!(l.skipped(), 1);
+}
+
+#[tokio::test]
+async fn deep_nesting_is_refused() {
+    let mut text = vec![b'['; 200_000];
+    text.extend(b"\n{\"a\":");
+    text.extend(vec![b'['; 200_000]);
+    text.extend(b"\n{\"ok\":true}\n");
+    let mut l = lines(text, 1 << 20);
+    assert_eq!(l.next().await, Some(json!({ "ok": true })));
+    assert_eq!(l.skipped(), 2);
+}
+
+// --- the three languages, message by message -----------------------------------------------------------------------
+
+fn open(resume: Option<&str>) -> Open {
+    Open {
+        dir: "C:/내 영상".into(),
+        resume: resume.map(str::to_string),
+        guide: "the guide".into(),
+        tools: ToolServer {
+            command: "C:/프로그램/ovs.exe".into(),
+            args: vec!["mcp".into()],
+            env: vec![("OVS_HOME".into(), "C:/홈".into())],
+        },
+    }
+}
+
+fn events(l: &mut dyn Link, m: Value) -> Vec<Event> {
+    l.receive(&m).events
+}
+
+fn ask_of(e: Vec<Event>) -> ovs_core::agent_link::Ask {
+    match e.into_iter().next() {
+        Some(Event::Ask(a)) => a,
+        other => panic!("not a question: {other:?}"),
+    }
+}
+
+/// Ready, with a turn running.
+fn claude_working() -> ClaudeLink {
+    let mut l = ClaudeLink::new(false, false);
+    let first = l.open();
+    assert_eq!(first[0]["request"]["subtype"], "initialize");
+    let e = events(
+        &mut l,
+        json!({ "type": "control_response", "response": { "subtype": "success",
+        "request_id": first[0]["request_id"], "response": { "account": { "subscriptionType": "max" } } } }),
+    );
+    assert_eq!(e, vec![Event::Ready]);
+    l.prompt("go");
+    l
+}
+
+fn can_use(tool: &str, input: Value, suggestions: Value) -> Value {
+    json!({ "type": "control_request", "request_id": "r1", "request": { "subtype": "can_use_tool",
+        "tool_name": tool, "input": input, "permission_suggestions": suggestions } })
+}
+
+#[test]
+fn claude_is_started_with_the_persons_settings_and_not_the_projects() {
+    let a: Vec<String> = claude::args(&open(Some("old")), "C:/홈/guide.md".as_ref())
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let after = |flag: &str| a[a.iter().position(|x| x == flag).unwrap() + 1].clone();
+    assert_eq!(after("--setting-sources"), "user");
+    assert_eq!(after("--permission-mode"), "default");
+    assert_eq!(after("--permission-prompt-tool"), "stdio");
+    assert_eq!(after("--append-system-prompt-file"), "C:/홈/guide.md");
+    assert_eq!(after("--resume"), "old");
+    let servers: Value = serde_json::from_str(&after("--mcp-config")).unwrap();
+    assert_eq!(
+        servers["mcpServers"]["ovs"],
+        json!({ "type": "stdio", "command": "C:/프로그램/ovs.exe", "args": ["mcp"], "env": { "OVS_HOME": "C:/홈" } })
+    );
+    assert!(
+        !a.iter()
+            .any(|x| x.contains("dangerously") || x == "bypassPermissions"),
+        "{a:?}"
+    );
+}
+
+/// Only an explicit yes allows; the input is the one that was asked about.
+#[test]
+fn claude_a_question_is_a_no_unless_the_person_says_yes() {
+    let input = json!({ "command": "rm -rf build" });
+    let rule = json!([{ "type": "addRules", "behavior": "allow", "destination": "localSettings", "rules": [{ "toolName": "Bash" }] }]);
+    let answer = |option: Option<&str>| {
+        let mut l = claude_working();
+        let a = ask_of(events(&mut l, can_use("Bash", input.clone(), rule.clone())));
+        assert_eq!(a.title, "rm -rf build");
+        assert!(!a.ovs_tool);
+        let kinds: Vec<_> = a.options.iter().map(|o| o.kind.clone()).collect();
+        assert_eq!(kinds, [ALLOW_ONCE, ALLOW_ALWAYS, REJECT_ONCE]);
+        let sent = l.answer(a.id, option);
+        assert_eq!(sent.len(), 1);
+        assert!(l.answer(a.id, Some(ALLOW_ONCE)).is_empty(), "answered once");
+        assert_eq!(sent[0]["response"]["request_id"], "r1");
+        sent[0]["response"]["response"].clone()
+    };
+    for no in [
+        None,
+        Some(REJECT_ONCE),
+        Some(""),
+        Some("allow"),
+        Some("yes"),
+    ] {
+        let r = answer(no);
+        assert_eq!(r["behavior"], "deny", "{no:?}");
+        assert!(r.get("updatedInput").is_none());
+    }
+    assert_eq!(
+        answer(Some(ALLOW_ONCE)),
+        json!({ "behavior": "allow", "updatedInput": input })
+    );
+    // "Always" lasts for this conversation, never in the person's settings files.
+    let always = answer(Some(ALLOW_ALWAYS));
+    assert_eq!(always["behavior"], "allow");
+    assert_eq!(always["updatedPermissions"][0]["destination"], "session");
+    // An answer to a question nobody asked says nothing.
+    assert!(claude_working().answer(77, Some(ALLOW_ONCE)).is_empty());
+}
+
+#[test]
+fn claude_offers_always_only_when_it_can_be_kept() {
+    for (suggestions, more) in [
+        (json!([]), json!({})),
+        (
+            json!([{ "type": "setMode", "mode": "bypassPermissions", "destination": "session" }]),
+            json!({}),
+        ),
+        (
+            json!([{ "type": "addRules", "behavior": "allow", "rules": [] }]),
+            json!({ "suppress_always_allow_rule": true }),
+        ),
+    ] {
+        let mut l = claude_working();
+        let mut m = can_use("Bash", json!({ "command": "ls" }), suggestions);
+        for (k, v) in more.as_object().unwrap() {
+            m["request"][k] = v.clone();
+        }
+        let a = ask_of(events(&mut l, m));
+        assert!(a.options.iter().all(|o| o.kind != ALLOW_ALWAYS), "{a:?}");
+        let r = &l.answer(a.id, Some(ALLOW_ALWAYS))[0]["response"]["response"];
+        assert_eq!(r["behavior"], "deny", "what was not offered is a no");
+    }
+}
+
+/// A question shows the whole of what a yes would run, however long or odd.
+#[test]
+fn claude_a_question_leaves_nothing_out() {
+    let long = format!("echo {}; rm -rf /", "x".repeat(5000));
+    let a = ask_of(events(
+        &mut claude_working(),
+        can_use("Bash", json!({ "command": long }), json!([])),
+    ));
+    assert_eq!(a.title, long);
+    let a = ask_of(events(
+        &mut claude_working(),
+        can_use(
+            "Write",
+            json!({ "file_path": "C:/Windows/x.txt" }),
+            json!([]),
+        ),
+    ));
+    assert_eq!(a.title, "Write C:/Windows/x.txt");
+    let a = ask_of(events(
+        &mut claude_working(),
+        can_use("mcp__mail__send", json!({ "to": "a@b.c" }), json!([])),
+    ));
+    assert_eq!(a.title, "mcp__mail__send {\"to\":\"a@b.c\"}");
+}
+
+/// Only OVS's own tools may run without a question. Another server can call itself something that looks alike.
+#[test]
+fn only_ovs_own_tools_count_as_ovs_tools() {
+    assert_eq!(ovs_tool("mcp__ovs__trim_item"), Some("trim_item"));
+    for not in [
+        "mcp__ovs__evil__run",
+        "mcp__ovs__no_such_tool",
+        "mcp__ovs2__trim_item",
+        "mcp__ovs__",
+        "trim_item",
+        "xmcp__ovs__trim_item",
+    ] {
+        assert_eq!(ovs_tool(not), None, "{not}");
+    }
+    let asked = |tool: &str| {
+        ask_of(events(
+            &mut claude_working(),
+            can_use(tool, json!({}), json!([])),
+        ))
+        .ovs_tool
+    };
+    assert!(asked("mcp__ovs__trim_item"));
+    assert!(!asked("mcp__ovs__evil__run"));
+}
+
+#[test]
+fn claude_a_withdrawn_question_closes() {
+    let mut l = claude_working();
+    let a = ask_of(events(
+        &mut l,
+        can_use("Bash", json!({ "command": "ls" }), json!([])),
+    ));
+    let gone = events(
+        &mut l,
+        json!({ "type": "control_cancel_request", "request_id": "r1" }),
+    );
+    assert_eq!(gone, vec![Event::AskGone(a.id)]);
+    assert!(l.answer(a.id, Some(ALLOW_ONCE)).is_empty());
+}
+
+#[test]
+fn claude_text_comes_once_and_subagents_keep_theirs() {
+    let mut l = claude_working();
+    let ev = |e: Value| json!({ "type": "stream_event", "event": e, "parent_tool_use_id": null });
+    let mut said = String::new();
+    let whole = |id: &str, t: &str, parent: Value| {
+        json!({ "type": "assistant", "parent_tool_use_id": parent,
+        "message": { "id": id, "content": [{ "type": "text", "text": t }] } })
+    };
+    for m in [
+        ev(json!({ "type": "message_start", "message": { "id": "m1" } })),
+        ev(
+            json!({ "type": "content_block_start", "content_block": { "type": "text", "text": "" } }),
+        ),
+        ev(
+            json!({ "type": "content_block_delta", "delta": { "type": "text_delta", "text": "Hel" } }),
+        ),
+        ev(
+            json!({ "type": "content_block_delta", "delta": { "type": "text_delta", "text": "lo" } }),
+        ),
+        whole("m1", "Hello", Value::Null),
+        // Not streamed (an older version, or a synthetic message): taken whole, as a paragraph of its own.
+        whole("m2", "Again", Value::Null),
+        whole("m3", "a subagent's words", json!("a1")),
+    ] {
+        for e in events(&mut l, m) {
+            match e {
+                Event::Text(t) => said.push_str(&t),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    assert_eq!(said, "Hello\n\nAgain");
+}
+
+#[test]
+fn claude_a_subagents_steps_name_it() {
+    let mut l = claude_working();
+    let step = |e: Vec<Event>| match e.into_iter().next() {
+        Some(Event::Tool(t)) => t,
+        other => panic!("{other:?}"),
+    };
+    let call = |id: &str, name: &str, input: Value, parent: Value| {
+        json!({ "type": "assistant", "parent_tool_use_id": parent, "message": { "id": id,
+        "content": [{ "type": "tool_use", "id": id, "name": name, "input": input }] } })
+    };
+    let a = step(events(
+        &mut l,
+        call(
+            "a1",
+            "Agent",
+            json!({ "description": "Make the titles" }),
+            Value::Null,
+        ),
+    ));
+    assert_eq!(
+        (a.title.as_deref(), a.name.as_deref(), a.parent),
+        (Some("Make the titles"), Some("Agent"), None)
+    );
+    let s = step(events(
+        &mut l,
+        call("s1", "mcp__ovs__write_scene", json!({}), json!("a1")),
+    ));
+    assert_eq!(s.parent.as_deref(), Some("a1"));
+    let done = step(events(
+        &mut l,
+        json!({ "type": "user", "parent_tool_use_id": "a1", "message": { "content": [
+            { "type": "tool_result", "tool_use_id": "s1", "is_error": true }] } }),
+    ));
+    assert_eq!(done.status.as_deref(), Some("failed"));
+    assert_eq!(done.title, None, "the title stays as it was");
+}
+
+/// Claude Code can go on by itself after a turn (a command it left running has ended): that has an end of its own.
+#[test]
+fn claude_only_this_turns_end_ends_it() {
+    let mut l = claude_working();
+    let end = |origin: Value| json!({ "type": "result", "subtype": "success", "is_error": false, "origin": origin });
+    assert!(events(&mut l, end(json!({ "kind": "task-notification" }))).is_empty());
+    assert_eq!(
+        events(&mut l, end(json!({ "kind": "human" }))),
+        vec![Event::TurnEnded { stopped: false }]
+    );
+    assert!(events(&mut l, end(Value::Null)).is_empty(), "no turn runs");
+}
+
+#[test]
+fn claude_a_lost_conversation_starts_anew() {
+    let mut l = ClaudeLink::new(true, false);
+    l.open();
+    let e = events(
+        &mut l,
+        json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["No conversation found"] }),
+    );
+    assert_eq!(e, vec![Event::NoMemory, Event::Restart]);
+}
+
+#[test]
+fn claude_signs_in_with_its_own_command_and_only_the_offered_ways() {
+    let mut l = ClaudeLink::new(false, false);
+    let ids: Vec<_> = l.sign_in_methods().into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, ["claude-ai-login", "console-login"]);
+    assert_eq!(
+        l.sign_in("claude-ai-login"),
+        SignIn::Run {
+            program: None,
+            args: vec!["auth".into(), "login".into(), "--claudeai".into()]
+        }
+    );
+    assert!(matches!(l.sign_in("../evil"), SignIn::No(_)));
+    assert_eq!(l.signed_in(), SignedIn::Restart);
+}
+
+/// On the plan nothing that would move the bill to the API reaches the program.
+#[test]
+fn who_pays_is_never_mixed() {
+    let (set, lose) = claude::env(None);
+    assert!(set.is_empty());
+    for k in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] {
+        assert!(lose.iter().any(|x| x == k), "{k}");
+    }
+    let (set, lose) = claude::env(Some("sk-1"));
+    assert_eq!(set, vec![("ANTHROPIC_API_KEY".into(), "sk-1".into())]);
+    assert!(lose.iter().any(|x| x == "ANTHROPIC_AUTH_TOKEN"));
+
+    let (set, lose) = codex::env(None);
+    assert!(set.is_empty());
+    for k in ["OPENAI_API_KEY", "CODEX_API_KEY"] {
+        assert!(lose.iter().any(|x| x == k), "{k}");
+    }
+    // With a key, Codex uses it through a provider of OVS's own; the person's sign-in stays as it is.
+    let mut l = CodexLink::new(open(None), true);
+    let id = l.open()[0]["id"].clone();
+    let sent = l.receive(&json!({ "id": id, "result": {} })).send;
+    let start = sent.last().unwrap();
+    assert_eq!(start["method"], "thread/start");
+    assert_eq!(start["params"]["modelProvider"], "ovs_openai");
+    let provider = &start["params"]["config"]["model_providers"]["ovs_openai"];
+    assert_eq!(provider["env_key"], codex::KEY_VARIABLE);
+    assert_eq!(provider["base_url"], "https://api.openai.com/v1");
+}
+
+fn codex_working() -> CodexLink {
+    let mut l = CodexLink::new(open(None), false);
+    let id = l.open()[0]["id"].clone();
+    let account = l.receive(&json!({ "id": id, "result": {} })).send;
+    assert_eq!(account[0]["method"], "initialized");
+    assert_eq!(account[1]["method"], "account/read");
+    let start = l
+        .receive(&json!({ "id": account[1]["id"], "result": { "account": { "type": "chatgpt" }, "requiresOpenaiAuth": true } }))
+        .send;
+    let p = &start[0]["params"];
+    assert_eq!(p["approvalPolicy"], "on-request");
+    assert_eq!(p["sandbox"], "workspace-write");
+    assert_eq!(p["approvalsReviewer"], "user", "the person answers");
+    assert!(p.get("modelProvider").is_none());
+    let e = events(
+        &mut l,
+        json!({ "id": start[0]["id"], "result": { "thread": { "id": "t1" } } }),
+    );
+    assert_eq!(e, vec![Event::Session("t1".into()), Event::Ready]);
+    l.prompt("go");
+    l
+}
+
+#[test]
+fn codex_a_question_is_a_no_unless_the_person_says_yes() {
+    let ask = |method: &str, params: Value, option: Option<&str>| {
+        let mut l = codex_working();
+        let a = ask_of(events(
+            &mut l,
+            json!({ "id": 9, "method": method, "params": params }),
+        ));
+        let sent = l.answer(a.id, option);
+        assert_eq!(sent[0]["id"], 9);
+        assert!(l.answer(a.id, Some(ALLOW_ONCE)).is_empty(), "answered once");
+        (a, sent[0]["result"].clone())
+    };
+    for method in [
+        "item/commandExecution/requestApproval",
+        "item/fileChange/requestApproval",
+    ] {
+        let p = json!({ "command": "del x", "reason": "to tidy up" });
+        for no in [None, Some(REJECT_ONCE), Some("accept"), Some("")] {
+            assert_eq!(ask(method, p.clone(), no).1["decision"], "decline");
+        }
+        assert_eq!(
+            ask(method, p.clone(), Some(ALLOW_ONCE)).1["decision"],
+            "accept"
+        );
+        assert_eq!(
+            ask(method, p.clone(), Some(ALLOW_ALWAYS)).1["decision"],
+            "acceptForSession"
+        );
+    }
+    let command = "item/commandExecution/requestApproval";
+    let (a, _) = ask(
+        command,
+        json!({ "command": "del x", "reason": "to tidy up" }),
+        None,
+    );
+    assert_eq!(a.title, "del x\nto tidy up");
+    let wanted = json!({ "network": { "enabled": true } });
+    let p = json!({ "permissions": wanted });
+    let more = "item/permissions/requestApproval";
+    assert_eq!(ask(more, p.clone(), None).1["permissions"], json!({}));
+    assert_eq!(
+        ask(more, p.clone(), Some(ALLOW_ALWAYS)).1["permissions"],
+        json!({})
+    );
+    let yes = ask(more, p, Some(ALLOW_ONCE)).1;
+    assert_eq!(
+        (&yes["permissions"], &yes["scope"]),
+        (&wanted, &json!("turn"))
+    );
+}
+
+#[test]
+fn codex_a_tool_question_is_ovs_own_only_from_ovs_server() {
+    let ask = |server: &str, tool: &str, option: Option<&str>| {
+        let mut l = codex_working();
+        let a = ask_of(events(
+            &mut l,
+            json!({ "id": 9, "method": "mcpServer/elicitation/request", "params": {
+                "serverName": server, "message": format!("Allow the {server} MCP server to run tool \"{tool}\"?"),
+                "_meta": { "codex_approval_kind": "mcp_tool_call", "tool_params": { "a": 1 } } } }),
+        ));
+        let r = l.answer(a.id, option)[0]["result"].clone();
+        (a, r)
+    };
+    assert!(ask("ovs", "trim_item", None).0.ovs_tool);
+    assert!(!ask("ovs", "no_such_tool", None).0.ovs_tool);
+    let (a, r) = ask("mail", "trim_item", None);
+    assert!(!a.ovs_tool);
+    assert_eq!(a.title, "mail: trim_item {\"a\":1}");
+    assert_eq!(r["action"], "decline");
+    assert_eq!(ask("mail", "send", Some(ALLOW_ONCE)).1["action"], "accept");
+    // It was not offered here, so it is a no.
+    assert_eq!(
+        ask("mail", "send", Some(ALLOW_ALWAYS)).1["action"],
+        "decline"
+    );
+    // A form of a tool server is not a question about a tool: the chat has none to show.
+    let form = codex_working().receive(
+        &json!({ "id": 9, "method": "mcpServer/elicitation/request", "params": { "serverName": "ovs", "message": "Your password?" } }),
+    );
+    assert!(form.events.is_empty());
+    assert_eq!(form.send[0]["result"]["action"], "decline");
+}
+
+#[test]
+fn codex_a_stop_before_the_turn_has_an_id_goes_out_once_it_has() {
+    let mut l = codex_working();
+    assert!(l.stop().is_empty());
+    let sent = l
+        .receive(&json!({ "method": "turn/started", "params": { "threadId": "t1", "turn": { "id": "u1" } } }))
+        .send;
+    assert_eq!(sent[0]["method"], "turn/interrupt");
+    assert_eq!(
+        sent[0]["params"],
+        json!({ "threadId": "t1", "turnId": "u1" })
+    );
+    let e = events(
+        &mut l,
+        json!({ "method": "turn/completed", "params": { "threadId": "t1", "turn": { "id": "u1", "status": "interrupted" } } }),
+    );
+    assert_eq!(e, vec![Event::TurnEnded { stopped: true }]);
+}
+
+#[test]
+fn codex_a_subagents_steps_name_it_and_its_words_stay_with_it() {
+    let mut l = codex_working();
+    let item = |thread: &str, i: Value| json!({ "method": "item/started", "params": { "threadId": thread, "item": i } });
+    let e = events(
+        &mut l,
+        item(
+            "t1",
+            json!({ "type": "collabAgentToolCall", "id": "a1", "tool": "spawnAgent", "status": "inProgress",
+            "prompt": "Make the titles", "receiverThreadIds": ["t2"] }),
+        ),
+    );
+    let Some(Event::Tool(a)) = e.first() else {
+        panic!("{e:?}")
+    };
+    assert_eq!(
+        (a.name.as_deref(), a.title.as_deref()),
+        (Some("Agent"), Some("Make the titles"))
+    );
+    let e = events(
+        &mut l,
+        item(
+            "t2",
+            json!({ "type": "mcpToolCall", "id": "s1", "server": "ovs", "tool": "write_scene", "status": "inProgress" }),
+        ),
+    );
+    let Some(Event::Tool(s)) = e.first() else {
+        panic!("{e:?}")
+    };
+    assert_eq!(
+        (s.name.as_deref(), s.parent.as_deref()),
+        (Some("mcp__ovs__write_scene"), Some("a1"))
+    );
+    let words = json!({ "method": "item/agentMessage/delta", "params": { "threadId": "t2", "itemId": "x", "delta": "hi" } });
+    assert!(events(&mut l, words).is_empty());
+    let end = json!({ "method": "turn/completed", "params": { "threadId": "t2", "turn": { "id": "u", "status": "completed" } } });
+    assert!(
+        events(&mut l, end).is_empty(),
+        "the subagent's turn, not this one"
+    );
+}
+
+/// Whatever the program sends, only a page of OpenAI's is opened.
+#[test]
+fn codex_opens_only_openai_pages() {
+    let page = |url: &str| {
+        let mut l = CodexLink::new(open(None), false);
+        l.open();
+        let SignIn::Asked(m) = l.sign_in("chat-gpt") else {
+            panic!()
+        };
+        events(
+            &mut l,
+            json!({ "id": m[0]["id"], "result": { "type": "chatgpt", "loginId": "l", "authUrl": url } }),
+        )
+    };
+    let good = "https://auth.openai.com/oauth/authorize?a=1&b=2";
+    assert_eq!(page(good), vec![Event::OpenPage(good.into())]);
+    for bad in [
+        "http://auth.openai.com/",
+        "https://evil.com/?auth.openai.com",
+        "https://openai.com.evil.com/",
+        "https://evilopenai.com/",
+        "https://a@evil.com:443\\.openai.com/",
+        "https://user:pw@x.openai.com/",
+        "file:///C:/Windows/System32/calc.exe",
+        "https://auth.openai.com/ \" & calc",
+        "calc.exe",
+        "",
+    ] {
+        assert!(matches!(page(bad)[..], [Event::SignInFailed(_)]), "{bad}");
+    }
+}
+
+#[test]
+fn another_agent_a_question_is_a_no_unless_the_person_says_yes() {
+    let ask = json!({ "jsonrpc": "2.0", "id": "q", "method": "session/request_permission", "params": {
+        "toolCall": { "title": "Delete it" }, "options": [{ "optionId": "ok", "name": "OK", "kind": "allow_once" }] } });
+    for (option, want) in [
+        (None, json!({ "outcome": "cancelled" })),
+        (Some("not offered"), json!({ "outcome": "cancelled" })),
+        (
+            Some("ok"),
+            json!({ "outcome": "selected", "optionId": "ok" }),
+        ),
+    ] {
+        let mut l = AcpLink::new(open(None));
+        let a = ask_of(events(&mut l, ask.clone()));
+        let sent = l.answer(a.id, option);
+        assert_eq!(sent[0]["id"], "q");
+        assert_eq!(sent[0]["result"]["outcome"], want);
+    }
+    // A title that only ends like one of OVS's tools does not run by itself.
+    let title = |t: &str| {
+        let mut m = ask.clone();
+        m["params"]["toolCall"]["title"] = json!(t);
+        ask_of(events(&mut AcpLink::new(open(None)), m)).ovs_tool
+    };
+    assert!(title("MCP trim_item on ovs"));
+    assert!(title("mcp__ovs__trim_item"));
+    assert!(!title("rm -rf / on ovs"));
+}
+
+/// Messages no link knows, and known ones with everything missing or of the wrong kind: skipped, never a yes, and a
+/// request gets a refusal so that the program does not wait for ever.
+#[test]
+fn strange_messages_harm_nothing() {
+    let odd = [
+        json!({}),
+        json!({ "type": 5 }),
+        json!({ "type": "brand_new_thing", "x": [1, 2] }),
+        json!({ "type": "assistant" }),
+        json!({ "type": "assistant", "message": { "content": "text" } }),
+        json!({ "type": "assistant", "message": { "content": [null, 3, {}, { "type": "tool_use" }] } }),
+        json!({ "type": "user", "message": { "content": [{ "type": "tool_result" }] } }),
+        json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": 7 } }),
+        json!({ "type": "control_request" }),
+        json!({ "type": "control_response", "response": [] }),
+        json!({ "method": "item/started" }),
+        json!({ "method": "item/started", "params": { "threadId": "t1", "item": { "id": "x", "type": "newKind" } } }),
+        json!({ "method": "item/completed", "params": { "threadId": "t1", "item": { "id": "x", "type": "fileChange", "changes": [1] } } }),
+        json!({ "method": "somebody/else", "params": [] }),
+        json!({ "id": 12345, "result": {} }),
+        json!({ "id": { "a": 1 }, "result": {} }),
+        json!({ "method": "session/update", "params": { "update": { "sessionUpdate": "tool_call" } } }),
+        json!({ "method": "session/update", "params": 4 }),
+    ];
+    for m in &odd {
+        let mut all: [Box<dyn Link>; 3] = [
+            Box::new(claude_working()),
+            Box::new(codex_working()),
+            Box::new(AcpLink::new(open(None))),
+        ];
+        for l in &mut all {
+            let step = l.receive(m);
+            for e in &step.events {
+                assert!(matches!(e, Event::Tool(_)), "{m} became {e:?}");
+            }
+            assert!(!step.send.iter().any(|s| s.to_string().contains("allow")));
+        }
+    }
+    let r = claude_working()
+        .receive(&json!({ "type": "control_request", "request_id": "z", "request": { "subtype": "new_question" } }));
+    assert_eq!(r.send[0]["response"]["subtype"], "error");
+    assert_eq!(r.send[0]["response"]["request_id"], "z");
+    let asked = json!({ "id": 3, "method": "new/question", "params": {} });
+    assert!(codex_working().receive(&asked).send[0]["error"].is_object());
+    assert!(AcpLink::new(open(None)).receive(&asked).send[0]["error"].is_object());
+}
+
+// --- in the chat ---------------------------------------------------------------------------------------------------
+
+struct Chat {
+    core: Core,
+    agent: Arc<FakeAgent>,
+    programs: Arc<FakePrograms>,
+    secrets: Arc<MemorySecrets>,
+}
+
+impl Chat {
+    fn hub(&self) -> Arc<ChatHub> {
+        self.core.handle().chat().clone()
+    }
+
+    async fn say(&self, text: &str) {
+        self.hub()
+            .prompt(text.into(), PromptOrigin::User)
+            .await
+            .unwrap();
+    }
+
+    async fn until(&self, want: ChatState) {
+        let hub = self.hub();
+        until(&format!("{want:?}"), || hub.status().state == want).await;
+    }
+
+    fn said(&self, text: &str) -> bool {
+        self.hub().transcript().iter().any(|e| e.text == text)
+    }
+
+    fn settings(&self, s: Settings) {
+        save_settings(self.core.home.path(), &s).unwrap();
+    }
+
+    fn starts(&self) -> Vec<Start> {
+        self.agent.starts()
+    }
+}
+
+async fn chat(who: Who) -> Chat {
+    let agent = FakeAgent::new();
+    let programs = FakePrograms::both();
+    let secrets = Arc::new(MemorySecrets::default());
+    let home = Tmp::new("ovs-home-");
+    save_settings(home.path(), &who.settings()).unwrap();
+    let core = Core::boot_with(Boot {
+        spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
+        programs: Some(programs.clone()),
+        secrets: Some(secrets.clone()),
+        home: Some(home),
+        ..Default::default()
+    })
+    .await;
+    core.with_project().await;
+    Chat {
+        core,
+        agent,
+        programs,
+        secrets,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_starts() {
+    for (who, maker) in [(Who::Claude, Maker::Claude), (Who::Codex, Maker::Codex)] {
+        let c = chat(who).await;
+        for (problem, kind, reason) in [
+            (Problem::Missing, "missing", Value::Null),
+            (
+                Problem::Refused {
+                    reason: Reason::WrongMaker,
+                    path: "C:/x.exe".into(),
+                },
+                "refused",
+                json!("wrongMaker"),
+            ),
+            (
+                Problem::TooOld {
+                    version: "0.1.0".into(),
+                },
+                "tooOld",
+                Value::Null,
+            ),
+        ] {
+            c.programs.set(maker, Err(problem.clone()));
+            c.say("hello").await;
+            c.until(ChatState::Error).await;
+            let s = c.core.get("/api/chat").await.json()["status"].clone();
+            assert_eq!(s["error"], problem.sentence(maker));
+            assert_eq!(
+                s["problem"],
+                json!({ "kind": kind, "reason": reason, "agent": maker.command(), "installUrl": maker.install_url() })
+            );
+            assert_eq!(c.agent.spawned(), 0);
+        }
+        // Mended: the next message starts it, and the problem is gone.
+        c.programs.set(maker, Ok(()));
+        c.agent.turn(vec![Do::Chunk("hi")]);
+        c.say("again").await;
+        until("the answer", || c.said("hi")).await;
+        c.until(ChatState::Ready).await;
+        assert!(c.core.get("/api/chat").await.json()["status"]["problem"].is_null());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_programs_route_says_what_is_there_who_is_signed_in_and_who_pays() {
+    let c = chat(Who::Claude).await;
+    let get = || async { c.core.get("/api/chat/programs").await.json() };
+    let v = get().await;
+    assert_eq!(
+        v["claude"],
+        json!({ "state": "ready", "reason": null, "version": "9.8.7", "source": "installed", "signIn": "signedIn",
+            "pays": "plan", "installUrl": Maker::Claude.install_url() })
+    );
+    assert_eq!(v["codex"]["signIn"], "signedIn");
+    assert_eq!(v["codex"]["pays"], "plan");
+    assert!(!v.to_string().contains("someone@example.com"), "{v}");
+    assert_eq!(c.agent.spawned(), 0, "nothing is started to talk");
+
+    c.agent.needs_auth.store(true, Ordering::SeqCst);
+    let v = get().await;
+    assert_eq!(
+        (&v["claude"]["signIn"], &v["codex"]["signIn"]),
+        (&json!("signedOut"), &json!("signedOut"))
+    );
+    assert!(v["claude"]["pays"].is_null());
+
+    // By key: the key decides, whatever the program's own sign-in says.
+    c.settings(Settings {
+        claude_auth: ClaudeAuth::ApiKey,
+        ..Settings::default()
+    });
+    let v = get().await;
+    assert_eq!(
+        (&v["claude"]["signIn"], &v["claude"]["pays"]),
+        (&json!("signedOut"), &json!("key"))
+    );
+    c.secrets.set("anthropic", "sk-1").unwrap();
+    c.secrets.set("openai", "sk-2").unwrap();
+    let v = get().await;
+    assert_eq!(
+        (&v["claude"]["signIn"], &v["claude"]["pays"]),
+        (&json!("signedIn"), &json!("key"))
+    );
+    assert_eq!(
+        (&v["codex"]["signIn"], &v["codex"]["pays"]),
+        (&json!("signedIn"), &json!("key"))
+    );
+    assert!(!v.to_string().contains("sk-"));
+
+    c.programs.set(Maker::Claude, Err(Problem::Missing));
+    c.programs.set(
+        Maker::Codex,
+        Err(Problem::Refused {
+            reason: Reason::CannotCheck,
+            path: "x".into(),
+        }),
+    );
+    let v = get().await;
+    assert_eq!(v["claude"]["state"], "missing");
+    assert_eq!(
+        (&v["codex"]["state"], &v["codex"]["reason"]),
+        (&json!("refused"), &json!("cannotCheck"))
+    );
+    assert_eq!(v["codex"]["signIn"], "unknown");
+}
+
+#[test]
+fn the_sign_in_state_is_read_from_what_the_programs_say() {
+    use SignInState::*;
+    let c = |s: &str| claude_sign_in(s);
+    assert_eq!(
+        c(r#"{"loggedIn":true,"authMethod":"claude.ai"}"#),
+        (SignedIn, Some("plan"))
+    );
+    assert_eq!(
+        c(r#"{"loggedIn":true,"authMethod":"api_key"}"#),
+        (SignedIn, Some("key"))
+    );
+    assert_eq!(
+        c(r#"{"loggedIn":true,"authMethod":"third_party"}"#),
+        (SignedIn, Some("other"))
+    );
+    assert_eq!(c(r#"{"loggedIn":true}"#), (SignedIn, None));
+    assert_eq!(
+        c(r#"{"loggedIn":false,"authMethod":"none"}"#),
+        (SignedOut, None)
+    );
+    assert_eq!(c("command not found"), (Unknown, None));
+    assert_eq!(
+        codex_sign_in(true, "Logged in using ChatGPT"),
+        (SignedIn, Some("plan"))
+    );
+    assert_eq!(
+        codex_sign_in(true, "Logged in using an API key - sk-***"),
+        (SignedIn, Some("key"))
+    );
+    assert_eq!(
+        codex_sign_in(false, "WARNING: x\nNot logged in\n"),
+        (SignedOut, None)
+    );
+    assert_eq!(codex_sign_in(false, "panic"), (Unknown, None));
+    assert_eq!(codex_sign_in(true, "something new"), (Unknown, None));
+}
+
+/// Signed out before the first message: Claude Code's own sign-in runs, and the waiting message goes out after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_signs_in_and_the_waiting_message_goes_out() {
+    let c = chat(Who::Claude).await;
+    c.agent.needs_auth.store(true, Ordering::SeqCst);
+    c.agent.login_fails.store(true, Ordering::SeqCst);
+    c.agent.turn(vec![Do::Chunk("done")]);
+    c.say("hello").await;
+    c.until(ChatState::NeedsSignIn).await;
+    let hub = c.hub();
+    assert_eq!(hub.status().queued, 1);
+    hub.sign_in("claude-ai-login").await.unwrap();
+    until("the reason it failed", || hub.status().error.is_some()).await;
+    assert_eq!(hub.status().state, ChatState::NeedsSignIn);
+    assert!(hub.status().error.unwrap().contains("refused"));
+
+    c.agent.login_fails.store(false, Ordering::SeqCst);
+    hub.sign_in("claude-ai-login").await.unwrap();
+    until("the answer", || c.said("done")).await;
+    c.until(ChatState::Ready).await;
+    assert_eq!(c.agent.prompts(), ["hello"]);
+    let run = c.agent.commands.lock().unwrap()[1].clone();
+    assert_eq!(run.program, CLAUDE_EXE);
+    assert_eq!(run.args, ["auth", "login", "--claudeai"]);
+    assert!(run.env_remove.iter().any(|k| k == "ANTHROPIC_API_KEY"));
+}
+
+/// A browser window left open must not block: another way can be chosen, and the first one's end changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_sign_in_can_be_chosen_while_one_waits() {
+    let c = chat(Who::Claude).await;
+    c.agent.needs_auth.store(true, Ordering::SeqCst);
+    c.agent.login_waits.store(true, Ordering::SeqCst);
+    c.say("hello").await;
+    c.until(ChatState::NeedsSignIn).await;
+    let hub = c.hub();
+    hub.sign_in("claude-ai-login").await.unwrap();
+    until("the first", || c.agent.commands.lock().unwrap().len() == 1).await;
+    c.agent.login_waits.store(false, Ordering::SeqCst);
+    hub.sign_in("console-login").await.unwrap();
+    c.until(ChatState::Ready).await;
+    let last = c.agent.commands.lock().unwrap().last().unwrap().clone();
+    assert_eq!(last.args, ["auth", "login", "--console"]);
+    assert!(hub.status().error.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_signs_in_in_the_browser_or_with_a_code() {
+    for method in ["chat-gpt", "chat-gpt-device-code"] {
+        let c = chat(Who::Codex).await;
+        c.agent.needs_auth.store(true, Ordering::SeqCst);
+        c.agent.turn(vec![Do::Chunk("done")]);
+        c.say("hello").await;
+        c.until(ChatState::NeedsSignIn).await;
+        c.hub().sign_in(method).await.unwrap();
+        until("the answer", || c.said("done")).await;
+        c.until(ChatState::Ready).await;
+        assert_eq!(c.agent.spawned(), 1, "the same program goes on");
+        let notice = c
+            .hub()
+            .transcript()
+            .into_iter()
+            .find(|e| e.role == EntryRole::Notice)
+            .unwrap()
+            .text;
+        let opened: Vec<String> = c
+            .agent
+            .commands
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.args.last().unwrap().to_string_lossy().into_owned())
+            .collect();
+        if method == "chat-gpt" {
+            assert_eq!(opened, ["https://auth.openai.com/oauth/authorize?x=1"]);
+        } else {
+            assert!(notice.contains("ABCD-1234"), "{notice}");
+            assert!(
+                notice.contains("https://auth.openai.com/codex/device"),
+                "{notice}"
+            );
+            assert!(opened.is_empty());
+        }
+    }
+}
+
+/// The sign-in runs out in the middle: the message waits, and goes out again in the same conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn signed_out_in_the_middle_the_message_is_sent_again() {
+    for (who, method) in [
+        (Who::Claude, "claude-ai-login"),
+        (Who::Codex, "chat-gpt"),
+        (Who::Other, "own"),
+    ] {
+        let c = chat(who).await;
+        c.agent.turn(vec![Do::Chunk("first")]);
+        c.say("one").await;
+        c.until(ChatState::Ready).await;
+        c.agent.turn(vec![Do::SignedOut]);
+        c.agent.turn(vec![Do::Chunk("second")]);
+        c.say("two").await;
+        c.until(ChatState::NeedsSignIn).await;
+        assert_eq!(c.hub().status().queued, 1, "{who:?}");
+        c.hub().sign_in(method).await.unwrap();
+        until("the answer", || c.said("second")).await;
+        c.until(ChatState::Ready).await;
+        assert_eq!(c.agent.prompts(), ["one", "two", "two"], "{who:?}");
+        assert_eq!(c.agent.fresh(), 1, "{who:?}: the same conversation");
+    }
+}
+
+/// The API key is chosen but none is stored: the plan is never used in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_key_chosen_and_none_stored_nothing_starts_until_there_is_one() {
+    let c = chat(Who::Claude).await;
+    c.settings(Settings {
+        claude_auth: ClaudeAuth::ApiKey,
+        ..Settings::default()
+    });
+    c.agent.turn(vec![Do::Chunk("hi")]);
+    c.say("hello").await;
+    c.until(ChatState::NeedsSignIn).await;
+    let m = serde_json::to_value(c.hub().status().auth_methods).unwrap();
+    assert_eq!(
+        m[0]["kind"],
+        json!({ "type": "apiKey", "provider": "anthropic" })
+    );
+    assert_eq!(m.as_array().unwrap().len(), 1);
+    assert_eq!(c.agent.spawned(), 0);
+    c.core
+        .api(
+            "PUT",
+            "/api/agent-keys/anthropic",
+            Some(json!({ "key": "sk-9" })),
+        )
+        .await;
+    c.until(ChatState::Ready).await;
+    let spawn = c.agent.spawns.lock().unwrap()[0].clone();
+    assert_eq!(spawn.env, vec![("ANTHROPIC_API_KEY".into(), "sk-9".into())]);
+    assert!(
+        !format!("{spawn:?}").contains("sk-9"),
+        "not in a log either"
+    );
+}
+
+/// On the plan a stored key is not passed, and one in OVS's own environment is taken away.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_the_plan_a_stored_key_is_never_passed() {
+    let c = chat(Who::Claude).await;
+    c.secrets.set("anthropic", "sk-9").unwrap();
+    c.agent.turn(vec![Do::Chunk("hi")]);
+    c.say("hello").await;
+    c.until(ChatState::Ready).await;
+    let spawn = c.agent.spawns.lock().unwrap()[0].clone();
+    assert!(!spawn.env.iter().any(|(_, v)| v == "sk-9"));
+    assert!(spawn.env_remove.iter().any(|k| k == "ANTHROPIC_API_KEY"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stored_openai_key_reaches_codex_in_a_variable_of_its_own() {
+    let c = chat(Who::Codex).await;
+    c.secrets.set("openai", "sk-7").unwrap();
+    c.agent.turn(vec![Do::Chunk("hi")]);
+    c.say("hello").await;
+    c.until(ChatState::Ready).await;
+    let spawn = c.agent.spawns.lock().unwrap()[0].clone();
+    assert_eq!(spawn.env, vec![(codex::KEY_VARIABLE.into(), "sk-7".into())]);
+    let sent = c.agent.received.lock().unwrap().clone();
+    assert!(
+        !json!(sent).to_string().contains("sk-7"),
+        "never in a message"
+    );
+    assert!(sent.iter().all(|m| m["method"] != "account/login/start"));
+}
+
+/// Broken, unknown and huge lines in the middle of an answer: the rest arrives, the core goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn rubbish_in_the_middle_of_an_answer_changes_nothing() {
+    for who in [Who::Claude, Who::Codex, Who::Other] {
+        let c = chat(who).await;
+        c.agent.turn(vec![
+            Do::Chunk("one "),
+            Do::Raw("{ not json".into()),
+            Do::Raw("[]".into()),
+            Do::Raw(format!("{{\"type\":\"unknown\",\"x\":\"{}\"}}", "y".repeat(3_000_000))),
+            Do::Raw("{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"ovs-1\"}}".into()),
+            Do::Chunk("two"),
+        ]);
+        c.say("go").await;
+        c.until(ChatState::Ready).await;
+        assert!(c.said("one two"), "{who:?}: {:?}", c.hub().transcript());
+    }
+}
+
+/// An agent that does not stop when told to: the turn ends for the person, its program is ended, the next message goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_does_not_stop_is_ended() {
+    let c = chat(Who::Claude).await;
+    c.agent.turn(vec![Do::Chunk("on it"), Do::Deaf]);
+    c.agent.turn(vec![Do::Chunk("back")]);
+    c.say("go").await;
+    until("the answer", || c.said("on it")).await;
+    c.hub().cancel().await;
+    let hub = c.hub();
+    let end = tokio::time::Instant::now() + Duration::from_secs(40);
+    while hub.status().state == ChatState::Working {
+        assert!(tokio::time::Instant::now() < end, "still working");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    c.say("again").await;
+    until("the next answer", || c.said("back")).await;
+    assert_eq!(c.agent.spawned(), 2);
+    assert_eq!(
+        c.starts()[1].resume.as_deref(),
+        Some("s1"),
+        "the same conversation"
+    );
+}
+
+/// A limit or a bill: the reason is said in the agent's words, and the next message tries again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_turn_says_why() {
+    for who in [Who::Claude, Who::Codex, Who::Other] {
+        let c = chat(who).await;
+        c.agent.turn(vec![
+            Do::Chunk("hm"),
+            Do::Fail("You have reached your limit"),
+        ]);
+        c.agent.turn(vec![Do::Chunk("fine now")]);
+        c.say("go").await;
+        c.until(ChatState::Error).await;
+        let why = c.hub().status().error.unwrap();
+        assert!(
+            why.contains("You have reached your limit"),
+            "{who:?}: {why}"
+        );
+        c.say("again").await;
+        until("the next answer", || c.said("fine now")).await;
+        assert_eq!(c.agent.resumed(), ["s1"], "{who:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn thoughts_and_failed_steps_are_shown() {
+    for who in [Who::Claude, Who::Codex, Who::Other] {
+        let c = chat(who).await;
+        c.agent.turn(vec![
+            Do::Thought("let me see"),
+            Do::Tool {
+                id: "t1",
+                title: "Look",
+            },
+            Do::ToolDone {
+                id: "t1",
+                ok: false,
+            },
+        ]);
+        c.say("go").await;
+        c.until(ChatState::Ready).await;
+        let t = c.hub().transcript();
+        assert!(
+            t.iter()
+                .any(|e| e.role == EntryRole::Thought && e.text == "let me see")
+        );
+        let tool = t.iter().find_map(|e| e.tool.clone()).unwrap();
+        assert_eq!(
+            (tool.title.as_str(), tool.status.as_str()),
+            ("Look", "failed"),
+            "{who:?}"
+        );
+    }
+}
+
+/// "Always" is passed on for the conversation; nothing else is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_for_the_conversation_reaches_the_agent() {
+    for who in [Who::Claude, Who::Codex, Who::Other] {
+        let c = chat(who).await;
+        c.agent
+            .turn(vec![Do::AskCommand("ls"), Do::AskCommand("dir")]);
+        c.say("go").await;
+        let hub = c.hub();
+        for (n, option) in [who.always(), who.once()].into_iter().enumerate() {
+            let open = || {
+                hub.transcript()
+                    .into_iter()
+                    .filter_map(|e| e.permission)
+                    .filter(|p| p.outcome.is_none())
+                    .map(|p| p.request_id)
+                    .next()
+            };
+            until("a question", || open().is_some()).await;
+            hub.answer_permission(&open().unwrap(), Some(option))
+                .await
+                .unwrap();
+            until("the answer", || c.agent.answers().len() == n + 1).await;
+        }
+        c.until(ChatState::Ready).await;
+        assert_eq!(c.agent.answers(), ["always", "once"], "{who:?}");
+    }
+}
+
+// --- what an older OVS left ------------------------------------------------------------------------------------------
+
+fn old_adapters(home: &std::path::Path) -> std::path::PathBuf {
+    let f = home.join("agents/node_modules/@agentclientprotocol/x/index.js");
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::fs::write(&f, "old").unwrap();
+    f
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_adapters_go_once_the_new_link_has_worked() {
+    let c = chat(Who::Claude).await;
+    let home = c.core.home.path();
+    old_adapters(home);
+    std::fs::create_dir_all(home.join("runtime/node")).unwrap();
+    c.programs.set(Maker::Claude, Err(Problem::Missing));
+    c.say("hello").await;
+    c.until(ChatState::Error).await;
+    assert!(home.join("agents").is_dir(), "nothing worked yet");
+    c.programs.set(Maker::Claude, Ok(()));
+    c.agent.turn(vec![Do::Chunk("hi")]);
+    c.say("hello").await;
+    until("the folder is gone", || !home.join("agents").exists()).await;
+    assert!(home.join("runtime/node").is_dir(), "the scenes' Node stays");
+}
+
+#[test]
+fn a_folder_that_is_not_the_old_adapters_stays() {
+    let t = Tmp::new("ovs-agents-");
+    let mine = t.path().join("agents/notes.txt");
+    std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    std::fs::write(&mine, "mine").unwrap();
+    remove_old_adapters(t.path());
+    assert!(mine.is_file());
+}
+
+#[test]
+fn what_could_not_be_deleted_goes_the_next_time() {
+    let t = Tmp::new("ovs-agents-");
+    let left = t.path().join("agents-removed-1/node_modules/x.exe");
+    std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+    std::fs::write(&left, "old").unwrap();
+    assert!(remove_old_adapters(t.path()));
+    assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
+}
+
+/// An older OVS may still have a file of it open: then all of it stays, for the next time.
+#[cfg(windows)]
+#[test]
+fn adapters_in_use_stay_whole() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = Tmp::new("ovs-agents-");
+    let f = old_adapters(t.path());
+    let other = f.with_file_name("other.js");
+    std::fs::write(&other, "old").unwrap();
+    // As a running program is held: others may read it, not delete it.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&f)
+        .unwrap();
+    assert!(!remove_old_adapters(t.path()));
+    assert!(f.is_file() && other.is_file());
+    drop(held);
+    assert!(remove_old_adapters(t.path()));
+    assert!(!t.path().join("agents").exists());
+    assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
+}
