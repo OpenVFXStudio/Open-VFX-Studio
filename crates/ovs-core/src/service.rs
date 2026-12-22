@@ -1016,6 +1016,7 @@ impl ProjectService {
                 tracks: Vec::with_capacity(seq.tracks.len()),
                 markers: seq.markers.clone(),
                 comments: seq.comments.clone(),
+                master_db: seq.master_db,
             };
             for t in &seq.tracks {
                 let shown = t.items.iter().filter(|it| it.start() < hi && it.end() > lo);

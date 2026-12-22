@@ -9,6 +9,7 @@ import { addBlurOps } from '../src/blur'
 import { dropOps } from '../src/dropFiles'
 import { addToTimelineOps } from '../src/media'
 import { speedOps } from '../src/panels/SpeedSection'
+import { masterOps, trackFaderOps } from '../src/sound/faders'
 import { planDragTo } from '../src/timeline/dragPlan'
 import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
@@ -78,6 +79,8 @@ const BUILT: Record<string, () => Op[]> = {
   'detach sound': () => P.detachAudio(seq, ['q'], () => true).ops,
   link: () => P.linkItems(seq, ['q', 'y']).ops,
   unlink: () => P.unlinkItems(seq, ['p']).ops,
+  'a track fader': () => trackFaderOps('s', 'A1', { volumeDb: -6 }),
+  'the master': () => masterOps('s', -3),
 }
 
 describe('what the studio sends', () => {

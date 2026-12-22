@@ -74,6 +74,8 @@ pub fn track(id: &str, kind: TrackKind, name: &str, muted: bool, items: Vec<Item
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items,
     }
 }
@@ -91,6 +93,7 @@ pub fn empty_seq(id: &str, items: Vec<Item>) -> Sequence {
         )],
         markers: vec![],
         comments: vec![],
+        master_db: None,
     }
 }
 

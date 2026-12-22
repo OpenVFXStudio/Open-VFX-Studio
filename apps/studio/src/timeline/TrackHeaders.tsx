@@ -12,7 +12,7 @@ import { CAPTIONS_GROUP, clampTrackHeight, groupId, nameIsTag, ROW_SIZES, soundO
 import { addTrackOps, freeGroupName, groupWithOps, moveTrackOps, setTracks, TRACK_COLORS } from './trackEdits'
 
 /** Line icons on a 24 px grid. */
-const ICON = {
+export const SWITCH_ICON = {
   eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   speaker: 'M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6',
   solo: 'M5 14v-2a7 7 0 0 1 14 0v2M4.5 14H8v5H4.5zM16 14h3.5v5H16z',
@@ -22,6 +22,7 @@ const ICON = {
   follow: 'M4 6v12M20 12H9M13 8l-4 4 4 4',
   fold: 'M9 6l6 6-6 6',
 } as const
+const ICON = SWITCH_ICON
 
 function Icon({ d, off }: { d: string; off?: boolean }) {
   return (
@@ -61,7 +62,7 @@ const EXTRA_PX = 80
 
 type Menu = { at: MenuAt; of: 'track' | 'color'; track: string } | { at: MenuAt; of: 'group'; group: string }
 
-const apply = (ops: Op[]): void => {
+export const apply = (ops: Op[]): void => {
   if (ops.length) void useStudio.getState().applyLocal(ops)
 }
 
@@ -371,7 +372,7 @@ const TrackHeader = memo(function TrackHeader(
   )
 })
 
-function Switch({ icon, on, struck, className, label, disabled, onClick }: { icon: string; on: boolean; struck?: boolean; className: string; label: string; disabled: boolean; onClick(): void }) {
+export function Switch({ icon, on, struck, className, label, disabled, onClick }: { icon: string; on: boolean; struck?: boolean; className: string; label: string; disabled: boolean; onClick(): void }) {
   return (
     <button type="button" className={`track-switch ${className}`} aria-label={label} title={label} aria-pressed={on} disabled={disabled} onClick={onClick} onDoubleClick={(e) => e.stopPropagation()}>
       <Icon d={icon} {...(struck ? { off: true } : {})} />

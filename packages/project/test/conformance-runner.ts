@@ -3,6 +3,7 @@
 // conformance.test.ts (to check the committed files). Everything in and out is plain JSON data.
 import { applyOps, History, type Actor, type ClipItem, type Item, type Op, type OpState, type Project, type Sequence } from '../src/index.js'
 import { valueAt, type Keyed } from '../src/keys.js'
+import { layerLevels } from '../src/levels.js'
 import { resolveTimeline, type Layer } from '../src/resolve.js'
 import { isReverse, keyFrameAt, keyTime, shownFrame, shownRange, speedLength, timelineOfKey, withSpeed, type SpeedMap } from '../src/timemap.js'
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '../src/values.js'
@@ -44,6 +45,49 @@ export type ResolveCase = {
 }
 
 export type ScalarCase = { name: string; keyed: Keyed; frames: number[]; expect: { values: number[] } }
+
+/** A tone in a channel of a source: `hz` a multiple of 100, so 10 ms of it are whole cycles. */
+export type Tone = { hz: number; amp: number }
+export type LevelsCase = {
+  name: string
+  project: Project
+  sequences: Sequence[]
+  sequence: string
+  /** The sound of each asset: a tone in each of its channels (one or two), its own `hz` each. */
+  sources: Record<string, Tone[]>
+  /** The render's chunks, in seconds. */
+  chunkSec: number
+  /** Decibels the measured level may be off by. */
+  tolerance: number
+  /** Where to measure: 10 ms from the start of each of these frames. */
+  frames: number[]
+  expect: { levels: Array<{ frame: number; hz: number; left: number; right: number }> }
+}
+
+/** conformance/sound/levels.json: how loud each tone is on each side at each frame, as the preview plays it. */
+export function runLevelsCase(c: Omit<LevelsCase, 'expect'>): LevelsCase['expect'] {
+  const layers = resolveTimeline(c.project, new Map(c.sequences.map((s) => [s.id, s])), c.sequence, { start: 0, end: Math.max(...c.frames) + 1 })
+  const levels: LevelsCase['expect']['levels'] = []
+  for (const frame of c.frames) {
+    // The middle of the 10 ms.
+    const at = frame + 0.005 * c.project.fps
+    for (const [assetId, tones] of Object.entries(c.sources)) {
+      const heard = layers.filter((l) => l.kind === 'audio' && frame >= l.start && frame < l.end && (l.source as { assetId?: string }).assetId === assetId)
+      tones.forEach(({ hz, amp }, ch) => {
+        let [left, right] = [0, 0]
+        for (const l of heard) {
+          const [a, b, x, y] = layerLevels(l, at, tones.length)
+          const one = tones.length === 1
+          left += amp * (one ? a + b : ch === 0 ? a : b)
+          right += amp * (one ? x + y : ch === 0 ? x : y)
+        }
+        const six = (v: number) => Math.round(v * 1e6) / 1e6
+        levels.push({ frame, hz, left: six(left), right: six(right) })
+      })
+    }
+  }
+  return { levels }
+}
 
 /** conformance/keys/scalar.json: the value of a keyed number at each frame (exact f64). */
 export function runScalarCase(c: Omit<ScalarCase, 'expect'>): { values: number[] } {

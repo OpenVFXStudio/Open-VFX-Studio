@@ -2,6 +2,7 @@
 //! `packages/project/src/resolve.ts`.
 use std::sync::{Arc, OnceLock};
 
+use ovs_project::sound::MixStep;
 use ovs_project::{
     AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
     PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
@@ -107,6 +108,10 @@ pub struct Layer {
     /// A clip's page effects that are on, in order (video and image layers); absent when none are. Stage 3.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<PageEffect>,
+    /// The strips a sound passes on its way out, from its own track to the root sequence's master, those that change
+    /// it (sound layers only; absent when none does).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mix: Vec<MixStep>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -257,6 +262,8 @@ struct At<'a> {
     prefix: &'a [usize],
     /// The tracks above it are heard: a sequence item on a silent track is silent as a whole.
     heard: bool,
+    /// The strips a sound passes above it, from the first to the last.
+    mix: &'a [MixStep],
 }
 
 struct Walker<'a> {
@@ -279,6 +286,7 @@ impl Walker<'_> {
             stack,
             prefix,
             heard,
+            mix: outer,
         } = at;
         if stack.iter().any(|s| s == seq_id) {
             let mut chain = stack.to_vec();
@@ -302,6 +310,11 @@ impl Walker<'_> {
             }
             // Solo is about sound only: pictures stay.
             let heard = heard && seq.heard(track);
+            let mix: Vec<MixStep> = MixStep::new(track.volume_db, track.pan)
+                .into_iter()
+                .chain(MixStep::new(seq.master_db, None))
+                .chain(outer.iter().copied())
+                .collect();
             for (ii, item) in track.items.iter().enumerate() {
                 let len = match item {
                     Item::Clip(c) => c.len(),
@@ -354,6 +367,11 @@ impl Walker<'_> {
                     color: None,
                     effects: vec![],
                     pages: vec![],
+                    mix: if kind == LayerKind::Audio {
+                        mix.clone()
+                    } else {
+                        vec![]
+                    },
                 };
                 match item {
                     Item::Clip(c) => {
@@ -494,6 +512,7 @@ impl Walker<'_> {
                                 stack: &next,
                                 prefix: &key,
                                 heard,
+                                mix: &mix,
                             },
                         )?;
                     }
@@ -523,6 +542,7 @@ pub fn resolve_timeline(
         stack: &[],
         prefix: &[],
         heard: true,
+        mix: &[],
     };
     w.walk(sequence_id, 0, (range.start, range.end), root)?;
     // Stable, like JS Array.prototype.sort: a clip's video and audio layers share a key and keep their order.

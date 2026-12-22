@@ -1135,14 +1135,16 @@ impl ToolSession {
             }
             (None, None) => {}
         }
-        for k in ["name", "locked", "solo", "ripple", "color", "group"] {
+        for k in [
+            "name", "locked", "solo", "ripple", "color", "group", "volumeDb", "pan",
+        ] {
             if let Some(v) = a.get(k) {
                 patch.insert(k.into(), v.clone());
             }
         }
         if patch.is_empty() {
             return Ok(fail(
-                "Invalid: give what to set: hidden, muted, solo, locked, ripple, name, color or group.",
+                "Invalid: give what to set: hidden, muted, solo, volumeDb, pan, locked, ripple, name, color or group.",
             ));
         }
         let seq = self.sequence_arg(c, a).await?;

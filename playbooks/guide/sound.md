@@ -1,0 +1,25 @@
+<!-- ovs-guide: {"title":"Sound","about":"Mixing a video's sound: levels and pan of clips, tracks and the master (set_volume, set_track, set_master), making lines equally loud (level_audio), and what the user sees in the mixer."} -->
+# Sound
+
+You cannot hear the video. Work from numbers and from what the user says they hear, change one thing at a time, and say in
+plain words what you did ("the music is 6 dB quieter now").
+
+## Levels: a clip, a track, everything
+
+A sound passes its clip's own volume, then its track, then the master. All are in dB: 0 is as it is, -6 about half as loud
+to the ear as you would think of it, -12 clearly in the background; below -30 it is hardly there.
+
+- **One clip:** `set_volume(item, db)`. A fade is `volumeDb` keys (`set_keys`): 0 dB at one end, -60 at the other.
+- **A kind of sound:** `set_track(track, volumeDb)` for all of it at once: the music down, the narration up. It works on top
+  of each clip's own volume and fades, so those stay as they are. Give each kind of sound (dialogue, music, effects) its own
+  track, then one number balances the video. A video track has it too, for the sound in its clips.
+- **Left and right:** `set_track(track, pan)`, -1 to 1. Leave speech and music in the middle; pan effects and ambience only
+  when the picture gives a reason.
+- **Everything:** `set_master(volumeDb)`. Rarely needed.
+- **Lines that are not equally loud** (voices made at different times): `level_audio` first, then the track's level.
+
+Start from the speech: level it, then set the music under it (-18 to -24 dB under is a bed, not a rival). Turning things
+down is better than turning the rest up: peaks over full scale are cut off, and the user sees a red light on the meters.
+
+The user has the same faders in the mixer (the level meter at the timeline's right end, or Shift+M). Do not undo what they
+set there unless they ask; read `volumeDb`, `pan` and `masterDb` in `get_timeline` first.

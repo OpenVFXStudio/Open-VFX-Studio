@@ -11,7 +11,7 @@ import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
 import { useStudio, type StudioState } from '../store'
-import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, useWorkspace } from '../workspace/state'
+import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, toggleTimelinePanel, useWorkspace } from '../workspace/state'
 import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
@@ -132,6 +132,7 @@ export const COMMANDS = [
   { id: 'history', group: 'view', title: (m) => m.commands.history, enabled: open, run: () => openLibrary('history') },
   { id: 'jobs', group: 'view', title: (m) => m.commands.jobs, enabled: open, run: () => openLibrary('jobs') },
   { id: 'resetLayout', group: 'view', title: (m) => m.commands.resetLayout, enabled: open, run: resetWorkspace },
+  { id: 'mixer', group: 'view', timeline: true, title: (m) => m.commands.mixer, keys: ['shift+m'], enabled: shows, on: () => useWorkspace.getState().under === 'mixer', run: () => toggleTimelinePanel('mixer') },
   { id: 'fit', group: 'view', timeline: true, title: (m) => m.commands.fit, keys: ['shift+z'], enabled: shows, run: () => timelineView.current?.fit() },
   { id: 'zoomIn', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomIn, keys: ['mod+plus'], enabled: shows, run: () => timelineView.current?.zoomBy(1.5) },
   { id: 'zoomOut', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomOut, keys: ['mod+minus'], enabled: shows, run: () => timelineView.current?.zoomBy(1 / 1.5) },

@@ -16,6 +16,7 @@ import type { Keyed } from '../packages/project/src/keys.js'
 import {
   jsonify,
   runHistoryCase,
+  runLevelsCase,
   runOpsCase,
   runResolveCase,
   runScalarCase,
@@ -26,6 +27,7 @@ import {
   toWire,
   type HistoryCase,
   type Json,
+  type LevelsCase,
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
@@ -1265,6 +1267,36 @@ function trackSwitch() {
   ops(F, 'a failing op after setTrack leaves the track as it was', two, [{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: true } }, mv('ghost', 1)], { want: 'NotFound' })
 }
 
+// ops, history and resolve: the mixer (spec 2026-12-22-pro-editor-design, stage 4)
+function sound() {
+  const F = 'sound'
+  const two = twoClips()
+  const st = (track: string, patch: Record<string, unknown>): Op => ({ op: 'setTrack', sequence: SEQ, track, patch }) as Op
+  const master = (volumeDb: unknown, sequence = SEQ): Op => ({ op: 'setMaster', sequence, volumeDb }) as Op
+  const set = ops(F, 'setTrack sets a level and a pan', two, [st(A1, { volumeDb: -7.5, pan: -0.25 })])
+  ops(F, 'its inverse takes them off', after(set), inverseOf(set))
+  ops(F, 'a level of 0 and a pan of null are stored as absent', after(set), [st(A1, { volumeDb: 0, pan: null })])
+  ops(F, 'setTrack takes the ends of both ranges', two, [st(A1, { volumeDb: -60, pan: 1 }), st(V1, { volumeDb: 12, pan: -1 })])
+  for (const [name, patch] of [
+    ['a level under -60', { volumeDb: -60.5 }],
+    ['a level over 12', { volumeDb: 12.1 }],
+    ['a level that is not a number', { volumeDb: '3' }],
+    ['a pan past the right', { pan: 1.01 }],
+    ['a pan that is keyed', { pan: { keys: [{ f: 0, v: 0 }] } }],
+  ] as const) ops(F, `setTrack with ${name} is Invalid`, two, [st(A1, patch)], { want: 'Invalid' })
+  const gone = ops(F, 'removeTrack of a track with a level', after(set), [{ op: 'removeTrack', sequence: SEQ, track: A1 }])
+  ops(F, 'its inverse brings the level back', after(gone), inverseOf(gone))
+  const loud = ops(F, 'setMaster sets the master', two, [master(-3)])
+  ops(F, 'the inverse of setMaster', after(loud), inverseOf(loud))
+  ops(F, 'the inverse of a second setMaster is the first', after(loud), [master(4)])
+  ops(F, 'setMaster twice in one batch', two, [master(-3), master(null), master(2)])
+  ops(F, 'setMaster to 0 takes it off', after(loud), [master(0)])
+  ops(F, 'setMaster to null takes it off', after(loud), [master(null)])
+  ops(F, 'a failing op after setMaster leaves the master as it was', after(loud), [master(1), mv('ghost', 1)], { want: 'NotFound' })
+  for (const [name, v] of [['a level over 12', 13], ['no level', undefined], ['text', '1']] as const) ops(F, `setMaster with ${name} is Invalid`, two, [master(v)], { want: 'Invalid' })
+  ops(F, 'setMaster in an unknown sequence is NotFound', two, [master(1, 'q-ghost')], { want: 'NotFound' })
+}
+
 // ops: track fields, moving and removing tracks, locked tracks, links and marker colours (spec
 // 2026-12-22-pro-editor-design, stage 1)
 function trackFields() {
@@ -1369,6 +1401,19 @@ function trackFields() {
 }
 
 // history: tracks and markers changed, moved and removed with other edits in between
+function soundHistory() {
+  const G = 'sound'
+  const none = { check: (e: Record<string, Json>) => assertEq(e.conflicts, []) }
+  const master = (volumeDb: number): Op => ({ op: 'setMaster', sequence: SEQ, volumeDb })
+  const w = new World()
+  const e = w.apply([master(-3), { op: 'setTrack', sequence: SEQ, track: A1, patch: { volumeDb: -6 } }], agent, 'quieter', null)
+  hist(G, 'undo of the master and a level', w, { entryId: e.id }, none)
+  w.apply([{ op: 'setTrack', sequence: SEQ, track: A1, patch: { pan: 0.5 } }], human, 'pan', null)
+  hist(G, 'a pan set since is no conflict of a level', w, { entryId: e.id }, none)
+  w.apply([master(2)], human, 'master', null)
+  hist(G, 'a master set since is a conflict', w, { entryId: e.id }, { check: (x: Record<string, Json>) => assertEq(x.conflicts, [`master:${SEQ}`]) })
+}
+
 function trackHistory() {
   const G = 'tracks'
   const conflict = (...ids: string[]) => ({ check: (e: Record<string, Json>) => assertEq(e.conflicts, ids) })
@@ -1594,6 +1639,12 @@ function resolves() {
     res(F, 'a nested sequence follows its own solo', project, [mk(outer), mk(snd(inner, 'ia'), 'child')], { start: 0, end: 30 })
     res(F, 'a nested sequence on a track that is not solo is silent', project, [mk(snd(outer, 'a')), mk(inner, 'child')], { start: 0, end: 30 })
     res(F, 'a nested sequence on a solo track is heard by its own rule', project, [mk(snd(outer, 'v')), mk(snd(inner, 'iv'), 'child')], { start: 0, end: 30 })
+    // The mixer: the strips a sound passes, from its own track out.
+    const strip = (tracks: Sequence['tracks'], levels: Record<string, object>) => tracks.map((t) => ({ ...t, ...levels[t.id] }))
+    const led = (s: Sequence, masterDb: number): Sequence => ({ ...s, masterDb })
+    res('sound', 'a level and a pan reach the sound layers of the track', project, [mk(strip(mix, { v2: { volumeDb: -6 }, a: { pan: 0.5, volumeDb: 3 } }))], { start: 0, end: 30 })
+    res('sound', 'the master is the last strip of every sound', project, [led(mk(strip(mix, { a: { volumeDb: 3 } })), -2)], { start: 0, end: 30 })
+    res('sound', 'a nested sound passes its own strips, then those it is nested in', project, [led(mk(strip(outer, { v: { pan: -1 } })), 1), led(mk(strip(inner, { ia: { volumeDb: -4 } }), 'child'), -5)], { start: 0, end: 30 })
     const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
     const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
     res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })
@@ -1931,6 +1982,46 @@ function timemaps() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// sound/levels.json: what the preview plays, for the render to be measured against
+
+const levelCases: LevelsCase[] = []
+
+function levels() {
+  const a = (id: string, kind: 'video' | 'audio' = 'audio') => asset(id, 300, { path: `media/${id}.${kind === 'audio' ? 'wav' : 'mkv'}`, kind, ...(kind === 'audio' ? { srcFps: null, width: null, height: null } : { width: 320, height: 180 }) })
+  const project = { ...emptyState().project, width: 320, height: 180, assets: { st: a('st'), mo: a('mo'), pic: a('pic', 'video') } }
+  // Every tone its own pitch, so each side of each source is measured by itself.
+  const all = { st: [{ hz: 1000, amp: 0.2 }, { hz: 1500, amp: 0.1 }], mo: [{ hz: 700, amp: 0.2 }], pic: [{ hz: 2100, amp: 0.15 }, { hz: 2600, amp: 0.15 }] }
+  const c = (id: string, start: number, len: number, assetId: string, over: Record<string, unknown> = {}) => ({ ...clip(id, start, 0, len, assetId), version: 1, ...over }) as Item
+  const t = (id: string, kind: 'video' | 'audio', items: Item[], over: Record<string, unknown> = {}) => ({ id, kind, name: id, muted: false, ...over, items }) as Sequence['tracks'][number]
+  const q = (tracks: Sequence['tracks'], over: Record<string, unknown> = {}, id = 'q1') => ({ id, name: id, tracks, markers: [], comments: [], ...over }) as Sequence
+  const lev = (name: string, sequences: Sequence[], frames: number[], o: { chunkSec?: number; tolerance?: number } = {}) => {
+    if (levelCases.some((x) => x.name === name)) throw new Error(`levels case twice: ${name}`)
+    const input = { name, project: structuredClone(project), sequences: structuredClone(sequences), sequence: 'q1', sources: all, chunkSec: o.chunkSec ?? 1, tolerance: o.tolerance ?? 0.05, frames }
+    const expect = runLevelsCase(input)
+    if (!expect.levels.some((l) => l.left > 0 || l.right > 0)) throw new Error(`levels case is silent: ${name}`)
+    levelCases.push({ ...input, expect })
+  }
+  // 30 frames are one chunk: 29 and 30 are the last and the first of two.
+  const plain = [t('v', 'video', [c('p', 0, 70, 'pic')]), t('a', 'audio', [c('s', 0, 70, 'st')]), t('b', 'audio', [c('m', 10, 60, 'mo', { volumeDb: -4 })])]
+  const at = [0, 12, 29, 30, 59, 60]
+  const dress = (over: Record<string, object>) => plain.map((x) => ({ ...x, ...over[x.id] }))
+  lev('nothing set: stereo as it is, one channel spread at -3 dB', [q(plain)], at)
+  lev('a level on each track', [q(dress({ v: { volumeDb: -12 }, a: { volumeDb: 4.5 }, b: { volumeDb: -60 } }))], at)
+  lev('pans to both sides', [q(dress({ v: { pan: 0.3 }, a: { pan: -0.6 }, b: { pan: 1 } }))], at)
+  lev('level, pan and master together', [q(dress({ v: { pan: -1, volumeDb: 2 }, a: { pan: 0.45, volumeDb: -7 }, b: { pan: -0.2 } }), { masterDb: -5 })], at)
+  lev('a muted track and a solo one', [q(dress({ v: { solo: true, volumeDb: -3 }, a: { muted: true }, b: { pan: 1 } }), { masterDb: 3 })], at)
+  const keyed = { keys: [{ f: 0, v: -30 }, { f: 60, v: 0 }] }
+  lev('a fade under a level and a pan', [q([t('a', 'audio', [c('s', 0, 70, 'st', { volumeDb: keyed })], { volumeDb: -6, pan: 0.5 })], { masterDb: 6 })], at, { tolerance: 0.1 })
+  const fast = (id: string, start: number, assetId: string, speed: Keyed, range: [number, number]) => withSpeed({ ...clip(id, start, range[0], range[1], assetId), version: 1 } as ClipItem, speed, null) as Item
+  lev('sped up, slowed and reversed clips pass the same strips', [q([t('a', 'audio', [fast('s', 0, 'st', 2, [0, 140])], { volumeDb: -6, pan: -0.5 }), t('b', 'audio', [fast('m', 0, 'mo', -1, [20, 90])], { pan: 0.7 }), t('v', 'video', [fast('p', 0, 'pic', 0.5, [30, 65])], { volumeDb: 3 })], { masterDb: -2 })], [6, 29, 30, 59, 60], { tolerance: 0.6 })
+  const nest = { id: 'n', type: 'sequence', start: 0, version: 1, sequence: 'q2', in: 5, out: 70 } as Item
+  lev('a nested sequence passes its own mixer, then the one it is in', [
+    q([t('v', 'video', [nest], { volumeDb: -3, pan: 0.5 }), t('a', 'audio', [c('s', 0, 65, 'st')])], { masterDb: 1 }),
+    q([t('ia', 'audio', [c('m', 0, 70, 'mo')], { pan: -1 }), t('iv', 'video', [c('p', 0, 70, 'pic')], { volumeDb: -9 })], { masterDb: 4 }, 'q2'),
+  ], at)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // write
 
 function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
@@ -1974,14 +2065,17 @@ function main() {
     scale()
     trackSwitch()
     trackFields()
+    sound()
     blurs()
     history()
     trackHistory()
+    soundHistory()
     resolves()
     scalars()
     timemaps()
     withSpeedCases()
     values()
+    levels()
   } finally {
     Math.random = realRandom
     Date.now = realNow
@@ -1990,6 +2084,7 @@ function main() {
   write('history', histFiles as Map<string, unknown[]>)
   write('resolve', resFiles as Map<string, unknown[]>)
   write('keys', scalarFiles as Map<string, unknown[]>)
+  write('sound', new Map([['levels', levelCases]]))
   const n = (m: Map<string, unknown[]>) => [...m.values()].reduce((s, a) => s + a.length, 0)
   console.log(`conformance: ${n(opsFiles)} ops cases in ${opsFiles.size} files, ${n(histFiles)} history cases in ${histFiles.size} files, ${n(resFiles)} resolve cases in ${resFiles.size} files`)
 }

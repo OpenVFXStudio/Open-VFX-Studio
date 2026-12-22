@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 103] = [
+const NAMES: [&str; 104] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -32,6 +32,8 @@ const NAMES: [&str; 103] = [
     "add_clip",
     "add_scene",
     "write_scene",
+    "get_scene_example",
+    "get_guide",
     "add_caption",
     "move_item",
     "trim_item",
@@ -45,6 +47,7 @@ const NAMES: [&str; 103] = [
     "detach_audio",
     "set_volume",
     "level_audio",
+    "set_master",
     "set_transform",
     "set_keys",
     "set_speed",
@@ -75,6 +78,10 @@ const NAMES: [&str; 103] = [
     "find_addons",
     "install_addon",
     "list_addons",
+    "install_scene_package",
+    "write_model",
+    "write_family",
+    "set_model_guide",
     "generate",
     "find_objects",
     "make_mask",
@@ -83,6 +90,17 @@ const NAMES: [&str; 103] = [
     "replace_background",
     "remove_object",
     "make_control_map",
+    "get_control_map",
+    "set_pose",
+    "run_chain",
+    "get_status",
+    "list_projects",
+    "open_project",
+    "new_project",
+    "list_recording_sources",
+    "start_recording",
+    "get_recording",
+    "stop_recording",
     "get_recipe",
     "make_again",
     "list_looks",
@@ -95,23 +113,6 @@ const NAMES: [&str; 103] = [
     "run_technique",
     "update_technique",
     "rename_technique",
-    "get_control_map",
-    "set_pose",
-    "run_chain",
-    "get_status",
-    "list_projects",
-    "open_project",
-    "new_project",
-    "write_model",
-    "write_family",
-    "set_model_guide",
-    "install_scene_package",
-    "get_scene_example",
-    "get_guide",
-    "list_recording_sources",
-    "start_recording",
-    "get_recording",
-    "stop_recording",
     "list_styles",
     "create_style",
     "edit_style",
@@ -176,7 +177,7 @@ async fn tool_list_is_the_ts_list_names_descriptions_and_schemas() {
     );
     // The rmcp client view (which drops `execution`) still sees the same tools.
     let s = setup("claude-test").await;
-    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 103);
+    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 104);
     s.close().await;
 }
 

@@ -5,6 +5,9 @@ import { GeneratePanel } from '../panels/GeneratePanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
 import { JobsPanel } from '../panels/JobsPanel'
 import { MediaPanel } from '../panels/MediaPanel'
+import { Meters, METERS_ICON } from '../sound/Meters'
+import { Mixer, MIXER_ICON } from '../sound/Mixer'
+import '../styles/sound.css'
 import type { InspectorSection, InspectorTab, LibrarySection, TimelinePanel } from './registry'
 
 export const LIBRARY: readonly LibrarySection[] = [
@@ -21,4 +24,7 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = []
 /** Sections in the inspector's tabs, after the tab's own rows. */
 export const INSPECTOR: readonly InspectorSection[] = []
 
-export const TIMELINE_PANELS: readonly TimelinePanel[] = []
+export const TIMELINE_PANELS: readonly TimelinePanel[] = [
+  { id: 'mixer', name: (m) => m.sound.mixer, component: Mixer, place: 'under', icon: MIXER_ICON },
+  { id: 'meters', name: (m) => m.sound.meters, component: Meters, place: 'end', icon: METERS_ICON },
+]

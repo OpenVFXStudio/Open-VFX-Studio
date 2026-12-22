@@ -4,6 +4,7 @@ mod answers;
 mod models;
 pub mod schema;
 mod session;
+mod sound;
 mod timeline;
 
 use std::future::Future;

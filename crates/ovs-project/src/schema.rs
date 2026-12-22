@@ -1193,6 +1193,22 @@ pub struct Track {
         deserialize_with = "present"
     )]
     pub group: Option<String>,
+    /// Its strip in the mixer ([`crate::sound`]): decibels, and -1 (left) to 1 (right). Absent at 0.
+    #[serde(
+        default,
+        rename = "volumeDb",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub volume_db: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub pan: Option<f64>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
 }
@@ -1214,6 +1230,8 @@ impl Track {
             height: self.height,
             color: self.color.clone(),
             group: self.group.clone(),
+            volume_db: self.volume_db,
+            pan: self.pan,
             items,
         }
     }
@@ -1242,9 +1260,29 @@ impl Schema for Track {
                 "a group name is 1 to 60 characters",
             );
         }
+        check_fader(is, self.volume_db, &join(path, "volumeDb"));
+        if let Some(p) = self.pan {
+            is.check(
+                (-1.0..=1.0).contains(&p),
+                &join(path, "pan"),
+                "a pan is -1 (left) to 1 (right)",
+            );
+        }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
         }
+    }
+}
+
+/// A fader's decibels, within [`crate::sound::FADER_DB`].
+fn check_fader(is: &mut Issues, db: Option<f64>, path: &str) {
+    let (min, max) = crate::sound::FADER_DB;
+    if let Some(v) = db {
+        is.check(
+            (min..=max).contains(&v),
+            path,
+            &format!("Number must be from {min} to {max}"),
+        );
     }
 }
 
@@ -1335,6 +1373,15 @@ pub struct Sequence {
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
     pub comments: Vec<Comment>,
+    /// The master fader of its mixer, in decibels. Absent at 0.
+    #[serde(
+        default,
+        rename = "masterDb",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub master_db: Option<f64>,
 }
 
 impl Sequence {
@@ -1342,6 +1389,15 @@ impl Sequence {
     /// item's track also silences what is nested in it. TS `trackHeard`.
     pub fn heard(&self, track: &Track) -> bool {
         !track.muted && (track.solo || !self.tracks.iter().any(|t| t.solo))
+    }
+
+    /// Whether it uses the mixer: a level or a pan of a track, the master.
+    fn uses_sound(&self) -> bool {
+        self.master_db.is_some()
+            || self
+                .tracks
+                .iter()
+                .any(|t| t.volume_db.is_some() || t.pan.is_some())
     }
 }
 
@@ -1357,6 +1413,7 @@ impl Schema for Sequence {
         for (i, c) in self.comments.iter().enumerate() {
             c.check(is, &join(path, &format!("comments.{i}")));
         }
+        check_fader(is, self.master_db, &join(path, "masterDb"));
     }
 }
 
@@ -1460,7 +1517,7 @@ pub struct Settings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    /// 1 or 2: written as [`schema_version`] gives it.
+    /// 1, 2 or 3: written as [`schema_version`] gives it.
     #[serde(deserialize_with = "num::de_int")]
     pub schema: i64,
     pub id: String,
@@ -1580,7 +1637,7 @@ impl Schema for Project {
         is.check(
             SCHEMA_VERSIONS.contains(&self.schema),
             &join(path, "schema"),
-            "Invalid input: this OVS reads project schema 1 or 2",
+            "Invalid input: this OVS reads project schema 1, 2 or 3",
         );
         is.id(&self.id, &join(path, "id"));
         is.check(
@@ -1623,8 +1680,9 @@ pub struct CreateProjectOpts {
 /// A new project with one sequence ("Main") holding V1, A1 and CC tracks.
 /// The project file versions this OVS reads: 1 when the project uses nothing of stage 1 (keyed numbers, colour,
 /// effects, width/height scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS
-/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save.
-pub const SCHEMA_VERSIONS: [i64; 2] = [1, 2];
+/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save; 3 when it uses the
+/// mixer ([`Sequence::uses_sound`]).
+pub const SCHEMA_VERSIONS: [i64; 3] = [1, 2, 3];
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
 pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> i64 {
@@ -1647,6 +1705,10 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
             || t.flip_x.is_some()
             || t.flip_y.is_some()
             || t.blend.is_some()
+    }
+    let sequences: Vec<&Sequence> = sequences.into_iter().collect();
+    if sequences.iter().any(|s| s.uses_sound()) {
+        return 3;
     }
     let used = sequences
         .into_iter()
@@ -1681,6 +1743,8 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items: vec![],
     };
     let sequence = Sequence {
@@ -1693,6 +1757,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         ],
         markers: vec![],
         comments: vec![],
+        master_db: None,
     };
     let project = Project {
         schema: 1,

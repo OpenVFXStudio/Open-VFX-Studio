@@ -410,6 +410,8 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "height" => back.height = Some(track.height),
             "color" => back.color = Some(track.color.clone()),
             "group" => back.group = Some(track.group.clone()),
+            "volumeDb" => back.volume_db = Some(track.volume_db),
+            "pan" => back.pan = Some(track.pan),
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
         let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
@@ -419,6 +421,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "locked" | "solo" => v == &Value::Bool(false),
             "ripple" => v == &Value::Bool(true),
             "height" | "color" | "group" => v.is_null(),
+            "volumeDb" | "pan" => v.is_null() || v.as_f64() == Some(0.0),
             _ => false,
         };
         if absent {
@@ -491,6 +494,10 @@ enum Undo {
         seq: String,
         at: usize,
         old: Track,
+    },
+    MasterSet {
+        seq: String,
+        old: Option<f64>,
     },
     TrackMoved {
         seq: String,
@@ -635,6 +642,7 @@ impl Ctx<'_> {
                     let items = std::mem::take(&mut t.items);
                     *t = Track { items, ..old };
                 }
+                Undo::MasterSet { seq, old } => st.sequences[&seq].master_db = old,
                 Undo::TrackMoved { seq, from, to } => {
                     let tracks = &mut st.sequences[&seq].tracks;
                     let t = tracks.remove(to);
@@ -993,6 +1001,7 @@ impl Ctx<'_> {
             "removeTrack" => self.remove_track(o),
             "setTrack" => self.set_track(o),
             "moveTrack" => self.move_track(o),
+            "setMaster" => self.set_master(o),
             "addItem" => self.add_item(o),
             "restoreItems" => self.restore_items(o),
             "moveItem" => self.move_item(o),
@@ -1120,6 +1129,8 @@ impl Ctx<'_> {
             height: t.height.map(Some),
             color: t.color.clone().map(Some),
             group: t.group.clone().map(Some),
+            volume_db: t.volume_db.map(Some),
+            pan: t.pan.map(Some),
             ..Default::default()
         };
         let inv = Op::AddTrack {
@@ -1189,6 +1200,33 @@ impl Ctx<'_> {
             sequence: seq,
             track: id,
             patch: Box::new(back),
+        }])
+    }
+
+    /// Sets the sequence's master fader (0 and null: absent); the inverse sets the old one back.
+    fn set_master(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let (min, max) = crate::sound::FADER_DB;
+        let db = match o.get("volumeDb") {
+            Some(Value::Null) => None,
+            Some(v) if v.as_f64().is_some_and(|v| (min..=max).contains(&v)) => v.as_f64(),
+            _ => {
+                return Err(invalid(
+                    format!("volumeDb must be a number of decibels from {min} to {max}, or null"),
+                    None,
+                ));
+            }
+        };
+        let s = &mut self.st.sequences[&seq];
+        let old = std::mem::replace(&mut s.master_db, db.filter(|v| *v != 0.0));
+        self.journal.push(Undo::MasterSet {
+            seq: seq.clone(),
+            old,
+        });
+        self.mark_dirty(&seq);
+        Ok(vec![Op::SetMaster {
+            sequence: seq,
+            volume_db: old,
         }])
     }
 

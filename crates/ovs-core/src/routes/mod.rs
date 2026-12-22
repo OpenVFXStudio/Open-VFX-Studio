@@ -57,6 +57,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::scene_packages::router())
         .merge(crate::scene_examples::router())
         .merge(crate::guide::router())
+        .merge(crate::audio_info::router())
         .merge(crate::audio_level::router())
         .merge(crate::vfx::routes::router())
         .merge(crate::speed_routes::router())

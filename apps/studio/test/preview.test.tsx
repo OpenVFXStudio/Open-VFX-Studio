@@ -5,6 +5,7 @@ import { framesPast, transportClock } from '../src/preview/player'
 import { usePreviewPrefs } from '../src/preview/prefs'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
+import { FakeContext } from './fakeAudio'
 import { withSpeed } from '@ovs/project/timemap'
 import type { Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
@@ -297,40 +298,29 @@ describe('Preview', () => {
   it('plays a clip above 0 dB louder than its file, as the render does (Web Audio gain)', async () => {
     localStorage.removeItem('ovs.previewVolume')
     usePreviewPrefs.setState({ volume: 1, muted: false })
-    const gains: { value: number }[] = []
-    vi.stubGlobal(
-      'AudioContext',
-      class {
-        state = 'running'
-        destination = {}
-        createGain() {
-          const g = { gain: { value: 1 }, connect: () => undefined }
-          gains.push(g.gain)
-          return g
-        }
-        createMediaElementSource() {
-          return { connect: () => undefined }
-        }
-        resume() {
-          return Promise.resolve()
-        }
-      },
-    )
+    vi.stubGlobal('AudioContext', FakeContext)
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
     const fx = buildFixture()
     const seq = fx.sequences.get(fx.seqId)!
     const clipA = seq.tracks[0]!.items[0]!
     if (clipA.type === 'clip') clipA.volumeDb = 10
+    // Its strips: the track's level and pan, the master.
+    Object.assign(seq.tracks[0]!, { volumeDb: -6, pan: -1 })
+    Object.assign(seq, { masterDb: -4 })
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     const { container } = render(<Preview />)
     await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
     const vids = [...container.querySelectorAll('video')]
-    await waitFor(() => expect(gains[0]?.value).toBeCloseTo(3.162, 2)) // +10 dB
+    fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+    const heard = (i: number) => FakeContext.made.at(-1)!.through(vids[i]!).map((v) => Math.round(v * 1e4) / 1e4 + 0)
+    await waitFor(() => expect(heard(0)).toEqual([1, 1, 0, 0]))
     expect(vids[0]!.volume).toBe(1)
-    expect(vids[1]!.volume).toBeCloseTo(0.5, 2) // clipB, -6 dB, stays on the element
+    expect(heard(1)).toEqual([0.3162, 0, 0, 0.3162]) // clipB: -6 dB, and the master
     fireEvent.change(screen.getByRole('slider', { name: 'Volume' }), { target: { value: '0.5' } })
-    await waitFor(() => expect(gains[0]!.value).toBeCloseTo(1.581, 2))
+    await waitFor(() => expect(heard(0)).toEqual([0.5, 0.5, 0, 0]))
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    await waitFor(() => expect(gains[0]!.value).toBe(0))
+    await waitFor(() => expect(heard(0)).toEqual([0, 0, 0, 0]))
     fireEvent.click(screen.getByRole('button', { name: 'Unmute' }))
     localStorage.removeItem('ovs.previewVolume')
   })

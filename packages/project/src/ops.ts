@@ -31,6 +31,7 @@ import {
 } from './schema.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
+import { FADER_DB } from './sound.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -82,6 +83,9 @@ export type TrackPatch = Partial<{
   height: number | null
   color: string | null
   group: string | null
+  /** Its strip in the mixer: decibels, and -1 (left) to 1 (right); 0 is stored as absent. */
+  volumeDb: number | null
+  pan: number | null
 }>
 
 /** `setMarker` patch: at least one field; a null colour removes it. */
@@ -102,6 +106,8 @@ export type Op =
   | { op: 'addItem'; sequence: string; track: string; item: NewItem }
   /** Sets a track's fields: off (hidden / muted), name, locked, solo, ripple, height, colour, group. */
   | { op: 'setTrack'; sequence: string; track: string; patch: TrackPatch }
+  /** Sets the sequence's master fader, in decibels; 0 and null are stored as absent. */
+  | { op: 'setMaster'; sequence: string; volumeDb: number | null }
   /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
   | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
   /** Removes a track and the items on it. */
@@ -436,6 +442,12 @@ function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch
         if (v === null) delete next[k]
         else next[k] = v
         break
+      case 'volumeDb':
+      case 'pan':
+        back[k] = t[k] ?? null
+        if (v === null || v === 0) delete next[k]
+        else next[k] = v
+        break
       default:
         fail('Invalid', `${k} cannot be set on a track`)
     }
@@ -714,6 +726,16 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const sm = d.seqMut(s.id)
       sm.tracks[sm.tracks.indexOf(t)] = next
       return [{ op: 'setTrack', sequence: s.id, track: t.id, patch: back }]
+    }
+    case 'setMaster': {
+      const s = d.seq(op.sequence)
+      const v: unknown = op.volumeDb
+      need(v === null || (v !== undefined && SequenceSchema.shape.masterDb.safeParse(v).success), `volumeDb must be a number of decibels from ${FADER_DB.min} to ${FADER_DB.max}, or null`)
+      const old = s.masterDb ?? null
+      const sm = d.seqMut(s.id)
+      if (v === null || v === 0) delete sm.masterDb
+      else sm.masterDb = v as number
+      return [{ op: 'setMaster', sequence: s.id, volumeDb: old }]
     }
     case 'addItem': {
       const s = d.seq(op.sequence)

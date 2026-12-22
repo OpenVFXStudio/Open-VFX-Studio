@@ -11,7 +11,10 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
-import { resumeAudio, setGain } from './gain'
+import { channelGain } from '@ovs/project/levels'
+import { useLiveSound } from '../sound/live'
+import { useChannels } from './channels'
+import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
@@ -148,8 +151,15 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     onElement(layer.itemId, el)
     return () => onElement(layer.itemId, null)
   }, [onElement, layer.itemId, layer.type])
-  const previewVolume = usePreviewPrefs((s) => s.volume)
-  const previewMuted = usePreviewPrefs((s) => s.muted)
+  // Rendered again when they change: an element that no audio context carries is told here (soundGraph.ts).
+  usePreviewPrefs((s) => s.volume)
+  usePreviewPrefs((s) => s.muted)
+  // A sound the core has made is stereo, as the render reads it; a file of one channel is a little quieter there than a browser plays it.
+  const spread = channelGain(useChannels(layer.type === 'audio' && layer.speedSound ? null : layer.assetId))
+  useEffect(() => {
+    const el = ref.current
+    return () => void (el && dropSound(el))
+  }, [])
   useEffect(() => {
     const el = ref.current
     if (!el || layer.type !== 'video' || parked) return
@@ -160,13 +170,10 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   }, [layer.itemId, layer.type, clock.base, clock.sign, parked])
   // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp or a
   // reversed clip plays muted too: its sound is its speed WAV.
-  const quiet = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
-  // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the preview (the
-  // transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
-  const setSound = (el: HTMLMediaElement, off: boolean) => {
-    el.muted = off
-    setGain(el, off ? 0 : layer.volume * previewVolume)
-  }
+  const quiet = layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav)
+  // The clip's own volume and what the mixer does to it, as in the render.
+  const setSound = (el: HTMLMediaElement, off: boolean, playing = false) =>
+    off ? silence(el) : playSound(el, { gain: layer.volume * spread, mix: layer.mix ?? IDENTITY, track: layer.track }, playing, playing && !el.paused)
   // When a loop starts again, the waiting element plays at once, before the render that shows it (transport.ts).
   const started = useRef(false)
   const hand = useRef<Hand>({ item: '', parked: false, start: () => undefined, stop: () => undefined })
@@ -177,10 +184,9 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
       const el = ref.current
       if (!el || started.current || stepped || r * layer.rate > MEDIA_RATE_MAX) return
       started.current = true
-      setSound(el, quiet)
+      setSound(el, quiet, true)
       el.preservesPitch = true
       el.playbackRate = Math.max(MEDIA_RATE_MIN, r * layer.rate)
-      resumeAudio()
       void Promise.resolve(el.play?.()).catch(() => undefined)
     },
     stop: () => {
@@ -210,7 +216,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
     // Above 16x the picture steps without sound.
-    setSound(el, quiet || parked || step.scrub)
+    setSound(el, quiet || parked || step.scrub, playing)
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to the picture shown of its original while playing, within half a frame:
     // both show the same source time (a copy has its original's time map), each through its own clock.
@@ -222,10 +228,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     // Speed changes the tempo, never the pitch.
     el.preservesPitch = true
     el.playbackRate = step.playbackRate
-    if (step.run === 'play') {
-      resumeAudio()
-      void Promise.resolve(el.play?.()).catch(() => undefined)
-    }
+    if (step.run === 'play') void Promise.resolve(el.play?.()).catch(() => undefined)
     else if (step.run === 'pause') el.pause?.()
   })
   if (layer.type === 'audio') return <audio ref={ref} src={url} preload="auto" onError={onError} />
@@ -463,7 +466,7 @@ export function Preview() {
   const editing = useStudio((s) => s.controlEdit !== null)
   // Select subject takes the picture's clicks: the review tools step aside while it is open.
   const picking = useStudio((s) => s.vfxPick !== null)
-  const sequences = useStudio((s) => s.sequences)
+  const sequences = useLiveSound(useStudio((s) => s.sequences))
   const currentSequence = useStudio((s) => s.currentSequence)
   const playhead = useStudio((s) => s.playhead)
   const sceneVersions = useStudio((s) => s.sceneVersions)

@@ -163,7 +163,7 @@ pub struct ItemPatch {
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
 /// one field; false (`locked`, `solo`), true (`ripple`) and null (`Some(None)`) are stored as absent.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
@@ -193,6 +193,20 @@ pub struct TrackPatch {
         deserialize_with = "some_or_null"
     )]
     pub group: Option<Option<String>>,
+    /// Its strip in the mixer: decibels, and -1 (left) to 1 (right); 0 is stored as absent.
+    #[serde(
+        default,
+        rename = "volumeDb",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub volume_db: Option<Option<f64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub pan: Option<Option<f64>>,
 }
 
 /// `setMarker` patch: at least one field; a null colour (`Some(None)`) removes it.
@@ -351,6 +365,11 @@ pub enum Op {
         sequence: String,
         track: String,
         patch: Box<TrackPatch>,
+    },
+    /// Sets the sequence's master fader, in decibels; 0 and null are stored as absent.
+    SetMaster {
+        sequence: String,
+        volume_db: Option<f64>,
     },
     /// Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end).
     MoveTrack {
