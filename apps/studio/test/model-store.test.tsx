@@ -182,7 +182,8 @@ describe('Model library', () => {
             ],
           }
         : { system: SYSTEM, cards: [] }
-    render(<ModelStore onClose={() => {}} />)
+    const closed = vi.fn()
+    render(<ModelStore onClose={closed} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search models' }), { target: { value: 'background' } })
     const c = (await screen.findByText('BiRefNet')).closest('[data-testid=store-card]') as HTMLElement
@@ -195,7 +196,20 @@ describe('Model library', () => {
     const confirm = screen.getByRole('alertdialog')
     expect(confirm.textContent).toContain('ZhengPeng7/BiRefNet')
     expect(calls.some((x) => x.url === '/api/models/hf/install')).toBe(false)
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Install anyway' }))
+    // It has its own backdrop: a press beside it, or Escape, closes only it.
+    expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: 'Cancel' }))
+    const behind = confirm.parentElement!
+    expect(behind.className).toBe('dialog-backdrop')
+    fireEvent.pointerDown(behind)
+    fireEvent.click(behind)
+    expect(closed).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })
+    expect(closed).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Install anyway' }))
     await waitFor(() =>
       expect(calls.find((x) => x.url === '/api/models/hf/install')?.body).toEqual({ repo: 'ZhengPeng7/BiRefNet', allowCode: true, actor: { kind: 'human', name: 'user' } }),
     )

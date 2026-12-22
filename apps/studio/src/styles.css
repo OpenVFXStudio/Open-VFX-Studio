@@ -2414,20 +2414,6 @@ button.danger:hover:not(:disabled) {
 .dialog .store-actions button {
   margin: 0;
 }
-.store-confirm {
-  position: absolute;
-  inset: auto 16px 16px auto;
-  width: min(440px, calc(100% - 32px));
-  padding: 14px 16px;
-}
-.store-confirm h3 {
-  margin: 0 0 6px;
-  font-size: var(--fs-title);
-}
-.store-confirm p {
-  color: var(--ink-2);
-  margin-bottom: 10px;
-}
 .gen-top {
   display: flex;
   align-items: center;
@@ -3659,10 +3645,6 @@ button,
 .mask-badge {
   animation: ovs-fade var(--dur-fast) var(--ease-out);
 }
-.store-confirm {
-  animation: ovs-grow var(--dur-base) var(--ease-out);
-  transform-origin: bottom right;
-}
 /* The review tools unfold sideways: the tools that come back fade in beside the one kept. */
 /* Folding the review tools slides the others shut (and open again), so the toolbar's width moves, never snaps. */
 .review-tools > button:not(.tools-fold) {
@@ -3947,7 +3929,6 @@ body,
 .menu,
 .toast,
 .recovery,
-.store-confirm,
 .comment-form,
 .subject-bar,
 .control-bar,
@@ -4352,8 +4333,7 @@ input[type='range']:disabled {
 .recovery {
   box-shadow: inset 3px 0 0 var(--cue), var(--float-shadow);
 }
-.recovery.ask,
-.store-confirm {
+.recovery.ask {
   box-shadow: inset 3px 0 0 var(--tally), var(--float-shadow);
 }
 /* Agents at work: the mark at its start. */

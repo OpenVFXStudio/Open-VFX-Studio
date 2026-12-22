@@ -17,7 +17,7 @@ import { forgetKept, readKept, writeKept } from '../kept'
 import { changed, toStorage, useFolderChanges } from '../modelsFolder'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
 import { Grow } from '../ui/Grow'
-import { Leave, useFocusBack } from '../ui/Leave'
+import { useFocusBack } from '../ui/Leave'
 import { labelOf, LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { Skeleton } from '../ui/Skeleton'
 import { modelSummary } from '../cardWords'
@@ -26,6 +26,7 @@ import { AddonStore, type AddonKind } from './AddonStore'
 import { EntryDetails, EntryLines, ListDate, ListNote, unproven, untried, UntriedAsk, type CollectionList, type Entry } from './Collection'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
+import { Ask, Over } from '../ui/Ask'
 import { Backdrop } from '../ui/Backdrop'
 import { Reason } from '../ui/Reason'
 import { askConfirm } from '../ui/ConfirmDialog'
@@ -845,8 +846,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           e.stopPropagation()
-          if (confirm) setConfirm(null)
-          else onClose()
+          onClose()
         }}
       >
         {/* The title and the Models / Add-ons switch share the header row. */}
@@ -960,7 +960,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
             {m.modelStore.close}
           </button>
         </div>
-        <Leave>
+        <Over>
           {confirm && (untried(confirm.collection) ? (
             <UntriedAsk
               name={confirm.name}
@@ -971,10 +971,12 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
               onCancel={() => setConfirm(null)}
             />
           ) : (
-            <div role="alertdialog" aria-modal="true" aria-labelledby="store-confirm-title" className="store-confirm">
-              <h3 id="store-confirm-title">{m.modelStore.confirmTitle}</h3>
+            <Ask title={m.modelStore.confirmTitle} onClose={() => setConfirm(null)}>
               <p>{m.modelStore.confirmBody(confirm.repo ?? confirm.name)}</p>
-              <div className="actions">
+              <div className="confirm-actions">
+                <button type="button" onClick={() => setConfirm(null)}>
+                  {m.modelStore.cancel}
+                </button>
                 <button
                   type="button"
                   className="primary"
@@ -985,13 +987,10 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                 >
                   {m.modelStore.installAnyway}
                 </button>
-                <button type="button" onClick={() => setConfirm(null)}>
-                  {m.modelStore.cancel}
-                </button>
               </div>
-            </div>
+            </Ask>
           ))}
-        </Leave>
+        </Over>
       </div>
     </Backdrop>
   )

@@ -11,6 +11,7 @@ import { formats } from '../i18n/format'
 import { useFolderChanges } from '../modelsFolder'
 import { HUMAN, useStudio, type Job } from '../store'
 import { hasPickers, pick } from '../desktop'
+import { Ask, Over } from '../ui/Ask'
 import { LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { Skeleton } from '../ui/Skeleton'
@@ -301,14 +302,7 @@ function AddFile({ family, picked, onDone, onClose }: { family: string; picked?:
     }
   }
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={a.addTitle}
-      className="store-confirm addon-add"
-      onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onClose())}
-    >
-      <h3>{a.addTitle}</h3>
+    <Ask role="dialog" title={a.addTitle} className="addon-add" onClose={onClose}>
       <p className="muted">{a.addHint}</p>
       {picked ? (
         <p className="addon-picked" title={picked}>
@@ -317,7 +311,7 @@ function AddFile({ family, picked, onDone, onClose }: { family: string; picked?:
       ) : (
         <label>
           <span>{a.path}</span>
-          <input aria-label={a.path} autoFocus value={path} onChange={(e) => setPath(e.target.value)} />
+          <input aria-label={a.path} value={path} onChange={(e) => setPath(e.target.value)} />
         </label>
       )}
       <p>
@@ -325,7 +319,7 @@ function AddFile({ family, picked, onDone, onClose }: { family: string; picked?:
       </p>
       <label>
         <span>{a.licence}</span>
-        <select aria-label={a.licence} autoFocus={!!picked} value={licence} onChange={(e) => setLicence(e.target.value)}>
+        <select aria-label={a.licence} value={licence} onChange={(e) => setLicence(e.target.value)}>
           {LICENCES.map((l) => (
             <option key={l} value={l}>
               {a.licences[l]}
@@ -333,15 +327,15 @@ function AddFile({ family, picked, onDone, onClose }: { family: string; picked?:
           ))}
         </select>
       </label>
-      <div className="actions">
-        <button type="button" className="primary" disabled={busy || !path.trim()} onClick={() => void submit()}>
-          {a.add}
-        </button>
+      <div className="confirm-actions">
         <button type="button" onClick={onClose}>
           {a.cancel}
         </button>
+        <button type="button" className="primary" disabled={busy || !path.trim()} onClick={() => void submit()}>
+          {a.add}
+        </button>
       </div>
-    </div>
+    </Ask>
   )
 }
 
@@ -564,7 +558,7 @@ export function AddonStore({ onModels, start }: { onModels: () => void; /** Open
         others.map((c) => <Card key={c.id} c={c} installing={installing(c)} onInstall={install} onRemove={c.installed ? (x) => void remove(x) : undefined} />),
       )}
       {hf && !hf.failed && mine.length === 0 && hf.cards.length === 0 && <p className="muted">{a.nothing}</p>}
-      {adding && <AddFile family={family} picked={adding.picked} onDone={again} onClose={() => setAdding(null)} />}
+      <Over>{adding && <AddFile family={family} picked={adding.picked} onDone={again} onClose={() => setAdding(null)} />}</Over>
     </div>
   )
 }
