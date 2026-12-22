@@ -186,12 +186,26 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
     e.stopPropagation()
   }
 
+  // The range's ends stand inside the band, or outside where it is too narrow to hold both.
+  const inside = x1 - x0 >= 2 * END_W + 2
+  const endX = (edge: 'in' | 'out') => (edge === 'in' ? Math.round(inside ? x0 : x0 - END_W) : Math.round(inside ? x1 - END_W : x1))
   const tc = (at: number) => timeCode(at, fps)
   const openMark = open === null ? undefined : sequence.markers.find((k) => k.id === open)
   // An open marker that went (undone, another sequence) closes its popover.
   useEffect(() => {
     if (open !== null && !openMark) useMarks.setState({ open: null })
   }, [open, openMark])
+
+  // What they cover of the ruler, a name as wide as its words are: no time is drawn there.
+  useLayoutEffect(() => {
+    const marks = drawn.map(({ marker, x }) => {
+      const wide = box.current?.querySelector<HTMLElement>(`[data-marker="${marker.id}"]`)?.offsetWidth ?? 0
+      return [Math.round(x) - MARK_HALF, Math.round(x) + wide - 11] as const
+    })
+    const covered = [...(r ? (['in', 'out'] as const).map((e) => [endX(e), endX(e) + END_W] as const) : []), ...marks]
+    if (String(covered) !== String(useMarks.getState().covered)) useMarks.setState({ covered })
+  })
+  useEffect(() => () => useMarks.setState({ covered: [] }), [])
 
   return (
     <>
@@ -207,8 +221,6 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
           (['in', 'out'] as const).map((edge) => {
             const x = edge === 'in' ? x0 : x1
             if (x < -END_W || x > size.w + END_W) return null
-            // Inside the band, or outside where it is too narrow to hold both.
-            const inside = x1 - x0 >= 2 * END_W + 2
             const at = edge === 'in' ? r.in : r.out
             const set = (to: number) => range && useStudio.setState({ range: withEdge(range, edge, to) })
             return (
@@ -223,7 +235,7 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
                 aria-valuemax={edge === 'in' ? r.out - 1 : Math.max(r.out, contentEnd(sequence.tracks))}
                 aria-valuenow={at}
                 aria-valuetext={tc(at)}
-                style={{ transform: `translateX(${Math.round((edge === 'in') === inside ? x : x - END_W)}px)` }}
+                style={{ transform: `translateX(${endX(edge)}px)` }}
                 onPointerDown={(e) => drag.begin(e, { id: edge, at, points: points(), done: set })}
                 onKeyDown={(e) => {
                   const step = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : 0
@@ -314,6 +326,8 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
 }
 
 const END_W = 8
+/** Half a flag's width; its button starts 3 px before it, and ends 3 px after the name. */
+const MARK_HALF = 5
 const NAME_MAX = 160
 const clamp = (x: number, w: number): number => Math.min(w, Math.max(0, x))
 

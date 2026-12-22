@@ -309,6 +309,22 @@ describe('draw', () => {
     expect(words(39).texts.some((t) => t.startsWith('b'))).toBe(false)
   })
 
+  it('a time on the ruler that something on it covers, even in part, is not drawn', () => {
+    const times = (covered?: [number, number][]) => {
+      const { ctx, log } = recCtx()
+      drawT(ctx, view(), [], { width: 400, height: 200, fps: 30, ...(covered ? { covered } : {}) })
+      return log.filter((l) => l.k === 'fillText').map((l) => [String(l.a[0]), Number(l.a[1])] as const)
+    }
+    const all = times()
+    expect(all.length).toBeGreaterThan(1)
+    // 10 px a letter here: the second time is 50 px wide.
+    const [, x] = all[1]!
+    const without = all.filter((_, i) => i !== 1)
+    expect(times([[x + 45, x + 60]])).toEqual(without)
+    expect(times([[x - 20, x + 1]])).toEqual(without)
+    expect(times([[x - 20, x - 5], [x + 55, x + 60]])).toEqual(all)
+  })
+
   it('a row of 30 px or less is one strip: a name, no pictures', () => {
     const { ctx, log } = recCtx()
     drawT(ctx, view(), [{ ...track('t1', [clip('c1', 0, 200)]), height: 28 }], { width: 400, height: 200, fps: 30, images: () => ({ thumbs: sheetsOf(), peaks: [1] }) })

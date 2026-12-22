@@ -9,6 +9,7 @@ import { foldedOrder, RULER_H, rowY, visibleRange, xOf, type View } from './hitT
 import type { DragMode, Ghost } from './dragPlan'
 import { rowOfTrack, soundOff, visibleRows, type Row } from './rows'
 import { fitText, textWidth } from './text'
+import type { Covered } from './marks'
 import { rulerLabel } from './time'
 import { loudest } from './wave'
 
@@ -52,6 +53,8 @@ export interface DrawOptions {
   drift?: ReadonlyMap<string, number>
   /** The drag going on: what it does to the clips is drawn as if it were done. */
   drag?: DragShown
+  /** What lies over the ruler, from where to where (canvas pixels): a time it would cut into is left out. */
+  covered?: Covered
   /** The box the user selects with, in canvas pixels. */
   box?: { x0: number; y0: number; x1: number; y1: number }
   /** Where the blade would cut: on one track, or on all of them (null). */
@@ -561,7 +564,12 @@ function drawRuler(f: Frame): void {
   ctx.textBaseline = 'middle'
   ctx.fillStyle = pal.rulerText
   // Clear of the playhead's head when it stands on the tick (Playhead.tsx: 15 px wide).
-  for (let at = first; at < to; at += step) ctx.fillText(rulerLabel(at, fps, step < fps), snap(xOf(view, at)) + 11, 13)
+  for (let at = first; at < to; at += step) {
+    const text = rulerLabel(at, fps, step < fps)
+    const x = snap(xOf(view, at)) + 11
+    const end = x + (opts.covered?.length ? ctx.measureText(text).width : 0)
+    if (!opts.covered?.some(([a, b]) => a < end && b > x)) ctx.fillText(text, x, 13)
+  }
 }
 
 function drawItem(f: Frame, item: Item, track: Track, y: number, h: number, stripOnly: boolean, rowHeight: number, silenced: boolean, place?: Pick<Ghost, 'start' | 'end' | 'base'>): void {

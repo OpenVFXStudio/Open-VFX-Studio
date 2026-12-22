@@ -5,8 +5,11 @@ import { newId, type Marker, type MarkerPatch, type Sequence } from '@ovs/projec
 import { agentBusy, useStudio, type TimelineRange } from '../store'
 import { contentEnd, xOf, type View } from './hitTest'
 
-/** The marker whose name and colour are being edited on the ruler (RulerMarks), or null. */
-export const useMarks = create<{ open: string | null }>(() => ({ open: null }))
+/** From where to where (pixels) something lies over the ruler. */
+export type Covered = readonly (readonly [number, number])[]
+/** `open`: the marker whose name and colour are being edited on the ruler (RulerMarks), or null. `covered`: what the
+ *  markers, their names and the range's ends cover of it now; the canvas draws no time there. */
+export const useMarks = create<{ open: string | null; covered: Covered }>(() => ({ open: null, covered: [] }))
 
 const sequence = (): Sequence | undefined => {
   const s = useStudio.getState()

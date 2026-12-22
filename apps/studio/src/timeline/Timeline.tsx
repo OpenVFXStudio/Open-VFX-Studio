@@ -15,6 +15,7 @@ import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
 import { rowOfTrack } from './rows'
+import { useMarks } from './marks'
 import { RulerMarks } from './RulerMarks'
 import { forgetText } from './text'
 import { TimelineMenu, type MenuOn } from './TimelineMenu'
@@ -79,12 +80,15 @@ export function Timeline() {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, ...(drift ? { drift } : {}), ...o, ...pointer.shown() })
+    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), ...o, ...pointer.shown() })
   }
   useEffect(() => {
     schedule()
     return () => cancelAnimationFrame(raf.current)
   }, [view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, images, changed, schedule])
+
+  // The times on the ruler make way for the markers over it.
+  useEffect(() => useMarks.subscribe((s, was) => void (s.covered !== was.covered && schedule())), [schedule])
 
   // Names are measured in the font they are drawn in: once it has loaded, they are measured again.
   useEffect(() => {

@@ -64,6 +64,29 @@ describe('markers on the ruler', () => {
     expect(btn(/Chapter Second part · 00:00:07:00/).className).toContain('chapter')
   })
 
+  it('says what of the ruler is covered, for the times under it: flags, names as wide as they are, the range’s ends', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      // (The time of a marker on the move is out of the flow.)
+      return 17 + 10 * (this.querySelector('.tl-mark-name')?.textContent ?? '').length
+    })
+    try {
+      open([mark('a', 60), mark('b', 210, 'Name')])
+      const covered = () => useMarks.getState().covered
+      expect(covered()).toEqual([[55, 66], [205, 256]])
+      act(() => useStudio.setState({ range: { in: 300, out: 350 } }))
+      expect(covered()).toEqual([[300, 308], [342, 350], [55, 66], [205, 256]])
+      // A drag takes it along.
+      down(btn(/Marker · /), 60)
+      move(100, { altKey: true })
+      expect(covered()[2]).toEqual([95, 106])
+      up(100, { altKey: true })
+      cleanup()
+      expect(covered()).toEqual([])
+    } finally {
+      width.mockRestore()
+    }
+  })
+
   it('a click goes there and edits nothing', () => {
     open([mark('a', 60)])
     down(btn(/Marker/), 60)
