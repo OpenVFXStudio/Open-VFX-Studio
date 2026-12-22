@@ -93,6 +93,14 @@ async fn reversed_dest(
     })
 }
 
+/// Whether the cache holds the picture file `path`, its bytes included (a power cut may have left only its name).
+async fn held_whole(path: &Path) -> io::Result<bool> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || ovs_disk::has_bytes(&path))
+        .await
+        .map_err(io::Error::other)
+}
+
 /// Whether [`reversed_file`] would find this intermediate in the cache (so making it is no work).
 pub async fn reversed_cached(
     src: &Path,
@@ -102,7 +110,7 @@ pub async fn reversed_cached(
     project_dir: &Path,
 ) -> Result<bool, RenderError> {
     let d = reversed_dest(src, range, fps, alpha, project_dir).await?;
-    Ok(tokio::fs::try_exists(&d.dest).await?)
+    Ok(held_whole(&d.dest).await?)
 }
 
 /// The render's reversed intermediate of a clip's shown range `[in, out)` (frames at `fps`), cached at
@@ -139,7 +147,7 @@ pub async fn reversed_file_run(
         encoder,
         quality,
     } = reversed_dest(src, range, fps, alpha, project_dir).await?;
-    if tokio::fs::try_exists(&dest).await? {
+    if held_whole(&dest).await? {
         touch(&dest);
         return Ok(dest);
     }

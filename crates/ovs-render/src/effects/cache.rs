@@ -205,7 +205,8 @@ pub fn covering(dir: &Path, key: &str, span: (i64, i64), clip_start: i64) -> Opt
     found.sort_by_key(|f| f.0);
     found.into_iter().find_map(|(_, json, info)| {
         let video = json.with_extension(ext_of(&info.encoder));
-        if !video.is_file() {
+        // (Its name alone, after a power cut, is not the span.)
+        if !ovs_disk::has_bytes(&video) {
             return None;
         }
         let project = dir.parent()?.parent()?;

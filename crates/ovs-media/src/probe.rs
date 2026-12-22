@@ -68,15 +68,39 @@ pub async fn probe(file: &Path) -> Result<Probe> {
     parse_probe(&out.stdout)
 }
 
-/// How many pictures the video of `file` (a .mov or .mp4) holds, as its header says.
+/// How many pictures the video of `file` holds: as its header says (.mov, .mp4), else its packets counted.
 pub async fn frame_count(file: &Path) -> Result<u64> {
+    let mut said = String::new();
+    for (count, field) in [
+        (None, "stream=nb_frames"),
+        (Some("-count_packets"), "stream=nb_read_packets"),
+    ] {
+        let mut args: Vec<OsString> = ["-v", "error", "-select_streams", "v:0"].map(os).into();
+        args.extend(count.map(os));
+        args.extend(["-show_entries", field, "-of", "default=nk=1:nw=1"].map(os));
+        args.push(file.as_os_str().to_owned());
+        let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
+        said = out.stdout.trim().to_string();
+        if let Ok(n) = said.parse() {
+            return Ok(n);
+        }
+    }
+    Err(MediaError::Parse(format!(
+        "no frame count in {}: {said:?}",
+        file.display()
+    )))
+}
+
+/// How long the first sound of `file` is, in seconds, as its header says; `None` when the format does not say it for
+/// each stream (.mkv).
+pub async fn sound_seconds(file: &Path) -> Result<Option<f64>> {
     let mut args: Vec<OsString> = [
         "-v",
         "error",
         "-select_streams",
-        "v:0",
+        "a:0",
         "-show_entries",
-        "stream=nb_frames",
+        "stream=duration",
         "-of",
         "default=nk=1:nw=1",
     ]
@@ -84,9 +108,7 @@ pub async fn frame_count(file: &Path) -> Result<u64> {
     .into();
     args.push(file.as_os_str().to_owned());
     let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
-    let said = out.stdout.trim();
-    said.parse()
-        .map_err(|_| MediaError::Parse(format!("no frame count in {}: {said:?}", file.display())))
+    Ok(out.stdout.trim().parse().ok())
 }
 
 pub(crate) fn parse_probe(json: &str) -> Result<Probe> {

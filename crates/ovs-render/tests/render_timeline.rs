@@ -525,6 +525,143 @@ async fn i7_an_edit_in_the_last_chunk_re_renders_only_that_chunk() {
     assert!((duration(&r2.out_file).await - 20.0).abs() < 0.1);
 }
 
+/// What a power cut leaves of a file whose bytes never reached the disk: its name, length and time, and zeros.
+fn zero(file: &Path) {
+    let m = std::fs::metadata(file).unwrap();
+    std::fs::write(file, vec![0u8; m.len() as usize]).unwrap();
+    let f = std::fs::OpenOptions::new().write(true).open(file).unwrap();
+    f.set_modified(m.modified().unwrap()).unwrap();
+}
+
+/// The render's manifest as an OVS that did not flush its files wrote it: no piece's `whole`.
+fn before_flushing(manifest: &Path) {
+    let mut m: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(manifest).unwrap()).unwrap();
+    let mut noted = 0;
+    let mut forget = |e: &mut serde_json::Value| {
+        noted += i32::from(e.as_object_mut().unwrap().remove("whole").is_some());
+    };
+    m["chunks"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .for_each(&mut forget);
+    m["audioSlices"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .for_each(&mut forget);
+    forget(&mut m["audio"]);
+    println!("{noted} pieces were noted whole");
+    std::fs::write(manifest, m.to_string()).unwrap();
+}
+
+/// Frames of the video, and its sound: seconds, and mean volume in dB.
+async fn lengths(file: &Path) -> (u64, f64, f64) {
+    let ffmpeg = ovs_media::ffmpeg_path().unwrap();
+    let out = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-i"])
+        .arg(file)
+        .args(["-map", "0:a", "-f", "s16le", "-ac", "1", "-ar", "8000", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let s: Vec<f64> = out
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f64::from(i16::from_le_bytes(*b)) / 32768.0)
+        .collect();
+    let rms = (s.iter().map(|v| v * v).sum::<f64>() / s.len().max(1) as f64).sqrt();
+    let frames = ovs_media::frame_count(file).await.unwrap();
+    (
+        frames,
+        s.len() as f64 / 8000.0,
+        20.0 * rms.max(1e-9).log10(),
+    )
+}
+
+/// A piece kept from an earlier render that a power cut emptied, or that has frames missing, is made again; the whole
+/// ones are used.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_piece_of_an_earlier_render_is_made_again() {
+    prerequisites().await;
+    let b = build(BuildOpts {
+        clips: 4,
+        tone_clips: 20,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    let first = render(&b, &out_file, 5.0).await.unwrap();
+    let (frames, secs, loud) = lengths(&first.out_file).await;
+    assert_eq!((first.chunks, frames), (4, 600));
+    assert!((secs - 20.0).abs() < 0.1, "{secs}");
+
+    let dir = b.render_dir();
+    let manifest = dir.join("manifest.json");
+    let same = async |r: &RenderOutput, resumed: u32, what: &str| {
+        let (f, s, l) = lengths(&r.out_file).await;
+        assert_eq!((f, r.resumed), (600, resumed), "{what}");
+        assert!(
+            (s - secs).abs() < 0.05 && (l - loud).abs() < 0.5,
+            "{what}: {s} s, {l} dB"
+        );
+    };
+    // Kept by an OVS that did not flush: pictures are counted once, sound (which could be zeros) is made again.
+    before_flushing(&manifest);
+    zero(&dir.join("chunk-0002.mp4"));
+    zero(&dir.join("audio-0003.wav"));
+    zero(&dir.join("audio.m4a"));
+    let r = render(&b, &out_file, 5.0).await.unwrap();
+    same(&r, 3, "zeroed").await;
+    // Counted now, so not again: every piece is noted whole.
+    let m = std::fs::read_to_string(&manifest).unwrap();
+    assert_eq!(m.matches("\"whole\"").count(), 9, "{m}");
+
+    // A chunk with frames missing, and a slice cut short.
+    let short = b.root().join("short.mp4");
+    let chunk = dir.join("chunk-0003.mp4");
+    let from = chunk.to_str().unwrap();
+    ffmpeg_make(&["-i", from, "-c", "copy", "-frames:v", "100"], &short).await;
+    std::fs::copy(&short, &chunk).unwrap();
+    let slice = dir.join("audio-0001.wav");
+    let wav = std::fs::read(&slice).unwrap();
+    std::fs::write(&slice, &wav[..wav.len() / 2]).unwrap();
+    std::fs::remove_file(dir.join("audio.m4a")).unwrap();
+    let r = render(&b, &out_file, 5.0).await.unwrap();
+    same(&r, 3, "cut short").await;
+    same(
+        &render(&b, &out_file, 5.0).await.unwrap(),
+        4,
+        "nothing damaged",
+    )
+    .await;
+}
+
+/// A piece damaged with nothing to show it: the video that comes out short is not called done, and its pieces are
+/// forgotten, so the next render makes them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_that_comes_out_short_fails_the_render() {
+    prerequisites().await;
+    let b = build(BuildOpts {
+        clips: 2,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    let first = render(&b, &out_file, 5.0).await.unwrap();
+    zero(&b.render_dir().join("chunk-0002.mp4"));
+    let e = render(&b, &out_file, 5.0).await.unwrap_err().to_string();
+    assert!(e.contains("150 of its 300 frames"), "{e}");
+    let videos = std::fs::read_dir(b.root()).unwrap().flatten();
+    let videos: Vec<_> = videos
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "mp4"))
+        .collect();
+    assert_eq!(videos, [first.out_file], "no short video is left");
+    let r = render(&b, &out_file, 5.0).await.unwrap();
+    assert_eq!((r.resumed, lengths(&r.out_file).await.0), (0, 300));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_audio_from_many_placements_across_several_slices() {
     prerequisites().await;

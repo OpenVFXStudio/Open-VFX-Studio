@@ -25,7 +25,7 @@ pub use bin::{
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
-pub use probe::{MediaKind, Probe, frame_count, probe};
+pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};

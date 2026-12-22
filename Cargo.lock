@@ -2090,6 +2090,7 @@ dependencies = [
  "fastrand",
  "futures",
  "getrandom 0.3.4",
+ "ovs-disk",
  "ovs-media",
  "ovs-project",
  "percent-encoding",
