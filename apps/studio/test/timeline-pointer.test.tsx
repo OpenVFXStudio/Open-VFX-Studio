@@ -447,6 +447,19 @@ describe('the keys', () => {
     fireEvent.keyDown(screen.getByTestId('preview'), { key: 'j', code: 'KeyJ' })
     expect(got).toEqual(['l', 'k', 'ArrowRight', 'shift+ArrowLeft', 'j'])
   })
+  it('leaves a button of a panel its keys: Delete, S and the nudge keys there do nothing to the clip', async () => {
+    await show({ selection: ['q'], playhead: 150 })
+    for (const panel of ['<section class="panel props">', '<aside class="panel side">', '<section data-panel="inspector">']) {
+      const box = document.body.appendChild(document.createElement('div'))
+      box.innerHTML = panel + '<button>x</button>'
+      const button = box.querySelector('button')!
+      for (const k of ['Delete', 's', ',', '.']) fireEvent.keyDown(button, { key: k })
+      fireEvent.keyUp(button, { key: '.' })
+      box.remove()
+    }
+    expect(edits()).toEqual([])
+    expect(at('q')).toBeTruthy()
+  })
   it('stays out of a text field, a dialog and marked words', async () => {
     await show({ selection: ['q'] })
     const field = document.body.appendChild(document.createElement('input'))

@@ -37,7 +37,7 @@ export interface Command {
   on?(s: StudioState): boolean
   /** `key`: which of its keys was pressed, for a command with several that do different things. */
   run?(key?: string): void
-  /** Works on the timeline: not while a dialog, a menu, the agent's window or a side panel has the keys. */
+  /** Works on the timeline: not while a dialog, a menu, the agent's window or another panel has the keys. */
   timeline?: true
   /** Holding the key repeats it. */
   repeats?: true
@@ -210,11 +210,11 @@ function typesHere(target: EventTarget | null, key: string): boolean {
 }
 /** Escape means something in many places: it is the timeline's only on it, or where nothing has the focus. */
 const onTimeline = (target: EventTarget | null): boolean => !(target instanceof Element) || target === document.body || target.closest('.timeline-wrap, .tl-toolbar') !== null
-/** The timeline's keys belong to something else: a dialog, a menu, the agent's window, a list in the side panel. */
-const ownKeysHere = (target: EventTarget | null): boolean => {
-  const el = target instanceof Element ? target : null
-  return !!el?.closest('[role="menu"], [role="menubar"], .agent-window, .panel.side') || !!document.querySelector('[aria-modal="true"]')
-}
+const inside = (target: EventTarget | null, where: string): boolean => target instanceof Element && target.closest(where) !== null
+/** Something over the editor has the keys: a dialog, a menu, the agent's window. */
+const keysAbove = (target: EventTarget | null): boolean => inside(target, '[role="menu"], [role="menubar"], .agent-window') || document.querySelector('[aria-modal="true"]') !== null
+/** The timeline's keys belong to something else: also in every panel that is not the timeline or the viewer. */
+const ownKeysHere = (target: EventTarget | null): boolean => inside(target, '[data-panel], .panel.side, .panel.props') || keysAbove(target)
 
 export function onCommandKey(e: KeyboardEvent): void {
   const c = commandFor(e)
