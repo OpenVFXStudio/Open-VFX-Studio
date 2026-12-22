@@ -1136,7 +1136,7 @@ export const ptBR: Messages = {
     record: 'Gravar',
     shows: { all: 'Todos os arquivos', unused: 'Não usados', missing: 'Ausentes' },
     sort: 'Ordem',
-    sorts: { added: 'Ordem de importação', name: 'Nome', kind: 'Tipo', length: 'Duração' },
+    sorts: { added: 'Importação', name: 'Nome', kind: 'Tipo', length: 'Duração' },
     sortAgain: 'Escolha de novo para inverter a ordem.',
     up: 'crescente',
     down: 'decrescente',
