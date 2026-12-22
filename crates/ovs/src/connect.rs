@@ -324,10 +324,11 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.to_string()),
     };
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(&config_path, upsert_codex_block(&current, &launch))
+    // A link stays a link: what it leads to is written.
+    let config_path = std::fs::canonicalize(&config_path).unwrap_or(config_path);
+    ovs_disk::write_whole(&config_path, upsert_codex_block(&current, &launch))
         .map_err(|e| e.to_string())?;
-    std::fs::write(&guide_path, guide).map_err(|e| e.to_string())?;
+    ovs_disk::write_whole(&guide_path, guide).map_err(|e| e.to_string())?;
     (d.print)(&format!(
         "Updated {} and wrote {}",
         config_path.display(),

@@ -1,4 +1,4 @@
-// The VFX tab (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): for the selected clip, its mask
+// Masks and compositing, in the inspector's Effects tab under the clip's effects (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): for the selected clip, its mask
 // (settings, range, remove), the ways to make one (Select subject on the preview, Cut out person, find by words),
 // and the effects (Subject on top, Replace background, Remove object). The same core actions the agent's tools use.
 import { useEffect, useState } from 'react'
@@ -10,6 +10,7 @@ import { agentBusy, HUMAN, useStudio, type FrameBox } from '../store'
 import { cropStyle, removeTarget, startPick } from '../vfx'
 import { addBlurOps, middleRegion } from '../blur'
 import { clipLength, type BlurItem } from '@ovs/project'
+import { openLibrary } from '../workspace/state'
 import { EmptyState } from './EmptyState'
 import { Thumb } from './MediaPanel'
 
@@ -43,7 +44,6 @@ export function VfxPanel() {
   const seq = s.currentSequence ? s.sequences.get(s.currentSequence) : undefined
   const item = seq?.tracks.flatMap((t) => t.items).find((i) => i.id === selected)
   if (!item || !s.project) return <EmptyState icon="wand" text={m.vfx.noClip} />
-  if (item.type === 'blur') return <BlurSettings item={item} sequence={s.currentSequence ?? ''} />
   if (item.type !== 'clip' || s.project.assets[item.asset]?.kind === 'audio') return <EmptyState icon="wand" text={m.vfx.notPicture} />
   const project = s.project
   const fps = project.fps
@@ -218,7 +218,7 @@ export function VfxPanel() {
           <button type="button" disabled={busy || !pictures.some((a) => a.id === bg)} onClick={() => void run(() => api.post('/api/vfx/replace-background', { ...base, asset: bg }))}>
             {m.vfx.replaceBg}
           </button>
-          <button type="button" className="link" onClick={() => s.setTab('generate')}>
+          <button type="button" className="link" onClick={() => openLibrary('generate')}>
             {m.vfx.makeBg}
           </button>
         </div>
@@ -252,7 +252,7 @@ export function VfxPanel() {
 }
 
 /** A selected blur item's settings: Blur | Pixelate, strength, delete. Its box is edited on the preview. */
-function BlurSettings({ item, sequence }: { item: BlurItem; sequence: string }) {
+export function BlurSettings({ item, sequence }: { item: BlurItem; sequence: string }) {
   const m = useT()
   const held = useStudio(agentBusy)
   const set = (patch: { kind?: BlurItem['kind']; strength?: number }) =>

@@ -90,12 +90,16 @@ pub(crate) fn effect_uses(
         match uses.get_mut(&effect_use(&l)) {
             Some(u) => {
                 let end = u.layer.end.max(l.end);
+                // A clip in a transition comes in several layers: one of them may stand still past its footage.
+                let hold = u.layer.hold.or(l.hold);
                 if l.start < u.layer.start {
-                    u.layer = l;
+                    u.layer = Layer { cut: None, ..l };
                 }
                 u.layer.end = end;
+                u.layer.hold = hold;
             }
             None => {
+                let l = Layer { cut: None, ..l };
                 uses.insert(
                     effect_use(&l),
                     EffectUse {
@@ -131,7 +135,7 @@ pub(crate) async fn speed_file_paths(
         .get(asset_id)
         .is_some_and(|a| a.alpha == Some(true));
     let (clip, mask) = crate::render_timeline::clip_reverses(
-        c,
+        ovs_project::cuts::picture_reach(state, c),
         file,
         alpha,
         l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
@@ -243,6 +247,7 @@ pub(crate) async fn span_req(
         use_proxies,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_str),
+        untagged_hd: crate::compose::matrix::untagged_hd([&u.layer]).await,
         pages,
         cancel: cancel.clone(),
         progress: None,

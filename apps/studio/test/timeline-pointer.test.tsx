@@ -7,6 +7,7 @@ import { createProject, itemEnd, type ClipItem, type Op, type Sequence, type Tra
 import { ProjectBar, Toast } from '../src/panels/Layout'
 import { Timeline } from '../src/timeline/Timeline'
 import { refused } from './publicOps'
+import { remove } from '../src/timeline/act'
 import { COMMANDS, commandFor, keySpec, shortcutList, tooltip, type Command } from '../src/timeline/commands'
 import { useStudio } from '../src/store'
 import { MESSAGES } from '../src/i18n/prefs'
@@ -193,22 +194,87 @@ describe('dragging', () => {
     key('Escape')
     up(40, Y.v1)
   })
-  it('a ripple that a track held up says so at the drop, and offers to leave that track out', async () => {
+  it('a ripple that a track held up says so at the drop, and one press leaves that track out and closes the gap', async () => {
     await spoken()
     render(<Toast />)
     useStudio.setState({ tool: 'ripple' })
     drag([3, Y.v1], [43, Y.v1], { altKey: true })
     expect(at('q')).toEqual(['V1', 100, 200])
     expect(useStudio.getState().toast).toBe('The gap could not close all the way: a clip on track A1 is in the way. With Follow cuts off, that track stays as it is.')
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off Follow cuts' }))
+    const before = edits().length
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it off and close the gap' }))
     await waitFor(() => expect(now().tracks[2]!.ripple).toBe(false))
-    expect(edits().at(-1)!.body.ops).toEqual([{ op: 'setTrack', sequence: 's', track: 'A1', patch: { ripple: false } }])
-    expect(useStudio.getState().toast).toBeNull()
-    // Now the rest closes up, and the sound stays.
-    drag([43, Y.v1], [63, Y.v1], { altKey: true })
-    expect([at('p'), at('q')]).toEqual([['V1', 40, 80], ['V1', 80, 180]])
+    expect([at('p'), at('q')]).toEqual([['V1', 0, 60], ['V1', 60, 160]])
     expect([at('x'), at('y')]).toEqual([['A1', 0, 100], ['A1', 100, 200]])
+    expect(edits()).toHaveLength(before + 1)
     expect(useStudio.getState().toast).toBeNull()
+  })
+  /** V1 and two sounds that run past the end of p; the first has less room than the second. */
+  const crowd = (): Track[] => [
+    track('V1', 'video', [clip('p', 0), clip('q', 100)]),
+    track('V2', 'video', []),
+    track('A1', 'audio', [clip('x', 0, 90), clip('y', 100)]),
+    track('A2', 'audio', [clip('z', 0, 80), clip('w', 100)]),
+    track('A3', 'audio', [clip('u', 50, 100)]),
+  ]
+  it('several tracks in the way: all are counted, and all are left where they were before the edit', async () => {
+    await show({ tool: 'ripple' }, crowd())
+    render(<Toast />)
+    drag([97, Y.v1], [57, Y.v1], { altKey: true })
+    // As far as A1 has room.
+    expect([at('p'), at('q'), at('y'), at('w')]).toEqual([['V1', 0, 60], ['V1', 90, 190], ['A1', 90, 190], ['A2', 90, 190]])
+    expect(useStudio.getState().toast).toBe('The gap could not close all the way: clips on 2 tracks are in the way. With Follow cuts off, those tracks stay as they are.')
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it off and close the gap' }))
+    await waitFor(() => expect(at('q')).toEqual(['V1', 60, 160]))
+    expect([at('y'), at('w')]).toEqual([['A1', 100, 200], ['A2', 100, 200]])
+    expect(now().tracks.map((t) => t.ripple)).toEqual([undefined, undefined, false, false, undefined])
+    expect(edits()).toHaveLength(2)
+  })
+  it('the tag counts them too', async () => {
+    const { words, frame } = await spoken()
+    act(() => useStudio.setState({ tool: 'ripple', sequences: new Map([['s', { ...now(), tracks: crowd() }]]) }))
+    down(97, Y.v1)
+    move(80, Y.v1)
+    move(57, Y.v1, { altKey: true })
+    await frame()
+    expect(words.some((w) => w.endsWith('· 2 tracks are in the way'))).toBe(true)
+    key('Escape')
+    up(57, Y.v1)
+  })
+  it('the same for Delete and close and for a closed gap', async () => {
+    await show({}, [track('V1', 'video', [clip('p', 0), clip('q', 100), clip('r', 200)]), track('V2', 'video', []), track('A1', 'audio', [clip('x', 0, 130), clip('y', 200)])])
+    render(<Toast />)
+    act(() => useStudio.setState({ selection: ['q'] }))
+    act(() => remove(true))
+    expect(at('r')).toEqual(['V1', 130, 230])
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it off and close the gap' }))
+    await waitFor(() => expect(at('r')).toEqual(['V1', 100, 200]))
+    expect(at('y')).toEqual(['A1', 200, 300])
+  })
+  it('nothing is offered when a linked clip is in the way: that one should be cut too', async () => {
+    await show({ tool: 'ripple', linking: false }, [track('V1', 'video', [clip('p', 0, 100, { link: 'l' }), clip('q', 100)]), track('V2', 'video', []), track('A1', 'audio', [clip('s', 0, 100, { link: 'l' }), clip('y', 100)])])
+    render(<Toast />)
+    drag([97, Y.v1], [57, Y.v1], { altKey: true })
+    expect(useStudio.getState().toast).toBe('The gap could not close all the way: a clip linked to this one is in the way on track A1. Change both together.')
+    expect(screen.queryByRole('button', { name: 'Turn it off and close the gap' })).toBeNull()
+  })
+  it('nothing is offered when leaving the track out would part a clip from its sound', async () => {
+    await show({ tool: 'ripple' }, [track('V1', 'video', [clip('p', 0), clip('q', 100, 100, { link: 'l' })]), track('V2', 'video', []), track('A1', 'audio', [clip('x', 0, 90), clip('s', 90, 110, { link: 'l' })])])
+    render(<Toast />)
+    drag([97, Y.v1], [57, Y.v1], { altKey: true })
+    expect([at('q'), at('s')]).toEqual([['V1', 100, 200], ['A1', 90, 200]])
+    expect(useStudio.getState().toast).toBe('The gap could not close all the way: a clip on track A1 is in the way.')
+  })
+  it('a timeline that changed since is left alone', async () => {
+    await spoken()
+    render(<Toast />)
+    useStudio.setState({ tool: 'ripple' })
+    drag([3, Y.v1], [43, Y.v1], { altKey: true })
+    await act(() => useStudio.getState().applyLocal([{ op: 'moveItem', sequence: 's', item: 'q', start: 300 }]))
+    const before = edits().length
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it off and close the gap' }))
+    expect(useStudio.getState().toast).toBe('The timeline has changed since then. Make the edit again.')
+    expect(edits()).toHaveLength(before)
   })
   it('a plain trim that the next clip stops says nothing', async () => {
     await show({}, [track('V1', 'video', [clip('p', 0), clip('q', 130)])])
@@ -301,6 +367,39 @@ describe('dragging', () => {
   })
 })
 
+describe('the key diamonds of a chosen clip', () => {
+  // q shows its key times 100..199 at frames 100..199; the diamonds stand 7 px over the row's lower edge.
+  const D = Y.v1 + 5
+  const keyed = () => {
+    const x = { keys: [{ f: 120, v: 0 }, { f: 160, v: 10 }] }
+    const opacity = { keys: [{ f: 120, v: 0 }, { f: 180, v: 1 }] }
+    return [track('V1', 'video', [clip('p', 0), clip('q', 100, 100, { transform: { ...T, x, opacity } })]), track('V2', 'video', [])]
+  }
+  it('dragged, every key at that frame goes along, in one edit; the clip stays', async () => {
+    await show({ selection: ['q'] }, keyed())
+    drag([120, D], [130, D])
+    expect(edits()).toHaveLength(1)
+    const q = now().tracks[0]!.items[1] as ClipItem
+    expect(q.start).toBe(100)
+    expect(q.transform.x).toEqual({ keys: [{ f: 130, v: 0 }, { f: 160, v: 10 }] })
+    expect(q.transform.opacity).toEqual({ keys: [{ f: 130, v: 0 }, { f: 180, v: 1 }] })
+  })
+  it('catches the playhead, stops at the next key, and a click goes there', async () => {
+    await show({ selection: ['q'], playhead: 134 }, keyed())
+    drag([120, D], [130, D])
+    expect((now().tracks[0]!.items[1] as ClipItem).transform.x).toEqual({ keys: [{ f: 134, v: 0 }, { f: 160, v: 10 }] })
+    drag([160, D], [400, D])
+    expect((now().tracks[0]!.items[1] as ClipItem).transform.x).toEqual({ keys: [{ f: 134, v: 0 }, { f: 199, v: 10 }] })
+    down(180, D), up(180, D)
+    expect(useStudio.getState().playhead).toBe(180)
+  })
+  it('above the diamonds a drag is the clip’s', async () => {
+    await show({ selection: ['q'] }, keyed())
+    drag([140, Y.v1 - 8], [180, Y.v1 - 8])
+    expect(at('q')).toEqual(['V1', 140, 240])
+  })
+})
+
 describe('the keys', () => {
   it('copy, paste at the playhead, duplicate, cut; what is made is chosen', async () => {
     await show({ selection: ['p', 's'], playhead: 600 })
@@ -343,15 +442,61 @@ describe('the keys', () => {
     key('ㄴ', { code: 'KeyS' })
     expect(useStudio.getState().toast).toBe('There is nothing to split at the playhead.')
   })
-  it('nudges a held key in few edits; a neighbour stops it, and it is said', async () => {
+  const letGo = () => fireEvent.keyUp(window, { key: '.' })
+  it('a held nudge key moves the clip while it is held and is one edit when it is let go', async () => {
     await show({ selection: ['r'] })
     for (let i = 0; i < 8; i++) key('.', { repeat: i > 0 })
     await waitFor(() => expect(at('r')![1]).toBe(308))
-    expect(edits().length).toBeLessThan(4)
-    await new Promise((r) => setTimeout(r, 150))
-    useStudio.setState({ selection: ['p'] })
+    expect(edits()).toEqual([])
+    // Shift let go of alone goes on by single frames, in the same edit.
+    fireEvent.keyUp(window, { key: 'Shift' })
+    key('.', { repeat: true })
+    letGo()
+    expect(at('r')![1]).toBe(309)
+    expect(edits().map((e) => e.body.ops)).toEqual([[{ op: 'moveItem', sequence: 's', item: 'r', start: 309, expect: 1 }]])
     key('.')
+    letGo()
+    expect(edits()).toHaveLength(2)
+  })
+  it('a nudge that a neighbour stops says so; back from there answers at once', async () => {
+    await show({ selection: ['q'] })
+    for (let i = 0; i < 150; i++) key('>', { code: 'Period', shiftKey: true, repeat: i > 0 })
+    letGo()
+    const [, start, end] = at('q')!
     expect(useStudio.getState().toast).toBe('No more room: the next clip on track V1 is right there.')
+    key('<', { code: 'Comma', shiftKey: true })
+    letGo()
+    expect(at('q')).toEqual(['V1', (start as number) - 10, (end as number) - 10])
+  })
+  it('gathered nudges go to the clip they were pressed for, not to one chosen meanwhile', async () => {
+    await show({ selection: ['r'] })
+    const o = at('o')
+    key('.')
+    key('.', { repeat: true })
+    act(() => useStudio.getState().setSelection(['o']))
+    letGo()
+    expect(at('r')![1]).toBe(302)
+    expect(at('o')).toEqual(o)
+    act(() => useStudio.getState().setSelection(['r']))
+    key('.')
+    act(() => useStudio.getState().setSelection(['o']))
+    key('.', { repeat: true })
+    letGo()
+    expect([at('r')![1], at('o')![1]]).toEqual([303, (o![1] as number) + 1])
+  })
+  it('a held nudge goes with the window’s focus, and before the next edit', async () => {
+    await show({ selection: ['r'] })
+    key('.')
+    fireEvent.blur(window)
+    expect(edits()).toHaveLength(1)
+    key('>', { code: 'Period', shiftKey: true })
+    key('d', { ctrlKey: true })
+    act(() => useStudio.getState().setSelection(['r']))
+    key('<', { code: 'Comma', shiftKey: true, repeat: true })
+    letGo()
+    expect(edits().map((e) => e.body.ops[0]!.op)).toEqual(['moveItem', 'moveItem', 'addItem', 'moveItem'])
+    // From where the edit before had put it, not both steps again.
+    expect(at('r')![1]).toBe(301)
   })
   it('selects all, goes from cut to cut, links and unlinks, detaches the sound and puts a pair back in sync', async () => {
     await show()
@@ -387,6 +532,19 @@ describe('the keys', () => {
     key('l', { code: 'KeyL', ctrlKey: true })
     fireEvent.keyDown(screen.getByTestId('preview'), { key: 'j', code: 'KeyJ' })
     expect(got).toEqual(['l', 'k', 'ArrowRight', 'shift+ArrowLeft', 'j'])
+  })
+  it('leaves a button of a panel its keys: Delete, S and the nudge keys there do nothing to the clip', async () => {
+    await show({ selection: ['q'], playhead: 150 })
+    for (const panel of ['<aside data-panel="library">', '<section data-panel="inspector">']) {
+      const box = document.body.appendChild(document.createElement('div'))
+      box.innerHTML = panel + '<button>x</button>'
+      const button = box.querySelector('button')!
+      for (const k of ['Delete', 's', ',', '.']) fireEvent.keyDown(button, { key: k })
+      fireEvent.keyUp(button, { key: '.' })
+      box.remove()
+    }
+    expect(edits()).toEqual([])
+    expect(at('q')).toBeTruthy()
   })
   it('stays out of a text field, a dialog and marked words', async () => {
     await show({ selection: ['q'] })

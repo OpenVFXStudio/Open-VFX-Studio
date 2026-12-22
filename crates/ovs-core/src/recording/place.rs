@@ -86,6 +86,7 @@ pub fn place_ops(st: &State, sequence: &str, placed: &[Placed]) -> Result<PlaceO
                 Item::Scene(s) => s.duration,
                 Item::Caption(c) => c.duration,
                 Item::Blur(b) => b.duration,
+                Item::Adjustment(a) => a.duration,
             };
             it.start() + len
         })

@@ -5,6 +5,7 @@ import type { Track } from '@ovs/project'
 import { fitFramesPerPx, RULER_H, xOf, zoomTo, zoomView, type View } from './hitTest'
 import { rowsHeight, type Row } from './rows'
 import { horizontalRange, verticalRange } from './scrollbars'
+import { orbRoom, useOrb } from '../workspace/orbRoom'
 import { useStudio } from '../store'
 
 /** The canvas: CSS pixels, and screen pixels per CSS pixel (as the display really scales it, so lines stay sharp). */
@@ -38,8 +39,8 @@ export interface TimelineView {
 
 /** The first scroll of the rows: where they do not all fit, the line between picture and sound is in sight, a little
  *  below the middle, so the main video track and its sound show rather than the topmost overlays. */
-export function firstScroll(rows: readonly Row[], viewPx: number): number {
-  const all = rowsHeight(rows)
+export function firstScroll(rows: readonly Row[], viewPx: number, room = 0): number {
+  const all = rowsHeight(rows) + room
   const divider = rows.find((r) => r.kind === 'divider')
   if (all <= viewPx || !divider) return 0
   const sound = all - divider.top
@@ -56,15 +57,19 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
   /** The canvas has been measured (never in a page without layout). */
   const [measured, setMeasured] = useState(false)
   const [view, putView] = useState<View>({ startFrame: 0, framesPerPx: 1, scrollY: 0 })
-  const latest = useRef({ tracks, rows, fps, size })
-  latest.current = { tracks, rows, fps, size }
+  // The last row can be scrolled clear of the agent's orb, which floats over the timeline's end (workspace/orbRoom.ts).
+  const orb = useOrb((s) => s.at)
+  const box = canvas.current?.getBoundingClientRect()
+  const room = box?.height ? orbRoom(box, orb, { w: window.innerWidth, h: window.innerHeight }) : 0
+  const latest = useRef({ tracks, rows, fps, size, room })
+  latest.current = { tracks, rows, fps, size, room }
 
   /** Every change of the view goes through here: the rows never scroll past their ends. */
   const setView = useCallback((next: (v: View) => View) => {
     putView((v) => {
       const n = next(v)
-      const { rows, size } = latest.current
-      const scrollY = Math.round(Math.min(Math.max(0, rowsHeight(rows) - Math.max(0, size.h - RULER_H)), Math.max(0, n.scrollY)))
+      const { rows, size, room } = latest.current
+      const scrollY = Math.round(Math.min(Math.max(0, rowsHeight(rows) + room - Math.max(0, size.h - RULER_H)), Math.max(0, n.scrollY)))
       const startFrame = Math.max(0, n.startFrame)
       return n.framesPerPx === v.framesPerPx && startFrame === v.startFrame && scrollY === v.scrollY ? v : { ...n, startFrame, scrollY }
     })
@@ -118,13 +123,13 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
   useLayoutEffect(() => {
     if (!measured || what === null || fitted.current === what) return
     fitted.current = what
-    const { rows, size } = latest.current
+    const { rows, size, room } = latest.current
     fit()
-    setView((v) => ({ ...v, scrollY: firstScroll(rows, size.h - RULER_H) }))
+    setView((v) => ({ ...v, scrollY: firstScroll(rows, size.h - RULER_H, room) }))
   }, [measured, what, fit, setView])
 
   // Fewer or lower rows, or a taller timeline: what no longer scrolls that far comes back.
-  useLayoutEffect(() => setView((v) => v), [rows, size, setView])
+  useLayoutEffect(() => setView((v) => v), [rows, size, room, setView])
 
   // Ctrl+wheel zooms (8 px a frame out to an hour on the screen), a plain wheel scrolls the rows, Shift or a sideways
   // swipe the time. Needs a non-passive listener.
@@ -147,7 +152,7 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
 
   // The scroll bars follow the view (zoom, wheel, a drag), and moving a bar moves the view.
   const hRange = horizontalRange(view, tracks, size.w)
-  const vRange = verticalRange(view, rowsHeight(rows), size.h)
+  const vRange = verticalRange(view, rowsHeight(rows) + room, size.h)
   useLayoutEffect(() => {
     const h = hBar.current
     if (h && Math.abs(h.scrollLeft - hRange.leftPx) >= 1) h.scrollLeft = hRange.leftPx

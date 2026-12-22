@@ -16,7 +16,8 @@ use std::collections::HashSet;
 use std::f64::consts::PI;
 
 use super::color::{ColorUse, color_filters, color_options};
-use super::graph::sec;
+use super::grade::{GradeUse, grade_filters, grade_options};
+use super::graph::{escape_filter_text, sec};
 use super::resolve::Layer;
 use super::values::{FrameValues, Wash};
 use crate::js::{js_num, js_round};
@@ -24,7 +25,7 @@ use ovs_project::{Blend, Keyed};
 
 /// True when the layer's picture uses none of the stage 1 fields: no keyed transform number, and every new
 /// transform field, colour value and effect absent or neutral (flip false, blend normal, crop and anchor 0, width
-/// and height scale 1, colour 0, effects off, no page effect). A keyed volume alone changes only the sound. Such a
+/// and height scale 1, colour 0, effects off, no page effect, no fade, no transition). A keyed volume alone changes only the sound. Such a
 /// layer is built by today's code, unchanged, and pays nothing.
 pub fn is_legacy(l: &Layer) -> bool {
     let t = &l.transform;
@@ -58,12 +59,15 @@ pub fn is_legacy(l: &Layer) -> bool {
         ]
         .iter()
         .all(|k| plain(k, 0.0))
+            && !c.has_grade()
     });
     !keyed
         && neutral_transform
         && neutral_color
         && l.effects.iter().all(|e| !e.on)
         && l.pages.is_empty()
+        && l.cut.is_none()
+        && l.ramps.is_empty()
 }
 
 /// Where a layer is drawn: the rotate angle (radians, clockwise), the size it is scaled to and the overlay's
@@ -133,6 +137,8 @@ pub(crate) struct ChunkUse {
     pub opacity: bool,
     pub rotates: bool,
     pub color: ColorUse,
+    /// The wheels, curves and LUT.
+    pub grade: GradeUse,
     /// Per wash of the layer: whether it shows on some frame.
     pub washes: Vec<bool>,
     /// Per crop side (left, right, top, bottom): whether it crops on some frame.
@@ -140,7 +146,8 @@ pub(crate) struct ChunkUse {
 }
 
 impl ChunkUse {
-    pub(crate) fn of<'a, I>(frames: I) -> ChunkUse
+    /// `lut` is the layer's prepared LUT ([`super::grade::lut_files`]).
+    pub(crate) fn of<'a, I>(frames: I, lut: Option<&str>) -> ChunkUse
     where
         I: IntoIterator<Item = &'a FrameValues> + Clone,
     {
@@ -150,6 +157,7 @@ impl ChunkUse {
             opacity: false,
             rotates: false,
             color: ColorUse::of(frames.clone()),
+            grade: GradeUse::of(frames.clone().into_iter().map(|v| v.grade.as_ref()), lut),
             washes: frames
                 .clone()
                 .into_iter()
@@ -271,6 +279,7 @@ fn targets(
     kx: f64,
     ss: f64,
     used: ColorUse,
+    graded: &GradeUse,
     even: bool,
 ) -> Vec<Target> {
     let mut t: Vec<Target> = vec![];
@@ -279,6 +288,7 @@ fn targets(
         t.push((format!("drawbox@k{idx}_{}", SIDES[side]), o, n));
     }
     t.extend(color_options(v, idx, used));
+    t.extend(grade_options(v.grade.as_ref(), idx, graded));
     for (n, w) in v.washes.iter().enumerate() {
         t.push((format!("drawbox@w{idx}_{n}"), "c", wash_color(w)));
     }
@@ -335,13 +345,14 @@ pub(crate) fn animate(
     kx: f64,
     ss: f64,
     used: ColorUse,
+    graded: &GradeUse,
     even: bool,
 ) -> Animation {
     let mut intervals: Vec<(String, Vec<(String, String)>)> = vec![];
     let mut moving = HashSet::new();
     let mut prev: Option<Vec<Target>> = None;
     for (n, v) in per_frame {
-        let cur = targets(v, idx, canvas, rotates, out, kx, ss, used, even);
+        let cur = targets(v, idx, canvas, rotates, out, kx, ss, used, graded, even);
         if let Some(prev) = &prev {
             let changed: Vec<(String, String)> = cur
                 .iter()
@@ -349,7 +360,9 @@ pub(crate) fn animate(
                 .filter(|(a, b)| a != b)
                 .map(|((t, o, val), _)| {
                     moving.insert(t.clone());
-                    (t.clone(), format!("[enter] {t} {o} {val}"))
+                    // `sendcmd` reads a comma as the next command.
+                    let q = if val.contains(',') { "'" } else { "" };
+                    (t.clone(), format!("[enter] {t} {o} {q}{val}{q}"))
                 })
                 .collect();
             if !changed.is_empty() {
@@ -388,15 +401,26 @@ pub fn commands(
     used: ColorUse,
 ) -> String {
     animate(
-        per_frame, idx, fps, canvas, rotates, out, kx, ss, used, false,
+        per_frame,
+        idx,
+        fps,
+        canvas,
+        rotates,
+        out,
+        kx,
+        ss,
+        used,
+        &GradeUse::default(),
+        false,
     )
     .text
 }
 
 /// The filters after the source's fps/setpts/format and mask, up to the scale to the drawn size, with the values `v`
 /// of the layer's first frame in the chunk, and where to overlay the result. `frame` is the output size, `scene`
-/// leaves out colour and washes, and `moving` names the filters that take per-frame commands: crop boxes among them
-/// are named, and an animated scale evaluates per frame.
+/// leaves out colour and washes, and `anim.moving` names the filters that take per-frame commands: crop boxes among them
+/// are named, and an animated scale evaluates per frame. A LUT that shows in part sends some of the commands itself
+/// ([`GradeUse::sends`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn layer_filters(
     l: &Layer,
@@ -406,9 +430,10 @@ pub(crate) fn layer_filters(
     frame: (f64, f64),
     kx: f64,
     scene: bool,
-    moving: &HashSet<String>,
+    anim: &Animation,
 ) -> (Vec<String>, Placement) {
     let t = &l.transform;
+    let moving = &anim.moving;
     let mut f: Vec<String> = vec![];
     if t.flip_x == Some(true) {
         f.push("hflip".into());
@@ -438,6 +463,10 @@ pub(crate) fn layer_filters(
     }
     if !scene {
         f.extend(color_filters(v, idx, u.color));
+        f.extend(grade_filters(v.grade.as_ref(), idx, &u.grade, &|keep| {
+            let t = anim.text_for(keep);
+            (!t.is_empty()).then(|| format!("sendcmd=c={}", escape_filter_text(&t)))
+        }));
         for (n, w) in v.washes.iter().enumerate() {
             if u.washes.get(n) == Some(&true) {
                 f.push(wash_filter(idx, n, w));

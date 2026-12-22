@@ -3,7 +3,9 @@ use std::collections::HashMap;
 
 use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
 use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
-use ovs_render::compose::presets::{LoudnessMeasured, PRESETS, loudness_args, preset};
+use ovs_render::compose::presets::{
+    LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
+};
 use ovs_render::compose::resolve::{Layer, LayerKind, LayerSource, Range};
 
 fn opts() -> GraphOptions {
@@ -23,6 +25,9 @@ fn opts() -> GraphOptions {
         speed_files: Default::default(),
         speed_sounds: Default::default(),
         effect_files: Default::default(),
+        untagged_hd: Default::default(),
+        ducking: Default::default(),
+        lut_files: Default::default(),
     }
 }
 
@@ -43,6 +48,12 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         color: None,
         effects: vec![],
         pages: vec![],
+        mix: vec![],
+        cut: None,
+        hold: None,
+        ramps: vec![],
+        tone: None,
+        ducks: vec![],
     }
 }
 
@@ -290,6 +301,10 @@ fn has_the_documented_presets() {
 #[test]
 fn builds_loudnorm() {
     assert_eq!(loudness_args(None), "loudnorm=I=-14:TP=-1:LRA=11");
+    assert_eq!(
+        loudness_args_at(-23.5, None),
+        "loudnorm=I=-23.5:TP=-1:LRA=11"
+    );
     let m = LoudnessMeasured {
         i: -20.0,
         tp: -3.0,
@@ -449,7 +464,7 @@ fn a_blur_layer_blurs_a_crop_of_the_picture_so_far_and_puts_it_back() {
         "{}",
         g.filter
     );
-    assert!(g.filter.contains("[v2]format=yuv420p[vout]"));
+    assert!(g.filter.contains("[v2]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout]"));
     // No input file for a blur.
     assert_eq!(g.inputs.len(), 1);
 }
@@ -489,7 +504,7 @@ fn blurs_in_a_row_take_their_crops_from_one_split() {
     );
     // A clip between blurs ends the row: the blur above it crops the picture with the clip on it.
     assert!(f.contains("[v5]split[bm5][bs5];"), "{f}");
-    assert!(f.contains("[v6]format=yuv420p[vout]"), "{f}");
+    assert!(f.contains("[v6]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout]"), "{f}");
 }
 
 #[test]
@@ -520,7 +535,7 @@ fn a_blur_region_is_clipped_to_the_frame_and_one_wholly_outside_does_nothing() {
     let out = blur(1920.0, 0.0, 100.0, 100.0, BlurKind::Blur, 10.0);
     let g = build_graph(&[out], &opts()).unwrap();
     assert!(!g.filter.contains("split"), "{}", g.filter);
-    assert!(g.filter.contains("[v0]format=yuv420p[vout]"));
+    assert!(g.filter.contains("[v0]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout]"));
     let thin = blur(10.0, 10.0, 1.0, 500.0, BlurKind::Blur, 10.0);
     let g = build_graph(&[thin], &opts()).unwrap();
     assert!(
@@ -528,6 +543,50 @@ fn a_blur_region_is_clipped_to_the_frame_and_one_wholly_outside_does_nothing() {
         "{}",
         g.filter
     );
+}
+
+// --- adjustment clips (pro editor, stage 5) --------------------------------------------------------------------
+
+fn adjustment(color: serde_json::Value) -> Layer {
+    let mut l = layer(
+        LayerKind::Adjustment,
+        LayerSource::Beneath { beneath: true },
+    );
+    (l.start, l.end, l.z) = (15, 45, 1);
+    l.key_from = Some(0);
+    l.color = serde_json::from_value(color).unwrap();
+    l
+}
+
+#[test]
+fn an_adjustment_puts_the_picture_so_far_through_its_colour_and_back() {
+    let base = layer(LayerKind::Video, vsrc("a.mp4", None));
+    let a = adjustment(serde_json::json!({"exposure": 1.0}));
+    let mut b = blur(0.0, 0.0, 50.0, 50.0, BlurKind::Blur, 10.0);
+    b.z = 2;
+    let g = build_graph(&[base, a, b], &opts()).unwrap();
+    let f = &g.filter;
+    // The picture so far goes on by itself and, changed, over itself in the clip's frames only.
+    assert!(f.contains("[v1]split[v2][b1000001];"), "{f}");
+    assert!(f.contains("[b1000001]format=rgba,"), "{f}");
+    assert!(f.contains("[v2][l1000001]overlay="), "{f}");
+    assert!(f.contains("enable='between(n,15,44)'[v3]"), "{f}");
+    assert!(!f.contains("drawbox"), "{f}");
+    // What lies above it takes the adjusted picture.
+    assert!(f.contains("[v3]split[bm3][bs3];"), "{f}");
+    assert_eq!(g.inputs.len(), 1);
+}
+
+#[test]
+fn an_adjustment_that_changes_nothing_or_is_in_a_sound_graph_adds_nothing() {
+    let base = || layer(LayerKind::Video, vsrc("a.mp4", None));
+    let alone = build_graph(&[base()], &opts()).unwrap().filter;
+    let none = adjustment(serde_json::json!({"exposure": 0.0}));
+    assert_eq!(build_graph(&[base(), none], &opts()).unwrap().filter, alone);
+    let mut o = opts();
+    o.only = Some(Only::Audio);
+    let a = adjustment(serde_json::json!({"exposure": 1.0}));
+    assert!(!build_graph(&[a], &o).unwrap().filter.contains("split"));
 }
 
 #[test]
@@ -549,10 +608,7 @@ use ovs_render::compose::values::{NEUTRAL, values_at};
 fn color(exposure: f64) -> Color {
     Color {
         exposure: Some(Keyed::Num(exposure)),
-        contrast: None,
-        saturation: None,
-        temperature: None,
-        vibrance: None,
+        ..Default::default()
     }
 }
 
@@ -574,6 +630,7 @@ fn flash(amount: f64) -> PresetEffect {
                 f: 0,
                 v: amount,
                 ease: None,
+                ..Default::default()
             }]),
             ..Default::default()
         },
@@ -599,10 +656,10 @@ fn a_legacy_layer_builds_todays_text() {
     let g = build_graph(&[l], &opts()).unwrap();
     assert_eq!(
         g.filter,
-        "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p[v0];\
+        "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[v0];\
 [0:v]fps=30:start_time=0,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
 [v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];\
-[v1]format=yuv420p[vout];anullsrc=r=48000:cl=stereo:d=3[aout]"
+[v1]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout];anullsrc=r=48000:cl=stereo:d=3[aout]"
     );
     // A keyed number, a new transform field, a colour block or an effect each leave the legacy path.
     let mut k = layer(LayerKind::Video, vsrc("a.mp4", None));
@@ -612,11 +669,13 @@ fn a_legacy_layer_builds_todays_text() {
                 f: 0,
                 v: 0.0,
                 ease: None,
+                ..Default::default()
             },
             Key {
                 f: 9,
                 v: 5.0,
                 ease: None,
+                ..Default::default()
             },
         ],
     };
@@ -859,7 +918,7 @@ fn blend_screen_uses_a_black_canvas_and_gbrp() {
     assert!(f.contains("[v1]format=gbrp[vb1]"), "{f}");
     assert!(f.contains(",format=gbrp[kb1]"), "{f}");
     assert!(
-        f.contains("[vb1][kb1]blend=all_mode=screen:enable='between(n,30,59)',format=yuv420p[v2]"),
+        f.contains("[vb1][kb1]blend=all_mode=screen:enable='between(n,30,59)',format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv[v2]"),
         "{f}"
     );
     let mut m = layer(LayerKind::Video, vsrc("top.mp4", None));
@@ -947,11 +1006,13 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
                 f: 0,
                 v: -6.0,
                 ease: None,
+                ..Default::default()
             },
             Key {
                 f: 30,
                 v: 0.0,
                 ease: None,
+                ..Default::default()
             },
         ],
     };
@@ -964,6 +1025,7 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
             f: 0,
             v: 0.0,
             ease: None,
+            ..Default::default()
         }],
     });
     assert!(!chain::is_legacy(&l));
@@ -975,7 +1037,12 @@ use ovs_project::Ease;
 use ovs_render::compose::values::FrameValues;
 
 fn key(f: i64, v: f64, ease: Option<Ease>) -> Key {
-    Key { f, v, ease }
+    Key {
+        f,
+        v,
+        ease,
+        ..Default::default()
+    }
 }
 
 fn keys(k: Vec<Key>) -> Keyed {
@@ -1329,6 +1396,7 @@ fn commands_target_unique_names_per_layer() {
         saturation: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
         temperature: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
         vibrance: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
+        ..Default::default()
     });
     let mut fl = flash(1.0);
     fl.channels.wash = Some(vec![key(0, 0.0, None), key(10, 1.0, None)]);

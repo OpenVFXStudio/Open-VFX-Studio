@@ -23,8 +23,13 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         link: None,
         speed: None,
         speed_from: None,
+        sound: None,
+        beats: None,
         speed_cut: None,
         duration: None,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     })
 }
 
@@ -74,6 +79,9 @@ pub fn track(id: &str, kind: TrackKind, name: &str, muted: bool, items: Vec<Item
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
+        duck: None,
         items,
     }
 }
@@ -91,6 +99,7 @@ pub fn empty_seq(id: &str, items: Vec<Item>) -> Sequence {
         )],
         markers: vec![],
         comments: vec![],
+        master_db: None,
     }
 }
 

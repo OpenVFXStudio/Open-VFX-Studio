@@ -122,12 +122,10 @@ pub fn read(dir: &Path) -> io::Result<Manifest> {
     serde_json::from_str(&text).map_err(io::Error::other)
 }
 
-/// Writes `recording.json.tmp`, then renames it over `recording.json`.
+/// Writes `recording.json` whole ([`ovs_disk::write_whole`]).
 pub fn write(dir: &Path, m: &Manifest) -> io::Result<()> {
-    let tmp = dir.join(format!("{MANIFEST}.tmp"));
     let text = serde_json::to_string_pretty(m).map_err(io::Error::other)?;
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, dir.join(MANIFEST))
+    ovs_disk::write_whole(&dir.join(MANIFEST), text)
 }
 
 /// Whether the folder's manifest says `recording` (no readable manifest: no).
@@ -149,7 +147,11 @@ pub fn remove_if_unused(folder: &Path) -> bool {
             return false;
         }
         let name = e.file_name();
-        if name != MANIFEST && name != format!("{MANIFEST}.tmp").as_str() && meta.len() > 0 {
+        let name = name.to_string_lossy();
+        let ours = name
+            .strip_prefix(MANIFEST)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with(".tmp"));
+        if !ours && meta.len() > 0 {
             return false;
         }
     }
@@ -260,7 +262,8 @@ mod tests {
         let p = temp_project();
         let m = manifest("a", "recording", 5);
         write(&p, &m).unwrap();
-        assert!(!p.join("recording.json.tmp").exists());
+        let mut left = std::fs::read_dir(&p).unwrap().flatten();
+        assert!(!left.any(|e| e.path().extension().is_some_and(|x| x == "tmp")));
         let text = std::fs::read_to_string(p.join(MANIFEST)).unwrap();
         for key in ["startedAt", "utcOffsetMin", "startMs", "endedEarly"] {
             assert!(text.contains(key), "{key} in {text}");

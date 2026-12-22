@@ -55,7 +55,7 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
     // Both attempts report to the one progress callback (a CPU retry starts again from 0).
     let progress = opts.on_progress.map(|f| Arc::new(Mutex::new(f)));
     let attempt = |decode| {
-        let args = proxy_args(src, &encoder, opts.fps, height, info.has_audio, decode);
+        let args = proxy_args(src, &encoder, opts.fps, height, &info, decode);
         let run_opts = RunOpts {
             on_progress: progress.clone().map(shared_progress),
             duration_sec: Some(info.duration_sec),
@@ -97,9 +97,10 @@ pub(crate) fn proxy_args(
     encoder: &str,
     fps: f64,
     height: u32,
-    has_audio: bool,
+    info: &Probe,
     decode: Decode,
 ) -> Result<Vec<OsString>> {
+    let has_audio = info.has_audio;
     let mut args: Vec<OsString> = ["-y", "-hide_banner"].map(os).into();
     args.extend(decode.input_args().iter().copied().map(os));
     args.extend([
@@ -121,6 +122,16 @@ pub(crate) fn proxy_args(
     if decode == Decode::Cpu {
         // CUDA frames go to NVENC as they are; a software pixel format would need a download first.
         args.extend(["-pix_fmt", "yuv420p"].map(os));
+    }
+    if info.untagged_hd {
+        // BT.709 by its size, which the smaller proxy no longer shows: a browser would read it as BT.601.
+        args.extend(
+            [
+                "-bsf:v",
+                "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+            ]
+            .map(os),
+        );
     }
     if has_audio {
         args.extend(["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"].map(os));
@@ -220,6 +231,30 @@ mod tests {
         parse_probe(&format!(r#"{{"streams":[{{"codec_type":"video","codec_name":"h264","r_frame_rate":"60/1","avg_frame_rate":"60/1","width":3840,"height":2160{extra}}}],"format":{{"duration":"1"}}}}"#)).unwrap()
     }
 
+    /// A 4K source, with or without sound.
+    fn source(has_audio: bool) -> Probe {
+        Probe {
+            has_audio,
+            ..video(r#","color_space":"bt709""#)
+        }
+    }
+
+    #[test]
+    fn a_proxy_of_untagged_hd_says_it_is_bt709() {
+        for decode in [Decode::Cpu, Decode::Cuda] {
+            let args = |info: &Probe| {
+                joined(
+                    &proxy_args(Path::new("in.mp4"), "h264_nvenc", 30.0, 540, info, decode)
+                        .unwrap(),
+                )
+            };
+            let untagged = args(&video(r#","pix_fmt":"yuv420p""#));
+            assert!(untagged.contains("-bsf:v h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"), "{untagged}");
+            let tagged = args(&source(false));
+            assert!(!tagged.contains("h264_metadata"), "{tagged}");
+        }
+    }
+
     #[test]
     fn nvenc_decodes_and_scales_on_the_gpu() {
         let a = proxy_args(
@@ -227,7 +262,7 @@ mod tests {
             "h264_nvenc",
             30.0,
             540,
-            true,
+            &source(true),
             Decode::Cuda,
         )
         .unwrap();
@@ -255,7 +290,7 @@ mod tests {
             "h264_nvenc",
             30.0,
             540,
-            false,
+            &source(false),
             Decode::Cpu,
         )
         .unwrap();

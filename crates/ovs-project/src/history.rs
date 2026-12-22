@@ -665,6 +665,9 @@ impl History {
                     "removeComment" | "addComment" => {
                         foreign.insert(label(op));
                     }
+                    "setMaster" | "setLoudness" => {
+                        foreign.insert(label(op));
+                    }
                     "moveTrack" => {
                         foreign.insert(format!("{}:index", label(op)));
                     }
@@ -690,9 +693,8 @@ impl History {
         }
         let changed_since = |op: &Value| -> bool {
             match op_name(op) {
-                "removeComment" | "removeSequence" | "removeTrack" | "removeMarker" => {
-                    foreign.contains(&label(op))
-                }
+                "removeComment" | "removeSequence" | "removeTrack" | "removeMarker"
+                | "setMaster" | "setLoudness" => foreign.contains(&label(op)),
                 "setTrack" | "setMarker" | "setComment" => {
                     let id = label(op);
                     patch_keys(op).any(|k| foreign.contains(&format!("{id}:{k}")))
@@ -970,6 +972,8 @@ fn label(op: &Value) -> String {
         "addComment" => format!("comment:{}", s(op.get("comment").and_then(|c| c.get("id")))),
         "addTrack" => format!("track:{}", s(op.get("id"))),
         "removeTrack" | "setTrack" | "moveTrack" => format!("track:{}", s(op.get("track"))),
+        "setMaster" => format!("master:{}", s(op.get("sequence"))),
+        "setLoudness" => "loudness".into(),
         "addMarker" => format!("marker:{}", s(op.get("marker").and_then(|m| m.get("id")))),
         "removeMarker" | "setMarker" => format!("marker:{}", s(op.get("marker"))),
         "addSequence" => format!(

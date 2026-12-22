@@ -9,13 +9,17 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
+import { gradeAt, gradeTable, type GradeFields } from '../packages/project/src/grade.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
 import { shownRange, speedLength, withShownRange, withSpeed } from '../packages/project/src/timemap.js'
 import type { ClipItem } from '../packages/project/src/schema.js'
-import type { Keyed } from '../packages/project/src/keys.js'
+import type { Handle, Keyed } from '../packages/project/src/keys.js'
 import {
   jsonify,
+  runCutsCase,
+  type CutsCase,
   runHistoryCase,
+  runLevelsCase,
   runOpsCase,
   runResolveCase,
   runScalarCase,
@@ -26,6 +30,7 @@ import {
   toWire,
   type HistoryCase,
   type Json,
+  type LevelsCase,
   type OpsCase,
   type ResolveCase,
   type ScalarCase,
@@ -144,7 +149,7 @@ type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid
 const opsFiles = new Map<string, OpsCase[]>()
 const histFiles = new Map<string, HistoryCase[]>()
 const resFiles = new Map<string, ResolveCase[]>()
-const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase | WithSpeedCase>>()
+const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase | WithSpeedCase | CutsCase>>()
 const names = new Set<string>()
 
 function uniq(kind: string, name: string) {
@@ -1276,6 +1281,82 @@ function trackSwitch() {
   ops(F, 'a failing op after setTrack leaves the track as it was', two, [{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: true } }, mv('ghost', 1)], { want: 'NotFound' })
 }
 
+// ops, history and resolve: the mixer (spec 2026-12-22-pro-editor-design, stage 4)
+function sound() {
+  const F = 'sound'
+  const two = twoClips()
+  const st = (track: string, patch: Record<string, unknown>): Op => ({ op: 'setTrack', sequence: SEQ, track, patch }) as Op
+  const master = (volumeDb: unknown, sequence = SEQ): Op => ({ op: 'setMaster', sequence, volumeDb }) as Op
+  const set = ops(F, 'setTrack sets a level and a pan', two, [st(A1, { volumeDb: -7.5, pan: -0.25 })])
+  ops(F, 'its inverse takes them off', after(set), inverseOf(set))
+  ops(F, 'a level of 0 and a pan of null are stored as absent', after(set), [st(A1, { volumeDb: 0, pan: null })])
+  ops(F, 'setTrack takes the ends of both ranges', two, [st(A1, { volumeDb: -60, pan: 1 }), st(V1, { volumeDb: 12, pan: -1 })])
+  for (const [name, patch] of [
+    ['a level under -60', { volumeDb: -60.5 }],
+    ['a level over 12', { volumeDb: 12.1 }],
+    ['a level that is not a number', { volumeDb: '3' }],
+    ['a pan past the right', { pan: 1.01 }],
+    ['a pan that is keyed', { pan: { keys: [{ f: 0, v: 0 }] } }],
+  ] as const) ops(F, `setTrack with ${name} is Invalid`, two, [st(A1, patch)], { want: 'Invalid' })
+  const gone = ops(F, 'removeTrack of a track with a level', after(set), [{ op: 'removeTrack', sequence: SEQ, track: A1 }])
+  ops(F, 'its inverse brings the level back', after(gone), inverseOf(gone))
+  const loud = ops(F, 'setMaster sets the master', two, [master(-3)])
+  ops(F, 'the inverse of setMaster', after(loud), inverseOf(loud))
+  ops(F, 'the inverse of a second setMaster is the first', after(loud), [master(4)])
+  ops(F, 'setMaster twice in one batch', two, [master(-3), master(null), master(2)])
+  ops(F, 'setMaster to 0 takes it off', after(loud), [master(0)])
+  ops(F, 'setMaster to null takes it off', after(loud), [master(null)])
+  ops(F, 'a failing op after setMaster leaves the master as it was', after(loud), [master(1), mv('ghost', 1)], { want: 'NotFound' })
+  for (const [name, v] of [['a level over 12', 13], ['no level', undefined], ['text', '1']] as const) ops(F, `setMaster with ${name} is Invalid`, two, [master(v)], { want: 'Invalid' })
+  const loudness = (lufs: unknown): Op => ({ op: 'setLoudness', lufs }) as Op
+  const tv = ops(F, "setLoudness sets the export's loudness", two, [loudness(-23)])
+  ops(F, 'its inverse is the first loudness', after(tv), inverseOf(tv))
+  const asIs = ops(F, 'setLoudness null leaves the mix as loud as it is', after(tv), [loudness(null)])
+  ops(F, 'the inverse of that is the loudness again', after(asIs), inverseOf(asIs))
+  ops(F, 'setLoudness after null takes a number again', after(asIs), [loudness(-14)])
+  ops(F, 'a failing op after setLoudness leaves the loudness', after(tv), [loudness(null), mv('ghost', 1)], { want: 'NotFound' })
+  for (const [name, v] of [['too loud', -8], ['too quiet', -40], ['text', '-14'], ['nothing', undefined]] as const) ops(F, `setLoudness with ${name} is Invalid`, two, [loudness(v)], { want: 'Invalid' })
+  // Ducking: the whole block at once.
+  const duck = ops(F, 'setTrack lets a track step back under speech', two, [st(A1, { duck: { by: 9.5, fade: 0.25, under: [V1] } })])
+  ops(F, 'its inverse lets it be', after(duck), inverseOf(duck))
+  const other = ops(F, 'another ducking replaces the whole of it', after(duck), [st(A1, { duck: { by: 40, fade: 3 } })])
+  ops(F, 'the inverse of that brings the first back', after(other), inverseOf(other))
+  ops(F, 'ducking null takes it off', after(duck), [st(A1, { duck: null })])
+  for (const [name, v] of [
+    ['under 1 dB', { by: 0.5, fade: 0.5 }],
+    ['over 40 dB', { by: 41, fade: 0.5 }],
+    ['too quick', { by: 12, fade: 0.01 }],
+    ['too slow', { by: 12, fade: 3.5 }],
+    ['without how fast', { by: 12 }],
+    ['for no track', { by: 12, fade: 0.5, under: [] }],
+    ['that is a number', 12],
+  ] as const) ops(F, `a ducking ${name} is Invalid`, two, [st(A1, { duck: v })], { want: 'Invalid' })
+  ops(F, 'setMaster in an unknown sequence is NotFound', two, [master(1, 'q-ghost')], { want: 'NotFound' })
+}
+
+// ops: a clip's own sound settings
+function clipSound() {
+  const F = 'sound'
+  const two = twoClips()
+  const snd = (sound: unknown, item = 'c1'): Op => ({ op: 'setItem', sequence: SEQ, item, patch: { sound } }) as Op
+  const set = ops(F, "setItem sets a clip's sound settings", two, [snd({ pan: -0.25, low: 3, mid: -1.5, high: 12, even: 0.5, clarity: 1, denoise: 0.75 })])
+  ops(F, 'its inverse takes them off again', after(set), inverseOf(set))
+  const some = ops(F, 'a sound patch merges, and 0 or null takes a setting off', after(set), [snd({ pan: 0.5, low: 0, mid: null, even: 0 })])
+  ops(F, 'its inverse brings them back', after(some), inverseOf(some))
+  ops(F, 'the last setting taken off leaves no block', build(two, [snd({ low: 3 })]), [snd({ low: 0 })])
+  ops(F, 'a sound patch of zeros on a clip without settings leaves none', two, [snd({ low: 0, pan: 0 })])
+  ops(F, 'sound null takes the whole block off', after(set), [snd(null)])
+  ops(F, 'both halves of a split keep the settings', after(set), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }])
+  const beat = (beats: unknown): Op => ({ op: 'setItem', sequence: SEQ, item: 'c1', patch: { beats } }) as Op
+  const marked = ops(F, "setItem marks a clip's beats", two, [beat(true)])
+  ops(F, 'its inverse takes the marks off', after(marked), inverseOf(marked))
+  ops(F, 'beats false takes them off', after(marked), [beat(false)])
+  ops(F, 'beats null takes them off', after(marked), [beat(null)])
+  ops(F, 'beats as a number is Invalid', two, [beat(120)], { want: 'Invalid' })
+  for (const [name, v] of [['a pan past the left', { pan: -1.5 }], ['a band over 12 dB', { high: 12.5 }], ['an amount over 1', { even: 1.5 }], ['an amount under 0', { denoise: -0.5 }], ['text', { mid: '1' }], ['a number for the block', 1], ['a list for the block', []]] as const)
+    ops(F, `a clip's sound with ${name} is Invalid`, two, [snd(v)], { want: 'Invalid' })
+}
+
 // ops: track fields, moving and removing tracks, locked tracks, links and marker colours (spec
 // 2026-12-22-pro-editor-design, stage 1)
 function trackFields() {
@@ -1363,6 +1444,12 @@ function trackFields() {
   const cut = ops(F, 'splitting both halves of a linked pair at one frame makes two pairs', pair, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r1' }, { op: 'splitItem', sequence: SEQ, item: 's1', at: 10, rightId: 'r2' }])
   ops(F, 'undo of splitting a linked pair', after(cut), inverseOf(cut))
   ops(F, 'a linked clip with speed splits its link too', build(pair, [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { speed: 2, speedFrom: 0, duration: 15 } }]), [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 10, rightId: 'r2' }])
+  // The left halves come to frame 10 again, once the right ones have moved on: their second cut there makes a pair of its own.
+  const both = (at: number, ...ids: string[]) => ['c1', 's1'].map((item, i): Op => ({ op: 'splitItem', sequence: SEQ, item, at, rightId: ids[i]! }))
+  const on = build(after(cut), ['r1', 'r2', 'c1', 's1'].map((item) => mv(item, item[0] === 'r' ? 100 : 5)))
+  const again = ops(F, 'a second cut at the frame of an earlier one makes a pair of its own', on, both(10, 'r3', 'r4'))
+  ops(F, 'undo of a second cut at one frame', after(again), inverseOf(again))
+  ops(F, 'a third one too', build(after(again), ['r3', 'r4', 'c1', 's1'].map((item) => mv(item, item[0] === 'r' ? 60 : 8))), both(10, 'r5', 'r6'))
   ops(F, 'link null removes the link', pair, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: null } }])
   ops(F, 'an empty link is Invalid', pair, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: '' } }], { want: 'Invalid' })
 
@@ -1380,6 +1467,19 @@ function trackFields() {
 }
 
 // history: tracks and markers changed, moved and removed with other edits in between
+function soundHistory() {
+  const G = 'sound'
+  const none = { check: (e: Record<string, Json>) => assertEq(e.conflicts, []) }
+  const master = (volumeDb: number): Op => ({ op: 'setMaster', sequence: SEQ, volumeDb })
+  const w = new World()
+  const e = w.apply([master(-3), { op: 'setTrack', sequence: SEQ, track: A1, patch: { volumeDb: -6 } }], agent, 'quieter', null)
+  hist(G, 'undo of the master and a level', w, { entryId: e.id }, none)
+  w.apply([{ op: 'setTrack', sequence: SEQ, track: A1, patch: { pan: 0.5 } }], human, 'pan', null)
+  hist(G, 'a pan set since is no conflict of a level', w, { entryId: e.id }, none)
+  w.apply([master(2)], human, 'master', null)
+  hist(G, 'a master set since is a conflict', w, { entryId: e.id }, { check: (x: Record<string, Json>) => assertEq(x.conflicts, [`master:${SEQ}`]) })
+}
+
 function trackHistory() {
   const G = 'tracks'
   const conflict = (...ids: string[]) => ({ check: (e: Record<string, Json>) => assertEq(e.conflicts, ids) })
@@ -1497,6 +1597,34 @@ function blurs() {
   ops(F, 'deleting a blur item', one, [{ op: 'deleteItem', sequence: SEQ, item: 'b1' }])
 }
 
+// ops: adjustment clips (pro editor, stage 5)
+const adjustment = (id: string, start: number, duration: number, over: Record<string, unknown> = {}) => ({ id, type: 'adjustment' as const, start, duration, ...over })
+
+function adjustments() {
+  const F = 'adjustment'
+  const withTrack = build(twoClips(), [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Adjustment', id: 't-j', index: 1 }])
+  const put = (item: unknown, track = 't-j'): Op => ({ op: 'addItem', sequence: SEQ, track, item }) as Op
+  const flash = { id: 'fx1', effect: 'flash', on: true, settings: { at: 4, length: 6, strength: 0.8 }, channels: { flash: { color: '#ffffff', amount: { keys: [{ f: 4, v: 0.8 }, { f: 10, v: 0 }] } } } }
+  const color = { exposure: { keys: [{ f: 5, v: 0 }, { f: 25, v: 1, ease: 'inOut' }, { f: 55, v: -0.5 }] }, contrast: 0.2 }
+  const add = ops(F, 'an adjustment clip with a colour and a look goes on a video track', withTrack, [put(adjustment('j1', 10, 60, { color, effects: [flash] }))])
+  ops(F, 'undo of adding an adjustment clip deletes it', after(add), inverseOf(add))
+  ops(F, 'an adjustment clip on an audio track is Invalid', withTrack, [put(adjustment('j1', 10, 60), A1)], { want: 'Invalid' })
+  ops(F, 'an adjustment clip on a caption track is Invalid', withTrack, [put(adjustment('j1', 10, 60), CC)], { want: 'Invalid' })
+  ops(F, 'an adjustment clip without a duration is Invalid', withTrack, [put(adjustment('j1', 10, 0))], { want: 'Invalid' })
+  ops(F, 'an effect page on an adjustment clip is Invalid', withTrack, [put(adjustment('j1', 10, 60, { effects: [{ id: 'fx1', effect: 'effects/glitch.html', on: true, settings: {} }] }))], { want: 'Invalid' })
+  const one = after(add)
+  const start = ops(F, 'trimming the start of an adjustment clip keeps its keys on their frames', one, [{ op: 'trimItem', sequence: SEQ, item: 'j1', edge: 'start', to: 20, expect: 1 }])
+  ops(F, 'undo of the trim', after(start), inverseOf(start))
+  ops(F, 'pulling the start back past the first frame', one, [{ op: 'trimItem', sequence: SEQ, item: 'j1', edge: 'start', to: 2 }])
+  ops(F, 'trimming the end of an adjustment clip', one, [{ op: 'trimItem', sequence: SEQ, item: 'j1', edge: 'end', to: 30 }])
+  const sp = ops(F, 'splitting an adjustment clip keeps every key on its frame', one, [{ op: 'splitItem', sequence: SEQ, item: 'j1', at: 40, rightId: 'j2' }])
+  ops(F, 'undo of the split', after(sp), inverseOf(sp))
+  const set = ops(F, 'setItem changes the colour field by field', one, [{ op: 'setItem', sequence: SEQ, item: 'j1', patch: { color: { saturation: -0.4 } }, expect: 1 }])
+  ops(F, 'undo of the colour', after(set), inverseOf(set))
+  ops(F, 'setItem takes the looks off', one, [{ op: 'setItem', sequence: SEQ, item: 'j1', patch: { effects: [] } }])
+  ops(F, 'setItem of volumeDb on an adjustment clip is Invalid', one, [{ op: 'setItem', sequence: SEQ, item: 'j1', patch: { volumeDb: -3 } }], { want: 'Invalid' })
+}
+
 function assertEq(got: unknown, want: unknown) {
   const a = JSON.stringify(got)
   const b = JSON.stringify(want)
@@ -1605,6 +1733,18 @@ function resolves() {
     res(F, 'a nested sequence follows its own solo', project, [mk(outer), mk(snd(inner, 'ia'), 'child')], { start: 0, end: 30 })
     res(F, 'a nested sequence on a track that is not solo is silent', project, [mk(snd(outer, 'a')), mk(inner, 'child')], { start: 0, end: 30 })
     res(F, 'a nested sequence on a solo track is heard by its own rule', project, [mk(snd(outer, 'v')), mk(snd(inner, 'iv'), 'child')], { start: 0, end: 30 })
+    // The mixer: the strips a sound passes, from its own track out.
+    const strip = (tracks: Sequence['tracks'], levels: Record<string, object>) => tracks.map((t) => ({ ...t, ...levels[t.id] }))
+    const led = (s: Sequence, masterDb: number): Sequence => ({ ...s, masterDb })
+    res('sound', 'a level and a pan reach the sound layers of the track', project, [mk(strip(mix, { v2: { volumeDb: -6 }, a: { pan: 0.5, volumeDb: 3 } }))], { start: 0, end: 30 })
+    res('sound', 'the master is the last strip of every sound', project, [led(mk(strip(mix, { a: { volumeDb: 3 } })), -2)], { start: 0, end: 30 })
+    res('sound', 'a nested sound passes its own strips, then those it is nested in', project, [led(mk(strip(outer, { v: { pan: -1 } })), 1), led(mk(strip(inner, { ia: { volumeDb: -4 } }), 'child'), -5)], { start: 0, end: 30 })
+    const duck = { by: 12, fade: 0.5 }
+    res('sound', 'a sound knows the ducked track it is on, and its pictures do not', project, [mk(strip(mix, { v2: { duck }, a: { duck: { ...duck, under: ['v'] } } }))], { start: 0, end: 30 })
+    res('sound', 'a nested sound knows every ducked track it passes, each in its own time', project, [mk(strip([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 12, version: 1, sequence: 'child', in: 5, out: 30 } as Item])], { v: { duck } })), mk(strip(inner, { ia: { duck } }), 'child')], { start: 0, end: 60 })
+    const own = (sound: object) => mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', sound })]), { ...T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1', sound })]), volumeDb: -2 }])
+    res('sound', "a clip's pan is the first strip of its sound", project, [own({ pan: 0.25 })], { start: 0, end: 30 })
+    res('sound', "a clip's bands and voice tools reach its sound layer as its tone", project, [own({ pan: -1, low: 3, high: -2, even: 0.5, clarity: 0.25, denoise: 1 })], { start: 0, end: 30 })
     const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
     const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
     res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })
@@ -1722,6 +1862,32 @@ function keyScenarios(): KeyScenario[] {
     range: { start: 0, end: 100 },
     pick: (l) => l[0]!,
     frames: [5, 10, 15, 20, 25, 30, 40, 50, 69, 80],
+  })
+  out.push({
+    name: 'an adjustment clip with a key time of its own, a keyed colour and a look',
+    project,
+    sequences: [mk([T('v', 'video', [{
+      id: 'j', type: 'adjustment', start: 100, version: 1, duration: 40, in: -10,
+      color: { exposure: { keys: [{ f: -5, v: 0, ease: 'inOut' }, { f: 20, v: 1 }] }, saturation: -0.5 },
+      effects: [{ id: 'fx', effect: 'pushIn', on: true, settings: { at: 0, length: 20, strength: 1 }, channels: { scale: { keys: [{ f: 0, v: 1, ease: 'out' }, { f: 20, v: 1.2 }] } } }],
+    } as unknown as Item])])],
+    range: { start: 105, end: 300 },
+    pick: (l) => l[0]!,
+    frames: [105, 106, 110, 117.5, 120, 130, 139],
+  })
+  out.push({
+    name: 'a clip with bezier keys on its transform, colour and volume',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 100, 40, {
+      in: 30,
+      out: 70,
+      transform: { ...TR, scale: { keys: [{ f: 30, v: 0, ease: 'bezier', out: { x: 0.3, v: 0 } }, { f: 50, v: 1, in: { x: 0.6, v: 0.5 } }] }, opacity: { keys: [{ f: 30, v: 0, ease: 'bezier' }, { f: 40, v: 1 }] } },
+      color: { exposure: { keys: [{ f: 35, v: 0, ease: 'bezier', out: { x: 1, v: 1 } }, { f: 60, v: 0, in: { x: 0.1, v: -1 } }] } },
+      volumeDb: { keys: [{ f: 30, v: -60, ease: 'bezier', out: { x: 0.1, v: 0 } }, { f: 60, v: 0, in: { x: 0.9, v: 0 } }] },
+    })])])],
+    range: { start: 0, end: 300 },
+    pick: (l) => l[0]!,
+    frames: [100, 101, 104, 106.5, 110, 115, 120, 125, 139],
   })
   out.push({
     name: 'an empty preset channel list contributes nothing',
@@ -1851,6 +2017,17 @@ function scalars() {
   scalar('one key holds its value everywhere', { keys: [{ f: 4, v: 2.5 }] }, [-10, 4, 5, 1000])
   scalar('two keys, no ease', two(), F7)
   for (const e of ['linear', 'hold', 'in', 'out', 'inOut'] as const) scalar(`two keys, ease ${e}`, two(e), F7)
+  // `bezier` (pro editor, stage 5): the segment's curve from the key's `out` handle and the next key's `in` handle.
+  const curve = (out?: Handle, into?: Handle): KeyedIn => ({ keys: [{ f: 0, v: 0, ease: 'bezier', ...(out ? { out } : {}) }, { f: 10, v: 100, ...(into ? { in: into } : {}) }] })
+  const FB = [-5, 0, 0.25, 1, 2, 3.5, 5, 7, 9, 9.99, 10, 15]
+  scalar('bezier without handles is a gentle ease', curve(), FB)
+  scalar('bezier with flat handles', curve({ x: 0.42, v: 0 }, { x: 0.42, v: 0 }), FB)
+  scalar('bezier on a straight line is linear', curve({ x: 0.25, v: 25 }, { x: 0.5, v: -50 }), FB)
+  scalar('bezier that overshoots', curve({ x: 0.3, v: 0 }, { x: 0.6, v: 50 }), FB)
+  scalar('bezier with handles over the whole segment', curve({ x: 1, v: 0 }, { x: 1, v: 0 }), FB)
+  scalar('bezier with no reach at one end', curve({ x: 0, v: 0 }, { x: 0.9, v: -13.7 }), FB)
+  scalar('bezier between equal keys', { keys: [{ f: 0, v: 5, ease: 'bezier', out: { x: 0.5, v: 40 } }, { f: 24, v: 5, in: { x: 0.25, v: 7.5 } }] }, [0, 3, 6.5, 12, 23, 24])
+  scalar('a handle is read only by a bezier segment', { keys: [{ f: 0, v: 0, ease: 'inOut', out: { x: 0.5, v: 40 } }, { f: 10, v: 10, in: { x: 0.5, v: 9 }, ease: 'bezier', out: { x: 0.1, v: 3 } }, { f: 20, v: 0, in: { x: 0.9, v: 2 }, out: { x: 1, v: 1 } }] }, [0, 2, 5, 8, 10, 12, 15, 19, 20, 30])
   scalar('three keys with mixed eases', { keys: [{ f: 0, v: 10, ease: 'in' }, { f: 6, v: -20, ease: 'inOut' }, { f: 12, v: 30, ease: 'out' }, { f: 20, v: 0 }] }, [-1, 0, 1, 3, 6, 7, 9, 12, 14, 18, 20, 25])
   scalar('three keys, hold then linear', { keys: [{ f: 0, v: 0, ease: 'hold' }, { f: 5, v: 50 }, { f: 10, v: 0 }] }, [0, 4, 5, 7, 10, 11])
   scalar('non-integer values over three frames, every frame', { keys: [{ f: 0, v: 0.1 }, { f: 3, v: 0.7 }] }, [0, 1, 2, 3])
@@ -1930,6 +2107,9 @@ function timemaps() {
   timemap('reversed ramp -2 to -0.5', { speed: { keys: [{ f: 0, v: -2 }, { f: 16, v: -0.5, ease: 'out' }] }, from: 60, cut: 0 }, { frames: [0, 1, 4, 8, 15, 16, 17, 30], source: 40 })
   timemap('ramp whose first key is after frame 0', { speed: { keys: [{ f: 8, v: 2 }, { f: 16, v: 0.5 }] }, from: 3, cut: 0 }, { frames: [0, 1, 7, 8, 9, 12, 16, 17, 25], source: 30 })
   timemap('ramp with a cut inside it', { speed: { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.25, ease: 'inOut' }] }, from: 4, cut: 7 }, { frames: [0, 1, 2, 5, 10, 13, 14, 25], source: 12 })
+  timemap('a bezier ramp', { speed: { keys: [{ f: 0, v: 1, ease: 'bezier', out: { x: 0.42, v: 0 } }, { f: 20, v: 0.25, in: { x: 0.42, v: 0 } }] }, from: 4, cut: 3 }, { frames: [0, 1, 2.5, 10, 16, 17, 30], source: 18 })
+  timemap('a bezier ramp that would cross 0 is held to the slowest speed', { speed: { keys: [{ f: 0, v: 1, ease: 'bezier', out: { x: 0.5, v: -6 } }, { f: 20, v: 0.5, in: { x: 0.2, v: 0 } }] }, from: 0, cut: 0 }, { frames: [0, 1, 5, 7.5, 12, 20, 25], source: 9 })
+  timemap('a reversed bezier ramp held to the fastest speed', { speed: { keys: [{ f: 0, v: -14, ease: 'bezier', out: { x: 0.5, v: -40 } }, { f: 10, v: -2, in: { x: 0.2, v: 0 } }] }, from: 400, cut: 0 }, { frames: [0, 1, 3, 5, 9, 10, 12], source: 100 })
   timemap('ten tenths', { speed: { keys: [{ f: 0, v: 0.1 }, { f: 40, v: 0.1 }] }, from: 0, cut: 0 }, { frames: [0, 1, 5, 9, 10, 11, 20, 30, 40, 50], source: 6 })
   timemap('fractional frames, 0.5x', { speed: 0.5, from: 10, cut: 0 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
   timemap('fractional frames, reverse 0.25x with a cut', { speed: -0.25, from: 30, cut: 3 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
@@ -1942,10 +2122,219 @@ function timemaps() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// sound/levels.json: what the preview plays, for the render to be measured against
+
+const levelCases: LevelsCase[] = []
+
+function levels() {
+  const a = (id: string, kind: 'video' | 'audio' = 'audio') => asset(id, 300, { path: `media/${id}.${kind === 'audio' ? 'wav' : 'mov'}`, kind, ...(kind === 'audio' ? { srcFps: null, width: null, height: null } : { width: 320, height: 180 }) })
+  const project = { ...emptyState().project, width: 320, height: 180, assets: { st: a('st'), mo: a('mo'), pic: a('pic', 'video') } }
+  // Every tone its own pitch, so each side of each source is measured by itself.
+  const all = { st: [{ hz: 1000, amp: 0.2 }, { hz: 1500, amp: 0.1 }], mo: [{ hz: 700, amp: 0.2 }], pic: [{ hz: 2100, amp: 0.15 }, { hz: 2600, amp: 0.15 }] }
+  const c = (id: string, start: number, len: number, assetId: string, over: Record<string, unknown> = {}) => ({ ...clip(id, start, 0, len, assetId), version: 1, ...over }) as Item
+  const t = (id: string, kind: 'video' | 'audio', items: Item[], over: Record<string, unknown> = {}) => ({ id, kind, name: id, muted: false, ...over, items }) as Sequence['tracks'][number]
+  const q = (tracks: Sequence['tracks'], over: Record<string, unknown> = {}, id = 'q1') => ({ id, name: id, tracks, markers: [], comments: [], ...over }) as Sequence
+  const lev = (name: string, sequences: Sequence[], frames: number[], o: { chunkSec?: number; tolerance?: number; ducking?: LevelsCase['ducking'] } = {}) => {
+    if (levelCases.some((x) => x.name === name)) throw new Error(`levels case twice: ${name}`)
+    const input = { name, project: structuredClone(project), sequences: structuredClone(sequences), sequence: 'q1', sources: all, chunkSec: o.chunkSec ?? 1, tolerance: o.tolerance ?? 0.05, ...(o.ducking ? { ducking: o.ducking } : {}), frames }
+    const expect = runLevelsCase(input)
+    if (!expect.levels.some((l) => l.left > 0 || l.right > 0)) throw new Error(`levels case is silent: ${name}`)
+    levelCases.push({ ...input, expect })
+  }
+  // 30 frames are one chunk: 29 and 30 are the last and the first of two.
+  const plain = [t('v', 'video', [c('p', 0, 70, 'pic')]), t('a', 'audio', [c('s', 0, 70, 'st')]), t('b', 'audio', [c('m', 10, 60, 'mo', { volumeDb: -4 })])]
+  const at = [0, 12, 29, 30, 59, 60]
+  const dress = (over: Record<string, object>) => plain.map((x) => ({ ...x, ...over[x.id] }))
+  lev('nothing set: stereo as it is, one channel spread at -3 dB', [q(plain)], at)
+  lev('a level on each track', [q(dress({ v: { volumeDb: -12 }, a: { volumeDb: 4.5 }, b: { volumeDb: -60 } }))], at)
+  lev('pans to both sides', [q(dress({ v: { pan: 0.3 }, a: { pan: -0.6 }, b: { pan: 1 } }))], at)
+  lev('level, pan and master together', [q(dress({ v: { pan: -1, volumeDb: 2 }, a: { pan: 0.45, volumeDb: -7 }, b: { pan: -0.2 } }), { masterDb: -5 })], at)
+  lev('a muted track and a solo one', [q(dress({ v: { solo: true, volumeDb: -3 }, a: { muted: true }, b: { pan: 1 } }), { masterDb: 3 })], at)
+  lev("a clip's own pan comes before its track's", [q([t('a', 'audio', [c('s', 0, 70, 'st', { sound: { pan: 0.4 } })], { pan: -0.7, volumeDb: 2 }), t('b', 'audio', [c('m', 10, 60, 'mo', { sound: { pan: -1 } })])])], at)
+  const keyed = { keys: [{ f: 0, v: -30 }, { f: 60, v: 0 }] }
+  lev('a fade under a level and a pan', [q([t('a', 'audio', [c('s', 0, 70, 'st', { volumeDb: keyed })], { volumeDb: -6, pan: 0.5 })], { masterDb: 6 })], at, { tolerance: 0.1 })
+  const fast = (id: string, start: number, assetId: string, speed: Keyed, range: [number, number]) => withSpeed({ ...clip(id, start, range[0], range[1], assetId), version: 1 } as ClipItem, speed, null) as Item
+  lev('sped up, slowed and reversed clips pass the same strips', [q([t('a', 'audio', [fast('s', 0, 'st', 2, [0, 140])], { volumeDb: -6, pan: -0.5 }), t('b', 'audio', [fast('m', 0, 'mo', -1, [20, 90])], { pan: 0.7 }), t('v', 'video', [fast('p', 0, 'pic', 0.5, [30, 65])], { volumeDb: 3 })], { masterDb: -2 })], [6, 29, 30, 59, 60], { tolerance: 0.6 })
+  const nest = { id: 'n', type: 'sequence', start: 0, version: 1, sequence: 'q2', in: 5, out: 70 } as Item
+  // Ducking. `ducking`: the line the core must find in the files; a word is there from 0.05 s before its clip to 0.05 s
+  // after it (in steps of 10 ms), and the way down and up lies outside.
+  const duck = { by: 12, fade: 0.5 }
+  const down = [[23.4, 0], [38.4, -12], [81.6, -12], [96.6, 0]] as [number, number][]
+  const slopes = [10, 27, 30, 36, 45, 59, 60, 80, 84, 89, 90, 100]
+  lev('music steps back under a voice, across chunks', [q([t('a', 'audio', [c('s', 0, 120, 'st')], { duck, volumeDb: -3, pan: 0.2 }), t('b', 'audio', [c('m', 40, 40, 'mo')])])], slopes, { tolerance: 0.3, ducking: { q1: { a: down } } })
+  lev('keyed, sped up and reversed music steps back the same', [
+    q([
+      t('a', 'audio', [c('s', 0, 120, 'st', { volumeDb: { keys: [{ f: 0, v: -12 }, { f: 100, v: 0 }] } })], { duck }),
+      t('v', 'video', [fast('p', 0, 'pic', -1.5, [0, 180])], { duck: { ...duck, under: ['b'] } }),
+      t('b', 'audio', [fast('m', 40, 'mo', 2, [0, 80])]),
+    ]),
+  ], slopes, { tolerance: 0.6, ducking: { q1: { a: down, v: down } } })
+  lev('a nested sequence steps back as a whole, and inside by itself', [
+    q([t('v', 'video', [{ id: 'n', type: 'sequence', start: 6, version: 1, sequence: 'q2', in: 0, out: 110 } as Item], { duck: { ...duck, by: 6 } }), t('a', 'audio', [c('s', 40, 40, 'st')])]),
+    q([t('ia', 'audio', [c('m', 0, 110, 'mo')], { duck }), t('iv', 'video', [c('p', 40, 40, 'pic')])], {}, 'q2'),
+  ], [12, 30, 38, 44, 59, 60, 84, 88, 90, 97, 104], { tolerance: 0.3, ducking: { q1: { v: down.map(([f, v]) => [f, v / 2] as [number, number]) }, q2: { ia: down } } })
+  lev('a voice that is turned off or down to nothing pushes nothing away', [q([t('a', 'audio', [c('s', 0, 70, 'st')], { duck }), t('b', 'audio', [c('m', 0, 70, 'mo', { volumeDb: -50 })]), t('v', 'video', [c('p', 0, 70, 'pic')], { muted: true })])], at, { ducking: { q1: { a: [] } } })
+  lev('a nested sequence passes its own mixer, then the one it is in', [
+    q([t('v', 'video', [nest], { volumeDb: -3, pan: 0.5 }), t('a', 'audio', [c('s', 0, 65, 'st')])], { masterDb: 1 }),
+    q([t('ia', 'audio', [c('m', 0, 70, 'mo')], { pan: -1 }), t('iv', 'video', [c('p', 0, 70, 'pic')], { volumeDb: -9 })], { masterDb: 4 }, 'q2'),
+  ], at)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// transitions and fades (cuts.ts)
+
+type CutsIn = CutsCase extends infer C ? (C extends unknown ? Omit<C, 'expect'> : never) : never
+function cutsCase(input: CutsIn) {
+  uniq('cuts', input.name)
+  const arr = scalarFiles.get('cuts') ?? []
+  arr.push({ ...input, expect: runCutsCase(input) } as CutsCase)
+  scalarFiles.set('cuts', arr)
+}
+
+function cuts() {
+  const F = 'cuts'
+  const t = (to: string, over: Record<string, unknown> = {}) => ({ to, kind: 'dissolve', length: 20, ...over })
+  const set = (item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: SEQ, item, patch }) as Op
+
+  // ops: c1 [0,30), c2 [30,60) on V1.
+  const put = ops(F, 'setItem puts a transition on a cut', twoClips(), [set('c1', { transition: t('c2', { align: 'start', sound: false, kind: 'wipe', settings: { direction: 'up-left', softness: 12.5 } }) })])
+  ops(F, 'undo of a new transition takes it off', after(put), inverseOf(put))
+  ops(F, 'a second one replaces the first as a whole', after(put), [set('c1', { transition: t('c2') })])
+  const off = ops(F, 'null takes a transition off', after(put), [set('c1', { transition: null })])
+  ops(F, 'undo of taking it off brings it back', after(off), inverseOf(off))
+  ops(F, 'a transition page is a kind', twoClips(), [set('c1', { transition: t('c2', { kind: 'effects/swirl.html', settings: { turns: 2, tint: '#ff0000', hard: true } }) })])
+  for (const [name, bad] of [
+    ['an unknown kind', { kind: 'swirl' }],
+    ['no length', { length: 0 }],
+    ['an endless length', { length: 100001 }],
+    ['part of a frame', { length: 2.5 }],
+    ['an unknown align', { align: 'middle' }],
+    ['sound true', { sound: true }],
+    ['a setting its kind has not', { settings: { color: '#000000' } }],
+    ['a setting out of range', { kind: 'zoom', settings: { amount: 5 } }],
+    ['a direction there is none of', { kind: 'push', settings: { direction: 'up-left' } }],
+    ['keys for a setting', { kind: 'zoom', settings: { amount: { keys: [{ f: 0, v: 50 }] } } }],
+    ['no item to lead to', { to: '' }],
+    ['itself to lead to', { to: 'c1' }],
+  ] as const) ops(F, `a transition with ${name} is Invalid`, twoClips(), [set('c1', { transition: t('c2', bad) })], { want: 'Invalid' })
+  const both = ops(F, 'fades on a clip', twoClips(), [set('c1', { fadeIn: 5, fadeOut: 8, transition: t('c2') })])
+  ops(F, 'null takes one fade off', after(both), [set('c1', { fadeIn: null })])
+  ops(F, 'a fade of 0 is Invalid', twoClips(), [set('c1', { fadeIn: 0 })], { want: 'Invalid' })
+  ops(F, 'a transition on a caption is Invalid', mixed(), [set('k1', { transition: t('c2') })], { want: 'Invalid' })
+  ops(F, 'a fade on a nested sequence is Invalid', mixed(), [set('n1', { fadeIn: 5 })], { want: 'Invalid' })
+  ops(F, 'a transition and fades on a scene', mixed(), [set('s1', { transition: t('n1'), fadeOut: 4 })])
+  ops(F, 'a locked clip keeps its cut as it is', twoClips(), [set('c1', { transition: t('c2') })], { locks: { c1: other }, want: 'Locked' })
+  const cutLeft = ops(F, 'a split leaves the fade in left, the fade out and the transition right', after(both), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'c1b' }])
+  ops(F, 'undo of a split puts them back together', after(cutLeft), inverseOf(cutLeft))
+  ops(F, 'splitting the clip after the cut keeps the transition', after(both), [{ op: 'splitItem', sequence: SEQ, item: 'c2', at: 40, rightId: 'c2b' }])
+  const scenes = build(mixed(), [set('s1', { fadeIn: 3, fadeOut: 4 })])
+  ops(F, 'a split scene shares its fades out the same way', scenes, [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 120, rightId: 's2' }])
+  ops(F, 'moving the clip after the cut away leaves the transition written', after(both), [mv('c2', 80)])
+
+  // resolve
+  const { project, seq } = resolveFixture()
+  project.assets.k1 = asset('k1', 100, { path: 'masks/k.mp4', hasAudio: false, maskFromSec: 1, maskToSec: 2 })
+  const mk = (tracks: Sequence['tracks'], id = SEQ): Sequence => ({ ...seq, id, tracks })
+  const T = (id: string, kind: 'video' | 'audio' | 'caption', items: Item[]) => ({ id, kind, name: id, muted: false, items })
+  const v = (id: string, start: number, inF: number, len: number, over: Record<string, unknown> = {}): Item => vitem(id, start, len, { asset: 'v2', in: inF, out: inF + len, ...over })
+  const all = { start: 0, end: 1000 }
+  const three = (over: Record<string, unknown> = {}) => [v('a', 0, 40, 60, { transition: t('b', over), fadeIn: 10 }), v('b', 60, 100, 30, { transition: t('c', { length: 31, align: 'end' }) }), v('c', 90, 20, 60, { fadeOut: 12, fadeIn: 5 })]
+  res(F, 'three clips with a transition on each cut', project, [mk([T('v', 'video', three())])], all)
+  res(F, 'the sound cut hard', project, [mk([T('v', 'video', three({ sound: false }))])], all)
+  res(F, 'a range that starts and ends inside transitions', project, [mk([T('v', 'video', three())])], { start: 55, end: 82 })
+  res(F, 'no footage past either edge', project, [mk([T('v', 'video', [v('a', 0, 200, 100, { transition: t('b') }), v('b', 100, 0, 100)])])], all)
+  res(F, 'a transition that waits resolves as none', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 70, 100, 30)])])], all)
+  res(F, 'a still picture and a scene', project, [mk([T('v', 'video', [vitem('i', 0, 50, { asset: 'i1', transition: t('s') }), { ...scene('s', 50, 40), in: 4, version: 1, transition: t('j', { align: 'start' }) } as Item, vitem('j', 90, 30, { asset: 'i1' })])])], all)
+  res(F, 'a transition between two sounds on an audio track', project, [mk([T('a', 'audio', [v('x', 0, 0, 60, { transition: t('y') }), v('y', 60, 5, 60)])])], all)
+  res(F, 'sped, reversed and ramped clips run past their edges as they play', project, [mk([T('v', 'video', [
+    speedClip(v('a', 0, 50, 60, { transition: t('b') }), 2),
+    { ...speedClip(v('b', 30, 100, 60, { transition: t('c') }), -1), start: 30 } as Item,
+    { ...speedClip(v('c', 90, 3, 40), { keys: [{ f: 0, v: 0.5 }, { f: 20, v: 2, ease: 'in' }] }), start: 90 } as Item,
+  ])])], all)
+  res(F, 'a masked clip holds the last picture its mask covers', project, [mk([T('v', 'video', [v('a', 0, 30, 30, { mask: { asset: 'k1', invert: false, feather: 0, grow: 0 }, transition: t('b') }), v('b', 30, 100, 60)])])], all)
+  res(F, 'a Subject on top copy goes with its original', project, [mk([T('v', 'video', three()), T('w', 'video', [v('k', 0, 40, 60, { linkedTo: 'a', audio: false })])])], all)
+  res(F, 'inside a nested sequence', project, [mk([T('v', 'video', [{ id: 'n', type: 'sequence', start: 100, version: 1, sequence: 'q2', in: 50, out: 85 } as Item])]), mk([T('v', 'video', three())], 'q2')], all)
+  res(F, 'keys, colour and effects go on through a transition', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b', { kind: 'zoom' }), transform: { ...TR, x: { keys: [{ f: 40, v: 0 }, { f: 110, v: 70 }] } }, color: { saturation: -1 } }), v('b', 60, 100, 60)])])], all)
+
+  // looks, gains, values, windows
+  const at = [0, 0.025, 0.1, 0.25, 0.3, 0.45, 0.5, 0.55, 0.7, 0.875, 0.975, 1]
+  cutsCase({ name: 'dissolve', kind: 'dissolve', at })
+  cutsCase({ name: 'dip', kind: 'dip', at })
+  cutsCase({ name: 'dip to a colour', kind: 'dip', settings: { color: '#ffeedd' }, at })
+  cutsCase({ name: 'push', kind: 'push', settings: { direction: 'down' }, at })
+  cutsCase({ name: 'wipe', kind: 'wipe', at })
+  cutsCase({ name: 'soft wipe to a corner', kind: 'wipe', settings: { direction: 'down-left', softness: 35 }, at })
+  cutsCase({ name: 'zoom', kind: 'zoom', at })
+  cutsCase({ name: 'a big zoom', kind: 'zoom', settings: { amount: 270.5 }, at })
+  cutsCase({ name: 'whip', kind: 'whip', at })
+  cutsCase({ name: 'whip up with all its blur', kind: 'whip', settings: { direction: 'up', blur: 100 }, at })
+  cutsCase({ name: 'settings no kind takes fall back', kind: 'whip', settings: { direction: 'north', blur: 900 }, at: [0.4] })
+  cutsCase({ name: 'a page dissolves without its page', kind: 'effects/swirl.html', settings: { turns: 2 }, at: [0.2] })
+  const frames = [-5, 0, 0.25, 1, 4.5, 9, 9.99, 10, 25, 30, 34.5, 39, 40, 50]
+  cutsCase({ name: 'a fade in and out', ramps: [{ start: 0, end: 10, dir: 'in' }, { start: 30, end: 40, dir: 'out' }], frames })
+  cutsCase({ name: 'a crossfade in and out', ramps: [{ start: 0, end: 10, dir: 'in', cross: true }, { start: 30, end: 40, dir: 'out', cross: true }], frames })
+  cutsCase({ name: 'fades that meet', ramps: [{ start: 0, end: 30, dir: 'in' }, { start: 9, end: 40, dir: 'out' }], frames })
+  const zoomed = [v('a', 0, 40, 60, { transition: t('b', { kind: 'zoom', settings: { amount: 130 } }), fadeIn: 7, transform: { ...TR, x: 120, y: -30, anchorX: 15, scale: 0.5, opacity: 0.8 } }), v('b', 60, 100, 60, { transform: { ...TR, rotation: 30, anchorY: -8 } })]
+  const ls = resolveTimeline(structuredClone(project), new Map([[SEQ, mk([T('v', 'video', zoomed)])]]), SEQ, all)
+  cutsCase({ name: 'a fading layer', layer: ls[0]!, frames: [0, 1, 3, 7, 20] })
+  cutsCase({ name: 'the first picture of a zoom', layer: ls.find((l) => l.cut?.side === 'from')!, frames: [50, 55, 60, 69] })
+  cutsCase({ name: 'the second picture of a zoom', layer: ls.find((l) => l.cut?.side === 'to')!, frames: [50, 55, 60, 69] })
+  cutsCase({ name: 'windows of three clips', project, sequence: mk([T('v', 'video', three())]) })
+  cutsCase({ name: 'windows held for want of footage', project, sequence: mk([T('v', 'video', [v('a', 0, 200, 95, { transition: t('b') }), v('b', 95, 3, 100)])]) })
+  cutsCase({ name: 'clips of a frame or two have none or little', project, sequence: mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 60, 100, 1, { transition: t('c') }), v('c', 61, 100, 3, { transition: t('d') }), v('d', 64, 10, 3)])]) })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // write
 
 function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// the grade (pro editor, stage 4): colour patches with its fields, and the tables the wheels and curves make
+
+function gradeOps() {
+  const F = 'grade'
+  const two = twoClips()
+  const set = (item: string, color: unknown): Op => ({ op: 'setItem', sequence: SEQ, item, patch: { color } }) as Op
+  const S = [[0, 0], [0.25, 0.15], [0.75, 0.85], [1, 1]]
+  const look = { liftB: 0.1, gammaR: { keys: [{ f: 0, v: 0 }, { f: 20, v: 0.4 }] }, gainG: -0.2, curve: S, lut: 'luts/필름.cube', lutStrength: 0.5 }
+  const on = ops(F, 'setItem sets wheels, a curve and a LUT', two, [set('c1', { exposure: 0.5, ...look })])
+  ops(F, 'undo of the grade', after(on), inverseOf(on))
+  const off = ops(F, 'a null in a colour patch takes that field away', after(on), [set('c1', { curve: null, lut: null, lutStrength: null, liftB: 0.2 })])
+  ops(F, 'undo of the fields taken away', after(off), inverseOf(off))
+  ops(F, 'a null for a field that is not there changes nothing else', after(on), [set('c1', { curveR: null })])
+  ops(F, 'a colour block goes with its last field', build(two, [set('c1', { exposure: 1 })]), [set('c1', { exposure: null })])
+  ops(F, 'linked copy follows a grade and what it takes away', build(two, [{ op: 'setItem', sequence: SEQ, item: 'c2', patch: { linkedTo: 'c1' } } as Op, set('c1', look)]), [set('c1', { lut: null, gainR: 1 })])
+  const bad = (name: string, color: unknown) => ops(F, name, two, [set('c1', color)], { want: 'Invalid' })
+  bad('a wheel out of range is Invalid', { liftR: 1.5 })
+  bad('a curve of one point is Invalid', { curve: [[0, 0]] })
+  bad('a curve of 17 points is Invalid', { curve: Array.from({ length: 17 }, (_, i) => [i / 16, i / 16]) })
+  bad('a curve that goes back is Invalid', { curveG: [[0, 0], [0.5, 0.5], [0.5, 0.6], [1, 1]] })
+  bad('a curve point outside 0..1 is Invalid', { curveB: [[0, 0], [1, 1.2]] })
+  bad('a LUT outside luts/ is Invalid', { lut: 'media/film.cube' })
+  bad('a LUT path with .. is Invalid', { lut: 'luts/../film.cube' })
+  bad('a LUT strength over 1 is Invalid', { lut: 'luts/film.cube', lutStrength: 1.5 })
+}
+
+function gradeTables(): unknown[] {
+  const cases: [string, GradeFields, number][] = [
+    ['lift', { liftR: 0.4, liftG: -0.4, liftB: 1 }, 0],
+    ['gamma', { gammaR: 0.5, gammaG: -0.5, gammaB: -1 }, 0],
+    ['gain', { gainR: 0.3, gainG: -0.3, gainB: 1 }, 0],
+    ['all three wheels', { liftR: 0.1, liftG: -0.05, gammaR: -0.2, gammaB: 0.35, gainG: 0.15, gainB: -0.4 }, 0],
+    ['keyed wheels between two keys', { liftR: { keys: [{ f: 0, v: 0 }, { f: 10, v: 1, ease: 'inOut' }] }, gainB: { keys: [{ f: 0, v: -1 }, { f: 20, v: 1 }] } }, 7.5],
+    ['an S curve for all channels', { curve: [[0, 0], [0.25, 0.12], [0.75, 0.9], [1, 1]] }, 0],
+    ['a curve per channel under the one for all', { curveR: [[0, 0.2], [1, 0.8]], curveG: [[0.1, 0], [0.4, 0.7], [0.6, 0.7], [0.9, 1]], curveB: [[0, 1], [1, 0]], curve: [[0, 0], [0.5, 0.6], [1, 1]] }, 0],
+    ['wheels under a curve of 16 points', { gammaR: 0.3, liftG: 0.2, curve: Array.from({ length: 16 }, (_, i) => [i / 15, Math.round(((i / 15) ** 2 * 0.7 + (i % 3) * 0.1) * 1000) / 1000] as [number, number]) }, 0],
+    ['a LUT alone', { lut: 'luts/a.cube', lutStrength: { keys: [{ f: 0, v: 0 }, { f: 4, v: 1 }] } }, 1],
+  ]
+  return cases.map(([name, color, frame]) => {
+    const grade = gradeAt(color, frame)!
+    const t = [...gradeTable(grade)]
+    return { name, color, frame, expect: { grade, table: [t.slice(0, 256), t.slice(256, 512), t.slice(512)] } }
+  })
 }
 
 /** One case per block, one top-level key per line, values compact: keeps the 5,000-item case small and diffs line-based. */
@@ -1982,17 +2371,24 @@ function main() {
     inverses()
     keyOps()
     speedOps()
+    gradeOps()
     scale()
     trackSwitch()
     trackFields()
+    sound()
+    clipSound()
     blurs()
+    adjustments()
     history()
     trackHistory()
+    soundHistory()
     resolves()
     scalars()
     timemaps()
     withSpeedCases()
     values()
+    levels()
+    cuts()
   } finally {
     Math.random = realRandom
     Date.now = realNow
@@ -2001,6 +2397,8 @@ function main() {
   write('history', histFiles as Map<string, unknown[]>)
   write('resolve', resFiles as Map<string, unknown[]>)
   write('keys', scalarFiles as Map<string, unknown[]>)
+  write('sound', new Map([['levels', levelCases]]))
+  write('grade', new Map([['tables', gradeTables()]]))
   const n = (m: Map<string, unknown[]>) => [...m.values()].reduce((s, a) => s + a.length, 0)
   console.log(`conformance: ${n(opsFiles)} ops cases in ${opsFiles.size} files, ${n(histFiles)} history cases in ${histFiles.size} files, ${n(resFiles)} resolve cases in ${resFiles.size} files`)
 }

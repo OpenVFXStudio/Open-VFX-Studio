@@ -4,18 +4,23 @@
 
 mod common;
 
+mod adjust_parity;
 mod color_parity;
+mod combos;
 mod conformance_graph;
 mod conformance_picture;
 mod conformance_resolve;
 mod conformance_values;
+mod cuts;
 mod effect_builtins;
 mod effect_probe;
 mod effect_pump;
 mod effect_worker;
 mod formats;
+mod grade;
 mod graph;
 mod js_num;
+mod output_colour;
 mod preflight;
 mod render_scene;
 mod render_timeline;
@@ -24,5 +29,7 @@ mod scene_bundle;
 mod scene_examples;
 mod scene_net;
 mod smoke;
+mod sound;
 mod speed_media;
 mod speed_sound;
+mod tone;

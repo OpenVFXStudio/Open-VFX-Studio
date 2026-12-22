@@ -138,6 +138,9 @@ fn a_ripple_that_stops_says_what_is_in_the_way() {
         (s.item.as_deref(), s.until, s.short),
         (Some("t"), Some(16), 6)
     );
+    let by = s.held.expect("what holds it").by;
+    let by: Vec<_> = by.iter().map(|h| (&*h.track, &*h.item, h.until)).collect();
+    assert_eq!(by, [("V2", "t", 16)]);
     assert_eq!(p.shifted, -4);
     let named = |op: &str| -> Vec<&str> {
         let of = p.ops.iter().filter(|o| o["op"] == op);

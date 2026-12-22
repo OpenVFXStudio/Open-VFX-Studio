@@ -35,7 +35,7 @@ ends a run at the next kit call or the next turn of a loop.
 
 | Call | What it does |
 | --- | --- |
-| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `list_models` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
+| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `inspect_model({model})` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
 | `Result` | `.kind`, `.files` (paths), `.image(i=0)` (the i-th file as a picture), `.data` (the model's own answer), `.fps` (a video answered as frames) |
 | `kit.lora(id, strength=1.0)` | An entry for `addons=`. |
 | `kit.controlnet(id, image, strength=1.0, start=0.0, end=1.0, mode=None)` | An entry for `addons=`. `image` is the control map (a picture, a path or a `Result`); `mode` is for a union ControlNet, one of its `modes`. |
@@ -60,6 +60,9 @@ ends a run at the next kit call or the next turn of a loop.
   outside the engine; `kit.run` waits for them, and they take no add-ons. Depth Anything makes a control map from
   `{"kind": "depth", "image": picture}` (or `"normal"`); a pose detector from `{"image": picture}`. For masks,
   cut-outs, object removal and captions use the VFX and caption tools, not a pipeline.
+- **Agent-made models** (a voice, music) run on their own too and load again at each `kit.run`, unless their recipe says
+  `keepLoaded` (`get_guide("models")`): such a one stays loaded until another model runs or the pipeline ends, so put its
+  calls one after the other. It holds GPU memory meanwhile: do your own GPU work before it or after another model's step.
 - **`kit.pipe` and `kit.parts`** give objects that are only good until another model runs: call it again after
   another model's `kit.run` or a detector's step. Their parts are where this PC's run puts them: on a PC where the
   model does not fit the GPU (`fit: "tight"` in `list_models`) some sit in system memory, and a direct call can fail.
@@ -79,7 +82,7 @@ import math
 
 SDXL = "hf--stabilityai--stable-diffusion-xl-base-1.0"
 UNION = "hf--xinsir--controlnet-union-sdxl-1.0"
-SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its form in list_models)
+SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its inputs in inspect_model)
 
 def pipeline(kit, inputs):
     photo = kit.open(inputs["photo"])
@@ -143,7 +146,7 @@ def pipeline(kit, inputs):
 - **Save** a result the user liked: `save_technique({name, description, from: {asset}})`. It takes the card's code,
   models and add-ons, and makes the form from its inputs: an asset input becomes a picture or video to choose, text
   and numbers become fields with the card's values as defaults, and the seed is left out. Or save from parts:
-  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `list_models` writes a
+  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `inspect_model` writes a
   model's inputs (`{id, type: text | choice | integer | number | asset, label, required?, default?, options?, min?,
   max?, accepts?, hint?}`, up to 32). The description says in a sentence what it does and what it needs.
 - A name that exists is refused (`TechniqueExists`). `overwrite: true` saves its next version and keeps the old ones:

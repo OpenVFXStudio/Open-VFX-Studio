@@ -4,6 +4,7 @@
 // is not drawn here (Playhead.tsx): it moves on every frame of playback, the rest does not.
 import { isKeyed, isPageEffect, itemEnd, keyFrames, type ClipItem, type Item, type Keyed, type Track } from '@ovs/project'
 import { itemTimelineFrame, speedTimelineFrame } from '@ovs/project/resolve'
+import { duckDb, type DuckPoints } from '@ovs/project/sound'
 import { clipSpeedMap, isReverse, keyTime } from '@ovs/project/timemap'
 import { foldedOrder, RULER_H, rowY, visibleRange, xOf, type View } from './hitTest'
 import type { DragMode, Ghost } from './dragPlan'
@@ -12,6 +13,7 @@ import { fitText, textWidth } from './text'
 import type { Covered } from './marks'
 import { rulerLabel } from './time'
 import { loudest } from './wave'
+import { drawCuts, type CutsShown } from './drawCuts'
 
 export interface ThumbMeta {
   count: number
@@ -46,17 +48,25 @@ export interface DrawOptions {
   /** A clip's label: its asset's file name (defaults to the asset id). */
   assetName?: (assetId: string) => string
   /** A blur item's label by its kind ("Blur", "Pixelate"); defaults to the kind. */
-  blurKind?: Record<'blur' | 'pixelate', string>
+  blurKind?: ItemKinds
   /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
   speedRamp?: string
   /** The frames each linked clip is away from its partner, those in step left out. */
   drift?: ReadonlyMap<string, number>
+  /** The timeline frames of a clip's marked beats. */
+  beats?(clip: ClipItem): readonly number[]
+  /** Where the ducked tracks of the sequence step back under speech, by track. */
+  ducking?: Readonly<Record<string, DuckPoints>>
   /** The drag going on: what it does to the clips is drawn as if it were done. */
   drag?: DragShown
   /** What lies over the ruler, from where to where (canvas pixels): a time it would cut into is left out. */
   covered?: Covered
+  /** Keys being dragged along their clip: where its diamonds would be, and how far, in words beside the pointer. */
+  keys?: { item: string; times: readonly number[]; tag: { text: string; x: number; y: number } }
   /** The box the user selects with, in canvas pixels. */
   box?: { x0: number; y0: number; x1: number; y1: number }
+  /** Transitions and fades (drawCuts.ts). */
+  cuts?: CutsShown
   /** Where the blade would cut: on one track, or on all of them (null). */
   blade?: { frame: number; track: number | null }
 }
@@ -99,8 +109,10 @@ const sceneName = (src: string): string => {
   return (/^index\.\w+$/.test(file) && parts.length > 1 ? parts.at(-2)! : file.replace(/\.\w+$/, '')) || src
 }
 
+/** What the items without a name of their own are called. */
+export type ItemKinds = Record<'blur' | 'pixelate' | 'adjustment', string>
 /** What an item reads on the timeline. */
-export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', string>, assetName?: (assetId: string) => string): string {
+export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string): string {
   switch (item.type) {
     case 'clip':
       return clipLabel(item, assetName)
@@ -110,6 +122,8 @@ export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', str
       return sceneName(item.src)
     case 'sequence':
       return item.sequence
+    case 'adjustment':
+      return blurKind?.adjustment ?? item.type
     case 'blur':
       return blurKind?.[item.kind] ?? item.kind
   }
@@ -150,7 +164,7 @@ function sourceAt(item: ClipItem): (t: number) => number {
   }
 }
 
-const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
+const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && !Array.isArray(v) && isKeyed(v as Keyed))
 
 /**
  * The item's own keys (transform, colour block, volume, a clip's speed, its page effects' number settings, on or off)
@@ -161,6 +175,7 @@ const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed 
 export function itemKeyTimes(item: Item): number[] {
   const values: Keyed[] = []
   if (item.type === 'clip' || item.type === 'scene') values.push(...keyedIn(item.transform))
+  if (item.type === 'adjustment') values.push(...keyedIn(item.color ?? {}))
   if (item.type === 'clip') {
     if (isKeyed(item.volumeDb)) values.push(item.volumeDb)
     values.push(...keyedIn(item.color ?? {}))
@@ -218,11 +233,18 @@ export interface Palette {
   sequenceBody: string
   blur: string
   blurBody: string
+  adjustment: string
+  adjustmentBody: string
   /** The waveform of a clip on a track with a colour of its own. */
   ownWave: string
   /** A key diamond on the selected item: the accent, as in the Properties section. */
   key: string
   keyEdge: string
+  /** A transition's box and a fade's dark corner, the lines and words on them, and a fade's handle. */
+  cutGround: string
+  cutLine: string
+  cutInk: string
+  cutHandle: string
 }
 export const DARK_PALETTE: Palette = {
   bg: '#111213',
@@ -253,9 +275,15 @@ export const DARK_PALETTE: Palette = {
   sequenceBody: '#593b20',
   blur: '#566270',
   blurBody: '#3b444e',
+  adjustment: '#8a4a6d',
+  adjustmentBody: '#5a3148',
   ownWave: '#dfe5e3',
   key: '#35e0a1', // emerald: a key
   keyEdge: 'rgba(0, 0, 0, 0.6)',
+  cutGround: 'rgba(0, 0, 0, 0.6)',
+  cutLine: '#dfe5e3',
+  cutInk: '#ffffff',
+  cutHandle: '#ffffff',
 }
 /** Which CSS token (styles.css) each palette color reads. */
 const TOKENS: Record<keyof Palette, string> = {
@@ -287,9 +315,15 @@ const TOKENS: Record<keyof Palette, string> = {
   sequenceBody: '--tl-sequence-body',
   blur: '--tl-blur',
   blurBody: '--tl-blur-body',
+  adjustment: '--tl-adjust',
+  adjustmentBody: '--tl-adjust-body',
   ownWave: '--tl-own-wave',
   key: '--brand',
   keyEdge: '--tl-key-edge',
+  cutGround: '--tl-cut-ground',
+  cutLine: '--tl-cut-line',
+  cutInk: '--tl-cut-ink',
+  cutHandle: '--tl-cut-handle',
 }
 /** The palette from the page's tokens (`get` = a computed-style lookup); a missing token keeps the dark default. */
 export function paletteFrom(get: (token: string) => string): Palette {
@@ -387,6 +421,7 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
   ctx.font = TEXT_FONT
   for (const row of visibleRows(rows, view.scrollY, view.scrollY + Math.max(0, height - RULER_H))) drawRow(f, row)
   if (opts.drag) drawDrag(f, rows, opts.drag)
+  if (opts.keys) drawTag(f, opts.keys.tag)
   if (opts.blade) drawBlade(f, rows, opts.blade)
   if (opts.box) drawBox(f, opts.box)
   ctx.restore()
@@ -428,6 +463,7 @@ function drawRow(f: Frame, row: Row): void {
       drawItem(f, opts.drag?.shown?.get(item.id) ?? item, track, y, h, strip, row.height, silenced)
       ctx.globalAlpha = alpha
     }
+    if (row.kind === 'track' && track.kind !== 'caption') drawCuts({ ...f, width: opts.width, ...(opts.drag?.shown ? { shown: opts.drag.shown } : {}), opts: opts.cuts ?? {} }, track, tracks, { y, h }, strip, STRIP_H)
     ctx.globalAlpha = 1
     if (track.locked && row.kind === 'track') drawHatch(f, top, bottom - hair)
   }
@@ -435,7 +471,7 @@ function drawRow(f: Frame, row: Row): void {
   for (const i of row.kind === 'group' ? row.tracks : [row.track]) {
     const items = tracks[i]!.items
     const [lo, hi] = visibleRange(items, f.view.startFrame, f.view.startFrame + opts.width * f.view.framesPerPx)
-    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal)
+    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal, opts.keys?.item === items[k]!.id ? opts.keys.times : undefined)
   }
 }
 
@@ -462,7 +498,7 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
   // The clips that are held go over the ones that only make room.
   for (const held of [false, true])
     for (const g of drag.ghosts) {
-      if (g.held !== held || g.end <= from || g.start >= to) continue
+      if (g.held !== held || g.end <= from || g.start >= to || g.end === g.start) continue
       const i = index.get(g.track)
       const row = i === undefined ? null : rowOfTrack(rows, i)
       const track = i === undefined ? ({ id: g.track, kind: g.fresh ?? 'video', name: '', muted: false, items: [] } as Track) : tracks[i]!
@@ -648,8 +684,13 @@ function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: {
   const imgs = f.opts.images?.(item.asset)
   if (!imgs || box.h < 4) return
   const src = sourceAt(item)
+  // The sound as it is heard: lower where it steps back, under a line that says how far.
+  const points = track.duck && f.opts.ducking?.[track.id]
+  const duck = points?.length ? (t: number) => duckDb(points, item.start + t) : undefined
   if (track.kind === 'audio') {
-    if (imgs.peaks) drawWave(f, src, box.at, box.l, box.r, box.y + 2, box.h - 4, imgs.peaks, paint.wave)
+    if (imgs.peaks) drawWave(f, src, box.at, box.l, box.r, box.y + 2, box.h - 4, imgs.peaks, paint.wave, duck)
+    drawBeats(f, item, box.at, box.l, box.r, box.bottom, box.h, paint.ink)
+    if (duck) drawDuck(f, duck, points!, item.start, box.at, box.l, box.r, box.y + 1.5, box.h - 3, paint.ink)
     return
   }
   const sound = imgs.peaks && item.audio !== false && rowHeight >= SOUND_STRIP_H ? f.snap(box.h / 3) : 0
@@ -664,8 +705,10 @@ function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: {
   }
   if (sound && imgs.peaks) {
     const alpha = ctx.globalAlpha
+    drawBeats(f, item, box.at, box.l, box.r, box.bottom, sound, paint.ink)
     if (silenced) ctx.globalAlpha = alpha * OFF_ALPHA
-    drawWave(f, src, box.at, box.l, box.r, box.y + picture + 1, sound - 2, imgs.peaks, paint.wave)
+    drawWave(f, src, box.at, box.l, box.r, box.y + picture + 1, sound - 2, imgs.peaks, paint.wave, duck)
+    if (duck) drawDuck(f, duck, points!, item.start, box.at, box.l, box.r, box.y + picture + 1.5, sound - 3, paint.ink)
     ctx.globalAlpha = alpha
   }
 }
@@ -728,22 +771,29 @@ function drawSelection(f: Frame, l: number, y: number, w: number, h: number): vo
   ctx.lineWidth = 1
 }
 
-/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
-function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette): void {
-  const times = itemKeyTimes(item)
-  if (times.length === 0) return
-  const r = 4
-  const cy = bottom - r - 3
+const KEY_R = 4
+/** Where a selected item's key diamonds are (the middle of each), and the frame each stands for. */
+export function keyMarks(view: View, item: Item, bottom: number, times: readonly number[] = itemKeyTimes(item)): { t: number; x: number; y: number }[] {
+  const r = KEY_R
   // A key on the first or last frame keeps its whole diamond inside the clip: at a clip's edge (the timeline's start
   // above all) half of it would be cut off.
   const lo = Math.ceil(xOf(view, item.start)) + r + 1
   const hi = Math.floor(xOf(view, itemEnd(item))) - r - 1
+  return times.map((t) => {
+    const at = Math.round(xOf(view, t))
+    return { t, x: hi >= lo ? Math.min(hi, Math.max(lo, at)) : at, y: bottom - r - 3 }
+  })
+}
+
+/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
+function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette, times?: readonly number[]): void {
+  const marks = keyMarks(view, item, bottom, times)
+  if (marks.length === 0) return
+  const r = KEY_R
   ctx.fillStyle = pal.key
   ctx.strokeStyle = pal.keyEdge
   ctx.lineWidth = 1
-  for (const t of times) {
-    const at = Math.round(xOf(view, t))
-    const x = hi >= lo ? Math.min(hi, Math.max(lo, at)) : at
+  for (const { x, y: cy } of marks) {
     ctx.beginPath()
     ctx.moveTo(x, cy - r)
     ctx.lineTo(x + r, cy)
@@ -811,7 +861,7 @@ function drawPicture(f: Frame, at: number, l: number, r: number, y: number, h: n
 }
 
 /** The clip's sound: one filled shape around the middle of its box, a thin line where it is silent. */
-function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r: number, y: number, h: number, peaks: number[], colour: string): void {
+function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r: number, y: number, h: number, peaks: number[], colour: string, duck?: (t: number) => number): void {
   const { ctx, view, fps, hair } = f
   const x0 = Math.floor(Math.max(l, 0))
   const x1 = Math.ceil(Math.min(r, f.opts.width))
@@ -825,7 +875,8 @@ function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r
     const i0 = Math.max(0, Math.floor(Math.min(s0, s1) * PEAKS_PER_SEC))
     const m = loudest(peaks, i0, Math.max(i0 + 1, Math.ceil(Math.max(s0, s1) * PEAKS_PER_SEC)))
     // Quiet speech still shows as speech: loudness is not linear to the ear either.
-    reach.push(Math.max(hair / 2, (Math.min(1, m) ** 0.7 * h) / 2))
+    const heard = duck ? m * 10 ** (duck((x + 0.5 - at) * view.framesPerPx) / 20) : m
+    reach.push(Math.max(hair / 2, (Math.min(1, heard) ** 0.7 * h) / 2))
   }
   ctx.fillStyle = colour
   ctx.beginPath()
@@ -836,6 +887,40 @@ function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r
   ctx.lineTo(x0, mid + reach[0]!)
   ctx.closePath()
   ctx.fill()
+}
+
+/** The clip's marked beats: short strokes up from its lower edge. Where they would stand closer than BEAT_GAP, every
+ *  second, fourth… one. */
+const BEAT_GAP = 5
+function drawBeats(f: Frame, item: ClipItem, at: number, l: number, r: number, bottom: number, h: number, colour: string): void {
+  const beats = item.beats ? (f.opts.beats?.(item) ?? []) : []
+  if (beats.length < 2 || h < 8) return
+  const { ctx, view, hair, snap } = f
+  const gap = (beats.at(-1)! - beats[0]!) / (beats.length - 1) / view.framesPerPx
+  let every = 1
+  while (gap * every < BEAT_GAP) every *= 2
+  const tall = Math.min(10, Math.round(h / 3))
+  ctx.fillStyle = colour
+  for (let k = 0; k < beats.length; k += every) {
+    const x = snap(at + (beats[k]! - item.start) / view.framesPerPx)
+    if (x >= Math.max(l, 0) && x < Math.min(r, f.opts.width)) ctx.fillRect(x, bottom - tall, hair, tall)
+  }
+}
+
+/** How far a line of -30 dB or less stands from the top of the clip's sound: all of it. */
+const DUCK_FULL = 30
+/** The level of a ducked clip: a line along the top of its sound, down where it steps back. */
+function drawDuck(f: Frame, duck: (t: number) => number, points: DuckPoints, start: number, at: number, l: number, r: number, y: number, h: number, colour: string): void {
+  const { ctx, view, hair } = f
+  const [x0, x1] = [Math.max(l, 0), Math.min(r, f.opts.width)]
+  if (x1 <= x0 || h < 6) return
+  const xs = [x0, ...points.map(([p]) => at + (p - start) / view.framesPerPx).filter((x) => x > x0 && x < x1), x1]
+  ctx.beginPath()
+  xs.forEach((x, i) => ctx[i ? 'lineTo' : 'moveTo'](x, y + Math.min(1, -duck((x - at) * view.framesPerPx) / DUCK_FULL) * h))
+  ctx.strokeStyle = colour
+  ctx.lineWidth = Math.max(hair, 1.25)
+  ctx.stroke()
+  ctx.lineWidth = 1
 }
 
 /** A rounded rectangle as the current path (a plain one where the canvas has no roundRect). */

@@ -4,10 +4,15 @@
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
+import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
 import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
-import { isKeyed, valueAt } from '@ovs/project/keys'
-import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
+import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
+import { isKeyed } from '@ovs/project/keys'
+import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
+import { isReverse, keyTime, rate, shownFrame } from '@ovs/project/timemap'
+import type { Ducking } from '../sound/ducking'
 import { useStudio } from '../store'
+import { withAdjustments } from './adjust'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
 /** Which file of an asset a layer plays: the proxy when there is one, else the original (I2: served by asset id). */
@@ -27,6 +32,9 @@ type Common = Look & {
   picture: Picture | null
   /** Normalized (0..1) on-screen box, null = whole frame. */
   bounds: Bounds | null
+  /** One side of a transition (CutStage.tsx): its blend goes on the two sides together, not on the layer, and so do the
+   *  moves of an adjustment clip above (`moved`: shares of the frame). */
+  cut?: LayerCut & { blend?: Blend; moved?: { x: number; y: number; scale: number } }
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
 type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
@@ -36,7 +44,10 @@ type Graded = { graded?: boolean }
 
 /** A colour block that changes the picture: a value keyed or other than 0. An all-zero block takes no WebGL context. */
 function gradesColour(c: Color | undefined): boolean {
-  return !!c && [c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance].some((v) => v !== undefined && v !== 0)
+  if (!c) return false
+  if (WHEEL_KEYS.some((k) => c[k] !== undefined && c[k] !== 0) || CURVE_KEYS.some((k) => c[k] !== undefined)) return true
+  if (c.lut !== undefined && c.lutStrength !== 0) return true
+  return [c.exposure, c.contrast, c.saturation, c.temperature, c.vibrance].some((v) => v !== undefined && v !== 0)
 }
 /**
  * A clip with speed (spec "Clip speed", stage 2, and plan 2026-12-17-clip-speed Task 12, in Open-VFX-Studio-dev). The
@@ -58,9 +69,12 @@ export type LayerSpeed = {
   /** What the clip's media is made from besides its request (project fps, the asset's file): a new one is new media. */
   version: string
 }
+/** What the mixer does to the layer's sound (stage 4; soundGraph.ts): the track of the open sequence it is on, and its
+ *  strips as one mix (left out when they change nothing). */
+type Mixed = { track: string; mix?: Matrix }
 /** The rate a clip's media plays at: `|speed|` at the frame, 1 without speed (times the transport's rate).
  *  `playSec`: `mediaSec` before it is rounded to a shown frame (the map's key time), which playing media is kept to. */
-type Rated = { rate: number; playSec: number; speed?: LayerSpeed }
+type Rated = { rate: number; playSec: number; speed?: LayerSpeed; /** A video whose sound is a file the core made (its tone): it plays muted. */ made?: boolean; /** Past its footage in a transition: this frame stands still. */ held?: true }
 /** Where an effect host reads a page-effect clip's picture (plan 2026-12-18-effect-pages "Preview sources", in
  *  Open-VFX-Studio-dev): a project file it loads as a crossOrigin <video> (the clip's reversed proxy, its masked proxy or
  *  the asset's proxy), or bitmaps the studio posts of its own element (an image, a video with no such file yet). */
@@ -72,20 +86,27 @@ export type EffectSource = { kind: 'video'; path: string } | { kind: 'bitmap' }
  * each one's settings at that key time (`pageProps`; the host fills in the header's defaults) and its `effectSource`.
  */
 type Paged = { clipFrame: number; sourceFrame: number; pages?: PageEffect[]; pageProps?: PageProps[]; effectSource?: EffectSource }
-/** A speed clip's map as the studio has it, sent with the sound request: the core answers for exactly this clip. */
-type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number }
+/** A clip as the studio has it (its speed map, its tone), sent with the sound request: the core answers for exactly
+ *  this clip. `speed` and `tone` are JSON, null in it for a clip without one. */
+type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number; tone: string }
+type SpeedSound = { sequence: string; item: string; map: SoundMap; version: string }
 export type PlayerLayer =
-  | (Common & AssetRef & Masked & Graded & Rated & Paged & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
+  | (Common & AssetRef & Masked & Graded & Rated & Mixed & Paged & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
   | (Common & AssetRef & Masked & Graded & Paged & { type: 'image'; path: string })
-  /** `speedSound`: the clip's speed WAV (sequence and item of the clip, its map) plays instead of `path`, timed to the
-   *  clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). */
-  | (Common & AssetRef & Rated & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; map: SoundMap; version: string } })
+  /** `speedSound`: the clip's own sound, made by the core (sequence and item of the clip, its map and tone), plays
+   *  instead of `path`, timed to the clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1).
+   *  `meanwhile`: the clip has a tone whose file is not made yet; the layer asks for it, and until then the clip is
+   *  heard without it ('own': from this layer's file, 'video': from its <video>). */
+  | (Common & AssetRef & Rated & Mixed & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: SpeedSound; meanwhile?: 'own' | 'video' })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
   | (Common & { type: 'caption'; text: string; style: string })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
   | (Common & { type: 'blur'; bounds: Bounds; effect: 'blur' | 'pixelate'; /** Project pixels. */ strength: number })
+  /** An adjustment clip: `values` change everything beneath it (adjust.ts). */
+  | (Common & { type: 'adjustment' })
 
-export type LayerSource = { project: Project | null; sequences: Map<string, Sequence>; currentSequence: string | null }
+/** `ducking`: what the ducked tracks do (sound/ducking.ts), for the volume of the layers. */
+export type LayerSource = { project: Project | null; sequences: Map<string, Sequence>; currentSequence: string | null; ducking?: Ducking }
 
 /** Seconds of timeline resolved around the playhead; the window is reused while the playhead stays inside it. */
 const WINDOW_SEC = 10
@@ -235,9 +256,9 @@ export type MediaTiming = { at: number; play: number; clock: Clock; stepped: boo
  */
 export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'asset' | 'masked' | 'reversed', fps: number): MediaTiming {
   const reverse = l.speed?.reverse ? l.speed : null
-  if (file === 'reversed' && reverse) return { at: l.mediaSec, play: l.playSec, clock: { base: (reverse.out - 1) / fps, sign: -1 }, stepped: false }
+  if (file === 'reversed' && reverse) return { at: l.mediaSec, play: l.playSec, clock: { base: (reverse.out - 1) / fps, sign: -1 }, stepped: !!l.held }
   const shift = file === 'masked' && l.mask ? l.mask.fromSec : 0
-  return { at: (reverse ? reverse.sourceSec : l.mediaSec) - shift, play: l.playSec - shift, clock: { base: shift, sign: 1 }, stepped: !!reverse }
+  return { at: (reverse ? reverse.sourceSec : l.mediaSec) - shift, play: l.playSec - shift, clock: { base: shift, sign: 1 }, stepped: !!reverse || !!l.held }
 }
 
 /**
@@ -280,11 +301,32 @@ function linkedTo(seq: Sequence | undefined, itemId: string): string | undefined
   return m.get(itemId)
 }
 
-/** Whether a video's sound is heard: the resolver puts its audio layer right above it (`z`), and leaves it out when the
- *  clip's sound is off or its track, or one it is nested in, is silenced by a solo. */
-const heard = (all: Layer[], l: Layer): boolean => {
-  const next = all[l.z + 1]
-  return next?.kind === 'audio' && next.itemId === l.itemId
+/** The audio layer of a video's own sound at `frame` (an audio layer's: itself). The resolver puts it after the clip's
+ *  pictures (several with transitions, cuts.ts), and leaves it out when the clip's sound is off or its track, or one it
+ *  is nested in, is silenced by a solo. A cut's sound may end before its picture does. */
+function soundOf(all: Layer[], l: Layer, frame: number): Layer | undefined {
+  if (l.kind === 'audio') return l
+  for (let i = l.z + 1; all[i]?.itemId === l.itemId; i++) {
+    const a = all[i]!
+    if (a.kind === 'audio') return a.start <= frame && frame < a.end ? a : undefined
+  }
+  return undefined
+}
+
+/** What the mixer does to a layer's sound (`sound`: a video's audio layer, or the audio layer itself). */
+function mixed(all: Layer[], l: Layer, sound: Layer | undefined, seq: Sequence | undefined): Mixed {
+  const root = memo?.layers === all ? memo.roots[l.z] : undefined
+  const mix = sound?.mix
+  return { track: (root !== undefined && seq?.tracks[root]?.id) || '', ...(mix ? { mix: mixMatrix(mix) } : {}) }
+}
+
+/** What the clips of a sequence do at their ends, per sequence object. */
+const edgesOf = new WeakMap<Sequence, Map<string, Edges>>()
+function edges(seq: Sequence | undefined, itemId: string): Edges | undefined {
+  if (!seq) return undefined
+  let e = edgesOf.get(seq)
+  if (!e) edgesOf.set(seq, (e = sequenceEdges(seq)))
+  return e.get(itemId)
 }
 
 /** Clip id → the clip and the id of the sequence it is on, per sequence object. */
@@ -307,15 +349,16 @@ function findClip(sequences: Map<string, Sequence>, current: string, itemId: str
   return null
 }
 
-/** A speed clip's map, with `speed` as JSON, per clip object. */
-const soundMaps = new WeakMap<ClipItem, SoundMap>()
-function soundMap(c: ClipItem): SoundMap {
-  let m = soundMaps.get(c)
-  if (m === undefined) {
-    m = { speed: JSON.stringify(c.speed), from: c.speedFrom ?? 0, cut: c.speedCut ?? 0, duration: c.duration ?? c.out - c.in, in: c.in, out: c.out }
-    soundMaps.set(c, m)
-  }
-  return m
+/** A clip's map and tone as its sound is made (with what transitions play past its edges), as JSON, per clip and what it
+ *  does at its ends. */
+const soundMaps = new WeakMap<ClipItem, { edges: Edges | undefined; project: Project; map: SoundMap }>()
+function soundMap(project: Project, c: ClipItem, e: Edges | undefined): SoundMap {
+  const was = soundMaps.get(c)
+  if (was && was.edges === e && (!e || was.project === project)) return was.map
+  const r = soundReach(project, c, e)
+  const map: SoundMap = { tone: JSON.stringify(toneOf(c.sound) ?? null), speed: JSON.stringify(c.speed ?? null), from: r.map?.from ?? 0, cut: r.map?.cut ?? 0, duration: r.length, in: r.from, out: r.to }
+  soundMaps.set(c, { edges: e, project, map })
+  return map
 }
 
 /**
@@ -324,12 +367,23 @@ function soundMap(c: ClipItem): SoundMap {
  */
 export function speedRequest(l: PlayerLayer): string | null {
   if (l.type === 'audio' && l.speedSound) {
-    const { sequence, item, map: m } = l.speedSound
-    return `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}&from=${m.from}&cut=${m.cut}&duration=${m.duration}&in=${m.in}&out=${m.out}`
+    return soundRequest(l.speedSound)
   }
   if (l.type === 'video' && l.speed?.reverse) return `/api/speed/reversed?asset=${encodeURIComponent(l.speed.asset)}&in=${l.speed.in}&out=${l.speed.out}`
   return null
 }
+
+/** The sound the core makes for a clip with a tone, as the Sound tab asks for it; null without one. */
+export function clipSoundRequest(project: Project, sequence: Sequence, clip: ClipItem): { request: string; version: string } | null {
+  if (!toneOf(clip.sound)) return null
+  const version = soundVersion(project, clip.asset)
+  return { request: soundRequest({ sequence: sequence.id, item: clip.id, map: soundMap(project, clip, edges(sequence, clip.id)), version }), version }
+}
+/** What a clip's made sound is made from besides its request. */
+const soundVersion = (project: Project, asset: string): string => JSON.stringify([project.fps, project.assets[asset]?.path ?? '', project.assets[asset]?.durationFrames ?? 0])
+
+const soundRequest = ({ sequence, item, map: m }: SpeedSound): string =>
+  `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}${m.speed === 'null' ? '' : `&from=${m.from}&cut=${m.cut}`}&duration=${m.duration}&in=${m.in}&out=${m.out}&tone=${encodeURIComponent(m.tone)}`
 
 /** What the preview asks the core for a masked layer's masked preview proxy (`/api/vfx/preview?…`); '' for none. */
 export function maskRequest(l: PlayerLayer): string {
@@ -359,15 +413,16 @@ function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, pr
   return path ? { kind: 'video', path } : { kind: 'bitmap' }
 }
 
-let memo: { project: Project; sequences: Map<string, Sequence>; seq: string; lo: number; hi: number; layers: Layer[] } | null = null
+let memo: { project: Project; sequences: Map<string, Sequence>; seq: string; lo: number; hi: number; layers: Layer[]; /** The track of `seq` each layer is on (its index). */ roots: number[] } | null = null
 
 function windowLayers(project: Project, sequences: Map<string, Sequence>, seq: string, frame: number): Layer[] {
   if (memo && memo.project === project && memo.sequences === sequences && memo.seq === seq && frame >= memo.lo && frame < memo.hi) return memo.layers
   const half = Math.round((WINDOW_SEC * project.fps) / 2)
   const lo = Math.max(0, frame - half)
   const hi = frame + half
-  const layers = resolveTimeline(project, sequences, seq, { start: lo, end: hi })
-  memo = { project, sequences, seq, lo, hi, layers }
+  const roots: number[] = []
+  const layers = resolveTimeline(project, sequences, seq, { start: lo, end: hi }, '', roots)
+  memo = { project, sequences, seq, lo, hi, layers, roots }
   return layers
 }
 
@@ -456,8 +511,9 @@ function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number):
 }
 
 /** What every placed layer carries at `frame`: its values there, and its flip and blend. */
-function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values'> & Look {
+function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values' | 'cut'> & Look {
   const t = l.transform
+  const blend = t.blend && t.blend !== 'normal' ? { blend: t.blend } : {}
   return {
     itemId: l.itemId,
     z: l.z,
@@ -466,7 +522,7 @@ function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' 
     values: layerValuesAt(l, frame),
     ...(t.flipX ? { flipX: true } : {}),
     ...(t.flipY ? { flipY: true } : {}),
-    ...(t.blend && t.blend !== 'normal' ? { blend: t.blend } : {}),
+    ...(l.cut ? { cut: { ...l.cut, ...blend } } : blend),
   }
 }
 
@@ -489,21 +545,46 @@ export function sceneStandby(frame: number, src: LayerSource = useStudio.getStat
     return []
   }
   const out: (Extract<PlayerLayer, { type: 'scene' }> & { gap: number })[] = []
+  const shown = onScreen(all, frame)
   for (const l of all) {
     const s = l.source
-    if (!('scene' in s) || (l.start <= frame && frame < l.end)) continue
+    if (!('scene' in s) || (l.start <= frame && frame < l.end) || shown.has(l.itemId)) continue
     const at = frame < l.start ? l.start : l.end - 1
     const base = placed(l, at)
     out.push({
       ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H),
-      src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (at - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start),
+      src: s.scene, props: s.props, sceneFrame: sceneFrameAt(l, s.inSec, at, fps), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start),
       gap: Math.abs(at - frame),
     })
   }
   return out
     .sort((a, b) => a.gap - b.gap)
+    .filter((l, i, by) => by.findIndex((o) => o.itemId === l.itemId && o.gap <= l.gap) === i)
     .slice(0, STANDBY_SCENES)
     .map(({ gap: _gap, ...l }) => l)
+}
+
+/** The items on screen at `frame`. */
+const onScreen = (all: Layer[], frame: number): Set<string> => new Set(all.filter((l) => l.kind === 'video' && l.start <= frame && frame < l.end).map((l) => l.itemId))
+
+/** A scene's own frame at `frame`: past its beginning or its end (a transition) its first or last one. */
+function sceneFrameAt(l: Layer, inSec: number, frame: number, fps: number): number {
+  const f = Math.round(inSec * fps) + (frame - l.start)
+  return l.hold ? Math.min(l.hold.to - 1, Math.max(l.hold.from, f)) : f
+}
+
+/** Whether a clip's picture stands still at `frame`, past its footage. */
+function heldAt(l: Layer, frame: number, fps: number): boolean {
+  if (!l.hold || !('file' in l.source)) return false
+  const t = frame - l.start
+  const f = l.speed ? shownFrame(isReverse(l.speed.speed), keyTime(l.speed, t)) : Math.round(l.source.inSec * fps) + t
+  return f < l.hold.from || f >= l.hold.to
+}
+
+/** The source range a clip shows, with what transitions show past its edges. */
+function reachOf(project: Project, c: ClipItem, e: Edges | undefined): { in: number; out: number } {
+  const r = pictureReach(project, c, e)
+  return { in: r.from, out: r.to }
 }
 
 type FileSource = Extract<Layer['source'], { file: string }>
@@ -524,35 +605,56 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
   // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
   const map = l.speed
-  const found = map || l.kind !== 'audio' ? findClip(sequences, currentSequence, l.itemId) : null
+  const sound = soundOf(all, l, frame)
+  const tone = sound?.tone
+  const found = map || tone || l.kind !== 'audio' ? findClip(sequences, currentSequence, l.itemId) : null
   let sourceSec = s.inSec + (frame - l.start) / fps
   let mediaSec = sourceSec
   const rated: Rated = { rate: 1, playSec: mediaSec }
+  const version = soundVersion(project, s.assetId)
+  const seq = found ? sequences.get(found.sequence) : undefined
+  // Past its footage (a transition) the nearest frame stands still.
+  const hold = l.hold
+  const within = (f: number): number => (hold ? Math.min(hold.to - 1, Math.max(hold.from, f)) : f)
+  if (hold && !map) {
+    const asked = Math.round(sourceSec * fps)
+    if (within(asked) !== asked) {
+      sourceSec = mediaSec = rated.playSec = within(asked) / fps
+      rated.held = true
+    }
+  }
   if (map && found) {
     const t = frame - l.start
     const reverse = isReverse(map.speed)
-    const kt = keyTime(map, t)
-    const shown = shownFrame(reverse, kt)
-    const { clip } = found
+    const asked = shownFrame(reverse, keyTime(map, t))
+    const shown = within(asked)
+    if (shown !== asked) rated.held = true
+    const kt = shown !== asked ? shown : keyTime(map, t)
+    const clip = reverse ? reachOf(project, found.clip, edges(seq, l.itemId)) : found.clip
     const ramp = isKeyed(map.speed)
-    const media = project.assets[s.assetId]
     sourceSec = shown / fps
     mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
     rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
-    rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
-    const version = JSON.stringify([fps, media?.path ?? '', media?.durationFrames ?? 0])
+    rated.rate = rate(map.speed, map.cut + t)
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-  const volume = dbToVolume(base.values.volumeDb)
+  const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)
+  const strip = mixed(all, l, sound, sequences.get(currentSequence))
+  // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
+  const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId)), version } : undefined
+  const toned = !!speedSound && speedReady.has(speedKey(soundRequest(speedSound), version))
   if (l.kind === 'audio') {
-    if (map && found && rated.speed?.wav) {
-      // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
-      const intoClip = map.cut - (found.clip.speedCut ?? 0) + (frame - l.start)
-      return { ...base, ...ref, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version: rated.speed.version } }
+    if (found && speedSound && (toned || rated.speed?.wav)) {
+      // Made to the clip's length, with what transitions play past it: it plays at the timeline's pace.
+      const { cut, in: from } = speedSound.map
+      const intoClip = (map ? map.cut - cut : Math.round(s.inSec * fps) - from) + (frame - l.start)
+      return { ...base, ...ref, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound }
     }
-    if (videoItems.has(l.itemId)) return null // the <video> element carries its own audio
-    return { ...base, ...ref, ...rated, type: 'audio', picture: null, bounds: null, path, mediaSec, volume }
+    const byVideo = videoItems.has(l.itemId) // the <video> element carries its own audio
+    if (speedSound) return { ...base, ...ref, ...rated, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec, volume, speedSound, meanwhile: byVideo ? 'video' : 'own' }
+    if (byVideo) return null
+    return { ...base, ...ref, ...rated, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec, volume }
   }
   const asset = project.assets[s.assetId]
   const picture = asset?.width && asset.height ? { w: asset.width, h: asset.height } : null
@@ -562,7 +664,8 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
-  if (s.hasAudio && !heard(all, l)) extra.silent = true
+  if (tone && toned) rated.made = true
+  if (s.hasAudio && (!sound || rated.held)) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
   // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start
   // inside the clip), and the key time there (as `layerValuesAt` reads keys).
@@ -573,7 +676,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const layer: Extract<PlayerLayer, { type: 'video' | 'image' }> =
     s.assetKind === 'image'
       ? { ...base, ...extra, ...graded, ...paged, assetId: s.assetId, variant: 'original', version: '', type: 'image', picture, bounds, path: s.file }
-      : { ...base, ...ref, ...extra, ...graded, ...rated, ...paged, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio }
+      : { ...base, ...ref, ...extra, ...graded, ...rated, ...strip, ...paged, type: 'video', picture, bounds, path, mediaSec, volume, hasAudio: s.hasAudio }
   if (l.pages) layer.effectSource = effectSourceOf(layer, s.proxy)
   return layer
 }
@@ -598,15 +701,17 @@ export function effectStandby(frame: number, src: LayerSource = useStudio.getSta
     return []
   }
   const out: { l: PlayerLayer; gap: number }[] = []
+  const shown = onScreen(all, frame)
   for (const l of all) {
     const s = l.source
-    if (!('file' in s) || l.kind !== 'video' || !l.pages || (l.start <= frame && frame < l.end)) continue
+    if (!('file' in s) || l.kind !== 'video' || !l.pages || (l.start <= frame && frame < l.end) || shown.has(l.itemId)) continue
     const at = frame < l.start ? l.start : l.end - 1
     const a = assetLayer(l, s, at, src, all, new Set())
     if (a) out.push({ l: a, gap: Math.abs(at - frame) })
   }
   return out
     .sort((a, b) => a.gap - b.gap)
+    .filter((o, i, by) => by.findIndex((p) => p.l.itemId === o.l.itemId && p.gap <= o.gap) === i)
     .slice(0, MAX_EFFECT_HOSTS)
     .map((o) => o.l)
 }
@@ -640,7 +745,8 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
     return [] // dangling asset / sequence cycle: show nothing rather than crash the preview
   }
   const active = all.filter((l) => l.start <= frame && frame < l.end)
-  const videoItems = new Set(active.filter((l) => l.kind === 'video').map((l) => l.itemId))
+  // A picture that stands still past its footage does not carry its sound (which may have more): that plays by itself.
+  const videoItems = new Set(active.filter((l) => l.kind === 'video' && !heldAt(l, frame, fps)).map((l) => l.itemId))
   const out: PlayerLayer[] = []
   for (const l of active) {
     const s = l.source
@@ -651,15 +757,17 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
     }
     const base = placed(l, frame)
     if ('scene' in s) {
-      out.push({ ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H), src: s.scene, props: s.props, sceneFrame: Math.round(s.inSec * fps) + (frame - l.start), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
+      out.push({ ...base, type: 'scene', picture: { w: W, h: H }, bounds: boundsOf(base.values, W, H, W, H), src: s.scene, props: s.props, sceneFrame: sceneFrameAt(l, s.inSec, frame, fps), duration: s.durationFrames ?? Math.round(s.inSec * fps) + (l.end - l.start) })
     } else if ('region' in s) {
       const r = s.region
       out.push({ ...base, type: 'blur', picture: null, bounds: { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H }, effect: s.effect, strength: s.strength })
+    } else if ('beneath' in s) {
+      out.push({ ...base, type: 'adjustment', picture: null, bounds: null })
     } else {
       out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style })
     }
   }
-  return out
+  return withAdjustments(out, W, H)
 }
 
 /** Frame count of a sequence (end of its last item; a clip with speed ends after its `duration`), used to stop

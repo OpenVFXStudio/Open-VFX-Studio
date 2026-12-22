@@ -4,10 +4,14 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 
 use ovs_project::AssetKind;
+use ovs_project::cuts::ramp_gain;
+use ovs_project::sound::duck_db;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
+use super::matrix;
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
+use super::transition;
 use super::values::{FrameValues, values_at};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
@@ -22,6 +26,7 @@ fn without_look(v: &mut FrameValues) {
     v.temperature = 0.0;
     v.vibrance = 0.0;
     v.washes.clear();
+    v.grade = None;
 }
 
 /// Build only the video or only the audio side (the other output label is then absent from the filter).
@@ -72,11 +77,23 @@ pub struct GraphOptions {
     /// the text of every other layer as it was.
     #[serde(default)]
     pub effect_files: HashMap<String, EffectFile>,
+    /// Clips' own files whose picture is HD without a colour tag ([`matrix::untagged_hd`]): read as BT.709, straight or
+    /// through a proxy or reversed intermediate.
+    #[serde(default)]
+    pub untagged_hd: std::collections::HashSet<String>,
+    /// What the ducked tracks do (`crate::duck`): every sound layer that passes one follows its points.
+    #[serde(default)]
+    pub ducking: crate::duck::Ducking,
+    /// The LUTs of the clips' colour blocks: project path (`luts/film.cube`) to the file `lut3d` reads
+    /// ([`super::grade::lut_files`]).
+    #[serde(default)]
+    pub lut_files: HashMap<String, String>,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
 /// clip's first frame and is exactly as long as the clip. `cut` is the clip's own `speedCut`: a layer of the clip (cut
 /// by a chunk, a split or a sequence item's window) carries a larger one in its map, and starts that many frames in.
+/// A clip with a tone but no speed has one too, `cut` being its `in`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedSound {
@@ -141,6 +158,8 @@ pub enum GraphError {
     MissingSpeedSound { item: String },
     #[error("no effect span for {item}")]
     MissingEffectFile { item: String },
+    #[error("no LUT file for {item} ({lut})")]
+    MissingLut { item: String, lut: String },
 }
 
 /// Escapes for the option level (`\ ' :`) and then the filtergraph level (`\ ' [ ] , ;`).
@@ -232,7 +251,9 @@ impl Mapped {
 /// lags; see the overlay below) and the layer does not blend: then it is yuv420p and positions are drawn on even
 /// pixels.
 fn goes_direct(vi: usize, l: &Layer) -> bool {
-    vi == 0 && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal))
+    vi == 0
+        && l.cut.is_none()
+        && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal))
 }
 
 /// A layer's transform as plain numbers (the first key of a keyed one).
@@ -350,6 +371,7 @@ fn volume_filters(
     frames: i64,
     fps: f64,
     sr: f64,
+    ducking: &crate::duck::Ducking,
 ) -> Vec<String> {
     let plain = |db: f64| {
         if db == 0.0 {
@@ -358,7 +380,21 @@ fn volume_filters(
             vec![format!("volume={}dB", sec(db))]
         }
     };
-    if !l.volume_db.is_keyed() {
+    let ducks: Vec<(&[(f64, f64)], i64)> = l
+        .ducks
+        .iter()
+        .filter_map(|d| {
+            let points = ducking.get(&d.sequence)?.get(&d.track)?;
+            Some((points.as_slice(), d.shift))
+        })
+        .collect();
+    let stepped_back = |frame: f64| -> f64 {
+        ducks
+            .iter()
+            .map(|(p, shift)| duck_db(p, frame - *shift as f64))
+            .sum()
+    };
+    if !l.volume_db.is_keyed() && ducks.is_empty() && l.ramps.is_empty() {
         return plain(l.volume_db.value());
     }
     let n = js_round(sr / 100.0).max(1.0);
@@ -366,7 +402,9 @@ fn volume_filters(
     let gains: Vec<String> = (0..blocks)
         .map(|b| {
             let frame = first as f64 + b as f64 * n / sr * fps;
-            sec(10f64.powf(values_at(l, frame).volume_db / 20.0))
+            let db = values_at(l, frame).volume_db + stepped_back(frame);
+            // A fade's or a crossfade's gain on top (1 without one).
+            sec(10f64.powf(db / 20.0) * ramp_gain(&l.ramps, frame))
         })
         .collect();
     let commands: Vec<String> = (1..blocks)
@@ -378,7 +416,11 @@ fn volume_filters(
         })
         .collect();
     if commands.is_empty() {
-        return plain(values_at(l, first as f64).volume_db);
+        return if l.ramps.is_empty() {
+            plain(values_at(l, first as f64).volume_db + stepped_back(first as f64))
+        } else {
+            vec![format!("volume={}", gains[0])]
+        };
     }
     vec![
         format!("asetnsamples=n={}:p=0", js_num(n)),
@@ -450,7 +492,7 @@ pub(crate) fn source_part(
             };
             (f, in_sec + cut, *asset_kind == AssetKind::Image, false)
         }
-        LayerSource::Text { .. } | LayerSource::Blur { .. } => {
+        LayerSource::Text { .. } | LayerSource::Blur { .. } | LayerSource::Beneath { .. } => {
             unreachable!("only a file or scene layer has a picture to decode")
         }
     };
@@ -463,9 +505,16 @@ pub(crate) fn source_part(
         (LayerSource::File { .. }, Some(tm)) if !image => Some(
             (t0..t0 + end - start)
                 .map(|t| tm.shown_frame(t as f64))
+                .map(|n| l.hold.map_or(n, |h| n.clamp(h.from, h.to - 1)))
                 .collect(),
         ),
-        _ => None,
+        // Past the end of its footage (a transition) its last picture stands still, before its beginning its first.
+        _ => l.hold.filter(|_| !image).map(|h| {
+            let first = js_round(in_sec * fps) as i64;
+            (first..first + end - start)
+                .map(|n| n.clamp(h.from, h.to - 1))
+                .collect()
+        }),
     };
     let reverse = l.time_map().is_some_and(|tm| tm.reverse());
     let files = if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
@@ -537,6 +586,9 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
+    if matches!(&l.source, LayerSource::File { file, .. } if o.untagged_hd.contains(file)) {
+        chain.push(matrix::READ_AS_709.into());
+    }
     chain.push("format=rgba".into());
     let mut filters: Vec<String> = vec![];
     let Some(m) = &l.mask else {
@@ -655,6 +707,20 @@ pub fn effect_use(l: &Layer) -> String {
     format!("{}@{anchor}", l.item_id)
 }
 
+/// The [`SourcePart`] of an adjustment clip: the picture so far, taken off `[v{vi}]` (which goes on as the next one). It
+/// keeps its own frame times, those of the output. The whole chunk goes through the clip's filters and the overlay's
+/// window takes its frames: cut to them (`trim`), the picture beneath would wait in memory for the first of them.
+fn beneath_part(vi: &mut usize, parts: &mut Vec<String>, idx: usize) -> SourcePart {
+    parts.push(format!("[v{vi}]split[v{}][b{idx}]", *vi + 1));
+    *vi += 1;
+    SourcePart {
+        inputs: vec![],
+        filters: vec![],
+        label: format!("b{idx}"),
+        chain: vec!["format=rgba".into()],
+    }
+}
+
 /// The [`SourcePart`] of a layer with page effects: its cached span `f` (clip frames from `f.first`, at the project
 /// size and the output fps, the effects, mask and time map applied), read from the clip frame the layer's part starts
 /// on. No mask (the span has it): read on the grid from the span's start ([`grid_read`]), as every other file input (a
@@ -737,16 +803,27 @@ pub fn build_graph_on(
     let fps_s = js_num(fps);
     if want_v {
         parts.push(format!(
-            "color=c={ground}:s={}x{}:r={fps_s}:d={},format={picture}[v0]",
+            "color=c={ground}:s={}x{}:r={fps_s}:d={},format={picture},{}[v0]",
             js_num(w),
             js_num(h),
-            sec(len_sec)
+            sec(len_sec),
+            matrix::TAG
         ));
     }
     let mut vi = 0usize;
     let mut audio: Vec<String> = vec![];
     // Blur layers in a row, waiting to go in together (`flush_blurs`).
     let mut blurs: Vec<BlurPart> = vec![];
+    // The side of a transition that waits for the other (`transition::flush`).
+    let mut sides: Vec<transition::Side> = vec![];
+    let frame = transition::Frame {
+        w,
+        h,
+        fps,
+        first: range.start,
+        seconds: len_sec,
+        clear,
+    };
 
     for Clipped { l, start, end, cut } in clipped {
         let start_f = start as f64;
@@ -754,8 +831,15 @@ pub fn build_graph_on(
         // The window is in output frames (`n` counts the frames of the black base, which starts at 0 with the range):
         // seconds rounded to six places can land just after a frame's time (2381/30 → 79.366667) and drop it.
         let enable = format!("enable='between(n,{start},{})'", end - 1);
+        // What lies above a transition waits for it.
+        if l.kind != LayerKind::Audio
+            && !sides.is_empty()
+            && !transition::completes(&sides, l.cut.as_ref())
+        {
+            transition::flush(&mut sides, &frame, &mut parts, &mut vi);
+        }
         // A caption or clip draws on the picture: the blurs below it go in first.
-        if want_v && matches!(l.kind, LayerKind::Caption | LayerKind::Video) {
+        if want_v && l.kind != LayerKind::Audio && l.kind != LayerKind::Blur {
             flush_blurs(&mut blurs, &mut parts, &mut vi);
         }
 
@@ -831,7 +915,7 @@ pub fn build_graph_on(
             continue;
         }
 
-        if l.kind == LayerKind::Video {
+        if matches!(l.kind, LayerKind::Video | LayerKind::Adjustment) {
             if !want_v {
                 continue;
             }
@@ -842,7 +926,17 @@ pub fn build_graph_on(
                 continue;
             }
             let scene = matches!(l.source, LayerSource::Scene { .. });
-            let idx = inputs.len();
+            // An adjustment clip draws the picture so far over itself, changed; one that changes nothing draws nothing.
+            let adjusts = l.kind == LayerKind::Adjustment;
+            if adjusts && chain::is_legacy(l) {
+                continue;
+            }
+            // It reads no file, so it takes its names from a number no input has.
+            let idx = if adjusts {
+                1_000_000 + vi
+            } else {
+                inputs.len()
+            };
             // A clip with page effects: its cached span (Open-VFX-Studio-dev plans/2026-12-18-effect-pages, Task 10).
             let effect = if l.pages.is_empty() {
                 None
@@ -860,12 +954,22 @@ pub fn build_graph_on(
                 label: src_label,
                 mut chain,
             } = match effect {
+                _ if adjusts => beneath_part(&mut vi, &mut parts, idx),
                 Some(f) => effect_part(o, idx, start, end, f),
                 None => source_part(l, o, idx, start, end)?,
             };
             inputs.extend(source_inputs);
             // The legacy path's numbers (a layer with keys takes the full chain below).
             let t = PlainTransform::of(&l.transform);
+            let lut = match l.color.as_ref().and_then(|c| c.lut.as_ref()) {
+                Some(lut) if !scene => {
+                    Some(o.lut_files.get(lut).ok_or_else(|| GraphError::MissingLut {
+                        item: l.item_id.clone(),
+                        lut: lut.clone(),
+                    })?)
+                }
+                _ => None,
+            };
             // The full chain's values on each frame the layer shows in this chunk, what it needs over them, and the
             // per-frame commands for the values that change (none: the static chain).
             let full = (!chain::is_legacy(l)).then(|| {
@@ -887,7 +991,14 @@ pub fn build_graph_on(
                         (n, v)
                     })
                     .collect();
-                let u = ChunkUse::of(per_frame.iter().map(|(_, v)| v));
+                let lut = lut.map(String::as_str);
+                let mut u = ChunkUse::of(per_frame.iter().map(|(_, v)| v), lut);
+                if let Some(c) = &l.cut {
+                    // A zoom's largest size over all of it, so the chunks it lies in draw it alike.
+                    let whole: Vec<FrameValues> =
+                        (c.start..c.end).map(|n| values_at(l, n as f64)).collect();
+                    u.ss = ChunkUse::of(&whole, lut).ss;
+                }
                 let fit = chain::fit_box((w, h), u.ss);
                 let direct = goes_direct(vi, l);
                 let anim = chain::animate(
@@ -900,6 +1011,7 @@ pub fn build_graph_on(
                     kx,
                     u.ss,
                     u.color,
+                    &u.grade,
                     direct,
                 );
                 (per_frame, u, anim)
@@ -923,7 +1035,10 @@ pub fn build_graph_on(
                     .map(|t| format!("sendcmd=c={}", escape_filter_text(&t)))
             };
             let (sendcmd, overlay_cmd) = (
-                cmd(&|t: &str| t != overlay_name),
+                cmd(&|t: &str| {
+                    t != overlay_name
+                        && !full.as_ref().is_some_and(|(_, u, _)| u.grade.sends(t, idx))
+                }),
                 cmd(&|t: &str| t == overlay_name),
             );
             // `,sendcmd=…` for the overlay's generated input, or nothing.
@@ -937,20 +1052,31 @@ pub fn build_graph_on(
             }
             if let Some((per_frame, u, anim)) = &full {
                 // The full chain, with the values of the layer's first frame in this chunk.
-                let (more, p) = chain::layer_filters(
-                    l,
-                    &per_frame[0].1,
-                    u,
-                    idx,
-                    (w, h),
-                    kx,
-                    scene,
-                    &anim.moving,
-                );
+                let (more, p) =
+                    chain::layer_filters(l, &per_frame[0].1, u, idx, (w, h), kx, scene, anim);
                 chain.extend(more);
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
                 let moves = anim.moving.contains(&format!("overlay@v{idx}"));
                 let direct = goes_direct(vi, l);
+                // An adjusted picture that is moved or resized leaves the ground bare where it no longer reaches, as a
+                // full-frame clip does; what it was drawn from must not show there. On a transparent ground it takes the
+                // place of what it was drawn from even where it stays: laid over it, soft edges would grow denser.
+                let moved = |v: &FrameValues| (v.x, v.y, v.scale) != (0.0, 0.0, 1.0);
+                let whole = |v: &FrameValues| {
+                    let crop = [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom];
+                    v.opacity >= 1.0 && crop == [0.0; 4]
+                };
+                if adjusts
+                    && (per_frame.iter().any(|(_, v)| moved(v))
+                        || clear && per_frame.iter().all(|(_, v)| whole(v)))
+                {
+                    let bare = if clear { "black@0:replace=1" } else { "black" };
+                    parts.push(format!(
+                        "[v{vi}]drawbox=x=0:y=0:w=iw:h=ih:t=fill:color={bare}:{enable}[v{}]",
+                        vi + 1
+                    ));
+                    vi += 1;
+                }
                 // A moving overlay takes positions as it draws them (as the commands send them).
                 let (px, py, eval) = if moves {
                     (
@@ -961,6 +1087,25 @@ pub fn build_graph_on(
                 } else {
                     (sec(p.x), sec(p.y), "")
                 };
+                // One side of a transition: alone on a picture of its own, for the frames it shows.
+                if let Some(cut) = &l.cut {
+                    let canvas = transition::canvas(&frame, start, end);
+                    parts.push(format!("{canvas}{on_main}[c{idx}]"));
+                    parts.push(format!(
+                        "[c{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:format=rgb:eof_action=pass[p{idx}]"
+                    ));
+                    sides.push(transition::Side {
+                        idx,
+                        cut,
+                        start,
+                        end,
+                        blend: l.transform.blend,
+                    });
+                    if sides.len() == 2 {
+                        transition::flush(&mut sides, &frame, &mut parts, &mut vi);
+                    }
+                    continue;
+                }
                 let canvas_size =
                     format!("s={}x{}:r={fps_s}:d={}", js_num(w), js_num(h), sec(len_sec));
                 let blend = match l.transform.blend {
@@ -1006,21 +1151,15 @@ pub fn build_graph_on(
                     // then blended with the picture so far in full-range RGB.
                     Some((canvas, mode)) => {
                         parts.push(format!("color=c={canvas}:{canvas_size}{on_main}[k{idx}]"));
-                        let (rgb, mode) = if clear {
-                            (
-                                "gbrap",
-                                format!("c0_mode={mode}:c1_mode={mode}:c2_mode={mode}"),
-                            )
-                        } else {
-                            ("gbrp", format!("all_mode={mode}"))
-                        };
+                        let (rgb, mode) = transition::blend_mode(mode, clear);
                         // Overlaid in planar RGB, so the layer's edges are not chroma-subsampled before the blend.
                         parts.push(format!(
                             "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format={rgb}[kb{idx}]"
                         ));
                         parts.push(format!("[v{vi}]format={rgb}[vb{idx}]"));
                         parts.push(format!(
-                            "[vb{idx}][kb{idx}]blend={mode}:{enable},format={picture}[v{}]",
+                            "[vb{idx}][kb{idx}]blend={mode}:{enable},{}[v{}]",
+                            matrix::to_yuv(clear),
                             vi + 1
                         ));
                     }
@@ -1075,9 +1214,18 @@ pub fn build_graph_on(
         // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed) reads its part of
         // its clip's speed sound, made once through the whole map before the render's chunks (pitch kept, the same file
         // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
-        // every run afresh, and real sound clicked at every chunk boundary.
-        let (read_file, read_at) = match &l.speed {
-            Some(m) => {
+        // every run afresh, and real sound clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
+        // the same way: its file has the tone, and the time map if there is one.
+        let (read_file, read_at) = match (&l.speed, &l.tone) {
+            (None, Some(_)) => {
+                let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
+                    GraphError::MissingSpeedSound {
+                        item: l.item_id.clone(),
+                    }
+                })?;
+                (s.file.clone(), in_sec - s.cut as f64 / fps + cut)
+            }
+            (Some(m), _) => {
                 let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
                     GraphError::MissingSpeedSound {
                         item: l.item_id.clone(),
@@ -1087,7 +1235,7 @@ pub fn build_graph_on(
                 let into = m.cut.saturating_sub(s.cut) as f64 / fps;
                 (s.file.clone(), into + cut)
             }
-            None => (file.clone(), in_sec + cut),
+            (None, None) => (file.clone(), in_sec + cut),
         };
         inputs.push(
             ["-ss", &sec(read_at), "-t", &dur, "-i", &read_file]
@@ -1106,7 +1254,9 @@ pub fn build_graph_on(
             end - start,
             fps,
             sr_n,
+            &o.ducking,
         ));
+        chain.extend(super::sound::strip_filters(&l.mix));
         // To the sample, not the millisecond: a clip is read on in the next chunk exactly where this one ends (a delay
         // rounded to whole ms put it up to half a ms off here, so its sound jumped at the boundary, a click in a tone).
         let n = js_round(start_f / fps * sr_n);
@@ -1118,8 +1268,13 @@ pub fn build_graph_on(
     }
 
     if want_v {
+        transition::flush(&mut sides, &frame, &mut parts, &mut vi);
         flush_blurs(&mut blurs, &mut parts, &mut vi);
-        parts.push(format!("[v{vi}]format={picture}[vout]"));
+        parts.push(format!(
+            "[v{vi}]{},{}[vout]",
+            matrix::to_yuv(clear),
+            matrix::TAG
+        ));
     }
 
     let done = |inputs, parts: Vec<String>| Graph {

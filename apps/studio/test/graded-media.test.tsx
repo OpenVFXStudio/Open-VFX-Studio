@@ -97,7 +97,8 @@ describe('GradedMedia', () => {
     withClipA((c) => (c.effects = [flash(true)]))
     const { container, unmount } = render(<Preview />)
     await waitFor(() => expect(container.querySelector('canvas[data-testid="graded-clipA"]')).toBeTruthy())
-    expect(uniforms(calls).uWashes).toBe(1)
+    // The canvas is on the page a moment before the effect that draws on it runs.
+    await waitFor(() => expect(uniforms(calls).uWashes).toBe(1))
     unmount()
     withClipA((c) => (c.effects = [flash(false)]))
     const again = render(<Preview />)
@@ -151,8 +152,8 @@ describe('GradedMedia', () => {
     expect(calls.filter(([k]) => k === 'drawArrays').length).toBeGreaterThan(draws)
     // A change of values draws again from the picture it has: no second upload of the same frame.
     expect(calls.filter(([k]) => k === 'texImage2D')).toHaveLength(1)
-    // The uniforms are looked up once, when the shader is built.
-    expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(9)
+    // The uniforms (the table's and the LUT's among them) are looked up once, when the shader is built.
+    expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(14)
   })
 
   it('a fifth flash shows while the first four rest', () => {

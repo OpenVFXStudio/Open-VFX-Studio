@@ -13,6 +13,7 @@ import { useStudio } from '../store'
 import { contentEnd } from '../timeline/hitTest'
 import { playSpan } from '../timeline/marks'
 import { trackCalled } from '../timeline/rows'
+import { openLibrary } from '../workspace/state'
 import { barsIn, FORMATS, hasPicture, hasQuality, PLACE_SHAPE, PLACE_SIZE, PLACES, roughBytes, sizeOf, takesAlpha, withExt, type Format, type Place, type Quality } from './exportFormats'
 import { ExportQueue } from './ExportQueue'
 import '../styles/media.css'
@@ -76,6 +77,9 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   const part = range && range.in < end && (span.from > 0 || span.to < end) ? span : null
   const [onlyPart, setOnlyPart] = useState(false)
   const chosen = onlyPart ? part : null
+  // The range that was chosen is gone (the video now ends before it, or it was taken off): never the whole video instead
+  // without a word. A range that has come to hold the whole video is the whole video.
+  const gone = onlyPart && !part && !(range && range.in < end)
   const [size, setSize] = useState<Size>(() => remembered().size)
   const [quality, setQuality] = useState<Quality>(() => remembered().quality)
   // The suggested name says when the file is a part; one the user gave stays as it is.
@@ -116,7 +120,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   }
   /** Starts it (it waits its turn while others are made); `stay`: the dialog stays, for the next one. */
   const start = async (stay: boolean) => {
-    if (!path.trim() || busy) return
+    if (!path.trim() || busy || gone) return
     setBusy(true)
     localStorage.setItem(RENDER_OPTIONS_KEY, JSON.stringify({ size, quality }))
     try {
@@ -129,7 +133,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
         ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}),
       })
       if (stay) return
-      useStudio.getState().setTab('jobs')
+      openLibrary('jobs')
       onClose()
     } catch (err) {
       useStudio.getState().showToast(plainError(err, words()))
@@ -163,17 +167,22 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
         >
           <div className="dialog-body scroll-area np-fields">
             {/* Short fixed sets: radio pills, every option visible, one click (DESIGN.md §5). */}
-            {part && (
+            {(part || gone) && (
               <>
                 <span id="render-range" className="np-label">{r.range}</span>
                 <div role="radiogroup" aria-labelledby="render-range" className="gen-pills np-pills">
                   {[false, true].map((only) => (
                     <label key={String(only)} className={onlyPart === only ? 'gen-pill on' : 'gen-pill'}>
                       <input type="radio" name="render-range" checked={onlyPart === only} onChange={() => setOnlyPart(only)} />
-                      {only ? `${r.selected} · ${clock(part.from)}–${clock(part.to)}` : r.whole}
+                      {only ? (part ? `${r.selected} · ${clock(part.from)}–${clock(part.to)}` : r.selected) : r.whole}
                     </label>
                   ))}
                 </div>
+                {gone && (
+                  <p className="render-gone" role="alert">
+                    {r.rangeGone}
+                  </p>
+                )}
               </>
             )}
             <span id="render-format" className="np-label">{r.format}</span>
@@ -258,10 +267,10 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={onClose}>
               {r.cancel}
             </button>
-            <button type="button" disabled={!path.trim() || busy} onClick={() => void start(true)}>
+            <button type="button" disabled={!path.trim() || busy || gone} onClick={() => void start(true)}>
               {r.addToQueue}
             </button>
-            <button type="submit" className="primary" disabled={!path.trim() || busy}>
+            <button type="submit" className="primary" disabled={!path.trim() || busy || gone}>
               {r.render}
             </button>
           </div>

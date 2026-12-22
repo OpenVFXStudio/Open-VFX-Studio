@@ -12,6 +12,7 @@ import {
   itemEnd,
   newId,
   type Asset,
+  type AdjustmentItem,
   type BlurItem,
   type BlurRegion,
   type ClipItem,
@@ -28,9 +29,12 @@ import {
   type Transform,
   type Color,
   type ClipEffect,
+  type Transition,
 } from './schema.js'
+import { cutSettingsIssue } from './cuts.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
+import { exportLoudness, FADER_DB, LOUDNESS, withSound, type ClipSound, type Duck } from './sound.js'
 import { BinEditSchema, editBins, type BinEdit } from './bins.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
@@ -43,7 +47,7 @@ export type ItemPatch = Partial<{
   /** Merged into the current transform. */
   transform: Partial<Transform>
   /** Merged into a clip's colour block; null removes the block. */
-  color: Partial<Color> | null
+  color: { [K in keyof Color]?: Color[K] | null } | null
   /** Replaces a clip's effects list (presets and pages). */
   effects: ClipEffect[]
   /** Replaces the scene's props. */
@@ -57,10 +61,19 @@ export type ItemPatch = Partial<{
   in: number
   out: number
   audio: boolean
+  /** Merged into a clip's sound settings: a 0 or null takes one off, null for the block all of them. */
+  sound: { [K in keyof ClipSound]: number | null } | null
+  /** Marks the beats of a clip's music; false or null takes the marks off. */
+  beats: boolean | null
   /** null removes the link. */
   linkedTo: string | null
   /** The id a clip shares with those that belong to it; null removes it. */
   link: string | null
+  /** The transition on the cut at a clip's or scene's end, replaced as a whole; null removes it. */
+  transition: Transition | null
+  /** A clip's or scene's fades, in frames; null removes one. */
+  fadeIn: number | null
+  fadeOut: number | null
   /** A blur item's rectangle (project pixels), kind and strength. */
   region: BlurRegion
   kind: BlurItem['kind']
@@ -83,6 +96,11 @@ export type TrackPatch = Partial<{
   height: number | null
   color: string | null
   group: string | null
+  /** Its strip in the mixer: decibels, and -1 (left) to 1 (right); 0 is stored as absent. */
+  volumeDb: number | null
+  pan: number | null
+  /** It steps back while other tracks speak: the whole of it, or null for not. */
+  duck: Duck | null
 }>
 
 /** `setMarker` patch: at least one field; a null colour removes it. */
@@ -103,6 +121,10 @@ export type Op =
   | { op: 'addItem'; sequence: string; track: string; item: NewItem }
   /** Sets a track's fields: off (hidden / muted), name, locked, solo, ripple, height, colour, group. */
   | { op: 'setTrack'; sequence: string; track: string; patch: TrackPatch }
+  /** Sets the sequence's master fader, in decibels; 0 and null are stored as absent. */
+  | { op: 'setMaster'; sequence: string; volumeDb: number | null }
+  /** The loudness of the export in LUFS; null leaves the mix as loud as it is. */
+  | { op: 'setLoudness'; lufs: number | null }
   /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
   | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
   /** Removes a track and the items on it. */
@@ -435,8 +457,15 @@ function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch
       case 'height':
       case 'color':
       case 'group':
+      case 'duck':
         back[k] = t[k] ?? null
         if (v === null) delete next[k]
+        else next[k] = v
+        break
+      case 'volumeDb':
+      case 'pan':
+        back[k] = t[k] ?? null
+        if (v === null || v === 0) delete next[k]
         else next[k] = v
         break
       default:
@@ -503,6 +532,7 @@ const TRACK_KINDS: Record<Item['type'], readonly Track['kind'][]> = {
   sequence: ['video'],
   caption: ['caption'],
   blur: ['video'],
+  adjustment: ['video'],
 }
 
 function checkKind(item: Item, track: Track) {
@@ -513,6 +543,8 @@ function checkKind(item: Item, track: Track) {
 const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration'] as const
 
 const LOOK_FIELDS = ['transform', 'color', 'effects'] as const
+/** What a clip or scene carries about its edges (cuts.ts). */
+const EDGE_FIELDS = ['transition', 'fadeIn', 'fadeOut'] as const
 
 /** Clip fields a Subject-on-top copy takes from its original: the look as it is, and the speed group by the
  *  linked-copy rule (`speedMirrored`). */
@@ -537,11 +569,38 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
   return cut === 0 ? rest : { ...rest, speedCut: cut }
 }
 
+/** An adjustment clip whose first frame is at key time `inFrames` (absent at 0): its keys keep their place. */
+function withKeyIn(item: AdjustmentItem, inFrames: number): AdjustmentItem {
+  const { in: _old, ...rest } = item
+  return inFrames === 0 ? rest : { ...rest, in: inFrames }
+}
+
 /** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. The right
- *  piece of a clip with `link` gets the link `<link>@<at>`: both halves of a pair split at one frame make two pairs. */
-function splitPieces(item: Item, at: number, rightId: string): [Item, Item] {
-  const [left, right] = cutPieces(item, at, rightId)
-  return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: `${right.link}@${at}` } : right]
+ *  piece of a clip with `link` gets a link of its own (`rightLink`): both halves of a pair split at one frame make two pairs. */
+function splitPieces(seq: Sequence, item: Item, at: number, rightId: string): [Item, Item] {
+  const pieces = cutPieces(item, at, rightId)
+  const left = withoutEdge(pieces[0], ['fadeOut', 'transition'])
+  const right = withoutEdge(pieces[1], ['fadeIn'])
+  return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: rightLink(seq, right.link, at) } : right]
+}
+
+/** `<link>@<at>`, or with `#2`, `#3`, ... after it: the first that no clip has that starts elsewhere. One that does start at
+ *  `at` is the partner's right piece, cut just before; one elsewhere is of an earlier cut at the same frame, moved since. */
+function rightLink(seq: Sequence, link: string, at: number): string {
+  const taken = new Set<string>()
+  for (const t of seq.tracks) for (const i of t.items) if (i.type === 'clip' && i.link !== undefined && i.start !== at) taken.add(i.link)
+  const first = `${link}@${at}`
+  let out = first
+  for (let n = 2; taken.has(out); n++) out = `${first}#${n}`
+  return out
+}
+
+/** A split leaves each fade, and the transition, with the piece whose edge it is on. */
+function withoutEdge(item: Item, fields: ReadonlyArray<(typeof EDGE_FIELDS)[number]>): Item {
+  if ((item.type !== 'clip' && item.type !== 'scene') || fields.every((k) => item[k] === undefined)) return item
+  const next = { ...item }
+  for (const k of fields) delete next[k]
+  return next
 }
 
 function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
@@ -554,6 +613,7 @@ function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
     return [{ ...item, out: cut }, { ...item, id: rightId, start: at, in: cut }]
   }
   if (item.type === 'scene') return [{ ...item, duration: at - item.start }, withSceneIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
+  if (item.type === 'adjustment') return [{ ...item, duration: at - item.start }, withKeyIn({ ...item, id: rightId, start: at, duration: end - at }, (item.in ?? 0) + (at - item.start))]
   return [{ ...item, duration: at - item.start }, { ...item, id: rightId, start: at, duration: end - at }]
 }
 
@@ -718,6 +778,24 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       sm.tracks[sm.tracks.indexOf(t)] = next
       return [{ op: 'setTrack', sequence: s.id, track: t.id, patch: back }]
     }
+    case 'setMaster': {
+      const s = d.seq(op.sequence)
+      const v: unknown = op.volumeDb
+      need(v === null || (v !== undefined && SequenceSchema.shape.masterDb.safeParse(v).success), `volumeDb must be a number of decibels from ${FADER_DB.min} to ${FADER_DB.max}, or null`)
+      const old = s.masterDb ?? null
+      const sm = d.seqMut(s.id)
+      if (v === null || v === 0) delete sm.masterDb
+      else sm.masterDb = v as number
+      return [{ op: 'setMaster', sequence: s.id, volumeDb: old }]
+    }
+    case 'setLoudness': {
+      const v: unknown = op.lufs
+      need(v === null || (typeof v === 'number' && v >= LOUDNESS.min && v <= LOUDNESS.max), `lufs must be a number from ${LOUDNESS.min} to ${LOUDNESS.max}, or null`)
+      const old = exportLoudness(d.project.settings)
+      const { asMixed: _, ...rest } = d.project.settings
+      d.projectMut().settings = v === null ? { ...rest, loudnessLufs: LOUDNESS.first, asMixed: true } : { ...rest, loudnessLufs: v as number }
+      return [{ op: 'setLoudness', lufs: old }]
+    }
     case 'addItem': {
       const s = d.seq(op.sequence)
       const t = d.track(s.id, op.track)
@@ -804,6 +882,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         if (item.type === 'clip' && sped) next = withSpeedCut({ ...item, start: op.to, duration: end - op.to }, (item.speedCut ?? 0) + (op.to - item.start))
         else if (item.type === 'clip' || item.type === 'sequence') next = { ...item, start: op.to, in: item.in + (op.to - item.start) }
         else if (item.type === 'scene') next = withSceneIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
+        else if (item.type === 'adjustment') next = withKeyIn({ ...item, start: op.to, duration: end - op.to }, (item.in ?? 0) + (op.to - item.start))
         else next = { ...item, start: op.to, duration: end - op.to }
       } else {
         need(op.to > item.start, `trim would leave ${item.id} empty`, item.id)
@@ -838,7 +917,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         const id = `${rightId}-${c.id}`
         if (c.start < op.at && d.itemIdTaken(id)) fail('Invalid', `item id ${id} already exists, so linked copy ${c.id} cannot be split with ${item.id}`, id)
       }
-      const [left, right] = splitPieces(item, op.at, rightId)
+      const [left, right] = splitPieces(d.seq(op.sequence), item, op.at, rightId)
       replace(op.sequence, track, item, left)
       const r = validItem(inStep({ ...right, version: 1 }), rightId)
       note(op.sequence, rightId, null)
@@ -851,7 +930,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           continue
         }
         const id = `${rightId}-${c.id}`
-        const [cl, cr] = splitPieces(c, op.at, id)
+        const [cl, cr] = splitPieces(d.seq(op.sequence), c, op.at, id)
         replace(op.sequence, found.track, c, cl)
         const ri = validItem(inStep({ ...cr, linkedTo: rightId, version: 1 }), id)
         note(op.sequence, id, null)
@@ -871,11 +950,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...SPEED_GROUP],
-        scene: ['transform', 'props', 'in'],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
+        scene: ['transform', 'props', 'in', ...EDGE_FIELDS],
         caption: ['text', 'style'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
+        adjustment: ['color', 'effects'],
       }
       // A new source comes with its range (the old in/out mean nothing in another file).
       const sourceKeys = ['asset', 'in', 'out'].filter((k) => k in op.patch).length
@@ -887,16 +967,32 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           need(isObj(v), 'transform patch must be an object', item.id)
           next.transform = { ...(item as { transform: Transform }).transform, ...v }
         } else if (k === 'color') {
-          // An object merged shallowly into the current colour block; null removes the block.
+          // An object merged shallowly into the current colour block: a null in it takes that field away (and the block
+          // with its last one); null removes the block.
           if (v === null) delete next.color
           else {
             need(isObj(v), 'color patch must be an object or null', item.id)
-            next.color = { ...(item as ClipItem).color, ...v }
+            const merged = Object.entries({ ...(item as ClipItem | AdjustmentItem).color, ...v })
+            const kept = merged.filter(([, x]) => x !== null)
+            if (kept.length === 0 && merged.length > 0) delete next.color
+            else next.color = Object.fromEntries(kept)
           }
-        } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        } else if (k === 'sound') {
+          need(v === null || isObj(v), 'sound patch must be an object or null', item.id)
+          const sound = v === null ? undefined : withSound((item as ClipItem).sound, v as Record<string, unknown>)
+          if (sound === undefined) delete next.sound
+          else next.sound = sound
+        } else if (k === 'beats' && (v === null || v === false)) delete next.beats
+        else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
+      }
+      if (isObj(op.patch.transition)) {
+        const t = op.patch.transition as Transition
+        need(t.to !== item.id, 'a transition leads to another item', item.id)
+        const issue = isObj(t.settings) ? cutSettingsIssue(t.kind, t.settings) : null
+        need(issue === null, `transition: ${issue}`, item.id)
       }
       if (item.type === 'clip') {
         const p = op.patch as Record<string, unknown>

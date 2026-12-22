@@ -22,7 +22,13 @@ export function isReverse(speed: Keyed): boolean {
   return first !== undefined && first.v < 0
 }
 
-const rate = (speed: Keyed, i: number): number => Math.abs(valueAt(speed, i))
+/** The speed's size at speed frame `i`. Between keys within range only a `bezier` curve can leave it (or cross 0): it is
+ *  held to the range there. A plain number, or keys out of range (which the schema refuses), are taken as they are. */
+export function rate(speed: Keyed, i: number): number {
+  const v = valueAt(speed, i)
+  if (!isKeyed(speed) || !speed.keys.some((k) => k.ease === 'bezier')) return Math.abs(v)
+  return Math.min(SPEED_MAX, Math.max(SPEED_MIN, isReverse(speed) ? -v : v))
+}
 
 /** The longest ramp (first key to last) the table is built for: four hours at 240 fps. */
 export const MAX_RAMP_SPAN = 4 * 3600 * 240

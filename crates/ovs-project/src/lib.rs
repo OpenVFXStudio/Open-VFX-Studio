@@ -2,8 +2,11 @@
 //! lock-aware edit ops (`packages/project/src/ops.ts`), history and undo (`history.ts`), the project folder store
 //! (`store.ts`) and OTIO export (`otio.ts`).
 pub mod bins;
+pub mod cut_range;
+pub mod cuts;
 pub mod effect_page;
 pub mod error;
+pub mod grade;
 pub mod history;
 pub mod ids;
 pub mod keys;
@@ -12,17 +15,21 @@ pub mod otio;
 pub mod plan;
 pub mod presets;
 pub mod schema;
+pub mod sound;
 pub mod store;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
+pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,
 };
 pub use ids::{ID_PATTERN, new_id, validate_id};
-pub use keys::{Ease, Key, Keyed, clip_key_frame, item_key_frame, item_uses_keys, keys_at};
+pub use keys::{
+    Ease, Handle, Key, Keyed, NAMED_CURVES, clip_key_frame, item_key_frame, item_uses_keys, keys_at,
+};
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, RestoreEntry,
@@ -31,12 +38,12 @@ pub use ops::{
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
-    Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels, ClipEffect,
-    ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin,
-    Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings, Project,
-    Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
+    AdjustmentItem, Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels,
+    ClipEffect, ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM,
+    Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
+    Project, Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };
-pub use store::{LoadedProject, Store, StoreError};
+pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
 pub use timemap::{SpeedMap, TimeMap};

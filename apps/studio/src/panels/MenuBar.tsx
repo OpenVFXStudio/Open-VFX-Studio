@@ -1,10 +1,10 @@
-// The title bar's File, Edit, Clip and Help dropdowns, and the list of shortcuts. What the entries of Edit and Clip do,
+// The title bar's File, Edit, Clip, View and Help dropdowns, and the list of shortcuts. What the entries of Edit and Clip do,
 // their keys and when they can run come from the table of commands (timeline/commands.ts), and so do all keys.
 import { useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { api } from '../api'
 import { closeProject, perform, startAction } from '../actions'
 import { canReveal, reveal } from '../desktop'
-import { command, shortcutList, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
+import { command, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
 import { useStudio, type StudioState } from '../store'
 import { checkForUpdates } from '../updates'
 import { t, useT, type Messages } from '../i18n'
@@ -15,7 +15,11 @@ import { openSettings, SettingsDialog, SHOW_SETTINGS, type Section } from './Set
 import { ModelStore, SHOW_MODEL_STORE, type StoreStart } from './ModelStore'
 import { RecordDialog } from './RecordDialog'
 import { canRecord, isBusy, openRecord, SHOW_RECORD } from '../recording'
-import { Leave, useFocusBack } from '../ui/Leave'
+import { TIMELINE_PANELS } from '../workspace/panels'
+import { ShortcutsDialog } from '../workspace/ShortcutsDialog'
+import { shownIn } from '../workspace/registry'
+import { toggleTimelinePanel, useWorkspace } from '../workspace/state'
+import { Leave } from '../ui/Leave'
 
 type Recent = { dir: string; name: string; exists: boolean }
 /** `on`: a switch, ticked while it is on. */
@@ -26,6 +30,9 @@ type Menu = { name: string; entries: Entry[] }
 /** Edit and Clip, as the table of commands has them. */
 const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'marker', 'rangeIn', 'rangeOut', 'clearRange', 'loop', 'separator', 'snapping', 'linking', 'closeGaps']
 const CLIP: readonly (CommandId | 'separator')[] = ['split', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+/** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
+const PANELS: readonly CommandId[] = ['library', 'inspector']
+const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
 
 function entriesOf(ids: readonly (CommandId | 'separator')[], s: StudioState, m: Messages): Entry[] {
   return ids.map((id): Entry => {
@@ -52,6 +59,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },
         'separator',
         { label: m.menu.importMedia, shortcut: shortcutOf('importMedia'), enabled: open, run: () => void startAction('import') },
+        { label: m.menu.export, shortcut: shortcutOf('render'), enabled: open, run: () => void startAction('render') },
         { label: m.menu.saveAsStyle, enabled: open, run: openSaveStyle },
         // Styles live in Settings › Styles; this is the way there from the menu (a place of its own, not only New project).
         { label: m.menu.styles, enabled: true, run: () => openSettings('styles') },
@@ -67,6 +75,15 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
     { name: m.menu.edit, entries: entriesOf(EDIT, st, m) },
     { name: m.menu.clip, entries: entriesOf(CLIP, st, m) },
     {
+      name: m.menu.view,
+      entries: [
+        ...entriesOf(PANELS, st, m),
+        ...shownIn(TIMELINE_PANELS, st).filter((p) => p.place === 'under').map((p): Entry => ({ label: p.name(m), enabled: open, on: useWorkspace.getState().under === p.id, run: () => toggleTimelinePanel(p.id) })),
+        'separator',
+        ...entriesOf(VIEW, st, m),
+      ],
+    },
+    {
       name: m.menu.help,
       entries: [
         { label: m.menu.keyboardShortcuts, shortcut: shortcutOf('shortcuts'), enabled: true, run: () => window.dispatchEvent(new Event(SHOW_SHORTCUTS)) },
@@ -77,41 +94,9 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
   ]
 }
 
-function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  const m = useT()
-  const ref = useRef<HTMLDivElement>(null)
-  useFocusBack(ref)
-  return (
-    <div className="dialog-backdrop" onClick={onClose}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={m.shortcuts.title} tabIndex={-1} className="dialog shortcuts" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-        <h2>{m.shortcuts.title}</h2>
-        {/* Taller than a small window: the rows scroll, Close stays (DESIGN.md §4). */}
-        <div className="dialog-body scroll-area">
-          {shortcutList(m).map(({ group, rows }) => (
-            <section key={group} aria-label={m.shortcuts.groups[group]}>
-              <h3>{m.shortcuts.groups[group]}</h3>
-              <dl>
-                {rows.map((r) => (
-                  <div key={r.id}>
-                    <dt>{r.title}</dt>
-                    <dd>
-                      <kbd>{r.keys}</kbd>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-        <div className="confirm-actions">
-          <button type="button" onClick={onClose}>
-            {m.shortcuts.close}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
+
+/** The first entry has the keys when a menu opens. (One function for every render: a new one would take them back there.) */
+const focusFirst = (menu: HTMLElement | null) => menu?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true })
 
 export function MenuBar() {
   // The menus read the state as it is; these are what makes them look again.
@@ -168,6 +153,14 @@ export function MenuBar() {
     }
   }, [openName, m])
 
+  // The focus goes in once, as a menu opens: the bar draws again with every change of the project, and the arrows may have
+  // moved it since.
+  useEffect(() => {
+    if (!openName) return
+    const menu = root.current?.querySelector('.menu-title.open')?.parentElement?.querySelector('[role=menu]')
+    menu?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true })
+  }, [openName])
+
   // A click anywhere else closes the open menu.
   useEffect(() => {
     if (!openName) return
@@ -210,7 +203,7 @@ export function MenuBar() {
           </button>
           <Leave>
             {openName === m.name && (
-              <div role="menu" aria-label={m.name} className="menu" onKeyDown={(e) => onMenuKey(e, i)} ref={(el) => el?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true })}>
+              <div role="menu" aria-label={m.name} className="menu" onKeyDown={(e) => onMenuKey(e, i)} ref={focusFirst}>
                 {m.entries.map((en, k) =>
                   en === 'separator' ? (
                     <div key={k} role="separator" className="menu-sep" />

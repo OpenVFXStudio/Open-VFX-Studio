@@ -1,0 +1,387 @@
+/* The sound part (sound/): the mixer, the level meters and the Sound tab. */
+
+/* The level at the timeline's right end. */
+.snd-meters {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 46px;
+  height: 100%;
+  padding: 14px 10px;
+  display: flex;
+  background: var(--tl-header);
+}
+.snd-open {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.snd-open:hover:not(:disabled) {
+  background: var(--tl-header-hover);
+  box-shadow: none;
+}
+.snd-open:focus-visible,
+.snd-fader:focus-visible,
+.snd-pan:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+/* Two bars and the light over them. */
+.snd-bars {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 5px minmax(0, 1fr);
+  gap: 3px 2px;
+}
+.snd-over {
+  grid-column: 1 / -1;
+  z-index: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--r-small) / 3);
+  background: var(--tl-ground);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.snd-over:hover:not(:disabled) {
+  background: var(--tl-ground);
+  box-shadow: none;
+}
+.snd-over.on,
+.snd-over.on:hover:not(:disabled) {
+  background: var(--cue);
+}
+.snd-side {
+  --off: 1;
+  --hold: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--r-small) / 3);
+  background: linear-gradient(0deg, var(--ok) 0%, var(--ok) 68%, var(--tally) 84%, var(--cue) 99%);
+}
+/* What is not reached is covered: the colours stand still. */
+.snd-side::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--tl-ground);
+  transform: scaleY(var(--off));
+  transform-origin: top;
+}
+.snd-side::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-bottom: 2px solid var(--tl-header-ink);
+  transform: translateY(calc(var(--hold) * -100%));
+  opacity: min(1, calc(var(--hold) * 50));
+}
+
+/* The mixer. */
+.snd-mixer {
+  container: mixer / size;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  background: var(--tl-header);
+  color: var(--tl-header-ink);
+  font-size: var(--fs-small);
+}
+.snd-strips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.snd-strip {
+  flex: none;
+  box-sizing: border-box;
+  width: 88px;
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  border-right: 1px solid var(--tl-header-line);
+}
+.snd-strip.master {
+  width: 104px;
+  border-right: 0;
+  border-left: 1px solid var(--tl-header-line);
+  background: var(--tl-header-group);
+}
+.snd-strip.off .snd-level,
+.snd-strip.off .snd-name {
+  opacity: 0.5;
+}
+.snd-name {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  white-space: nowrap;
+}
+.snd-name > :last-child:not(.snd-tag) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.snd-tag {
+  flex: none;
+  width: 24px;
+  border-radius: calc(var(--r-small) - 3px);
+  background: var(--tl-clip);
+  color: var(--tl-ink);
+  font-size: var(--fs-tiny);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+.snd-tag.audio {
+  background: var(--tl-sound);
+}
+/* As solo on the headers: faint until on, then amber. */
+.track-switch.duck[aria-pressed='false'] {
+  opacity: 0.45;
+}
+.snd-strip:hover .track-switch[aria-pressed='false'],
+.track-switch.duck:focus-visible {
+  opacity: 1;
+}
+.track-switch.duck[aria-pressed='true'] {
+  color: var(--tally);
+}
+.snd-pan-text {
+  flex: none;
+  text-align: center;
+  font-size: var(--fs-tiny);
+  color: var(--tl-header-ink-2);
+}
+.snd-level {
+  flex: 1;
+  min-height: 48px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.snd-level .snd-bars {
+  flex: none;
+  width: 14px;
+}
+/* How loud the whole video is, beside the master. */
+.snd-loud {
+  flex: none;
+  box-sizing: border-box;
+  width: 190px;
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  border-left: 1px solid var(--tl-header-line);
+  background: var(--tl-header-group);
+}
+.snd-reading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+}
+.snd-reading > button {
+  flex: none;
+  min-height: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-small);
+  font-size: var(--fs-small);
+}
+.snd-lufs {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.snd-lufs.old {
+  color: var(--tl-header-ink-3);
+}
+.snd-loud > .snd-pan-text {
+  text-align: left;
+}
+.snd-targets {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.snd-target {
+  position: relative;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-small);
+  background: var(--tl-header);
+  color: var(--tl-header-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.snd-target > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.snd-target:hover {
+  background: var(--tl-header-hover);
+}
+.snd-target.on {
+  background: var(--tl-header-ink-2);
+  color: var(--tl-header);
+}
+.snd-target:has(:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.snd-scale {
+  position: relative;
+  width: 14px;
+  margin-top: 8px;
+  font-family: var(--tc);
+  font-size: var(--fs-tiny);
+  color: var(--tl-header-ink-3);
+}
+.snd-scale span {
+  position: absolute;
+  left: 0;
+  line-height: 1;
+  transform: translateY(50%);
+}
+.snd-switches {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.snd-none {
+  margin: auto;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--tl-header-ink-2);
+}
+/* Low: the words under the pan sliders go (their tooltips and the strips stay), so the faders keep their travel. */
+@container mixer (max-height: 200px) {
+  .snd-strip > .snd-pan-text {
+    display: none;
+  }
+}
+.snd-db {
+  flex: none;
+  box-sizing: border-box;
+  align-self: center;
+  width: 52px;
+  height: 22px;
+  min-height: 0;
+  padding: 0 4px;
+  border-radius: calc(var(--r-small) - 2px);
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+input[type='range'].snd-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 24px;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+input[type='range'].snd-fader::-webkit-slider-runnable-track {
+  width: 3px;
+  height: 100%;
+  background: var(--range-track);
+}
+input[type='range'].snd-fader::-webkit-slider-thumb {
+  width: 22px;
+  height: 11px;
+  margin: 0 0 0 -9.5px;
+  border-radius: calc(var(--r-small) / 2);
+}
+input[type='range'].snd-pan {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+}
+input[type='range'].snd-pan::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(90deg, var(--range-track) calc(50% - 1px), var(--tl-header-ink-2) calc(50% - 1px) calc(50% + 1px), var(--range-track) calc(50% + 1px));
+}
+input[type='range'].snd-pan::-webkit-slider-thumb {
+  width: 8px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: calc(var(--r-small) / 2);
+}
+
+/* The Sound tab. */
+.snd-tools {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.snd-reset,
+.snd-all {
+  align-self: flex-start;
+  margin-top: var(--sp-1);
+}
+.snd-note {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.snd-check {
+  min-width: 0;
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.snd-check > input {
+  flex: none;
+  margin: 0;
+}
+.snd-check > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snd-check > .snd-tag {
+  flex: none;
+}
+.snd-under {
+  min-width: 0;
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  border: 0;
+}
+.snd-under > legend {
+  padding: 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}

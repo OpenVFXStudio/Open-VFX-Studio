@@ -309,12 +309,10 @@ async fn create(State(app): State<AppState>, Body(b): Body) -> J {
         {
             let rel = format!("cache/comments/{id}.png");
             let file = dir.join("cache").join("comments").join(format!("{id}.png"));
-            let written = async {
-                tokio::fs::create_dir_all(file.parent().unwrap_or(&dir)).await?;
-                tokio::fs::write(&file, &png).await
-            }
-            .await;
-            if written.is_ok() {
+            let to = file.clone();
+            let written =
+                tokio::task::spawn_blocking(move || ovs_disk::write_whole(&to, png)).await;
+            if matches!(written, Ok(Ok(()))) {
                 comment.insert("screenshot".into(), json!(rel));
                 shot_file = Some(file);
             }

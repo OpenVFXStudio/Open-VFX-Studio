@@ -1,8 +1,11 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
 
+- **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …])`, with a caption line's times
+  from `get_timeline`. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
+  of the pass in one call, with the times as they are before it. The words of a caption that is only partly cut stay: change them with `apply_ops` (`setItem`, `patch: {text}`).
 - **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
   follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
@@ -14,8 +17,15 @@
 - Not `delete_item` and then a `move_item` for every later clip: many edits, one of them forgotten, and the markers and
   comments left behind. `delete_item` is for when the gap should stay: something else goes there, or the item only lay on
   top.
-- **Read `stopped` and `note`.** Another item can hold a gap open (a title that runs across the cut): `stopped` names it, its
-  track and the seconds left. Trim or move it if that is what the user would want, else tell them. `note` names locked
+- **Captions make way.** They never hold a gap open: the time that goes is cut out of them, and one of which next to nothing is
+  left goes. The answer's `captions` says which (`shortened`, `removed`): read those again, for a line can now be too short for
+  its words. A caption track that is locked or has `ripple: false` stays as it is.
+- **A sound that begins before its picture** (or runs on after it) stays with it: cut out the clip before, and the next one comes
+  with its sound, as far as that has room. Where the sound begins 0.3 s early, 0.3 s of black can stay: `stopped` says so. Trim
+  the start of that sound, then `close_gap`.
+- **Read `stopped` and `note`.** Other items can hold a gap open (a title or a sound that runs across the cut): `stopped` names
+  them all, their tracks and the seconds left. What is linked to the clip you cut should be cut in the same way. Trim or move the
+  others if that is what the user would want, put `ripple: false` on tracks that run on over cuts, else tell them. `note` names locked
   tracks that stayed behind. A linked clip named as out of step had no room to go along on a track with `ripple: false`.
 - Several agents at work: `ripple_delete`, `close_gap` and `insert_gap` move everybody's clips. Only the one who planned the parts uses
   them, before the parts start or after they finish.

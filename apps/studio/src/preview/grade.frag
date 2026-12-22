@@ -1,7 +1,7 @@
 // The preview's colour grade and flash wash, in one fragment shader: the render's filters, in the render's order, with
 // the same maths (ovs-render compose/color.rs and compose/chain.rs; spec stage 1 in Open-VFX-Studio-dev,
 // docs/superpowers/specs/2026-12-17-effects-keyframes-speed-design.md). levels -> colortemperature -> huesaturation
-// -> vibrance -> each wash. crates/ovs-render/tests/color_parity.rs renders a chart through this file and through
+// -> vibrance -> wheels and curves (one table) -> LUT -> each wash. crates/ovs-render/tests/color_parity.rs renders a chart through this file and through
 // ffmpeg and compares them.
 //
 // Each step ports the per-pixel arithmetic of an ffmpeg 8.1 filter (LGPL-2.1-or-later), named beside it. The render
@@ -24,6 +24,14 @@ uniform float uVibrance;
 uniform vec3 uWashColor[4];
 uniform float uWashAmount[4];
 uniform int uWashes;
+// The wheels and curves as one table per channel (packages/project/src/grade.ts `gradeTable`), 256x1: 1 to use it.
+uniform float uTableOn;
+uniform sampler2D uTable;
+// The LUT: uLutSize points a side (0: none), blue slices eight in a row, each 16-bit level as a high byte in the upper
+// half of the texture and a low byte in the lower half (preview/lut.ts `lutPixels`); and how much of it shows.
+uniform float uLutSize;
+uniform float uLutStrength;
+uniform sampler2D uLut;
 
 // How a filter stores a level: av_clip_uint8 of a float truncates, then clips (a hair over, so a level the maths
 // lands on exactly is not lost to float rounding).
@@ -142,6 +150,57 @@ vec3 wash(vec3 c, vec3 color, float amount) {
   return store((1.0 - alpha) * c + alpha * floor(color * 255.0 + 0.5));
 }
 
+// The table: `lutrgb` with the same arithmetic (compose/grade.rs).
+vec3 table(vec3 c) {
+  vec3 at = (c + 0.5) / 256.0;
+  return floor(vec3(texture2D(uTable, vec2(at.r, 0.5)).r, texture2D(uTable, vec2(at.g, 0.5)).g, texture2D(uTable, vec2(at.b, 0.5)).b) * 255.0 + 0.5);
+}
+
+// One point of the LUT, 0..1.
+vec3 lutPoint(vec3 p) {
+  vec2 size = vec2(uLutSize * 8.0, uLutSize * ceil(uLutSize / 8.0) * 2.0);
+  vec2 at = vec2(mod(p.b, 8.0) * uLutSize + p.r + 0.5, floor(p.b / 8.0) * uLutSize + p.g + 0.5);
+  vec3 hi = floor(texture2D(uLut, at / size).rgb * 255.0 + 0.5);
+  vec3 lo = floor(texture2D(uLut, (at + vec2(0.0, size.y * 0.5)) / size).rgb * 255.0 + 0.5);
+  return (hi * 256.0 + lo) / 65535.0;
+}
+
+// libavfilter/vf_lut3d.c `interp_tetrahedral`: the four corners of the cell around the colour, the channel that is
+// furthest in stepped first. Below full strength the picture and the LUT's are each scaled to whole levels and added.
+vec3 lut(vec3 c) {
+  vec3 at = c * ((uLutSize - 1.0) / 255.0);
+  vec3 p = min(floor(at + 1e-5), uLutSize - 1.0);
+  vec3 n = min(p + 1.0, uLutSize - 1.0);
+  vec3 d = max(at - p, 0.0);
+  vec3 a;
+  vec3 b;
+  float hi;
+  float mid;
+  float lo;
+  if (d.r > d.g) {
+    if (d.g > d.b) {
+      a = vec3(n.r, p.g, p.b); b = vec3(n.r, n.g, p.b); hi = d.r; mid = d.g; lo = d.b;
+    } else if (d.r > d.b) {
+      a = vec3(n.r, p.g, p.b); b = vec3(n.r, p.g, n.b); hi = d.r; mid = d.b; lo = d.g;
+    } else {
+      a = vec3(p.r, p.g, n.b); b = vec3(n.r, p.g, n.b); hi = d.b; mid = d.r; lo = d.g;
+    }
+  } else {
+    if (d.b > d.g) {
+      a = vec3(p.r, p.g, n.b); b = vec3(p.r, n.g, n.b); hi = d.b; mid = d.g; lo = d.r;
+    } else if (d.b > d.r) {
+      a = vec3(p.r, n.g, p.b); b = vec3(p.r, n.g, n.b); hi = d.g; mid = d.b; lo = d.r;
+    } else {
+      a = vec3(p.r, n.g, p.b); b = vec3(n.r, n.g, p.b); hi = d.g; mid = d.r; lo = d.b;
+    }
+  }
+  vec3 v = (1.0 - hi) * lutPoint(p) + (hi - mid) * lutPoint(a) + (mid - lo) * lutPoint(b) + lo * lutPoint(n);
+  vec3 o = clamp(floor(v * 255.0 + 0.5 + 1e-4), 0.0, 255.0);
+  float s = six(clamp(uLutStrength, 0.0, 1.0));
+  if (s >= 1.0) return o;
+  return min(floor(c * six(1.0 - s) + 0.5 + 1e-4) + floor(o * s + 0.5 + 1e-4), 255.0);
+}
+
 void main() {
   vec4 px = texture2D(uImage, vUv);
   vec3 c = floor(px.rgb * 255.0 + 0.5);
@@ -150,6 +209,8 @@ void main() {
   if (uTemperature != 0.0) c = temperature(c);
   if (uSaturation != 0.0) c = saturation(c);
   if (uVibrance != 0.0) c = vibrance(c);
+  if (uTableOn > 0.5) c = table(c);
+  if (uLutSize > 1.5 && uLutStrength > 0.0) c = lut(c);
   for (int i = 0; i < 4; i++) {
     if (i >= uWashes) break;
     c = wash(c, uWashColor[i], uWashAmount[i]);

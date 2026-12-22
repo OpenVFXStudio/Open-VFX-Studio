@@ -221,6 +221,11 @@ fn clip(id: &str, asset: &str, scale: f64) -> ClipItem {
         speed_from: None,
         speed_cut: None,
         duration: None,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
+        sound: None,
+        beats: None,
     }
 }
 
@@ -467,6 +472,9 @@ fn the_ground_is_black_unless_asked() {
         speed_files: Default::default(),
         speed_sounds: Default::default(),
         effect_files: Default::default(),
+        untagged_hd: Default::default(),
+        ducking: Default::default(),
+        lut_files: Default::default(),
     };
     let black = build_graph(&layers, &o).unwrap().filter;
     assert_eq!(black, build_graph_on(&layers, &o, false).unwrap().filter);

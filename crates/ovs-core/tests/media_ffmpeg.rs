@@ -60,7 +60,11 @@ fn ffprobe_duration(file: &Path) -> f64 {
 }
 
 /// A project in `<tmp>/내 영상 프로젝트/<name>` (Review Focus 2).
-async fn korean_project(core: &Core, name: &str, extra: Value) -> (PathBuf, String, String) {
+pub(crate) async fn korean_project(
+    core: &Core,
+    name: &str,
+    extra: Value,
+) -> (PathBuf, String, String) {
     let dir = core.tmp.path().join("내 영상 프로젝트").join(name);
     let mut body = json!({ "dir": dir, "name": name });
     for (k, v) in extra.as_object().unwrap() {
@@ -86,7 +90,7 @@ async fn korean_project(core: &Core, name: &str, extra: Value) -> (PathBuf, Stri
     (dir, seq, v1)
 }
 
-fn clip(seq: &str, track: &str, id: &str, asset: &str, start: i64, out: i64) -> Value {
+pub(crate) fn clip(seq: &str, track: &str, id: &str, asset: &str, start: i64, out: i64) -> Value {
     json!({ "op": "addItem", "sequence": seq, "track": track, "item": {
         "id": id, "type": "clip", "start": start, "asset": asset, "in": 0, "out": out, "volumeDb": 0, "transform": transform()
     }})

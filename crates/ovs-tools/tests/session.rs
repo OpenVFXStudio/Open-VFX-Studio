@@ -604,8 +604,6 @@ async fn pending_edits_say_when_the_user_pressed_stop() {
     assert!(text.starts_with("The user pressed Stop in OVS."), "{text}");
 }
 
-/// An agent-made model that loads its decoder in half precision carries the store's note to the agent, in
-/// list_models and find_models alike; one without a note gets none.
 /// A real agent asked for a picture on a new OVS took the first model list_models showed (Z-Image Turbo, not even
 /// installed) without reading the guide (2026-12-14). OVS has no default model: list_models itself says how to choose,
 /// so an agent sees it at the moment it picks.
@@ -627,11 +625,16 @@ async fn list_models_says_how_to_choose_a_model() {
     }
 }
 
+/// An agent-made model that loads its decoder in half precision carries the store's note to the agent in find_models,
+/// and a caution in list_models' line (inspect_model has the note); one without a note gets none.
 #[tokio::test]
 async fn model_tools_pass_on_a_models_note() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
-    for tool in ["list_models", "find_models"] {
+    for (tool, field, says) in [
+        ("list_models", "caution", json!(true)),
+        ("find_models", "note", json!("Load the decoder in float32.")),
+    ] {
         let r = s.call(&core, tool, Map::new()).await;
         assert_ne!(r.is_error, Some(true), "{tool}: {r:?}");
         let text: String = r
@@ -649,12 +652,8 @@ async fn model_tools_pass_on_a_models_note() {
                 .unwrap_or_else(|| panic!("{tool}: {id} in {v}"))
                 .clone()
         };
-        assert_eq!(
-            model("hissy")["note"],
-            "Load the decoder in float32.",
-            "{tool}: {v}"
-        );
-        assert!(model("clean").get("note").is_none(), "{tool}: {v}");
+        assert_eq!(model("hissy")[field], says, "{tool}: {v}");
+        assert!(model("clean").get(field).is_none(), "{tool}: {v}");
     }
 }
 
@@ -1789,10 +1788,10 @@ async fn make_again_answers_the_job_and_lists_the_jobs_of_more() {
     assert_eq!(v["id"], "g1", "{v}");
     assert_eq!(v["jobs"], json!(["g1", "g2", "g3"]), "{v}");
     assert_eq!(v["notExact"], json!({"transformer": "q8"}), "{v}");
-    // The hint names a real id to wait on (not `{"id", ...}`).
+    // The hint names the real ids to wait on, in one call.
     let next = v["next"].as_str().unwrap();
     assert!(
-        next.contains(r#"get_job({"id": "g1", "waitSec": 60})"#),
+        next.contains(r#"get_job({"ids": ["g1","g2","g3"], "waitSec": 120})"#),
         "{next}"
     );
 }
@@ -2572,9 +2571,10 @@ async fn run_pipeline_sends_the_code_and_answers_the_job() {
     );
     assert_eq!(body["actor"], json!({"kind": "agent", "name": "Claude"}));
     assert_eq!(body["runId"], "r9");
-    // No approval: nothing but the run (and the control claim) is sent.
+    // No approval: nothing but the run (and the control claim) is sent, after a look at its models' notes.
     assert!(
         core.sent().iter().all(|(_, p, _)| p == "/api/pipelines/run"
+            || p == "/api/models"
             || p == "/api/control/claim"
             || p == "/api/runs"),
         "{:?}",
@@ -3401,6 +3401,37 @@ async fn add_blur_goes_on_the_first_free_video_track_above_the_pictures() {
 }
 
 #[tokio::test]
+async fn add_adjustment_goes_where_a_blur_goes_and_carries_its_colour() {
+    let core = timeline();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "add_adjustment",
+            args(json!({"startSec": 1, "durationSec": 2, "color": {"exposure": 0.5}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        core.ops_bodies()[0]["ops"],
+        json!([{"op": "addItem", "sequence": "s1", "track": "tv2", "item": {
+            "type": "adjustment", "start": 30, "duration": 60, "color": {"exposure": 0.5}}}])
+    );
+    s.call(
+        &core,
+        "add_adjustment",
+        args(json!({"startSec": 0, "durationSec": 1})),
+    )
+    .await;
+    let ops = &core.ops_bodies()[1]["ops"];
+    assert_eq!(ops[0]["name"], "Adjustment");
+    assert_eq!(
+        ops.as_array().unwrap().last().unwrap()["item"],
+        json!({"type": "adjustment", "start": 0, "duration": 30})
+    );
+}
+
+#[tokio::test]
 async fn set_blur_sends_only_what_it_changes_with_the_seen_version() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
@@ -3458,6 +3489,32 @@ async fn set_keys_turns_seconds_into_source_frames() {
         patch_of(&core),
         json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"transform": {"scale":
             {"keys": [{"f": 90, "v": 1.0}, {"f": 120, "v": 1.5, "ease": "out"}]}}}})
+    );
+}
+
+#[tokio::test]
+async fn set_keys_takes_named_curves_and_handles() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.x", "keys": [
+                {"atSec": 1, "value": 0, "ease": "overshoot"},
+                {"atSec": 2, "value": 100, "ease": "bezier", "out": {"x": 0.5, "value": 20}},
+                {"atSec": 3, "value": 100, "in": {"x": 0.25, "value": -5}, "ease": "smooth"}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"]["transform"]["x"]["keys"],
+        json!([
+            {"f": 60, "v": 0.0, "ease": "bezier", "out": {"x": 0.3, "v": 0.0}},
+            {"f": 90, "v": 100.0, "ease": "bezier", "in": {"x": 0.6, "v": 50.0}, "out": {"x": 0.5, "v": 20.0}},
+            {"f": 120, "v": 100.0, "in": {"x": 0.25, "v": -5.0}}
+        ])
     );
 }
 
@@ -4706,4 +4763,69 @@ async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
     let after = applied(&core);
     assert_eq!(after["c1"], [0, 20, 0, 20]);
     assert_eq!(after["c3"], [0, 20, 0, 20]);
+}
+
+/// The colour tools write `color` patches as the studio's Colour tab does.
+#[tokio::test]
+async fn colour_tools_set_copy_and_match() {
+    let core = FakeCore::default();
+    let mut clip = clip_json(30, 60);
+    clip["color"] = json!({"exposure": {"keys": [{"f": 60, "v": 0.0}, {"f": 80, "v": 1.0}]}, "gainR": 0.2,
+        "lut": "luts/a.cube", "lutStrength": 0.5});
+    *core.item.lock().unwrap() = Some(clip);
+    let s = ToolSession::new("external");
+    let call = async |name: &str, a: Value| s.call(&core, name, args(a)).await;
+
+    let r = call(
+        "set_grade",
+        json!({"item": "c1", "lift": [0.1, 0, -0.1], "curve": [[0, 0], [1, 0.9]]}),
+    )
+    .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core),
+        json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"color":
+            {"liftR": 0.1, "liftG": null, "liftB": -0.1, "curve": [[0, 0], [1, 0.9]]}}})
+    );
+    for bad in [json!({"item": "c1"}), json!({"item": "c1", "tint": 1})] {
+        assert_eq!(
+            call("set_grade", bad.clone()).await.is_error,
+            Some(true),
+            "{bad}"
+        );
+    }
+
+    // A value with keys is copied as it is at the moment asked for: frame 40, footage frame 70.
+    let r = call(
+        "copy_grade",
+        json!({"from": "c1", "to": ["c2", "c1", "c3"], "atSec": 40.0 / 30.0}),
+    )
+    .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
+    assert_eq!(ops.as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&ops[0]["item"], &ops[1]["item"]),
+        (&json!("c2"), &json!("c3"))
+    );
+    let color = &ops[0]["patch"]["color"];
+    assert_eq!(color["exposure"], json!(0.5));
+    assert_eq!(color["gainR"], json!(0.2));
+    assert_eq!(
+        (&color["lut"], &color["lutStrength"]),
+        (&json!("luts/a.cube"), &json!(0.5))
+    );
+    assert!(color.as_object().unwrap()["contrast"].is_null());
+
+    // The seconds go to the core as frames.
+    call(
+        "match_grade",
+        json!({"item": "c1", "to": "c2", "toAtSec": 2}),
+    )
+    .await;
+    let body = sent_body(&core, "/api/colour/match");
+    assert_eq!(
+        body,
+        json!({"sequence": "s1", "item": "c1", "to": "c2", "toAt": 60})
+    );
 }

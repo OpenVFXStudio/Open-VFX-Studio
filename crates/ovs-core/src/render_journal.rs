@@ -64,15 +64,8 @@ fn read(project_dir: &Path) -> Vec<PendingRender> {
 }
 
 fn write(project_dir: &Path, list: &[PendingRender]) {
-    let file = journal_file(project_dir);
-    if let Some(parent) = file.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     if let Ok(bytes) = serde_json::to_vec_pretty(list) {
-        let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, &file);
-        }
+        let _ = ovs_disk::write_whole(&journal_file(project_dir), bytes);
     }
 }
 

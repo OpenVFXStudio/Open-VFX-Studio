@@ -1,0 +1,344 @@
+/* The Captions panel, cutting by the words, caption looks and the text library (words/): flat and dense. The heights of
+ * .words-line and .words-editor are ROW and EDIT in LineList.tsx. */
+.words-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.words-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 8px;
+}
+.words-track {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0 4px 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  box-shadow: none;
+  font-weight: 600;
+}
+.words-track span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.words-count {
+  flex: 1;
+  padding: 0 6px;
+  color: var(--ink-3);
+  font-size: var(--fs-tiny);
+  white-space: nowrap;
+  text-align: right;
+}
+.words-svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.words-svg.dots {
+  stroke-width: 2.6;
+}
+.words-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.words-icon.small {
+  width: 26px;
+  height: 24px;
+}
+.words-icon.tiny {
+  width: 22px;
+  height: 20px;
+  font-size: var(--fs-tiny);
+}
+.words-track:hover,
+.words-icon:hover:not(:disabled) {
+  background: var(--tl-header-hover);
+  color: var(--ink);
+}
+.words-icon.on {
+  color: var(--tl-tool-on);
+}
+.words-icon:disabled {
+  opacity: 0.4;
+}
+.words-find {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.words-find-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.words-field {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  gap: 4px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-small);
+  background: var(--field-bg);
+  color: var(--ink-3);
+}
+.words-field:focus-within {
+  border-color: var(--brand-line);
+}
+.words-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+}
+.words-field input:focus,
+.words-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.words-button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-small);
+  white-space: nowrap;
+}
+.words-button.strong:not(:disabled) {
+  color: var(--tl-tool-on);
+}
+.words-shift {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-small);
+}
+.words-shift label {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.words-shift input,
+.words-shift select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-small);
+}
+.words-shift-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* The lines. */
+.words-list {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  margin: 0 -8px;
+  overflow: hidden auto;
+  border-top: 1px solid var(--tl-line);
+  outline: none;
+}
+.words-list:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.words-rows {
+  position: relative;
+}
+.words-line,
+.words-editor {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.words-line {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 8px;
+  height: 52px;
+  padding: 7px 8px 0 10px;
+  cursor: default;
+  user-select: none;
+}
+.words-line:hover {
+  background: var(--tl-header-hover);
+}
+.words-line.on {
+  background: var(--brand-wash);
+}
+/* Where the playhead is: the colour of time. */
+.words-line.now::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--tl-playhead);
+}
+.words-line.off .words-text {
+  opacity: 0.5;
+}
+.words-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  font: var(--fs-tiny) / 18px var(--tc);
+  color: var(--ink-3);
+}
+.words-line.now .words-when {
+  color: var(--ink);
+}
+.words-tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--tl-caption);
+  color: var(--tl-ink);
+  font: 600 10px / 14px var(--ui);
+}
+.words-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 36px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.words-text.none {
+  color: var(--ink-3);
+}
+.words-text mark {
+  border-radius: 2px;
+  background: var(--tally-wash);
+  box-shadow: 0 0 0 1px var(--tally-line);
+  color: inherit;
+}
+.words-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 138px;
+  padding: 8px;
+  background: var(--tl-lane-group);
+}
+.words-editor textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--r-small);
+  line-height: 18px;
+  resize: none;
+}
+.words-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-3);
+}
+.words-time {
+  width: 66px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font: var(--fs-tiny) / 1 var(--tc);
+  text-align: center;
+}
+.words-spring {
+  flex: 1;
+}
+
+/* What goes when a line is cut from the video. */
+.dialog.words-cut {
+  width: min(460px, calc(100vw - 32px));
+}
+.words-cut h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-title);
+}
+.words-cut-lines {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.words-cut-lines li {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+}
+.words-cut-lines .more {
+  display: block;
+  padding-left: 62px;
+  color: var(--ink-3);
+}
+.words-cut .hint {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+.words-cut-tracks {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.words-cut-tracks legend {
+  padding: 0 0 4px;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.words-cut-tracks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  border-top: 1px solid var(--field-line);
+}
+.words-cut-tracks .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.words-cut-tracks .what {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.words-cut-tracks .off {
+  color: var(--ink-3);
+}

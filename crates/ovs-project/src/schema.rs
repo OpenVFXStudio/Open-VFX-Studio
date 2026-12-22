@@ -11,7 +11,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::cuts::Transition;
 use crate::error::SchemaError;
+use crate::grade::{CURVE_POINTS_MAX, CurvePoint, WHEEL_KEYS, is_lut_path};
 use crate::ids::{ID_MESSAGE, new_id, validate_id};
 use crate::keys::{Key, Keyed};
 
@@ -289,8 +291,10 @@ impl Schema for Transform {
     }
 }
 
-/// A clip's colour grade: exposure in stops (-3..=3), the others -1..=1 with 0 neutral.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A clip's colour grade: exposure in stops (-3..=3), the others -1..=1 with 0 neutral; then the wheels (lift, gamma,
+/// gain per channel, -1..=1), the curves and a LUT with its strength (0..=1, all of it when absent), all optional
+/// ([`crate::grade`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Color {
     #[serde(
@@ -323,6 +327,131 @@ pub struct Color {
         deserialize_with = "present"
     )]
     pub vibrance: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lift_r: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lift_g: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lift_b: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gamma_r: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gamma_g: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gamma_b: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gain_r: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gain_g: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gain_b: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve: Option<Vec<CurvePoint>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve_r: Option<Vec<CurvePoint>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve_g: Option<Vec<CurvePoint>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve_b: Option<Vec<CurvePoint>>,
+    /// The project path of a `.cube` file (`luts/<name>.cube`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lut: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lut_strength: Option<Keyed>,
+}
+
+impl Color {
+    /// The wheel numbers in the order of [`crate::grade::WHEEL_KEYS`].
+    pub fn wheels(&self) -> [&Option<Keyed>; 9] {
+        [
+            &self.lift_r,
+            &self.lift_g,
+            &self.lift_b,
+            &self.gamma_r,
+            &self.gamma_g,
+            &self.gamma_b,
+            &self.gain_r,
+            &self.gain_g,
+            &self.gain_b,
+        ]
+    }
+
+    /// The curves by name: for all channels, then red, green, blue.
+    pub fn curves(&self) -> [(&'static str, &Option<Vec<CurvePoint>>); 4] {
+        [
+            ("curve", &self.curve),
+            ("curveR", &self.curve_r),
+            ("curveG", &self.curve_g),
+            ("curveB", &self.curve_b),
+        ]
+    }
+
+    /// Whether the block uses a wheel, a curve or a LUT (at any value).
+    pub fn has_grade(&self) -> bool {
+        self.lut.is_some()
+            || self.wheels().iter().any(|w| w.is_some())
+            || self.curves().iter().any(|(_, c)| c.is_some())
+    }
 }
 
 impl Schema for Color {
@@ -340,6 +469,40 @@ impl Schema for Color {
             if let Some(k) = k {
                 k.check(is, &join(path, name), Some(-1.0), Some(1.0));
             }
+        }
+        for (name, k) in WHEEL_KEYS.iter().zip(self.wheels()) {
+            if let Some(k) = k {
+                k.check(is, &join(path, name), Some(-1.0), Some(1.0));
+            }
+        }
+        for (name, points) in self.curves() {
+            let Some(p) = points else { continue };
+            let at = join(path, name);
+            is.check(
+                (2..=CURVE_POINTS_MAX).contains(&p.len()),
+                &at,
+                "a curve has 2 to 16 points",
+            );
+            is.check(
+                p.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
+                &at,
+                "curve points lie in 0..1",
+            );
+            is.check(
+                p.windows(2).all(|w| w[1][0] > w[0][0]),
+                &at,
+                "curve points go from left to right",
+            );
+        }
+        if let Some(l) = &self.lut {
+            is.check(
+                is_lut_path(l),
+                &join(path, "lut"),
+                "a LUT is a .cube file in luts/",
+            );
+        }
+        if let Some(k) = &self.lut_strength {
+            k.check(is, &join(path, "lutStrength"), Some(0.0), Some(1.0));
         }
     }
 }
@@ -664,6 +827,20 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub audio: Option<bool>,
+    /// The clip's own sound settings ([`crate::sound`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub sound: Option<crate::sound::ClipSound>,
+    /// `Some(true)`: the beats of its music are marked on it (absent: they are not).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub beats: Option<bool>,
     /// The item this one was made as a copy of (Subject on top), shown as a pair.
     #[serde(
         default,
@@ -707,6 +884,26 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub duration: Option<i64>,
+    /// The transition on the cut at its end ([`crate::cuts`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub transition: Option<Transition>,
+    /// Fades of its picture and sound, in frames.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_out: Option<i64>,
 }
 
 impl ClipItem {
@@ -752,6 +949,26 @@ pub struct SceneItem {
     pub duration: i64,
     pub props: Map<String, Value>,
     pub transform: Transform,
+    /// The transition on the cut at its end ([`crate::cuts`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub transition: Option<Transition>,
+    /// Fades of its picture and sound, in frames.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub fade_out: Option<i64>,
 }
 
 fn is_zero(v: &i64) -> bool {
@@ -759,7 +976,7 @@ fn is_zero(v: &i64) -> bool {
 }
 
 /// zod `.optional()` (not `.nullable()`): absent -> None via `default`, but an explicit `null` is rejected.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -796,7 +1013,7 @@ fn yes() -> bool {
 }
 
 /// `#rrggbb`.
-fn is_hex_color(c: &str) -> bool {
+pub(crate) fn is_hex_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
@@ -887,6 +1104,47 @@ pub struct BlurItem {
     pub strength: f64,
 }
 
+/// An adjustment clip: its colour and its built-in effects change the picture beneath it, all of it, for its time range
+/// (video tracks only). It has no picture of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdjustmentItem {
+    pub id: String,
+    #[serde(deserialize_with = "num::de_int")]
+    pub start: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub version: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub duration: i64,
+    /// The key time of its first frame (absent = 0): its keys keep their place when its start is trimmed or it is split.
+    #[serde(
+        rename = "in",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub r#in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub color: Option<Color>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub effects: Option<Vec<PresetEffect>>,
+}
+
+impl AdjustmentItem {
+    /// Moves its first frame to key time `at` (0 is written as absent).
+    pub fn set_in(&mut self, at: i64) {
+        self.r#in = (at != 0).then_some(at);
+    }
+}
+
 /// A timeline item, tagged by `type`.
 // A clip is the largest item (its speed fields put it past clippy's line); boxing it would change every place that
 // builds or matches one, for a few hundred bytes per item.
@@ -899,6 +1157,7 @@ pub enum Item {
     Caption(CaptionItem),
     Sequence(SequenceItem),
     Blur(BlurItem),
+    Adjustment(AdjustmentItem),
 }
 
 impl Item {
@@ -909,6 +1168,7 @@ impl Item {
             Item::Caption(i) => &i.id,
             Item::Sequence(i) => &i.id,
             Item::Blur(i) => &i.id,
+            Item::Adjustment(i) => &i.id,
         }
     }
     pub fn set_id(&mut self, id: String) {
@@ -918,6 +1178,7 @@ impl Item {
             Item::Caption(i) => i.id = id,
             Item::Sequence(i) => i.id = id,
             Item::Blur(i) => i.id = id,
+            Item::Adjustment(i) => i.id = id,
         }
     }
     pub fn start(&self) -> i64 {
@@ -927,6 +1188,7 @@ impl Item {
             Item::Caption(i) => i.start,
             Item::Sequence(i) => i.start,
             Item::Blur(i) => i.start,
+            Item::Adjustment(i) => i.start,
         }
     }
     pub fn set_start(&mut self, start: i64) {
@@ -936,6 +1198,7 @@ impl Item {
             Item::Caption(i) => i.start = start,
             Item::Sequence(i) => i.start = start,
             Item::Blur(i) => i.start = start,
+            Item::Adjustment(i) => i.start = start,
         }
     }
     pub fn version(&self) -> i64 {
@@ -945,6 +1208,7 @@ impl Item {
             Item::Caption(i) => i.version,
             Item::Sequence(i) => i.version,
             Item::Blur(i) => i.version,
+            Item::Adjustment(i) => i.version,
         }
     }
     pub fn set_version(&mut self, version: i64) {
@@ -954,6 +1218,7 @@ impl Item {
             Item::Caption(i) => i.version = version,
             Item::Sequence(i) => i.version = version,
             Item::Blur(i) => i.version = version,
+            Item::Adjustment(i) => i.version = version,
         }
     }
     /// The `type` tag: `clip`, `scene`, `caption` or `sequence`.
@@ -964,6 +1229,7 @@ impl Item {
             Item::Caption(_) => "caption",
             Item::Sequence(_) => "sequence",
             Item::Blur(_) => "blur",
+            Item::Adjustment(_) => "adjustment",
         }
     }
     /// TS `itemEnd`: first frame after the item.
@@ -974,6 +1240,7 @@ impl Item {
             Item::Scene(i) => i.start + i.duration,
             Item::Caption(i) => i.start + i.duration,
             Item::Blur(i) => i.start + i.duration,
+            Item::Adjustment(i) => i.start + i.duration,
         }
     }
 }
@@ -983,6 +1250,7 @@ impl Schema for Item {
         is.id(self.id(), &join(path, "id"));
         is.min(self.start(), 0, &join(path, "start"));
         is.min(self.version(), 1, &join(path, "version"));
+        crate::cuts::check_edges(self, is, path);
         match self {
             Item::Clip(c) => {
                 c.volume_db.check(is, &join(path, "volumeDb"), None, None);
@@ -1023,6 +1291,18 @@ impl Schema for Item {
                         "Number must be less than or equal to 20",
                     );
                 }
+                for (name, v, (min, max)) in c.sound.iter().flat_map(|s| s.fields()) {
+                    is.check(
+                        v.is_none_or(|v| (min..=max).contains(&v)),
+                        &join(path, &format!("sound.{name}")),
+                        &format!("Number must be from {min} to {max}"),
+                    );
+                }
+                is.check(
+                    c.beats != Some(false),
+                    &join(path, "beats"),
+                    "Invalid literal value, expected true",
+                );
                 is.check(
                     c.link.as_deref() != Some(""),
                     &join(path, "link"),
@@ -1099,6 +1379,22 @@ impl Schema for Item {
                 &join(path, "out"),
                 "sequence out must be greater than in",
             ),
+            Item::Adjustment(a) => {
+                is.min(a.duration, 1, &join(path, "duration"));
+                if let Some(col) = &a.color {
+                    col.check(is, &join(path, "color"));
+                }
+                if let Some(es) = &a.effects {
+                    let p = join(path, "effects");
+                    for (i, e) in es.iter().enumerate() {
+                        e.check(is, &join(&p, &i.to_string()));
+                    }
+                    let mut ids: Vec<&str> = es.iter().map(|e| e.id.as_str()).collect();
+                    ids.sort_unstable();
+                    ids.dedup();
+                    is.check(ids.len() == es.len(), &p, "effect ids must be unique");
+                }
+            }
             Item::Blur(b) => {
                 is.min(b.duration, 1, &join(path, "duration"));
                 let r = join(path, "region");
@@ -1193,6 +1489,29 @@ pub struct Track {
         deserialize_with = "present"
     )]
     pub group: Option<String>,
+    /// Its strip in the mixer ([`crate::sound`]): decibels, and -1 (left) to 1 (right). Absent at 0.
+    #[serde(
+        default,
+        rename = "volumeDb",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub volume_db: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub pan: Option<f64>,
+    /// It steps back while other tracks speak ([`crate::sound::Duck`]). Absent: it does not.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub duck: Option<crate::sound::Duck>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
 }
@@ -1214,6 +1533,9 @@ impl Track {
             height: self.height,
             color: self.color.clone(),
             group: self.group.clone(),
+            volume_db: self.volume_db,
+            pan: self.pan,
+            duck: self.duck.clone(),
             items,
         }
     }
@@ -1242,9 +1564,48 @@ impl Schema for Track {
                 "a group name is 1 to 60 characters",
             );
         }
+        check_fader(is, self.volume_db, &join(path, "volumeDb"));
+        if let Some(p) = self.pan {
+            is.check(
+                (-1.0..=1.0).contains(&p),
+                &join(path, "pan"),
+                "a pan is -1 (left) to 1 (right)",
+            );
+        }
+        if let Some(d) = &self.duck {
+            let path = join(path, "duck");
+            for (name, v, (min, max)) in [
+                ("by", d.by, crate::sound::DUCK_BY),
+                ("fade", d.fade, crate::sound::DUCK_FADE),
+            ] {
+                is.check(
+                    (min..=max).contains(&v),
+                    &join(&path, name),
+                    &format!("Number must be from {min} to {max}"),
+                );
+            }
+            if let Some(ids) = &d.under {
+                is.check(!ids.is_empty(), &join(&path, "under"), "give a track");
+                for (i, id) in ids.iter().enumerate() {
+                    is.id(id, &join(&path, &format!("under.{i}")));
+                }
+            }
+        }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
         }
+    }
+}
+
+/// A fader's decibels, within [`crate::sound::FADER_DB`].
+fn check_fader(is: &mut Issues, db: Option<f64>, path: &str) {
+    let (min, max) = crate::sound::FADER_DB;
+    if let Some(v) = db {
+        is.check(
+            (min..=max).contains(&v),
+            path,
+            &format!("Number must be from {min} to {max}"),
+        );
     }
 }
 
@@ -1335,6 +1696,15 @@ pub struct Sequence {
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
     pub comments: Vec<Comment>,
+    /// The master fader of its mixer, in decibels. Absent at 0.
+    #[serde(
+        default,
+        rename = "masterDb",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub master_db: Option<f64>,
 }
 
 impl Sequence {
@@ -1342,6 +1712,19 @@ impl Sequence {
     /// item's track also silences what is nested in it. TS `trackHeard`.
     pub fn heard(&self, track: &Track) -> bool {
         !track.muted && (track.solo || !self.tracks.iter().any(|t| t.solo))
+    }
+
+    /// Whether it uses the mixer: a level or a pan of a track, the master.
+    fn uses_sound(&self) -> bool {
+        self.master_db.is_some()
+            || self.tracks.iter().any(|t| {
+                t.volume_db.is_some()
+                    || t.pan.is_some()
+                    || t.duck.is_some()
+                    || t.items.iter().any(
+                        |i| matches!(i, Item::Clip(c) if c.sound.is_some() || c.beats.is_some()),
+                    )
+            })
     }
 }
 
@@ -1357,6 +1740,7 @@ impl Schema for Sequence {
         for (i, c) in self.comments.iter().enumerate() {
             c.check(is, &join(path, &format!("comments.{i}")));
         }
+        check_fader(is, self.master_db, &join(path, "masterDb"));
     }
 }
 
@@ -1455,12 +1839,26 @@ impl Schema for Asset {
 pub struct Settings {
     #[serde(serialize_with = "num::ser")]
     pub loudness_lufs: f64,
+    /// `Some(true)`: the export is as loud as the mix is, and `loudness_lufs` does not count.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub as_mixed: Option<bool>,
+}
+
+impl Settings {
+    /// The loudness the export gets (LUFS); None: the mix's own.
+    pub fn export_loudness(&self) -> Option<f64> {
+        (self.as_mixed != Some(true)).then_some(self.loudness_lufs)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    /// 1 or 2: written as [`schema_version`] gives it.
+    /// 1, 2 or 3: written as [`schema_version`] gives it.
     #[serde(deserialize_with = "num::de_int")]
     pub schema: i64,
     pub id: String,
@@ -1583,7 +1981,7 @@ impl Schema for Project {
         is.check(
             SCHEMA_VERSIONS.contains(&self.schema),
             &join(path, "schema"),
-            "Invalid input: this OVS reads project schema 1 or 2",
+            "Invalid input: this OVS reads project schema 1, 2 or 3",
         );
         is.id(&self.id, &join(path, "id"));
         is.check(
@@ -1629,8 +2027,25 @@ pub struct CreateProjectOpts {
 /// A new project with one sequence ("Main") holding V1, A1 and CC tracks.
 /// The project file versions this OVS reads: 1 when the project uses nothing of stage 1 (keyed numbers, colour,
 /// effects, width/height scale, crop, anchor, flip, blend) or clip speed, so it stays byte-identical and opens in OVS
-/// 0.1.5 and older; 2 when it does, so an older OVS refuses it instead of dropping those fields on its next save.
-pub const SCHEMA_VERSIONS: [i64; 2] = [1, 2];
+/// 0.1.5 and older; 2 when it does; 3 when it uses anything of the pro editor, from which on OVS reads 3. An older OVS
+/// refuses what it cannot read instead of dropping those fields on its next save.
+pub const SCHEMA_VERSIONS: [i64; 3] = [1, 2, 3];
+
+/// Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The TS
+/// `proItem`.
+fn pro_item(it: &Item) -> bool {
+    matches!(it, Item::Adjustment(_))
+        || it.transition().is_some()
+        || it.fades() != (None, None)
+        || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(Color::has_grade))
+        // A curve with handles, wherever the item keeps its keys.
+        || serde_json::to_string(it).is_ok_and(|s| s.contains(r#""ease":"bezier""#))
+}
+
+/// The same for a whole sequence. The TS `proSequence`.
+fn pro_sequence(s: &Sequence) -> bool {
+    s.uses_sound() || s.tracks.iter().flat_map(|t| &t.items).any(pro_item)
+}
 
 /// The version a project with these sequences is written with (see [`SCHEMA_VERSIONS`]). The TS `schemaVersion`.
 pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> i64 {
@@ -1653,6 +2068,10 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
             || t.flip_x.is_some()
             || t.flip_y.is_some()
             || t.blend.is_some()
+    }
+    let sequences: Vec<&Sequence> = sequences.into_iter().collect();
+    if sequences.iter().any(|s| pro_sequence(s)) {
+        return 3;
     }
     let used = sequences
         .into_iter()
@@ -1687,6 +2106,9 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
+        duck: None,
         items: vec![],
     };
     let sequence = Sequence {
@@ -1699,6 +2121,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         ],
         markers: vec![],
         comments: vec![],
+        master_db: None,
     };
     let project = Project {
         schema: 1,
@@ -1713,6 +2136,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         assets: IndexMap::new(),
         settings: Settings {
             loudness_lufs: -14.0,
+            as_mixed: None,
         },
         look_pins: IndexMap::new(),
         technique_pins: IndexMap::new(),

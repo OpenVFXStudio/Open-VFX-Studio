@@ -10,6 +10,7 @@
 //! Refusals before any job starts: 400 `Invalid`, `PipelineTooLong {max}`, `UnknownAsset {asset}`,
 //! `AddonDoesNotFit {addon}`, `AddonRefused {whyCode}`; 409 `ModelNotInstalled {model, whyCode}`,
 //! `AddonMissing {addon}`. See [`run`] for the run itself.
+mod kept;
 pub mod run;
 
 use axum::extract::State;

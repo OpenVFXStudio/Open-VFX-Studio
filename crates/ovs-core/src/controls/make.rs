@@ -458,6 +458,9 @@ async fn run_engine(
     if !out.join(MAP_FILE).is_file() {
         return Err(JobError::failed("the engine wrote no control map"));
     }
+    crate::import::on_disk(&out.join(MAP_FILE))
+        .await
+        .map_err(JobError::failed)?;
     Ok(result)
 }
 

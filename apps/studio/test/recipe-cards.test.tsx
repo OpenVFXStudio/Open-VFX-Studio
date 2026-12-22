@@ -144,7 +144,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const itemOf = (name: string) => screen.getAllByTestId('media-item').find((li) => li.textContent?.includes(name))!
+const itemOf = (name: string) => screen.getAllByTestId('media-item').find((li) => `${li.textContent}${li.title}`.includes(name))!
 const openMenu = (name: string) => {
   fireEvent.contextMenu(itemOf(name), { clientX: 40, clientY: 50 })
   return screen.getByRole('menu')
@@ -571,7 +571,7 @@ describe('review fixes', () => {
 })
 
 describe('fix wave (live check)', () => {
-  it('a generated picture in Media shows its picture and its prompt as its name; the file name is the second line', async () => {
+  it('a generated picture in Media shows its picture and its prompt as its name; its file is in the tooltip', async () => {
     const long = 'a very long prompt about a lighthouse on a cliff at sunset with waves and gulls and a storm far away'
     useStudio.setState({
       project: {
@@ -582,8 +582,7 @@ describe('fix wave (live check)', () => {
     render(<MediaPanel />)
     const row = itemOf('a red fox in the snow')
     expect(row.querySelector('.media-name')!.textContent).toBe('a red fox in the snow')
-    expect(row.querySelector('.media-meta')!.textContent).toContain('fox.png')
-    expect(row.getAttribute('title')).toBe('generated/j1/fox.png')
+    expect(row.title.split('\n')[0]).toBe('generated/j1/fox.png')
     // A picture is its own thumbnail (no thumbnail job runs for one).
     await waitFor(() => expect((row.querySelector('.media-thumb') as HTMLElement).style.backgroundImage).toContain('/media/asset/gen1'))
     const name = itemOf('image.png').querySelector('.media-name')!.textContent!

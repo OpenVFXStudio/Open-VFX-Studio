@@ -7,8 +7,10 @@
 //! Needs what `render_scene.rs` needs: `pnpm fetch:chrome`, the scene runtime build and `OVS_FFMPEG`/`OVS_FFPROBE`.
 //! A missing prerequisite fails with a hint, never a silent skip.
 use base64::Engine;
+use ovs_project::grade::{Cube, GradeValues};
 use ovs_render::compose::chain::wash_filter;
 use ovs_render::compose::color::{ColorUse, color_filters};
+use ovs_render::compose::grade::{GradeUse, grade_filters};
 use ovs_render::compose::values::{FrameValues, NEUTRAL, Wash};
 use ovs_render::scene::{SceneBrowser, SceneRenderReq, chrome_platform, render_scene};
 use serde_json::json;
@@ -17,15 +19,15 @@ use std::process::Command;
 use std::sync::Arc;
 
 /// The chart's size, and its two halves: `testsrc2` on the left, grey and colour ramps on the right.
-const W: usize = 256;
-const H: usize = 256;
-const HALF: usize = W / 2;
+pub(crate) const W: usize = 256;
+pub(crate) const H: usize = 256;
+pub(crate) const HALF: usize = W / 2;
 
 /// Pass marks per channel, in 8-bit levels: the mean absolute difference and its 99th percentile.
-const MEAN_MAX: f64 = 2.5;
-const P99_MAX: u8 = 8;
+pub(crate) const MEAN_MAX: f64 = 2.5;
+pub(crate) const P99_MAX: u8 = 8;
 
-fn repo_root() -> PathBuf {
+pub(crate) fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -33,7 +35,7 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn prerequisites() {
+pub(crate) fn prerequisites() {
     let runtime = repo_root().join("packages/scene/dist/scene-runtime.js");
     assert!(
         runtime.is_file(),
@@ -61,9 +63,9 @@ fn prerequisites() {
 }
 
 /// A value set: a name for the output and the values one frame of a clip carries.
-struct Set {
-    name: &'static str,
-    v: FrameValues,
+pub(crate) struct Set {
+    pub(crate) name: &'static str,
+    pub(crate) v: FrameValues,
 }
 
 fn set(name: &'static str, f: impl FnOnce(&mut FrameValues)) -> Set {
@@ -72,8 +74,39 @@ fn set(name: &'static str, f: impl FnOnce(&mut FrameValues)) -> Set {
     Set { name, v }
 }
 
+/// A grade alone.
+fn graded(name: &'static str, f: impl FnOnce(&mut GradeValues)) -> Set {
+    set(name, |v| {
+        let mut g = GradeValues::NEUTRAL;
+        f(&mut g);
+        v.grade = Some(g);
+    })
+}
+
+const LUT: &str = "luts/차가운 필름.cube";
+
+/// A LUT of 17 points a side that mixes the channels and bends them: nothing a wheel or curve could do.
+pub(crate) fn lut() -> Cube {
+    let n = 17;
+    let mut text = format!("TITLE \"test\"\nLUT_3D_SIZE {n}\n");
+    for b in 0..n {
+        for g in 0..n {
+            for r in 0..n {
+                let [r, g, b] = [r, g, b].map(|v| v as f64 / (n - 1) as f64);
+                let to = [
+                    (0.7 * r + 0.3 * b).powf(0.8),
+                    0.9 * g * g + 0.1 * (1.0 - r),
+                    0.15 + 0.6 * b + 0.2 * r * g,
+                ];
+                text += &format!("{:.6} {:.6} {:.6}\n", to[0], to[1], to[2]);
+            }
+        }
+    }
+    Cube::parse(&text).unwrap()
+}
+
 /// Every control alone at its ends, two mixes, a red flash, and nothing (what capture alone costs).
-fn sets() -> Vec<Set> {
+pub(crate) fn sets() -> Vec<Set> {
     vec![
         set("identity", |_| {}),
         set("exposure -3", |v| v.exposure = -3.0),
@@ -100,6 +133,60 @@ fn sets() -> Vec<Set> {
                 color: "#ff0000".into(),
                 amount: 0.4,
             }]
+        }),
+        graded("lift", |g| g.lift = [0.5, -0.5, 1.0]),
+        graded("gamma", |g| g.gamma = [0.6, -0.6, -1.0]),
+        graded("gain", |g| g.gain = [0.4, -0.4, 1.0]),
+        graded("three wheels", |g| {
+            g.lift = [0.1, 0.0, -0.1];
+            g.gamma = [-0.15, 0.05, 0.2];
+            g.gain = [0.2, 0.0, -0.1];
+        }),
+        graded("curves", |g| {
+            g.curve = Some(vec![[0.0, 0.0], [0.25, 0.12], [0.75, 0.9], [1.0, 1.0]]);
+            g.curve_r = Some(vec![[0.0, 0.2], [1.0, 0.8]]);
+            g.curve_g = Some(vec![[0.1, 0.0], [0.4, 0.7], [0.6, 0.7], [0.9, 1.0]]);
+        }),
+        graded("a curve of 16 points under wheels", |g| {
+            g.lift = [0.05, 0.1, -0.05];
+            g.gamma = [0.1, 0.1, -0.1];
+            g.gain = [0.1, -0.1, 0.05];
+            let p = |i: i32| {
+                [
+                    i as f64 / 15.0,
+                    (i as f64 / 15.0).powf(1.0 + (i % 3) as f64 * 0.1),
+                ]
+            };
+            g.curve = Some((0..16).map(p).collect());
+            g.curve_b = Some((0..16).map(p).collect());
+        }),
+        graded("LUT", |g| {
+            g.lut = Some(LUT.into());
+            g.lut_strength = 1.0;
+        }),
+        graded("LUT at 0.35", |g| {
+            g.lut = Some(LUT.into());
+            g.lut_strength = 0.35;
+        }),
+        set("everything", |v| {
+            v.exposure = 0.3;
+            v.contrast = 0.2;
+            v.saturation = 0.15;
+            v.temperature = -0.2;
+            v.vibrance = 0.2;
+            v.grade = Some(GradeValues {
+                lift: [0.02, 0.0, 0.06],
+                gamma: [0.05, 0.0, -0.05],
+                gain: [0.1, 0.0, -0.05],
+                curve: Some(vec![[0.0, 0.03], [0.5, 0.52], [1.0, 0.97]]),
+                lut: Some(LUT.into()),
+                lut_strength: 0.7,
+                ..GradeValues::NEUTRAL
+            });
+            v.washes = vec![Wash {
+                color: "#ffcc00".into(),
+                amount: 0.15,
+            }];
         }),
     ]
 }
@@ -143,13 +230,13 @@ fn ramps() -> Vec<u8> {
     px
 }
 
-fn ffmpeg() -> Command {
+pub(crate) fn ffmpeg() -> Command {
     let mut c = Command::new(ovs_media::ffmpeg_path().unwrap());
     c.args(["-hide_banner", "-v", "error", "-y"]);
     c
 }
 
-fn run(mut c: Command) -> Vec<u8> {
+pub(crate) fn run(mut c: Command) -> Vec<u8> {
     let out = c.output().unwrap();
     assert!(
         out.status.success(),
@@ -160,7 +247,7 @@ fn run(mut c: Command) -> Vec<u8> {
 }
 
 /// The chart as PNG: a `testsrc2` frame beside the ramps.
-fn make_chart(dir: &Path) -> PathBuf {
+pub(crate) fn make_chart(dir: &Path) -> PathBuf {
     let raw = dir.join("ramps.rgb");
     std::fs::write(&raw, ramps()).unwrap();
     let png = dir.join("chart.png");
@@ -182,10 +269,14 @@ fn make_chart(dir: &Path) -> PathBuf {
     png
 }
 
-/// The render's filters for these values on one input, as the full chain writes them: the colour filters it uses,
-/// then each wash.
-fn render_filters(v: &FrameValues) -> Vec<String> {
+/// The render's filters for these values on one input, as the full chain writes them: the colour filters it uses, the
+/// grade with its LUT at `lut`, then each wash.
+fn render_filters(v: &FrameValues, lut: &str) -> Vec<String> {
     let mut f = color_filters(v, 0, ColorUse::of([v]));
+    let g = v.grade.as_ref();
+    f.extend(grade_filters(g, 0, &GradeUse::of([g], Some(lut)), &|_| {
+        None
+    }));
     for (n, w) in v.washes.iter().enumerate() {
         f.push(wash_filter(0, n, w));
     }
@@ -193,9 +284,9 @@ fn render_filters(v: &FrameValues) -> Vec<String> {
 }
 
 /// The chart through the render's filters (in RGBA, as the chain runs them), as raw rgb24.
-fn ffmpeg_graded(chart: &Path, v: &FrameValues) -> (Vec<u8>, String) {
+pub(crate) fn ffmpeg_graded(chart: &Path, v: &FrameValues, lut: &str) -> (Vec<u8>, String) {
     let mut chain = vec!["format=rgba".to_string()];
-    chain.extend(render_filters(v));
+    chain.extend(render_filters(v, lut));
     chain.push("format=rgb24".into());
     let text = chain.join(",");
     let mut c = ffmpeg();
@@ -222,7 +313,8 @@ fn rgb01(c: &str) -> [f64; 3] {
 
 /// The scene: the chart (a data URL) drawn through `grade.frag` on a W×H canvas, frame `f` with value set `f`. The
 /// uniforms are set as `GradedMedia` sets them: the user's values, and up to four washes.
-fn scene_html(chart_png: &[u8], frag: &str, sets: &[Set]) -> String {
+/// The table and the LUT are laid out as packages/scene/src/grade-gl.ts lays them out.
+fn scene_html(chart_png: &[u8], frag: &str, sets: &[Set], lut: &Cube) -> String {
     let chart = format!(
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(chart_png)
@@ -236,6 +328,8 @@ fn scene_html(chart_png: &[u8], frag: &str, sets: &[Set]) -> String {
                 "saturation": s.v.saturation,
                 "temperature": s.v.temperature,
                 "vibrance": s.v.vibrance,
+                "table": s.v.grade.as_ref().filter(|g| !g.is_table_neutral()).map(|g| g.table().iter().flat_map(|t| t.to_vec()).collect::<Vec<u8>>()),
+                "lutStrength": s.v.grade.as_ref().map_or(0.0, |g| g.lut_strength),
                 "washes": s.v.washes.iter().map(|w| json!({ "rgb": rgb01(&w.color), "amount": w.amount })).collect::<Vec<_>>(),
             })
         })
@@ -248,6 +342,8 @@ fn scene_html(chart_png: &[u8], frag: &str, sets: &[Set]) -> String {
 <script>
 const FRAG = {frag};
 const SETS = {sets};
+const LUT = {lut};
+const LUT_SIZE = {lut_size};
 const VERT = 'attribute vec2 aPos; varying vec2 vUv; void main() {{ vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }}';
 const canvas = document.getElementById('c');
 const gl = canvas.getContext('webgl', {{ preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false }});
@@ -278,6 +374,24 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
 const u = (n) => gl.getUniformLocation(prog, n);
+function data(unit, w, h, px) {{
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.activeTexture(gl.TEXTURE0);
+}}
+{{
+  const s = LUT_SIZE, w = s * 8, half = s * Math.ceil(s / 8), px = new Uint8Array(w * half * 8).fill(255);
+  let i = 0;
+  for (let b = 0; b < s; b++) for (let g = 0; g < s; g++) for (let r = 0; r < s; r++) for (let c = 0; c < 3; c++, i++) {{
+    const at = (((b >> 3) * s + g) * w + (b % 8) * s + r) * 4 + c;
+    px[at] = LUT[i] >> 8;
+    px[at + w * half * 4] = LUT[i] & 255;
+  }}
+  data(2, w, half * 2, px);
+}}
 function draw(v) {{
   gl.viewport(0, 0, {W}, {H});
   gl.uniform1i(u('uImage'), 0);
@@ -291,6 +405,16 @@ function draw(v) {{
   gl.uniform3fv(u('uWashColor'), colors);
   gl.uniform1fv(u('uWashAmount'), amounts);
   gl.uniform1i(u('uWashes'), Math.min(4, v.washes.length));
+  gl.uniform1f(u('uTableOn'), v.table ? 1 : 0);
+  if (v.table) {{
+    const px = new Uint8Array(1024).fill(255);
+    for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) px[i * 4 + c] = v.table[c * 256 + i];
+    data(1, 256, 1, px);
+    gl.uniform1i(u('uTable'), 1);
+  }}
+  gl.uniform1f(u('uLutSize'), v.lutStrength > 0 ? LUT_SIZE : 0);
+  gl.uniform1f(u('uLutStrength'), v.lutStrength);
+  gl.uniform1i(u('uLut'), 2);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.finish();
 }}
@@ -315,12 +439,14 @@ window.__ovs = {{
 "#,
         frag = serde_json::to_string(frag).unwrap(),
         sets = serde_json::to_string(&values).unwrap(),
+        lut = serde_json::to_string(&lut.values.concat()).unwrap(),
+        lut_size = lut.size,
         chart = serde_json::to_string(&chart).unwrap(),
     )
 }
 
 /// Per channel (R, G, B): the mean absolute difference and its 99th percentile.
-fn compare(a: &[u8], b: &[u8]) -> [(f64, u8); 3] {
+pub(crate) fn compare(a: &[u8], b: &[u8]) -> [(f64, u8); 3] {
     [0, 1, 2].map(|c| {
         let mut d: Vec<u8> = a
             .iter()
@@ -336,7 +462,7 @@ fn compare(a: &[u8], b: &[u8]) -> [(f64, u8); 3] {
     })
 }
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -358,9 +484,13 @@ async fn preview_shader_matches_the_render_colour() {
     std::fs::create_dir_all(proj.join("scenes")).unwrap();
     let chart = make_chart(&tmp.0);
     let sets = sets();
+    let lut = lut();
+    let lut_file = tmp.0.join("룩 look.cube");
+    std::fs::write(&lut_file, lut.for_ffmpeg()).unwrap();
+    let lut_path = lut_file.to_string_lossy().replace('\\', "/");
     std::fs::write(
         proj.join("scenes/grade.html"),
-        scene_html(&std::fs::read(&chart).unwrap(), &frag, &sets),
+        scene_html(&std::fs::read(&chart).unwrap(), &frag, &sets, &lut),
     )
     .unwrap();
 
@@ -391,7 +521,7 @@ async fn preview_shader_matches_the_render_colour() {
 
     let mut failures = vec![];
     for (i, s) in sets.iter().enumerate() {
-        let (render, text) = ffmpeg_graded(&chart, &s.v);
+        let (render, text) = ffmpeg_graded(&chart, &s.v, &lut_path);
         let preview = &shader[i * W * H * 3..(i + 1) * W * H * 3];
         let stats = compare(&render, preview);
         let line = format!(

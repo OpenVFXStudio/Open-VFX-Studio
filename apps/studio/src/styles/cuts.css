@@ -1,0 +1,179 @@
+/* Transitions and fades: the preview's stage, the library section, the inspector, the timeline's marks. */
+
+/* The preview (preview/CutStage.tsx): elements that only hold layers take no part in the layout or the stacking. */
+.cut-host,
+.cut-root {
+  display: contents;
+}
+.cut-group,
+.cut-mix,
+.cut-side {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cut-group[hidden] {
+  display: none;
+}
+.cut-group,
+.cut-side {
+  overflow: hidden;
+}
+.cut-mix,
+.cut-side {
+  isolation: isolate;
+}
+/* The two sides are added up: each has its own share. */
+.cut-side[data-side='to'] {
+  mix-blend-mode: plus-lighter;
+}
+
+/* The timeline's marks (timeline/drawCuts.ts reads these through draw.ts). */
+:root {
+  --tl-cut-ground: rgba(0, 0, 0, 0.6);
+  --tl-cut-line: #dfe5e3;
+  --tl-cut-ink: #ffffff;
+  --tl-cut-handle: #ffffff;
+}
+:root[data-theme='light'] {
+  --tl-cut-ground: rgba(255, 255, 255, 0.8);
+  --tl-cut-line: #2b3034;
+  --tl-cut-ink: #16181a;
+  --tl-cut-handle: #ffffff;
+}
+
+/* The library section (panels/TransitionsPanel.tsx). */
+.cut-library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.cut-hint,
+.cut-what,
+.cut-note {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.cut-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cut-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 6px;
+  cursor: grab;
+}
+.cut-tile:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.cut-sample {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000000;
+}
+.cut-sample-mix,
+.cut-sample-a,
+.cut-sample-b,
+.cut-sample-wash {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.cut-sample .cut-side {
+  display: block;
+}
+/* Two pictures anybody can tell apart, in the colours of the timeline: dusk over hills, and a day at sea. */
+.cut-sample-a {
+  background: radial-gradient(circle at 70% 38%, #ffd9a0 0 9%, transparent 10%), linear-gradient(172deg, transparent 62%, #2a2147 62.5%), linear-gradient(#4a3a78, #d9765a 70%);
+}
+.cut-sample-b {
+  background: linear-gradient(#0000 58%, #1f7a86 58.5%, #14505c), radial-gradient(circle at 26% 30%, #ffffff 0 8%, transparent 9%), linear-gradient(#6fc3d8, #cfeef0 58%);
+}
+.cut-tile-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--ink);
+}
+.cut-usual {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--ink-2);
+  background: var(--tl-header-hover);
+}
+.cut-add {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-width: 0;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.6);
+  opacity: 0;
+}
+.cut-tile:hover .cut-add,
+.cut-tile:focus-within .cut-add {
+  opacity: 1;
+}
+.cut-add svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+/* The inspector (panels/CutInspector.tsx). */
+.cut-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cut-what {
+  overflow: hidden;
+  padding-bottom: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cut-note {
+  padding-top: 4px;
+}
+.cut-inspector .prop-select {
+  grid-column: 2 / 4;
+}
+.cut-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.cut-remove {
+  align-self: flex-start;
+  margin-top: 8px;
+}

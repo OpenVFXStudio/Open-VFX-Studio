@@ -101,6 +101,7 @@ async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> {
     let stem = out.with_extension("");
     let mut candidate = unique_out_file(out).await;
     for n in 2u64.. {
+        // Flushed: below, before its name is told. Never a rename: that would replace a file made meanwhile.
         let opened = tokio::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -110,7 +111,7 @@ async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> {
             Ok(mut file) => {
                 use tokio::io::AsyncWriteExt;
                 file.write_all(data.as_bytes()).await?;
-                file.flush().await?;
+                file.sync_all().await?;
                 return Ok(candidate);
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {

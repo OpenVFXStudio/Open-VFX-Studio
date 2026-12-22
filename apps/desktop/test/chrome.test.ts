@@ -90,9 +90,9 @@ describe('the saved choice', () => {
 })
 
 describe('title bar size', () => {
-  it('is a standard 33 px bar; on macOS the traffic lights stop 1 px short so the bar border shows under them', () => {
-    expect(TITLE_BAR_H).toBe(33)
-    expect(windowChrome('darwin', '/a').titleBarOverlay?.height).toBe(32)
+  it('is as tall as the studio bar; on macOS the traffic lights stop 1 px short so the bar border shows under them', () => {
+    expect(TITLE_BAR_H).toBe(38)
+    expect(windowChrome('darwin', '/a').titleBarOverlay?.height).toBe(37)
   })
 })
 

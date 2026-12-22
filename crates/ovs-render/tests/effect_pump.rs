@@ -198,8 +198,13 @@ fn clip(id: &str, start: i64, asset: &str, (a, b): (i64, i64)) -> ClipItem {
         link: None,
         speed: None,
         speed_from: None,
+        sound: None,
+        beats: None,
         speed_cut: None,
         duration: None,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     }
 }
 
@@ -214,11 +219,13 @@ fn ramp(a: f64, b: f64, last: i64) -> Keyed {
                 f: 0,
                 v: a,
                 ease: None,
+                ..Default::default()
             },
             ovs_project::Key {
                 f: last,
                 v: b,
                 ease: None,
+                ..Default::default()
             },
         ],
     }
@@ -419,6 +426,7 @@ async fn pump_at(
         use_proxies: false,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_s),
+        untagged_hd: Default::default(),
         pages,
         cancel,
         progress,

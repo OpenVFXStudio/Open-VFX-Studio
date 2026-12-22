@@ -23,6 +23,8 @@ async fn lists_the_topics_and_gives_one() {
         "addons",
         "vfx",
         "keyframes-looks",
+        "sound",
+        "colour",
         "effects",
         "recording",
         "pipelines",
@@ -326,6 +328,11 @@ async fn the_guides_say_how_to_choose_a_model() {
         "ask the user",
         "rest of this conversation",
         "the style's needs",
+        // What to write down about a model, and that a first generate gives it.
+        "Notes on a model",
+        "starts nothing",
+        "`leavesOut`",
+        "takes: 3",
     ] {
         assert!(models.contains(needed), "{needed} in the models guide");
     }

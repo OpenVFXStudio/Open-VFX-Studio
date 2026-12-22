@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{again, generate, install, status_json};
 use crate::agent_install::InstallDeps;
-use crate::errors::ApiResult;
+use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobSpec, LANE_INSTALL};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
@@ -352,7 +352,45 @@ async fn decide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Bo
     }
 }
 
-/// `write_model`: `{recipe, adapter, example, actor}` → the install-and-try job, or 409 `NeedsApproval` (the user is
+/// The `notes` of a model being written, checked against its recipe's inputs before anything else happens.
+fn notes_given(
+    app: &AppState,
+    b: &Value,
+) -> Result<Option<(String, super::notes::Notes)>, ApiError> {
+    let Some(given) = b.get("notes").filter(|n| !n.is_null()) else {
+        return Ok(None);
+    };
+    let r = &b["recipe"];
+    let id = r["id"].as_str().unwrap_or_default().to_string();
+    let inputs: Vec<&str> = r["inputs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i["id"].as_str())
+        .collect();
+    let now = super::notes::read(&app.models.paths, &id);
+    let n = super::notes::patched(now, given, &inputs).map_err(ApiError::invalid)?;
+    Ok(Some((id, n)))
+}
+
+/// Saves them once the model was taken: its job started, or the user is asked.
+fn save_notes<T>(
+    app: &AppState,
+    notes: Option<(String, super::notes::Notes)>,
+    done: &Result<T, ApiError>,
+) -> Result<(), ApiError> {
+    let taken = done
+        .as_ref()
+        .err()
+        .is_none_or(|e| e.code == "NeedsApproval");
+    match notes.filter(|_| taken) {
+        Some((id, n)) => super::notes::save(&app.models.paths, &id, &n)
+            .map_err(|e| ApiError::internal(format!("the notes could not be saved: {e}"))),
+        None => Ok(()),
+    }
+}
+
+/// `write_model`: `{recipe, adapter, example, notes?, actor}` → the install-and-try job, or 409 `NeedsApproval` (the user is
 /// asked first), `Stopped`, `NeedsAccount`; 400 `Invalid` with what to fix.
 async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
@@ -364,12 +402,15 @@ async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
         .cloned()
         .unwrap_or_default();
     let recipe = b.get("recipe").cloned().unwrap_or(Value::Null);
+    let notes = notes_given(&app, &b)?;
     let s = super::agent::Submitted {
         recipe,
         adapter,
         example,
     };
-    let done = super::agent::submit(app.models.clone(), &app.svc, s, &actor).await?;
+    let done = super::agent::submit(app.models.clone(), &app.svc, s, &actor).await;
+    save_notes(&app, notes, &done)?;
+    let done = done?;
     let mut v = json!(done.job);
     if let Some(n) = done.note {
         v["note"] = json!(n);
@@ -377,7 +418,7 @@ async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
     Ok(Json(v))
 }
 
-/// `write_family`: `{family, familyPy, recipe, example, actor}` → the install-and-trial job, or 409 `NeedsApproval`
+/// `write_family`: `{family, familyPy, recipe, example, notes?, actor}` → the install-and-trial job, or 409 `NeedsApproval`
 /// (the user is asked first), `Stopped`, `NeedsAccount`; 400 `Invalid` with what to fix.
 async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
@@ -388,13 +429,16 @@ async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    let notes = notes_given(&app, &b)?;
     let s = super::agent_family::FamilySubmitted {
         family: b.get("family").cloned().unwrap_or(Value::Null),
         family_py,
         recipe: b.get("recipe").cloned().unwrap_or(Value::Null),
         example,
     };
-    let done = super::agent_family::submit(app.models.clone(), &app.svc, s, &actor).await?;
+    let done = super::agent_family::submit(app.models.clone(), &app.svc, s, &actor).await;
+    save_notes(&app, notes, &done)?;
+    let done = done?;
     let mut v = json!(done.job);
     if let Some(n) = done.note {
         v["note"] = json!(n);
@@ -407,22 +451,16 @@ async fn list(State(app): State<AppState>) -> J {
     Ok(Json(status_json(&gpu, &list, &app.models.paths.models())))
 }
 
-/// `PUT /api/models/{id}/guide {notes}`: how to prompt the model, from its official documentation (`set_model_guide`);
-/// empty notes clear them.
+/// `PUT /api/models/{id}/guide {notes}`: what the maker's documents say about the model (`set_model_guide`): an object's
+/// fields replace those of the saved notes, a text is how to prompt it, an empty text clears everything
+/// ([`super::notes`]).
 async fn set_guide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
-    let notes = Fields::of(&b)?.str("notes")?;
-    if notes.chars().count() > 8000 {
-        return Err(crate::errors::ApiError::invalid(
-            "notes: at most 8000 characters",
-        ));
-    }
-    match app.models.set_prompt_notes(&id, &notes) {
-        None => Err(crate::errors::ApiError::not_found(format!(
-            "model {id} not found"
-        ))),
-        Some(Err(e)) => Err(crate::errors::ApiError::internal(e.to_string())),
-        Some(Ok(())) => Ok(Json(
-            json!({ "model": id, "promptNotes": app.models.prompt_notes(&id) }),
+    let given = b.get("notes").cloned().unwrap_or(Value::Null);
+    match app.models.set_notes(&id, &given) {
+        Err(None) => Err(ApiError::not_found(format!("model {id} not found"))),
+        Err(Some(e)) => Err(ApiError::invalid(e)),
+        Ok(n) => Ok(Json(
+            json!({ "model": id, "promptNotes": n.prompting, "notes": n }),
         )),
     }
 }
@@ -514,6 +552,15 @@ async fn generate_media(State(app): State<AppState>, Body(b): Body) -> J {
         ));
     }
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    let takes = match b.get("takes") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0)),
+    };
+    if look.is_some() && takes.is_some() {
+        return Err(ApiError::invalid(
+            "takes: not with a look (make its result again with mode more)",
+        ));
+    }
     if let Some(look) = look {
         let ask = crate::looks::r#use::Ask {
             look,
@@ -551,6 +598,18 @@ async fn generate_media(State(app): State<AppState>, Body(b): Body) -> J {
             .map_err(|e| crate::errors::ApiError::invalid(format!("addons: {e}")))?,
     };
     app.svc.check_stopped(&actor)?;
+    if let Some(n) = takes {
+        // Every take is checked before the first starts.
+        let reqs = again::takes(&app.models, &id, &inputs, n)?
+            .iter()
+            .map(|i| {
+                let (actor, run_id) = (actor.clone(), run_id.clone());
+                generate::prepare(&app.models, &app.svc, &id, i, &addons, actor, run_id)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let jobs: Vec<_> = reqs.into_iter().map(|r| start_generate(&app, r)).collect();
+        return Ok(Json(json!({ "jobs": jobs })));
+    }
     let req = generate::prepare(&app.models, &app.svc, &id, &inputs, &addons, actor, run_id)?;
     Ok(Json(json!(start_generate(&app, req))))
 }

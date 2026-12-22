@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 108] = [
+const NAMES: [&str; 122] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -36,6 +36,8 @@ const NAMES: [&str; 108] = [
     "add_clip",
     "add_scene",
     "write_scene",
+    "get_scene_example",
+    "get_guide",
     "add_caption",
     "move_item",
     "trim_item",
@@ -43,15 +45,28 @@ const NAMES: [&str; 108] = [
     "delete_item",
     "move_items",
     "ripple_delete",
+    "cut_range",
     "close_gap",
     "insert_gap",
     "duplicate_items",
     "detach_audio",
     "set_volume",
     "level_audio",
+    "set_master",
+    "set_sound",
+    "set_ducking",
+    "mark_beats",
+    "measure_loudness",
+    "set_loudness",
     "set_transform",
     "set_keys",
     "set_speed",
+    "set_grade",
+    "copy_grade",
+    "match_grade",
+    "add_lut",
+    "list_luts",
+    "read_scopes",
     "add_effect",
     "set_effect",
     "remove_effect",
@@ -62,6 +77,7 @@ const NAMES: [&str; 108] = [
     "move_track",
     "delete_track",
     "add_blur",
+    "add_adjustment",
     "set_blur",
     "add_marker",
     "set_marker",
@@ -80,6 +96,10 @@ const NAMES: [&str; 108] = [
     "find_addons",
     "install_addon",
     "list_addons",
+    "install_scene_package",
+    "write_model",
+    "write_family",
+    "set_model_guide",
     "generate",
     "find_objects",
     "make_mask",
@@ -88,6 +108,17 @@ const NAMES: [&str; 108] = [
     "replace_background",
     "remove_object",
     "make_control_map",
+    "get_control_map",
+    "set_pose",
+    "run_chain",
+    "get_status",
+    "list_projects",
+    "open_project",
+    "new_project",
+    "list_recording_sources",
+    "start_recording",
+    "get_recording",
+    "stop_recording",
     "get_recipe",
     "make_again",
     "list_looks",
@@ -100,23 +131,6 @@ const NAMES: [&str; 108] = [
     "run_technique",
     "update_technique",
     "rename_technique",
-    "get_control_map",
-    "set_pose",
-    "run_chain",
-    "get_status",
-    "list_projects",
-    "open_project",
-    "new_project",
-    "write_model",
-    "write_family",
-    "set_model_guide",
-    "install_scene_package",
-    "get_scene_example",
-    "get_guide",
-    "list_recording_sources",
-    "start_recording",
-    "get_recording",
-    "stop_recording",
     "list_styles",
     "create_style",
     "edit_style",
@@ -181,7 +195,10 @@ async fn tool_list_is_the_ts_list_names_descriptions_and_schemas() {
     );
     // The rmcp client view (which drops `execution`) still sees the same tools.
     let s = setup("claude-test").await;
-    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 108);
+    assert_eq!(
+        s.mcp.client.list_all_tools().await.unwrap().len(),
+        NAMES.len()
+    );
     s.close().await;
 }
 
@@ -454,6 +471,7 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "delete_track",
         "move_items",
         "ripple_delete",
+        "cut_range",
         "close_gap",
         "insert_gap",
         "duplicate_items",
@@ -466,11 +484,15 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "set_transform",
         "set_keys",
         "set_speed",
+        "set_grade",
+        "copy_grade",
+        "match_grade",
         "add_effect",
         "set_effect",
         "remove_effect",
         "set_track",
         "add_blur",
+        "add_adjustment",
         "set_blur",
         "apply_ops",
         "end_run",
@@ -1370,6 +1392,12 @@ async fn generator_tools_list_models_by_capability_and_say_when_one_is_not_insta
     assert_eq!(ids, vec!["whisper-turbo"]);
     let m = &r.json()["models"][0];
     assert_eq!(m["installed"], false);
+    assert_eq!(m["makes"], "captions: speech-to-text, captions");
+    assert_eq!(m["notes"], "none yet");
+    let m = s
+        .tool("inspect_model", json!({"model": "whisper-turbo"}))
+        .await
+        .json();
     assert!(m["inputs"].is_array() && m["diskGb"].is_number());
     // How to use it, from its official documentation (with the link), so agents prompt it well.
     assert!(
@@ -2144,10 +2172,10 @@ async fn recipe_tools_answer_the_card_and_refuse_an_asset_without_one() {
     s.close().await;
 }
 
-/// The agent saves how to prompt a model, read from its official documentation, and list_models shows it to every
-/// agent after that (promptNotes); an unknown model is refused.
+/// The agent saves what a model's makers say about using it, and every agent after that sees that there are notes and
+/// gets them with the model; an unknown model and a field that is not one are refused.
 #[tokio::test(flavor = "multi_thread")]
-async fn set_model_guide_saves_prompting_notes_that_list_models_shows() {
+async fn set_model_guide_saves_notes_that_agents_get_with_the_model() {
     let s = setup("claude-test").await;
     let notes = "From https://huggingface.co/Tongyi-MAI/Z-Image-Turbo: 8 steps, guidance 0; describe light and lens.";
     let r = s
@@ -2166,7 +2194,28 @@ async fn set_model_guide_saves_prompting_notes_that_list_models_shows() {
         .find(|m| m["id"] == "z-image-turbo")
         .cloned()
         .unwrap();
-    assert_eq!(m["promptNotes"], notes, "{m}");
+    assert_eq!(m["notes"], "yes", "{m}");
+    let more = json!({"takes": "Make three.", "examples": [{"inputs": {"prompt": "a fox"}}]});
+    let r = s
+        .tool(
+            "set_model_guide",
+            json!({"model": "z-image-turbo", "notes": more}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let m = s
+        .tool("inspect_model", json!({"model": "z-image-turbo"}))
+        .await
+        .json();
+    assert_eq!(m["notes"]["prompting"], notes, "{m}");
+    assert_eq!(m["notes"]["takes"], "Make three.", "{m}");
+    let r = s
+        .tool(
+            "set_model_guide",
+            json!({"model": "z-image-turbo", "notes": {"examples": [{"inputs": {"voice": "x"}}]}}),
+        )
+        .await;
+    assert!(r.is_error && r.text.contains("no input"), "{}", r.text);
     let r = s
         .tool(
             "set_model_guide",

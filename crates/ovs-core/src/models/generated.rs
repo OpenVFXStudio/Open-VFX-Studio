@@ -880,6 +880,7 @@ pub fn build_with(
         repo: Some(id_repo.to_string()),
         revision: Some(sha.clone()),
         remote_code: false,
+        keep_loaded: false,
         source: Some("huggingface".into()),
         dir: Default::default(),
     };
@@ -957,12 +958,10 @@ pub fn write(home: &Path, g: &Generated) -> io::Result<()> {
         home: home.to_path_buf(),
     };
     let fam = paths.home_families().join(&g.family.id);
-    std::fs::create_dir_all(&fam)?;
-    std::fs::write(fam.join("family.json"), to_json(&g.family)?)?;
-    std::fs::write(fam.join("family.py"), &g.family_py)?;
+    ovs_disk::write_whole(&fam.join("family.json"), to_json(&g.family)?)?;
+    ovs_disk::write_whole(&fam.join("family.py"), &g.family_py)?;
     let rec = paths.generated_recipes().join(&g.recipe.id);
-    std::fs::create_dir_all(&rec)?;
-    std::fs::write(rec.join("recipe.json"), to_json(&g.recipe)?)
+    ovs_disk::write_whole(&rec.join("recipe.json"), to_json(&g.recipe)?)
 }
 
 fn to_json<T: serde::Serialize>(v: &T) -> io::Result<String> {

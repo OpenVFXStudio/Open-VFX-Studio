@@ -32,6 +32,7 @@ fn keyed_round_trips_as_written() {
         "2.5",
         r#"{"keys":[{"f":0,"v":0},{"f":10,"v":100}]}"#,
         r#"{"keys":[{"f":0,"v":0,"ease":"inOut"},{"f":10,"v":1.5,"ease":"hold"}]}"#,
+        r#"{"keys":[{"f":0,"v":0,"ease":"bezier","out":{"x":0.42,"v":0}},{"f":10,"v":1.5,"in":{"x":1,"v":-0.25}}]}"#,
     ] {
         let k: Keyed = serde_json::from_str(text).unwrap();
         assert_eq!(serde_json::to_string(&k).unwrap(), text);

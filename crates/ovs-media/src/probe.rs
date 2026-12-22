@@ -28,6 +28,10 @@ pub struct Probe {
     /// The picture is stored turned and plays rotated (a display matrix, or the `rotate` tag phones write).
     #[serde(skip)]
     pub rotated: bool,
+    /// HD YUV without a colour tag (and without transparency): BT.709 by its size, which nothing in the file says
+    /// ([`is_untagged_hd`]).
+    #[serde(skip)]
+    pub untagged_hd: bool,
 }
 
 const IMAGE_CODECS: [&str; 8] = [
@@ -68,15 +72,39 @@ pub async fn probe(file: &Path) -> Result<Probe> {
     parse_probe(&out.stdout)
 }
 
-/// How many pictures the video of `file` (a .mov or .mp4) holds, as its header says.
+/// How many pictures the video of `file` holds: as its header says (.mov, .mp4), else its packets counted.
 pub async fn frame_count(file: &Path) -> Result<u64> {
+    let mut said = String::new();
+    for (count, field) in [
+        (None, "stream=nb_frames"),
+        (Some("-count_packets"), "stream=nb_read_packets"),
+    ] {
+        let mut args: Vec<OsString> = ["-v", "error", "-select_streams", "v:0"].map(os).into();
+        args.extend(count.map(os));
+        args.extend(["-show_entries", field, "-of", "default=nk=1:nw=1"].map(os));
+        args.push(file.as_os_str().to_owned());
+        let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
+        said = out.stdout.trim().to_string();
+        if let Ok(n) = said.parse() {
+            return Ok(n);
+        }
+    }
+    Err(MediaError::Parse(format!(
+        "no frame count in {}: {said:?}",
+        file.display()
+    )))
+}
+
+/// How long the first sound of `file` is, in seconds, as its header says; `None` when the format does not say it for
+/// each stream (.mkv).
+pub async fn sound_seconds(file: &Path) -> Result<Option<f64>> {
     let mut args: Vec<OsString> = [
         "-v",
         "error",
         "-select_streams",
-        "v:0",
+        "a:0",
         "-show_entries",
-        "stream=nb_frames",
+        "stream=duration",
         "-of",
         "default=nk=1:nw=1",
     ]
@@ -84,9 +112,7 @@ pub async fn frame_count(file: &Path) -> Result<u64> {
     .into();
     args.push(file.as_os_str().to_owned());
     let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
-    let said = out.stdout.trim();
-    said.parse()
-        .map_err(|_| MediaError::Parse(format!("no frame count in {}: {said:?}", file.display())))
+    Ok(out.stdout.trim().parse().ok())
 }
 
 pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
@@ -120,6 +146,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             vfr: false,
             alpha: false,
             rotated: false,
+            untagged_hd: false,
         });
     };
     let format_name = fmt["format_name"].as_str().unwrap_or("");
@@ -153,7 +180,19 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         vfr,
         alpha: has_alpha(v),
         rotated: is_rotated(v),
+        untagged_hd: !is_image && is_untagged_hd(v),
     })
+}
+
+/// A YUV picture 1280 wide or 720 high and up that names no colour matrix. Players and browsers take one for BT.709
+/// (a smaller one for BT.601); ffmpeg takes every untagged picture for BT.601. Transparent ones are left out: OVS's
+/// own come from RGB through ffmpeg's default, so BT.601 is right for them.
+fn is_untagged_hd(v: &Value) -> bool {
+    let said = v["color_space"].as_str().unwrap_or("unknown");
+    let hd = v["width"].as_u64().unwrap_or(0) >= 1280 || v["height"].as_u64().unwrap_or(0) >= 720;
+    let fmt = v["pix_fmt"].as_str().unwrap_or("");
+    let yuv = fmt.starts_with("yuv") || fmt.starts_with("nv") || fmt.starts_with("p0");
+    hd && yuv && !has_alpha(v) && matches!(said, "unknown" | "unspecified" | "reserved")
 }
 
 /// A non-zero rotation in the stream's display matrix (ffprobe's `side_data_list`) or in its `rotate` tag.
@@ -229,6 +268,29 @@ mod tests {
             (side.rotated, tag.rotated, upright.rotated),
             (true, true, false)
         );
+    }
+
+    #[test]
+    fn hd_yuv_without_a_tag_is_told_from_tagged_small_and_transparent_pictures() {
+        let of = |more: &str| {
+            parse_probe(&format!(r#"{{"streams":[{{"codec_type":"video","codec_name":"h264","r_frame_rate":"30/1","avg_frame_rate":"30/1",{more}}}],"format":{{"duration":"1"}}}}"#))
+                .unwrap()
+                .untagged_hd
+        };
+        assert!(of(r#""width":1920,"height":1080,"pix_fmt":"yuv420p""#));
+        assert!(of(
+            r#""width":1920,"height":1080,"pix_fmt":"yuv420p10le","color_space":"unknown""#
+        ));
+        // A tall phone clip, narrower than 1280.
+        assert!(of(r#""width":720,"height":1280,"pix_fmt":"yuv420p""#));
+        assert!(!of(
+            r#""width":1920,"height":1080,"pix_fmt":"yuv420p","color_space":"bt709""#
+        ));
+        assert!(!of(r#""width":640,"height":480,"pix_fmt":"yuv420p""#));
+        assert!(!of(r#""width":1920,"height":1080,"pix_fmt":"gbrp""#));
+        assert!(!of(
+            r#""width":1920,"height":1080,"pix_fmt":"yuv420p","tags":{"alpha_mode":"1"}"#
+        ));
     }
 
     #[test]

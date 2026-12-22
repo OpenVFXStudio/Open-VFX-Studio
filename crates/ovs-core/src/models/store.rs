@@ -497,7 +497,7 @@ pub(crate) fn set_marker_field(m: &Models, id: &str, key: &str, value: Value) {
         return;
     };
     v[key] = value;
-    let _ = std::fs::write(&path, serde_json::to_vec_pretty(&v).unwrap_or_default());
+    let _ = ovs_disk::write_whole(&path, serde_json::to_vec_pretty(&v).unwrap_or_default());
 }
 
 /// A plain Hugging Face repo id: `org/name`, each part letters, digits and `-_.` (not `.`/`..`). The id becomes a
@@ -1137,6 +1137,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
         repo: Some(p.repo.model.id.clone()),
         revision: Some(p.repo.sha.clone()),
         remote_code: p.remote_code,
+        keep_loaded: false,
         source: Some("huggingface".into()),
         dir: m.paths.generated_recipes().join(&id),
     }
@@ -1316,8 +1317,7 @@ pub async fn hf_install(
             let body = serde_json::to_vec_pretty(&recipe).unwrap_or_default();
             let out = install::install(m.clone(), deps, None, recipe, ctx.clone()).await?;
             // The recipe appears only once the install worked: a failed one leaves nothing behind.
-            let written = std::fs::create_dir_all(&dir)
-                .and_then(|()| std::fs::write(dir.join("recipe.json"), body));
+            let written = ovs_disk::write_whole(&dir.join("recipe.json"), body);
             if let Err(e) = written {
                 let _ = std::fs::remove_file(m.paths.marker(&id));
                 return Err(JobError::failed(format!(

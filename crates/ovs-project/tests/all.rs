@@ -4,12 +4,16 @@
 
 mod common;
 
+mod conformance_cut;
 mod conformance_effect_header;
+mod conformance_grade;
 mod conformance_history;
 mod conformance_keys;
 mod conformance_ops;
 mod conformance_plan;
 mod conformance_timemap;
+mod cuts;
+mod damaged;
 mod effect_page;
 mod golden_folder;
 mod history;

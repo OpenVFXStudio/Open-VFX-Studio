@@ -8,8 +8,12 @@
     "./store": "./src/store.ts",
     "./resolve": "./src/resolve.ts",
     "./keys": "./src/keys.ts",
+    "./grade": "./src/grade.ts",
     "./values": "./src/values.ts",
-    "./timemap": "./src/timemap.ts"
+    "./timemap": "./src/timemap.ts",
+    "./sound": "./src/sound.ts",
+    "./levels": "./src/levels.ts",
+    "./cuts": "./src/cuts.ts"
   },
   "dependencies": {
     "zod": "^3.25.76"

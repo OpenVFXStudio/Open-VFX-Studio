@@ -391,6 +391,7 @@ impl Jobs {
                 .iter()
                 .map(|(k, (s, z))| (k.clone(), serde_json::json!({ "sec": s, "size": z })))
                 .collect();
+            // Not flushed: guesses at how long a job takes; without them the first job of a kind shows none.
             let _ = std::fs::write(file, Value::Object(out).to_string());
         }
     }

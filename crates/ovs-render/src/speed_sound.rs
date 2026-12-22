@@ -600,8 +600,9 @@ fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), 
     }
     let tm = map.try_prepare().map_err(bad)?;
     let hash = sha(&[
-        // 2: the clip's first frame comes after a lead of the source before it.
-        b"speed-sound-2",
+        // 2: the clip's first frame comes after a lead of the source before it. 3: on the disk before it got its name
+        // (2 could be zeros after a power cut, which no look at it tells from silence).
+        b"speed-sound-3",
         stamp(src)?.as_bytes(),
         serde_json::to_string(map)
             .map_err(|e| bad(e.to_string()))?
@@ -918,11 +919,13 @@ mod tests {
                         f: 0,
                         v: 1.0,
                         ease: None,
+                        ..Default::default()
                     },
                     ovs_project::Key {
                         f: 30,
                         v: 0.25,
                         ease: None,
+                        ..Default::default()
                     },
                 ],
             },
@@ -960,11 +963,13 @@ mod tests {
                         f: 0,
                         v: 16.0,
                         ease: None,
+                        ..Default::default()
                     },
                     ovs_project::Key {
                         f: 300,
                         v: 0.1,
                         ease: None,
+                        ..Default::default()
                     },
                 ],
             },

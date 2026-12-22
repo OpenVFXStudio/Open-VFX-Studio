@@ -15,7 +15,7 @@ installed model that takes them (images, and LoRAs on Wan video); `generate` tak
 | Z-Image Turbo | yes | no | no |
 | Wan (video) | yes | no | no |
 
-`list_models` gives each model's `addons` (the kinds it takes and the base models an add-on must have been made for).
+`inspect_model({model})` gives a model's `addons` (the kinds it takes and the base models an add-on must have been made for).
 An add-on made for another base (an SD 1.5 LoRA on SDXL) does not work: OVS refuses it, and `list_addons(family)` and
 `find_addons` only show what fits. A model the user's agent made (`write_family`) takes **no** add-ons: its own code
 does not apply them, so OVS refuses them for it. A ControlNet of a kind the model has no pipeline for (a Flux

@@ -6,15 +6,22 @@ import { describe, expect, it } from 'vitest'
 import * as P from '@ovs/project'
 import type { Asset, CaptionItem, ClipItem, Op, Sequence, Track } from '@ovs/project'
 import { addBlurOps } from '../src/blur'
+import { pasteOps } from '../src/colour/edit'
 import { dropOps } from '../src/dropFiles'
 import { addToTimelineOps } from '../src/media'
 import { folderOps } from '../src/mediaLibrary'
 import { speedOps } from '../src/panels/SpeedSection'
+import { masterOps, trackFaderOps } from '../src/sound/faders'
 import { planDragTo } from '../src/timeline/dragPlan'
 import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
+import { changeCutOps, fadeOps, jointsOf, putCutOps } from '../src/timeline/cuts'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
+import { loudnessOps } from '../src/sound/reading'
+import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
+import { addLinePlan } from '../src/words/addLine'
+import { joinLine, linesOf, replaceIn, retime, setText, splitLine } from '../src/words/lines'
 import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
 
 const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
@@ -46,13 +53,23 @@ const drag = (mode: 'move' | 'trim' | 'slip', id: string, o: object) => {
   ).ops
 }
 
+/** The same, with a second caption line after the first. */
+const two: Sequence = { ...seq, tracks: [v1, v2, a1, track('CC', 'caption', [{ ...cc, text: 'Hi there' }, { ...cc, id: 'c2', start: 120, duration: 30 }])] }
+const line = () => linesOf(two.tracks, null)[0]!
+const withCut: Sequence = { ...seq, tracks: seq.tracks.map((t) => (t === v1 ? { ...t, items: t.items.map((i) => (i.id === 'p' ? { ...(i as ClipItem), transition: { to: 'q', kind: 'dip', length: 30, align: 'end', sound: false } } : i)) } : t)) }
+
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
   'add a video track at the end': () => addTrackOps('s', seq.tracks, 'video', 2),
+  'the loudness of the export': () => [...loudnessOps(-23), ...loudnessOps(null)],
   'add a sound track': () => addTrackOps('s', seq.tracks, 'audio', 0),
   'add a caption track': () => addTrackOps('s', seq.tracks, 'caption', 0),
   'move a track': () => moveTrackOps('s', seq.tracks, 0, -1),
   'group tracks': () => groupWithOps('s', seq.tracks, 0, -1, 'G'),
+  'the same voice settings on a track': () => {
+    const items = [clip('x', 0, { sound: { low: 3, denoise: 0.5 } }), clip('y', 100)]
+    return toneOnTrackOps({ project: { assets: { a: asset } } as unknown as P.Project, sequence: seq, track: track('A1', 'audio', items), item: items[0]! })
+  },
   'set tracks': () => setTracks('s', ['V1'], { muted: true }),
   'a clip across to a new sound track': () => acrossPlan({ ...seq, tracks: [v1, a1, seq.tracks[3]!] }, q, 120, 1).ops,
   'a clip across to a new video track': () => acrossPlan(seq, a1.items[1]!, 0, 1).ops,
@@ -63,6 +80,7 @@ const BUILT: Record<string, () => Op[]> = {
   'a media folder renamed and removed': () => [...folderOps.make('b1', 'Music', []), ...folderOps.rename('b1', 'Songs'), ...folderOps.remove('b1')],
   'files dropped': () => dropOps(seq, [asset, sound, asset], 30, { at: 0 }),
   'a blur on a new track': () => addBlurOps('s', [{ ...v1 }, { ...v2, items: [clip('o', 0)] }, a1, seq.tracks[3]!], { start: 0, duration: 50 }, { x: 0, y: 0, w: 5, h: 5 }, 'blur', 'Blur').ops,
+  'a copied colour': () => pasteOps({ ...seq, tracks: [{ ...v1, items: v1.items.map((i) => ({ ...i, color: { saturation: 0.2, curveR: [[0, 0.1], [1, 1]] } }) as ClipItem) }, ...seq.tracks.slice(1)] }, ['p', 'q'], { gainR: 0.2, curve: [[0, 0], [0.5, 0.6], [1, 1]], lut: 'luts/a.cube' }, () => true),
   'a speed': () => speedOps(seq, q, 0.5),
   'a drag that needs a new track': () => drag('move', 'p', { frames: 90, track: 1 }),
   'a drag past the top track': () => drag('move', 'p', { beyond: true }),
@@ -82,6 +100,21 @@ const BUILT: Record<string, () => Op[]> = {
   'detach sound': () => P.detachAudio(seq, ['q'], () => true).ops,
   link: () => P.linkItems(seq, ['q', 'y']).ops,
   unlink: () => P.unlinkItems(seq, ['p']).ops,
+  'a track fader': () => trackFaderOps('s', 'A1', { volumeDb: -6 }),
+  'the master': () => masterOps('s', -3),
+  'a caption line': () => (addLinePlan(seq, null, 200, 30) as { ops: Op[] }).ops,
+  'a caption line on a new track': () => (addLinePlan({ ...seq, tracks: [v1, v2, a1] }, null, 200, 30) as { ops: Op[] }).ops,
+  'caption words': () => setText(two, line(), 'Hello').ops,
+  'caption times': () => retime(two, line(), 10, 60).ops,
+  'split a caption': () => splitLine(two, line(), 2, 'half')!.ops,
+  'join captions': () => joinLine(two, line()).ops,
+  'cut from the video': () => P.cutRanges({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', two]]) }, 's', [{ start: 20, end: 60 }]).ops,
+  'replace in captions': () => replaceIn(two, linesOf(two.tracks, null), { text: 'h', exact: false }, 'J').ops,
+  'a transition': () => putCutOps(seq, jointsOf(v1), { kind: 'push', settings: { direction: 'up' } }, 30, true),
+  'a changed transition': () => changeCutOps(withCut, ['p'], { kind: 'wipe', length: 20, align: 'center', sound: true, settings: {} }, true),
+  'no transition': () => changeCutOps(withCut, ['p'], null, true),
+  'a fade, picture and sound': () => fadeOps(seq, 'p', 'start', 25, true),
+  'no fade': () => fadeOps({ ...seq, tracks: [{ ...v1, items: [{ ...(v1.items[0] as ClipItem), fadeIn: 9 }] }] }, 'p', 'start', 0, true),
 }
 
 describe('what the studio sends', () => {
@@ -90,7 +123,7 @@ describe('what the studio sends', () => {
     expect(ops.length).toBeGreaterThan(0)
     expect(refused(ops)).toBeNull()
     const { project } = P.createProject('T')
-    const state = { project: { ...project, assets: { a: asset, m: sound }, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', { ...seq, tracks: build === BUILT['a clip across to a new sound track'] ? [v1, a1, seq.tracks[3]!] : seq.tracks }]]) }
+    const state = { project: { ...project, assets: { a: asset, m: sound }, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', { ...seq, tracks: build === BUILT['a clip across to a new sound track'] ? [v1, a1, seq.tracks[3]!] : two.tracks }]]) }
     const done = P.applyOps(state, ops, HUMAN, new Map())
     if (!done.ok) throw new Error(done.error.message)
     const kinds = done.state.sequences.get('s')!.tracks.map((t) => t.kind)

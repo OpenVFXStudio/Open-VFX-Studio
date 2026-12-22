@@ -582,6 +582,57 @@ class KitTest(unittest.TestCase):
         e.send(**self.run_msg("r2"))
         self.assertIn("result", e.until(ends("r2"))[-1])
 
+    def test_a_kept_model_goes_before_a_family_runs(self) -> None:
+        """A one-shot model declared `keepLoaded` stays with the core between its calls; before a family's run (or its
+        parts) the kit asks the core to end it and waits, once."""
+        e = self.start()
+        e.send(
+            **self.msg(
+                "p1",
+                """
+                def pipeline(kit, inputs):
+                    kit.run("voice", {"text": "a"})
+                    kit.run("voice", {"text": "b"})
+                    kit.run("fake", {"make": "red"})
+                    kit.parts("fake")
+                    kit.run("voice", {"text": "c"})
+                    kit.run("depth", {"image": "x.png"})
+                    r = kit.run("fake", {"make": "red"})
+                    kit.save_image(r.image())
+                """,
+                models={
+                    "fake": self.family(), "voice": {"oneShot": True, "keepLoaded": True}, "depth": {"oneShot": True}
+                },
+            )
+        )
+        asks = []
+        while True:
+            line = e.until(lambda x: "ask" in x or ends("p1")(x))[-1]
+            if "ask" not in line:
+                break
+            asks.append(line)
+            e.send(op="answer", id="p1", ask=line["ask"], result={"kind": "audio", "files": []})
+        self.assertIn("result", line, line)
+        self.assertEqual([a.get("model") or "release" for a in asks], ["voice", "voice", "release", "voice", "depth"])
+        self.assertEqual(asks[2], {"id": "p1", "ask": 3, "release": True})
+
+    def test_a_kept_model_whose_call_failed_still_goes_first(self) -> None:
+        e = self.start()
+        code = """
+            def pipeline(kit, inputs):
+                try:
+                    kit.run("voice", {"text": "a"})
+                except RuntimeError:
+                    pass
+                kit.save_image(kit.run("fake", {"make": "red"}).image())
+            """
+        e.send(**self.msg("p1", code, models={"fake": self.family(), "voice": {"oneShot": True, "keepLoaded": True}}))
+        e.until(lambda x: "ask" in x)
+        e.send(op="answer", id="p1", ask=1, error="its answer names no file")
+        self.assertTrue(e.until(lambda x: "ask" in x or ends("p1")(x))[-1].get("release"))
+        e.send(op="answer", id="p1", ask=2, result={})
+        self.assertIn("result", e.until(ends("p1"))[-1])
+
     def test_addons_are_refused_for_a_one_shot_model(self) -> None:
         e = self.start()
         last = self.pipeline(

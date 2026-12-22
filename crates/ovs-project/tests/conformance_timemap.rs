@@ -22,7 +22,7 @@ fn timemap_corpus_matches_exactly() {
     let cases: Vec<Value> = serde_json::from_str(&text).expect("parse timemap.json");
     // The cases with a `clip` are `try_with_speed` cases (below).
     let cases: Vec<&Value> = cases.iter().filter(|c| c.get("clip").is_none()).collect();
-    assert_eq!(cases.len(), 30);
+    assert_eq!(cases.len(), 33);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let map: SpeedMap =
@@ -138,11 +138,13 @@ fn a_ramp_span_has_a_cap() {
                     f: 0,
                     v: 1.0,
                     ease: None,
+                    ..Default::default()
                 },
                 Key {
                     f: b,
                     v: 2.0,
                     ease: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -163,6 +165,7 @@ fn keys_out_of_order_are_refused_not_a_panic() {
                 f,
                 v: 1.0,
                 ease: None,
+                ..Default::default()
             })
             .collect();
         let map = SpeedMap {

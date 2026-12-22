@@ -3175,6 +3175,28 @@ async fn an_agent_saves_prompting_notes_from_a_models_documentation() {
         .unwrap()
         .clone();
     assert_eq!(w["promptNotes"], notes);
+    assert_eq!(w["notes"], json!({ "prompting": notes }));
+    // The other fields come beside it, each on its own.
+    let r = s
+        .core
+        .api(
+            "PUT",
+            "/api/models/whisper-test/guide",
+            Some(json!({ "notes": { "weaknesses": ["Music."], "sources": [{ "url": "https://example.com" }] } })),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["promptNotes"], notes);
+    assert_eq!(r.json()["notes"]["weaknesses"], json!(["Music."]));
+    let r = s
+        .core
+        .api(
+            "PUT",
+            "/api/models/whisper-test/guide",
+            Some(json!({ "notes": { "advice": "x" } })),
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
     // Saved with the model: a new core reads them back.
     assert!(
         s.models
@@ -3203,6 +3225,7 @@ async fn an_agent_saves_prompting_notes_from_a_models_documentation() {
         .unwrap()
         .clone();
     assert!(w.get("promptNotes").is_none(), "{w}");
+    assert!(w.get("notes").is_none(), "{w}");
 
     let r = s
         .core
@@ -5371,4 +5394,50 @@ async fn more_hugging_face_models_come_a_page_at_a_time() {
         .await
         .json();
     assert!(!ids(&all).iter().any(|id| id == "whisper-test"), "{all}");
+}
+
+/// A model's file is on the disk before the project names it: when it cannot be put there, the job fails saying which
+/// file and nothing is added. (A power cut left results that OVS showed as finished with only zeros in them.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_is_flushed_before_the_project_names_it() {
+    let s = family_setup().await;
+    s.models
+        .set_system_for_tests(Some(system(24.0, 64.0, 300.0)));
+    install_family(&s, "z-image-turbo").await;
+    let project = s.core.tmp.path().join("proj");
+    let generate = async || {
+        let r = s
+            .core
+            .api(
+                "POST",
+                "/api/generate",
+                Some(json!({"model": "z-image-turbo", "inputs": {"prompt": "a cat"}, "actor": agent()})),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        job_done(&s.core, r.json()["id"].as_str().unwrap()).await
+    };
+    let assets = async || {
+        let p = s.core.api("GET", "/api/project", None).await.json();
+        p["project"]["assets"].as_object().unwrap().len()
+    };
+    let w = ovs_disk::watch::Watch::below(&project);
+    let before = assets().await;
+    let done = generate().await;
+    assert_eq!(done["state"], "done", "{done}");
+    let made = project.join(done["result"]["files"][0].as_str().unwrap());
+    assert!(w.flushed(&made), "{:?}", w.steps());
+    assert_eq!(assets().await, before + 1);
+
+    w.fail_flushes(|p| p.ends_with("image.png"));
+    let done = generate().await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(
+        done["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("image.png"),
+        "{done}"
+    );
+    assert_eq!(assets().await, before + 1);
 }

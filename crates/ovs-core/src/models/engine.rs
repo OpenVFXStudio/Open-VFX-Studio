@@ -214,12 +214,14 @@ enum Ended {
 enum Heard {
     /// Its result.
     Result(Value),
-    /// A pipeline's ask (`{id, ask, model, inputs, out}`): a one-shot model to run for it.
+    /// A pipeline's ask (`{id, ask, model, inputs, out}`): a one-shot model to run for it, or (`{id, ask, release}`)
+    /// the kept one to end.
     Ask(Map<String, Value>),
 }
 
 /// Answers a pipeline's ask (`{id, ask, model, inputs, out}`): the one-shot model's result (`{kind, files, …}`), or
-/// why not (its words reach the agent's code as an exception); `Cancelled` when the job was stopped meanwhile.
+/// why not (its words reach the agent's code as an exception); `Cancelled` when the job was stopped meanwhile. With
+/// `{release: true}` instead of a model (from the kit, and once when the run is over) it ends a model kept loaded.
 pub type AnswerAsk =
     Box<dyn FnMut(Map<String, Value>) -> BoxFuture<'static, Result<Value, JobError>> + Send>;
 
@@ -1008,7 +1010,11 @@ impl Engines {
         let mut models = Map::new();
         for r in run.models {
             let Some(at) = families.iter().position(|(x, _)| x.id == r.id) else {
-                models.insert(r.id.clone(), json!({"oneShot": true}));
+                let mut one = json!({"oneShot": true});
+                if r.kept_loaded() {
+                    one["keepLoaded"] = json!(true);
+                }
+                models.insert(r.id.clone(), one);
                 continue;
             };
             let family = &families[at].1;
@@ -1041,6 +1047,8 @@ impl Engines {
         }
         live.changed = false;
         let ended = live.pipeline(ctx, &id, &req, &mut answer).await;
+        // However it ended, a one-shot model kept loaded for it goes before anything else gets the engine and the GPU.
+        let _ = answer(Map::from_iter([("release".to_string(), json!(true))])).await;
         let changed = std::mem::take(&mut live.changed).then_some(live.generation);
         self.touch();
         let out = Self::end(&mut slot, ended).await;

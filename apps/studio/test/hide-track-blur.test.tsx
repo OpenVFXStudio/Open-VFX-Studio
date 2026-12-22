@@ -6,6 +6,7 @@ import { createProject, type Op, type Track } from '@ovs/project'
 import { Timeline } from '../src/timeline/Timeline'
 import { addBlurOps, blurTrack } from '../src/blur'
 import { VfxPanel } from '../src/panels/VfxPanel'
+import { Inspector } from '../src/workspace/Inspector'
 import { BlurEditor } from '../src/preview/BlurEditor'
 import { canDropOn } from '../src/timeline/interactions'
 import { itemLabel } from '../src/timeline/draw'
@@ -126,11 +127,11 @@ describe('hide tracks and blur areas in the studio', () => {
     expect((ops()[0]![1] as Extract<Op, { op: 'addItem' }>).item).toMatchObject({ kind: 'pixelate' })
   })
 
-  it('with a blur item selected the VFX tab sets its kind and strength, and deletes it', async () => {
+  it('with a blur item selected the inspector sets its kind and strength, and deletes it', async () => {
     setup(true)
     await useStudio.getState().load()
     useStudio.getState().setSelection(['b1'])
-    render(<VfxPanel />)
+    render(<Inspector />)
     expect((screen.getByRole('radio', { name: 'Blur' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('radio', { name: 'Pixelate' }))
     await waitFor(() => expect(ops()).toHaveLength(1))

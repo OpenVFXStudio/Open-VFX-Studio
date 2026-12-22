@@ -1,12 +1,15 @@
 // The timeline's editing commands, as the keys, the toolbar, the menus and the clip menu all run them: each plans one
 // batch of ops on the sequence shown, applies it (one undo step) and says in plain words when something was left.
-import { closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, unlinkItems, type Plan, type Sequence, type Stop } from '@ovs/project'
-import { agentBusy, useStudio, type HistoryEntry, type StudioState, type ToastAbout } from '../store'
+import { applyOps, closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, rippleOn, unlinkItems, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
+import { HUMAN, agentBusy, useStudio, type HistoryEntry, type StudioState, type ToastAbout } from '../store'
 import { t } from '../i18n'
 import { allIds, clipOnto, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
+import { removeCut } from './cuts'
 import { EDIT_NAMES, type EditName } from './editNames'
+import { whenLetGo } from './held'
 import { nextStep } from './interactions'
 import { trackCalled } from './rows'
+import { setTracks } from './trackEdits'
 
 export const sequenceShown = (s: Pick<StudioState, 'currentSequence' | 'sequences'>): Sequence | undefined => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined)
 
@@ -23,27 +26,66 @@ export function note(text: string, about?: ToastAbout): void {
   setTimeout(() => useStudio.getState().toast === text && s.dismissToast(), about ? ASK_MS : NOTE_MS)
 }
 
-/** What stopped an edit, in the user's words. `done`: the rest of it was done. */
-function stoppedText(seq: Sequence, stop: Stop, done: boolean, what: 'gap' | 'place'): string | null {
+const called = (tracks: readonly Track[], ids: readonly (string | undefined)[]): string[] => tracks.flatMap((x, i) => (ids.includes(x.id) ? [trackCalled(tracks, i)] : []))
+/** The names of all the tracks that hold a ripple up. */
+export const heldBy = (tracks: readonly Track[], stop: Stop): string[] => called(tracks, stop.held ? [...stop.held.tracks, ...stop.held.linked] : [stop.track])
+
+/** What stopped an edit, in the user's words. `done`: the rest of it was done. `offered`: the tracks in the way can be left
+ *  out at a press. */
+function stoppedText(seq: Sequence, stop: Stop, done: boolean, what: 'gap' | 'place', offered: boolean): string | null {
   const m = t().timeline
-  const i = seq.tracks.findIndex((x) => x.id === stop.track)
-  const name = i >= 0 ? trackCalled(seq.tracks, i) : ''
+  const name = called(seq.tracks, [stop.track])[0] ?? ''
   if (stop.why === 'locked') return done ? m.leftLocked(name) : m.trackLocked(name)
-  if (stop.why === 'collision') return what === 'gap' ? m.gapHeld(name) : m.noPlace(name)
+  if (stop.why === 'collision') {
+    if (what === 'place') return m.noPlace(name)
+    if (offered) return m.gapHeld(called(seq.tracks, stop.held!.tracks))
+    const linked = called(seq.tracks, stop.held?.linked ?? [])
+    return linked.length ? m.gapHeldLinked(linked[0]!) : m.gapHeldBy(name)
+  }
   if (stop.why === 'drifted') return m.linkedStayed(name)
   return null
 }
 
-/** Applies a plan as one edit, called `name` in History. False: nothing to do. */
-export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'gap', name?: EditName): boolean {
+/** Applies a plan as one edit, called `name` in History. `again` plans the same edit anew, for a ripple that other tracks may
+ *  hold up. False: nothing to do. */
+export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'gap', name?: EditName, again?: (seq: Sequence) => Plan): boolean {
   const s = useStudio.getState()
   const done = plan.ops.length > 0
-  const text = plan.stopped && stoppedText(seq, plan.stopped, done, what)
+  const leaveOut = again && withoutTracks(seq, plan, again)
+  const text = plan.stopped && stoppedText(seq, plan.stopped, done, what, leaveOut !== undefined)
   if (done) void s.applyLocal(plan.ops, name && EDIT_NAMES[name])
-  // A ripple that a clip of another track held up: that track can be left out of it.
-  const follow = plan.stopped?.why === 'collision' && what === 'gap' && plan.stopped.track ? { sequence: seq.id, track: plan.stopped.track } : undefined
-  if (text) note(text, follow && { follow })
+  if (text) note(text, leaveOut && { leaveOut })
   return done
+}
+
+/** The sequence as `ops` leave it, or null when they do not apply. */
+function after(seq: Sequence, ops: readonly Op[]): Sequence | null {
+  const { project } = useStudio.getState()
+  const r = project && applyOps({ project, sequences: new Map([[seq.id, seq]]) }, [...ops], HUMAN, new Map())
+  return r?.ok ? r.state.sequences.get(seq.id)! : null
+}
+/** Where everything is. */
+const places = (seq: Sequence): string => JSON.stringify([seq.tracks.map((x) => [x.id, x.items.map((i) => [i.id, i.start, itemEnd(i)])]), [...seq.markers, ...seq.comments].map((x) => [x.id, x.at])])
+
+/** What to do about a ripple (`plan`, made on `seq`) that tracks held up: turns Follow cuts off on all of them and takes the
+ *  timeline to where the ripple would have left it with that, those tracks as they were before it, in one edit.
+ *  Undefined when that would not close the gap either, as when a linked clip is in the way, or would leave a clip behind
+ *  what it belongs to. */
+function withoutTracks(seq: Sequence, plan: Plan, again: (seq: Sequence) => Plan): (() => void) | undefined {
+  const tracks = plan.stopped?.held?.tracks ?? []
+  if (!tracks.length) return undefined
+  const off = after(seq, setTracks(seq.id, tracks, { ripple: false }))
+  const all = off && again(off)
+  if (!all || all.stopped?.why === 'collision' || all.stopped?.why === 'drifted') return undefined
+  return () => {
+    const n = now()
+    const [first, target] = [after(seq, plan.ops), after(off, all.ops)]
+    if (!n || !first || !target) return
+    if (n.seq.id !== seq.id || places(n.seq) !== places(first)) return note(t().timeline.changedSince)
+    void n.s.applyLocal([...setTracks(seq.id, tracks, { ripple: false }), ...rippleOn(n.seq, target).ops], EDIT_NAMES.closeGap)
+    const text = all.stopped && stoppedText(seq, all.stopped, true, 'gap', false)
+    if (text) note(text)
+  }
 }
 
 /** The state an edit starts from: null while there is nothing to edit, or an agent is at work. */
@@ -69,10 +111,12 @@ export function cutAt(at: number, id: string | null): void {
 
 export function remove(close = false): void {
   const n = now()
+  // With transitions chosen it is they that go.
+  if (n?.s.cuts.length) return removeCut()
   if (!n || !n.ids.length) return
   const closes = close || n.s.closeGaps
   const plan = closes ? rippleDelete(n.seq, n.ids) : deletePlan(n.seq, n.ids)
-  if (applyPlan(n.seq, plan, 'gap', closes ? 'deleteClose' : undefined)) keepOnlyLocked(n.seq, n.ids)
+  if (applyPlan(n.seq, plan, 'gap', closes ? 'deleteClose' : undefined, closes ? (x) => rippleDelete(x, n.ids) : undefined)) keepOnlyLocked(n.seq, n.ids)
 }
 /** After a delete what is left of the selection is what a locked track kept. */
 function keepOnlyLocked(seq: Sequence, ids: readonly string[]): void {
@@ -110,7 +154,7 @@ export function duplicate(): void {
 export function back(): void {
   const s = useStudio.getState()
   if (s.tool !== 'select') s.setTool('select')
-  else if (s.selection.length) s.setSelection([])
+  else if (s.selection.length || s.cuts.length) s.setSelection([])
 }
 export function selectAll(): void {
   const s = useStudio.getState()
@@ -118,23 +162,49 @@ export function selectAll(): void {
   if (seq) s.setSelection(allIds(seq))
 }
 
-/** A held key repeats 30 times a second and an edit of a long project takes longer than that: the steps of one hold are
- *  gathered, so the clip keeps up with the key. */
+/** A held key repeats 30 times a second and an edit of a long project takes longer than that: its steps are gathered, so
+ *  the clip keeps up with the key. */
 const NUDGE_MS = 120
-let gathered = 0
+/** The clips a held key moves (those it was pressed for), how far they are moved by now, and what does not show yet. */
+let nudged: { seq: string; ids: string[]; by: number; more: number } | null = null
 let nudging: ReturnType<typeof setTimeout> | null = null
-function flushNudge(): void {
+function showNudge(): void {
   nudging = null
-  const n = now()
-  const delta = gathered
-  gathered = 0
-  if (!n || !delta || !n.ids.length) return
-  applyPlan(n.seq, moveItems(n.seq, n.ids, { delta, trackDelta: 0, keepTracks: true }), 'place')
-  nudging = setTimeout(flushNudge, NUDGE_MS)
+  const n = nudged
+  if (!n?.more) return
+  useStudio.getState().holdLocal(`nudge ${n.seq} ${n.ids}`, (all, going) => {
+    const seq = all.get(n.seq)
+    if (!seq) return []
+    const plan = moveItems(seq, n.ids, { delta: (going ? n.by : 0) + n.more, trackDelta: 0, keepTracks: true })
+    const op = plan.ops[0]
+    // As far as it really went, so that the way back from a neighbour starts there.
+    n.by = op?.op === 'moveItem' ? op.start - placed(seq, [op.item])[0]!.item.start : 0
+    const text = plan.stopped && stoppedText(seq, plan.stopped, plan.ops.length > 0, 'place', false)
+    if (text) note(text)
+    return plan.ops
+  })
+  n.more = 0
+  nudging = setTimeout(showNudge, NUDGE_MS)
 }
+function endNudge(): void {
+  if (nudging !== null) clearTimeout(nudging)
+  showNudge()
+  if (nudging !== null) clearTimeout(nudging)
+  nudging = null
+  nudged = null
+  void useStudio.getState().sendHeld()
+}
+/** Moves what is chosen by `by` frames; all that a held key does is one edit. */
 export function nudge(by: number): void {
-  gathered += by
-  if (nudging === null) flushNudge()
+  const n = now()
+  if (!n?.ids.length) return
+  if (nudged && (nudged.seq !== n.seq.id || String(nudged.ids) !== String(n.ids))) endNudge()
+  if (!nudged) {
+    nudged = { seq: n.seq.id, ids: n.ids, by: 0, more: 0 }
+    whenLetGo(endNudge)
+  }
+  nudged.more += by
+  if (nudging === null) showNudge()
 }
 
 export function goToCut(dir: -1 | 1): void {

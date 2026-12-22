@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   jsonify,
+  runCutsCase,
+  type CutsCase,
   runHistoryCase,
   runOpsCase,
   runResolveCase,
@@ -43,6 +45,15 @@ const timemapAll = load<TimeMapCase | WithSpeedCase>('keys', 'timemap.json')
 const timemapCases = timemapAll.filter((x): x is { file: string; c: TimeMapCase } => !('clip' in x.c))
 const withSpeedCases = timemapAll.filter((x): x is { file: string; c: WithSpeedCase } => 'clip' in x.c)
 
+describe('transition and fade cases', () => {
+  for (const { file, c } of load<CutsCase>('keys', 'cuts.json')) {
+    it(`${file}: ${c.name}`, () => {
+      const { expect: want, ...input } = c
+      expect(runCutsCase(input)).toStrictEqual(want)
+    })
+  }
+})
+
 describe('corpus shape', () => {
   it('is big enough and has unique case names per folder', () => {
     expect(opsCases.length).toBeGreaterThanOrEqual(60)
@@ -67,6 +78,7 @@ describe('corpus shape', () => {
         'addAsset', 'addComment', 'addItem', 'addMarker', 'addSequence', 'addTrack', 'deleteItem', 'editBins', 'moveItem',
         'removeAsset', 'removeComment', 'removeMarker', 'removeSequence', 'removeTrack', 'restoreItems', 'setAsset',
         'setComment', 'setItem', 'setTrack', 'splitItem', 'trimItem', 'moveTrack', 'setMarker',
+        'setLoudness', 'setMaster',
       ].sort(),
     )
     expect([...codes].sort()).toEqual(['Invalid', 'Locked', 'NotFound', 'Overlap', 'StaleVersion'])

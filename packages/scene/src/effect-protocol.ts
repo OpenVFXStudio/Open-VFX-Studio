@@ -160,6 +160,11 @@ export interface HostGrade {
   uWashColor: Float32Array
   uWashAmount: Float32Array
   uWashes: number
+  /** The wheels and curves: 256 levels of red, then green, then blue (absent: they change nothing). */
+  uTable?: Uint8Array
+  /** The LUT by name, and how much of it shows; its points came in a frame's `lut` before. */
+  uLut?: string
+  uLutStrength?: number
 }
 
 /**
@@ -202,6 +207,8 @@ export interface HostFrame {
   sourceFrame: number
   props: Record<string, unknown>[]
   grade?: HostGrade
+  /** The points of the LUT the grade names, once per LUT and host (grade-gl.ts `lutPixels`). */
+  lut?: { name: string; size: number; width: number; height: number; data: Uint8Array }
   bitmap?: ImageBitmap
   clock?: { seek?: number; rate: number; play: boolean }
 }
