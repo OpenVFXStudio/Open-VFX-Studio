@@ -1,0 +1,484 @@
+//! What the models, add-ons and Python environments take on the disk, and what would stop working without one.
+//!
+//! Every byte is counted once, so the rows add up to the total: files two models share are a row of their own, and so
+//! is the Python they share. uv links the same package file into many environments; Windows then shows each one's full
+//! size though the disk holds it once. Such files have the same name, size and time everywhere, which is how they are
+//! known here.
+//!
+//! Environments hold hundreds of thousands of files, so the sizes are measured in the background ([`Storage`]) and the
+//! last ones shown meanwhile.
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+
+use super::recipe::Recipe;
+use super::{Models, agent, agent_family, folder, folder_look, install};
+use crate::errors::{ApiError, ApiResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Model,
+    Addon,
+    /// Files several installed models use (`by`); they go with the last of them.
+    Shared,
+    /// Python and the packages every model uses.
+    Python,
+    /// Downloaded files no installed model uses (a download that was stopped, a model being made).
+    LeftFiles,
+    /// The Python environment of a model that is not installed.
+    LeftPython,
+    /// The download library's own files.
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub kind: Kind,
+    pub id: String,
+    pub name: String,
+    pub bytes: u64,
+    /// Of these, its own Python environment.
+    pub python: u64,
+    /// The models this belongs to, by name (`shared`, and what a left download was for).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub by: Vec<String>,
+    /// The person can remove it.
+    pub remove: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sizes {
+    /// Largest first.
+    pub rows: Vec<Row>,
+    pub total: u64,
+    /// The part of the total in the OVS home whatever folder the models are in.
+    pub python: u64,
+    /// When it was measured (ms since the epoch).
+    pub at: i64,
+}
+
+/// The last measurement, and whether one is being made.
+#[derive(Debug, Default)]
+pub struct Storage(Mutex<(Option<Arc<Sizes>>, bool)>);
+
+impl Storage {
+    /// The last sizes and whether newer ones are coming. `again`: measure now, unless that is going on.
+    pub fn read(m: &Arc<Models>, again: bool) -> (Option<Arc<Sizes>>, bool) {
+        let mut g = m.storage.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.1 && (again || g.0.is_none()) {
+            g.1 = true;
+            let m = m.clone();
+            tokio::task::spawn_blocking(move || {
+                // Whatever happens while reading, the next question may measure again.
+                struct End<'a>(&'a Storage);
+                impl Drop for End<'_> {
+                    fn drop(&mut self) {
+                        self.0.0.lock().unwrap_or_else(|e| e.into_inner()).1 = false;
+                    }
+                }
+                let _end = End(&m.storage);
+                let sizes = Arc::new(measure(&m));
+                m.storage.0.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(sizes);
+            });
+        }
+        (g.0.clone(), g.1)
+    }
+}
+
+/// Calls `f` for every file below `dir` with its name, size and time. Follows no link.
+fn each(dir: &Path, f: &mut dyn FnMut(&std::ffi::OsStr, &std::fs::Metadata)) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_dir() {
+            each(&e.path(), f);
+        } else if !t.is_symlink()
+            && let Ok(m) = e.metadata()
+        {
+            f(&e.file_name(), &m);
+        }
+    }
+}
+
+fn size_of(dir: &Path) -> u64 {
+    let mut n = 0;
+    each(dir, &mut |_, m| n += m.len());
+    n
+}
+
+/// The folders directly in `dir`, by name.
+fn folders(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    out.sort();
+    out
+}
+
+/// The environments' own bytes by name, and what they and the shared one have in common.
+fn pythons(home_envs: &Path, engine: &Path) -> (BTreeMap<String, u64>, u64) {
+    let key = |name: &std::ffi::OsStr, m: &std::fs::Metadata| {
+        let mut h = DefaultHasher::new();
+        (name, m.len(), m.modified().ok()).hash(&mut h);
+        h.finish()
+    };
+    let mut shared: HashSet<u64> = HashSet::new();
+    let mut common = 0;
+    // uv's cache first: what an environment has from there is the same file.
+    for part in ["cache", "env", "python"] {
+        each(&engine.join(part), &mut |n, m| {
+            if shared.insert(key(n, m)) {
+                common += m.len();
+            }
+        });
+    }
+    let mut seen: HashMap<u64, (usize, u64)> = HashMap::new();
+    let names = folders(home_envs);
+    for (i, name) in names.iter().enumerate() {
+        each(&home_envs.join(name), &mut |n, m| {
+            let k = key(n, m);
+            if shared.contains(&k) {
+                return;
+            }
+            match seen.get(&k) {
+                None => {
+                    seen.insert(k, (i, m.len()));
+                }
+                Some((of, len)) if *of != i => {
+                    common += len;
+                    shared.insert(k);
+                    seen.remove(&k);
+                }
+                Some(_) => {}
+            }
+        });
+    }
+    let mut own: BTreeMap<String, u64> = names.iter().map(|n| (n.clone(), 0)).collect();
+    for (i, len) in seen.into_values() {
+        *own.entry(names[i].clone()).or_default() += len;
+    }
+    (own, common)
+}
+
+/// The repositories the installed models use, and those of models that are not installed (being made, or known).
+struct Uses {
+    /// repository → (id, name) of each installed model that uses it.
+    installed: BTreeMap<String, Vec<(String, String)>>,
+    others: BTreeMap<String, BTreeSet<String>>,
+}
+
+fn uses(m: &Models) -> (Vec<Recipe>, Uses) {
+    let mut u = Uses {
+        installed: BTreeMap::new(),
+        others: BTreeMap::new(),
+    };
+    let mut here = Vec::new();
+    for r in m.recipes() {
+        let is = m.paths.marker(&r.id).is_file();
+        for repo in install::repos_of(m, &r) {
+            if is {
+                let of = u.installed.entry(repo).or_default();
+                of.push((r.id.clone(), r.name.clone()));
+            } else {
+                u.others.entry(repo).or_default().insert(r.name.clone());
+            }
+        }
+        // A newer version being made of it.
+        if let Some((next, _)) = agent::next_recipe(&m.paths, &r.id) {
+            for repo in install::repos_of(m, &next) {
+                u.others.entry(repo).or_default().insert(r.name.clone());
+            }
+        }
+        if is {
+            here.push(r);
+        }
+    }
+    (here, u)
+}
+
+const REPO: &str = "models--";
+
+/// Measures everything. Blocking (seconds: the environments).
+pub fn measure(m: &Models) -> Sizes {
+    let l = m.paths.downloads();
+    let (here, u) = uses(m);
+    let mut rows: Vec<Row> = Vec::new();
+    let mut of_model: BTreeMap<String, u64> = BTreeMap::new();
+    let row = |kind, id: &str, name: &str, bytes| Row {
+        kind,
+        id: id.into(),
+        name: name.into(),
+        bytes,
+        python: 0,
+        by: Vec::new(),
+        remove: matches!(kind, Kind::Model | Kind::Addon | Kind::LeftFiles),
+    };
+    let hub = l.hf.join("hub");
+    let mut other = 0;
+    for dir in folders(&hub) {
+        let bytes = size_of(&hub.join(&dir));
+        let Some(repo) = dir.strip_prefix(REPO).map(|r| r.replacen("--", "/", 1)) else {
+            other += bytes;
+            continue;
+        };
+        match u.installed.get(&repo).map(Vec::as_slice) {
+            Some([(id, _)]) => *of_model.entry(id.clone()).or_default() += bytes,
+            Some(many) if !many.is_empty() => rows.push(Row {
+                by: many.iter().map(|(_, n)| n.clone()).collect(),
+                ..row(Kind::Shared, &repo, &repo, bytes)
+            }),
+            _ if bytes > 0 => rows.push(Row {
+                by: u.others.get(&repo).into_iter().flatten().cloned().collect(),
+                ..row(Kind::LeftFiles, &repo, &repo, bytes)
+            }),
+            _ => {}
+        }
+    }
+    for dir in folders(&l.hf) {
+        if dir != "hub" {
+            other += size_of(&l.hf.join(dir));
+        }
+    }
+    let (mut own, mut common) = pythons(&m.paths.envs(), &m.paths.engine());
+    // Whose they are is not known while the drive with the models is away: none is left over because of that.
+    if !folder::place(&m.paths.home).there() {
+        common += std::mem::take(&mut own).into_values().sum::<u64>();
+    }
+    for r in &here {
+        let mut python = 0;
+        if agent::own_env(r) {
+            for env in [r.id.clone(), format!("{}.next", r.id)] {
+                python += own.remove(&env).unwrap_or(0);
+            }
+        }
+        let files = of_model.get(&r.id).copied().unwrap_or(0);
+        rows.push(Row {
+            python,
+            ..row(Kind::Model, &r.id, &r.name, files + python)
+        });
+    }
+    for a in m.installed_addons() {
+        let bytes = size_of(&l.addons.join(&a.id));
+        rows.push(row(Kind::Addon, &a.id, &a.name, bytes));
+    }
+    let mut python = common;
+    for (id, bytes) in own {
+        python += bytes;
+        if bytes > 0 {
+            rows.push(Row {
+                remove: python_is_left(m, &id),
+                ..row(Kind::LeftPython, &id, &id, bytes)
+            });
+        }
+    }
+    python += rows
+        .iter()
+        .filter(|r| r.kind == Kind::Model)
+        .map(|r| r.python)
+        .sum::<u64>();
+    if common > 0 {
+        rows.push(row(Kind::Python, "python", "Python", common));
+    }
+    if other > 0 {
+        rows.push(row(Kind::Other, "other", "Other", other));
+    }
+    rows.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+    Sizes {
+        total: rows.iter().map(|r| r.bytes).sum(),
+        rows,
+        python,
+        at: crate::jobs::now_ms(),
+    }
+}
+
+/// What no longer works once a model or an add-on is gone, by name.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+pub struct UsedBy {
+    pub looks: Vec<String>,
+    pub techniques: Vec<String>,
+    pub styles: Vec<String>,
+}
+
+/// `(models, add-ons)`: id → what uses it. Reads the kept looks, techniques and styles. Blocking.
+pub fn used_by(home: &Path) -> (BTreeMap<String, UsedBy>, BTreeMap<String, UsedBy>) {
+    let mut models: BTreeMap<String, UsedBy> = BTreeMap::new();
+    let mut addons: BTreeMap<String, UsedBy> = BTreeMap::new();
+    let (mut looks, mut techniques) = (BTreeMap::new(), BTreeMap::new());
+    for l in crate::looks::store::list(home) {
+        let of = models.entry(l.model.clone()).or_default();
+        of.looks.push(l.name.clone());
+        for a in &l.addons {
+            let of = &mut addons.entry(a.id.clone()).or_default().looks;
+            if of.last() != Some(&l.name) {
+                of.push(l.name.clone());
+            }
+        }
+        looks.insert(l.name.clone(), l);
+    }
+    for t in crate::techniques::store::list(home) {
+        for id in &t.models {
+            let of = models.entry(id.clone()).or_default();
+            of.techniques.push(t.name.clone());
+        }
+        for id in &t.addons {
+            let of = addons.entry(id.clone()).or_default();
+            of.techniques.push(t.name.clone());
+        }
+        techniques.insert(t.name.clone(), t);
+    }
+    for s in crate::styles::store::list(home) {
+        // Its own models, and those of the looks and techniques it needs.
+        let mut m: BTreeSet<&str> = s
+            .needs
+            .models
+            .iter()
+            .filter_map(|n| n.id.as_deref())
+            .collect();
+        let mut a: BTreeSet<&str> = BTreeSet::new();
+        for l in s.needs.looks.iter().filter_map(|n| looks.get(&n.name)) {
+            m.insert(&l.model);
+            a.extend(l.addons.iter().map(|a| a.id.as_str()));
+        }
+        for t in s
+            .needs
+            .techniques
+            .iter()
+            .filter_map(|n| techniques.get(&n.name))
+        {
+            m.extend(t.models.iter().map(String::as_str));
+            a.extend(t.addons.iter().map(String::as_str));
+        }
+        for id in m {
+            models
+                .entry(id.into())
+                .or_default()
+                .styles
+                .push(s.name.clone());
+        }
+        for id in a {
+            addons
+                .entry(id.into())
+                .or_default()
+                .styles
+                .push(s.name.clone());
+        }
+    }
+    (models, addons)
+}
+
+/// Free bytes at the downloads, and at the home when that is another drive. Blocking.
+pub fn free(m: &Models) -> (u64, Option<u64>) {
+    let d = folder_look::drives();
+    let (at, home) = (
+        folder_look::free_at(&m.paths.hf(), &d),
+        folder_look::free_at(&m.paths.home, &d),
+    );
+    let moved = folder::place(&m.paths.home).folder().is_some();
+    (at, (moved && at != home).then_some(home))
+}
+
+/// Whether environment `id` belongs to no model: none installed, kept or being made has it by its id.
+fn python_is_left(m: &Models, id: &str) -> bool {
+    let of = id.strip_suffix(".next").unwrap_or(id);
+    !m.paths.marker(of).is_file()
+        && agent::state(&m.paths, of) == agent::AgentState::None
+        && !agent_family::unfinished(&m.paths, of)
+}
+
+/// Refuses an install that would not fit: `files_gb` where the models are, `env_gb` (Python) in the home, which may be
+/// another drive.
+pub async fn room(m: &Models, name: &str, files_gb: f64, env_gb: f64) -> ApiResult<()> {
+    let free_gb = m.system().await.free_disk_gb;
+    let paths = m.paths.clone();
+    let home_free = tokio::task::spawn_blocking(move || {
+        let moved = folder::place(&paths.home).folder().is_some();
+        moved.then(|| folder_look::free_at(&paths.home, &folder_look::drives()) as f64 / GB)
+    })
+    .await
+    .ok()
+    .flatten();
+    let (need, python) = match home_free {
+        None => (files_gb + env_gb, None),
+        Some(free) => (files_gb, (free < 1.1 * env_gb).then_some(free)),
+    };
+    if free_gb < 1.1 * need {
+        return Err(no_room(name, need, free_gb, false));
+    }
+    match python {
+        Some(free) => Err(no_room(name, env_gb, free, true)),
+        None => Ok(()),
+    }
+}
+
+const GB: f64 = 1_073_741_824.0;
+
+/// 409 `NotEnoughDisk`. `python`: what is short is the drive with the OVS home, where moving the models does not help.
+pub(super) fn no_room(name: &str, need: f64, free: f64, python: bool) -> ApiError {
+    let gb = |n: f64| {
+        if n < 10.0 {
+            format!("{n:.1}")
+        } else {
+            format!("{n:.0}")
+        }
+    };
+    let what = if python {
+        "disk space for its Python"
+    } else {
+        "disk space"
+    };
+    let mut e = ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "NotEnoughDisk",
+        format!(
+            "{name} needs {} GB of {what}; {} GB is free.{}",
+            gb(need),
+            gb(free),
+            if python {
+                ""
+            } else {
+                " The user can move the models to another drive (Settings › Models)."
+            }
+        ),
+    )
+    .with_fields(serde_json::json!({
+        "name": name, "needGb": need, "freeGb": free, "python": python,
+    }));
+    if !python {
+        e = e.with_link(None, Some("models"));
+    }
+    e
+}
+
+/// Deletes downloaded files (`python: false`, a repository) or an environment (`true`) that no installed model uses.
+/// The caller has the models alone, and they are there. Blocking.
+pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
+    let not_left = || ApiError::not_found(format!("{id} is not left over: nothing was deleted"));
+    let (root, name) = if python {
+        if !python_is_left(m, id) {
+            return Err(not_left());
+        }
+        (m.paths.envs(), id.to_string())
+    } else {
+        if uses(m).1.installed.contains_key(id) {
+            return Err(not_left());
+        }
+        (
+            m.paths.hf().join("hub"),
+            format!("{REPO}{}", id.replacen('/', "--", 1)),
+        )
+    };
+    // One of the folders that are there, by its name: never a path.
+    if !folders(&root).contains(&name) {
+        return Err(not_left());
+    }
+    std::fs::remove_dir_all(root.join(&name)).map_err(|e| ApiError::internal(format!("{id}: {e}")))
+}

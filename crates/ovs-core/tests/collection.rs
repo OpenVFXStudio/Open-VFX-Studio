@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use ovs_core::models::{collection, registry};
 use serde_json::{Value, json};
 
+use crate::common::Tmp;
+use crate::model_move::{moved, put};
 use crate::models::{Setup, job_done, setup_with, sha, system, test_key};
 
 const URL: &str = "https://models.test";
@@ -407,6 +409,71 @@ async fn an_entry_and_the_users_own_model_of_the_same_name_live_side_by_side() {
         }
         assert!(!weights.exists());
     }
+}
+
+/// The downloads in a folder of the person's own: an entry goes there with them, is updated and removed there, and a list
+/// that comes while the drive is away changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_follows_the_models_to_another_folder() {
+    let (s, site) = start().await;
+    let paths = &s.models.paths;
+    let list = |day: &str, adapter: &str, repo: &str| {
+        let file = json!({"repo": repo, "revision": "a".repeat(40), "allow": ["big.safetensors"]});
+        let mut e = entry("cleaner", json!({ "files": [file] }));
+        e[1].1 = adapter.into();
+        site.publish(day, &[e], json!({}));
+    };
+    list("20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    // What the fake engine does not write.
+    put(&paths.repo_dir("acme/big").join("refs/main"), b"a");
+    let t = Tmp::new("ovs-다른 drive-");
+    let to = t.path().join("Open VFX Studio models");
+    moved(&paths.home, &to);
+    let marker = to.join("installed").join("ovs.cleaner.json");
+    let hub = |repo: &str| to.join("hf/hub").join(format!("models--acme--{repo}"));
+    assert_eq!(paths.marker("ovs.cleaner"), marker);
+    assert!(marker.is_file() && hub("big").is_dir());
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["verdict"]["status"], "ready", "{c}");
+
+    // An update there: the new version's marker and files, and the files only the old one used are gone.
+    list("21", "two", "acme/next");
+    refresh(&s).await.unwrap();
+    let before = std::fs::read(&marker).unwrap();
+    let done = install(&s, "ovs.cleaner", json!({"update": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_ne!(std::fs::read(&marker).unwrap(), before);
+    assert!(!hub("big").exists());
+    put(&paths.repo_dir("acme/next").join("refs/main"), b"a");
+    assert!(hub("next").is_dir());
+
+    // The drive is away: which models are installed is not known, so the list stays as it is.
+    let away = t.path().join("away");
+    std::fs::rename(&to, &away).unwrap();
+    list("22", "three", "acme/next");
+    let e = refresh(&s).await.unwrap_err();
+    assert!(e.contains("not there"), "{e}");
+    let kept = paths.registry_recipes().join("cleaner").join("adapter.py");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "two");
+    let seen = collection::seen(&s.models);
+    assert_eq!(seen.generated.as_deref(), Some("2026-12-21T00:00:00.000Z"));
+    let no = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(no["error"]["code"], "ModelsAway", "{no}");
+    assert!(!to.exists());
+
+    // It is back: the list comes, the installed version stays until the user takes the new one, and Remove empties the folder.
+    std::fs::rename(&away, &to).unwrap();
+    refresh(&s).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "two");
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["collection"]["newer"], true, "{c}");
+    remove(&s, "ovs.cleaner").await;
+    assert!(!marker.exists() && !hub("next").exists());
+    assert!(!paths.model_env("ovs.cleaner").exists());
+    // Offered again, as the list has it now.
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "three");
 }
 
 #[tokio::test(flavor = "multi_thread")]

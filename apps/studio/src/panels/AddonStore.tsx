@@ -8,6 +8,7 @@ import { api, ApiError, getToken } from '../api'
 import { plainError } from '../errors'
 import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
+import { useFolderChanges } from '../modelsFolder'
 import { HUMAN, useStudio, type Job } from '../store'
 import { hasPickers, pick } from '../desktop'
 import { LicenceBadge, type Label } from '../ui/LicenceBadge'
@@ -361,7 +362,7 @@ export function AddonStore({ onModels, start }: { onModels: () => void; /** Open
   const [adding, setAdding] = useState<{ picked?: string } | null>(null)
   const lang = useStudio((st) => st.lang)
   const jobs = useStudio((s) => s.jobs)
-  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-addon' && (j.state === 'done' || j.state === 'failed')).length)
+  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-addon' && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
   const again = useCallback(() => setTick((n) => n + 1), [])
   const current = families?.find((f) => f.id === family)
   // A kind the picked family does not take is All.

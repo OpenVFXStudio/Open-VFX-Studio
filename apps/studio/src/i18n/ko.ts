@@ -8,6 +8,7 @@ import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { collectionKo } from './collection'
 import { ownKo } from './own'
+import { storageKo } from './storage'
 import { formatsOf } from './intl'
 
 const f = formatsOf('ko')
@@ -2081,6 +2082,7 @@ export const ko: Messages = {
   projectSettings: projectKo,
   ...alertsKo,
   ...collectionKo,
+  ...storageKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',

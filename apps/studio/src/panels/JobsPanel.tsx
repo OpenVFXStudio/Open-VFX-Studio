@@ -8,6 +8,7 @@ import { canReveal, reveal } from '../desktop'
 import { t as words, useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import { showInMedia } from '../mediaLibrary'
+import { MOVE } from '../modelsFolder'
 import { useStudio, type Job } from '../store'
 import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
@@ -26,6 +27,7 @@ export const jobLine = (j: Job, m: Messages): string => {
   const subject = j.subject ?? (j.kind === 'install-addon' && j.label.startsWith('Install add-on ') ? j.label.slice('Install add-on '.length) : undefined)
   // A pipeline job that runs a technique says so (the core's label starts "Technique: ").
   const kind = j.kind === 'pipeline' && j.label.startsWith('Technique: ') ? 'technique' : j.kind
+  if (kind === MOVE && subject !== undefined) return m.storage.job(subject)
   return subject !== undefined && Object.hasOwn(m.jobs.kinds, kind) ? m.jobs.kinds[kind as keyof Messages['jobs']['kinds']](subject) : j.label
 }
 

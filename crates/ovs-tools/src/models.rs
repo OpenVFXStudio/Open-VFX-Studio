@@ -1,6 +1,6 @@
 //! Models as an agent reads them: a line each in `list_models`, everything about one in `inspect_model`, and the notes
 //! from its maker's documents before a session first uses it ([`ToolSession::unread`]).
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
@@ -30,13 +30,21 @@ fn notes_of(m: &Value) -> Value {
 }
 
 /// `list_models`: a line per model, those `a` asks for.
-pub(crate) fn list(r: &Value, a: &Map<String, Value>, choosing: &str) -> String {
+/// `sizes`: what the installed ones take (`GET /api/models/storage`), or null.
+pub(crate) fn list(r: &Value, a: &Map<String, Value>, choosing: &str, sizes: &Value) -> String {
     let text = |k: &str| a.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
     let can = |m: &Value, w: &str| {
         let mut list = m["capabilities"].as_array().into_iter().flatten();
         m["kind"] == w || list.any(|x| x == w)
     };
     let words = text("query").map(str::to_lowercase);
+    let takes: BTreeMap<&str, u64> = sizes["sizes"]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["kind"] == "model")
+        .filter_map(|x| Some((x["id"].as_str()?, x["bytes"].as_u64()?)))
+        .collect();
     let keep = |m: &&Value| {
         text("capability").is_none_or(|w| can(m, w))
             && a.get("installed")
@@ -58,6 +66,9 @@ pub(crate) fn list(r: &Value, a: &Map<String, Value>, choosing: &str) -> String 
         .map(|m| {
             let mut out = line(m);
             out["notes"] = json!(if has_notes(m) { "yes" } else { "none yet" });
+            if let Some(b) = m["id"].as_str().and_then(|id| takes.get(id)) {
+                out["takesGb"] = json!((*b as f64 / 107_374_182.4).round() / 10.0);
+            }
             out
         })
         .collect();
@@ -78,6 +89,10 @@ pub(crate) fn list(r: &Value, a: &Map<String, Value>, choosing: &str) -> String 
     out.insert("gpu".into(), r["gpu"].clone());
     out.insert("choosing".into(), json!(choosing));
     out.insert("next".into(), json!(next));
+    // Where their files are and what is free there (a core from before it sends nothing).
+    if r["storage"].is_object() {
+        out.insert("storage".into(), storage(&r["storage"]));
+    }
     out.insert("models".into(), json!(models));
     if !detectors.is_empty() {
         out.insert("controlDetectors".into(), json!(detectors));
@@ -89,6 +104,22 @@ pub(crate) fn list(r: &Value, a: &Map<String, Value>, choosing: &str) -> String 
         );
     }
     in_lines(&out, &["models", "controlDetectors"])
+}
+
+/// Where the models are, with what to do when that place is not there now.
+fn storage(s: &Value) -> Value {
+    let mut s = s.clone();
+    if s["moving"] == true {
+        s["note"] = json!(
+            "The user is moving the models to another folder: no model runs or installs until that is done."
+        );
+    } else if s["there"] == false {
+        s["note"] = json!(
+            "The drive with the models is not there. Ask the user to connect it, or to choose in Settings › Models. Do not \
+             install a model again: they are on that drive."
+        );
+    }
+    s
 }
 
 /// The facts that tell one model from another.

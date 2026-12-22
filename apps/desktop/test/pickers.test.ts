@@ -19,6 +19,7 @@ describe('dialogPlan', () => {
 
   it('picks LUTs, .cube only', () => {
     expect(dialogPlan({ kind: 'lutFile' })).toEqual({ type: 'open', options: { title: 'Add a LUT', properties: ['openFile', 'multiSelections'], filters: [{ name: 'LUT files (.cube)', extensions: ['cube'] }] } })
+    expect(dialogPlan({ kind: 'modelsFolder', lang: 'ko' })).toEqual({ type: 'open', options: { title: '모델 폴더', properties: ['openDirectory', 'createDirectory'] } })
     expect(dialogPlan({ kind: 'lutFile', lang: 'ko' })).toMatchObject({ options: { title: 'LUT 추가', filters: [{ name: 'LUT 파일 (.cube)' }] } })
   })
 

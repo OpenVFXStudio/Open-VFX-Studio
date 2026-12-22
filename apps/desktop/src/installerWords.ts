@@ -4,9 +4,11 @@ import { LANGS, wordsBy, type Lang } from './words/index.js'
 
 const EN = {
   deleteModels: 'Also delete the AI models Open VFX Studio downloaded?',
+  modelsStayed: 'These were not deleted:',
 }
 const KO: typeof EN = {
   deleteModels: 'Open VFX Studio가 내려받은 AI 모델도 삭제할까요?',
+  modelsStayed: '지우지 않은 것:',
 }
 export type InstallerWords = typeof EN
 export const installerWords = wordsBy('installer', EN, KO)
@@ -16,15 +18,16 @@ export const LCID: Record<string, number> = { ko: 1042, ja: 1041, 'zh-Hans': 205
 
 const quoted = (s: string) => '"' + s.replace(/\$/g, '$$$$').replace(/"/g, '$\\"').replace(/\n/g, '$\\r$\\n') + '"'
 
-/** The file: a macro that puts each text into a variable, in the installer's language. */
+/** The file: a macro for each text that puts it into a variable, in the installer's language. */
 export function installerNsh(langs: readonly Lang[] = LANGS): string {
-  const one = (l: Lang) => [`  \${if} $LANGUAGE == ${LCID[l]}`, `    StrCpy \${VAR} ${quoted(installerWords(l).deleteModels)}`, '  ${endIf}']
+  const macro = (name: string, key: keyof InstallerWords) => {
+    const one = (l: Lang) => [`  \${if} $LANGUAGE == ${LCID[l]}`, `    StrCpy \${VAR} ${quoted(installerWords(l)[key])}`, '  ${endIf}']
+    return [`!macro ${name} VAR`, `  StrCpy \${VAR} ${quoted(EN[key])}`, ...langs.filter((l) => l !== 'en').flatMap(one), '!macroend']
+  }
   return [
     '; Written by apps/desktop/build.mjs from src/installerWords.ts; do not edit.',
-    '!macro ovsAskDeleteModels VAR',
-    `  StrCpy \${VAR} ${quoted(EN.deleteModels)}`,
-    ...langs.filter((l) => l !== 'en').flatMap(one),
-    '!macroend',
+    ...macro('ovsAskDeleteModels', 'deleteModels'),
+    ...macro('ovsSayModelsStayed', 'modelsStayed'),
     '',
   ].join('\n')
 }

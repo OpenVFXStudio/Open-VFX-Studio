@@ -452,7 +452,23 @@ async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
 
 async fn list(State(app): State<AppState>) -> J {
     let (gpu, list) = app.models.list().await;
-    Ok(Json(status_json(&gpu, &list, &app.models.paths.models())))
+    let at = super::folder::place(&app.home);
+    let dir = at.folder().map(Into::into);
+    let dir = dir.unwrap_or_else(|| app.models.paths.models());
+    let mut v = status_json(&gpu, &list, &dir);
+    let m = app.models.clone();
+    v["storage"] = tokio::task::spawn_blocking(move || {
+        let s = super::folder_routes::status_of(&m.paths.home);
+        json!({
+            "folder": s["folder"],
+            "there": s["there"],
+            "moving": s["moving"],
+            "freeGb": (super::storage::free(&m).0 as f64 / 107_374_182.4).round() / 10.0,
+        })
+    })
+    .await
+    .unwrap_or_default();
+    Ok(Json(v))
 }
 
 /// `PUT /api/models/{id}/guide {notes}`: what the maker's documents say about the model (`set_model_guide`): an object's

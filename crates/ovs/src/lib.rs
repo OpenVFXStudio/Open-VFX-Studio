@@ -1,6 +1,7 @@
 //! The `ovs` binary: the core server, the MCP server and the command line in one executable (port of `packages/cli`).
 pub mod cli;
 pub mod connect;
+mod models_folder;
 
 /// Makes this process's stdin/stdout/stderr handles non-inheritable, like Node's `uv_disable_stdio_inheritance()`
 /// at startup (P40). Windows hands every inheritable handle to every child, whatever its stdio settings; without this

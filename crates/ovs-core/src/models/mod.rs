@@ -20,6 +20,12 @@ pub mod collection;
 pub mod engine;
 pub mod family;
 pub mod family_rules;
+pub mod folder;
+pub mod folder_gate;
+pub mod folder_look;
+pub mod folder_move;
+pub mod folder_remove;
+pub mod folder_routes;
 pub mod generate;
 pub mod generated;
 pub mod gpu;
@@ -34,6 +40,7 @@ pub mod registry;
 pub mod routes;
 pub mod runners;
 pub mod speed;
+pub mod storage;
 pub mod store;
 pub mod sysinfo;
 pub mod trial;
@@ -53,7 +60,8 @@ use crate::process::{SpawnSpec, Spawner, Stream, run_to_end, spawn_with};
 use gpu::Gpu;
 use recipe::Recipe;
 
-/// Where the generator keeps its things, all under the OVS home (removed with it; nothing on the system).
+/// Where the generator keeps its things, all under the OVS home (removed with it; nothing on the system) but for the
+/// downloads, which the person may have moved ([`folder`]).
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub home: PathBuf,
@@ -77,9 +85,24 @@ impl Paths {
     pub fn python(&self) -> PathBuf {
         Paths::python_in(&self.env())
     }
-    /// Model files (the Hugging Face cache layout, `HF_HOME`).
+    /// What OVS and agents wrote about models (recipes, families, guides, agent-made models). The model files are in
+    /// [`Paths::hf`].
     pub fn models(&self) -> PathBuf {
         self.home.join("models")
+    }
+    /// Where the downloads are.
+    pub fn downloads(&self) -> folder::Layout {
+        folder::place(&self.home).layout(&self.home)
+    }
+    /// Model files (the Hugging Face cache layout, `HF_HOME`).
+    pub fn hf(&self) -> PathBuf {
+        self.downloads().hf
+    }
+    /// The folder of one repository's files in [`Paths::hf`].
+    pub fn repo_dir(&self, repo: &str) -> PathBuf {
+        self.hf()
+            .join("hub")
+            .join(format!("models--{}", repo.replace('/', "--")))
     }
     /// How to prompt each model, as agents saved it from its documentation: `<id>.md`.
     pub fn guides(&self) -> PathBuf {
@@ -96,7 +119,12 @@ impl Paths {
     }
     /// An agent-made model's own Python environment.
     pub fn model_env(&self, id: &str) -> PathBuf {
-        self.home.join("envs").join(id)
+        self.envs().join(id)
+    }
+    /// The agent-made models' own Python environments. They stay in the home: they have absolute paths in them and
+    /// share their files with uv's cache.
+    pub fn envs(&self) -> PathBuf {
+        self.home.join("envs")
     }
     /// The python of the environment `env`.
     pub fn python_in(env: &Path) -> PathBuf {
@@ -120,7 +148,7 @@ impl Paths {
     }
     /// Installed add-ons (LoRA, ControlNet, IP-Adapter): `<id>/addon.json` with the files beside it.
     pub fn addons(&self) -> PathBuf {
-        self.home.join("addons")
+        self.downloads().addons
     }
     /// The verified add-ons of the online list, as last fetched and checked (`<id>.json` each), and its blocked
     /// hashes (`blocked.json`).
@@ -129,9 +157,9 @@ impl Paths {
     }
     /// `<id>.json` once a recipe is installed.
     pub fn marker(&self, id: &str) -> PathBuf {
-        self.models().join("installed").join(format!("{id}.json"))
+        self.downloads().installed.join(format!("{id}.json"))
     }
-    /// The environment every `uv` and engine process gets: their files stay under the OVS home.
+    /// The environment every `uv` and engine process gets: their files stay where OVS keeps them.
     pub fn env_vars(&self) -> Vec<(String, String)> {
         let s = |p: PathBuf| p.to_string_lossy().to_string();
         vec![
@@ -143,7 +171,7 @@ impl Paths {
             ("UV_PYTHON_PREFERENCE".into(), "only-managed".into()),
             // No `uv.toml`, the user's or one in a folder above: packages come from where OVS says.
             ("UV_NO_CONFIG".into(), "1".into()),
-            ("HF_HOME".into(), s(self.models().join("hf"))),
+            ("HF_HOME".into(), s(self.hf())),
             ("HF_HUB_DISABLE_TELEMETRY".into(), "1".into()),
             // Never a token Hugging Face's own tools saved (OVS reads none): only the download step is handed one.
             ("HF_HUB_DISABLE_IMPLICIT_TOKEN".into(), "1".into()),
@@ -169,7 +197,7 @@ impl Paths {
     /// set on the download step after this), and that token must go to huggingface.co, the host OVS checked it with,
     /// never to a mirror `HF_ENDPOINT` names.
     pub fn apply_env(&self, spec: SpawnSpec) -> SpawnSpec {
-        let mut spec = spec;
+        let mut spec = spec.uses_models(&self.home);
         for k in uv_settings(std::env::vars_os().map(|(k, _)| k)) {
             spec = spec.env_remove(k);
         }
@@ -265,6 +293,8 @@ pub struct Models {
     /// Held while an agent-made family's version being made is written or its install-and-trial job starts, so a
     /// newer version never replaces the one a job (or the user's yes) is about ([`agent_family`]).
     pub(crate) family_lock: std::sync::Mutex<()>,
+    /// What they take on the disk, as last measured.
+    pub(crate) storage: storage::Storage,
     /// Where the user's Hugging Face account is kept (the server hands it over at start; none: no account).
     secrets: std::sync::OnceLock<Arc<dyn crate::secrets::Secrets>>,
 }
@@ -311,6 +341,7 @@ impl Models {
             registry_due: tokio::sync::Mutex::new(()),
             agent_jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
             family_lock: std::sync::Mutex::new(()),
+            storage: Default::default(),
             secrets: std::sync::OnceLock::new(),
         }
     }
@@ -472,10 +503,7 @@ impl Models {
     /// The Hugging Face cache folder of one repository's commit.
     pub(crate) fn snapshot_dir(&self, f: &recipe::ModelFiles) -> PathBuf {
         self.paths
-            .models()
-            .join("hf")
-            .join("hub")
-            .join(format!("models--{}", f.repo.replace('/', "--")))
+            .repo_dir(&f.repo)
             .join("snapshots")
             .join(f.revision.clone().unwrap_or_default())
     }
@@ -658,8 +686,8 @@ impl Models {
             return s;
         }
         let gpu = self.gpu().await;
-        let home = self.paths.home.clone();
-        tokio::task::spawn_blocking(move || sysinfo::read(&home, gpu))
+        let paths = self.paths.clone();
+        tokio::task::spawn_blocking(move || sysinfo::read(&paths.hf(), gpu))
             .await
             .unwrap_or_else(|_| sysinfo::SystemInfo {
                 os: std::env::consts::OS.into(),

@@ -58,7 +58,8 @@ pub fn fate(kind: &str) -> Option<Fate> {
     Some(match kind {
         "vfx-find" => return None,
         "render" => Fate::GoesOn,
-        "install-model" => Fate::FilesKept,
+        // The copies stay in the new folder, the models where they were: the move goes on from there.
+        "install-model" | "move-models" => Fate::FilesKept,
         "install-addon" | "install-scene-package" | "agent-model" => Fate::StartsOver,
         "install" => Fate::ByItself,
         "chain" => Fate::RestNotMade,

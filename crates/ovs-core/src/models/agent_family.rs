@@ -632,6 +632,7 @@ pub async fn submit(
     } else {
         install::ENV_GB
     };
+    super::storage::room(&m, &r.name, r.disk_gb, env_gb).await?;
     // From here to the job or the question, one version at a time: a job that started meanwhile (the user's yes to
     // an earlier version) keeps its `next/`, and what the user is asked about is what is on disk.
     let _one = m.family_lock.lock().unwrap();

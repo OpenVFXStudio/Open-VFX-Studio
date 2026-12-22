@@ -13,7 +13,10 @@ import { ptBR } from './pt-BR.js'
 import { zhHans } from './zh-Hans.js'
 import { zhHant } from './zh-Hant.js'
 
-export type ShellWords = { dialogs: ShellText; closing: CloseWords; notes: NoteWords; installer: InstallerWords }
+export type AllWords = { dialogs: ShellText; closing: CloseWords; notes: NoteWords; installer: InstallerWords }
+/** For the time a new text is there in English and Korean only: a language may leave it out, and shows it in English (as
+ *  the studio's do, apps/studio/src/i18n/waiting.ts; both go again together). */
+export type ShellWords = { [K in keyof AllWords]: Partial<AllWords[K]> }
 
 /** The same languages as the studio's (apps/studio/src/i18n/prefs.ts); a test compares them. */
 const MORE = { ja, 'zh-Hans': zhHans, 'zh-Hant': zhHant, es, 'pt-BR': ptBR, fr, de } satisfies Record<string, ShellWords>
@@ -23,8 +26,8 @@ export const LANGS: readonly Lang[] = ['en', 'ko', ...(Object.keys(MORE) as (key
 export const isLang = (v: unknown): v is Lang => LANGS.includes(v as Lang)
 
 /** One part in every language; English for a language the shell does not have. */
-export function wordsBy<K extends keyof ShellWords>(part: K, en: ShellWords[K], ko: ShellWords[K]): (lang: unknown) => ShellWords[K] {
-  const more = Object.entries<ShellWords>(MORE).map(([id, w]) => [id, w[part]] as const)
-  const all = new Map<unknown, ShellWords[K]>([['en', en], ['ko', ko], ...more])
+export function wordsBy<K extends keyof AllWords>(part: K, en: AllWords[K], ko: AllWords[K]): (lang: unknown) => AllWords[K] {
+  const more = Object.entries<ShellWords>(MORE).map(([id, w]) => [id, { ...en, ...w[part] }] as const)
+  const all = new Map<unknown, AllWords[K]>([['en', en], ['ko', ko], ...more])
   return (lang) => all.get(lang) ?? en
 }

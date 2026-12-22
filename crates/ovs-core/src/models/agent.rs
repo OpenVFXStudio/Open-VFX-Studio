@@ -715,6 +715,7 @@ pub async fn submit(
     } else {
         0.0
     };
+    super::storage::room(&m, &r.name, files_gb, env_gb).await?;
     let request = AgentRequest {
         model: r.id.clone(),
         name: r.name.clone(),
@@ -758,7 +759,7 @@ pub(crate) fn running(m: &Models, jobs: &Jobs, id: &str) -> Option<Job> {
 /// version never changes it), else the model's own.
 pub fn next_env_of(paths: &Paths, id: &str, working: bool) -> PathBuf {
     if working {
-        paths.home.join("envs").join(format!("{id}.next"))
+        paths.envs().join(format!("{id}.next"))
     } else {
         paths.model_env(id)
     }
@@ -1029,7 +1030,7 @@ pub fn remove_unfinished(m: &Models, id: &str) -> bool {
         super::install::drop_unused_files(m, &r);
     }
     for env in [paths.model_env(id), next_env_of(paths, id, true)] {
-        if super::inside(&paths.home.join("envs"), &env) {
+        if super::inside(&paths.envs(), &env) {
             let _ = std::fs::remove_dir_all(&env);
         }
     }

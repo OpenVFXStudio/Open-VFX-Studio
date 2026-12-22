@@ -10,6 +10,7 @@ import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { collectionEn } from './collection'
 import { ownEn } from './own'
+import { storageEn } from './storage'
 import { formatsOf } from './intl'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
@@ -2217,6 +2218,7 @@ export const en = {
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,
+  ...storageEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',

@@ -9,7 +9,7 @@ import { agentBusy, useStudio, type Job } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
 
 /** Jobs that are not the open project's (the core's `APP_WIDE_JOBS`): they go on whatever is open. */
-const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model']
+const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model', 'move-models']
 /** Jobs that put what they made on the open project when they end: with another one open it is lost. An export writes
  *  its file, and a generation waits for its project. */
 const LOST_JOBS = ['chain', 'vfx-mask', 'vfx-remove', 'control-make', 'control-remake', 'control-pose', 'control-reference']

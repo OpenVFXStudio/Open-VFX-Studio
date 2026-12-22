@@ -414,6 +414,9 @@ pub async fn decide_approval(
             .await
             .map(Some);
     }
+    if let Some(req) = &a.agent {
+        super::storage::room(&m, &req.name, req.total_gb - req.env_gb, req.env_gb).await?;
+    }
     if let Some(req) = a.agent.as_ref().filter(|r| r.code) {
         return super::agent_family::approved(m.clone(), svc, req).map(Some);
     }
@@ -461,13 +464,14 @@ fn refuse_verdict(name: &str, repo: Option<&str>, v: &Verdict) -> ApiResult<()> 
                 r.gpu.need_gb, r.gpu.have_gb, r.gpu.name
             ),
         ),
-        Status::NotEnoughDisk => (
-            "NotEnoughDisk",
-            format!(
-                "{name} needs {:.0} GB of disk space; {:.0} GB is free.",
-                r.disk.need_gb, r.disk.free_gb
-            ),
-        ),
+        Status::NotEnoughDisk => {
+            return Err(super::storage::no_room(
+                name,
+                r.disk.need_gb,
+                r.disk.free_gb,
+                false,
+            ));
+        }
         Status::UnsupportedHere => (
             "UnsupportedHere",
             if r.gpu.fit == "none" {
@@ -488,6 +492,15 @@ fn refuse_verdict(name: &str, repo: Option<&str>, v: &Verdict) -> ApiResult<()> 
     Err(ApiError::new(StatusCode::CONFLICT, code, msg))
 }
 
+/// The Python part of an install goes to the home, which may be on another drive than the models.
+async fn room_for(m: &Models, name: &str, v: &Verdict) -> ApiResult<()> {
+    if v.status == Status::Ready {
+        return Ok(());
+    }
+    let d = &v.reasons.disk;
+    super::storage::room(m, name, d.need_gb - d.env_gb, d.env_gb).await
+}
+
 /// The install rules for a model in the list: the verdict decides for everyone; an agent may install only what
 /// OVS verified, and its request for anything else goes to the user.
 pub async fn check_install(
@@ -499,6 +512,7 @@ pub async fn check_install(
     let (sys, prefs) = (m.system().await, m.prefs().await);
     let card = recipe_card(m, r, &sys, prefs);
     refuse_by_verdict(&card)?;
+    room_for(m, &card.name, &card.verdict).await?;
     // Files in a gated repository: the account must read it (terms accepted) before anything is asked or installed.
     let family = r.family.as_deref().and_then(|id| m.family(id));
     for (repo, allow) in gated_repos(r, family.as_ref(), &sys, prefs) {
@@ -1341,6 +1355,7 @@ pub async fn hf_install(
     }
     let card = hf_card(&m, &plan, &m.system().await);
     refuse_by_verdict(&card)?;
+    room_for(&m, &card.name, &card.verdict).await?;
     if actor.kind == ActorKind::Agent {
         let installed_at = m
             .installed(&card.id)
@@ -1500,6 +1515,7 @@ async fn family_install(
         }
     }
     refuse_verdict(&g.recipe.name, Some(&repo_id), &v.verdict)?;
+    room_for(&m, &g.recipe.name, &v.verdict).await?;
     if actor.kind == ActorKind::Agent {
         let asked = Asked {
             repo: repo_id,

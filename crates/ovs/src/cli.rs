@@ -68,6 +68,16 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
+    /// where the downloaded models are, and deleting them (the uninstaller asks this)
+    #[command(hide = true)]
+    ModelsFolder {
+        /// write the answer into this file (UTF-16)
+        #[arg(long, value_name = "file")]
+        text: PathBuf,
+        /// delete them
+        #[arg(long)]
+        delete: bool,
+    },
     /// run the core server in the foreground until Ctrl+C
     Core {
         /// no UI (default for the CLI)
@@ -594,6 +604,13 @@ async fn read_ops_input(file: &Path) -> R<String> {
 /// Runs one command.
 pub async fn run(cli: Cli) -> R<()> {
     match cli.cmd {
+        Cmd::ModelsFolder { text, delete } => {
+            let code =
+                tokio::task::spawn_blocking(move || crate::models_folder::run(&text, delete))
+                    .await
+                    .map_err(|e| CliError::Usage(e.to_string()))?;
+            std::process::exit(code)
+        }
         Cmd::Core {
             port,
             project,

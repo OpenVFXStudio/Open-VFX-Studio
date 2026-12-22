@@ -28,8 +28,8 @@ use sha2::{Digest, Sha256};
 
 use futures::StreamExt;
 
-use super::Models;
 use super::collection::{Seen, Withdrawn};
+use super::{Models, folder};
 
 /// The public collection's repository on GitHub (`OpenVFXStudio/ovs-models`); empty until it is online: OVS then
 /// fetches nothing. This is the one place that names it.
@@ -328,6 +328,8 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
         // whether the new list changed their entry or dropped it. A new entry reaches them on a fresh install, or when
         // the user takes the update: it waits in `newer` until then.
         std::fs::create_dir_all(&newer_staging).map_err(|e| e.to_string())?;
+        // Which are installed is not known while their drive is away: the list is fetched another time.
+        let _held = folder::use_in(&m.paths.home).map_err(|c| c.to_string())?;
         if let Ok(rd) = std::fs::read_dir(&target) {
             for old in rd.flatten() {
                 let id = old.file_name().to_string_lossy().to_string();

@@ -389,7 +389,7 @@ async fn install_update(
     };
     if out.is_err() {
         let _ = ovs_disk::write_whole(&marker, &before);
-        if super::inside(&m.paths.home.join("envs"), &next) {
+        if super::inside(&m.paths.envs(), &next) {
             let _ = std::fs::remove_dir_all(&next);
         }
     }
@@ -403,7 +403,7 @@ async fn put_in_place(m: &Models, r: &Recipe) -> Result<(), JobError> {
         m.paths.model_env(&r.id),
         agent::next_env_of(&m.paths, &r.id, true),
     );
-    let aside = m.paths.home.join("envs").join(format!("{}.old", r.id));
+    let aside = m.paths.envs().join(format!("{}.old", r.id));
     let swap_env = next.is_dir();
     if swap_env {
         let _ = std::fs::remove_dir_all(&aside);

@@ -13,6 +13,8 @@ struct FakeCore {
     started: Arc<Mutex<Vec<(String, Value)>>>,
     /// How often the model list was asked for.
     listed: Arc<Mutex<usize>>,
+    /// The models' drive is not there.
+    away: bool,
     /// The voice's prompting text.
     long: Arc<Mutex<Option<String>>>,
 }
@@ -44,7 +46,7 @@ impl FakeCore {
              "fit": "tooBig", "promptNotes": "Short prompts."},
             {"id": "depth", "name": "Depth", "kind": "image", "capabilities": ["depth"], "installed": true, "fit": "fits",
              "controlDetector": true}
-        ]})
+        ], "storage": {"folder": "E:/Models", "there": !self.away, "moving": false, "freeGb": 12.5}})
     }
 }
 
@@ -91,6 +93,9 @@ impl Core for FakeCore {
             }
             "/api/generate" => job("g1", "queued"),
             "/api/pipelines/run" => job("p1", "queued"),
+            "/api/models/storage" => json!({"measuring": false, "sizes": {"rows": [
+                {"kind": "model", "id": "voice", "bytes": 30_064_771_072u64},
+                {"kind": "shared", "id": "music", "bytes": 5}]}}),
             "/api/chains" => json!({"job": job("c1", "queued"), "runId": "r1"}),
             "/api/looks" => {
                 json!([{"id": "neon", "model": "picture", "pinned": {"model": "music"}}])
@@ -194,6 +199,26 @@ async fn list_models_gives_a_line_a_model() {
             .collect();
         assert_eq!(ids, want, "{filter}");
     }
+}
+
+#[tokio::test]
+async fn list_models_says_where_they_are_and_what_they_take() {
+    let (c, s) = new();
+    let v = answer(&s, &c, "list_models", json!({"installed": true})).await;
+    assert_eq!(v["storage"]["freeGb"], 12.5);
+    assert!(v["storage"]["note"].is_null());
+    assert_eq!(v["models"][0]["takesGb"], 28.0, "{v}");
+    assert!(
+        v["models"][1]["takesGb"].is_null(),
+        "not measured by itself"
+    );
+    let c = FakeCore {
+        away: true,
+        ..FakeCore::default()
+    };
+    let v = answer(&s, &c, "list_models", json!({})).await;
+    let note = v["storage"]["note"].as_str().unwrap();
+    assert!(note.contains("Do not install a model again"), "{note}");
 }
 
 #[tokio::test]

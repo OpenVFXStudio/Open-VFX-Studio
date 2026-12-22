@@ -3,7 +3,7 @@ import { closeWords } from './closeWords.js'
 import { installerWords } from './installerWords.js'
 import { shellText } from './language.js'
 import { noteWords } from './notify.js'
-import type { Lang, ShellWords } from './words/index.js'
+import type { AllWords, Lang } from './words/index.js'
 
 export { LANGS } from './words/index.js'
-export const shellWords = (lang: Lang): ShellWords => ({ dialogs: shellText(lang), closing: closeWords(lang), notes: noteWords(lang), installer: installerWords(lang) })
+export const shellWords = (lang: Lang): AllWords => ({ dialogs: shellText(lang), closing: closeWords(lang), notes: noteWords(lang), installer: installerWords(lang) })
