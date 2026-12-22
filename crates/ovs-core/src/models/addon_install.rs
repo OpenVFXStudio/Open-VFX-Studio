@@ -568,6 +568,9 @@ async fn install_checked(
             ));
         }
     }
+    let bytes: u64 = plan.found.addon.files.iter().map(|f| f.bytes).sum();
+    let files_gb = bytes as f64 / 1_073_741_824.0;
+    super::storage::room(&m, &plan.found.addon.name, files_gb, 0.0).await?;
     if actor.kind == ActorKind::Agent
         && (!plan.found.verified || plan.found.gated || plan.found.addon.adult)
     {
