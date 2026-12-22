@@ -251,7 +251,7 @@ async fn setup() -> Setup {
         "-f",
         "lavfi",
         "-i",
-        "color=c=black:s=64x36:r=30:d=10,geq=lum='T*20':cb=128:cr=128",
+        "color=c=black:s=64x36:r=30:d=10,geq=lum='T*20':cb=128:cr=128,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709",
         "-c:v",
         "mpeg4",
         "-q:v",
