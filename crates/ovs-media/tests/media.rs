@@ -441,6 +441,9 @@ pub(crate) async fn retagged(dir: &Path) -> PathBuf {
         raw.to_str().unwrap(),
         "-c",
         "copy",
+        // Every frame's time said here: raw H.264 has none, and what is guessed differs by encoder.
+        "-bsf:v",
+        "setts=ts=N/(30*TB):duration=1/(30*TB)",
         out.to_str().unwrap(),
     ])
     .await;
