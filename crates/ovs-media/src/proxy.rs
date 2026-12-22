@@ -231,6 +231,7 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
     if info.alpha {
         args.extend(alpha_decoder_args(src));
     }
+    args.extend(crate::KEEP_FILTERS.map(os));
     args.extend([
         os("-i"),
         src.as_os_str().to_owned(),

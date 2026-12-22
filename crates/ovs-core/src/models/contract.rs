@@ -103,16 +103,21 @@ pub fn keeps_one(r: &Recipe) -> bool {
     input(r, KEEP, "choice").is_some_and(|i| i.options.iter().any(|o| o == KEEPS[1]))
 }
 
-/// The installed model that does `capability`: of several the one installed last. Without one, 409 `NeedsModel`.
-pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
+/// The installed model that does `capability` and `fits`: of several the one installed last.
+pub fn newest(m: &Models, capability: &str, fits: impl Fn(&Recipe) -> bool) -> Option<Recipe> {
     m.recipes()
         .into_iter()
-        .filter(|r| does(r, capability) && r.family.is_none() && check(r).is_ok() && m.installed(&r.id))
+        .filter(|r| does(r, capability) && r.family.is_none() && fits(r) && m.installed(&r.id))
         .max_by_key(|r| {
             std::fs::metadata(m.paths.marker(&r.id))
                 .and_then(|f| f.modified())
                 .ok()
         })
+}
+
+/// [`newest`] that keeps the form of its job. Without one, 409 `NeedsModel`.
+pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
+    newest(m, capability, |r| check(r).is_ok())
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,

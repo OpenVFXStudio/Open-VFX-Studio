@@ -350,20 +350,14 @@ pub(crate) async fn engine(
     span: (f64, f64),
 ) -> Result<Value, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
-    let job = json!({
-        "recipe": r.dir.to_string_lossy(),
-        "model": r.id,
-        "inputs": inputs,
-        "runner": r.runner,
-        "repo": r.repo,
-        "revision": r.revision,
-        "remoteCode": r.remote_code,
-        "out": out.to_string_lossy(),
-    });
+    let given = inputs.as_object().cloned().unwrap_or_default();
+    let job = crate::models::generate::engine_job(r, &given, out);
+    // An agent's model runs in the environment made for it.
+    let python = crate::models::install::python_for(m, r);
     crate::models::install::gpu_step(
         m,
         ctx,
-        crate::models::install::engine_spec(m, "generate"),
+        crate::models::install::engine_spec_with(m, &python, "generate"),
         Some(job.to_string()),
         span,
     )

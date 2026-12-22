@@ -413,6 +413,83 @@ async fn a_colour_tag_that_changes_part_way_keeps_every_tile() {
     assert_eq!(frame_count(&proxy).await.unwrap(), 120);
 }
 
+/// A file joined from two parts of other sizes, every frame 8 lighter than the one before: a VP9 proxy (where nothing
+/// makes H.264, and of a picture with transparency) shows each frame once, in its place.
+#[tokio::test]
+async fn a_size_that_changes_part_way_keeps_every_frame_of_a_vp9_proxy() {
+    let dir = out_dir("resized");
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |n: &str| dir.join(n).to_str().unwrap().to_string();
+    let mut joined = Vec::new();
+    for (size, from) in [("320x180", 0), ("160x90", 12)] {
+        let part = at(&format!("{size}.mjpeg"));
+        let grey = format!(
+            "color=gray:s={size}:r=30,format=gray,geq=lum='16+(N+{from})*8',format=yuvj420p"
+        );
+        ff(&[
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &grey,
+            "-frames:v",
+            "12",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "2",
+            "-f",
+            "rawvideo",
+            &part,
+        ])
+        .await;
+        joined.extend(std::fs::read(&part).unwrap());
+    }
+    std::fs::write(at("joined.mjpeg"), joined).unwrap();
+    let times = "setts=ts=N/(30*TB):duration=1/(30*TB)";
+    let src = at("두 크기.mkv");
+    ff(&[
+        "-y",
+        "-f",
+        "mjpeg",
+        "-framerate",
+        "30",
+        "-i",
+        &at("joined.mjpeg"),
+        "-c",
+        "copy",
+        "-bsf:v",
+        times,
+        &src,
+    ])
+    .await;
+    let mut opts = ProxyOpts::new(30.0);
+    opts.height = Some(90);
+    make_proxy(Path::new(&src), Path::new(&at("p.webm")), opts)
+        .await
+        .unwrap();
+    let raw = at("p.gray");
+    let one = "crop=2:2:20:20,scale=1:1,format=gray";
+    ff(&[
+        "-y",
+        "-i",
+        &at("p.webm"),
+        "-vf",
+        one,
+        "-f",
+        "rawvideo",
+        &raw,
+    ])
+    .await;
+    let shown = std::fs::read(&raw).unwrap();
+    let steps: Vec<i32> = shown
+        .windows(2)
+        .map(|w| i32::from(w[1]) - i32::from(w[0]))
+        .collect();
+    assert_eq!(shown.len(), 24, "{shown:?}");
+    assert!(steps.iter().all(|s| (5..=11).contains(s)), "{shown:?}");
+}
+
 /// 60 white frames, then 60 dark grey ones (30 fps) tagged with another colour matrix, joined without re-encoding.
 pub(crate) async fn retagged(dir: &Path) -> PathBuf {
     let enc = detect_encoders().await.unwrap().h264;

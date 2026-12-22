@@ -840,7 +840,7 @@ async fn key_base(
     }
     // How it is steadied, which is measured on the file itself also where a proxy is shown.
     if let Some(s) = &l.steady {
-        clip["steady"] = json!({ "way": 1, "set": s, "of": stamp(Path::new(file))? });
+        clip["steady"] = json!({ "way": 2, "set": s, "of": stamp(Path::new(file))? });
     }
     // What the transition page of this part is told, besides its settings.
     if let Some(c) = l.cut.as_ref().filter(|c| c.is_page()) {

@@ -224,7 +224,8 @@ checks what comes back, there and in every later run (`example` can be `{}`).
 - **Seen on 2026-12-23**, a hint of where to start and not OVS's choice; look for newer ones first: AllTracker, the user's
   own suggestion (code and weights MIT; the weights are a pickle, so `weights_only=True` and the SHA-256). CoTracker
   is not for commercial use.
-- It needs a second model, for the outline of what was pointed at: any installed one with `segment` (`list_models`).
+- It needs a second model, for the outline of what was pointed at: any installed one with `segment` that takes `source`
+  (a picture here), `box` and `points` as SAM 2.1's recipe does (`get_recipe("sam2-hiera-large")`) and gives a mask, white on black.
 
 *`clean-sound`: Remove noise in the Sound tab.*
 - **It gets** `inputs["audio"]["path"]`: a WAV of 48 000 Hz, two channels, 32-bit float, at most about a minute and a half of
