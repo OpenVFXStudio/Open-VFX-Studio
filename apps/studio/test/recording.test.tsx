@@ -307,7 +307,7 @@ describe('the Record dialog', () => {
     const d = await screen.findByRole('dialog', { name: 'Record' })
     expect(within(d).getByText('Make or open a project to record into.')).toBeTruthy()
     expect(within(d).queryByRole('button', { name: 'Start recording' })).toBeNull()
-    fireEvent.click(within(d).getByRole('button', { name: 'New project…' }))
+    fireEvent.click(within(d).getByRole('button', { name: 'New project' }))
     expect(useStudio.getState().newProjectOpen).toBe(true)
     expect(screen.queryByRole('dialog', { name: 'Record' })).toBeNull()
   })
@@ -322,7 +322,7 @@ describe('Record buttons', () => {
         <MediaPanel />
       </>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Record…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }))
     expect(await screen.findByRole('dialog', { name: 'Record' })).toBeTruthy()
   })
 
@@ -330,7 +330,7 @@ describe('Record buttons', () => {
     withProject()
     render(<MediaPanel />)
     const head = document.querySelector('.media-head') as HTMLElement
-    expect([...head.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Import media…', 'Record…'])
+    expect([...head.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Import', 'Record'])
     expect(head.querySelector('.media-count')!.textContent).toMatch(/^\d+ items?$/)
     expect(document.querySelector('.media-tools')).toBeNull()
   })
@@ -339,14 +339,14 @@ describe('Record buttons', () => {
     withProject()
     useStudio.setState({ recording: view({ phase: 'recording' }) })
     render(<MediaPanel />)
-    expect((screen.getByRole('button', { name: 'Record…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('the Media tab hides Record without the recorder', () => {
     withProject()
     useStudio.setState({ recorderAvailable: false })
     render(<MediaPanel />)
-    expect(screen.queryByRole('button', { name: 'Record…' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull()
   })
 
   it('the welcome screen has Record, which asks for a project', async () => {
@@ -356,7 +356,7 @@ describe('Record buttons', () => {
         <Welcome />
       </>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Record…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }))
     const d = await screen.findByRole('dialog', { name: 'Record' })
     expect(within(d).getByText('Make or open a project to record into.')).toBeTruthy()
   })
@@ -402,7 +402,7 @@ describe("an agent's ask in the notice strip", () => {
   it("Don't allow answers no", async () => {
     useStudio.setState({ recording: view({ note: null }) })
     render(<RecordingAsk />)
-    fireEvent.click(screen.getByRole('button', { name: 'Don’t allow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
     await waitFor(() => expect(bridge.answer).toHaveBeenCalledWith('r1', false))
   })
 
@@ -463,7 +463,7 @@ describe('words', () => {
     expect(en.chat.ovsTool.start_recording).toBe('Start a recording')
     expect(ko.chat.ovsTool.start_recording).toBe('녹화 시작')
     expect(ko.record.webcamFallback).toBe('고른 웹캠을 찾지 못해서 기본 웹캠으로 녹화해요.')
-    expect(ko.media.record).toBe('녹화…')
+    expect(ko.media.record).toBe('녹화')
     expect(ko.record.start).toBe('녹화 시작')
     expect(ko.record.onTimeline).toBe('타임라인에 넣기')
     expect(ko.record.computerSoundHint).toBe('이 컴퓨터에서 들리는 모든 소리예요.')

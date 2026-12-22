@@ -15,7 +15,7 @@ export function jobFailure(j: Pick<Job, 'kind' | 'error'>, m: Messages): { say: 
   const cause = knownCause(text, m)
   if (cause) return { say: j.kind === 'render' ? `${m.jobs.exportFailed} ${cause}` : cause, log: text }
   if (text && !isLog(text)) return { say: text, log: null }
-  return { say: `${j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed} ${m.jobs.failedAgain}`, log: text || null }
+  return { say: j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed, log: text || null }
 }
 
 export function JobFailure({ job }: { job: Job }) {

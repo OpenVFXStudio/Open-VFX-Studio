@@ -293,8 +293,8 @@ describe('a variant that is not installed', () => {
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('Z-Image Turbo was made with the transformer version fp8, which isn’t installed.')
-    expect(await within(dialog).findByRole('button', { name: 'Install fp8' })).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Use what’s here (not exact)' }))
+    expect(await within(dialog).findByRole('button', { name: 'Install' })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use current' }))
     await waitFor(() => expect(againPosts()).toHaveLength(2))
     expect(againPosts()[1]!.body).toEqual({ asset: 'gen1', mode: 'exact', allowNotExact: true, actor: { kind: 'human', name: 'user' } })
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -305,18 +305,18 @@ describe('a variant that is not installed', () => {
     storeCards = HF
     renderBoth()
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Install fp8' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/models/hf/install')?.body).toEqual({ repo: 'Tongyi-MAI/Z-Image-Turbo', version: 'fp8', actor: { kind: 'human', name: 'user' } }))
     await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'i1')).toBe(true))
   })
 
-  it('Install <version> only when the model has that version: one it does not list offers Open in the model library', async () => {
+  it('Install <version> only when the model has that version: one it does not list offers Show model', async () => {
     againReplies.push(refusal([{ part: 'transformer', variant: 'q4_k_m' }]))
     storeCards = HF
     renderBoth()
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
     const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByRole('button', { name: 'Open in the model library' })).toBeTruthy()
+    expect(await within(dialog).findByRole('button', { name: 'Show model' })).toBeTruthy()
     expect(within(dialog).queryByRole('button', { name: /^Install/ })).toBeNull()
     expect(calls.some((c) => c.url === '/api/models/hf/inspect?repo=Tongyi-MAI%2FZ-Image-Turbo')).toBe(true)
   })
@@ -327,19 +327,19 @@ describe('a variant that is not installed', () => {
     installRefusal = { status: 409, body: { error: { code: 'AlreadyInstalled', message: 'Z-Image Turbo fp8 is installed already.' } } }
     renderBoth()
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Install fp8' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
     await waitFor(() => expect(useStudio.getState().toast).toBe(`Couldn’t install fp8. ${en.modelStore.refused.AlreadyInstalled}`))
     await waitFor(() => expect(opened).toHaveBeenCalled())
   })
 
-  it('a verified model (no install of one version) offers Open in the model library', async () => {
+  it('a verified model (no install of one version) offers Show model', async () => {
     againReplies.push(missing)
     storeCards = [{ id: 'z-image-turbo', name: 'Z-Image Turbo', source: 'verified', repo: null }]
     renderBoth()
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByRole('button', { name: /^Install/ })).toBeNull()
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Open in the model library' }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Show model' }))
     await waitFor(() => expect(opened).toHaveBeenCalled())
     expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({ view: 'models', q: 'Z-Image Turbo' })
     expect(calls.some((c) => c.url === '/api/models/hf/install')).toBe(false)
@@ -352,13 +352,13 @@ describe('a variant that is not installed', () => {
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('Z-Image Turbo was made with versions that aren’t installed: text_encoder bf16, transformer fp8.')
-    expect(await within(dialog).findByRole('button', { name: 'Open in the model library' })).toBeTruthy()
+    expect(await within(dialog).findByRole('button', { name: 'Show model' })).toBeTruthy()
     expect(within(dialog).queryByRole('button', { name: /^Install/ })).toBeNull()
     cleanup()
     againReplies.push(refusal([{ part: 'text_encoder', variant: 'bf16' }]))
     renderBoth()
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /Make again/ }))
-    expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Open in the model library' })).toBeTruthy()
+    expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Show model' })).toBeTruthy()
   })
 
   it('in Korean', async () => {
@@ -368,7 +368,7 @@ describe('a variant that is not installed', () => {
     fireEvent.click(within(openMenu('fox.png')).getByRole('menuitem', { name: /다시 만들기/ }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('Z-Image Turbo을(를) 만든 버전 중 설치되지 않은 것이 있어요: text_encoder bf16, transformer fp8.')
-    expect(await within(dialog).findByRole('button', { name: '모델 라이브러리에서 열기' })).toBeTruthy()
+    expect(await within(dialog).findByRole('button', { name: '모델 보기' })).toBeTruthy()
   })
 })
 
@@ -426,7 +426,7 @@ describe('Show recipe', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     useStudio.setState({ recipeView: 'gen1' })
     render(<MediaPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Copy as JSON' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }))
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual(CARD)
     await waitFor(() => expect(useStudio.getState().toast).toBe('Recipe copied.'))
@@ -448,7 +448,7 @@ describe('Show recipe', () => {
     const card = screen.getByRole('region', { name: '레시피' })
     expect(card.textContent).toContain('똑같지 않음: transformer에 fp8 대신 bf16을(를) 썼어요.')
     expect(card.textContent).toContain('fox.png에서 다시 만들었어요.')
-    expect(within(card).getByRole('button', { name: 'JSON으로 복사' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'JSON 복사' })).toBeTruthy()
   })
 })
 
@@ -561,7 +561,7 @@ describe('review fixes', () => {
       } as never,
     })
     const { unmount } = render(<MediaPanel />)
-    expect(screen.getByRole('region', { name: 'Recipe' }).textContent).toContain('The guide of cn-mystery can’t be read, so Change the prompt leaves it out.')
+    expect(screen.getByRole('region', { name: 'Recipe' }).textContent).toContain('The guide of cn-mystery can’t be read, so editing the prompt leaves it out.')
     unmount()
     useStudio.setState({ recipeView: 'bad1' })
     render(<MediaPanel />)

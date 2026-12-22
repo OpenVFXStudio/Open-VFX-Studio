@@ -5,6 +5,7 @@ type Align = 'start' | 'center' | 'end'
 const n = (v: number, one: string, many: string): string => `${v} ${v === 1 ? one : many}`
 
 export const cutsEn = {
+  describeHint: 'Tell the agent what it should do',
   title: 'Transitions',
   /** One transition, in the inspector and its menu. */
   one: 'Transition',
@@ -53,13 +54,14 @@ export const cutsEn = {
   add: (name: string) => `Add ${name}`,
   /** The transitions an agent wrote. */
   pages: 'Made for you',
-  describe: 'Describe a new one…',
+  describe: 'New transition',
   describeDraft: 'Make a new transition page and put it on the cut at the playhead: ',
   /** What History calls the edits. */
   edit: { transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade' },
 }
 
 export const cutsKo: typeof cutsEn = {
+  describeHint: '어떤 전환인지 에이전트에게 말해요',
   title: '전환',
   one: '전환',
   soundOne: '소리 크로스페이드',
@@ -102,7 +104,7 @@ export const cutsKo: typeof cutsEn = {
   addTo: (count) => (count === 1 ? '컷에 추가' : `선택한 컷 ${count}곳에 추가`),
   add: (name) => `추가: ${name}`,
   pages: '직접 만든 전환',
-  describe: '새 전환 설명하기…',
+  describe: '새 전환',
   describeDraft: '새 전환 페이지를 만들어서 재생 헤드 자리의 컷에 넣어 주세요: ',
   edit: { transition: '전환', transitionOff: '전환 삭제', fade: '페이드' },
 }

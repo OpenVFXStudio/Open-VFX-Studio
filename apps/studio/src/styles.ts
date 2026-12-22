@@ -252,7 +252,7 @@ export async function importFrom(path: string): Promise<string | null> {
   } catch (e) {
     const f = e instanceof ApiError ? (e.error as { code: string; name?: string; next?: string }) : null
     if (f?.code === 'StyleExists' && f.next) {
-      if (!(await askConfirm(m.importExists(f.name ?? f.next, f.next), m.importAs(f.next)))) return null
+      if (!(await askConfirm(m.importExists(f.name ?? f.next, f.next), m.importAs))) return null
       try {
         return await done(f.next)
       } catch (e2) {

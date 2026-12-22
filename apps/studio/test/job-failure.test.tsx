@@ -22,9 +22,9 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
   useStudio.setState({ jobs: [job('render', LOG)] })
   render(<JobsPanel />)
   const row = screen.getByTestId('job-row')
-  expect(row.textContent).toContain('The export failed. Try again.')
+  expect(row.textContent).toContain('The export failed.')
   expect(row.textContent).not.toContain('scale2ref')
-  expect(screen.getByRole('button', { name: 'Try again…' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Details' }))
   expect(row.querySelector('.technical')!.textContent).toBe(LOG)
   fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
@@ -36,11 +36,11 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
 
   // A cause it knows is named, in the user's language; a sentence of the core's own stays; no reason at all still says so.
   const say = (kind: string, error: string | null) => jobFailure(job(kind, error), t()).say
-  expect(say('render', 'ffmpeg exited with code 1: No space left on device')).toBe('The export failed. The disk is full. Free some space, then try again.')
+  expect(say('render', 'ffmpeg exited with code 1: No space left on device')).toBe('The export failed. The disk is full. Free some space.')
   expect(say('render', '[in#0] Error opening input: No such file or directory\nError opening input file C:/my clips/b.mov.\nError opening input files')).toContain('b.mov')
   expect(say('generate', 'torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB')).toContain('graphics card ran out of memory')
   expect(say('generate', 'The model has no voice called Anna.')).toBe('The model has no voice called Anna.')
-  expect(say('render', null)).toBe('The export failed. Try again.')
+  expect(say('render', null)).toBe('The export failed.')
   useStudio.setState({ lang: 'ko' })
   expect(say('render', LOG)).toMatch(/^내보내지 못했어요\./)
 })

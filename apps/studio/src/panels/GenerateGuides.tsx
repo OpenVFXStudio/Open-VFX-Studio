@@ -315,8 +315,8 @@ const GuideRow = memo(function GuideRow({
         <p className="gen-hint gen-addon-problem">
           {m.noAddon(m.kindWord[g.kind])}{' '}
           {toInstall ? (
-            <button type="button" onClick={() => openAddonStore({ view: 'addons', family: model.family ?? model.id, kind: addonKindOf(g.kind), q: toInstall.repo ?? toInstall.name ?? toInstall.id })}>
-              {m.install(toInstall.name ?? toInstall.id)}
+            <button type="button" aria-label={m.install(toInstall.name ?? toInstall.id)} title={m.install(toInstall.name ?? toInstall.id)} onClick={() => openAddonStore({ view: 'addons', family: model.family ?? model.id, kind: addonKindOf(g.kind), q: toInstall.repo ?? toInstall.name ?? toInstall.id })}>
+              {m.installModel}
             </button>
           ) : (
             <button type="button" onClick={() => openAddonStore({ view: 'addons', family: model.family ?? model.id, kind: addonKindOf(g.kind) })}>
@@ -398,7 +398,7 @@ const GuideRow = memo(function GuideRow({
       )}
       {!reference && g.source !== 'map' && (
         <div className="gen-guide-actions">
-          <button type="button" className="gen-guide-make" disabled={busy || !sourceReady || inEditor} onClick={() => void make()}>
+          <button type="button" className="gen-guide-make" title={g.source === 'frame' && map ? m.useFrameHint : undefined} disabled={busy || !sourceReady || inEditor} onClick={() => void make()}>
             {g.source === 'frame' && map ? m.useFrame : m.make}
           </button>
           {fromPicture && (
@@ -409,7 +409,7 @@ const GuideRow = memo(function GuideRow({
         </div>
       )}
       {reference && g.source === 'frame' && (
-        <button type="button" className="gen-guide-make" disabled={busy || !clip || inEditor} onClick={() => void useFrame()}>
+        <button type="button" className="gen-guide-make" title={m.useFrameHint} disabled={busy || !clip || inEditor} onClick={() => void useFrame()}>
           {m.useFrame}
         </button>
       )}

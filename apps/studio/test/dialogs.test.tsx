@@ -60,12 +60,12 @@ describe('focus when a dialog closes (motion on)', () => {
         <AgentDock />
       </>,
     )
-    const browse = await screen.findByRole('button', { name: 'Browse models…' })
+    const browse = await screen.findByRole('button', { name: 'Browse' })
     browse.focus()
     fireEvent.click(browse)
     const lib = await screen.findByRole('dialog', { name: 'Model library' })
     fireEvent.click(within(lib).getByRole('tab', { name: 'Background removal' }))
-    const ask = await within(lib).findByRole('button', { name: 'Ask the agent' })
+    const ask = await within(lib).findByRole('button', { name: 'Ask agent' })
     ask.focus()
     fireEvent.click(ask)
     await wait(200)

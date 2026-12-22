@@ -109,7 +109,7 @@ describe('HistoryPanel', () => {
     expect(posts[0]!.body.force).toBeUndefined()
     expect(dlg.textContent).toContain('clipA')
     expect(within(dlg).getByRole('button', { name: 'Cancel' })).toBeTruthy()
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Undo the rest' }))
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Undo rest' }))
     await waitFor(() => expect(posts).toHaveLength(2))
     expect(posts[1]!.body).toMatchObject({ runId: 'r2', force: true })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -185,7 +185,7 @@ describe('EditsPanel', () => {
     const hint = screen.getByTestId('edits-hint')
     expect(hint.textContent).toContain('1 open comment')
     expect(hint.textContent).toContain('your next message')
-    fireEvent.click(within(hint).getByRole('button', { name: 'Open the agent' }))
+    fireEvent.click(within(hint).getByRole('button', { name: 'Open agent' }))
     expect(useStudio.getState().agentOpen).toBe(true)
   })
 
@@ -291,7 +291,7 @@ describe('JobsPanel', () => {
     render(<JobsPanel />)
     const row = screen.getByTestId('job-row')
     expect(row.textContent).toContain('C:\\out\\My video.mp4')
-    fireEvent.click(within(row).getByRole('button', { name: 'Show in folder' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Open folder' }))
     expect(reveal).toHaveBeenCalledWith('C:\\out\\My video.mp4')
     delete (window as any).ovsDesktop
   })

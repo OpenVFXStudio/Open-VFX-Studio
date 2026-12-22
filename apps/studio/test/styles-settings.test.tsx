@@ -191,7 +191,7 @@ describe('Settings › Styles', () => {
     await waitFor(() => expect(plain.querySelector('.style-thumb img')).toBeTruthy())
     expect(gets('/api/styles/plain-explainer/ref/aaa.png?max=160')).toHaveLength(1)
     expect(row(list, 'Noir').querySelector('.style-thumb')!.textContent).toBe('N')
-    expect(within(dialog).getByRole('button', { name: 'Import…' })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Import' })).toBeTruthy()
   })
 
   it('opening a style shows its document as text with headings, its pictures, its needs and its versions', async () => {
@@ -278,37 +278,38 @@ describe('Settings › Styles', () => {
     expect(await screen.findByText('There is a file at C:\\x.ovsstyle already. Choose another name.')).toBeTruthy()
   })
 
-  it('Import… opens a .ovsstyle file; a taken name offers "<name> (2)"', async () => {
+  it('Import opens a .ovsstyle file; a taken name offers "<name> (2)"', async () => {
     const pick = vi.fn(async () => ['D:\\공유 폴더\\Plain explainer.ovsstyle'])
     ;(window as any).ovsDesktop = { shell: 'electron', pick }
     importReplies = [{ status: 409, body: { error: { code: 'StyleExists', message: 'taken', style: 'plain-explainer', name: 'Plain explainer', version: 2, next: 'Plain explainer (2)' } } }]
     const { dialog } = await open()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import…' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(pick).toHaveBeenCalledWith({ kind: 'styleFile', lang: 'en' }))
     await waitFor(() => expect(posts('/api/styles/import')[0]?.body).toEqual({ path: 'D:\\공유 폴더\\Plain explainer.ovsstyle', actor: HUMAN }))
     const ask = await screen.findByRole('dialog', { name: 'There is already a style named Plain explainer. Import this one as Plain explainer (2)?' })
-    fireEvent.click(within(ask).getByRole('button', { name: 'Import as Plain explainer (2)' }))
+    fireEvent.click(within(ask).getByRole('button', { name: 'Import' }))
     await waitFor(() =>
       expect(posts('/api/styles/import')[1]?.body).toEqual({ path: 'D:\\공유 폴더\\Plain explainer.ovsstyle', name: 'Plain explainer (2)', actor: HUMAN }),
     )
     expect(await screen.findByText('Imported the style Plain explainer (2).')).toBeTruthy()
   })
 
-  it('outside the desktop app, Import… asks for the file’s path in place', async () => {
+  it('outside the desktop app, Import asks for the file’s path in place', async () => {
     const { dialog } = await open()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import…' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
     const box = await within(dialog).findByRole('textbox', { name: 'Full path of the .ovsstyle file' })
     fireEvent.change(box, { target: { value: 'C:\\Users\\me\\내 스타일\\Noir.ovsstyle' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
+    // The field's own button, below the one that opened it.
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Import' }).at(-1)!)
     await waitFor(() => expect(posts('/api/styles/import')[0]?.body).toEqual({ path: 'C:\\Users\\me\\내 스타일\\Noir.ovsstyle', actor: HUMAN }))
   })
 
   it('the style this project uses says so on its status line and offers the newer version; Stop using is in ⋯', async () => {
     const { list } = await open()
     const plain = row(list, 'Plain explainer')
-    expect(plain.querySelector('.style-status')!.textContent).toBe('Used by this project · version 1Update to version 2')
+    expect(plain.querySelector('.style-status')!.textContent).toBe('Used by this project · version 1Update')
     expect(row(list, 'Noir').textContent).not.toContain('Used by this project')
-    fireEvent.click(within(plain).getByRole('button', { name: 'Update to version 2' }))
+    fireEvent.click(within(plain).getByRole('button', { name: 'Update' }))
     await waitFor(() => expect(posts('/api/styles/plain-explainer/use')[0]?.body).toEqual({ version: 2, actor: HUMAN }))
     // The status button does not open the card.
     expect(within(plain).getByRole('button', { name: 'Plain explainer' }).getAttribute('aria-expanded')).toBe('false')
@@ -356,7 +357,7 @@ describe('Settings › Styles', () => {
     expect(within(status('Plain explainer') as HTMLElement).queryByRole('button')).toBeNull()
     // Another style with a project open: its version and Use in this project.
     expect(status('Noir').textContent).toBe('Version 1Use in this project')
-    fireEvent.click(within(status('Noir') as HTMLElement).getByRole('button', { name: 'Use in this project' }))
+    fireEvent.click(within(status('Noir') as HTMLElement).getByRole('button', { name: 'Use' }))
     await waitFor(() => expect(posts('/api/styles/noir/use')[0]?.body).toEqual({ actor: HUMAN }))
     expect(within(row(list, 'Noir')).getByRole('button', { name: 'Noir' }).getAttribute('aria-expanded')).toBe('false')
     cleanup()
@@ -378,7 +379,7 @@ describe('Settings › Styles', () => {
     const { list } = await open()
     const view = await openStyle(list, 'Plain explainer')
     await waitFor(() => expect(within(view).getByRole('radiogroup', { name: 'Version' })).toBeTruthy())
-    expect(screen.getAllByRole('button', { name: 'Update to version 2' })).toHaveLength(1)
+    expect(within(list).getAllByRole('button', { name: 'Update' })).toHaveLength(1)
     // Version 2 is the newest; version 1 is the one in use: neither offers it in the view.
     expect(within(view).queryByRole('button', { name: /^Use/ })).toBeNull()
     fireEvent.click(within(within(view).getByRole('radiogroup', { name: 'Version' })).getAllByRole('radio')[1]!)
@@ -409,16 +410,16 @@ describe('Settings › Styles', () => {
     expect(await within(dialog).findByRole('list', { name: 'Styles' })).toBeTruthy()
   })
 
-  it('adds one from here: Save this project as a style… asks for a name (only with a project open)', async () => {
+  it('adds one from here: Save style asks for a name (only with a project open)', async () => {
     const { dialog } = await open()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save this project as a style…' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save style' }))
     expect(useStudio.getState().saveStyle).toBe(true)
     cleanup()
     useStudio.setState({ project: null, dir: null, saveStyle: false })
     mount()
     act(() => openSettings('styles'))
     const d = screen.getAllByRole('dialog')[0]!
-    expect((within(d).getByRole('button', { name: 'Save this project as a style…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(d).getByRole('button', { name: 'Save style' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('says when there is none yet', async () => {
@@ -556,6 +557,6 @@ describe('words', () => {
     const dialog = screen.getAllByRole('dialog')[0]!
     expect(within(dialog).getByRole('tab', { name: '스타일' })).toBeTruthy()
     expect(await within(dialog).findByText(ko.styles.none)).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: '가져오기…' })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: '가져오기' })).toBeTruthy()
   })
 })

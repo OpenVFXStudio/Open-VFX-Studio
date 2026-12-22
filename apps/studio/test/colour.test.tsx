@@ -299,7 +299,7 @@ describe('the controls', () => {
     ;(globalThis as { ovsDesktop?: unknown }).ovsDesktop = { pick: async () => ['C:/룩/a.cube'] }
     vi.stubGlobal('fetch', async (_p: string, init?: { method?: string }) => (init?.method === 'POST' ? new Response(JSON.stringify({ error: { code: 'Invalid', message: 'no LUT_3D_SIZE line' } }), { status: 400 }) : new Response('{"luts":[]}')))
     render(<ColourMore />)
-    fireEvent.click(screen.getByRole('button', { name: 'Add…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/not added/)
     expect(applied).toEqual([])
   })
@@ -330,7 +330,7 @@ describe('the controls', () => {
   it('match asks the core for the wheels and applies them', async () => {
     answers['/api/colour/match'] = { color: { liftR: 0.1, liftG: null, gainB: -0.2 } }
     render(<ColourTop />)
-    fireEvent.click(screen.getByRole('button', { name: 'Match…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Match' }))
     fireEvent.click(screen.getAllByRole('menuitem')[0]!)
     await waitFor(() => expect(applied).toHaveLength(1))
     expect(asked.find((a) => a.path === '/api/colour/match')!.body).toMatchObject({ item: 'clipB', at: 150 })

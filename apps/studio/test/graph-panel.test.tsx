@@ -165,7 +165,7 @@ describe('the keyframe graph', () => {
 
   it('the first key of a value comes from the list of values', () => {
     render(<GraphPanel />)
-    fireEvent.click(screen.getByText('Animate a value'))
+    fireEvent.click(screen.getByText('Add value'))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rotation' }))
     expect(patch().rotation).toEqual({ keys: [{ f: 70, v: 0 }] })
   })

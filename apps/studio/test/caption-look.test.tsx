@@ -113,7 +113,7 @@ describe('the caption inspector', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Left' }))
     expect(edits).toHaveLength(1)
     expect([lookNow('a'), lookNow('b'), lookNow('c')]).toEqual([{ size: 90, align: 'left' }, { align: 'left' }, undefined])
-    fireEvent.click(screen.getByRole('button', { name: 'Same as the track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Same as track' }))
     expect([lookNow('a'), lookNow('b')]).toEqual([undefined, undefined])
   })
 

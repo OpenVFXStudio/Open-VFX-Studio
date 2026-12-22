@@ -182,10 +182,10 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
                 {r.cancel}
               </button>
               <button type="button" onClick={() => askProject('open')}>
-                {m.menu.openProject}
+                {m.welcome.openProject}
               </button>
               <button type="button" className="primary" onClick={() => askProject('new')}>
-                {m.menu.newProject}
+                {m.welcome.newProject}
               </button>
             </div>
           </>

@@ -52,7 +52,7 @@ export const wordsEn = {
     track: 'Whole track',
     lines: (x: number) => (x === 1 ? 'This line' : `${x} lines`),
     locked: 'This track is locked.',
-    asTrack: 'Same as the track',
+    asTrack: 'Same as track',
     presets: { clean: 'Clean', soft: 'Soft', box: 'Box', card: 'Card', big: 'Big', yellow: 'Yellow' },
     words: 'Text',
     font: 'Font',

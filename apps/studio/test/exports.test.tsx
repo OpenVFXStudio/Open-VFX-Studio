@@ -159,7 +159,7 @@ describe('the queue', () => {
     render(<RenderDialog onClose={() => {}} />)
     const rows = screen.getAllByTestId('export-row')
     expect(rows.map((r) => r.querySelector('.xq-name')!.textContent)).toEqual(['done.mp4', 'r.mp4', 'a.mp4', 'b.mp4'])
-    expect(within(rows[0]!).getByRole('button', { name: 'Show in folder' })).toBeTruthy()
+    expect(within(rows[0]!).getByRole('button', { name: 'Open folder' })).toBeTruthy()
     expect(rows[1]!.textContent).toContain('40% · 30s left')
     expect((screen.getByRole('button', { name: 'Move a.mp4 up' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Move b.mp4 up' }))

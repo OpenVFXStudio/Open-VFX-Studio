@@ -83,7 +83,7 @@ describe('the Chroma key section', () => {
   it('takes the colour clicked on the picture, once; a click off it takes none', () => {
     const colour = vi.spyOn(sample, 'sampleAt').mockReturnValue(null)
     render(<><KeySection /><CutTools /></>)
-    fireEvent.click(screen.getByRole('button', { name: 'Pick on picture' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pick colour' }))
     fireEvent.click(screen.getByTestId('cut-pick'), at(900, 0))
     expect(applied).toHaveLength(0)
     colour.mockReturnValue('#12c43a')
@@ -94,7 +94,7 @@ describe('the Chroma key section', () => {
   })
   it('Escape puts the picker down without an edit', () => {
     render(<><KeySection /><CutTools /></>)
-    fireEvent.click(screen.getByRole('button', { name: 'Pick on picture' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pick colour' }))
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByTestId('cut-pick')).toBeNull()
     expect(applied).toHaveLength(0)
@@ -232,7 +232,7 @@ describe('the Masks section', () => {
     expect(patch().shapes![0]).toEqual({ ...RECT, invert: true })
     fireEvent.click(screen.getByRole('button', { name: 'Invert 1. Rectangle' }))
     expect(patch().shapes![0]).toEqual(RECT)
-    fireEvent.click(screen.getByRole('button', { name: 'Keyframe the shape' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keyframe' }))
     expect(patch().shapes![0]).toMatchObject({ x: { keys: [{ f: 50, v: 0 }] }, w: { keys: [{ f: 50, v: 400 }] } })
     fireEvent.click(screen.getByRole('button', { name: 'Delete 2. Pen' }))
     expect(patch().shapes).toHaveLength(1)

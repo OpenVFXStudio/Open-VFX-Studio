@@ -56,7 +56,7 @@ describe('the Sound tab', () => {
   it('gives the other clips of the track the same settings, off ones too, and leaves their pan', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ state: 'making' })
     render(<VoiceSection />)
-    fireEvent.click(screen.getByRole('button', { name: 'Use for the whole track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to track' }))
     expect(sent).toEqual([[edit('y', { low: 3, mid: 0, high: 0, even: 0, clarity: 0, denoise: 0.4 })]])
   })
 

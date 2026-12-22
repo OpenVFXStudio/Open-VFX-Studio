@@ -88,7 +88,7 @@ export function Welcome() {
           {/* Recording goes into a project: the dialog asks to make or open one first. */}
           {recordable ? (
             <button type="button" onClick={openRecord}>
-              {m.menu.record}
+              {m.welcome.record}
             </button>
           ) : null}
         </div>
@@ -111,7 +111,7 @@ export function Welcome() {
             )}
             {recent && recent.length > RECENT_SHOWN ? (
               <button type="button" className="welcome-more" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-                {showAll ? m.welcome.showFewer : m.welcome.showAll(recent.length)}
+                {showAll ? m.welcome.showFewer : m.welcome.showAll}
               </button>
             ) : null}
           </div>
