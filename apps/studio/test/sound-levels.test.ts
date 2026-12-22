@@ -29,8 +29,8 @@ describe('the preview plays the levels of conformance/sound/levels.json', () => 
           right += g * (one ? x + y : ch === 0 ? x : y)
         }
         // The case measures 5 ms into the frame; the preview sets its gains at the frame's start (a fade of 30 dB in 2 s
-        // moves by 0.08 dB in that time, ducking of 12 dB in half a second by 0.12 dB).
-        const db = (got: number, want: number) => expect(Math.abs(want < 1e-5 ? got : 20 * Math.log10(got / want))).toBeLessThan(c.ducking ? 0.21 : 0.1)
+        // moves by 0.08 dB in that time, a step back of 12 dB in half a second by 0.12, two of them by more).
+        const db = (got: number, want: number) => expect(Math.abs(want < 1e-5 ? got : 20 * Math.log10(got / want))).toBeLessThan(c.ducking ? 0.25 : 0.1)
         db(left, l.left)
         db(right, l.right)
       }
