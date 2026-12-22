@@ -15,6 +15,7 @@ import type { WhyParams } from '../i18n/en'
 import { formats } from '../i18n/format'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { changed, toStorage, useFolderChanges } from '../modelsFolder'
+import { originOf, removeAsk } from '../removeAsk'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
 import { Grow } from '../ui/Grow'
 import { Leave, useFocusBack } from '../ui/Leave'
@@ -807,7 +808,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     onClose()
   }
   const remove = async (c: StoreCard) => {
-    if (!(await askConfirm(m.modelStore.removeAsk(c.name, c.source === 'agent'), m.modelStore.remove, undefined, true))) return
+    if (!(await askConfirm(removeAsk(m, c.name, originOf(c)), m.modelStore.remove, undefined, true))) return
     await api
       .delete(`/api/models/${encodeURIComponent(c.id)}`)
       .then(changed)

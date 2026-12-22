@@ -388,6 +388,7 @@ export const making: Making = {
     installing: (percent) => `Wird installiert · ${f.percent(percent)}`,
     verifiedBadge: 'Geprüft',
     removeAsk: (name, agentMade) => `${name} von diesem Computer entfernen?${agentMade ? ' Ihr Agent hat das Modell erstellt, daher lässt es sich nicht noch einmal herunterladen.' : ''}`,
+    removeTakenBackAsk: (name) => `${name} von diesem Computer entfernen? OVS hat das Modell zurückgezogen, daher lässt es sich nicht noch einmal installieren.`,
     downloads: (x) => n(x, 'Download', 'Downloads'),
     size: (gb) => f.gb(gb, 2),
     confirmTitle: 'Ein Modell installieren, das eigenen Code ausführt?',

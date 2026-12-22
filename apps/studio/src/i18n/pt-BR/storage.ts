@@ -27,6 +27,7 @@ export const storagePtBR: Messages['storage'] = {
   removeOf: (name) => `Remover: ${name}`,
   removeAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. Para usar de novo, será preciso baixar de novo.`,
   removeAgentAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. Foi feito pelo seu agente, então não pode ser baixado de novo.`,
+  removeTakenBackAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. O OVS retirou este modelo, então não é possível instalá-lo de novo.`,
   removeFileAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. Veio de um arquivo deste PC. Para usar de novo, você vai precisar desse arquivo.`,
   clearAsk: (name, size) => `Remover estes arquivos do disco: ${name}? Isso libera ${size}. Nenhum modelo instalado usa esses arquivos.`,
   stops: 'Isto vai deixar de funcionar:',

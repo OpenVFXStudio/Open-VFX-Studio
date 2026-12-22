@@ -127,6 +127,7 @@ export const modelsEs = {
     install: 'Instalar',
     remove: 'Quitar',
     removeAsk: (name, agentMade) => `¿Quitar ${name} de este equipo?${agentMade ? ' Lo hizo tu agente, así que no se puede volver a descargar.' : ''}`,
+    removeTakenBackAsk: (name) => `¿Quitar ${name} de este equipo? OVS lo retiró, así que no se puede volver a instalar.`,
     installing: (percent) => `Instalando · ${f.percent(percent)}`,
     verifiedBadge: 'Verificado',
     downloads: (n) => q(n, 'descarga', 'descargas'),

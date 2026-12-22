@@ -259,12 +259,23 @@ async fn a_withdrawn_entry_is_said_and_not_installed() {
     refresh(&s).await.unwrap();
     install(&s, "ovs.cleaner", json!({})).await;
     let gone = json!({"withdrawn": [{"id": "cleaner", "why": "It cuts words.", "date": "2026-12-21"}, {"id": "other", "why": "Licence."}]});
-    site.publish("21", &[], gone);
+    site.publish("21", &[], gone.clone());
     refresh(&s).await.unwrap();
     // Installed: it stays, and says so. Not installed: it is gone.
     let c = card(&s, "ovs.cleaner").await.unwrap();
     assert_eq!(c["collection"]["withdrawn"]["why"], "It cuts words.");
     assert!(card(&s, "ovs.other").await.is_none());
+    let from = || {
+        let sizes = ovs_core::models::storage::measure(&s.models);
+        let row = sizes.rows.into_iter().find(|r| r.id == "ovs.cleaner");
+        serde_json::to_value(row.unwrap()).unwrap()["from"].clone()
+    };
+    assert_eq!(from(), "takenBack", "removing it is final");
+    site.publish("22", &both, json!({"withdrawn": []}));
+    refresh(&s).await.unwrap();
+    assert_eq!(from(), Value::Null, "its own Python makes it no agent's");
+    site.publish("23", &[], gone);
+    refresh(&s).await.unwrap();
     remove(&s, "ovs.cleaner").await;
     assert!(card(&s, "ovs.cleaner").await.is_none());
 }
@@ -353,6 +364,66 @@ async fn a_failed_update_leaves_the_old_version_working() {
             .join("ovs.cleaner.next")
             .exists()
     );
+}
+
+/// Old and new lie side by side until the switch, so all the new version brings has to fit: its files where the models
+/// are, its Python in the home. The files it shares with the old one are here already.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_that_does_not_fit_is_refused_and_changes_nothing() {
+    let (s, site) = start().await;
+    let python = json!({"packages": ["numpy"], "lock": "lock.txt", "torch": true});
+    let v1 = entry("cleaner", json!({ "python": python }));
+    site.publish("20", std::slice::from_ref(&v1), json!({}));
+    refresh(&s).await.unwrap();
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    // The Python all models share is no help to one with its own.
+    let shared = ovs_core::models::Paths::python_in(&s.models.paths.env());
+    std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    std::fs::write(shared, "").unwrap();
+    let torch = "torch torchvision";
+    std::fs::write(s.models.paths.env().join(".ovs-torch"), torch).unwrap();
+
+    let files = json!([{"repo": "acme/big", "revision": "e".repeat(40), "allow": ["big.safetensors"], "sha256": {"big.safetensors": "f".repeat(64)}}]);
+    let v2 = entry("cleaner", json!({ "python": python, "files": files }));
+    site.publish("21", &[v2], json!({}));
+    refresh(&s).await.unwrap();
+    let free = |gb: f64| s.models.set_system_for_tests(Some(system(24.0, 64.0, gb)));
+    let update = || install(&s, "ovs.cleaner", json!({"update": true}));
+    // 3 GB of files and 3.5 GB of Python on one drive.
+    free(7.0);
+    let e = update().await["error"].clone();
+    assert_eq!(e["code"], "NotEnoughDisk", "{e}");
+    assert_eq!(e["needGb"], 6.5, "{e}");
+    assert_eq!(e["python"], false);
+    let r = s.models.recipe("ovs.cleaner").unwrap();
+    assert_eq!(r.files[0].revision, Some("a".repeat(40)), "the old one");
+    assert!(!s.models.paths.envs().join("ovs.cleaner.next").exists());
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["collection"]["newer"], true, "it still waits: {c}");
+
+    // The same files, another adapter: only the Python is new.
+    let mut words = v1.clone();
+    words[1].1 = "def generate(i, o, r): return 2".into();
+    site.publish("22", &[words], json!({}));
+    refresh(&s).await.unwrap();
+    free(3.0);
+    assert_eq!(update().await["error"]["needGb"], 3.5);
+    free(4.0);
+    let done = update().await;
+    assert_eq!(done["state"], "done", "{done}");
+
+    // The models on another drive: the Python counts at the home, not there.
+    let elsewhere = Tmp::new("ovs-models-");
+    moved(&s.models.paths.home, &elsewhere.path().join("ovs-models"));
+    let v4 = entry("cleaner", json!({ "python": python, "files": files }));
+    site.publish("23", &[v4], json!({}));
+    refresh(&s).await.unwrap();
+    free(3.0);
+    assert_eq!(update().await["error"]["needGb"], 3.0);
+    free(4.0);
+    let done = update().await;
+    assert_eq!(done["state"], "done", "{done}");
 }
 
 /// The case of pro-track: the user's agent made "alltracker" before the collection had one. Each keeps its id, folder,

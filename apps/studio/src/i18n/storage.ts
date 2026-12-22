@@ -26,6 +26,8 @@ export const storageEn = {
     removeOf: (name: string) => `Remove ${name}`,
     removeAsk: (name: string, size: string) => `Remove ${name}? This frees ${size}. To use it again, it has to be downloaded again.`,
     removeAgentAsk: (name: string, size: string) => `Remove ${name}? This frees ${size}. Your agent made it, so it can't be downloaded again.`,
+    /** A model OVS has taken back from the collection since. */
+    removeTakenBackAsk: (name: string, size: string) => `Remove ${name}? This frees ${size}. OVS took it back, so it can't be installed again.`,
     /** An add-on the person brought in from a file. */
     removeFileAsk: (name: string, size: string) => `Remove ${name}? This frees ${size}. It came from a file on this PC. To use it again, you need that file.`,
     clearAsk: (name: string, size: string) => `Remove the files of ${name}? This frees ${size}. No installed model uses them.`,
@@ -157,6 +159,7 @@ export const storageKo: typeof storageEn = {
     removeOf: (name) => `제거: ${name}`,
     removeAsk: (name, size) => `제거할까요? ${name}. ${size}가 비워져요. 다시 쓰려면 다시 내려받아야 해요.`,
     removeAgentAsk: (name, size) => `제거할까요? ${name}. ${size}가 비워져요. 에이전트가 만든 모델이라 다시 내려받을 수 없어요.`,
+    removeTakenBackAsk: (name, size) => `제거할까요? ${name}. ${size}가 비워져요. OVS가 내린 모델이라 다시 설치할 수 없어요.`,
     removeFileAsk: (name, size) => `제거할까요? ${name}. ${size}가 비워져요. 이 PC의 파일에서 가져온 거라, 다시 쓰려면 그 파일이 있어야 해요.`,
     clearAsk: (name, size) => `파일을 제거할까요? ${name}. ${size}가 비워져요. 설치한 모델은 쓰지 않는 파일이에요.`,
     stops: '더는 쓸 수 없게 되는 것:',

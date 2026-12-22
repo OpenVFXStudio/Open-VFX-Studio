@@ -1008,6 +1008,7 @@ export const ko: Messages = {
     install: '설치',
     remove: '삭제',
     removeAsk: (name: string, agentMade: boolean) => `이 컴퓨터에서 삭제할까요? ${name}${agentMade ? '. 에이전트가 만든 모델이라 다시 내려받을 수 없어요.' : ''}`,
+    removeTakenBackAsk: (name: string) => `이 컴퓨터에서 삭제할까요? ${name}. OVS가 내린 모델이라 다시 설치할 수 없어요.`,
     installing: (percent: number) => `설치 중 · ${percent}%`,
     verifiedBadge: '검증됨',
     downloads: (n: number) => `다운로드 ${n.toLocaleString('ko')}회`,

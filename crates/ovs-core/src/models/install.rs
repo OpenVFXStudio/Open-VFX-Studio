@@ -1048,6 +1048,24 @@ fn version_at_least(v: &str, min: &str) -> bool {
     true
 }
 
+/// What an install of `r` downloads on this PC, and the plan its family gives for it.
+pub(super) fn files_of(
+    r: &Recipe,
+    family: Option<&Family>,
+    sys: &super::sysinfo::SystemInfo,
+    prefs: super::variants::Prefs,
+) -> (
+    Vec<super::recipe::ModelFiles>,
+    Option<super::variants::InstallPlan>,
+) {
+    let Some(family) = family else {
+        return (r.files.clone(), None);
+    };
+    let plan = super::variants::install_plan(family, sys, prefs);
+    let files = super::variants::merge_files(r.files.iter().chain(&plan.files).cloned());
+    (files, Some(plan))
+}
+
 /// The whole install of `r`, as a job body.
 pub async fn install(
     m: Arc<Models>,
@@ -1168,14 +1186,8 @@ pub async fn install_with(
     // pip is done: generations may start an engine again while the model files download.
     drop(hold);
     // A family recipe downloads its shared files and one variant of each part, picked for this PC.
-    let (files, disk_gb, picks) = match &take {
-        None => (r.files.clone(), r.disk_gb, None),
-        Some(family) => {
-            let plan = super::variants::install_plan(family, &m.system().await, m.prefs().await);
-            let files = super::variants::merge_files(r.files.iter().cloned().chain(plan.files));
-            (files, plan.disk_gb, Some(plan.picks))
-        }
-    };
+    let (files, plan) = files_of(&r, take.as_ref(), &m.system().await, m.prefs().await);
+    let disk_gb = plan.as_ref().map_or(r.disk_gb, |p| p.disk_gb);
     if !files.is_empty() {
         ctx.log(format!("Downloading the model ({disk_gb:.0} GB)…"));
         let job = json!({ "files": files });
@@ -1204,10 +1216,10 @@ pub async fn install_with(
     if let Some(b) = &r.entry.build {
         body["build"] = json!(b.key);
     }
-    if let Some(picks) = picks {
+    if let Some(plan) = plan {
         // What an earlier install left stays (a reinstall adds the variants picked now).
         let mut variants = m.installed_variants(&r.id);
-        for (part, id) in picks {
+        for (part, id) in plan.picks {
             let have = variants.entry(part).or_default();
             if !have.contains(&id) {
                 have.push(id);

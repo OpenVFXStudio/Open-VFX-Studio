@@ -1060,6 +1060,8 @@ export const en = {
     remove: 'Remove',
     /** Asked before Remove. `agentMade`: its code goes too, and is nowhere else. */
     removeAsk: (name: string, agentMade: boolean) => `Remove ${name} from this computer?${agentMade ? " Your agent made it, so it can't be downloaded again." : ''}`,
+    /** The same for a model OVS has taken back from the collection since. */
+    removeTakenBackAsk: (name: string) => `Remove ${name} from this computer? OVS took it back, so it can't be installed again.`,
     installing: (percent: number) => `Installing · ${percent}%`,
     verifiedBadge: 'Verified',
     downloads: (n: number) => `${n.toLocaleString('en')} downloads`,

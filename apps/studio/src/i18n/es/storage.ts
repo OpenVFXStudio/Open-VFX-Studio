@@ -26,6 +26,7 @@ export const storageEs: Pick<Messages, 'storage'> = {
     removeOf: (name) => `Quitar ${name}`,
     removeAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. Para volver a usarlo, hay que descargarlo de nuevo.`,
     removeAgentAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. Lo hizo tu agente, así que no se puede volver a descargar.`,
+    removeTakenBackAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. OVS lo retiró, así que no se puede volver a instalar.`,
     removeFileAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. Vino de un archivo de este equipo. Para volver a usarlo, necesitas ese archivo.`,
     clearAsk: (name, size) => `¿Quitar los archivos de ${name}? Esto libera ${size}. Ningún modelo instalado los usa.`,
     stops: 'Esto deja de funcionar:',

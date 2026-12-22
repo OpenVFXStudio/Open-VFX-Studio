@@ -1008,6 +1008,7 @@ export const ptBR: Messages = {
     install: 'Instalar',
     remove: 'Remover',
     removeAsk: (name, agentMade) => `Remover ${name} deste computador?${agentMade ? ' Foi feito pelo seu agente, então não pode ser baixado de novo.' : ''}`,
+    removeTakenBackAsk: (name) => `Remover ${name} deste computador? O OVS retirou este modelo, então não é possível instalá-lo de novo.`,
     installing: (percent) => `Instalando · ${f.percent(percent)}`,
     verifiedBadge: 'Verificado',
     downloads: (x) => n(x, 'download', 'downloads'),
