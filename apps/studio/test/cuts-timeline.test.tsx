@@ -231,6 +231,15 @@ describe('the library', () => {
     drop(600, Y.body)
     expect(posts).toHaveLength(1)
   })
+  it('a tile let go on a locked track says so, not that there is no cut', async () => {
+    await show([{ ...pair({})[0]!, locked: true }])
+    const data = { types: [CUT_DRAG_TYPE], getData: () => JSON.stringify({ kind: 'zoom' }), files: [], dropEffect: '' }
+    const at = (kind: string) => act(() => void canvas().dispatchEvent(Object.assign(new MouseEvent(kind, { bubbles: true, cancelable: true, clientX: 210, clientY: Y.body }), { dataTransfer: data })))
+    at('dragover')
+    at('drop')
+    expect(posts).toEqual([])
+    expect(useStudio.getState().toast).toBe('That track is locked. Unlock it to change its transitions.')
+  })
   it('the + goes to all chosen cuts', async () => {
     await open(pair({}), { selection: ['p', 'q', 'r'] })
     render(<TransitionsPanel />)

@@ -416,3 +416,12 @@ describe('Properties section', () => {
     expect(screen.getByRole('region', { name: '소리' })).toBeTruthy()
   })
 })
+
+it('a clip on a locked track shows its values, and takes no edit', () => {
+  render(<PropertiesPanel />)
+  expect(field('scale').disabled).toBe(false)
+  const st = useStudio.getState()
+  const seq = st.sequences.get(st.currentSequence!)!
+  act(() => useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks: seq.tracks.map((t) => ({ ...t, locked: true })) }]]) }))
+  expect(field('scale').disabled).toBe(true)
+})
