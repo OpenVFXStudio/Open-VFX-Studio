@@ -5,6 +5,7 @@ use ovs_media::{Loudness, TempDir, measure_joined};
 use serde::{Deserialize, Serialize};
 
 use super::*;
+use crate::compose::graph::build_graph;
 use crate::duck::Ducking;
 use crate::tone::clip_sound_path;
 
