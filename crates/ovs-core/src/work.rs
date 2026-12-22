@@ -69,9 +69,9 @@ pub fn fate(kind: &str) -> Option<Fate> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Piece {
-    /// The job's id; an agent's: `agent:<name>`.
+    /// The job's id; an agent's: `agent:<name>`; `save`: edits that could not be saved (saving.rs).
     pub id: String,
-    /// The job's kind, or `agent`.
+    /// The job's kind, `agent` or `save`.
     pub kind: String,
     /// What it works on, or the agent's name.
     pub name: Option<String>,
@@ -198,6 +198,19 @@ pub fn work_of(app: &AppState) -> Work {
         &agents.editing,
         &connected,
     ));
+    // Edits that could not be written are only in memory: "when done" waits until they are saved.
+    if app.svc.saved().save_problem.is_some() {
+        pieces.push(Piece {
+            id: "save".into(),
+            kind: "save".into(),
+            name: None,
+            label: "Edits not saved yet".into(),
+            waiting: true,
+            progress: 0.0,
+            eta_sec: None,
+            fate: Fate::Lost,
+        });
+    }
     let recording = app.recording.current();
     let phase = recording["recording"]["phase"].as_str().unwrap_or("done");
     Work {

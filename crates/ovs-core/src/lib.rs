@@ -50,6 +50,7 @@ pub mod render_journal;
 pub mod routes;
 pub mod runs;
 pub mod safetensors_check;
+pub mod saving;
 pub mod scene_examples;
 pub mod scene_packages;
 pub mod scene_watch;

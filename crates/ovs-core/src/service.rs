@@ -13,8 +13,8 @@ use indexmap::{IndexMap, IndexSet};
 use ovs_project::EntrySummary;
 use ovs_project::{
     Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryError, HistoryRecord,
-    INTERNAL_OPS, Item, NewEntry, Run, RunSide, State, Store, StoreError, Touched, TrackKind,
-    UndoTarget, apply_json, summarize,
+    INTERNAL_OPS, Item, LoadedProject, NewEntry, Run, RunSide, State, Store, StoreError, Touched,
+    TrackKind, UndoTarget, apply_json, summarize,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -26,9 +26,12 @@ use crate::events::{CoreEvent, EventBus};
 use crate::frame::{FrameReq, render_frame};
 use crate::import::resolve;
 use crate::jobs::{Job, JobError, JobSpec, Jobs};
+use crate::saving::{SaveProblem, SaveProblemCode, Saved, folder_there};
 
 pub const LOCK_TTL_MS: i64 = 10_000;
 pub const SAVE_DELAY: Duration = Duration::from_millis(300);
+/// A save that failed is tried again after this many times the save delay.
+const SAVE_AGAIN: u32 = 10;
 /// How long closing waits for what ran to end: with the 5 s the connections get, still under the 8 s the desktop app
 /// waits before it ends the core.
 const CLOSE_WAIT: Duration = Duration::from_millis(2500);
@@ -198,7 +201,11 @@ struct Inner {
     dirty_project: bool,
     /// History log lines taken from `history` but not yet appended to history/history.jsonl.
     pending_history: Vec<HistoryRecord>,
+    /// A save is waiting for its time (the delay after an edit, or the longer one after a save that failed).
     timer: bool,
+    /// The newest revision that is on the disk, and why the last save failed when it did.
+    saved_rev: u64,
+    save_problem: Option<SaveProblem>,
     /// sequence id -> item id -> (track index, item index); dropped for every sequence a batch dirties.
     index: HashMap<String, Arc<ItemIndex>>,
     /// Runs begun by this core (in progress, not interrupted).
@@ -375,6 +382,42 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         .map_err(|e| ApiError::internal(e.to_string()))
 }
 
+/// Reads the project in `abs` ([`ProjectService::open`] says what its refusals are).
+async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
+    let d = abs.to_path_buf();
+    match blocking(move || Store::new(d).open()).await? {
+        Ok(l) => Ok(l),
+        Err(StoreError::Io { path, source })
+            if source.kind() == std::io::ErrorKind::NotFound
+                && path == abs.join("project.json") =>
+        {
+            Err(ApiError::not_found(format!(
+                "no project at {}",
+                abs.display()
+            )))
+        }
+        Err(e @ StoreError::Damaged { .. }) => {
+            let message = e.to_string();
+            let StoreError::Damaged { path, .. } = e else {
+                unreachable!()
+            };
+            Err(
+                ApiError::new(axum::http::StatusCode::CONFLICT, "ProjectDamaged", message)
+                    .with_fields(json!({ "file": path })),
+            )
+        }
+        Err(e) => Err(ApiError::internal(e.to_string())),
+    }
+}
+
+/// Whether the open project has edits (or history lines) that are not written yet.
+fn has_unsaved(g: &mut Inner) -> bool {
+    let more = g.history.drain();
+    g.pending_history.extend(more);
+    g.dir.is_some()
+        && (g.dirty_project || !g.dirty_seqs.is_empty() || !g.pending_history.is_empty())
+}
+
 impl ProjectService {
     pub fn new(bus: EventBus, opts: ServiceOpts) -> Arc<Self> {
         let now = opts.now.unwrap_or_else(|| Arc::new(crate::jobs::now_ms));
@@ -440,62 +483,59 @@ impl ProjectService {
         }
     }
 
+    /// Whether the open project's edits have reached its folder.
+    pub fn saved(&self) -> Saved {
+        let g = self.lock();
+        Saved {
+            saved_rev: g.saved_rev,
+            save_problem: g.save_problem.clone(),
+        }
+    }
+
     /// Opens the project in `dir`. A project or sequence file a power cut emptied is put back from the history
     /// ([`Store::open`]; [`restored`](Self::restored) says so); one that cannot be is 409 `ProjectDamaged` with its
     /// `file`, and nothing is written.
     pub async fn open(&self, dir: &Path) -> ApiResult<()> {
         let abs = resolve(Path::new("."), dir);
-        // Write pending changes first: reopening the same folder must see them.
-        self.flush().await?;
-        let d = abs.clone();
-        let loaded = match blocking(move || Store::new(d).open()).await? {
-            Ok(l) => l,
-            Err(StoreError::Io { path, source })
-                if source.kind() == std::io::ErrorKind::NotFound
-                    && path == abs.join("project.json") =>
-            {
-                return Err(ApiError::not_found(format!(
-                    "no project at {}",
-                    abs.display()
-                )));
+        // The damaged files put back, by whichever turn of the loop read them first.
+        let mut restored = Vec::new();
+        loop {
+            // Write pending changes first: reopening the same folder must see them.
+            self.flush().await?;
+            let loaded = read_project(&abs).await?;
+            restored.extend(loaded.restored);
+            // No save under way: one that failed now could not keep what it took any more.
+            let _turn = self.save_lock.lock().await;
+            let mut g = self.lock();
+            // An edit of the project that is open (an agent's, a job's result) that came in meanwhile: written first.
+            if has_unsaved(&mut g) {
+                continue;
             }
-            Err(e @ StoreError::Damaged { .. }) => {
-                let message = e.to_string();
-                let StoreError::Damaged { path, .. } = e else {
-                    unreachable!()
-                };
-                return Err(ApiError::new(
-                    axum::http::StatusCode::CONFLICT,
-                    "ProjectDamaged",
-                    message,
-                )
-                .with_fields(json!({ "file": path })));
-            }
-            Err(e) => return Err(ApiError::internal(e.to_string())),
-        };
-        let mut g = self.lock();
-        g.restored = loaded.restored;
-        g.dir = Some(abs);
-        g.state = Some(Arc::new(loaded.state));
-        g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
-        g.history = loaded.history;
-        // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
-        g.runs_here.clear();
-        g.run_session.clear();
-        g.run_began.clear();
-        self.agent_work_changed(&g);
-        g.locks.clear();
-        g.index.clear();
-        g.dirty_seqs.clear();
-        g.dirty_project = false;
-        g.pending_history.clear();
-        let rev = g.rev;
-        self.bus.emit(&CoreEvent::Project { rev });
-        self.bus.emit(&CoreEvent::History {
-            entries: None,
-            runs: None,
-        });
-        drop(g);
+            g.restored = restored;
+            g.dir = Some(abs);
+            g.state = Some(Arc::new(loaded.state));
+            g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
+            g.history = loaded.history;
+            // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
+            g.runs_here.clear();
+            g.run_session.clear();
+            g.run_began.clear();
+            self.agent_work_changed(&g);
+            g.locks.clear();
+            g.index.clear();
+            g.dirty_seqs.clear();
+            g.dirty_project = false;
+            g.pending_history.clear();
+            g.saved_rev = g.rev;
+            g.save_problem = None;
+            let rev = g.rev;
+            self.bus.emit(&CoreEvent::Project { rev });
+            self.bus.emit(&CoreEvent::History {
+                entries: None,
+                runs: None,
+            });
+            break;
+        }
         // Speed caches earlier sessions left (the newest and the files the project's clips use stay).
         if let Some(me) = self.me.upgrade() {
             tokio::spawn(async move { crate::speed_routes::prune_caches(&me).await });
@@ -517,20 +557,21 @@ impl ProjectService {
     pub async fn close_project(&self) -> ApiResult<bool> {
         loop {
             self.flush().await?;
+            let _turn = self.save_lock.lock().await;
             let mut g = self.lock();
             if g.dir.is_none() {
                 return Ok(false);
             }
             // An edit (or a run's history line) that came in during the write: write again before closing.
-            let more = g.history.drain();
-            g.pending_history.extend(more);
-            if g.dirty_project || !g.dirty_seqs.is_empty() || !g.pending_history.is_empty() {
+            if has_unsaved(&mut g) {
                 continue;
             }
             g.dir = None;
             g.state = None;
             g.restored.clear();
             g.rev += 1;
+            g.saved_rev = g.rev;
+            g.save_problem = None;
             g.history = History::default();
             g.runs_here.clear();
             g.run_session.clear();
@@ -1492,6 +1533,10 @@ impl ProjectService {
     }
 
     fn schedule_save(&self, g: &mut Inner) {
+        self.save_in(g, self.save_delay);
+    }
+
+    fn save_in(&self, g: &mut Inner, delay: Duration) {
         if g.timer {
             return;
         }
@@ -1499,21 +1544,33 @@ impl ProjectService {
             return; // no runtime (plain unit use): saved on flush/close
         };
         g.timer = true;
-        let (me, delay) = (self.me.clone(), self.save_delay);
+        let me = self.me.clone();
         rt.spawn(async move {
             tokio::time::sleep(delay).await;
             if let Some(s) = me.upgrade() {
+                s.lock().timer = false;
+                // One that fails says so and sets the next try itself.
                 let _ = s.flush().await;
             }
         });
     }
 
-    /// Writes pending changes now (saves are serialized, history lines appended in order).
+    /// Writes pending changes now (saves are serialized, history lines appended in order). One that fails keeps them,
+    /// tells the clients why ([`CoreEvent::Save`]) and is tried again by itself. It runs to its end when its caller
+    /// goes away (a request whose client left), as the changes are out of the state until it has.
     pub async fn flush(&self) -> ApiResult<()> {
+        let Some(me) = self.me.upgrade() else {
+            return self.write_pending().await;
+        };
+        tokio::spawn(async move { me.write_pending().await })
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+    }
+
+    async fn write_pending(&self) -> ApiResult<()> {
         let _turn = self.save_lock.lock().await;
-        let (dir, state, seqs, proj, lines) = {
+        let (dir, state, rev, seqs, proj, lines) = {
             let mut g = self.lock();
-            g.timer = false;
             let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
                 return Ok(());
             };
@@ -1521,13 +1578,14 @@ impl ProjectService {
             lines.extend(g.history.drain());
             let seqs: Vec<String> = std::mem::take(&mut g.dirty_seqs).into_iter().collect();
             let proj = std::mem::take(&mut g.dirty_project);
-            (dir, state, seqs, proj, lines)
+            (dir, state, g.rev, seqs, proj, lines)
         };
         if !proj && seqs.is_empty() && lines.is_empty() {
             return Ok(());
         }
         let (d, s, q, l) = (dir.clone(), state, seqs.clone(), lines.clone());
         let res = blocking(move || {
+            folder_there(&d)?;
             let store = Store::new(d);
             if proj || !q.is_empty() {
                 store.save(&s, &q)?;
@@ -1535,13 +1593,28 @@ impl ProjectService {
             // Last step: when it fails, none of `l` was kept (append_history cuts a torn write back).
             store.append_history(&l)
         })
-        .await?;
-        let Err(e) = res else {
-            return Ok(());
+        .await;
+        let mut g = self.lock();
+        let still_open = g.dir.as_deref() == Some(dir.as_path());
+        let (problem, failed) = match res {
+            Ok(Ok(())) => {
+                if still_open {
+                    self.save_told(&mut g, rev, None);
+                }
+                return Ok(());
+            }
+            Ok(Err(e)) => (SaveProblem::of(&dir, &e), format!("save failed: {e}")),
+            // The write itself broke off.
+            Err(e) => (
+                SaveProblem {
+                    code: SaveProblemCode::Other,
+                    message: e.message.clone(),
+                },
+                e.message,
+            ),
         };
         // Keep the work marked dirty so the next save retries it.
-        let mut g = self.lock();
-        if g.dir.as_deref() == Some(dir.as_path()) {
+        if still_open {
             for s in seqs {
                 g.dirty_seqs.insert(s);
             }
@@ -1549,8 +1622,21 @@ impl ProjectService {
             let mut all = lines;
             all.append(&mut g.pending_history);
             g.pending_history = all;
+            let saved = g.saved_rev;
+            self.save_told(&mut g, saved, Some(problem));
+            self.save_in(&mut g, self.save_delay * SAVE_AGAIN);
         }
-        Err(ApiError::internal(format!("save failed: {e}")))
+        Err(ApiError::internal(failed))
+    }
+
+    /// Keeps how the save went and tells the clients. The tries that fail like the last one are not told again.
+    fn save_told(&self, g: &mut Inner, rev: u64, problem: Option<SaveProblem>) {
+        if problem.is_some() && problem == g.save_problem {
+            return;
+        }
+        g.saved_rev = rev;
+        g.save_problem = problem.clone();
+        self.bus.emit(&CoreEvent::Save { rev, problem });
     }
 
     /// Cancels queued/running jobs, flushes pending saves and gives what ran a moment to put its things away: the

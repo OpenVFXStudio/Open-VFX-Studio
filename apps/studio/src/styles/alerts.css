@@ -74,6 +74,18 @@
   margin-right: 0;
 }
 
+/* The project cannot be saved: stays until it can, all of it readable in a narrow window. */
+.save-strip {
+  padding: 6px 12px;
+}
+.save-strip p {
+  white-space: normal;
+}
+.save-strip strong {
+  color: var(--cue-ink);
+  font-weight: 600;
+}
+
 /* Windows shows none: said before the switches it makes useless. */
 .notify-off {
   display: flex;

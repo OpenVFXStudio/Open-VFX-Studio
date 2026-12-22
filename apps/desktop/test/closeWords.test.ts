@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { closeQuestion } from '../src/closeWords.js'
 import type { Piece } from '../src/closing.js'
 import { alertsEn, alertsKo } from '../../studio/src/i18n/alerts.js'
+import { savingEn, savingKo } from '../../studio/src/i18n/saving.js'
 
 const piece = (name: string, over: Partial<Piece> = {}): Piece => ({ id: name, kind: 'render', name, label: name, waiting: false, progress: 0.42, etaSec: null, fate: 'goesOn', ...over })
 
@@ -13,6 +14,10 @@ describe('closeQuestion', () => {
     expect(q.detail).toBe('• Wan 2.2 (42%): Lost if you close\n• a.mp4 (42%)\n• b.mp4 (waiting)')
     expect(q.buttons).toEqual(['Keep working', 'Close when done', 'Close anyway'])
     expect(closeQuestion('close', [piece('Codex', { kind: 'agent', fate: 'agentStops' })], 'ko')).toMatchObject({ message: '작업 중이에요. 닫을까요?', detail: '• Codex (작업 중)' })
+  })
+  it('edits that are not saved are named in its language', () => {
+    for (const [lang, w] of [['en', savingEn.saves], ['ko', savingKo.saves]] as const)
+      expect(closeQuestion('close', [{ ...piece('save', { kind: 'save', waiting: true, fate: 'lost' }), name: null }], lang).detail).toContain(`• ${w.unsaved} (`)
   })
   it('names three at most, then how many more', () => {
     const q = closeQuestion('update', Array.from({ length: 5 }, (_, i) => piece(`${i}.mp4`)), 'ko')

@@ -253,6 +253,11 @@ async fn recent(State(app): State<AppState>) -> J {
 async fn project(State(app): State<AppState>) -> J {
     let (dir, state, rev) = app.svc.snapshot()?;
     let mut v = json!({ "dir": dir.to_string_lossy(), "project": state.project, "rev": rev });
+    if let (Some(o), Ok(Value::Object(saved))) =
+        (v.as_object_mut(), serde_json::to_value(app.svc.saved()))
+    {
+        o.extend(saved);
+    }
     with_stopped(&app, &mut v);
     Ok(Json(v))
 }
