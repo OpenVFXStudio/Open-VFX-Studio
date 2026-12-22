@@ -7,10 +7,10 @@
 //!   height of normal proxies ([`crate::import::proxy_height`]: the project's, never above the source's), without sound, H.264 (`cache/reversed/<hash>.mp4`). A reversed clip is then a forward map over it. No H.264
 //!   encoder on this machine, or a source with transparency: `{state: "unavailable"}`, and the preview shows the frame
 //!   under the playhead.
-//! - `GET /api/speed/sound?sequence=&item=`: the clip's sound through its time map, the very WAV the render uses
-//!   (`cache/speed/<hash>.wav`, [`ovs_render::speed_sound`]), so preview and render sound the same. The studio may send
-//!   the map it plays (`speed` as JSON, `from`, `cut`, `duration`, `in`, `out`): until the clip here is that map (an
-//!   edit on its way) the answer is `{state: "making"}` with no job, so an older clip's WAV is never taken for it.
+//! - `GET /api/speed/sound?sequence=&item=`: the clip's sound through its time map, with its tone, or both, the very WAV
+//!   the render uses (`cache/speed/<hash>.wav`, [`ovs_render::tone`]), so preview and render sound the same. The studio
+//!   may send the clip it plays (`speed` as JSON, `from`, `cut`, `duration`, `in`, `out`, `tone` as JSON): until the
+//!   clip here is that one (an edit on its way) the answer is `{state: "making"}` with no job, so an older clip's WAV is never taken for it.
 //!
 //! A job that fails is not started again by the next ask: its file answers `{state: "unavailable", message}` for the
 //! rest of the session (other inputs are another file, and are made).
@@ -24,9 +24,10 @@ use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use ovs_media::{MediaError, ReverseOpts, proxy_encoder_args, reverse_range};
+use ovs_project::sound::Tone;
 use ovs_project::{AssetKind, Item, Keyed};
 use ovs_render::speed_media::touch;
-use ovs_render::speed_sound::{SoundReq, speed_sound_path, speed_sound_run};
+use ovs_render::tone::{ClipSoundReq, clip_sound_path, clip_sound_run};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -365,21 +366,23 @@ async fn sound(State(app): State<AppState>, uri: axum::http::Uri) -> J {
     Ok(Json(ask_sound(&app.svc, &sequence, &item, &want)?))
 }
 
-/// The clip's map as the studio plays it (each field optional): what the sound it asks for must be made from.
+/// The clip as the studio plays it (each field optional, null for a clip without one): what the sound it asks for must
+/// be made from.
 #[derive(Default)]
 struct Wanted {
-    speed: Option<Keyed>,
+    speed: Option<Option<Keyed>>,
     from: Option<i64>,
     cut: Option<i64>,
     duration: Option<i64>,
     range: (Option<i64>, Option<i64>),
+    tone: Option<Option<Tone>>,
 }
 
 impl Wanted {
     fn of(q: &Query) -> ApiResult<Wanted> {
         let speed = match q.get("speed")? {
             None => None,
-            Some(s) => Some(serde_json::from_str::<Keyed>(&s).map_err(|e| {
+            Some(s) => Some(serde_json::from_str::<Option<Keyed>>(&s).map_err(|e| {
                 ApiError::invalid(format!(
                     "speed: the clip's speed must be a number or {{\"keys\": [...]}} as JSON, but it is {s:?} ({e})."
                 ))
@@ -391,17 +394,32 @@ impl Wanted {
             cut: q.int("cut", i64::MIN, false)?,
             duration: q.int("duration", 1, false)?,
             range: (q.int("in", 0, false)?, q.int("out", 0, false)?),
+            tone: match q.get("tone")? {
+                None => None,
+                Some(s) => Some(serde_json::from_str::<Option<Tone>>(&s).map_err(|e| {
+                    ApiError::invalid(format!(
+                        "tone: the clip's tone must be its settings as JSON, but it is {s:?} ({e})."
+                    ))
+                })?),
+            },
         })
     }
 
-    /// Whether the clip (map, length, shown range) is what was asked for, field by field.
-    fn matches(&self, map: &ovs_project::SpeedMap, len: i64, range: (i64, i64)) -> bool {
-        self.speed.as_ref().is_none_or(|s| *s == map.speed)
-            && self.from.is_none_or(|f| f == map.from)
-            && self.cut.is_none_or(|c| c == map.cut)
-            && self.duration.is_none_or(|d| d == len)
-            && self.range.0.is_none_or(|i| i == range.0)
-            && self.range.1.is_none_or(|o| o == range.1)
+    /// Whether the clip (map, length, shown range, tone) is what was asked for, field by field.
+    fn matches(&self, req: &ClipSoundReq) -> bool {
+        let map = req.map.as_ref();
+        (self.speed.as_ref()).is_none_or(|s| s.as_ref() == map.map(|m| &m.speed))
+            && self.from.is_none_or(|f| map.is_some_and(|m| f == m.from))
+            && self.cut.is_none_or(|c| map.is_some_and(|m| c == m.cut))
+            && self.duration.is_none_or(|d| d == req.len)
+            && self.range.0.is_none_or(|i| i == req.range.0)
+            && self.range.1.is_none_or(|o| o == req.range.1)
+            && self.tone.is_none_or(|t| t == req.tone)
+    }
+
+    /// Whether what was asked for is more than the clip here has: a setting the studio made that is on its way.
+    fn ahead(&self) -> bool {
+        matches!(self.speed, Some(Some(_))) || matches!(self.tone, Some(Some(_)))
     }
 }
 
@@ -417,9 +435,6 @@ fn ask_sound(
             "item: {item} is not a video or sound clip."
         )));
     };
-    let map = c
-        .speed_map()
-        .ok_or_else(|| ApiError::invalid(format!("item: {item} has no speed.")))?;
     let (dir, state) = svc.require()?;
     let a = state
         .project
@@ -427,27 +442,22 @@ fn ask_sound(
         .get(&c.asset)
         .ok_or_else(|| ApiError::not_found(format!("asset {} not found", c.asset)))?;
     if !a.has_audio {
-        return Err(ApiError::invalid(format!(
-            "item: {item} has no sound to play at its speed."
-        )));
-    }
-    if !want.matches(&map, c.len(), (c.r#in, c.out)) {
-        // The studio's edit has not reached this project yet: it asks again.
-        return Ok(json!({ "state": "making" }));
+        return Err(ApiError::invalid(format!("item: {item} has no sound.")));
     }
     let src = source_of(&dir, &a.path);
-    let req = SoundReq {
-        src: src.clone(),
-        map,
-        len: c.len(),
-        fps: state.project.fps,
-        sample_rate: ovs_render::compose::graph::SAMPLE_RATE,
-        range: (c.r#in, c.out),
+    let req = match ClipSoundReq::of(&c, src.clone(), state.project.fps) {
+        Some(r) if want.matches(&r) => r,
+        None if !want.ahead() => {
+            return Err(ApiError::invalid(format!(
+                "item: {item} has no speed and no tone: its sound is its source's."
+            )));
+        }
+        // The studio's edit has not reached this project yet: it asks again.
+        _ => return Ok(json!({ "state": "making" })),
     };
     // The render's file: the same request, the same cache key.
-    let dest = speed_sound_path(&req, &dir).map_err(|e| {
-        ApiError::invalid(format!("item: {item} cannot be played at its speed: {e}"))
-    })?;
+    let dest = clip_sound_path(&req, &dir)
+        .map_err(|e| ApiError::invalid(format!("item: the sound of {item} cannot be made: {e}")))?;
     let rel = dest
         .strip_prefix(&dir)
         .map(|r| r.to_string_lossy().replace('\\', "/"))
@@ -459,7 +469,10 @@ fn ask_sound(
     if let Some(no) = failed(&dest) {
         return Ok(no);
     }
-    let label = format!("Speed sound {}", file_name(&dest));
+    let label = match &req.map {
+        Some(_) => format!("Speed sound {}", file_name(&dest)),
+        None => format!("Clip sound {}", file_name(&dest)),
+    };
     let len = req.len;
     let project_dir = dir.clone();
     let weak = Arc::downgrade(svc);
@@ -468,7 +481,7 @@ fn ask_sound(
             let cancel = ctx.cancel_token();
             let c = ctx.clone();
             let made = tokio::select! {
-                f = speed_sound_run(&req, &project_dir, Some(Box::new(move |f| c.progress(f)))) => f,
+                f = clip_sound_run(&req, &project_dir, Some(Box::new(move |f| c.progress(f)))) => f,
                 () = cancel.cancelled() => return Err(JobError::Cancelled),
             };
             let file = match made {
@@ -476,7 +489,10 @@ fn ask_sound(
                 // Another maker (a render) finished the same file first.
                 Err(_) if dest.is_file() => dest.clone(),
                 Err(e) => {
-                    remember_failure(&dest, format!("OVS could not make the sound of this clip at its speed: {e}"));
+                    remember_failure(
+                        &dest,
+                        format!("OVS could not make the sound of this clip: {e}"),
+                    );
                     return Err(JobError::failed(e));
                 }
             };

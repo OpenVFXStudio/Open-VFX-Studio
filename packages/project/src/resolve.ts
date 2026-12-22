@@ -2,7 +2,7 @@
 import { isKeyed, type Keyed } from './keys.js'
 import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
-import { mixStep, type MixStep } from './sound.js'
+import { mixStep, toneOf, type MixStep, type Tone } from './sound.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
@@ -45,6 +45,9 @@ export type Layer = {
   /** The strips a sound passes on its way out, from its own track to the root sequence's master, those that change it
    *  (sound layers only; absent when none does). */
   mix?: MixStep[]
+  /** A clip's tone: its bands and voice tools that change something (sound layers only). The sound is then read from
+   *  the file made with it (ovs-render tone.rs), as a clip with speed is. */
+  tone?: Tone
 }
 
 export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
@@ -184,6 +187,9 @@ export function resolveTimeline(
               mask = { file: joinPath(projectDir, m.path), assetId: m.id, fromSec: m.maskFromSec ?? 0, toSec: m.maskToSec ?? 0, invert, feather, grow }
             }
             const sound = on && item.audio !== false
+            const own = mixStep(undefined, item.sound?.pan)
+            const tone = toneOf(item.sound)
+            const heardAs = { ...(own.length > 0 ? { mix: [...own, ...steps] } : mix), ...(tone ? { tone } : {}) }
             // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
             const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
             const effects = (item.effects ?? []).filter((e) => e.on)
@@ -191,11 +197,11 @@ export function resolveTimeline(
             const pages = effects.filter(isPageEffect)
             const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
-              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...mix }, key })
+              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...heardAs }, key })
             } else {
               out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}), ...keyed, ...look }, key })
               if (sound && asset.kind === 'video' && asset.hasAudio) {
-                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...mix }, key })
+                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...heardAs }, key })
               }
             }
             break

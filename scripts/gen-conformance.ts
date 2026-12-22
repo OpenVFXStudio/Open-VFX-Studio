@@ -1297,6 +1297,23 @@ function sound() {
   ops(F, 'setMaster in an unknown sequence is NotFound', two, [master(1, 'q-ghost')], { want: 'NotFound' })
 }
 
+// ops: a clip's own sound settings
+function clipSound() {
+  const F = 'sound'
+  const two = twoClips()
+  const snd = (sound: unknown, item = 'c1'): Op => ({ op: 'setItem', sequence: SEQ, item, patch: { sound } }) as Op
+  const set = ops(F, "setItem sets a clip's sound settings", two, [snd({ pan: -0.25, low: 3, mid: -1.5, high: 12, even: 0.5, clarity: 1, denoise: 0.75 })])
+  ops(F, 'its inverse takes them off again', after(set), inverseOf(set))
+  const some = ops(F, 'a sound patch merges, and 0 or null takes a setting off', after(set), [snd({ pan: 0.5, low: 0, mid: null, even: 0 })])
+  ops(F, 'its inverse brings them back', after(some), inverseOf(some))
+  ops(F, 'the last setting taken off leaves no block', build(two, [snd({ low: 3 })]), [snd({ low: 0 })])
+  ops(F, 'a sound patch of zeros on a clip without settings leaves none', two, [snd({ low: 0, pan: 0 })])
+  ops(F, 'sound null takes the whole block off', after(set), [snd(null)])
+  ops(F, 'both halves of a split keep the settings', after(set), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }])
+  for (const [name, v] of [['a pan past the left', { pan: -1.5 }], ['a band over 12 dB', { high: 12.5 }], ['an amount over 1', { even: 1.5 }], ['an amount under 0', { denoise: -0.5 }], ['text', { mid: '1' }], ['a number for the block', 1], ['a list for the block', []]] as const)
+    ops(F, `a clip's sound with ${name} is Invalid`, two, [snd(v)], { want: 'Invalid' })
+}
+
 // ops: track fields, moving and removing tracks, locked tracks, links and marker colours (spec
 // 2026-12-22-pro-editor-design, stage 1)
 function trackFields() {
@@ -1645,6 +1662,9 @@ function resolves() {
     res('sound', 'a level and a pan reach the sound layers of the track', project, [mk(strip(mix, { v2: { volumeDb: -6 }, a: { pan: 0.5, volumeDb: 3 } }))], { start: 0, end: 30 })
     res('sound', 'the master is the last strip of every sound', project, [led(mk(strip(mix, { a: { volumeDb: 3 } })), -2)], { start: 0, end: 30 })
     res('sound', 'a nested sound passes its own strips, then those it is nested in', project, [led(mk(strip(outer, { v: { pan: -1 } })), 1), led(mk(strip(inner, { ia: { volumeDb: -4 } }), 'child'), -5)], { start: 0, end: 30 })
+    const own = (sound: object) => mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', sound })]), { ...T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1', sound })]), volumeDb: -2 }])
+    res('sound', "a clip's pan is the first strip of its sound", project, [own({ pan: 0.25 })], { start: 0, end: 30 })
+    res('sound', "a clip's bands and voice tools reach its sound layer as its tone", project, [own({ pan: -1, low: 3, high: -2, even: 0.5, clarity: 0.25, denoise: 1 })], { start: 0, end: 30 })
     const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
     const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
     res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })
@@ -2010,6 +2030,7 @@ function levels() {
   lev('pans to both sides', [q(dress({ v: { pan: 0.3 }, a: { pan: -0.6 }, b: { pan: 1 } }))], at)
   lev('level, pan and master together', [q(dress({ v: { pan: -1, volumeDb: 2 }, a: { pan: 0.45, volumeDb: -7 }, b: { pan: -0.2 } }), { masterDb: -5 })], at)
   lev('a muted track and a solo one', [q(dress({ v: { solo: true, volumeDb: -3 }, a: { muted: true }, b: { pan: 1 } }), { masterDb: 3 })], at)
+  lev("a clip's own pan comes before its track's", [q([t('a', 'audio', [c('s', 0, 70, 'st', { sound: { pan: 0.4 } })], { pan: -0.7, volumeDb: 2 }), t('b', 'audio', [c('m', 10, 60, 'mo', { sound: { pan: -1 } })])])], at)
   const keyed = { keys: [{ f: 0, v: -30 }, { f: 60, v: 0 }] }
   lev('a fade under a level and a pan', [q([t('a', 'audio', [c('s', 0, 70, 'st', { volumeDb: keyed })], { volumeDb: -6, pan: 0.5 })], { masterDb: 6 })], at, { tolerance: 0.1 })
   const fast = (id: string, start: number, assetId: string, speed: Keyed, range: [number, number]) => withSpeed({ ...clip(id, start, range[0], range[1], assetId), version: 1 } as ClipItem, speed, null) as Item
@@ -2066,6 +2087,7 @@ function main() {
     trackSwitch()
     trackFields()
     sound()
+    clipSound()
     blurs()
     history()
     trackHistory()

@@ -32,6 +32,29 @@ export function panMatrix(pan: number): Matrix {
   return [Math.cos(a), 0, Math.sin(a), 1]
 }
 
+/** A clip's own sound settings (`Clip.sound`): where it is in the stereo picture, three bands, and the voice tools. Each
+ *  absent (0) one leaves the sound as it is. */
+export type ClipSound = { pan?: number; low?: number; mid?: number; high?: number; even?: number; clarity?: number; denoise?: number }
+
+/** A band of the clip's tone: decibels, least and most. */
+export const BAND_DB = { min: -12, max: 12 } as const
+
+/** What the tone of a clip is made of: everything but its pan, which is a strip (`mixStep`). */
+export type Tone = Omit<ClipSound, 'pan'>
+export const TONE_FIELDS = ['low', 'mid', 'high', 'even', 'clarity', 'denoise'] as const
+
+/** The tone settings that change something, or undefined when none does. */
+export function toneOf(sound: ClipSound | undefined): Tone | undefined {
+  const set = TONE_FIELDS.filter((k) => sound?.[k])
+  return set.length > 0 ? (Object.fromEntries(set.map((k) => [k, sound![k]])) as Tone) : undefined
+}
+
+/** The clip's settings with `patch` in: a 0 or null takes one off, and with none left there is no block. */
+export function withSound(sound: ClipSound | undefined, patch: Record<string, unknown>): Record<string, unknown> | undefined {
+  const next = Object.fromEntries(Object.entries({ ...sound, ...patch }).filter(([, v]) => v !== null && v !== 0))
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
 /** What all the strips do together, from the first a sound passes to the last. */
 export function mixMatrix(steps: readonly MixStep[] = []): Matrix {
   let [a, b, c, d]: Matrix = [1, 0, 0, 1]

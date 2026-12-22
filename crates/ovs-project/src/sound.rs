@@ -2,7 +2,7 @@
 //! master, and the track and master of every sequence it is nested in). TS `sound.ts`, rule for rule.
 use serde::{Deserialize, Serialize};
 
-use crate::schema::num;
+use crate::schema::{num, present};
 
 /// A fader: decibels, least and most.
 pub const FADER_DB: (f64, f64) = (-60.0, 12.0);
@@ -34,6 +34,109 @@ impl MixStep {
             pan: some(pan),
         };
         (step != MixStep::default()).then_some(step)
+    }
+}
+
+/// A band of a clip's tone: decibels, least and most.
+pub const BAND_DB: (f64, f64) = (-12.0, 12.0);
+
+/// A clip's own sound settings (`ClipItem::sound`): where it is in the stereo picture, three bands in decibels, and how
+/// much of each voice tool (0..1). Each absent (or 0) one leaves the sound as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipSound {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub pan: Option<f64>,
+    #[serde(flatten)]
+    pub tone: Tone,
+}
+
+/// Everything of a clip's sound settings but its pan, which is a strip ([`MixStep`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tone {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub low: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub mid: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub high: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub even: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub clarity: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub denoise: Option<f64>,
+}
+
+impl Tone {
+    fn each(self, f: impl Fn(f64) -> Option<f64>) -> Tone {
+        let g = |v: Option<f64>| v.and_then(&f);
+        Tone {
+            low: g(self.low),
+            mid: g(self.mid),
+            high: g(self.high),
+            even: g(self.even),
+            clarity: g(self.clarity),
+            denoise: g(self.denoise),
+        }
+    }
+
+    /// The settings that change something, or `None` when none does.
+    pub fn set(self) -> Option<Tone> {
+        let t = self.each(|v| (v != 0.0).then_some(v));
+        (t != Tone::default()).then_some(t)
+    }
+}
+
+impl ClipSound {
+    /// Every setting with its name and its range.
+    pub(crate) fn fields(&self) -> [(&'static str, Option<f64>, (f64, f64)); 7] {
+        let t = &self.tone;
+        [
+            ("pan", self.pan, (-1.0, 1.0)),
+            ("low", t.low, BAND_DB),
+            ("mid", t.mid, BAND_DB),
+            ("high", t.high, BAND_DB),
+            ("even", t.even, (0.0, 1.0)),
+            ("clarity", t.clarity, (0.0, 1.0)),
+            ("denoise", t.denoise, (0.0, 1.0)),
+        ]
     }
 }
 

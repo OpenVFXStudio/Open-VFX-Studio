@@ -6,7 +6,7 @@ import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolv
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
 import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { isKeyed, valueAt } from '@ovs/project/keys'
-import { mixMatrix, type Matrix } from '@ovs/project/sound'
+import { mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
 import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
 
@@ -64,7 +64,7 @@ export type LayerSpeed = {
 type Mixed = { track: string; mix?: Matrix }
 /** The rate a clip's media plays at: `|speed|` at the frame, 1 without speed (times the transport's rate).
  *  `playSec`: `mediaSec` before it is rounded to a shown frame (the map's key time), which playing media is kept to. */
-type Rated = { rate: number; playSec: number; speed?: LayerSpeed }
+type Rated = { rate: number; playSec: number; speed?: LayerSpeed; /** A video whose sound is a file the core made (its tone): it plays muted. */ made?: boolean }
 /** Where an effect host reads a page-effect clip's picture (plan 2026-12-18-effect-pages "Preview sources", in
  *  Open-VFX-Studio-dev): a project file it loads as a crossOrigin <video> (the clip's reversed proxy, its masked proxy or
  *  the asset's proxy), or bitmaps the studio posts of its own element (an image, a video with no such file yet). */
@@ -76,14 +76,18 @@ export type EffectSource = { kind: 'video'; path: string } | { kind: 'bitmap' }
  * each one's settings at that key time (`pageProps`; the host fills in the header's defaults) and its `effectSource`.
  */
 type Paged = { clipFrame: number; sourceFrame: number; pages?: PageEffect[]; pageProps?: PageProps[]; effectSource?: EffectSource }
-/** A speed clip's map as the studio has it, sent with the sound request: the core answers for exactly this clip. */
-type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number }
+/** A clip as the studio has it (its speed map, its tone), sent with the sound request: the core answers for exactly
+ *  this clip. `speed` and `tone` are JSON, null in it for a clip without one. */
+type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number; tone: string }
+type SpeedSound = { sequence: string; item: string; map: SoundMap; version: string }
 export type PlayerLayer =
   | (Common & AssetRef & Masked & Graded & Rated & Mixed & Paged & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
   | (Common & AssetRef & Masked & Graded & Paged & { type: 'image'; path: string })
-  /** `speedSound`: the clip's speed WAV (sequence and item of the clip, its map) plays instead of `path`, timed to the
-   *  clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1). */
-  | (Common & AssetRef & Rated & Mixed & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: { sequence: string; item: string; map: SoundMap; version: string } })
+  /** `speedSound`: the clip's own sound, made by the core (sequence and item of the clip, its map and tone), plays
+   *  instead of `path`, timed to the clip on the timeline (`mediaSec` = frames from the clip's start / fps, `rate` 1).
+   *  `meanwhile`: the clip has a tone whose file is not made yet; the layer asks for it, and until then the clip is
+   *  heard without it ('own': from this layer's file, 'video': from its <video>). */
+  | (Common & AssetRef & Rated & Mixed & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: SpeedSound; meanwhile?: 'own' | 'video' })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
   | (Common & { type: 'caption'; text: string; style: string })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
@@ -324,7 +328,7 @@ const soundMaps = new WeakMap<ClipItem, SoundMap>()
 function soundMap(c: ClipItem): SoundMap {
   let m = soundMaps.get(c)
   if (m === undefined) {
-    m = { speed: JSON.stringify(c.speed), from: c.speedFrom ?? 0, cut: c.speedCut ?? 0, duration: c.duration ?? c.out - c.in, in: c.in, out: c.out }
+    m = { tone: JSON.stringify(toneOf(c.sound) ?? null), speed: JSON.stringify(c.speed ?? null), from: c.speedFrom ?? 0, cut: c.speedCut ?? 0, duration: c.duration ?? c.out - c.in, in: c.in, out: c.out }
     soundMaps.set(c, m)
   }
   return m
@@ -336,12 +340,23 @@ function soundMap(c: ClipItem): SoundMap {
  */
 export function speedRequest(l: PlayerLayer): string | null {
   if (l.type === 'audio' && l.speedSound) {
-    const { sequence, item, map: m } = l.speedSound
-    return `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}&from=${m.from}&cut=${m.cut}&duration=${m.duration}&in=${m.in}&out=${m.out}`
+    return soundRequest(l.speedSound)
   }
   if (l.type === 'video' && l.speed?.reverse) return `/api/speed/reversed?asset=${encodeURIComponent(l.speed.asset)}&in=${l.speed.in}&out=${l.speed.out}`
   return null
 }
+
+/** The sound the core makes for a clip with a tone, as the Sound tab asks for it; null without one. */
+export function clipSoundRequest(project: Project, sequence: string, clip: ClipItem): { request: string; version: string } | null {
+  if (!toneOf(clip.sound)) return null
+  const version = soundVersion(project, clip.asset)
+  return { request: soundRequest({ sequence, item: clip.id, map: soundMap(clip), version }), version }
+}
+/** What a clip's made sound is made from besides its request. */
+const soundVersion = (project: Project, asset: string): string => JSON.stringify([project.fps, project.assets[asset]?.path ?? '', project.assets[asset]?.durationFrames ?? 0])
+
+const soundRequest = ({ sequence, item, map: m }: SpeedSound): string =>
+  `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}${m.speed === 'null' ? '' : `&from=${m.from}&cut=${m.cut}`}&duration=${m.duration}&in=${m.in}&out=${m.out}&tone=${encodeURIComponent(m.tone)}`
 
 /** What the preview asks the core for a masked layer's masked preview proxy (`/api/vfx/preview?…`); '' for none. */
 export function maskRequest(l: PlayerLayer): string {
@@ -537,10 +552,12 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
   // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
   const map = l.speed
-  const found = map || l.kind !== 'audio' ? findClip(sequences, currentSequence, l.itemId) : null
+  const tone = soundOf(all, l)?.tone
+  const found = map || tone || l.kind !== 'audio' ? findClip(sequences, currentSequence, l.itemId) : null
   let sourceSec = s.inSec + (frame - l.start) / fps
   let mediaSec = sourceSec
   const rated: Rated = { rate: 1, playSec: mediaSec }
+  const version = soundVersion(project, s.assetId)
   if (map && found) {
     const t = frame - l.start
     const reverse = isReverse(map.speed)
@@ -548,24 +565,27 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     const shown = shownFrame(reverse, kt)
     const { clip } = found
     const ramp = isKeyed(map.speed)
-    const media = project.assets[s.assetId]
     sourceSec = shown / fps
     mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
     rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
     rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
-    const version = JSON.stringify([fps, media?.path ?? '', media?.durationFrames ?? 0])
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
   const volume = dbToVolume(base.values.volumeDb)
   const strip = mixed(all, l, sequences.get(currentSequence))
+  // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
+  const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version } : undefined
+  const toned = !!speedSound && speedReady.has(speedKey(soundRequest(speedSound), version))
   if (l.kind === 'audio') {
-    if (map && found && rated.speed?.wav) {
-      // The clip's speed WAV, made through its map to the clip's length: it plays at the timeline's pace.
-      const intoClip = map.cut - (found.clip.speedCut ?? 0) + (frame - l.start)
-      return { ...base, ...ref, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound: { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version: rated.speed.version } }
+    if (found && speedSound && (toned || rated.speed?.wav)) {
+      // Made to the clip's length: it plays at the timeline's pace.
+      const intoClip = (map ? map.cut - (found.clip.speedCut ?? 0) : Math.round(s.inSec * fps) - found.clip.in) + (frame - l.start)
+      return { ...base, ...ref, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec: intoClip / fps, playSec: intoClip / fps, volume, rate: 1, speedSound }
     }
-    if (videoItems.has(l.itemId)) return null // the <video> element carries its own audio
+    const byVideo = videoItems.has(l.itemId) // the <video> element carries its own audio
+    if (speedSound) return { ...base, ...ref, ...rated, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec, volume, speedSound, meanwhile: byVideo ? 'video' : 'own' }
+    if (byVideo) return null
     return { ...base, ...ref, ...rated, ...strip, type: 'audio', picture: null, bounds: null, path, mediaSec, volume }
   }
   const asset = project.assets[s.assetId]
@@ -577,6 +597,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
   if (s.hasAudio && !heard(all, l)) extra.silent = true
+  if (tone && toned) rated.made = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
   // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start
   // inside the clip), and the key time there (as `layerValuesAt` reads keys).

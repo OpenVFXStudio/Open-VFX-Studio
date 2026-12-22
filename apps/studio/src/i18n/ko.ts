@@ -1355,6 +1355,7 @@ export const ko: Messages = {
       set_volume: '볼륨 변경',
       level_audio: '소리 크기 맞추기',
       set_master: '전체 음량 변경',
+      set_sound: '클립 소리 변경',
       set_transform: '위치·크기 변경',
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
@@ -1646,6 +1647,14 @@ export const ko: Messages = {
     toRight: (n: number) => `오른쪽 ${n}`,
     over: '소리가 너무 커서 깨져요. 트랙 음량을 낮춰 주세요.',
     nothing: '아직 소리가 있는 클립이 없어요.',
+    tone: '음색',
+    voice: '목소리',
+    field: { low: '저음', mid: '중음', high: '고음', even: '크기 고르게', clarity: '또렷하게', denoise: '잡음 제거' },
+    reset: '초기화',
+    making: '소리를 만들고 있어요. 그동안은 적용하기 전 소리로 들려요.',
+    notMade: '이 소리를 만들지 못했어요. 적용하기 전 소리로 들려요.',
+    sameOnTrack: '트랙 전체에 적용',
+    sameOnTrackHint: '이 트랙의 모든 클립에 같은 음색과 목소리 설정을 넣어요',
   },
 
   timeline: {

@@ -44,6 +44,7 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         effects: vec![],
         pages: vec![],
         mix: vec![],
+        tone: None,
     }
 }
 

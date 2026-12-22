@@ -664,6 +664,13 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub audio: Option<bool>,
+    /// The clip's own sound settings ([`crate::sound`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub sound: Option<crate::sound::ClipSound>,
     /// The item this one was made as a copy of (Subject on top), shown as a pair.
     #[serde(
         default,
@@ -759,7 +766,7 @@ fn is_zero(v: &i64) -> bool {
 }
 
 /// zod `.optional()` (not `.nullable()`): absent -> None via `default`, but an explicit `null` is rejected.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -1021,6 +1028,13 @@ impl Schema for Item {
                         m.grow <= 20.0,
                         &join(&p, "grow"),
                         "Number must be less than or equal to 20",
+                    );
+                }
+                for (name, v, (min, max)) in c.sound.iter().flat_map(|s| s.fields()) {
+                    is.check(
+                        v.is_none_or(|v| (min..=max).contains(&v)),
+                        &join(path, &format!("sound.{name}")),
+                        &format!("Number must be from {min} to {max}"),
                     );
                 }
                 is.check(
@@ -1394,10 +1408,13 @@ impl Sequence {
     /// Whether it uses the mixer: a level or a pan of a track, the master.
     fn uses_sound(&self) -> bool {
         self.master_db.is_some()
-            || self
-                .tracks
-                .iter()
-                .any(|t| t.volume_db.is_some() || t.pan.is_some())
+            || self.tracks.iter().any(|t| {
+                t.volume_db.is_some()
+                    || t.pan.is_some()
+                    || t.items
+                        .iter()
+                        .any(|i| matches!(i, Item::Clip(c) if c.sound.is_some()))
+            })
     }
 }
 

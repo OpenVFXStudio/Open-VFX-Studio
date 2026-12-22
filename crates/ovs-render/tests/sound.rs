@@ -86,10 +86,10 @@ async fn mix_of(b: &Built, chunk_sec: f64) -> [Vec<f32>; 2] {
     both_sides(&b.render_dir().join("audio-joined.wav"))
 }
 
-/// Whether two levels are the same within `tol` decibels; below -80 dB both are silence.
+/// Whether two levels are the same within `tol` decibels; under -60 dB (what a stretched sound leaves at its edges) both are silence.
 fn same_level(got: f64, want: f64, tol: f64) -> bool {
     if want < 1e-4 {
-        return got < 2e-4;
+        return got < 1e-3;
     }
     (20.0 * (got / want).log10()).abs() <= tol
 }

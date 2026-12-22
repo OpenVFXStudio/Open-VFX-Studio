@@ -645,7 +645,7 @@ function HostFrame({
       const cur = c.paused ? c.t : c.t + ((now - c.wall) / 1000) * c.rate
       const step = mediaStep(
         { currentTime: cur, paused: c.paused, nudge: c.nudge },
-        { at: t.at, play: t.play, past: playing && at !== undefined ? framesPast(at) : 0, fps, rate: playing ? r : 0, layerRate: l.type === 'video' ? l.rate : 1, wavBacked: l.type === 'video' && !!l.speed?.wav, stepped: t.stepped },
+        { at: t.at, play: t.play, past: playing && at !== undefined ? framesPast(at) : 0, fps, rate: playing ? r : 0, layerRate: l.type === 'video' ? l.rate : 1, wavBacked: l.type === 'video' && (!!l.speed?.wav || !!l.made), stepped: t.stepped },
       )
       // Above 16x its video steps as a paused one does: a frame at a time, each drawn before the next.
       if (step.scrub) playing = false

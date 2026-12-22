@@ -9,6 +9,7 @@ pub mod render_work;
 pub mod scene;
 pub mod speed_media;
 pub mod speed_sound;
+pub mod tone;
 
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 

@@ -198,6 +198,7 @@ fn clip(id: &str, start: i64, asset: &str, (a, b): (i64, i64)) -> ClipItem {
         link: None,
         speed: None,
         speed_from: None,
+        sound: None,
         speed_cut: None,
         duration: None,
     }

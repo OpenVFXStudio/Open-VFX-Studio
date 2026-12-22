@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Sound","about":"Mixing a video's sound: levels and pan of clips, tracks and the master (set_volume, set_track, set_master), making lines equally loud (level_audio), and what the user sees in the mixer."} -->
+<!-- ovs-guide: {"title":"Sound","about":"Mixing a video's sound: levels and pan of clips, tracks and the master (set_volume, set_track, set_master), making lines equally loud (level_audio), clearer voices and less noise (set_sound), and what the user sees in the mixer."} -->
 # Sound
 
 You cannot hear the video. Work from numbers and from what the user says they hear, change one thing at a time, and say in
@@ -21,5 +21,23 @@ to the ear as you would think of it, -12 clearly in the background; below -30 it
 Start from the speech: level it, then set the music under it (-18 to -24 dB under is a bed, not a rival). Turning things
 down is better than turning the rest up: peaks over full scale are cut off, and the user sees a red light on the meters.
 
-The user has the same faders in the mixer (the level meter at the timeline's right end, or Shift+M). Do not undo what they
+## A clearer voice, less noise
+
+`set_sound(items | track, …)` changes how clips sound, for the ids you give or every clip of a track. It is made once per
+clip on this PC (a moment for a line, longer for a long recording), with no model to download; the preview plays the same
+file the render uses, and the sound stays where it was to the sample.
+
+- `denoise` (0 to 1): takes out steady noise (hiss, a fan, room tone) that OVS measures in the quiet parts of the recording.
+  0.5 for a normal room, up to 1 for a loud fan. It cannot take out music, other voices or knocks. Leave a clean recording
+  (or a voice a model made) without it.
+- `even` (0 to 1): loud and quiet words closer together. 0.5 for narration, 0.8 when the user says some words get lost.
+- `clarity` (0 to 1): speech forward, less boom. 0.3 to 0.6; over that it gets sharp.
+- `low`, `mid`, `high` (-12 to 12 dB): bass, middle, treble. Small steps, 2 to 4 dB: `low` -3 for a boomy room, `high` 2 for a
+  dull microphone. Music that covers speech: `mid` -3 on the music.
+- `pan`: the clip's own place, on top of its track's.
+
+A recorded voice that needs help: `denoise` 0.5, `even` 0.5, `clarity` 0.4 on its track, then `level_audio`, then let the user
+listen. Use the same settings on all of one speaker's clips, or the voice changes from cut to cut. 0 takes a setting off.
+
+The user has the same settings in the Sound tab of a clip, and the same faders in the mixer (the level meter at the timeline's right end, or Shift+M). Do not undo what they
 set there unless they ask; read `volumeDb`, `pan` and `masterDb` in `get_timeline` first.

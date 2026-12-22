@@ -1565,6 +1565,7 @@ impl Ctx<'_> {
                 "audio",
                 "linkedTo",
                 "link",
+                "sound",
                 "speed",
                 "speedFrom",
                 "speedCut",
@@ -1619,6 +1620,26 @@ impl Ctx<'_> {
                         .unwrap_or_default();
                     c.extend(cp.iter().map(|(k, v)| (k.clone(), v.clone())));
                     next.insert("color".into(), Value::Object(c));
+                }
+            } else if k == "sound" {
+                // Merged like a colour block; a 0 or null takes a setting off, and no block is left empty.
+                need!(
+                    v.is_null() || v.is_object(),
+                    Some(&id),
+                    "sound patch must be an object or null"
+                );
+                let mut s = next.remove("sound").unwrap_or_default();
+                let mut s = std::mem::take(&mut s)
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                match v.as_object() {
+                    Some(p) => s.extend(p.iter().map(|(k, v)| (k.clone(), v.clone()))),
+                    None => s.clear(),
+                }
+                s.retain(|_, v| !v.is_null() && v.as_f64() != Some(0.0));
+                if !s.is_empty() {
+                    next.insert("sound".into(), Value::Object(s));
                 }
             } else if v.is_null()
                 && (k == "mask"

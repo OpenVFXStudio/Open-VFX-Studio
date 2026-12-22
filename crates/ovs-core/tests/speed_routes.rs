@@ -232,6 +232,54 @@ async fn a_speed_clips_sound_is_made_once_then_served() {
     assert_eq!(speed_jobs(&s).await, 1);
 }
 
+/// A clip with a tone and no speed has a sound of its own too; asked for as the studio plays the clip, an edit still on
+/// its way (either way) is waited for, never answered with the other sound.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clips_tone_is_made_and_an_older_one_is_not_taken_for_it() {
+    let s = setup().await;
+    let set = async |sound: Value| {
+        let r = s
+            .core
+            .post(
+                "/api/ops",
+                json!({ "actor": human(), "ops": [{ "op": "setItem", "sequence": s.seq, "item": "plain", "patch": { "sound": sound } }] }),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    };
+    let url = format!(
+        "/api/speed/sound?sequence={}&item=plain&in=0&out=32&duration=32&speed=null",
+        s.seq
+    );
+    let toned = format!("{url}&tone=%7B%22low%22:3%7D");
+    assert_eq!(
+        s.core.get(&toned).await.json(),
+        json!({ "state": "making" })
+    );
+    set(json!({ "low": 3, "pan": -0.5 })).await;
+    let r = s.core.get(&toned).await.json();
+    let j = job_done(&s, r["job"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let ready = s.core.get(&toned).await.json();
+    assert_eq!(ready["state"], "ready", "{ready}");
+    let p = ovs_media::probe(&s.dir.join(ready["path"].as_str().unwrap()))
+        .await
+        .unwrap();
+    assert!((p.duration_sec - 32.0 / 30.0).abs() < 1e-3, "{p:?}");
+    // The studio took the tone off, the clip here has it still.
+    let off = s.core.get(&format!("{url}&tone=null")).await.json();
+    assert_eq!(off, json!({ "state": "making" }));
+    let speed_off = s
+        .core
+        .get(&format!(
+            "/api/speed/sound?sequence={}&item=half&speed=null&tone=%7B%22low%22:3%7D",
+            s.seq
+        ))
+        .await
+        .json();
+    assert_eq!(speed_off, json!({ "state": "making" }));
+}
+
 /// The preview plays the very file the render makes for the clip (same request, same cache key).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_preview_sound_is_the_renders_cached_file() {

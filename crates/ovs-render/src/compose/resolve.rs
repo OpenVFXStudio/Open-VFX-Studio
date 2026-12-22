@@ -2,7 +2,7 @@
 //! `packages/project/src/resolve.ts`.
 use std::sync::{Arc, OnceLock};
 
-use ovs_project::sound::MixStep;
+use ovs_project::sound::{MixStep, Tone};
 use ovs_project::{
     AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
     PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
@@ -112,6 +112,10 @@ pub struct Layer {
     /// it (sound layers only; absent when none does).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mix: Vec<MixStep>,
+    /// A clip's tone: its bands and voice tools that change something (sound layers only). The sound is then read from
+    /// the file made with it (`crate::tone`), as a clip with speed is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -351,6 +355,10 @@ impl Walker<'_> {
                     (speed.is_none() && item_uses_keys(item)).then(|| item_key_frame(item, cut));
                 let mut key = prefix.to_vec();
                 key.extend([ti, ii]);
+                let own = match item {
+                    Item::Clip(c) => c.sound,
+                    _ => None,
+                };
                 let mk = |kind, source, transform, volume_db| Layer {
                     kind,
                     z: 0,
@@ -367,11 +375,18 @@ impl Walker<'_> {
                     color: None,
                     effects: vec![],
                     pages: vec![],
-                    mix: if kind == LayerKind::Audio {
-                        mix.clone()
-                    } else {
-                        vec![]
+                    mix: match kind {
+                        // A clip's own pan is the first strip its sound passes.
+                        LayerKind::Audio => own
+                            .and_then(|s| MixStep::new(None, s.pan))
+                            .into_iter()
+                            .chain(mix.iter().copied())
+                            .collect(),
+                        _ => vec![],
                     },
+                    tone: own
+                        .filter(|_| kind == LayerKind::Audio)
+                        .and_then(|s| s.tone.set()),
                 };
                 match item {
                     Item::Clip(c) => {

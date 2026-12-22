@@ -1437,6 +1437,7 @@ export const en = {
       set_volume: 'Change volume',
       level_audio: 'Even out the sound',
       set_master: 'Change the master level',
+      set_sound: 'Change how clips sound',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
@@ -1745,6 +1746,14 @@ export const en = {
     toRight: (n: number) => `Right ${n}`,
     over: 'Too loud: the peaks are cut off. Turn a track down.',
     nothing: 'Nothing here has sound yet.',
+    tone: 'Tone',
+    voice: 'Voice',
+    field: { low: 'Bass', mid: 'Middle', high: 'Treble', even: 'Even out', clarity: 'Clarity', denoise: 'Remove noise' },
+    reset: 'Reset',
+    making: 'Making the sound. Until it is ready you hear the clip without these settings.',
+    notMade: 'This sound could not be made. You hear the clip without these settings.',
+    sameOnTrack: 'Use for the whole track',
+    sameOnTrackHint: 'Gives every clip on this track the same tone and voice settings',
   },
 
   timeline: {

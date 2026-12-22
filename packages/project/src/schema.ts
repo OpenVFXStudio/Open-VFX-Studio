@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FADER_DB } from './sound.js'
+import { BAND_DB, FADER_DB } from './sound.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -161,6 +161,11 @@ export const MaskSchema = z.object({
 })
 export type Mask = z.infer<typeof MaskSchema>
 
+const band = z.number().min(BAND_DB.min).max(BAND_DB.max).optional()
+const amount = z.number().min(0).max(1).optional()
+/** A clip's own sound: pan, three bands in decibels, and how much of each voice tool (0..1). */
+export const ClipSoundSchema = z.object({ pan: z.number().min(-1).max(1).optional(), low: band, mid: band, high: band, even: amount, clarity: amount, denoise: amount })
+
 export const ClipItemSchema = z
   .object({
     ...itemBase,
@@ -178,6 +183,8 @@ export const ClipItemSchema = z
     mask: MaskSchema.optional(),
     /** false: the clip's sound is left out (absent = on). */
     audio: z.boolean().optional(),
+    /** The clip's own sound settings (sound.ts). */
+    sound: ClipSoundSchema.optional(),
     /** The item this one was made as a copy of (Subject on top). */
     linkedTo: z.string().optional(),
     /** The same id on clips that belong together (a picture and its detached sound). */
@@ -414,9 +421,9 @@ export const ProjectSchema = z.object({
   })
 export type Project = z.infer<typeof ProjectSchema>
 
-/** Whether a sequence uses the mixer: a level or a pan of a track, the master. */
+/** Whether a sequence uses the sound tools: a level or a pan of a track, the master, a clip's own sound settings. */
 function usesSound(s: Sequence): boolean {
-  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined)
+  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.items.some((i) => i.type === 'clip' && i.sound !== undefined))
 }
 
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */

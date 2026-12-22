@@ -683,6 +683,41 @@ describe('Preview', () => {
       expect(asked.some((u) => u.startsWith(`/api/speed/sound?sequence=${encodeURIComponent(useStudio.getState().currentSequence!)}&item=clipB&speed=`))).toBe(true)
       await waitFor(() => expect(videoB(container)!.muted).toBe(true))
     })
+    /** A clip with a tone on clipB, without speed. */
+    const tone = () =>
+      act(() => {
+        const seqs = structuredClone(useStudio.getState().sequences)
+        const c = seqs.get(useStudio.getState().currentSequence!)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipB') as ClipItem
+        delete c.speed
+        delete c.speedFrom
+        delete c.duration
+        c.sound = { pan: 0.5, low: 3, denoise: 1 }
+        useStudio.setState({ sequences: seqs })
+      })
+    it('a clip with a tone is heard from its video until its sound is made, then from that, and the video is muted', async () => {
+      let ready = false
+      const asked = withClipB(1, { '/api/speed/sound': () => (ready ? { state: 'ready', path: 'cache/speed/t.wav' } : { state: 'making', job: 'j1', path: 'cache/speed/t.wav' }) })
+      tone()
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(asked.some((u) => u.startsWith('/api/speed/sound'))).toBe(true))
+      const q = new URL(asked.find((u) => u.startsWith('/api/speed/sound'))!, 'http://s').searchParams
+      expect([q.get('speed'), q.get('tone'), q.get('from')]).toEqual(['null', '{"low":3,"denoise":1}', null])
+      expect(container.querySelector('audio')).toBeNull()
+      expect(videoB(container)!.muted).toBe(false)
+      ready = true
+      await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe('/media/cache/speed/t.wav?mt=tok%20en'), { timeout: 3000 })
+      await waitFor(() => expect(container.querySelector('audio')!.currentTime).toBeCloseTo(50 / 30, 4))
+      expect(videoB(container)!.muted).toBe(true)
+    })
+
+    it('a clip whose tone cannot be made is heard without it', async () => {
+      const asked = withClipB(1, { '/api/speed/sound': { state: 'unavailable', message: 'no' } })
+      tone()
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(asked.some((u) => u.startsWith('/api/speed/sound'))).toBe(true))
+      expect(container.querySelector('audio')).toBeNull()
+      expect(videoB(container)!.muted).toBe(false)
+    })
     // Not inside act(): timers set from a fetch's answer did not run inside it.
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
     const noClock = () => {

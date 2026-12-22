@@ -39,6 +39,43 @@ const done = (st: OpState, ops: Op[]) => {
 const layersOf = (st: OpState) => resolveTimeline(st.project, st.sequences, 'q', { start: 0, end: 30 })
 const mixOf = (st: OpState, id: string) => layersOf(st).find((l) => l.itemId === id && l.kind === 'audio')?.mix
 
+describe("a clip's own sound settings", () => {
+  const set = (st: OpState, sound: unknown) => done(st, [{ op: 'setItem', sequence: 'q', item: 'm', patch: { sound } } as Op])
+  const soundOf = (st: OpState) => (st.sequences.get('q')!.tracks[1]!.items[0] as { sound?: object }).sound
+
+  it('merges a patch in; 0 and null take a setting off, and no block is left empty', () => {
+    const a = set(state(), { pan: -0.5, low: 3, even: 0 })
+    expect(soundOf(a.state)).toStrictEqual({ pan: -0.5, low: 3 })
+    const b = set(a.state, { low: 0, denoise: 1 })
+    expect(soundOf(b.state)).toStrictEqual({ pan: -0.5, denoise: 1 })
+    expect(soundOf(set(b.state, { pan: null, denoise: 0 }).state)).toBeUndefined()
+    expect(soundOf(set(b.state, null).state)).toBeUndefined()
+    const undone = applyOps(b.state, b.inverse, josh, new Map(), { restore: true } as never)
+    expect(undone.ok && soundOf(undone.state)).toStrictEqual({ pan: -0.5, low: 3 })
+  })
+
+  it('refuses settings out of range, and a block of another kind', () => {
+    for (const sound of [{ pan: 1.1 }, { low: 12.5 }, { high: -13 }, { even: 1.1 }, { denoise: -0.1 }, { mid: '3' }, 3, []])
+      expect(applyOps(state(), [{ op: 'setItem', sequence: 'q', item: 'm', patch: { sound } } as never], josh, new Map()).ok, JSON.stringify(sound)).toBe(false)
+  })
+
+  it('a pan is the first strip the sound passes, the rest its tone; the picture has neither', () => {
+    const st = done(state(), [
+      { op: 'setTrack', sequence: 'q', track: 'v', patch: { volumeDb: -3 } },
+      { op: 'setItem', sequence: 'q', item: 'c', patch: { sound: { pan: 1, clarity: 0.5 } } },
+    ]).state
+    const [picture, sound] = layersOf(st)
+    expect(picture).not.toHaveProperty('tone')
+    expect(sound).toMatchObject({ mix: [{ pan: 1 }, { volumeDb: -3 }], tone: { clarity: 0.5 } })
+    expect(layersOf(state()).some((l) => 'tone' in l || 'mix' in l)).toBe(false)
+  })
+
+  it('a project that uses one is written with version 3', () => {
+    expect(schemaVersion(state().sequences.values())).toBe(1)
+    expect(schemaVersion(set(state(), { low: 1 }).state.sequences.values())).toBe(3)
+  })
+})
+
 describe('track and master levels', () => {
   it('a track takes a volume and a pan; 0 and null are stored as absent', () => {
     const r = done(state(), [{ op: 'setTrack', sequence: 'q', track: 'a', patch: { volumeDb: -6, pan: 0.5 } }])

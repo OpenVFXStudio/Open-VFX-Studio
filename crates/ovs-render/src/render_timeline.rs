@@ -41,7 +41,7 @@ use crate::scene::{
 use crate::speed_media::{
     MediaHold, ReverseRun, reversed_cached, reversed_file_run, reversed_path,
 };
-use crate::speed_sound::{SoundReq, speed_sound_cached, speed_sound_path, speed_sound_run};
+use crate::tone::{ClipSoundReq, clip_sound_cached, clip_sound_files, clip_sound_run};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -755,57 +755,54 @@ async fn speed_files(
     Ok(out)
 }
 
-/// One speed sound a render makes ([`GraphOptions::speed_sounds`]): the clip's sound through its whole map.
+/// One sound a render makes ([`GraphOptions::speed_sounds`]): the clip's sound through its whole map, with its tone.
 struct SoundJob {
     item: String,
-    /// The clip's `speedCut`, where its sound starts in its map.
-    cut: i64,
-    req: SoundReq,
+    req: ClipSoundReq,
 }
 
-/// Speed sounds to make: for each clip with speed that has a sound layer in some chunk (every speed, constant, ramp or
+/// Whether a layer reads the sound made for its clip, not its source's.
+fn own_sound(l: &Layer) -> bool {
+    l.speed.is_some() || l.tone.is_some()
+}
+
+/// Clip sounds to make: for each clip with speed or a tone that has a sound layer in some chunk (every speed, constant, ramp or
 /// reverse), from its source over its whole length, at the graph's sample rate (no resample in the mix). A layer whose source has no sound
 /// needs none (the graph skips it). One whose clip cannot be found, or that has no media file, is refused by name.
 fn sound_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SoundJob>, RenderError> {
     let mut layers: Vec<&Layer> = chunks
         .iter()
         .flat_map(|c| &c.audio)
-        .filter(|l| l.speed.is_some())
+        .filter(|l| own_sound(l))
         .collect();
     layers.sort_by(|a, b| a.item_id.cmp(&b.item_id));
     layers.dedup_by(|a, b| a.item_id == b.item_id);
     let mut jobs = vec![];
     for l in layers {
+        let what = if l.speed.is_some() { "speed" } else { "a tone" };
         let LayerSource::File {
             file, has_audio, ..
         } = &l.source
         else {
             return Err(RenderError::BadRequest(format!(
-                "the clip {} with speed has no media file to take its sound from",
+                "the clip {} with {what} has no media file to take its sound from",
                 l.item_id
             )));
         };
         if !has_audio {
             continue;
         }
-        let Some((c, map)) = find_clip(state, &l.item_id).and_then(|c| Some((c, c.speed_map()?)))
+        let Some(req) = find_clip(state, &l.item_id)
+            .and_then(|c| ClipSoundReq::of(c, PathBuf::from(file), state.project.fps))
         else {
             return Err(RenderError::BadRequest(format!(
-                "the clip {} with speed is not in the project",
+                "the clip {} with {what} is not in the project",
                 l.item_id
             )));
         };
         jobs.push(SoundJob {
             item: l.item_id.clone(),
-            cut: map.cut,
-            req: SoundReq {
-                src: PathBuf::from(file),
-                map,
-                len: c.len(),
-                fps: state.project.fps,
-                sample_rate: crate::compose::graph::SAMPLE_RATE,
-                range: (c.r#in, c.out),
-            },
+            req,
         });
     }
     Ok(jobs)
@@ -826,7 +823,7 @@ async fn speed_sounds(
         let p = prog.clone();
         // Dropping the future on cancel kills its ffmpeg and removes its work folder.
         let file = tokio::select! {
-            f = speed_sound_run(&job.req, project_dir, Some(Box::new(move |f| p.speed(first + j, f)))) => f?,
+            f = clip_sound_run(&job.req, project_dir, Some(Box::new(move |f| p.speed(first + j, f)))) => f?,
             () = cancel.cancelled() => return Err(RenderError::Cancelled),
         };
         prog.speed(first + j, 1.0);
@@ -834,7 +831,7 @@ async fn speed_sounds(
             job.item.clone(),
             SpeedSound {
                 file: path_string(file),
-                cut: job.cut,
+                cut: job.req.cut(),
             },
         );
     }
@@ -1158,8 +1155,10 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let reverses = speed_cached.len();
     let sounds = sound_jobs(&plan.chunks, &state)?;
     for s in &sounds {
-        speed_held.hold(&speed_sound_path(&s.req, &project_dir)?);
-        speed_cached.push(speed_sound_cached(&s.req, &project_dir).await?);
+        for f in clip_sound_files(&s.req, &project_dir)? {
+            speed_held.hold(&f);
+        }
+        speed_cached.push(clip_sound_cached(&s.req, &project_dir).await?);
     }
     let n = chunk_count as f64;
     // The spans of clips with page effects, and which of them the effect cache holds already (no work). Their pages
@@ -1236,7 +1235,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             .iter()
             .map(|s| SoundWork {
                 frames: s.req.len.max(0) as u64,
-                ramp: matches!(s.req.map.speed, ovs_project::Keyed::Keys { .. }),
+                ramp: (s.req.map.as_ref())
+                    .is_some_and(|m| matches!(m.speed, ovs_project::Keyed::Keys { .. })),
             })
             .collect(),
         effect_frames: effect_jobs
@@ -1546,11 +1546,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         // A slice with a sound of a clip with speed: how it is made ("speed-sound-1", so slices made before speed had
         // its sound are not reused) and the speed sounds it reads, as the chunks do their reversed intermediates. Only
         // then, so a slice without speed keeps its hash (and an earlier render's file).
-        let slice_hash = if c.audio.iter().any(|l| l.speed.is_some()) {
+        let slice_hash = if c.audio.iter().any(own_sound) {
             let sounds_used: Vec<(String, Option<u64>)> = c
                 .audio
                 .iter()
-                .filter(|l| l.speed.is_some())
+                .filter(|l| own_sound(l))
                 .filter_map(|l| speed_sounds.get(&l.item_id))
                 .map(|s| (s.file.clone(), cached_size(Path::new(&s.file))))
                 .collect();
@@ -1756,24 +1756,16 @@ pub async fn speed_media_in_use(
             _ => None,
         });
     for c in clips {
-        let Some(map) = c.speed_map() else { continue };
         let Some(a) = state.project.assets.get(&c.asset) else {
             continue;
         };
         let src = crate::compose::resolve::join_path(&dir_str, &a.path);
-        if a.has_audio {
-            let req = SoundReq {
-                src: PathBuf::from(&src),
-                map: map.clone(),
-                len: c.len(),
-                fps,
-                sample_rate: crate::compose::graph::SAMPLE_RATE,
-                range: (c.r#in, c.out),
-            };
-            if let Ok(p) = crate::speed_sound::speed_sound_path(&req, project_dir) {
-                used.insert(p);
-            }
+        if a.has_audio
+            && let Some(req) = ClipSoundReq::of(c, PathBuf::from(&src), fps)
+        {
+            used.extend(clip_sound_files(&req, project_dir).unwrap_or_default());
         }
+        let Some(map) = c.speed_map() else { continue };
         if !map.try_prepare().is_ok_and(|tm| tm.reverse()) || c.out <= c.r#in {
             continue;
         }

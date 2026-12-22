@@ -77,6 +77,7 @@ pub struct GraphOptions {
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
 /// clip's first frame and is exactly as long as the clip. `cut` is the clip's own `speedCut`: a layer of the clip (cut
 /// by a chunk, a split or a sequence item's window) carries a larger one in its map, and starts that many frames in.
+/// A clip with a tone but no speed has one too, `cut` being its `in`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedSound {
@@ -1046,9 +1047,18 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed) reads its part of
         // its clip's speed sound, made once through the whole map before the render's chunks (pitch kept, the same file
         // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
-        // every run afresh, and real sound clicked at every chunk boundary.
-        let (read_file, read_at) = match &l.speed {
-            Some(m) => {
+        // every run afresh, and real sound clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
+        // the same way: its file has the tone, and the time map if there is one.
+        let (read_file, read_at) = match (&l.speed, &l.tone) {
+            (None, Some(_)) => {
+                let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
+                    GraphError::MissingSpeedSound {
+                        item: l.item_id.clone(),
+                    }
+                })?;
+                (s.file.clone(), in_sec - s.cut as f64 / fps + cut)
+            }
+            (Some(m), _) => {
                 let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
                     GraphError::MissingSpeedSound {
                         item: l.item_id.clone(),
@@ -1058,7 +1068,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 let into = m.cut.saturating_sub(s.cut) as f64 / fps;
                 (s.file.clone(), into + cut)
             }
-            None => (file.clone(), in_sec + cut),
+            (None, None) => (file.clone(), in_sec + cut),
         };
         inputs.push(
             ["-ss", &sec(read_at), "-t", &dur, "-i", &read_file]

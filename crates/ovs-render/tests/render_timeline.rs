@@ -106,6 +106,7 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         link: None,
         speed: None,
         speed_from: None,
+        sound: None,
         speed_cut: None,
         duration: None,
     })
