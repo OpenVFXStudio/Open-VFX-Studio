@@ -8,7 +8,7 @@ import { agentBusy, useStudio } from '../store'
 import { isMenuKey, placeMenu, type Rect } from '../ui/ContextMenu'
 import { Leave, useLeaving } from '../ui/Leave'
 import { contentEnd, frameAt, xOf } from './hitTest'
-import { clearRange, markBeside, marksInSight, saveMarker, removeMarker, useMarks, withEdge } from './marks'
+import { clearRange, markBeside, marksInSight, nudgeMarker, saveMarker, removeMarker, useMarks, withEdge } from './marks'
 import { timeCode } from './time'
 import { TRACK_COLORS } from './trackEdits'
 import { useFollow } from './useFollow'
@@ -169,10 +169,12 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
   const onMarkKey = (e: React.KeyboardEvent, marker: Marker) => {
     const step = e.code === 'Comma' ? -1 : e.code === 'Period' ? 1 : 0
     if (e.key === 'Enter' || isMenuKey(e)) edit(marker.id)
-    else if (e.key === 'Delete' || e.key === 'Backspace') remove(marker)
-    else if (step && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    else if (e.key === 'Delete' || e.key === 'Backspace') {
+      // Held down it would go on to the next marker, which has the focus then.
+      if (!e.repeat) remove(marker)
+    } else if (step && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const at = Math.max(0, marker.at + step * (e.shiftKey ? 10 : 1))
-      if (!held && at !== marker.at) saveMarker(sequence.id, marker, { at })
+      if (!held && at !== marker.at) nudgeMarker(sequence.id, marker.id, at)
       seek(at)
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
       const to = markBeside(sequence.markers, marker.at, e.key === 'ArrowLeft' ? -1 : 1)
@@ -252,8 +254,7 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
           })}
         {drawn.map(({ marker, x, room }) => {
           const isOpen = marker.id === open
-          const color = isOpen && draft ? draft.color : (marker.color ?? null)
-          const label = isOpen && draft ? draft.label : marker.label
+          const { color, label } = { ...looks(marker), ...(isOpen ? draft : null) }
           const name = tl.markLabel(marker.kind, label, tc(marker.at))
           return (
             <button
@@ -331,15 +332,19 @@ const MARK_HALF = 5
 const NAME_MAX = 160
 const clamp = (x: number, w: number): number => Math.min(w, Math.max(0, x))
 
-type Draft = { label: string; color: string | null }
+type Look = { label: string; color: string | null }
+const looks = (k: Marker): Look => ({ label: k.label, color: k.color ?? null })
+/** What of a marker the user has changed; the rest stays as it is, also where an agent changes it meanwhile. */
+type Draft = Partial<Look>
 
-/** A marker's name and colour. Enter or leaving it keeps both (one edit), Escape gives them up. */
+/** A marker's name and colour. Enter or leaving it keeps what was changed (one edit), Escape gives it up. */
 function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }: { marker: Marker; time: string; place(): DOMRect | undefined; onDraft(d: Draft): void; onDone(d: Draft | null): void; onRemove(): void; onBack(): void }) {
   const m = useT()
   const tl = m.timeline
   const ref = useRef<HTMLDivElement>(null)
   const leaving = useLeaving()
-  const [draft, setDraft] = useState<Draft>({ label: marker.label, color: marker.color ?? null })
+  const [draft, setDraft] = useState<Draft>({})
+  const look = { ...looks(marker), ...draft }
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 })
   const change = (d: Partial<Draft>) => {
     const next = { ...draft, ...d }
@@ -401,13 +406,13 @@ function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }:
         <span>{tl.markKind[marker.kind]}</span>
         <span className="mark-popover-time">{time}</span>
       </div>
-      <input aria-label={tl.markName} placeholder={tl.markName} value={draft.label} maxLength={120} onChange={(e) => change({ label: e.target.value })} />
+      <input aria-label={tl.markName} placeholder={tl.markName} value={look.label} maxLength={120} onChange={(e) => change({ label: e.target.value })} />
       <div role="radiogroup" aria-label={tl.markColor} className="mark-colors">
         {[{ id: null, hex: null }, ...TRACK_COLORS].map((c) => {
           const name = c.id ? tl.colors[c.id] : tl.markColorNone
           return (
-            <label key={c.id ?? 'none'} title={name} className={draft.color === c.hex ? 'mark-color on' : 'mark-color'} style={c.hex ? ({ '--mark-color': c.hex } as React.CSSProperties) : undefined}>
-              <input type="radio" name="mark-color" aria-label={name} checked={draft.color === c.hex} onChange={() => change({ color: c.hex })} />
+            <label key={c.id ?? 'none'} title={name} className={look.color === c.hex ? 'mark-color on' : 'mark-color'} style={c.hex ? ({ '--mark-color': c.hex } as React.CSSProperties) : undefined}>
+              <input type="radio" name="mark-color" aria-label={name} checked={look.color === c.hex} onChange={() => change({ color: c.hex })} />
             </label>
           )
         })}
